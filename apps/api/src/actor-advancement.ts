@@ -6,6 +6,7 @@ import { rollFormula } from "@open-tabletop/dice-engine";
 import {
   DND_5E_SRD_SYSTEM_ID,
   dnd5eSrdAdvancementCantrips,
+  dnd5eSrdAdvancementWizardBook,
   dnd5eSrdAdvancementClassName,
   dnd5eSrdAdvancementEligibleFeats,
   dnd5eSrdAdvancementFeatGrant,
@@ -35,14 +36,16 @@ import {
 import type { StateStore } from "./store.js";
 
 /** A future lineage grant is free only when this advancement unlocks it. */
-export function alwaysPreparedAtNextLevel(store: StateStore, actor: Actor): string[] {
+export function advancementSpellContext(store: StateStore, actor: Actor) {
   const level = dnd5eSrdCharacterLevel(actor) + 1;
-  return actorSpellItems(store, actor).flatMap((item) => {
+  const spellItems = actorSpellItems(store, actor);
+  const alwaysPreparedSpellIds = spellItems.flatMap((item) => {
     const { minimumCharacterLevel, alwaysPrepared } = item.data;
     if (alwaysPrepared !== true || (typeof minimumCharacterLevel === "number" && Number.isInteger(minimumCharacterLevel) && minimumCharacterLevel > level)) return [];
     const entryId = spellCompendiumId(item);
     return entryId ? [entryId.toLowerCase()] : [];
   });
+  return { spellItems, alwaysPreparedSpellIds };
 }
 
 export function dnd5eSrdAdvancementPath(
@@ -175,7 +178,7 @@ export function actorAdvancementInfo(store: StateStore, actor: Actor, includePro
         ...(option.alwaysPreparedSpells?.length ? { alwaysPreparedSpells: [...option.alwaysPreparedSpells] } : {}),
       })),
     );
-  const alwaysPreparedSpellIds = alwaysPreparedAtNextLevel(store, actor);
+  const { spellItems, alwaysPreparedSpellIds } = advancementSpellContext(store, actor);
   const spellAdvancementPaths = advancementPaths.flatMap((path) => {
     const profile = dnd5eSrdSpellcastingClassProfile(path.className, path.nextClassLevel);
     if (!profile) return [];
@@ -190,6 +193,9 @@ export function actorAdvancementInfo(store: StateStore, actor: Actor, includePro
       maxSpellLevel: profile.maxSpellLevel,
       preparedSpellCapacity: profile.preparedSpellCapacity,
       spellbookAdditions: profile.spellbookAdditions,
+      ...(profile.className === "Wizard" && profile.classLevel > 1 ? {
+        wizardBook: dnd5eSrdAdvancementWizardBook(actor, spellItems, alwaysPreparedSpellIds),
+      } : {}),
       ...(cantrips ? { cantrips } : {}),
       currentPreparedSpellIds: dnd5eSrdPreparedSpellIdsForClass(actor, profile.className).filter((id) => !alwaysPreparedSpellIds.includes(id)),
       ...(typeof replacementLimit === "number" ? { replacementLimit } : {}),

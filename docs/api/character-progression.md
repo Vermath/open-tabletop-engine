@@ -29,4 +29,16 @@ For an eligible Fighting Style, send `fightingStyle` with one of `archery`, `def
 
 For caster levels, submit the complete `classPreparedSpellChoices` for this class. The path lists the current spells, any replacement limit and free grants. Wizard spellbooks need six `wizardSpellbookAdditions` on entry and two at subsequent Wizard levels. The optional `classCantripChoices` is **only the newly gained set** at class entry, 4 or 10 where offered. Submit the exact number from `cantrips.options`, or omit it for manual handling. These grants stay ready outside regular preparation limits and the Wizard spellbook.
 
+### When an older Wizard cannot prepare enough spells
+
+A campaign character created with the Wizard starter class or an older template may have only a partial book. **Level Up** lists the missing entries separately from the two new Wizard spells. Choose the missing spells first, make your two new choices and select the complete prepared list. The review keeps verified spells such as a starter’s Shield. Nothing changes on the character until you confirm.
+
+On the Wizard path, `wizardBook.spellIds` contains the retained spell IDs. Only send `wizardSpellbookRecovery` if `wizardBook.recovery` is present. Send exactly its `count` distinct eligible spells, each no higher than its `maxSpellLevel`. Exclude retained spells, always-prepared spells and the two new `wizardSpellbookAdditions`. Recovery is offered only when the usual additions would leave too few spells to prepare. At Wizard 1 it restores the six-spell starting book. Later it fills only the preparation shortfall, using the previous Wizard level even for a multiclass character. Ask the GM to correct any `wizardBook.issue` before trying again.
+
 The rules reference is [SRD 5.2.1](https://www.dndbeyond.com/srd), especially *Character Creation* (multiclassing, pp. 24–26), the class advancement tables and *Feats*.
+
+## Check advancement coverage
+
+Run `pnpm --filter @open-tabletop/web exec vitest run src/character-progression-matrix.test.ts` after building workspace dependencies. This test advances one suggested build per class through level 20 and tries the first three levels of every different secondary class. The 132 ordered pairs use scores of 14 to meet all prerequisites. It also takes each starter class with a custom species through level 2, including Wizard book recovery.
+
+Each step checks the spell choices in the web form and reviews the resulting level with the SDK. These are fixed-HP examples. They do not exercise every choice, award XP, save a character or run a browser. See `tests/e2e/character-progression.spec.ts` for reviews that go through the host.

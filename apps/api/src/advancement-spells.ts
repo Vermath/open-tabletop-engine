@@ -39,6 +39,14 @@ export function dnd5eSrdSpellAdvancementPlanFromValue(value: unknown): Dnd5eSrdS
     return undefined;
   if (profile.className !== "Wizard" && (value.wizardSpellbookAdditions.length > 0 || value.resultingSpellbookSpellIds.length > 0))
     return undefined;
+  if (value.wizardSpellbookRecovery !== undefined) {
+    const recovered = value.wizardSpellbookRecovery;
+    if (profile.className !== "Wizard" || profile.classLevel < 2 || !stringArray(recovered) || !recovered.length ||
+        new Set(recovered).size !== recovered.length) return undefined;
+    for (const id of recovered) {
+      if (!value.resultingSpellbookSpellIds.includes(id) || value.wizardSpellbookAdditions.includes(id)) return undefined;
+    }
+  }
   if (value.cantripIds !== undefined && (!stringArray(value.cantripIds) || !value.cantripIds.length ||
       value.cantripIds.length !== dnd5eSrdCantripProgression(profile.className, profile.classLevel).additions)) return undefined;
   const cantrips = value.cantripIds ?? [];

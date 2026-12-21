@@ -118,3 +118,65 @@ test("a player plans levels before earning XP and reviews new class spells befor
     await campaign.remove();
   }
 });
+
+test("a legacy Wizard restores only missing book entries and resumes the exact review after reload", async ({ page }) => {
+  const table = "Bookbinders " + crypto.randomUUID().slice(0, 8);
+  const campaign = await temporaryChat(page, table);
+  const headers = () => ({ "idempotency-key": crypto.randomUUID() });
+  try {
+    const created = await page.request.post(campaign.url + "/systems/dnd-5e-srd/characters", {
+      data: { templateId: "wizard", name: "Reed keeper", ownerUserId: "usr_demo_gm" }, headers: headers(),
+    });
+    await expect(created).toBeOK();
+    const { actor } = await created.json() as { actor: Actor };
+    await expect(await page.request.patch(tableApi + "/actors/" + actor.id, {
+      data: { expectedUpdatedAt: actor.updatedAt, data: { ...actor.data, xp: 300 }, manualOverrideReason: "Milestone award" },
+      headers: headers(),
+    })).toBeOK();
+    const scenes = await page.request.get(campaign.url + "/scenes");
+    await expect(scenes).toBeOK();
+    const scene = (await scenes.json() as Scene[]).find((row) => row.active)!;
+    await placeSceneToken(page.request, scene.id, { name: actor.name, actorId: actor.id, ownerUserIds: ["usr_demo_gm"], x: 150, y: 150 });
+    const dialog = page.getByRole("dialog", { name: "Level up actor" });
+    const open = async () => {
+      await expectCurrentCampaign(page, table);
+      await page.getByRole("region", { name: "Party", exact: true }).getByRole("button").filter({ hasText: actor.name }).click();
+      await page.getByRole("button", { name: "Level Up", exact: true }).click();
+      await expect(dialog).toBeVisible();
+    };
+    await page.goto(campaign.live);
+    await open();
+    await dialog.getByRole("radio", { name: /Fixed average/ }).check();
+    const group = (name: string) => dialog.getByRole("group", { name: "Wizard " + name, exact: true });
+    const choose = async (name: string, count: number) => {
+      const checkboxes = group(name).getByRole("checkbox");
+      for (let index = 0; index < count; index++) await checkboxes.nth(index).check();
+    };
+    await expect(group("spellbook recovery")).toContainText("Restore 5 missing spells");
+    await expect(group("spellbook recovery").getByRole("checkbox", { name: /^Shield Level/ })).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: "Review advancement" })).toBeDisabled();
+    await choose("spellbook recovery", 5);
+    await choose("spellbook additions", 2);
+    await choose("prepared spells", 5);
+    await dialog.getByRole("button", { name: "Review advancement" }).click();
+    const review = dialog.getByRole("region", { name: "Advancement review step" });
+    await expect(review).toContainText("Restored spells");
+    const exact = await review.getByLabel("Reviewed spell advancement").innerText();
+    await page.reload();
+    await open();
+    await dialog.getByRole("button", { name: "Resume saved advancement" }).click();
+    await expect(review.getByLabel("Reviewed spell advancement")).toHaveText(exact, { useInnerText: true });
+    await review.getByLabel("Confirm advancement review").check();
+    const committed = page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith("/actors/" + actor.id + "/advance"));
+    await dialog.getByRole("button", { name: "Level Up", exact: true }).click();
+    const result = await committed;
+    expect(result.ok()).toBe(true);
+    const { data } = (await result.json()).actor;
+    expect(data.level).toBe(2);
+    expect(data.spellcasting.spellbookSpells).toContain("shield");
+    expect(new Set(data.spellcasting.spellbookSpells).size).toBe(8);
+    expect(data.spellcasting.preparedSpells).toHaveLength(5);
+  } finally {
+    await campaign.remove();
+  }
+});

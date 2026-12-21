@@ -72,6 +72,7 @@ export interface AdvancementChoicePayload extends AdvancementTrainingSelection {
   subclassId?: string;
   weaponMasteryChoices?: string[];
   wizardSpellbookAdditions?: string[];
+  wizardSpellbookRecovery?: string[];
   classPreparedSpellChoices?: string[];
   classCantripChoices?: string[];
   /** Durable server-side preview selected by the player. */
@@ -114,6 +115,7 @@ export interface AdvancementPreviewEnvelope {
       preparedSpellCapacity: number;
       preparedSpellIds: string[];
       wizardSpellbookAdditions: string[];
+      wizardSpellbookRecovery?: string[];
       cantripIds?: string[];
       resultingSpellbookSpellIds: string[];
       materializedSpellIds: string[];
@@ -150,9 +152,10 @@ const dndSpellcastingClasses = new Set(["bard", "cleric", "druid", "paladin", "r
 interface AdvancementSpellChoicesState {
   preparedSpellIds: string[];
   wizardSpellbookAdditions: string[];
+  wizardSpellbookRecovery: string[];
   cantripIds: string[];
 }
-const emptyAdvancementSpellChoices: AdvancementSpellChoicesState = { preparedSpellIds: [], wizardSpellbookAdditions: [], cantripIds: [] };
+const emptyAdvancementSpellChoices: AdvancementSpellChoicesState = { preparedSpellIds: [], wizardSpellbookAdditions: [], wizardSpellbookRecovery: [], cantripIds: [] };
 
 export interface AdvancementWeaponMasterySelectionStatus {
   complete: boolean;
@@ -181,11 +184,12 @@ export function advancementAbilityAllocationStatus(actor: Actor, feat: Advanceme
   return abilityAllocationStatus(recordValue(actor.data.attributes), feat, allocations);
 }
 
-export type AdvancementChoiceField = "option" | "hitPoints" | "multiclass" | "subclass" | "fightingStyle" | "weaponMastery" | "feat" | "abilityChoices" | "preparedSpells" | "spellbookAdditions" | "cantrips";
+export type AdvancementChoiceField = "option" | "hitPoints" | "multiclass" | "subclass" | "fightingStyle" | "weaponMastery" | "feat" | "abilityChoices" | "preparedSpells" | "spellbookAdditions" | "spellbookRecovery" | "cantrips";
 
 export function advancementChoiceFieldForPath(path: string): AdvancementChoiceField | undefined {
   const normalized = path.toLowerCase();
   if (normalized.includes("classcantripchoices")) return "cantrips";
+  if (normalized.includes("wizardspellbookrecovery")) return "spellbookRecovery";
   if (normalized.includes("wizardspellbookadditions")) return "spellbookAdditions";
   if (normalized.includes("classpreparedspellchoices")) return "preparedSpells";
   if (normalized.includes("fightingstyle")) return "fightingStyle";
@@ -255,6 +259,7 @@ function AdvancementEditor(props: AdvancementFlowProps & { seed?: PlannedAdvance
   const abilityChoicesRef = useRef<HTMLInputElement | null>(null);
   const cantripsRef = useRef<HTMLInputElement | null>(null);
   const preparedSpellsRef = useRef<HTMLInputElement | null>(null);
+  const recoveryRef = useRef<HTMLInputElement | null>(null);
   const spellbookAdditionsRef = useRef<HTMLInputElement | null>(null);
   const canEdit = props.canAdvanceActor && !previewing && !advancing && !cancellingPending;
   const advancementLabel = systemAdvancementLabel(props.actor?.systemId);
@@ -273,9 +278,9 @@ function AdvancementEditor(props: AdvancementFlowProps & { seed?: PlannedAdvance
   const activeSpellPathKey = activeSpellPath ? advancementSpellPathKey(activeSpellPath) : "";
   const activeSpellChoices = spellChoicesByPath[activeSpellPathKey] ?? emptyAdvancementSpellChoices;
   const actorSpellcasting = recordValue(props.actor?.data.spellcasting);
-  const existingSpellbookIds = stringArrayValue(actorSpellcasting.spellbookSpells) ?? [];
+  const existingSpellbookIds = activeSpellPath?.wizardBook?.spellIds ?? stringArrayValue(actorSpellcasting.spellbookSpells) ?? [];
   const alwaysPreparedSpellIds = [...new Set([...(stringArrayValue(actorSpellcasting.alwaysPreparedSpells) ?? []), ...(selectedSubclass?.alwaysPreparedSpells ?? [])])];
-  const spellSelectionStatus = advancementSpellSelectionStatus(activeSpellPath, activeSpellChoices.preparedSpellIds, activeSpellChoices.wizardSpellbookAdditions, existingSpellbookIds, alwaysPreparedSpellIds, activeSpellChoices.cantripIds);
+  const spellSelectionStatus = advancementSpellSelectionStatus(activeSpellPath, activeSpellChoices.preparedSpellIds, activeSpellChoices.wizardSpellbookAdditions, existingSpellbookIds, alwaysPreparedSpellIds, activeSpellChoices.cantripIds, activeSpellChoices.wizardSpellbookRecovery);
   const spellProfileMissing = Boolean(activeClassName && activeNextClassLevel && dndSpellcastingClasses.has(activeClassName.toLowerCase()) && !activeSpellPath);
   const pathGrantsFeat = advancementMode === "multiclass" ? selectedMulticlassOption?.grantsFeat ?? false : props.advancementGrantsFeat;
   const weaponMastery = advancementMode === "multiclass" ? selectedMulticlassOption?.weaponMastery : props.weaponMastery;
@@ -402,6 +407,13 @@ function AdvancementEditor(props: AdvancementFlowProps & { seed?: PlannedAdvance
     }));
   };
 
+  const changeBook = (wizardSpellbookAdditions: string[], wizardSpellbookRecovery: string[], prepared = activeSpellChoices.preparedSpellIds) => {
+    const book = new Set([...existingSpellbookIds, ...wizardSpellbookRecovery, ...wizardSpellbookAdditions]);
+    for (const free of [...alwaysPreparedSpellIds, ...(activeSpellPath?.alwaysPreparedSpellIds ?? [])]) book.delete(free);
+    setActiveSpellChoices({ wizardSpellbookAdditions, wizardSpellbookRecovery, preparedSpellIds: prepared.filter((id) => book.has(id)) });
+    setInvalidatedChoiceMessages([]);
+  };
+
   const selectedChoices = (): AdvancementChoicePayload => ({
     ...(requiresHitPointMode && hitPointMode ? { hitPointMode } : {}),
     ...(advancementMode === "multiclass" ? { multiclassInto: selectedMulticlass } : {}),
@@ -410,7 +422,7 @@ function AdvancementEditor(props: AdvancementFlowProps & { seed?: PlannedAdvance
     ...(selectedSubclass ? { subclassId: selectedSubclass.id } : {}),
     ...(weaponMastery?.requiresSelection ? { weaponMasteryChoices: [...weaponMasteryChoices] } : {}),
     ...(selectedFeat ? { featId: selectedFeat.id, abilityChoices: { ...abilityAllocations } } : {}),
-    ...advancementSpellChoicePayload(activeSpellPath, activeSpellChoices.preparedSpellIds, activeSpellChoices.wizardSpellbookAdditions, activeSpellChoices.cantripIds)
+    ...advancementSpellChoicePayload(activeSpellPath, activeSpellChoices.preparedSpellIds, activeSpellChoices.wizardSpellbookAdditions, activeSpellChoices.cantripIds, activeSpellChoices.wizardSpellbookRecovery)
   });
 
   const focusChoiceField = (field: AdvancementChoiceField | undefined) => {
@@ -424,6 +436,7 @@ function AdvancementEditor(props: AdvancementFlowProps & { seed?: PlannedAdvance
                 : field === "abilityChoices" ? abilityChoicesRef.current
                   : field === "cantrips" ? cantripsRef.current
                   : field === "preparedSpells" ? preparedSpellsRef.current
+                    : field === "spellbookRecovery" ? recoveryRef.current
                     : field === "spellbookAdditions" ? spellbookAdditionsRef.current
                   : undefined;
     window.requestAnimationFrame(() => target?.focus());
@@ -439,8 +452,11 @@ function AdvancementEditor(props: AdvancementFlowProps & { seed?: PlannedAdvance
     if (fields.includes("feat")) setSelectedFeatId("");
     if (fields.includes("abilityChoices") || fields.includes("feat")) setAbilityAllocations({});
     if (fields.includes("cantrips")) setActiveSpellChoices({ cantripIds: [] });
-    if (fields.includes("preparedSpells")) setActiveSpellChoices({ preparedSpellIds: [] });
-    if (fields.includes("spellbookAdditions")) setActiveSpellChoices({ preparedSpellIds: [], wizardSpellbookAdditions: [] });
+    if (fields.includes("spellbookAdditions") || fields.includes("spellbookRecovery")) {
+      changeBook(fields.includes("spellbookAdditions") ? [] : activeSpellChoices.wizardSpellbookAdditions,
+        fields.includes("spellbookRecovery") ? [] : activeSpellChoices.wizardSpellbookRecovery,
+        fields.includes("preparedSpells") ? [] : activeSpellChoices.preparedSpellIds);
+    } else if (fields.includes("preparedSpells")) setActiveSpellChoices({ preparedSpellIds: [] });
   };
 
   const resumePendingAdvancement = async () => {
@@ -462,6 +478,7 @@ function AdvancementEditor(props: AdvancementFlowProps & { seed?: PlannedAdvance
       : [];
     const requestedCantripIds = stringArrayValue(request.classCantripChoices) ?? [];
     const requestedPreparedSpellChoices = stringArrayValue(request.classPreparedSpellChoices) ?? [];
+    const requestedRecovery = stringArrayValue(request.wizardSpellbookRecovery) ?? [];
     const requestedWizardSpellbookAdditions = stringArrayValue(request.wizardSpellbookAdditions) ?? [];
     const requestedSpellClassName = requestedClassName || props.advancementClassName || "";
     const requestedSpellClassLevel = requestedClassName
@@ -483,7 +500,7 @@ function AdvancementEditor(props: AdvancementFlowProps & { seed?: PlannedAdvance
     setTrainingChoices(requestedTraining);
     setWeaponMasteryChoices(requestedWeaponMasteryChoices.length ? requestedWeaponMasteryChoices : undefined);
     if (requestedSpellPath) {
-      setSpellChoicesByPath((current) => ({ ...current, [advancementSpellPathKey(requestedSpellPath)]: { preparedSpellIds: requestedPreparedSpellChoices, wizardSpellbookAdditions: requestedWizardSpellbookAdditions, cantripIds: requestedCantripIds } }));
+      setSpellChoicesByPath((current) => ({ ...current, [advancementSpellPathKey(requestedSpellPath)]: { preparedSpellIds: requestedPreparedSpellChoices, wizardSpellbookAdditions: requestedWizardSpellbookAdditions, wizardSpellbookRecovery: requestedRecovery, cantripIds: requestedCantripIds } }));
     }
     setAdvancementError("");
     setAdvancementConfirmed(false);
@@ -503,7 +520,7 @@ function AdvancementEditor(props: AdvancementFlowProps & { seed?: PlannedAdvance
         ...(requestedSubclassId ? { subclassId: requestedSubclassId } : {}),
         ...(requestedWeaponMasteryChoices.length > 0 ? { weaponMasteryChoices: requestedWeaponMasteryChoices } : {}),
         ...(requestedHitPointMode ? { hitPointMode: requestedHitPointMode } : {}),
-        ...advancementSpellChoicePayload(requestedSpellPath, requestedPreparedSpellChoices, requestedWizardSpellbookAdditions, requestedCantripIds)
+        ...advancementSpellChoicePayload(requestedSpellPath, requestedPreparedSpellChoices, requestedWizardSpellbookAdditions, requestedCantripIds, requestedRecovery)
       }, pending.preparedPreviewKey);
       if (generation !== requestGenerationRef.current) return;
       setAdvancementPreview(preview);
@@ -787,6 +804,9 @@ function AdvancementEditor(props: AdvancementFlowProps & { seed?: PlannedAdvance
                 onCantripIdsChange={(cantripIds) => { setActiveSpellChoices({ cantripIds }); setInvalidatedChoiceMessages([]); }}
                 preparedSpellIds={activeSpellChoices.preparedSpellIds}
                 wizardSpellbookAdditions={activeSpellChoices.wizardSpellbookAdditions}
+                wizardSpellbookRecovery={activeSpellChoices.wizardSpellbookRecovery}
+                firstRecoveryRef={recoveryRef}
+                invalidRecovery={invalidFields.includes("spellbookRecovery")}
                 existingSpellbookIds={existingSpellbookIds}
                 alwaysPreparedSpellIds={alwaysPreparedSpellIds}
                 canChoose={canEdit}
@@ -795,11 +815,7 @@ function AdvancementEditor(props: AdvancementFlowProps & { seed?: PlannedAdvance
                 firstPreparedRef={preparedSpellsRef}
                 firstSpellbookRef={spellbookAdditionsRef}
                 onPreparedSpellIdsChange={(preparedSpellIds) => { setActiveSpellChoices({ preparedSpellIds }); setInvalidatedChoiceMessages([]); }}
-                onWizardSpellbookAdditionsChange={(wizardSpellbookAdditions) => {
-                  const resultingBook = new Set([...existingSpellbookIds, ...wizardSpellbookAdditions]);
-                  setActiveSpellChoices({ wizardSpellbookAdditions, preparedSpellIds: activeSpellChoices.preparedSpellIds.filter((spellId) => resultingBook.has(spellId)) });
-                  setInvalidatedChoiceMessages([]);
-                }}
+                onWizardSpellbookChange={changeBook}
               />
             )}
             {requiresHitPointMode && (
@@ -964,6 +980,7 @@ function AdvancementEditor(props: AdvancementFlowProps & { seed?: PlannedAdvance
                   <div className="advancement-preview-diff" aria-label="Reviewed spell advancement">
                     <div className="operator-row tool-call-row"><span>Server spell plan</span><strong>{reviewedSpellPlan.className} level {formatNumber(reviewedSpellPlan.classLevel)} · {titleCaseLabel(reviewedSpellPlan.spellcastingAbility)}</strong></div>
                     <div className="operator-row tool-call-row"><span>Prepared spells</span><strong>{reviewedSpellPlan.preparedSpellIds.join(", ")}</strong></div>
+                    {reviewedSpellPlan.wizardSpellbookRecovery && <div className="operator-row tool-call-row"><span>Restored spells</span><strong>{reviewedSpellPlan.wizardSpellbookRecovery.map(titleCaseLabel).join(", ")}</strong></div>}
                     {reviewedSpellPlan.wizardSpellbookAdditions.length > 0 && <div className="operator-row tool-call-row"><span>Spellbook additions</span><strong>{reviewedSpellPlan.wizardSpellbookAdditions.join(", ")}</strong></div>}
                     <div className="operator-row tool-call-row"><span>Materialized class spells</span><strong>{formatNumber(reviewedSpellPlan.materializedSpellIds.length)}</strong></div>
                   </div>

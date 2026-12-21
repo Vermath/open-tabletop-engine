@@ -62,12 +62,54 @@ describe("all-class spell advancement choices", () => {
       existingSpellbookIds: existingBook,
       canChoose: true,
       onPreparedSpellIdsChange: () => undefined,
-      onWizardSpellbookAdditionsChange: () => undefined
+      onWizardSpellbookChange: () => undefined
     }));
     expect(html).toContain(`${profile.className} level 2 spells`);
     expect(html).toContain(`Choose exactly ${profile.capacity} normal prepared spell`);
     expect(html).toContain(`${profile.className} spell choices are complete.`);
     expect(html).toContain(`${profile.ability[0]!.toUpperCase()}${profile.ability.slice(1)}`);
+  });
+
+  it("lets a saved Wizard draft release hidden choices when another editor has already restored the missing spells", () => {
+    const path = pathFor(profiles.find((entry) => entry.className === "Wizard")!);
+    const ids = path.eligibleSpells.map(({ id }) => id);
+    path.wizardBook = { spellIds: ids.slice(0, 6) };
+    const render = (restored: string[], additions: string[]) => renderToStaticMarkup(createElement(AdvancementSpellChoices, {
+      path, preparedSpellIds: ids.slice(0, 5), wizardSpellbookAdditions: additions, wizardSpellbookRecovery: restored,
+      canChoose: true, onPreparedSpellIdsChange: () => undefined, onWizardSpellbookChange: () => undefined,
+    }));
+    expect(render(ids.slice(1, 6), ids.slice(6, 8))).toContain("Remove outdated spell choices");
+    expect(render([], ids.slice(5, 7))).toContain("Remove outdated spell choices");
+    expect(render([], ids.slice(6, 8))).not.toContain("Remove outdated spell choices");
+  });
+
+  it("keeps earlier Wizard choices distinct from additions and requires a legal repair before preparation", () => {
+    const path = pathFor(profiles.find((entry) => entry.className === "Wizard")!);
+    const ids = path.eligibleSpells.map((spell) => spell.id);
+    const existing = ids.slice(0, 1), restored = ids.slice(1, 6), additions = ids.slice(6, 8);
+    path.wizardBook = { spellIds: existing, recovery: { count: 5, maxSpellLevel: 1 } };
+    path.eligibleSpells[8]!.level = 2;
+    const prepared = [existing[0]!, ...restored.slice(1, 3), ...additions];
+    const status = (values: string[]) => advancementSpellSelectionStatus(path, prepared, additions, [], [], [], values);
+    expect(status([]).error).toContain("Restore 5");
+    expect(status(restored).complete).toBe(true);
+    for (const invalid of [existing[0]!, restored[1]!, additions[0]!, ids[8]!, "unknown"]) {
+      expect(status([invalid, ...restored.slice(1)]).complete).toBe(false);
+    }
+    expect(advancementSpellChoicePayload(path, prepared, additions, [], restored)).toEqual({
+      classPreparedSpellChoices: prepared, wizardSpellbookAdditions: additions, wizardSpellbookRecovery: restored,
+    });
+    const markup = renderToStaticMarkup(createElement(AdvancementSpellChoices, {
+      path, preparedSpellIds: prepared, wizardSpellbookAdditions: additions, wizardSpellbookRecovery: restored, canChoose: true,
+      onPreparedSpellIdsChange: () => undefined, onWizardSpellbookChange: () => undefined,
+    }));
+    const picker = markup.split('aria-label="Wizard spellbook recovery"')[1]!.split("</fieldset>")[0]!;
+    expect(picker).toContain("Restore 5 missing spells");
+    expect(picker).toContain("Wizard Spell 2");
+    expect(picker).not.toMatch(/Wizard Spell [1789]/);
+    expect(markup).toContain("Choose exactly 2 new spellbook spells");
+    path.wizardBook.issue = "Unknown entry. Review with your GM.";
+    expect(status(restored).error).toBe(path.wizardBook.issue);
   });
 
   it("requires exactly two new Wizard additions and prepares only from the resulting book", () => {
@@ -119,7 +161,7 @@ describe("all-class spell advancement choices", () => {
     expect(advancementSpellSelectionStatus(path, ids.slice(2, 7), []).complete).toBe(true);
     const render = (preparedSpellIds: string[]) => renderToStaticMarkup(createElement(AdvancementSpellChoices, {
       path, preparedSpellIds, wizardSpellbookAdditions: [], canChoose: true,
-      onPreparedSpellIdsChange: () => undefined, onWizardSpellbookAdditionsChange: () => undefined
+      onPreparedSpellIdsChange: () => undefined, onWizardSpellbookChange: () => undefined
     }));
     expect(render([])).toContain('class="ghost-button small">Keep current preparations');
     expect(render(ids.slice(4, 9))).toContain('disabled="">Keep current preparations');

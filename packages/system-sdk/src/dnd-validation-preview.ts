@@ -1,10 +1,10 @@
 import { dnd5eFightingStyleChoices, dnd5eLearnedFightingStyles } from "@open-tabletop/api-contracts/dnd-gear";
-import type { AdvancementTrainingSelection } from "@open-tabletop/api-contracts/character-progression";
+import type { AdvancementTrainingSelection, AdvancementWizardBook } from "@open-tabletop/api-contracts/character-progression";
 import { dnd5eSrdActorClassLevels, dnd5eSrdClassLevel, dnd5eSrdCharacterLevel } from "./dnd-class-levels.js";
 import { DND_5E_SRD_ABILITIES } from "./dnd-standard-array.js";
 import type { Actor, Dnd5eSrdConcentrationCheck, Item } from "@open-tabletop/api-contracts";
 import { dnd5eSrdClassSpellGrantData, dnd5eSrdSpellcastingClassProfile, type Dnd5eSrdSpellAcquisitionMode, type Dnd5eSrdSpellcastingAbility, type Dnd5eSrdSpellcastingClassName } from "./dnd-spell-grants.js";
-import { dnd5eSrdPreparedSpellIdsForClass, dnd5eSrdSpellReplacementCount, dnd5eSrdSpellReplacementLimit } from "./dnd-spell-preparation.js";
+import { dnd5eSrdWizardSpellOrigin, dnd5eSrdPreparedSpellIdsForClass, dnd5eSrdSpellReplacementCount, dnd5eSrdSpellReplacementLimit } from "./dnd-spell-preparation.js";
 import {
   DND_5E_SRD_SYSTEM_ID,
   DND_5E_SRD_VERSION,
@@ -15,6 +15,7 @@ import {
   dnd5eSrdAdvancementFeatGrant,
   dnd5eSrdAdvancementFeatEligibility,
   dnd5eSrdAdvancementClassName,
+  dnd5eSrdAdvancementSpells,
   dnd5eSrdAdvancementCantrips,
   dnd5eSrdKnownClassCantrips,
   dnd5eSrdClassAdvancementProfile,
@@ -251,6 +252,8 @@ export interface Dnd5eSrdAdvancementPreviewRequest extends AdvancementTrainingSe
   classCantripChoices?: string[];
   /** Canonical Wizard spells gained when this advancement raises Wizard level. */
   wizardSpellbookAdditions?: string[];
+  /** Prior Wizard spells for an explicitly offered book repair. */
+  wizardSpellbookRecovery?: string[];
   /** Complete normal prepared-spell list for the class after this advancement. */
   classPreparedSpellChoices?: string[];
   /** Server-derived actor-owned spells that do not consume normal preparation capacity. */
@@ -267,6 +270,7 @@ export interface Dnd5eSrdSpellAdvancementPlan extends Record<string, unknown> {
   preparedSpellIds: string[];
   cantripIds?: string[];
   wizardSpellbookAdditions: string[];
+  wizardSpellbookRecovery?: string[];
   resultingSpellbookSpellIds: string[];
   materializedSpellIds: string[];
   spellGrants: Array<{
@@ -937,16 +941,69 @@ function normalizedSpellId(value: string): string {
   return value.trim().toLowerCase();
 }
 
+function advancementAlwaysPrepared(casting: Record<string, unknown>, serverIds: readonly string[] = []): Set<string> {
+  const free = new Set(serverIds.map(normalizedSpellId));
+  if (Array.isArray(casting.alwaysPreparedSpells)) {
+    for (const id of casting.alwaysPreparedSpells) if (typeof id === "string") free.add(normalizedSpellId(id));
+  }
+  return free;
+}
+
+/** Repair only when the usual two additions cannot fill a normal prepared
+ * list. A fresh Wizard starts with six spells. On older sheets fill just
+ * the preparation gap, never awarding an extra level's spell choices. */
+export function dnd5eSrdAdvancementWizardBook(
+  actor: Actor, spellItems: readonly Item[] = [], freeIds: readonly string[] = [],
+): AdvancementWizardBook | undefined {
+  const level = dnd5eSrdClassLevel(actor, "Wizard");
+  if (level < 1 || level >= 20) return;
+  const prior = dnd5eSrdSpellcastingClassProfile("Wizard", level)!;
+  const next = dnd5eSrdSpellcastingClassProfile("Wizard", level + 1)!;
+  const eligible = new Set(dnd5eSrdAdvancementSpells("Wizard", prior.maxSpellLevel).map(({ id }) => id));
+  const casting = isRecord(actor.data.spellcasting) ? actor.data.spellcasting : {};
+  const stored = casting.spellbookSpells ?? actor.data.spellbookSpells ?? [];
+  const book = new Set<string>();
+  if (!Array.isArray(stored) || stored.some((id) => typeof id !== "string" || !eligible.has(normalizedSpellId(id)))) {
+    return { spellIds: [], issue: "The existing book contains an unknown or ineligible Wizard spell. Review the spellbook with your GM before advancing." };
+  }
+  for (const id of stored) book.add(normalizedSpellId(id));
+  const free = advancementAlwaysPrepared(casting, freeIds);
+  const missing = () => next.preparedSpellCapacity - next.spellbookAdditions - [...book].filter((id) => !free.has(id)).length;
+  if (missing() <= 0) return { spellIds: [...book] };
+
+  // Older templates sometimes kept the prepared list or individual spells
+  // without a book. Preserve those choices before offering anything new.
+  for (const id of dnd5eSrdPreparedSpellIdsForClass(actor, "Wizard")) {
+    if (eligible.has(id) && !free.has(id)) book.add(id);
+  }
+  for (const item of spellItems) {
+    if (item.type !== "spell" || item.campaignId !== actor.campaignId || item.actorId !== actor.id || item.systemId !== actor.systemId) continue;
+    const value = item.data.compendiumId ?? item.data.compendiumEntryId;
+    const id = typeof value === "string" ? normalizedSpellId(value) : "";
+    if (eligible.has(id) && !free.has(id) && dnd5eSrdWizardSpellOrigin(actor, item.data)) book.add(id);
+  }
+  const spellIds = [...book];
+  const gap = missing();
+  if (gap <= 0) return { spellIds };
+  const count = level === 1 ? Math.max(gap, prior.spellbookAdditions - book.size) : gap;
+  if (count + book.size > 6 + 2 * (level - 1)) {
+    return { spellIds, issue: "Too many entries in this book are always prepared. Review the spell grants with your GM before advancing." };
+  }
+  return { spellIds, recovery: { count, maxSpellLevel: prior.maxSpellLevel } };
+}
+
 function spellAdvancementPlan(
   request: Dnd5eSrdAdvancementPreviewRequest,
   className: string,
   nextClassLevel: number,
-  envelope: Dnd5eSrdRulesPreviewEnvelope
+  envelope: Dnd5eSrdRulesPreviewEnvelope,
+  spellItems: readonly Item[],
 ): Dnd5eSrdSpellAdvancementPlan | undefined {
-  const requested = request.classCantripChoices !== undefined || request.wizardSpellbookAdditions !== undefined || request.classPreparedSpellChoices !== undefined;
+  const requested = request.wizardSpellbookRecovery !== undefined || request.classCantripChoices !== undefined || request.wizardSpellbookAdditions !== undefined || request.classPreparedSpellChoices !== undefined;
   const profile = dnd5eSrdSpellcastingClassProfile(className, nextClassLevel);
   if (!profile) {
     if (!requested) return undefined;
+    if (request.wizardSpellbookRecovery !== undefined) block(envelope, "/wizardSpellbookRecovery", "rules.choice_not_available", "Only an incomplete existing Wizard spellbook can be restored.");
     if (request.classCantripChoices !== undefined) block(envelope, "/classCantripChoices", "rules.choice_not_available", `${className} does not gain a class cantrip here.`);
     if (request.wizardSpellbookAdditions !== undefined) block(envelope, "/wizardSpellbookAdditions", "rules.choice_not_available", `${className} does not gain Wizard spellbook additions.`);
     if (request.classPreparedSpellChoices !== undefined) block(envelope, "/classPreparedSpellChoices", "rules.choice_not_available", `${className} is not an SRD spellcasting class.`);
@@ -1006,15 +1063,33 @@ function spellAdvancementPlan(
   wizardSpellbookAdditions.forEach((spellId, index) => validateClassSpell(spellId, `/wizardSpellbookAdditions/${index}`));
 
   const spellcasting = isRecord(request.actor.data.spellcasting) ? request.actor.data.spellcasting : {};
-  const currentSpellbookSpellIds = Array.isArray(spellcasting.spellbookSpells)
-    ? spellcasting.spellbookSpells.filter((value): value is string => typeof value === "string" && value.trim().length > 0).map(normalizedSpellId)
-    : [];
-  const currentSpellbook = new Set(currentSpellbookSpellIds);
+  const alwaysPrepared = advancementAlwaysPrepared(spellcasting, request.serverAlwaysPreparedSpellIds);
+  const book = canonicalClassName === "Wizard"
+    ? dnd5eSrdAdvancementWizardBook(request.actor, spellItems, request.serverAlwaysPreparedSpellIds)
+    : undefined;
+  const currentSpellbook = new Set(book?.spellIds);
+  const recovery = (request.wizardSpellbookRecovery ?? []).map(normalizedSpellId);
+  if (book?.issue) block(envelope, "/wizardSpellbookRecovery", "rules.invalid_spellbook", book.issue);
+  else if (book?.recovery) {
+    const { count, maxSpellLevel: limit } = book.recovery;
+    if (recovery.length !== count) {
+      block(envelope, "/wizardSpellbookRecovery", request.wizardSpellbookRecovery ? "rules.invalid_count" : "rules.choice_required", `Restore exactly ${count} prior Wizard spell(s) of level ${limit} or lower.`);
+    }
+    const eligible = new Set(dnd5eSrdAdvancementSpells("Wizard", limit).map(({ id }) => id));
+    for (const [index, id] of recovery.entries()) {
+      if (!eligible.has(id) || alwaysPrepared.has(id) || currentSpellbook.has(id)) {
+        block(envelope, `/wizardSpellbookRecovery/${index}`, "rules.choice_not_available", "Choose distinct, missing Wizard spells available before this level. Always-prepared spells cannot fill the gap.");
+      }
+      currentSpellbook.add(id);
+    }
+  } else if (request.wizardSpellbookRecovery !== undefined) {
+    block(envelope, "/wizardSpellbookRecovery", "rules.choice_not_available", "Only an incomplete existing Wizard spellbook can be restored.");
+  }
   for (const [index, spellId] of wizardSpellbookAdditions.entries()) {
     if (currentSpellbook.has(spellId)) block(envelope, `/wizardSpellbookAdditions/${index}`, "rules.spell_already_known", `${spellId} is already in this Wizard's spellbook.`);
   }
   const resultingSpellbookSpellIds = canonicalClassName === "Wizard"
-    ? [...new Set([...currentSpellbookSpellIds, ...wizardSpellbookAdditions])]
+    ? [...new Set([...currentSpellbook, ...wizardSpellbookAdditions])]
     : [];
   if (canonicalClassName === "Wizard") {
     const resultingBook = new Set(resultingSpellbookSpellIds);
@@ -1023,10 +1098,6 @@ function spellAdvancementPlan(
     });
   }
 
-  const storedAlwaysPrepared = Array.isArray(spellcasting.alwaysPreparedSpells)
-    ? spellcasting.alwaysPreparedSpells.filter((value): value is string => typeof value === "string").map(normalizedSpellId)
-    : [];
-  const alwaysPrepared = new Set([...storedAlwaysPrepared, ...(request.serverAlwaysPreparedSpellIds ?? []).map(normalizedSpellId)]);
   preparedSpellIds.forEach((spellId, index) => {
     if (alwaysPrepared.has(spellId)) block(envelope, `/classPreparedSpellChoices/${index}`, "rules.always_prepared_excluded", `${spellId} is always prepared and does not consume normal preparation capacity.`);
   });
@@ -1060,6 +1131,7 @@ function spellAdvancementPlan(
     preparedSpellIds,
     ...(cantripIds.length ? { cantripIds } : {}),
     wizardSpellbookAdditions,
+    ...(recovery.length ? { wizardSpellbookRecovery: recovery } : {}),
     resultingSpellbookSpellIds,
     materializedSpellIds,
     spellGrants: materializedSpellIds.map((compendiumEntryId) => ({
@@ -1076,7 +1148,7 @@ function spellAdvancementPlan(
   };
 }
 
-function previewAdvancement(request: Dnd5eSrdAdvancementPreviewRequest, envelope: Dnd5eSrdRulesPreviewEnvelope): Dnd5eSrdRulesPreviewEnvelope {
+function previewAdvancement(request: Dnd5eSrdAdvancementPreviewRequest, envelope: Dnd5eSrdRulesPreviewEnvelope, spellItems: readonly Item[]): Dnd5eSrdRulesPreviewEnvelope {
   if (envelope.blockers.length > 0) return finalize(envelope);
   const raw = request as unknown as Record<string, unknown>;
   if (raw.optionId !== undefined && typeof raw.optionId !== "string") block(envelope, "/optionId", "schema.string", "Advancement option id must be a string.");
@@ -1087,6 +1159,9 @@ function previewAdvancement(request: Dnd5eSrdAdvancementPreviewRequest, envelope
   }
   if (raw.classCantripChoices !== undefined && (!Array.isArray(raw.classCantripChoices) || raw.classCantripChoices.some((value) => typeof value !== "string" || !value.trim()))) {
     block(envelope, "/classCantripChoices", "schema.string_array", "New cantrip choices must be a list of non-empty spell identifiers.");
+  }
+  if (raw.wizardSpellbookRecovery !== undefined && (!Array.isArray(raw.wizardSpellbookRecovery) || raw.wizardSpellbookRecovery.some((id) => typeof id !== "string" || !id.trim()))) {
+    block(envelope, "/wizardSpellbookRecovery", "schema.string_array", "Wizard spellbook recovery must be a list of non-empty spell identifiers.");
   }
   if (raw.wizardSpellbookAdditions !== undefined && (!Array.isArray(raw.wizardSpellbookAdditions) || raw.wizardSpellbookAdditions.some((value) => typeof value !== "string" || !value.trim()))) {
     block(envelope, "/wizardSpellbookAdditions", "schema.string_array", "Wizard spellbook additions must be a list of non-empty spell identifiers.");
@@ -1173,7 +1248,7 @@ function previewAdvancement(request: Dnd5eSrdAdvancementPreviewRequest, envelope
   if (request.hitPointMode === "roll" && request.hitPointRoll === undefined) {
     envelope.serverRolls.push({ id: "advancement.hit-points", path: "/hitPointRoll", formula: `1${dnd5eSrdClassHitDieSize(className, request.actor)}`, reason: `Roll ${className} Hit Points on the server.` });
   }
-  const spellPlan = spellAdvancementPlan(request, className, nextClassLevel, envelope);
+  const spellPlan = spellAdvancementPlan(request, className, nextClassLevel, envelope, spellItems);
   if (envelope.blockers.length > 0 || envelope.serverRolls.length > 0) return finalize(envelope);
   try {
     const actor = cloneValue(request.actor);
@@ -1454,9 +1529,9 @@ function previewTypedDamage(request: Dnd5eSrdTypedDamagePreviewRequest, envelope
  * Produces a deterministic proposal only. It never persists, timestamps, or
  * mutates the supplied actor/items. A blocked envelope is not safe to apply.
  */
-export function previewDnd5eSrdRules(request: Dnd5eSrdRulesPreviewRequest): Dnd5eSrdRulesPreviewEnvelope {
+export function previewDnd5eSrdRules(request: Dnd5eSrdRulesPreviewRequest, context: { spellItems?: readonly Item[] } = {}): Dnd5eSrdRulesPreviewEnvelope {
   const envelope = baseEnvelope(request);
-  if (request.operation === "advancement") return previewAdvancement(request, envelope);
+  if (request.operation === "advancement") return previewAdvancement(request, envelope, context.spellItems ?? []);
   if (request.operation === "rest") return previewRest(request, envelope);
   return previewTypedDamage(request, envelope);
 }

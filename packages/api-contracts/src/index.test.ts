@@ -756,6 +756,7 @@ describe("api contracts", () => {
     expect(openApiSpec.components.schemas.Dnd5eSrdRulesPreviewRequest.oneOf[0]).toMatchObject({
       properties: {
         fightingStyle: { type: "string" },
+        wizardSpellbookRecovery: { type: "array", minItems: 1, maxItems: 23, uniqueItems: true },
         wizardSpellbookAdditions: { type: "array", maxItems: 6, uniqueItems: true },
         classPreparedSpellChoices: { type: "array", maxItems: 25, uniqueItems: true },
       },

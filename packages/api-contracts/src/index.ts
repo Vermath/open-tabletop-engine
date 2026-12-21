@@ -12149,6 +12149,14 @@ const componentSchemas = {
             uniqueItems: true,
             items: { type: "string", minLength: 1, maxLength: 120 },
           },
+          wizardSpellbookRecovery: {
+            type: "array",
+            description: "Recover only the prior Wizard spellbook gap offered on this class path, separate from new additions.",
+            minItems: 1,
+            maxItems: 23,
+            uniqueItems: true,
+            items: { type: "string", minLength: 1, maxLength: 120 },
+          },
           wizardSpellbookAdditions: {
             type: "array",
             maxItems: 6,

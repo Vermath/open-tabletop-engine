@@ -198,6 +198,66 @@ describe("reviewed D&D spell advancement API", () => {
     }
   });
 
+  it("repairs a legacy starter Wizard on explicit review, keeping Shield and both ordinary additions", async () => {
+    const store = new MemoryStateStore();
+    const app = await buildApp({ store });
+    const headers = (key: string) => ({ ...gmHeaders, "idempotency-key": key });
+    try {
+      const created = await app.inject({ method: "POST", url: characterRoute, headers: headers("create-legacy-wizard"),
+        payload: { templateId: "wizard", name: "Legacy Wizard" } });
+      expect(created.statusCode, created.body).toBe(200);
+      const actor = created.json().actor as Actor;
+      const base = `/api/v1/campaigns/${actor.campaignId}/systems/${actor.systemId}/actors/${actor.id}`;
+      const catalog = await app.inject({ method: "GET", url: base + "/advancement", headers: gmHeaders });
+      expect(catalog.statusCode, catalog.body).toBe(200);
+      expect(catalog.json().spellAdvancement.paths).toContainEqual(expect.objectContaining({
+        className: "Wizard", nextClassLevel: 2, spellbookAdditions: 2,
+        wizardBook: { spellIds: ["shield"], recovery: { count: 5, maxSpellLevel: 1 } },
+      }));
+      const shield = spellByEntryId(store, actor, "shield")!;
+      const before = structuredClone(actorSpells(store, actor));
+      const recover = ["alarm", "burning-hands", "charm-person", "detect-magic", "magic-missile"];
+      const learn = ["disguise-self", "find-familiar"];
+      const prepared = ["shield", "alarm", "burning-hands", ...learn];
+      const preview = (key: string, wizardSpellbookRecovery?: string[]) => app.inject({
+        method: "POST", url: base + "/rules-preview", headers: headers(key),
+        payload: { operation: "advancement", prepare: true, hitPointMode: "fixed", wizardSpellbookRecovery,
+          wizardSpellbookAdditions: learn, classPreparedSpellChoices: prepared },
+      });
+      const invalid = await preview("bad-book", [...recover.slice(0, 4), "shield"]);
+      expect(invalid.json().blockers).toContainEqual(expect.objectContaining({ path: "/wizardSpellbookRecovery/4" }));
+      expect(store.state.pendingAdvancements).toHaveLength(0);
+      const review = await preview("restore-book", recover);
+      expect(review.statusCode, review.body).toBe(200);
+      expect(review.json()).toMatchObject({
+        status: "ready", preparation: { request: { wizardSpellbookRecovery: recover } },
+        details: { spellAdvancement: { wizardSpellbookRecovery: recover, wizardSpellbookAdditions: learn,
+          resultingSpellbookSpellIds: ["shield", ...recover, ...learn] } },
+      });
+      expect(actorSpells(store, actor)).toEqual(before);
+      const commit = (key: string, preparedPreviewKey: string) => app.inject({
+        method: "POST", url: base + "/advance", headers: headers(key),
+        payload: { preparedPreviewKey, expectedUpdatedAt: actor.updatedAt },
+      });
+      shield.updatedAt = new Date(Date.parse(shield.updatedAt) + 100).toISOString();
+      expect((await commit("stale-commit", "restore-book")).statusCode).toBe(409);
+      expect(actorSpells(store, actor)).toHaveLength(before.length);
+      expect((await preview("restore-again", recover)).json().status).toBe("ready");
+      const result = await commit("finish-restoring", "restore-again");
+      expect(result.statusCode, result.body).toBe(200);
+      expect((await commit("finish-restoring", "restore-again")).json()).toEqual(result.json());
+      expect(result.json().actor.data).toMatchObject({
+        level: 2, spellcasting: { spellbookSpells: ["shield", ...recover, ...learn], preparedSpells: prepared },
+      });
+      const book = actorSpells(store, actor).filter(({ data }) => data.inSpellbook);
+      expect(book).toHaveLength(8);
+      expect(spellByEntryId(store, actor, "shield")?.id).toBe(shield.id);
+      expect(book.filter(({ data }) => data.prepared)).toHaveLength(5);
+    } finally {
+      await app.close();
+    }
+  });
+
   it("atomically learns canonical Wizard spells and fills the prepared list through level 3", async () => {
     const store = new MemoryStateStore();
     const app = await buildApp({ store });

@@ -70,6 +70,7 @@ export function useCharacterAdvancement(options: AdvancementOptions) {
         ...(choices.multiclassToolId ? { multiclassToolId: choices.multiclassToolId } : {}),
         ...(choices.subclassId ? { subclassId: choices.subclassId } : {}),
         ...(choices.weaponMasteryChoices ? { weaponMasteryChoices: choices.weaponMasteryChoices } : {}),
+        ...(choices.wizardSpellbookRecovery ? { wizardSpellbookRecovery: choices.wizardSpellbookRecovery } : {}),
         ...(choices.wizardSpellbookAdditions ? { wizardSpellbookAdditions: choices.wizardSpellbookAdditions } : {}),
         ...(choices.classCantripChoices ? { classCantripChoices: choices.classCantripChoices } : {}),
         ...(choices.classPreparedSpellChoices ? { classPreparedSpellChoices: choices.classPreparedSpellChoices } : {}),

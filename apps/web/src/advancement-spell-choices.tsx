@@ -1,4 +1,4 @@
-import type { AdvancementCantrips } from "@open-tabletop/api-contracts/character-progression";
+import type { AdvancementCantrips, AdvancementWizardBook } from "@open-tabletop/api-contracts/character-progression";
 import { useState, type RefObject } from "react";
 import { formatNumber, prettyOriginId, titleCaseLabel } from "./sheet-format.js";
 
@@ -23,6 +23,7 @@ export interface AdvancementSpellPathInfo {
   preparedSpellCapacity: number;
   spellbookAdditions: number;
   cantrips?: AdvancementCantrips;
+  wizardBook?: AdvancementWizardBook;
   currentPreparedSpellIds?: string[];
   alwaysPreparedSpellIds?: string[];
   replacementLimit?: number;
@@ -59,17 +60,26 @@ export function advancementSpellSelectionStatus(
   wizardSpellbookAdditions: string[],
   existingSpellbookIds: string[] = [],
   alwaysPreparedSpellIds: string[] = [],
-  newCantripIds: string[] = []
+  newCantripIds: string[] = [],
+  recoveryIds: string[] = []
 ): AdvancementSpellSelectionStatus {
   if (!path) return { complete: true, preparedCount: 0, preparedRequired: 0, spellbookAdditionCount: 0, spellbookAdditionsRequired: 0 };
   const prepared = normalizedSpellIds(preparedSpellIds);
   const additions = normalizedSpellIds(wizardSpellbookAdditions);
-  const existingBook = new Set(normalizedSpellIds(existingSpellbookIds));
+  const existingBook = new Set(normalizedSpellIds(path.wizardBook?.spellIds ?? existingSpellbookIds));
+  const restored = normalizedSpellIds(recoveryIds);
+  const repair = path.wizardBook?.recovery;
   const alwaysPrepared = new Set(normalizedSpellIds([...alwaysPreparedSpellIds, ...(path.alwaysPreparedSpellIds ?? [])]));
   const eligible = new Set(path.eligibleSpells.map((spell) => spell.id.trim().toLowerCase()));
   let error: string | undefined;
   const cantrips = normalizedSpellIds(newCantripIds);
-  if (newCantripIds.length && (!path.cantrips || cantrips.some((id) => !path.cantrips!.options.some((entry) => entry.id === id)))) {
+  if (path.wizardBook?.issue) error = path.wizardBook.issue;
+  else if (restored.length !== recoveryIds.length) error = "Restored spells cannot repeat or be blank.";
+  else if (repair && restored.length !== repair.count) error = `Restore ${repair.count} missing Wizard spell${repair.count === 1 ? "" : "s"} first.`;
+  else if (restored.some((id) => !repair || existingBook.has(id) || alwaysPrepared.has(id) || additions.includes(id) ||
+    !path.eligibleSpells.some((spell) => spell.id === id && spell.level <= repair.maxSpellLevel))) {
+    error = "Restore different Wizard spells that were available before this level.";
+  } else if (newCantripIds.length && (!path.cantrips || cantrips.some((id) => !path.cantrips!.options.some((entry) => entry.id === id)))) {
     error = "Choose available cantrips from this class.";
   } else if (newCantripIds.length && (cantrips.length !== newCantripIds.length || cantrips.length !== path.cantrips?.additions)) {
     error = `Choose exactly ${path.cantrips!.additions} new ${path.className} cantrips or leave them all clear.`;
@@ -81,7 +91,7 @@ export function advancementSpellSelectionStatus(
   else if (prepared.length !== path.preparedSpellCapacity) error = `Choose exactly ${formatNumber(path.preparedSpellCapacity)} normal ${path.className} prepared spell${path.preparedSpellCapacity === 1 ? "" : "s"}.`;
   else if (prepared.some((spellId) => alwaysPrepared.has(spellId))) error = "Always-prepared spells do not consume normal preparation capacity.";
   else if (path.acquisitionMode === "spellbook") {
-    const resultingBook = new Set([...existingBook, ...additions]);
+    const resultingBook = new Set([...existingBook, ...restored, ...additions]);
     if (prepared.some((spellId) => !resultingBook.has(spellId))) error = "Wizard prepared spells must come from the resulting spellbook.";
   } else if (prepared.some((spellId) => !eligible.has(spellId))) error = `Choose prepared spells from the eligible ${path.className} spell list.`;
   if (!error && path.replacementLimit !== undefined) {
@@ -102,14 +112,54 @@ export function advancementSpellSelectionStatus(
 }
 
 export function advancementSpellChoicePayload(
-  path: AdvancementSpellPathInfo | undefined, preparedSpellIds: string[], wizardSpellbookAdditions: string[], cantripIds: string[] = []
-): { classPreparedSpellChoices?: string[]; wizardSpellbookAdditions?: string[]; classCantripChoices?: string[] } {
+  path: AdvancementSpellPathInfo | undefined, preparedSpellIds: string[], wizardSpellbookAdditions: string[], cantripIds: string[] = [], recoveryIds: string[] = []
+): { classPreparedSpellChoices?: string[]; wizardSpellbookAdditions?: string[]; wizardSpellbookRecovery?: string[]; classCantripChoices?: string[] } {
   if (!path) return {};
   return {
     classPreparedSpellChoices: normalizedSpellIds(preparedSpellIds),
     ...(cantripIds.length ? { classCantripChoices: normalizedSpellIds(cantripIds) } : {}),
+    ...(recoveryIds.length ? { wizardSpellbookRecovery: normalizedSpellIds(recoveryIds) } : {}),
     ...(path.spellbookAdditions > 0 ? { wizardSpellbookAdditions: normalizedSpellIds(wizardSpellbookAdditions) } : {})
   };
+}
+
+const matches = (spell: AdvancementEligibleSpell, search: string) => !search.trim() || [spell.name, spell.id, spell.school ?? "", String(spell.level)].some((value) => value.toLowerCase().includes(search.trim().toLowerCase()));
+const toggle = (current: string[], spellId: string, checked: boolean, maximum: number): string[] => {
+  if (!checked) return current.filter((candidate) => candidate !== spellId);
+  return current.includes(spellId) || current.length >= maximum ? current : [...current, spellId];
+};
+
+function WizardSpellPicker(props: {
+  selected: string[];
+  count: number;
+  options: AdvancementEligibleSpell[];
+  recovery?: boolean;
+  invalid?: boolean;
+  firstRef?: RefObject<HTMLInputElement | null>;
+  onChange?(ids: string[]): void;
+  canChoose: boolean;
+}) {
+  const [search, setSearch] = useState("");
+  const label = props.recovery ? "Wizard spellbook recovery" : "Wizard spellbook additions";
+  const limit = props.selected.length >= props.count;
+  return <fieldset className="advancement-ability-allocation" aria-label={label}>
+    <legend>{props.recovery ? "Restore" : "Choose exactly"} {formatNumber(props.count)} {props.recovery
+      ? "missing spell" + (props.count === 1 ? "" : "s") : "new spellbook spells"} ({formatNumber(props.selected.length)}/{formatNumber(props.count)})</legend>
+    <label><span>{props.recovery ? "Search missing spells" : "Search eligible additions"}</span>
+      <input aria-label={`Search ${label}`} value={search} onChange={(event) => setSearch(event.target.value)} />
+    </label>
+    <div className="advancement-spell-grid">
+      {props.options.filter((spell) => matches(spell, search)).map((spell, index) => {
+        const checked = props.selected.includes(spell.id);
+        return <label key={spell.id}>
+          <input ref={index === 0 ? props.firstRef : undefined} aria-invalid={props.invalid} aria-describedby={props.invalid ? "advancement-error" : undefined}
+            type="checkbox" checked={checked} disabled={!props.canChoose || !props.onChange || (!checked && limit)}
+            onChange={(event) => props.onChange?.(toggle(props.selected, spell.id, event.target.checked, props.count))} />
+          <span><strong>{spell.name}</strong><small>Level {formatNumber(spell.level)}{spell.school ? ` · ${titleCaseLabel(spell.school)}` : ""}{spell.ritual ? " · ritual" : ""}</small></span>
+        </label>;
+      })}
+    </div>
+  </fieldset>;
 }
 
 export function AdvancementSpellChoices(props: {
@@ -117,6 +167,9 @@ export function AdvancementSpellChoices(props: {
   preparedSpellIds: string[];
   wizardSpellbookAdditions: string[];
   existingSpellbookIds?: string[];
+  wizardSpellbookRecovery?: string[];
+  invalidRecovery?: boolean;
+  firstRecoveryRef?: RefObject<HTMLInputElement | null>;
   alwaysPreparedSpellIds?: string[];
   canChoose: boolean;
   cantripIds?: string[];
@@ -128,30 +181,35 @@ export function AdvancementSpellChoices(props: {
   firstPreparedRef?: RefObject<HTMLInputElement | null>;
   firstSpellbookRef?: RefObject<HTMLInputElement | null>;
   onPreparedSpellIdsChange(values: string[]): void;
-  onWizardSpellbookAdditionsChange(values: string[]): void;
+  onWizardSpellbookChange(additions: string[], recovery: string[]): void;
 }) {
   const [preparedSearch, setPreparedSearch] = useState("");
-  const [spellbookSearch, setSpellbookSearch] = useState("");
-  const existingBook = normalizedSpellIds(props.existingSpellbookIds ?? []);
+  const existingBook = normalizedSpellIds(props.path.wizardBook?.spellIds ?? props.existingSpellbookIds ?? []);
+  const repair = props.path.wizardBook?.recovery;
+  const restored = props.wizardSpellbookRecovery ?? [];
   const alwaysPrepared = normalizedSpellIds([...(props.alwaysPreparedSpellIds ?? []), ...(props.path.alwaysPreparedSpellIds ?? [])]);
   const cantrips = props.path.cantrips;
   const cantripIds = props.cantripIds ?? [];
-  const status = advancementSpellSelectionStatus(props.path, props.preparedSpellIds, props.wizardSpellbookAdditions, existingBook, alwaysPrepared, cantripIds);
+  const status = advancementSpellSelectionStatus(props.path, props.preparedSpellIds, props.wizardSpellbookAdditions, existingBook, alwaysPrepared, cantripIds, restored);
   const eligibleById = new Map(props.path.eligibleSpells.map((spell) => [spell.id.toLowerCase(), spell]));
   const selectedAdditions = normalizedSpellIds(props.wizardSpellbookAdditions);
   const preparedCandidates: AdvancementEligibleSpell[] = props.path.acquisitionMode === "spellbook"
-    ? normalizedSpellIds([...existingBook, ...selectedAdditions]).map((id) => eligibleById.get(id) ?? { id, name: prettyOriginId(id), level: 1, ritual: false, classes: [props.path.className], source: "character spellbook" })
+    ? normalizedSpellIds([...existingBook, ...restored, ...selectedAdditions]).map((id) => eligibleById.get(id) ?? { id, name: prettyOriginId(id), level: 1, ritual: false, classes: [props.path.className], source: "character spellbook" })
     : props.path.eligibleSpells;
   const prior = previousChoices(props.path, new Set(alwaysPrepared));
   const keep = normalizedSpellIds([...props.preparedSpellIds, ...prior]);
   const canKeep = keep.length > props.preparedSpellIds.length && keep.length <= props.path.preparedSpellCapacity
     && prior.every((id) => preparedCandidates.some((spell) => spell.id === id));
-  const spellbookCandidates = props.path.eligibleSpells.filter((spell) => !existingBook.includes(spell.id.toLowerCase()));
-  const matches = (spell: AdvancementEligibleSpell, search: string) => !search.trim() || [spell.name, spell.id, spell.school ?? "", String(spell.level)].some((value) => value.toLowerCase().includes(search.trim().toLowerCase()));
-  const toggle = (current: string[], spellId: string, checked: boolean, maximum: number): string[] => {
-    if (!checked) return current.filter((candidate) => candidate !== spellId);
-    return current.includes(spellId) || current.length >= maximum ? current : [...current, spellId];
-  };
+  const spellbookCandidates = props.path.eligibleSpells.filter((spell) => !existingBook.includes(spell.id.toLowerCase()) && (!repair || !alwaysPrepared.includes(spell.id.toLowerCase())));
+  const recoveryOptions = repair ? spellbookCandidates.filter((spell) => spell.level <= repair.maxSpellLevel && !selectedAdditions.includes(spell.id)) : [];
+  const additionOptions = spellbookCandidates.filter((spell) => !restored.includes(spell.id));
+  // A saved choice may no longer have a checkbox after another editor changes the book.
+  const keptRecovery = restored.filter((id) => recoveryOptions.some((spell) => spell.id === id));
+  const keptAdditions = selectedAdditions.filter((id) => additionOptions.some((spell) => spell.id === id));
+  const outdated = props.path.acquisitionMode === "spellbook" && (
+    keptRecovery.length !== restored.length || keptAdditions.length !== selectedAdditions.length ||
+    props.preparedSpellIds.some((id) => alwaysPrepared.includes(id) || !preparedCandidates.some((spell) => spell.id === id))
+  );
   const modeLabel = props.path.acquisitionMode === "spellbook" ? "Wizard spellbook"
     : props.path.acquisitionMode === "prepared-long-rest" ? "Prepared after a Long Rest" : "Prepared on class advancement";
   return (
@@ -174,18 +232,23 @@ export function AdvancementSpellChoices(props: {
           </label>;
         })}</div>
       </fieldset>}
-      {props.path.spellbookAdditions > 0 && (
-        <fieldset className="advancement-ability-allocation" aria-label="Wizard spellbook additions">
-          <legend>Choose exactly {formatNumber(props.path.spellbookAdditions)} new spellbook spells ({formatNumber(status.spellbookAdditionCount)}/{formatNumber(status.spellbookAdditionsRequired)})</legend>
-          <label><span>Search eligible additions</span><input aria-label="Search Wizard spellbook additions" value={spellbookSearch} onChange={(event) => setSpellbookSearch(event.target.value)} /></label>
-          <div className="advancement-spell-grid">
-            {spellbookCandidates.filter((spell) => matches(spell, spellbookSearch)).map((spell, index) => {
-              const checked = props.wizardSpellbookAdditions.includes(spell.id);
-              return <label key={spell.id}><input ref={index === 0 ? props.firstSpellbookRef : undefined} aria-invalid={props.invalidSpellbook} aria-describedby={props.invalidSpellbook ? "advancement-error" : undefined} type="checkbox" checked={checked} disabled={!props.canChoose || (!checked && props.wizardSpellbookAdditions.length >= props.path.spellbookAdditions)} onChange={(event) => props.onWizardSpellbookAdditionsChange(toggle(props.wizardSpellbookAdditions, spell.id, event.target.checked, props.path.spellbookAdditions))} /><span><strong>{spell.name}</strong><small>Level {formatNumber(spell.level)}{spell.school ? ` · ${titleCaseLabel(spell.school)}` : ""}{spell.ritual ? " · ritual" : ""}</small></span></label>;
-            })}
-          </div>
-        </fieldset>
-      )}
+      {outdated && <div className="creator-note">
+        The book changed. Keep the choices that still fit and review the rest.{" "}
+        <button type="button" className="ghost-button small" disabled={!props.canChoose}
+          onClick={() => props.onWizardSpellbookChange(keptAdditions, keptRecovery)}>Remove outdated spell choices</button>
+      </div>}
+      {repair && <>
+        <p className="creator-note">
+          Your spellbook is too small to prepare the next level’s spells. Restore missing spells up to spell level {formatNumber(repair.maxSpellLevel)} from your previous Wizard levels.
+          {" "}This keeps your existing book and leaves both new choices available.
+        </p>
+        <WizardSpellPicker recovery count={repair.count} selected={restored}
+          options={recoveryOptions} canChoose={props.canChoose} firstRef={props.firstRecoveryRef} invalid={props.invalidRecovery}
+          onChange={(ids) => props.onWizardSpellbookChange(selectedAdditions, ids)} />
+      </>}
+      {props.path.spellbookAdditions > 0 && <WizardSpellPicker count={props.path.spellbookAdditions} selected={props.wizardSpellbookAdditions}
+        options={additionOptions} canChoose={props.canChoose} firstRef={props.firstSpellbookRef} invalid={props.invalidSpellbook}
+        onChange={(ids) => props.onWizardSpellbookChange(ids, restored)} />}
       <fieldset className="advancement-ability-allocation" aria-label={`${props.path.className} prepared spells`}>
         <legend>Choose exactly {formatNumber(props.path.preparedSpellCapacity)} normal prepared spells ({formatNumber(status.preparedCount)}/{formatNumber(status.preparedRequired)})</legend>
         {prior.length > 0 && <>

@@ -11,7 +11,7 @@ import {
   dnd5eSrdCriticalOutcomesForCombatAction,
   type SystemRollPoolEffectResult, type SystemRollEffectResult,
 } from "./pending-combat-action.js";
-import { alwaysPreparedAtNextLevel, dnd5eSrdAdvancementPath, dnd5eSrdServerRestHitDice } from "./actor-advancement.js";
+import { advancementSpellContext, dnd5eSrdAdvancementPath, dnd5eSrdServerRestHitDice } from "./actor-advancement.js";
 import { registerActorProgressionRoutes } from "./actor-progression-routes.js";
 import { registerSpellPreparationRoutes } from "./spell-preparation-routes.js";
 import { actorReviewReplayDenial, dndUndoPayloadForUser, readableActorRoll } from "./actor-review-access.js";
@@ -8803,6 +8803,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       if (body.featId !== undefined && typeof body.featId !== "string") return "Advancement featId must be a string";
       if (body.weaponMasteryChoices !== undefined && (!Array.isArray(body.weaponMasteryChoices) || body.weaponMasteryChoices.some((weaponId) => typeof weaponId !== "string" || !weaponId.trim()))) return "Advancement weaponMasteryChoices must contain non-empty weapon IDs";
       if (body.classCantripChoices !== undefined && (!Array.isArray(body.classCantripChoices) || body.classCantripChoices.some((id) => typeof id !== "string" || !id.trim()))) return "Advancement classCantripChoices must contain non-empty spell IDs";
+      if (body.wizardSpellbookRecovery !== undefined && (!Array.isArray(body.wizardSpellbookRecovery) || body.wizardSpellbookRecovery.some((id) => typeof id !== "string" || !id.trim()))) return "Advancement wizardSpellbookRecovery must contain non-empty spell IDs";
       if (body.wizardSpellbookAdditions !== undefined && (!Array.isArray(body.wizardSpellbookAdditions) || body.wizardSpellbookAdditions.some((spellId) => typeof spellId !== "string" || !spellId.trim()))) return "Advancement wizardSpellbookAdditions must contain non-empty spell IDs";
       if (body.classPreparedSpellChoices !== undefined && (!Array.isArray(body.classPreparedSpellChoices) || body.classPreparedSpellChoices.some((spellId) => typeof spellId !== "string" || !spellId.trim()))) return "Advancement classPreparedSpellChoices must contain non-empty spell IDs";
       if (body.serverAlwaysPreparedSpellIds !== undefined) return "Advancement always-prepared spell state is server-owned";
@@ -8850,8 +8851,11 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (body.operation === "advancement") {
       let advancementRoll: ReturnType<typeof rollFormula> | undefined;
       const preparedBody: Omit<Dnd5eSrdAdvancementPreviewRequest, "actor" | "serverAlwaysPreparedSpellIds"> = { ...previewBody } as Omit<Dnd5eSrdAdvancementPreviewRequest, "actor" | "serverAlwaysPreparedSpellIds">;
-      const spellChoicesRequested = preparedBody.classCantripChoices !== undefined || preparedBody.wizardSpellbookAdditions !== undefined || preparedBody.classPreparedSpellChoices !== undefined;
-      const serverAlwaysPreparedSpellIds = spellChoicesRequested ? alwaysPreparedAtNextLevel(store, actor) : [];
+      const spellChoicesRequested = preparedBody.wizardSpellbookRecovery !== undefined || preparedBody.classCantripChoices !== undefined || preparedBody.wizardSpellbookAdditions !== undefined || preparedBody.classPreparedSpellChoices !== undefined;
+      const spells = spellChoicesRequested ? advancementSpellContext(store, actor) : undefined;
+      const previewAdvancement = () => previewDnd5eSrdRules({
+        ...preparedBody, actor, ...(spells ? { serverAlwaysPreparedSpellIds: spells.alwaysPreparedSpellIds } : {}),
+      }, spells);
       if (body.prepare === true) {
         const idempotencyKey = opaqueHeaderText(request.headers["idempotency-key"]);
         if (!idempotencyKey) return badRequest(reply, "Prepared advancement preview requires an Idempotency-Key header");
@@ -8862,7 +8866,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
           advancementRoll = rollFormula(`1${dnd5eSrdClassHitDieSize(path.className, actor)}`);
           preparedBody.hitPointRoll = advancementRoll.total;
         }
-        const preview = previewDnd5eSrdRules({ ...preparedBody, actor, ...(spellChoicesRequested ? { serverAlwaysPreparedSpellIds } : {}) });
+        const preview = previewAdvancement();
         const durableIncompleteChoice = preview.status === "blocked" && preview.blockers.length > 0 && preview.blockers.every((blocker) => blocker.code === "rules.choice_required");
         const previous = store.state.pendingAdvancements.find((candidate) => candidate.actorId === actor.id);
         const pendingAdvancement: Dnd5eSrdPendingAdvancement | undefined = preview.status === "ready" || durableIncompleteChoice ? { id: previous?.id ?? createId("padv"), campaignId: actor.campaignId, actorId: actor.id, systemId: DND_5E_SRD_SYSTEM_ID, status: preview.status === "ready" ? "ready" : "draft", request: structuredClone(preparedBody) as unknown as Record<string, unknown>, ...(preview.status === "ready" ? { preparedPreviewKey: idempotencyKey } : {}), actorUpdatedAt: actor.updatedAt, createdByUserId: userId, createdAt: previous?.createdAt ?? nowIso(), updatedAt: previous ? nextRevisionTimestamp(previous.updatedAt) : nowIso() } : undefined;
@@ -8871,12 +8875,12 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
           appendServerAuditLog(store, userId, { campaignId: actor.campaignId, action: preview.status === "ready" ? "actor.advancementPrepared" : "actor.advancementDrafted", targetType: "actor", targetId: actor.id, before: previous ? { pendingAdvancementId: previous.id, preparedPreviewKey: previous.preparedPreviewKey } : undefined, after: { pendingAdvancementId: pendingAdvancement.id, status: pendingAdvancement.status, preparedPreviewKey: pendingAdvancement.preparedPreviewKey, actorUpdatedAt: actor.updatedAt } });
           store.save();
         }
-        const spellItemUpdatedAt = isRecord(preview.details) && isRecord(preview.details.spellAdvancement)
-          ? Object.fromEntries(actorItems(store, actor).filter((item) => item.type === "spell").map((item) => [item.id, item.updatedAt]))
+        const spellItemUpdatedAt = spells && isRecord(preview.details) && isRecord(preview.details.spellAdvancement)
+          ? Object.fromEntries(spells.spellItems.map((item) => [item.id, item.updatedAt]))
           : undefined;
         return preview.status === "ready" ? { ...preview, preparation: { preparedPreviewKey: idempotencyKey, idempotencyKey, actorUpdatedAt: actor.updatedAt, ...(spellItemUpdatedAt ? { itemUpdatedAt: spellItemUpdatedAt } : {}), request: structuredClone(preparedBody), ...(pendingAdvancement ? { pendingAdvancement } : {}), ...(advancementRoll ? { advancementRoll } : {}) } } : { ...preview, ...(pendingAdvancement ? { draft: { pendingAdvancement } } : {}) };
       }
-      return previewDnd5eSrdRules({ ...preparedBody, actor, ...(spellChoicesRequested ? { serverAlwaysPreparedSpellIds } : {}) });
+      return previewAdvancement();
     }
     if (body.operation === "rest") {
       const preparedBody: Omit<Dnd5eSrdRestPreviewRequest, "actor"> = { ...previewBody } as Omit<Dnd5eSrdRestPreviewRequest, "actor">;

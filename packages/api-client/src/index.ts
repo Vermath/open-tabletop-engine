@@ -8,7 +8,7 @@ import {
 import type { Dnd5eSrdRageActionKind } from "@open-tabletop/api-contracts";
 import type { DndWeaponTargetingInput } from "@open-tabletop/api-contracts";
 export type { DndWeaponTargetingInput } from "@open-tabletop/api-contracts";
-import type { AdvancementCantrips, AdvancementTraining, AdvancementTrainingSelection, CharacterProgression } from "@open-tabletop/api-contracts";
+import type { AdvancementCantrips, AdvancementWizardBook, AdvancementTraining, AdvancementTrainingSelection, CharacterProgression } from "@open-tabletop/api-contracts";
 import type { DndCustomContentKind, DndHomebrewApply, DndHomebrewInput, DndHomebrewPreview, DndHomebrewReceipt } from "@open-tabletop/api-contracts";
 export type { DndCustomContentKind, DndHomebrewApply, DndHomebrewInput, DndHomebrewPreview, DndHomebrewReceipt } from "@open-tabletop/api-contracts";
 import type { CampaignArchiveReview, CampaignArchiveReviewOptions } from "@open-tabletop/api-contracts";
@@ -2027,6 +2027,7 @@ export interface Dnd5eSrdAdvancementSubclassOptionInfo {
 
 export interface Dnd5eSrdSpellAdvancementPathInfo {
   cantrips?: AdvancementCantrips;
+  wizardBook?: AdvancementWizardBook;
   className: string;
   currentPreparedSpellIds?: string[];
   alwaysPreparedSpellIds?: string[];
@@ -2240,6 +2241,7 @@ type Dnd5eSrdAdvancementPreviewInput = AdvancementTrainingSelection & {
   classCantripChoices?: string[];
   /** Six canonical spells on entering Wizard, then two at each later Wizard level. */
   wizardSpellbookAdditions?: string[];
+  wizardSpellbookRecovery?: string[];
   /** Complete normal prepared-spell list for the advanced class after advancement. */
   classPreparedSpellChoices?: string[];
 };
@@ -2368,6 +2370,7 @@ export interface Dnd5eSrdRulesPreviewResult {
       preparedSpellIds: string[];
       cantripIds?: string[];
       wizardSpellbookAdditions: string[];
+      wizardSpellbookRecovery?: string[];
       resultingSpellbookSpellIds: string[];
       materializedSpellIds: string[];
       spellGrants: Array<{ compendiumEntryId: string; itemData: Record<string, unknown> }>;

@@ -14,6 +14,13 @@ export interface AdvancementTrainingSelection {
   fightingStyle?: string;
 }
 
+/** Existing, verified knowledge and a bounded repair option for older Wizard sheets. */
+export interface AdvancementWizardBook {
+  spellIds: string[];
+  recovery?: { count: number; maxSpellLevel: number };
+  issue?: string;
+}
+
 export interface AdvancementCantrips {
   additions: number;
   options: { id: string; name: string }[];

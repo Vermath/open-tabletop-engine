@@ -94,6 +94,7 @@ describe("advancement ability allocation", () => {
     expect(advancementChoiceFieldForPath("/weaponMasteryChoices/1")).toBe("weaponMastery");
     expect(advancementChoiceFieldForPath("/abilityChoices/strength")).toBe("abilityChoices");
     expect(advancementChoiceFieldForPath("/classPreparedSpellChoices/1")).toBe("preparedSpells");
+    expect(advancementChoiceFieldForPath("/wizardSpellbookRecovery/0")).toBe("spellbookRecovery");
     expect(advancementChoiceFieldForPath("/wizardSpellbookAdditions/0")).toBe("spellbookAdditions");
     expect(invalidatedAdvancementChoiceFields([
       { path: "/featId", code: "invalid", message: "Feat changed" },
