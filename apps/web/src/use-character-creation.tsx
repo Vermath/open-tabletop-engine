@@ -122,7 +122,7 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
     setCharacterCreatorOpen(true);
   }
 
-  async function updateCharacterPlan(command: CharacterPlanCommand) {
+  async function updateCharacterPlan(command: CharacterPlanCommand, onAccepted?: () => boolean) {
     if (!plannerKey || plannerKey !== planKey || !workspaceIdentityIsCurrent({ campaignId, userId: currentUserId })) {
       throw new Error("The table changed. Reopen character plans.");
     }
@@ -132,16 +132,18 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
       const attempt = beginAppendMutation(scope, command);
       const reply = await apiPost<{ updated: true }>(`/api/v1/campaigns/${encodeURIComponent(campaignId)}/character-plans`, command,
         { idempotencyKey: attempt.idempotencyKey, signal: request.controller.signal });
-      if (!reply?.updated || !workspaceBoundRequestIsCurrent(request)) throw new Error("Reopen character plans to check this change.");
+      if (reply?.updated !== true || !workspaceBoundRequestIsCurrent(request)) throw new Error("Reopen character plans to check this change.");
       completeAppendMutation(scope, attempt);
       let message = command.action === "send" ? "Character plan sent to the GM" :
         command.action === "return" ? "Feedback sent to the player" : "Character plan withdrawn";
+      // The GM can approve this plan while the next snapshot is still in flight.
+      if (command.action === "send" && onAccepted?.() === false) message += ". Check your local draft before sending again";
       try {
         await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
       } catch {
         message += ". Reload for the latest plans.";
       }
-      // A resolved update lets the editor clear its local draft and close.
+      // Only close the original editor if its table is still active.
       if (!workspaceBoundRequestIsCurrent(request)) throw new Error("Reopen character plans to check this change.");
       setStatus(message);
     } finally {

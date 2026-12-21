@@ -5,6 +5,8 @@ import * as api from "./api.js";
 import { createBlankCanvasDemoSnapshot } from "./blank-canvas-demo.js";
 import type { CharacterImportDialog } from "./character-import-dialog.js";
 import type { CharacterCreatorDialog } from "./character-creator-dialog.js";
+import { characterDraftStore } from "./character-draft-store.js";
+import { planDraft, planEditor, sendCharacterPlan } from "./character-plan.js";
 import { abilityRollFormula } from "@open-tabletop/api-contracts/character-scores";
 import { useCharacterCreation } from "./use-character-creation.js";
 import { useWorkspaceRequests, type RefreshWorkspace, type WorkspaceRequests } from "./use-workspace-requests.js";
@@ -69,7 +71,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it.each(["account", "abort", "current"])("only lets a confirmed plan close its own editor after a refresh · %s", async (change) => {
+async function playerTable() {
   const t = table();
   t.deviceSeat.role = "player";
   t.deviceSeat.permissions = ["campaign.read", "actor.read", "actor.updateOwned"];
@@ -77,6 +79,52 @@ it.each(["account", "abort", "current"])("only lets a confirmed plan close its o
   await t.render().openCharacterCreator(true);
   renderToStaticMarkup(t.render().renderCharacterDialogs());
   expect(creator.planning?.gm).toBe(false);
+  return t;
+}
+
+it.each(["saved", "other tab", "failed", "changed seat"])("retires only the acknowledged player draft before the next snapshot · %s", async (change) => {
+  const t = await playerTable();
+  const values = new Map<string, string>();
+  const open = () => characterDraftStore(t.deviceSeat, {
+    getItem: (key) => values.get(key) ?? null,
+    setItem: (key, value) => { values.set(key, value); },
+    removeItem: (key) => { values.delete(key); }
+  }, true);
+  const submitted = { templateId: template.id, name: "Juniper" };
+  const newer = planDraft({ ...submitted, name: "Hazel" }, t.userId);
+  const local = open();
+  expect(local.change(planDraft(submitted, t.userId))).toBe("saved");
+  const saved = open().initial;
+  if (change === "failed") t.post.mockRejectedValueOnce(new Error("Offline"));
+  else t.post.mockResolvedValueOnce({ updated: true });
+
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  t.refresh.mockImplementationOnce(async () => { await held; return createBlankCanvasDemoSnapshot(); });
+  const sent = sendCharacterPlan(planEditor(creator.planning!), submitted, local.discard);
+  expect(open().initial).toEqual(saved);
+  if (change === "changed seat") t.seat.userId = "other";
+  if (change === "failed" || change === "changed seat") {
+    await expect(sent).rejects.toThrow(change === "failed" ? "Offline" : "Reopen character plans");
+    expect(t.refresh).not.toHaveBeenCalled();
+    expect(open().initial).toEqual(saved);
+    return;
+  }
+  if (change === "other tab") expect(open().change(newer)).toBe("saved");
+  await vi.waitFor(() => expect(t.refresh).toHaveBeenCalledOnce());
+  if (change === "saved") {
+    expect(open().initial.status).toBe("missing");
+    expect(open().change(newer)).toBe("saved");
+  }
+  expect(open().initial).toMatchObject({ status: "ready", value: newer });
+  release();
+  await sent;
+  expect(open().initial).toMatchObject({ status: "ready", value: newer });
+  expect(t.post).toHaveBeenCalledOnce();
+});
+
+it.each(["account", "abort", "current"])("only lets a confirmed plan close its own editor after a refresh · %s", async (change) => {
+  const t = await playerTable();
   t.post.mockResolvedValueOnce({ updated: true });
   t.refresh.mockImplementationOnce(async () => {
     if (change === "account") {

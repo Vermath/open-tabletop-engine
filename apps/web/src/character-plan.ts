@@ -8,7 +8,7 @@ export interface CharacterPlanAccess {
   gm: boolean;
   seat: CampaignMemberInfo;
   plans: CharacterPlan[];
-  update(command: CharacterPlanCommand): Promise<void>;
+  update(command: CharacterPlanCommand, onAccepted?: () => boolean): Promise<void>;
 }
 
 export interface PlanEditor {
@@ -34,13 +34,13 @@ export function planChoices(templateId: string, input: CharacterCreateInput): Ch
   return validCharacterPlanChoices(choices) ? choices : undefined;
 }
 
-export function sendCharacterPlan(editor: PlanEditor, choices: CharacterPlanChoices) {
+export function sendCharacterPlan(editor: PlanEditor, choices: CharacterPlanChoices, onAccepted?: () => boolean) {
   const { access, stale, original } = editor;
   if (access.gm || stale || !access.seat.active || access.seat.role !== "player") throw new Error("Reopen your character plan before sending.");
   return access.update({
     action: "send", memberId: access.seat.id, memberUpdatedAt: access.seat.updatedAt,
     expectedUpdatedAt: original?.updatedAt ?? null, ...(original && { replaces: original.id }), choices
-  });
+  }, onAccepted);
 }
 
 const format = "open-tabletop.character-plan";

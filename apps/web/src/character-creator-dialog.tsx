@@ -1124,9 +1124,9 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
   if (reviewing && feedback.trim()) validationIssues.push({ step: "Finish", message: "Send or clear your feedback before approving." });
 
   useEffect(() => {
-    if (!draftTouched || unconfirmed || reviewing) return;
+    if (!draftTouched || unconfirmed || reviewing || creating) return;
     setDraftSaveStatus(store.change(JSON.parse(draftFingerprint) as StoredCharacterCreatorDraft));
-  }, [draftFingerprint, store, draftTouched, unconfirmed, reviewing]);
+  }, [draftFingerprint, store, draftTouched, unconfirmed, reviewing, creating]);
   useLayoutEffect(() => {
     if (error) bodyRef.current?.querySelector<HTMLElement>(".creator-error[role=alert]")?.scrollIntoView({ block: "nearest" });
   }, [error]);
@@ -1178,7 +1178,8 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
     if (!template || creating || (!unconfirmed && validationIssues.length > 0)) return;
     if (editor && planning) {
       if (!exportable || editor.stale) return;
-      if (store.change(draftSnapshot) === "conflict") {
+      const saved = store.change(draftSnapshot);
+      if (saved === "conflict") {
         setDraftSaveStatus("conflict");
         setError("Another tab changed your draft. Download this plan or reopen to review its copy.");
         return;
@@ -1186,8 +1187,7 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
       setCreating(true);
       setError("");
       try {
-        await sendCharacterPlan(editor, exportable);
-        store.change();
+        await sendCharacterPlan(editor, exportable, () => saved === "saved" && store.discard());
         props.onClose();
       } catch (reason) {
         setCreating(false);

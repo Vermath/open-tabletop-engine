@@ -73,9 +73,10 @@ describe("character plans", () => {
 
   it("binds replacement to the reviewed proposal and never silently switches to another revision", async () => {
     const access = { seat, gm: false, plans: [original], update: vi.fn().mockResolvedValue(undefined) };
-    await sendCharacterPlan(planEditor(access, original), choices);
+    const accepted = vi.fn(() => true);
+    await sendCharacterPlan(planEditor(access, original), choices, accepted);
     expect(access.update).toHaveBeenCalledWith({ action: "send", memberId: seat.id, memberUpdatedAt: seat.updatedAt,
-      expectedUpdatedAt: original.updatedAt, replaces: original.id, choices });
+      expectedUpdatedAt: original.updatedAt, replaces: original.id, choices }, accepted);
     expect(() => sendCharacterPlan(planEditor(access), choices)).toThrow("Reopen");
     for (const plans of [[], [{ ...original, updatedAt: "new" }], [{ ...original, id: "new" }]]) {
       expect(() => sendCharacterPlan(planEditor({ ...access, plans }, original), choices)).toThrow("Reopen");
