@@ -120,10 +120,17 @@ export function dnd5eSrdServerRestHitDice(actor: Actor, selections: Array<{ clas
   return planRestHitDice(actor, selections).map(({ className, formula }) => ({ className, roll: rollFormula(formula).total }));
 }
 
+// Keep stale choices available for recovery or cancellation. Only commit needs the original sheet revision.
+export function pendingAdvancementForActor(store: StateStore, actor: Actor) {
+  return store.state.pendingAdvancements.find((entry) =>
+    entry.actorId === actor.id && entry.campaignId === actor.campaignId && entry.systemId === actor.systemId,
+  );
+}
+
 export function actorAdvancementInfo(store: StateStore, actor: Actor, includeProgression = false) {
   const options = advancementOptionsForActor(actor);
   if (actor.systemId !== DND_5E_SRD_SYSTEM_ID) return { actorId: actor.id, options };
-  const pendingAdvancement = store.state.pendingAdvancements.find((candidate) => candidate.actorId === actor.id);
+  const pendingAdvancement = pendingAdvancementForActor(store, actor);
   const summary = {
     actorId: actor.id,
     options,

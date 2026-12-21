@@ -26,6 +26,92 @@ function addHero(store: MemoryStateStore, data: Actor["data"] = {}): Actor {
 }
 
 describe("D&D class-aware planning and reviewed advancement", () => {
+  it("cancels an obsolete review using the current sheet revision without committing it or reverting HP", async () => {
+    const store = new MemoryStateStore();
+    const actor = addHero(store, { class: "Monk", classes: [{ className: "Monk", level: 1 }], hp: { current: 8, max: 12 } });
+    const app = await buildApp({ store });
+    try {
+      const preparedPreviewKey = "before-hp-edit";
+      const preview = await app.inject({
+        method: "POST", url: base + "/rules-preview", headers: headers(preparedPreviewKey),
+        payload: { operation: "advancement", prepare: true, hitPointMode: "fixed" },
+      });
+      expect(preview.json().status, preview.body).toBe("ready");
+      const pending = preview.json().preparation.pendingAdvancement;
+      const changed = await app.inject({
+        method: "POST", url: base + "/combat-vitals", headers: headers("heal-after-review"),
+        payload: { kind: "healing", amount: 1, expectedActorUpdatedAt: pending.actorUpdatedAt },
+      });
+      expect(changed.statusCode, changed.body).toBe(200);
+      const updated = changed.json().actor as Actor;
+      expect(updated.updatedAt).not.toBe(pending.actorUpdatedAt);
+      const read = async () => (await app.inject({ method: "GET", url: base + "/advancement", headers: gm })).json().pendingAdvancement;
+      expect(await read()).toEqual(pending);
+      const advance = (key: string) => app.inject({
+        method: "POST", url: base + "/advance", headers: headers(key),
+        payload: { preparedPreviewKey, expectedUpdatedAt: updated.updatedAt },
+      });
+      const cancel = (key: string, expectedUpdatedAt: string, auth = gm) => app.inject({
+        method: "DELETE", url: base + "/advancement/pending", headers: { ...headers(key), ...auth },
+        payload: { pendingAdvancementId: pending.id, expectedUpdatedAt },
+      });
+      expect((await advance("advance-after-edit")).statusCode).toBe(409);
+      expect((await cancel("cancel-other-seat", updated.updatedAt, player)).statusCode).toBe(403);
+      const stale = await cancel("cancel-before-edit", pending.actorUpdatedAt);
+      expect(stale.statusCode).toBe(409);
+      expect(stale.json()).toMatchObject({ expectedUpdatedAt: pending.actorUpdatedAt, currentUpdatedAt: updated.updatedAt });
+      expect(await read()).toEqual(pending);
+      const cancelled = await cancel("cancel-after-edit", updated.updatedAt);
+      expect(cancelled.statusCode, cancelled.body).toBe(200);
+      expect(cancelled.json()).toEqual({ cancelled: true, actorId: actor.id, pendingAdvancementId: pending.id });
+      expect((await cancel("cancel-after-edit", updated.updatedAt)).json()).toEqual(cancelled.json());
+      expect(await read()).toBeUndefined();
+      expect((await advance("advance-after-cancel")).statusCode).toBe(409);
+      expect(actor.updatedAt).toBe(updated.updatedAt);
+      expect(actor.data).toMatchObject({ level: 1, hp: { current: 9, max: 12 } });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("keeps a replacement review safe from a different tab on the same sheet revision", async () => {
+    const store = new MemoryStateStore();
+    const actor = addHero(store, { class: "Monk", classes: [{ className: "Monk", level: 1 }] });
+    const app = await buildApp({ store });
+    try {
+      const review = async (key: string) => {
+        const response = await app.inject({
+          method: "POST", url: base + "/rules-preview", headers: headers(key),
+          payload: { operation: "advancement", prepare: true, hitPointMode: "fixed" },
+        });
+        expect(response.json().status, response.body).toBe("ready");
+        return response.json().preparation.pendingAdvancement;
+      };
+      const first = await review("original-review");
+      const second = await review("replacement-review");
+      expect(second.id).not.toBe(first.id);
+      expect(second.actorUpdatedAt).toBe(first.actorUpdatedAt);
+      expect(await review("replacement-review")).toEqual(second);
+      const removed = await app.inject({
+        method: "DELETE", url: base + "/advancement/pending", headers: headers("old-cancel"),
+        payload: { pendingAdvancementId: first.id, expectedUpdatedAt: actor.updatedAt },
+      });
+      expect(removed.statusCode).toBe(409);
+      const advance = (preparedPreviewKey: string) => app.inject({
+        method: "POST", url: base + "/advance", headers: headers("commit-" + preparedPreviewKey),
+        payload: { preparedPreviewKey, expectedUpdatedAt: actor.updatedAt },
+      });
+      expect((await advance(first.preparedPreviewKey)).statusCode).toBe(409);
+      expect(store.state.pendingAdvancements).toEqual([second]);
+      const committed = await advance(second.preparedPreviewKey);
+      expect(committed.statusCode, committed.body).toBe(200);
+      expect(committed.json().actor.data.level).toBe(2);
+      expect(store.state.pendingAdvancements).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  });
+
   it("exposes the planner only on explicit private reads and offers a secondary class's feat choices", async () => {
     const store = new MemoryStateStore();
     const actor = addHero(store, {

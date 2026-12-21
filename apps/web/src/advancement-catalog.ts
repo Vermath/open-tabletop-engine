@@ -97,7 +97,13 @@ export function useAdvancementCatalog(input: { campaignId: string; actor?: Actor
     return () => { cancelled = true; };
   }, [input.actor?.id, input.actor?.systemId, input.actor?.updatedAt, input.campaignId, input.disabled, reloadVersion]);
 
-  const setPendingAdvancement = useCallback((pending: Dnd5eSrdPendingAdvancement | undefined) => setData((current) => ({ ...current, pendingAdvancement: pending })), []);
+  const setPendingAdvancement = useCallback((pending: Dnd5eSrdPendingAdvancement | undefined, expectedId?: string) => {
+    setData((current) => {
+      if (pending && current.actorId !== pending.actorId) return current;
+      if (expectedId && current.pendingAdvancement?.id !== expectedId) return current;
+      return { ...current, pendingAdvancement: pending };
+    });
+  }, []);
   const reset = useCallback(() => { setData(emptyCatalog()); setLoadState("idle"); setLoadError(""); }, []);
   return { ...data, loadState, loadError, retry: () => setReloadVersion((version) => version + 1), setPendingAdvancement, reset };
 }

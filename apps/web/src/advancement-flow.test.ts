@@ -105,6 +105,23 @@ describe("advancement ability allocation", () => {
     ])).toEqual(["feat", "abilityChoices"]);
   });
 
+  it("offers recovery and cancellation instead of a ready result after the actor changes", () => {
+    const html = renderToStaticMarkup(createElement(AdvancementFlow, {
+      actor: { ...actor, campaignId: "camp-a", updatedAt: "current" },
+      advancementOptions: [], advancementGrantsFeat: false, advancementFeats: [], multiclassOptions: [], subclassOptions: [],
+      onAdvanceActor: () => undefined, canAdvanceActor: true, onCancelPendingAdvancement: () => undefined,
+      pendingAdvancement: {
+        id: "review-1", campaignId: "camp-a", actorId: actor.id, systemId: "dnd-5e-srd",
+        status: "ready", preparedPreviewKey: "review-key", actorUpdatedAt: "prior",
+        request: { hitPointMode: "fixed" }, createdByUserId: "gm", createdAt: "prior", updatedAt: "prior",
+      }
+    }));
+    expect(html).toContain("Sheet changed since this advancement was saved");
+    expect(html).toContain("Cancel saved advancement");
+    expect(html).toContain("Resume saved advancement");
+    expect(html).not.toContain("Saved advancement ready for review");
+  });
+
   it("shows an actionable load failure instead of silently removing advancement state", () => {
     const html = renderToStaticMarkup(createElement(AdvancementFlow, {
       actor,

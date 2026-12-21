@@ -269,6 +269,7 @@ function AdvancementEditor(props: AdvancementFlowProps & { seed?: PlannedAdvance
   const recoveryRef = useRef<HTMLInputElement | null>(null);
   const spellbookAdditionsRef = useRef<HTMLInputElement | null>(null);
   const canEdit = props.canAdvanceActor && !previewing && !advancing && !cancellingPending;
+  const stalePending = props.pendingAdvancement && props.pendingAdvancement.actorUpdatedAt !== props.actor?.updatedAt;
   const advancementLabel = systemAdvancementLabel(props.actor?.systemId);
   const selectedAdvancementOption = props.advancementOptions.find((option) => option.id === advancementOptionId) ?? props.advancementOptions[0];
   const selectedMulticlassOption = props.multiclassOptions.find((option) => option.className === selectedMulticlass);
@@ -358,7 +359,7 @@ function AdvancementEditor(props: AdvancementFlowProps & { seed?: PlannedAdvance
     setAdvancementPreview(undefined);
     previewAttemptKeyRef.current = "";
     commitAttemptKeyRef.current = "";
-  }, [selectedAdvancementOption?.id]);
+  }, [selectedAdvancementOption?.id, props.actor?.updatedAt]);
 
   useEffect(() => {
     setAdvancementStep("choose");
@@ -521,7 +522,7 @@ function AdvancementEditor(props: AdvancementFlowProps & { seed?: PlannedAdvance
     setAdvancementConfirmed(false);
     setAdvancementPreview(undefined);
     setAdvancementStep("choose");
-    if (pending.status !== "ready" || !pending.preparedPreviewKey || !props.onPreviewActor) return;
+    if (stalePending || pending.status !== "ready" || !pending.preparedPreviewKey || !props.onPreviewActor) return;
     previewingRef.current = true;
     setPreviewing(true);
     const generation = requestGenerationRef.current;
@@ -569,6 +570,7 @@ function AdvancementEditor(props: AdvancementFlowProps & { seed?: PlannedAdvance
     } catch (error) {
       if (generation !== requestGenerationRef.current) return;
       setAdvancementError(errorMessage(error));
+      props.onRetryLoad?.();
     } finally {
       if (generation === requestGenerationRef.current) setCancellingPending(false);
     }
@@ -723,8 +725,9 @@ function AdvancementEditor(props: AdvancementFlowProps & { seed?: PlannedAdvance
         )}
         {props.pendingAdvancement && (
           <div className="operator-item admin-item" role="status" aria-label="Saved advancement">
-            <strong>{props.pendingAdvancement.status === "ready" ? "Saved advancement ready for review" : "Saved advancement draft"}</strong>
-            <p>{props.pendingAdvancement.status === "ready" ? "Resume the exact server-prepared result before committing it." : "Resume your saved choices and finish the missing decisions."}</p>
+            <strong>{stalePending ? "Sheet changed since this advancement was saved" : props.pendingAdvancement.status === "ready" ? "Saved advancement ready for review" : "Saved advancement draft"}</strong>
+            <p>{stalePending ? "Resume your choices for a new review or cancel the saved advancement. Your sheet and local plan will stay unchanged."
+              : props.pendingAdvancement.status === "ready" ? "Resume the exact server-prepared result before committing it." : "Resume your saved choices and finish the missing decisions."}</p>
             <div className="admin-actions">
               <button className="ghost-button small" type="button" disabled={!canEdit} onClick={() => void resumePendingAdvancement()}>
                 {previewing ? "Resuming..." : "Resume saved advancement"}

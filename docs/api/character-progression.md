@@ -8,6 +8,8 @@ For example, take a Monk with Dexterity 16, Wisdom 14 and Intelligence 10. Choos
 
 **Use level choices** opens the next level for review once the XP threshold is met. Choose fixed HP or a server roll. Finish any training, Weapon Mastery and spell selections. Review the proposed changes, confirm and submit. This changes just one level. A prepared review is shared on the host and can be resumed from **Level Up**. Resolve an existing pending advancement there before using another plan.
 
+If the sheet changes after review, choose **Resume saved advancement** to bring the choices into a fresh review, or **Cancel saved advancement** to release the plan. Cancellation leaves the sheet and local choices alone. It requires the current actor revision and the exact saved advancement ID. Each replacement gets a new ID, so another tab cannot cancel the newer review using an older one.
+
 ## Plan skills and Expertise
 
 When you add Rogue, choose a new skill first. It becomes available for Expertise immediately. For example, a Monk proficient in Stealth could learn Perception and take Expertise in both. The planner excludes those skills from later Expertise lists and carries new skill proficiencies forward. If an earlier decision changes, review any later levels marked as incomplete.

@@ -23,7 +23,7 @@ import {
 } from "@open-tabletop/system-sdk";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { StateStore } from "./store.js";
-import { dnd5eSrdAdvancementPath, actorAdvancementInfo } from "./actor-advancement.js";
+import { dnd5eSrdAdvancementPath, actorAdvancementInfo, pendingAdvancementForActor } from "./actor-advancement.js";
 import { dnd5eSrdSpellAdvancementPlanFromValue, planAdvancementSpells, writeAdvancementSpells } from "./advancement-spells.js";
 import type { AuthenticatedCampaignRoutes } from "./campaign-route-types.js";
 import { actorSpellItems, nextSpellRevision } from "./actor-spells.js";
@@ -112,11 +112,10 @@ function reviewedAdvancement(store: StateStore, editor: ActorEditor, review: Rev
       };
     }
   }
-  const pending = store.state.pendingAdvancements.find(
-    (candidate) => candidate.actorId === actor.id && candidate.preparedPreviewKey === review.key,
-  );
+  const pending = pendingAdvancementForActor(store, actor);
   if (
-    !pending ||
+    !pending || pending.status !== "ready" || pending.preparedPreviewKey !== review.key ||
+    !isRecord(preparation.pendingAdvancement) || pending.id !== preparation.pendingAdvancement.id ||
     pending.actorUpdatedAt !== preparation.actorUpdatedAt ||
     hashStableJson(pending.request) !== hashStableJson(preparation.request)
   ) {
@@ -257,12 +256,16 @@ export function registerActorProgressionRoutes(app: FastifyInstance, dependencie
         return badRequest(reply, "Cancelling pending advancement requires an Idempotency-Key header");
       const pendingAdvancementId = normalizeNonEmptyString(request.body?.pendingAdvancementId);
       if (!pendingAdvancementId) return badRequest(reply, "pendingAdvancementId is required");
-      const pending = store.state.pendingAdvancements.find((candidate) => candidate.actorId === actor.id && candidate.id === pendingAdvancementId);
+      const pending = pendingAdvancementForActor(store, actor);
       if (!pending) return notFound(reply, "Pending advancement not found");
-      if (request.body?.expectedUpdatedAt !== pending.actorUpdatedAt || actor.updatedAt !== pending.actorUpdatedAt) {
-        return staleActorRevision(store, reply, { actor, userId }, pending.actorUpdatedAt);
+      if (pending.id !== pendingAdvancementId) {
+        if (!canReadActorPrivateData(store, userId, actor.campaignId, actor)) return notFound(reply, "Pending advancement not found");
+        return conflict(reply, "Saved advancement was replaced. Review the latest choices before cancelling.");
       }
-      store.state.pendingAdvancements = store.state.pendingAdvancements.filter((candidate) => candidate.id !== pending.id);
+      const { expectedUpdatedAt } = request.body;
+      if (!expectedUpdatedAt) return badRequest(reply, "expectedUpdatedAt is required");
+      if (expectedUpdatedAt !== actor.updatedAt) return staleActorRevision(store, reply, { actor, userId }, expectedUpdatedAt);
+      store.state.pendingAdvancements = store.state.pendingAdvancements.filter((candidate) => candidate !== pending);
       appendServerAuditLog(store, userId, {
         campaignId: actor.campaignId,
         action: "actor.advancementCancelled",

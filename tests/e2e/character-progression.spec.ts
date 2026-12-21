@@ -241,3 +241,63 @@ test("a Rogue entrant plans Expertise in a new skill and reviews the saved pair 
     await campaign.remove();
   }
 });
+
+test("a saved review can release the local plan after Hit Points change", async ({ page }) => {
+  const table = "New footing " + crypto.randomUUID().slice(0, 8);
+  const campaign = await temporaryChat(page, table);
+  try {
+    const actor = await earningCharacter(page, campaign.url, "monk", "Merrin");
+    const selectActor = async () => {
+      await expectCurrentCampaign(page, table);
+      await page.getByRole("region", { name: "Party", exact: true }).getByRole("button").filter({ hasText: actor.name }).click();
+    };
+    const dialog = page.getByRole("dialog", { name: "Level up actor" });
+    const close = dialog.getByRole("button", { name: "Close level up" });
+    const openPlan = page.getByRole("button", { name: "Plan levels" });
+    const plan = dialog.getByRole("region", { name: "Plan character levels" });
+    const use = plan.getByRole("button", { name: "Use level 2 choices" });
+    const saved = dialog.getByRole("status", { name: "Saved advancement" });
+    await page.goto(campaign.live);
+    await selectActor();
+    await openPlan.click();
+    await plan.getByLabel("Preview level").selectOption("3");
+    await plan.getByLabel("Class at level 3", { exact: true }).selectOption({ label: "Druid" });
+    await expect(plan).toContainText("Draft saved on this device.");
+    await use.click();
+    await dialog.getByRole("button", { name: "Review advancement" }).click();
+    await expect(saved).toContainText("Saved advancement ready for review");
+    await close.click();
+
+    const url = tableApi + "/actors/" + actor.id;
+    const before = await page.request.get(url);
+    await expect(before).toBeOK();
+    const changed = await page.request.post(campaign.url + "/systems/dnd-5e-srd/actors/" + actor.id + "/combat-vitals", {
+      headers: { "idempotency-key": crypto.randomUUID() },
+      data: { kind: "temporaryHitPoints", amount: 4, expectedActorUpdatedAt: (await before.json()).updatedAt },
+    });
+    await expect(changed).toBeOK();
+    await page.reload();
+    await selectActor();
+    await openPlan.click();
+    await expect(plan).toContainText("Resolve the saved advancement in Level Up first");
+    await expect(use).toBeDisabled();
+    await close.click();
+    await page.getByRole("button", { name: "Level Up", exact: true }).click();
+    await expect(saved).toContainText("Sheet changed since this advancement was saved");
+    await saved.getByRole("button", { name: "Resume saved advancement" }).click();
+    await expect(dialog.getByRole("radio", { name: /Fixed average/ })).toBeChecked();
+    await expect(dialog.getByRole("button", { name: "Review advancement" })).toBeEnabled();
+    await saved.getByRole("button", { name: "Cancel saved advancement" }).click();
+    await expect(saved).toBeHidden();
+    await close.click();
+    await openPlan.click();
+    await expect(use).toBeEnabled();
+    await plan.getByLabel("Preview level").selectOption("3");
+    await expect(plan.getByLabel("Class at level 3", { exact: true })).toHaveValue("druid");
+    const after = await page.request.get(url);
+    await expect(after).toBeOK();
+    expect((await after.json()).data).toMatchObject({ level: 1, temporaryHitPoints: 4 });
+  } finally {
+    await campaign.remove();
+  }
+});
