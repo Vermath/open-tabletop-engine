@@ -2822,6 +2822,9 @@ test("player combat action requires GM confirmation and completes the browser fl
     if (continuationArmed) break;
   }
   expect(continuationArmed, "one of the level-5 Fighter's two advantaged Attack rolls should arm Longsword Damage against AC 1").toBe(true);
+  // An attack offers on-hit damage. In this journey we kept it off and
+  // must select the separate damage action to see its own effect toggle.
+  await playerActorPanel.getByLabel("Choose an action", { exact: true }).selectOption({ label: "Longsword Damage" });
   await setCheckbox(applyEffect, true);
   const damageCommit = actionPreview.getByRole("button", { name: "Continue to final review for previewed action" });
   await expect.poll(async () => {
