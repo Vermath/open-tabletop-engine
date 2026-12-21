@@ -74,6 +74,11 @@ export function actionRollDisplay(
   const current = preview?.rollId === option.rollId ? preview : undefined;
   const formula = current?.formula ?? sheet?.formula;
   if (!formula) return option;
+  // A critical preview can supersede the split on the base sheet. Use the
+  // exact roll until the host returns the revised components in final review.
+  if (option.splitFormula && formula !== option.splitFormula) {
+    return { ...option, splitFormula: formula, description: option.label + ": " + formula };
+  }
   const local = actorActionDiceFormula(option);
   const description = local ? option.description.replace(local, () => formula)
     : option.rollId === "feature-lay-on-hands-healing" ? option.description.replace(/\d+/, () => formula)

@@ -7,10 +7,18 @@ Select a monster token during its turn and open **Actors → Actions**. **Multia
 Try a Brown Bear against two nearby enemies. Pick **Bite Attack**, select the first enemy and check **Roll damage on a hit**. Review and commit. Pick **Claw Attack** against the second enemy. Review its damage separately on a hit and check the target’s size before applying Prone. The panel offers follow-ups for the selected target. When two attacks qualify, select the matching hit.
 
 - The host checks fixed combinations, mutually exclusive attacks and replacements. A Young Brass Dragon may trade two Rends for Sleep Breath. A Clay Golem’s third Slam requires Hasten this turn. The Draconic Spirit gets one breath and half the reviewed spell level in Rends, rounded down.
-- A named spell replacement such as **Declare Guiding Bolt (level 2)** records the choice. Check availability, resolve the actual spell at the table and handle eligibility such as grapples or shape changes. Use reviewed typed damage for mixed damage types.
+- A named spell replacement such as **Declare Guiding Bolt (level 2)** records the choice. Check availability, resolve the actual spell at the table and handle eligibility such as grapples or shape changes.
 - Variable Hydra heads, custom variants and older actors with changed or missing source actions require a table ruling. Saved stat blocks stay intact. Add a fresh copy from the current catalog to get a corrected routine.
 
 The private sheet’s derived `data.monsterMultiattack` lists the opening options. Send a normal actor roll with a listed `rollId` and target. A committed or GM-approved turn records `resolution.action.ledger.uses[].multiattack` with the source, committed `picks`, eligible `next` roll IDs and maximum `remaining` choices. A separate hit or damage review still uses the normal continuation and revision checks. No client-supplied attack count or summary grants extra uses.
+
+## Hits with two damage types
+
+After a Giant Spider hits, select **Bite Damage** for that target. The sheet shows `1d8+3 piercing + 2d6 poison`. Turn on **Apply action effect** and review the roll. **Before defenses** shows how the dice split. Against a target with poison immunity and piercing resistance, a roll of 7 piercing and 5 poison deals 3 damage. A critical doubles both dice pools and keeps the flat +3.
+
+The same flow works for 88 attacks across 84 SRD stat blocks. The server checks the original attack against the catalog and records both amounts in `resolution.action.metadata.damageBreakdown`. Confirmation reuses the reviewed dice. Older sheets qualify when the original action still matches. The separate attack and damage steps let the GM check the hit first.
+
+If the action needs a save or another ruling, uses a modified formula, or lacks a verified split, roll the damage and use **Reviewed typed damage** to enter each amount. The combined total alone cannot establish what an immunity blocks.
 
 ## Legendary turns
 

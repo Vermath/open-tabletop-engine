@@ -39,6 +39,18 @@ export function dnd5eSrdEncounterThreat(id: string): EncounterThreat | undefined
   return threat && copyThreat(threat);
 }
 
+/** Older sheets predate per-type formulas. Resolve from the complete original
+ * action, never from edited formulas or component annotations in a save. */
+export function monsterDamageComponents(threatId: unknown, action: Record<string, unknown>) {
+  if (typeof threatId !== "string" || typeof action.damageType !== "string" || !action.damageType.includes("/")) return;
+  const source = threatIndex().get(threatId)?.data.actions.find((entry) => entry.name === action.name);
+  if (!source?.damageComponents) return;
+  const keys = ["name", "kind", "range", "attackBonus", "damageFormula", "damageType"] as const;
+  if (keys.some((key) => action[key] !== source[key]) ||
+      Object.keys(action).some((key) => key !== "damageComponents" && !Object.hasOwn(source, key))) return;
+  return source.damageComponents.map((part) => ({ ...part }));
+}
+
 export function dnd5eSrdEncounterThreats(): EncounterThreat[] {
   return Array.from(threatIndex().values(), copyThreat);
 }
@@ -57,6 +69,7 @@ function copyThreat(threat: IndexedThreat): EncounterThreat {
       const copy = { ...action };
       if (action.save) copy.save = { ...action.save };
       if (action.effects) copy.effects = [...action.effects];
+      if (action.damageComponents) copy.damageComponents = [{ ...action.damageComponents[0] }, { ...action.damageComponents[1] }];
       return copy;
     }),
   };
