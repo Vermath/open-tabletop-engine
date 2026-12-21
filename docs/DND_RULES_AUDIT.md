@@ -1,6 +1,19 @@
 # D&D 5.5e Rules Audit
 
-## 2026-07-17 rules-remediation closure addendum (authoritative)
+## 2026-12-21 character and encounter coverage
+
+Start with [the player and GM walkthrough](dogfood/character-to-combat.md) for the current workflow. The July entries below are historical records. Their verdicts and test counts refer to those revisions.
+
+| Path | What the table can rely on | What still needs a ruling |
+| --- | --- | --- |
+| [Creation](api/character-creation.md) and [advancement](api/character-progression.md) | Guided choices, a live preview, saved drafts, approval, class prerequisites, spell selection and level-by-level review. The progression matrix checks all 12 guided classes to 20 and the first three levels of each eligible second class with qualifying scores. | The matrix samples legal choices. It cannot certify every combination of feats, equipment, homebrew, subclasses and imported data. |
+| [Weapon attacks](api/weapon-targeting.md) and [monsters](api/dnd-gm-combat.md) | The map can check range, line of sight and cover. A reviewed strike can pair a hit with its damage, carry the critical result and offer a defense before the GM confirms. | Review ambiguous targets and situational cover. Resolve extra monster riders and any redirected Deflect Attacks strike separately. |
+| [Spellcasting](api/area-spells.md) | Supported spells check targets, slots and reactions, then resolve the listed damage, saves and concentration. Separate damage types use their own defenses. | Other spell text, terrain changes and secondary effects stay with the GM unless the cast preview lists them. |
+| [Detection](api/detection.md), [rules](api/table-rules.md) and [recovery](api/party-rest.md) | Passive checks, armed effects and rest previews use campaign state. Reviews can become stale when a participant changes. | Decide when hiding is possible, which optional rules apply and whether an interruption invalidates a rest. |
+
+The campaign stores submitted plans, confirmed changes and shared receipts. Device drafts and personal notes stay in the current browser profile. See [device storage](api/device-storage.md) before switching devices.
+
+## 2026-07-17 rules-remediation closure addendum
 
 This addendum supersedes conflicting 2026-07-16 rules verdicts while retaining the earlier defect analysis. The current uncommitted tree closes every code-addressable rules defect identified by that audit without claiming automation for intentionally adjudicated D&D play.
 

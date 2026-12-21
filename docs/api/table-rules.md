@@ -52,6 +52,8 @@ Your edits save automatically on this device for your current GM seat. Return to
 | Combat reaches a round | A combat starts on, or advances to, a specific round from 1 through 999. Changing turns within the same round has no effect. |
 | A clock fills | A GM directly sets a progress clock from below full to its final segment. |
 
+A committed Counterspell or Shield counts as its own spell cast and action. Counterspell targets the original caster. Shield targets its caster. An attack stopped by Shield counts as a miss. A spell with multiple attack rolls can trigger a hit and a miss against the same creature, once for each applicable event. Magic Missile has no attack roll, so its darts can trigger spell and damage rules without triggering attack rules. Ongoing zones trigger damage rules when they hurt a creature, without casting the spell again.
+
 Only successful interactive gameplay commands can trigger a rule. An import, a replayed request or an effect from another rule cannot start a chain. Creating a token inside an area and arming a rule while its scene is already active have no immediate effect.
 
 ## Control and visibility
