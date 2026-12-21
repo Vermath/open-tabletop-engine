@@ -108,10 +108,13 @@ export function dispatchResolvedAction(runtime: RuleRuntime, { source, eventId, 
     if (misses.length) emit("attackMiss", misses, label + " missed");
   }
   if (item?.type === "spell" && !["follow-up", "on-hit"].includes(String(metadata.activation))) emit("spellCast", targetActorIds);
-  for (const type of ["damage", "healing"] as const) {
-    const ids = effects.filter((effect) => effect.type === type && (effect.amount ?? 0) > 0).map((effect) => effect.targetActorId);
-    if (ids.length) emit(type === "damage" ? "damaged" : "healed", ids);
-  }
+  // Temporary HP can absorb real damage. Healing amounts, however, include
+  // overhealing and temporary HP grants, so only count actual HP gained.
+  const damaged = effects.filter(row => row.type === "damage" && (row.amount ?? 0) > 0);
+  const healed = effects.filter(row => row.type === "healing" && row.pool === "hp" &&
+    typeof row.before === "number" && typeof row.after === "number" && row.after > row.before);
+  if (damaged.length) emit("damaged", damaged.map(row => row.targetActorId));
+  if (healed.length) emit("healed", healed.map(row => row.targetActorId));
   emit("actionUsed", targetActorIds);
 }
 

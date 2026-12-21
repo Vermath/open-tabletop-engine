@@ -7,7 +7,7 @@ import { nextRevisionTimestamp } from "./revision-timestamp.js";
 import { appendServerAuditLog } from "./server-audit.js";
 import { stableJson } from "./stable-json.js";
 import type { StateStore } from "./store.js";
-import { canManageGameRules, findRuleActor, gameRevision, ruleCombat } from "./table-rule-characters.js";
+import { canManageGameRules, findRuleActor, gameCheckpoint, ruleCombat } from "./table-rule-characters.js";
 import type { RuleBatch } from "./table-rule-effects.js";
 import { ruleConflict, TableRuleError } from "./table-rules-validation.js";
 import type { RuleRuntime } from "./table-rules.js";
@@ -40,8 +40,8 @@ export function planRuleReversal(store: StateStore, campaignId: string, binding:
   return receipt;
 }
 
-function revision(store: StateStore, campaignId: string, receipt: StoredRuleReversal, restored?: RuleRevisionPoint) {
-  return gameRevision(store, campaignId, receipt.binding, receipt.actors.map((row) => row.actorId), restored);
+function checkpoint(store: StateStore, campaignId: string, receipt: StoredRuleReversal, separateVersions = true) {
+  return gameCheckpoint(store, campaignId, receipt.binding, receipt.actors.map((row) => row.actorId), separateVersions);
 }
 
 function ruleParent(store: StateStore, campaignId: string, mutationId?: string) {
@@ -49,8 +49,9 @@ function ruleParent(store: StateStore, campaignId: string, mutationId?: string) 
 }
 
 function canReverse(store: StateStore, campaignId: string, receipt: StoredRuleReversal) {
-  return (!receipt.mutationId || ruleParent(store, campaignId, receipt.mutationId)?.status === "applied") &&
-    receipt.revision === revision(store, campaignId, receipt);
+  if (receipt.mutationId && ruleParent(store, campaignId, receipt.mutationId)?.status !== "applied") return false;
+  const current = checkpoint(store, campaignId, receipt, !!receipt.expected);
+  return receipt.revision === current.revision && (!receipt.expected || stableJson(receipt.expected) === stableJson(current.point));
 }
 
 /** The original client descriptor stays immutable. Only a proven inverse may
@@ -105,12 +106,27 @@ export function applyRuleChanges(runtime: RuleRuntime, campaignId: string, recei
     combat.updatedAt = nextRevisionTimestamp(combat.updatedAt);
   }
   receipt.next = direction === "after" ? "undo" : "replay";
-  receipt.revision = revision(store, campaignId, receipt);
+  const current = checkpoint(store, campaignId, receipt);
+  receipt.revision = current.revision;
+  receipt.expected = current.point;
   const parent = ruleParent(store, campaignId, receipt.mutationId);
-  if (parent) trackParent(parent, receipt, point());
+  if (parent) trackParent(parent, receipt, current.point);
   receipt.returnPoint = prior;
   for (const { actor } of changed) broadcastActorUpdated(broadcast, actor);
   if (combat) broadcast(createEvent({ campaignId, type: "combat.turnChanged", targetId: combat.id, payload: combat }));
+  return current.point;
+}
+
+/** Carry forward only versions proven equivalent by this inverse. Other
+ * participants may still be waiting for their own effects to unwind. */
+function rebindRestored(expected: RuleRevisionPoint, restored: RuleRevisionPoint, now: RuleRevisionPoint) {
+  for (const row of restored.actors) {
+    const prior = expected.actors.find((actor) => actor.actorId === row.actorId);
+    const current = now.actors.find((actor) => actor.actorId === row.actorId);
+    if (prior && current && prior.updatedAt === row.updatedAt) prior.updatedAt = current.updatedAt;
+  }
+  if (restored.combat && expected.combat?.id === restored.combat.id && now.combat?.id === restored.combat.id &&
+      expected.combat.updatedAt === restored.combat.updatedAt) expected.combat.updatedAt = now.combat.updatedAt;
 }
 
 export function reverseRuleEvent(runtime: RuleRuntime, member: CampaignMember, board: StoredTableRules,
@@ -123,13 +139,9 @@ export function reverseRuleEvent(runtime: RuleRuntime, member: CampaignMember, b
   const { campaignId } = member;
   if (!canReverse(store, campaignId, receipt)) ruleConflict(missing);
   const restored = receipt.returnPoint;
-  applyRuleChanges(runtime, campaignId, receipt, command === "undo" ? "before" : "after");
-  // A stack of effects can overlap. Another receipt is current again only
-  // when substituting these exact restored revisions verifies its entire digest.
+  const now = applyRuleChanges(runtime, campaignId, receipt, command === "undo" ? "before" : "after");
   if (restored) for (const { reversal: other } of board.history) {
-    if (other?.next === command && other.revision === revision(store, campaignId, other, restored)) {
-      other.revision = revision(store, campaignId, other);
-    }
+    if (other?.next === command && other.expected) rebindRestored(other.expected, restored, now);
   }
   appendServerAuditLog(runtime.store, member.userId, { campaignId: member.campaignId, action: "tableRule.effects." + command,
     targetType: "table_rule", targetId: entry.ruleId, after: { eventId, count: receipt.actors.length } });

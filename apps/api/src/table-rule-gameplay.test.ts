@@ -4,12 +4,12 @@ import {
   createTimestamped, makeArchive, seedState, type Actor, type Combat, type Item,
   type TableRuleAction, type TableRuleDraft, type TableRules,
 } from "@open-tabletop/core";
-import { dnd5eSrdAbilityCheck, dnd5eSrdSpeed } from "@open-tabletop/system-sdk";
+import { dnd5eSrdAbilityCheck, dnd5eSrdSpeed, type RulesResolutionEffectResult } from "@open-tabletop/system-sdk";
 import { describe, expect, it, vi } from "vitest";
 import { buildApp } from "./app.js";
 import { archiveForExportScope, archiveWithRegeneratedIds } from "./archive-operations.js";
 import { MemoryStateStore } from "./store.js";
-import { dispatchAreaImpact, dispatchReactionSpell } from "./table-rule-actions.js";
+import { dispatchAreaImpact, dispatchReactionSpell, dispatchResolvedAction } from "./table-rule-actions.js";
 
 vi.mock("./fair-dice.js", async (load) => {
   const actual = await load<typeof import("./fair-dice.js")>();
@@ -90,6 +90,35 @@ async function table() {
 }
 
 describe("gameplay rules on the real mutation path", () => {
+  it("binds healing only to actual HP gains and still counts damage absorbed by temporary HP", async () => {
+    const { app, arm, current, store, actor } = await table();
+    try {
+      for (const event of ["healed", "damaged"] as const) {
+        await arm(definition({ target: "targets", limit: "none", predicates: [],
+          steps: [{ kind: "damage", damageType: "force", amount: "1" }] },
+          { name: event, trigger: { kind: "game", event, actorId: "hero" } }));
+      }
+      const action = { label: "Remedy", kind: "action" as const, metadata: {} };
+      const emit = (effects: RulesResolutionEffectResult[]) =>
+        dispatchResolvedAction({ store, broadcast: vi.fn() }, {
+          eventId: randomUUID(), source: actor("hero"), targetActorIds: effects.map(row => row.targetActorId),
+          resolution: { action, rollId: "remedy", effects },
+        });
+      const full = { type: "healing" as const, targetActorId: "wolf", targetActorName: "The wolf",
+        pool: "hp", before: 36, after: 36, amount: 5 };
+      const temporary = { ...full, targetActorId: "ice", targetActorName: "The ice", pool: "temporaryHitPoints", before: 0, after: 5 };
+      emit([full, temporary]);
+      expect((await current()).history).toEqual([]);
+      emit([{ ...full, before: 34 }, temporary]);
+      expect((await current()).history.map(row => row.name)).toEqual(["healed"]);
+      expect(actor("wolf").data.hp).toMatchObject({ current: 35 });
+      expect(actor("ice").data.hp).toMatchObject({ current: 36 });
+      emit([{ ...full, type: "damage", targetActorId: "ice", targetActorName: "The ice" }]);
+      expect((await current()).history.map(row => row.name)).toEqual(["damaged", "healed"]);
+      expect(actor("ice").data.hp).toMatchObject({ current: 35 });
+    } finally { await app.close(); }
+  });
+
   it("dispatches a single cast, damage on actual losses only, and no second cast for an ongoing zone", async () => {
     const { app, arm, current, store, actor } = await table();
     try {
@@ -268,6 +297,54 @@ describe("gameplay rules on the real mutation path", () => {
       expect(undone.statusCode, undone.body.slice(0, 180)).toBe(200);
       expect(undone.body).not.toContain("tableEffects");
       expect((await send({ action: "replay", eventId: earlier!.id })).statusCode).toBe(409);
+    } finally { await app.close(); }
+  });
+
+  it.each(["restore", "external edit"])("tracks alternating target, source and target receipts across inverses · %s", async mode => {
+    const { app, arm, current, actor, prepareAttack, post, send, act } = await table();
+    try {
+      const chill = (amount: string) => definition({
+        ...frost, limit: "none", steps: [{ kind: "damage", damageType: "cold", amount }],
+      }, { name: "Chill " + amount });
+      // New rules run first. Each receipt depends on both sheets but changes only one.
+      await arm(chill("1"));
+      await arm(definition({ target: "source", limit: "none", predicates: [],
+        steps: [{ kind: "resource", resource: "focus", delta: -1 }] }, { name: "Spend focus" }));
+      await arm(chill("2"));
+      const commit = await prepareAttack();
+      const response = await commit();
+      expect(response.statusCode).toBe(200);
+      const { mutationId, ...descriptor } = response.json().undo;
+      const undoBase = () => post(base + "/dnd/rules-mutations/" + mutationId + "/undo", descriptor);
+      const { history } = await current();
+      expect(history.map(event => event.name)).toEqual(["Chill 1", "Spend focus", "Chill 2"]);
+      const check = (hp: number, focus: number) => {
+        expect(actor("wolf").data.hp).toMatchObject({ current: hp });
+        expect(actor("hero").data.resources).toMatchObject({ focus: { current: focus } });
+      };
+      const step = (index: number, action: "undo" | "replay") => act({ action, eventId: history[index]!.id });
+      check(33, 1);
+      await step(0, "undo");
+      check(34, 1);
+      await step(1, "undo");
+      check(34, 2);
+      if (mode === "external edit") {
+        const edit = await post("/api/v1/actors/hero", { expectedUpdatedAt: actor("hero").updatedAt, name: "Aster" }, gm, randomUUID(), "PATCH");
+        expect(edit.statusCode, edit.body.slice(0, 160)).toBe(200);
+        expect((await send({ action: "undo", eventId: history[2]!.id })).statusCode).toBe(409);
+        expect((await undoBase()).statusCode).toBe(409);
+        check(34, 2);
+        return;
+      }
+      await step(2, "undo");
+      check(36, 2);
+      for (const index of [2, 1, 0]) await step(index, "replay");
+      check(33, 1);
+      expect((await undoBase()).statusCode).toBe(409);
+      for (const index of [0, 1, 2]) await step(index, "undo");
+      check(36, 2);
+      expect((await undoBase()).statusCode).toBe(200);
+      expect((await send({ action: "replay", eventId: history[2]!.id })).statusCode).toBe(409);
     } finally { await app.close(); }
   });
 
