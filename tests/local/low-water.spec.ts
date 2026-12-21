@@ -25,7 +25,7 @@ test("Low Water imports as its own playable campaign with offered heroes and pau
       await gm.goto(origin);
       await createOwner(gm, "First table", "owner@example.test", randomUUID());
       await expectCurrentCampaign(gm, "First table");
-      const [original] = await read<Campaign[]>(gm, "");
+      const original = (await read<Campaign[]>(gm, ""))[0]!;
       await gm.getByRole("button", { name: "Manage", exact: true }).click();
       const manage = gm.getByRole("region", { name: "Manage workspace panel" });
       await manage.getByRole("button", { name: /^Archives\b/ }).click();
@@ -38,7 +38,7 @@ test("Low Water imports as its own playable campaign with offered heroes and pau
       await expect(review).toBeHidden();
       const campaigns = await read<Campaign[]>(gm, "");
       expect(campaigns).toHaveLength(2);
-      expect(campaigns.find(row => row.id === original!.id)).toMatchObject(original!);
+      expect(campaigns.find(row => row.id === original.id)).toMatchObject({ ...original });
       const campaign = campaigns.find(row => row.name === title)!;
       expect(campaign.visibility).toBe("private");
       const base = "/" + campaign.id;
@@ -52,7 +52,7 @@ test("Low Water imports as its own playable campaign with offered heroes and pau
       expect(offered.map(a => a.name).sort()).toEqual(heroes);
       for (const hero of offered) {
         expect(hero.data.level).toBe(3);
-        expect(hero.ownerUserId).toBe(original!.ownerUserId);
+        expect(hero.ownerUserId).toBe(original.ownerUserId);
         expect(data.tokens.filter(t => t.actorId === hero.id)).toHaveLength(1);
       }
       // The independent import assigns new IDs. Saved rules must follow the new items and clock.
@@ -84,7 +84,7 @@ test("Low Water imports as its own playable campaign with offered heroes and pau
       const view = await read<Pick<EngineState, "actors" | "tokens" | "journals">>(player, base + "/snapshot");
       const owner = view.actors.find(a => a.id === fighter.id)?.ownerUserId;
       expect(owner).toBeTruthy();
-      expect(owner).not.toBe(original!.ownerUserId);
+      expect(owner).not.toBe(original.ownerUserId);
       expect(view.tokens.find(t => t.actorId === fighter.id)?.ownerUserIds).toEqual([owner]);
       expect(view.journals.map(j => j.title).sort()).toEqual(["Four hands on deck", "The pilot’s card"]);
       expect(JSON.stringify(view)).not.toContain("Rimewake");
