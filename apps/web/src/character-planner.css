@@ -1,4 +1,6 @@
 .character-planner {
+  --planner-target: 36px;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
@@ -12,10 +14,50 @@
   gap: 8px;
 }
 
-.character-planner select {
+.character-planner > label {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  align-items: center;
+  gap: 5px 12px;
+}
+
+.character-planner > label > small {
+  grid-column: 1 / -1;
+}
+
+.character-planner select,
+.character-planner .advancement-ability-grid input {
+  width: 100%;
   min-width: 0;
-  max-width: 100%;
+  min-height: var(--planner-target);
+}
+
+.character-planner select {
+  padding-inline-start: 10px;
+  text-overflow: ellipsis;
+}
+
+.character-planner .planner-level select {
   flex: 1;
+  font-weight: 600;
+}
+
+.character-planner .planner-level .icon-button {
+  flex: 0 0 var(--planner-target);
+  height: var(--planner-target);
+}
+
+.character-planner .advancement-ability-grid {
+  column-gap: 16px;
+}
+
+.character-planner .advancement-ability-grid input {
+  padding-inline: 8px;
+}
+
+.character-planner .advancement-spell-grid label {
+  align-items: center;
+  min-height: var(--planner-target);
 }
 
 .character-planner .planner-summary {
@@ -53,4 +95,39 @@
 .character-planner summary {
   cursor: pointer;
   font-weight: 600;
+}
+
+@media (max-width: 900px), (any-pointer: coarse) {
+  .character-planner {
+    --planner-target: 44px;
+  }
+
+  .character-planner :is(button, summary) {
+    min-height: var(--planner-target);
+  }
+}
+
+@media (max-width: 540px) {
+  .character-planner > label {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .character-planner .planner-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 420px) {
+  .character-planner .planner-level {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .character-planner .planner-level select {
+    grid-area: 1 / 1 / 2 / -1;
+  }
+
+  .character-planner .planner-level .icon-button {
+    width: 100%;
+  }
 }

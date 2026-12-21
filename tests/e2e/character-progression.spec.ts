@@ -54,6 +54,19 @@ test("a player plans levels before earning XP and reviews new class spells befor
     await expect(plan).toContainText("Draft saved on this device.");
     if (process.env.OTTE_E2E_EVIDENCE === "true") await player.screenshot({ path: info.outputPath("build-plan.png") });
 
+    const desktop = player.viewportSize()!;
+    await player.setViewportSize({ width: 320, height: 740 });
+    const classChoice = plan.getByLabel("Class at level 5", { exact: true });
+    await classChoice.scrollIntoViewIfNeeded();
+    await expect(classChoice).toHaveValue("druid");
+    await expect.poll(() => classChoice.evaluate(node => node.clientHeight)).toBeGreaterThanOrEqual(40);
+    await expect(plan.getByLabel("Preview level")).toHaveValue("5");
+    await expect(plan.getByLabel("Planned Constitution increase")).toHaveValue("2");
+    await expect.poll(() => dialog.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+    await expect.poll(() => plan.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+    if (process.env.OTTE_E2E_EVIDENCE === "true") await player.screenshot({ path: info.outputPath("build-plan-phone.png") });
+    await player.setViewportSize(desktop);
+
     await plan.getByLabel("Preview level").selectOption("6");
     await plan.getByLabel("Class at level 6", { exact: true }).selectOption({ label: "Fighter" });
     const plannedStyle = plan.getByLabel("Planned Fighting Style");
