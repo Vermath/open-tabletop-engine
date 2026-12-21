@@ -7873,8 +7873,12 @@ export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): Rul
   const recharge = chargedAttack || (!onHit && stringValue(metadata.recharge));
   if (recharge && !blocked) {
     const source = chargedAttack ? { ...input.roll, id: input.roll.id.replace(/-attack$/, "-damage") } : input.roll;
-    const onTurn = input.combat?.active && input.combat.combatants[input.combat.turnIndex]?.actorId === input.actor.id;
-    const rechargeResult = dnd5eSrdApplyRechargeResolution(actorData, source, recharge, options, now, onTurn ? input.combat : undefined);
+    // A reaction belongs to the most recent turn of its source. A Stone
+    // Giant acting before its initiative still gets a check this round.
+    const combat = input.combat?.active ? input.combat : undefined;
+    const position = combat?.combatants.findIndex(row => row.actorId === input.actor.id) ?? -1;
+    const turn = combat && position >= 0 ? { id: combat.id, round: combat.round - Number(position > combat.turnIndex) } : undefined;
+    const rechargeResult = dnd5eSrdApplyRechargeResolution(actorData, source, recharge, options, now, turn);
     actorData = rechargeResult.data;
     warnings.push(...rechargeResult.warnings);
     auditEvents.push(...rechargeResult.auditEvents);
@@ -8549,7 +8553,7 @@ function dnd5eSrdApplyRechargeResolution(
   recharge: string,
   options: RulesResolverOptions,
   now: string,
-  turn?: Combat
+  turn?: Pick<Combat, "id" | "round">
 ): { data: Record<string, unknown>; blocked?: RulesResolutionBlocked; warnings: string[]; auditEvents: RulesResolutionAuditEvent[] } {
   const rules = dnd5eSrdRulesEngineState(data);
   const rechargeState = recordValue(rules.recharge);

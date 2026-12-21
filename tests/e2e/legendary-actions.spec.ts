@@ -121,15 +121,25 @@ test("a spent Rock gets one private verified recharge check on the ape's next tu
     await review.getByRole("button", { name: "Commit exact action" }).click();
     await expect(review).toHaveCount(0);
 
-    // Correcting the round and turn order together doesn't run turn
-    // automation. The GM can supply a d6 already rolled at the table.
+    // Begin the round on Bran. Removing the current participant moves
+    // focus to the ape without starting its turn. Restoring Bran preserves
+    // that focus, so a GM needs the d6 already rolled at the table.
+    const patch = async (before: Combat, change: Partial<Combat>) => {
+      const response = await page.request.patch(tableApi + "/combats/" + before.id, {
+        headers: { "idempotency-key": crypto.randomUUID() },
+        data: { expectedUpdatedAt: before.updatedAt, ...change },
+      });
+      await expect(response).toBeOK();
+      return response.json() as Promise<Combat>;
+    };
     const current = (await (await page.request.get(url + "/combats")).json() as Combat[]).find(row => row.id === combat.id)!;
-    const corrected = await page.request.patch(tableApi + "/combats/" + combat.id, {
-      headers: { "idempotency-key": crypto.randomUUID() },
-      data: { expectedUpdatedAt: current.updatedAt, manualTurnOrder: true, round: 2, turnIndex: 1 },
-    });
-    await expect(corrected).toBeOK();
+    const round = await patch(current, { round: 2, turnIndex: 0 });
+    const alone = await patch(round, { combatants: round.combatants.filter(member => member.actorId !== hero.id) });
+    const corrected = await patch(alone, { combatants: round.combatants });
+    expect(corrected.combatants[corrected.turnIndex]?.actorId).toBe(monster.id);
     await expect(player.getByRole("heading", { name: "Round 2", exact: true })).toBeVisible();
+    await expect(player.getByText("The Pale One is up", { exact: true })).toBeVisible();
+    await expect(player.getByLabel("Combat summary")).toContainText("2 combatants");
     await sheet.getByLabel("Choose an action", { exact: true }).selectOption("monster-rock-attack");
     await preview.getByLabel("Action target actor").selectOption(hero.id);
     const override = preview.getByText("Use a table roll for Rock", { exact: true });

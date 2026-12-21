@@ -6295,7 +6295,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         const actor = store.state.actors.find((candidate) => candidate.id === nextActor.id && candidate.campaignId === combat.campaignId);
         if (!actor || stableJson(actor.data) === stableJson(nextActor.data)) return [];
         actor.data = structuredClone(nextActor.data);
-        actor.updatedAt = changedAt;
+        // An independent sheet edit may already be at or ahead of the combat revision.
+        actor.updatedAt = Date.parse(actor.updatedAt) >= Date.parse(changedAt) ? nextRevisionTimestamp(actor.updatedAt) : changedAt;
         return [actor];
       });
     }

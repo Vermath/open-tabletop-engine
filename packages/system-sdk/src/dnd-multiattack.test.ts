@@ -73,6 +73,18 @@ describe("Monster recharge", () => {
     }
     expect(spent.data.rulesEngine).toMatchObject({ recharge: { "monster-fire-breath-damage": { available: false } } });
   });
+
+  it("counts Deflect Missile against the giant’s last turn, even when it fires off turn", () => {
+    const actor = monster("stone-giant");
+    const turns = combat.combatants;
+    for (const turnIndex of [0, 2]) {
+      const fight = { ...combat, combatants: [turns[1]!, turns[0]!, turns[2]!], round: 2, turnIndex };
+      const spent = advance(actor, "Deflect Missile Damage", { combat: fight });
+      expect(spent.data.rulesEngine).toMatchObject({ recharge: {
+        "monster-deflect-missile-damage": { spentCombatId: fight.id, spentRound: turnIndex === 0 ? 1 : 2 },
+      } });
+    }
+  });
 });
 
 describe("Monster Multiattack", () => {

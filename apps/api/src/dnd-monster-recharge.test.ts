@@ -36,6 +36,7 @@ describe("monster recharge at the start of a turn", () => {
   it("records a private verifiable failure, never retries within a round, then unlocks the next success", async () => {
     const t = await encounter();
     const initial = t.combat.updatedAt;
+    t.ape.updatedAt = new Date(Date.now() + 10_000).toISOString();
     const actorBefore = t.ape.updatedAt;
     const rolls = () => t.store.state.rolls.filter(row => row.actorId === t.ape.id);
     // Real deterministic fairness records for 2 then 6.
@@ -46,7 +47,7 @@ describe("monster recharge at the start of a turn", () => {
     expect(t.generated).not.toHaveBeenCalled();
     const first = await t.advance(1, 1, "forward", initial);
     expect(first.statusCode, first.body.slice(0, 220)).toBe(200);
-    expect(t.ape.updatedAt).not.toBe(actorBefore);
+    expect(Date.parse(t.ape.updatedAt)).toBeGreaterThan(Date.parse(actorBefore));
     expect(rolls()).toMatchObject([{ formula: "1d6", visibility: "gm_only", total: 2 }]);
     const rollId = rolls()[0]!.id;
     expect(t.ape.data.rulesEngine).toMatchObject({ recharge: { [rock]: {
