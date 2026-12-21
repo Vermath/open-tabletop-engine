@@ -1,9 +1,10 @@
 import { dnd5eFightingStyleChoices, dnd5eLearnedFightingStyles } from "@open-tabletop/api-contracts/dnd-gear";
-import type { AdvancementTrainingSelection, AdvancementWizardBook } from "@open-tabletop/api-contracts/character-progression";
+import { dnd5eSrdAdvancementSkillPool } from "./dnd-advancement-skills.js";
+import { reviewAdvancementSkills, type AdvancementTrainingSelection, type AdvancementWizardBook } from "@open-tabletop/api-contracts/character-progression";
 import { dnd5eSrdActorClassLevels, dnd5eSrdClassLevel, dnd5eSrdCharacterLevel } from "./dnd-class-levels.js";
 import { DND_5E_SRD_ABILITIES } from "./dnd-standard-array.js";
 import type { Actor, Dnd5eSrdConcentrationCheck, Item } from "@open-tabletop/api-contracts";
-import { dnd5eSrdClassSpellGrantData, dnd5eSrdSpellcastingClassProfile, type Dnd5eSrdSpellAcquisitionMode, type Dnd5eSrdSpellcastingAbility, type Dnd5eSrdSpellcastingClassName } from "./dnd-spell-grants.js";
+import { dnd5eSrdAdvancementSpellGrants, dnd5eSrdSpellcastingClassProfile, type Dnd5eSrdSpellAcquisitionMode, type Dnd5eSrdSpellcastingAbility, type Dnd5eSrdSpellcastingClassName } from "./dnd-spell-grants.js";
 import { dnd5eSrdWizardSpellOrigin, dnd5eSrdPreparedSpellIdsForClass, dnd5eSrdSpellReplacementCount, dnd5eSrdSpellReplacementLimit } from "./dnd-spell-preparation.js";
 import {
   DND_5E_SRD_SYSTEM_ID,
@@ -260,7 +261,7 @@ export interface Dnd5eSrdAdvancementPreviewRequest extends AdvancementTrainingSe
   serverAlwaysPreparedSpellIds?: string[];
 }
 
-export interface Dnd5eSrdSpellAdvancementPlan extends Record<string, unknown> {
+export interface Dnd5eSrdSpellAdvancementPlan extends Record<string, unknown>, ReturnType<typeof dnd5eSrdAdvancementSpellGrants> {
   className: Dnd5eSrdSpellcastingClassName;
   classLevel: number;
   spellcastingAbility: Dnd5eSrdSpellcastingAbility;
@@ -272,11 +273,6 @@ export interface Dnd5eSrdSpellAdvancementPlan extends Record<string, unknown> {
   wizardSpellbookAdditions: string[];
   wizardSpellbookRecovery?: string[];
   resultingSpellbookSpellIds: string[];
-  materializedSpellIds: string[];
-  spellGrants: Array<{
-    compendiumEntryId: string;
-    itemData: ReturnType<typeof dnd5eSrdClassSpellGrantData>;
-  }>;
 }
 
 export interface Dnd5eSrdRestHitDiePreviewSelection {
@@ -1064,6 +1060,7 @@ function spellAdvancementPlan(
 
   const spellcasting = isRecord(request.actor.data.spellcasting) ? request.actor.data.spellcasting : {};
   const alwaysPrepared = advancementAlwaysPrepared(spellcasting, request.serverAlwaysPreparedSpellIds);
+  for (const id of profile.alwaysPreparedSpellIds) alwaysPrepared.add(id);
   const book = canonicalClassName === "Wizard"
     ? dnd5eSrdAdvancementWizardBook(request.actor, spellItems, request.serverAlwaysPreparedSpellIds)
     : undefined;
@@ -1119,8 +1116,6 @@ function spellAdvancementPlan(
   }
 
   if (envelope.blockers.length > 0) return undefined;
-  const prepared = new Set(preparedSpellIds);
-  const materializedSpellIds = [...(canonicalClassName === "Wizard" ? resultingSpellbookSpellIds : preparedSpellIds), ...cantripIds];
   return {
     className: canonicalClassName,
     classLevel: nextClassLevel,
@@ -1133,18 +1128,7 @@ function spellAdvancementPlan(
     wizardSpellbookAdditions,
     ...(recovery.length ? { wizardSpellbookRecovery: recovery } : {}),
     resultingSpellbookSpellIds,
-    materializedSpellIds,
-    spellGrants: materializedSpellIds.map((compendiumEntryId) => ({
-      compendiumEntryId,
-      itemData: dnd5eSrdClassSpellGrantData({
-        compendiumEntryId,
-        className: canonicalClassName,
-        selectedAtLevel: nextClassLevel,
-        prepared: prepared.has(compendiumEntryId),
-        cantrip: cantripIds.includes(compendiumEntryId),
-        inSpellbook: canonicalClassName === "Wizard"
-      })
-    }))
+    ...dnd5eSrdAdvancementSpellGrants(profile, preparedSpellIds, resultingSpellbookSpellIds, cantripIds)
   };
 }
 
@@ -1196,7 +1180,8 @@ function previewAdvancement(request: Dnd5eSrdAdvancementPreviewRequest, envelope
   const nextCharacterLevel = dnd5eSrdCharacterLevel(request.actor) + 1;
   const featGrant = dnd5eSrdAdvancementFeatGrant(className, nextClassLevel, request.actor);
   const grantsFeat = featGrant !== undefined;
-  const styles = dnd5eFightingStyleChoices(className, nextClassLevel, dnd5eSrdStoredSubclassId(request.actor, className) ?? request.subclassId, dnd5eLearnedFightingStyles(request.actor.data));
+  const subclassId = dnd5eSrdStoredSubclassId(request.actor, className) ?? request.subclassId;
+  const styles = dnd5eFightingStyleChoices(className, nextClassLevel, subclassId, dnd5eLearnedFightingStyles(request.actor.data));
   const style = styles?.find(({ id }) => id === request.fightingStyle);
   if (request.fightingStyle !== undefined && !style) {
     block(envelope, "/fightingStyle", "rules.choice_not_available", styles?.length
@@ -1220,6 +1205,10 @@ function previewAdvancement(request: Dnd5eSrdAdvancementPreviewRequest, envelope
     if (!dnd5eSrdSubclassOptionsForActor(request.actor, className).some((option) => option.selectionLevel <= nextClassLevel && (option.id.toLowerCase() === selected || option.name.toLowerCase() === selected))) {
       block(envelope, "/subclassId", "rules.unknown_subclass", `${request.subclassId} is not an available subclass for ${className}.`);
     }
+  }
+  if (request.skillExpertiseChoices !== undefined || request.bonusSkillChoices !== undefined) {
+    const { issue } = reviewAdvancementSkills(dnd5eSrdAdvancementSkillPool(request.actor), className, nextClassLevel, subclassId, request);
+    if (issue) block(envelope, "/" + issue.field, "rules.choice_not_available", issue.message);
   }
   const priorMasteryCount = dnd5eSrdWeaponMasteryChoiceCount(className, nextClassLevel - 1);
   const requiredMasteryCount = dnd5eSrdWeaponMasteryChoiceCount(className, nextClassLevel);
@@ -1256,6 +1245,8 @@ function previewAdvancement(request: Dnd5eSrdAdvancementPreviewRequest, envelope
       ...(request.hitPointMode === "roll" ? { hitPointRoll: request.hitPointRoll } : {}),
       ...(request.subclassId ? { subclassId: request.subclassId } : {}),
       ...(request.multiclassSkillId ? { multiclassSkillId: request.multiclassSkillId } : {}),
+      skillExpertiseChoices: request.skillExpertiseChoices,
+      bonusSkillChoices: request.bonusSkillChoices,
       ...(style ? { fightingStyle: style.id } : {}),
       ...(request.multiclassToolId ? { multiclassToolId: request.multiclassToolId } : {}),
       ...(request.weaponMasteryChoices ? { weaponMasteryChoices: [...request.weaponMasteryChoices] } : {})
@@ -1288,6 +1279,10 @@ function previewAdvancement(request: Dnd5eSrdAdvancementPreviewRequest, envelope
       preparedSpellCapacityByClass[spellPlan.className] = { classLevel: spellPlan.classLevel, capacity: spellPlan.preparedSpellCapacity };
       preparedSpellsByClass[spellPlan.className] = [...spellPlan.preparedSpellIds];
       spellcastingAbilityByClass[spellPlan.className] = spellPlan.spellcastingAbility;
+      if (spellPlan.alwaysPreparedSpellIds) {
+        const held = Array.isArray(spellcasting.alwaysPreparedSpells) ? spellcasting.alwaysPreparedSpells : [];
+        spellcasting.alwaysPreparedSpells = [...new Set([...held, ...spellPlan.alwaysPreparedSpellIds])];
+      }
       const multiclass = dnd5eSrdActorClassLevels({ data: proposedData }).length > 1;
       if (spellPlan.cantripIds?.length) {
         const cantripsByClass = isRecord(spellcasting.cantripsByClass) ? cloneValue(spellcasting.cantripsByClass) : {};

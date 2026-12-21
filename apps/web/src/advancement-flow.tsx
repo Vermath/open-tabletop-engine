@@ -1,8 +1,8 @@
-import type { AdvancementTraining, AdvancementTrainingSelection, ProgressionFeat } from "@open-tabletop/api-contracts/character-progression";
+import { reviewAdvancementSkills, type AdvancementSkillPool, type AdvancementTraining, type AdvancementTrainingSelection, type ProgressionFeat } from "@open-tabletop/api-contracts/character-progression";
 import { CharacterPlanner } from "./character-planner.js";
 import type { PlannedStep } from "./advancement-plan.js";
 import { dnd5eFightingStyleChoices, dnd5eLearnedFightingStyles } from "@open-tabletop/api-contracts/dnd-gear";
-import { FightingStyleChoice, MulticlassTraining, missingTraining } from "./advancement-training.js";
+import { AdvancementSkills, FightingStyleChoice, MulticlassTraining, missingTraining } from "./advancement-training.js";
 import { abilityAllocationStatus } from "./advancement-ability.js";
 export type { AdvancementAbilityAllocationStatus } from "./advancement-ability.js";
 import { browserUuid } from "./browser-uuid.js";
@@ -114,6 +114,7 @@ export interface AdvancementPreviewEnvelope {
       maxSpellLevel: number;
       preparedSpellCapacity: number;
       preparedSpellIds: string[];
+      alwaysPreparedSpellIds?: string[];
       wizardSpellbookAdditions: string[];
       wizardSpellbookRecovery?: string[];
       cantripIds?: string[];
@@ -130,6 +131,7 @@ export type AdvancementFlowProps = {
   advancementGrantsFeat: boolean;
   advancementFeats: AdvancementFeatInfo[];
   multiclassOptions: AdvancementMulticlassOption[];
+  skillPool?: AdvancementSkillPool;
   advancementClassName?: string;
   nextClassLevel?: number;
   requiresSubclass?: boolean;
@@ -184,7 +186,7 @@ export function advancementAbilityAllocationStatus(actor: Actor, feat: Advanceme
   return abilityAllocationStatus(recordValue(actor.data.attributes), feat, allocations);
 }
 
-export type AdvancementChoiceField = "option" | "hitPoints" | "multiclass" | "subclass" | "fightingStyle" | "weaponMastery" | "feat" | "abilityChoices" | "preparedSpells" | "spellbookAdditions" | "spellbookRecovery" | "cantrips";
+export type AdvancementChoiceField = "option" | "hitPoints" | "multiclass" | "subclass" | "fightingStyle" | "skills" | "weaponMastery" | "feat" | "abilityChoices" | "preparedSpells" | "spellbookAdditions" | "spellbookRecovery" | "cantrips";
 
 export function advancementChoiceFieldForPath(path: string): AdvancementChoiceField | undefined {
   const normalized = path.toLowerCase();
@@ -192,6 +194,7 @@ export function advancementChoiceFieldForPath(path: string): AdvancementChoiceFi
   if (normalized.includes("wizardspellbookrecovery")) return "spellbookRecovery";
   if (normalized.includes("wizardspellbookadditions")) return "spellbookAdditions";
   if (normalized.includes("classpreparedspellchoices")) return "preparedSpells";
+  if (normalized.includes("skillexpertisechoices") || normalized.includes("bonusskillchoices")) return "skills";
   if (normalized.includes("fightingstyle")) return "fightingStyle";
   if (normalized.includes("weaponmastery")) return "weaponMastery";
   if (normalized.includes("abilitychoices") || normalized.includes("attributes")) return "abilityChoices";
@@ -235,7 +238,10 @@ function AdvancementEditor(props: AdvancementFlowProps & { seed?: PlannedAdvance
   const [selectedSubclassId, setSelectedSubclassId] = useState(initial?.step.subclassId ?? "");
   const [hitPointMode, setHitPointMode] = useState<AdvancementHitPointMode | "">(initial ? "fixed" : "");
   const [abilityAllocations, setAbilityAllocations] = useState<Record<string, number>>(initial?.step.abilityChoices ?? {});
-  const [trainingChoices, setTrainingChoices] = useState<AdvancementTrainingSelection>({ fightingStyle: initial?.step.fightingStyle });
+  const [trainingChoices, setTrainingChoices] = useState<AdvancementTrainingSelection>({
+    fightingStyle: initial?.step.fightingStyle, multiclassSkillId: initial?.step.multiclassSkillId,
+    skillExpertiseChoices: initial?.step.skillExpertiseChoices, bonusSkillChoices: initial?.step.bonusSkillChoices,
+  });
   const [masteryChoices, setWeaponMasteryChoices] = useState<string[]>();
   const [spellChoicesByPath, setSpellChoicesByPath] = useState<Record<string, AdvancementSpellChoicesState>>({});
   const [advancementError, setAdvancementError] = useState("");
@@ -254,6 +260,7 @@ function AdvancementEditor(props: AdvancementFlowProps & { seed?: PlannedAdvance
   const multiclassRef = useRef<HTMLSelectElement | null>(null);
   const subclassRef = useRef<HTMLSelectElement | null>(null);
   const fightingStyleRef = useRef<HTMLSelectElement | null>(null);
+  const skillsRef = useRef<HTMLInputElement | null>(null);
   const weaponMasteryRef = useRef<HTMLInputElement | null>(null);
   const featRef = useRef<HTMLSelectElement | null>(null);
   const abilityChoicesRef = useRef<HTMLInputElement | null>(null);
@@ -289,7 +296,11 @@ function AdvancementEditor(props: AdvancementFlowProps & { seed?: PlannedAdvance
     ? dnd5eFightingStyleChoices(activeClassName, activeNextClassLevel, stringValue(existingSubclass) ?? selectedSubclass?.id, dnd5eLearnedFightingStyles(props.actor.data))
     : undefined;
   const style = styles?.find(({ id }) => id === trainingChoices.fightingStyle);
+  const skills = props.skillPool && activeNextClassLevel
+    ? reviewAdvancementSkills(props.skillPool, activeClassName, activeNextClassLevel, stringValue(existingSubclass) ?? selectedSubclass?.id, trainingChoices)
+    : undefined;
   const trainingError = missingTraining(training, trainingChoices)
+    ?? skills?.issue?.message
     ?? (styles && trainingChoices.fightingStyle && !style ? "Choose a new Fighting Style or review it with your GM." : undefined);
   const weaponMasteryChoices = masteryChoices ?? (weaponMastery?.requiresSelection ? weaponMastery.selectedWeaponIds : noMasteries);
   const weaponMasteryStatus = advancementWeaponMasterySelectionStatus(weaponMastery, weaponMasteryChoices);
@@ -430,6 +441,7 @@ function AdvancementEditor(props: AdvancementFlowProps & { seed?: PlannedAdvance
       : field === "hitPoints" ? hitPointsRef.current
         : field === "multiclass" ? multiclassRef.current
           : field === "subclass" ? subclassRef.current
+            : field === "skills" ? skillsRef.current
             : field === "fightingStyle" ? fightingStyleRef.current
             : field === "weaponMastery" ? weaponMasteryRef.current
               : field === "feat" ? featRef.current
@@ -447,6 +459,7 @@ function AdvancementEditor(props: AdvancementFlowProps & { seed?: PlannedAdvance
     if (fields.includes("hitPoints")) setHitPointMode("");
     if (fields.includes("multiclass")) choosePath("multiclass");
     if (fields.includes("subclass")) setSelectedSubclassId("");
+    if (fields.includes("skills")) setTrainingChoices((previous) => ({ ...previous, skillExpertiseChoices: undefined, bonusSkillChoices: undefined }));
     if (fields.includes("fightingStyle")) setTrainingChoices((previous) => ({ ...previous, fightingStyle: undefined }));
     if (fields.includes("weaponMastery")) setWeaponMasteryChoices([]);
     if (fields.includes("feat")) setSelectedFeatId("");
@@ -467,6 +480,8 @@ function AdvancementEditor(props: AdvancementFlowProps & { seed?: PlannedAdvance
     const requestedClassName = stringValue(request.className) ?? "";
     const requestedTraining: AdvancementTrainingSelection = {
       multiclassSkillId: stringValue(request.multiclassSkillId),
+      skillExpertiseChoices: stringArrayValue(request.skillExpertiseChoices),
+      bonusSkillChoices: stringArrayValue(request.bonusSkillChoices),
       multiclassToolId: stringValue(request.multiclassToolId),
       fightingStyle: stringValue(request.fightingStyle),
     };
@@ -794,6 +809,9 @@ function AdvancementEditor(props: AdvancementFlowProps & { seed?: PlannedAdvance
                 {selectedSubclass.alwaysPreparedSpells?.length ? <small>Always prepared: {selectedSubclass.alwaysPreparedSpells.join(", ")}. Other prepared spells remain managed from the sheet after advancement.</small> : <small>Later spell preparation remains available from the character sheet after advancement.</small>}
               </div>
             )}
+            <AdvancementSkills grant={skills?.grant} selection={trainingChoices} disabled={!canEdit}
+              invalid={invalidFields.includes("skills")} firstRef={skillsRef}
+              onChange={(choices) => { setTrainingChoices({ ...trainingChoices, ...choices }); setInvalidatedChoiceMessages([]); }} />
             {activeSpellPath && (
               <AdvancementSpellChoices
                 key={activeSpellPathKey}
@@ -940,6 +958,10 @@ function AdvancementEditor(props: AdvancementFlowProps & { seed?: PlannedAdvance
                   <span>Fighting Style</span>
                   <strong>{style?.name ?? "Review with GM"}</strong>
                 </div>}
+                {skills?.grant && <div className="operator-row tool-call-row">
+                  <span>{skills.grant.title}</span>
+                  <strong>{trainingChoices[skills.grant.field]?.map(titleCaseLabel).join(", ") || "Review with GM"}</strong>
+                </div>}
                 {training && (trainingChoices.multiclassSkillId || trainingChoices.multiclassToolId) && (
                   <div className="operator-row tool-call-row">
                     <span>New proficiencies</span>
@@ -980,6 +1002,11 @@ function AdvancementEditor(props: AdvancementFlowProps & { seed?: PlannedAdvance
                   <div className="advancement-preview-diff" aria-label="Reviewed spell advancement">
                     <div className="operator-row tool-call-row"><span>Server spell plan</span><strong>{reviewedSpellPlan.className} level {formatNumber(reviewedSpellPlan.classLevel)} · {titleCaseLabel(reviewedSpellPlan.spellcastingAbility)}</strong></div>
                     <div className="operator-row tool-call-row"><span>Prepared spells</span><strong>{reviewedSpellPlan.preparedSpellIds.join(", ")}</strong></div>
+                    {reviewedSpellPlan.alwaysPreparedSpellIds?.length ? (
+                      <div className="operator-row tool-call-row"><span>Always prepared</span>
+                        <strong>{reviewedSpellPlan.alwaysPreparedSpellIds.map((id) => activeSpellPath?.eligibleSpells.find((spell) => spell.id === id)?.name ?? titleCaseLabel(id)).join(", ")}</strong>
+                      </div>
+                    ) : null}
                     {reviewedSpellPlan.wizardSpellbookRecovery && <div className="operator-row tool-call-row"><span>Restored spells</span><strong>{reviewedSpellPlan.wizardSpellbookRecovery.map(titleCaseLabel).join(", ")}</strong></div>}
                     {reviewedSpellPlan.wizardSpellbookAdditions.length > 0 && <div className="operator-row tool-call-row"><span>Spellbook additions</span><strong>{reviewedSpellPlan.wizardSpellbookAdditions.join(", ")}</strong></div>}
                     <div className="operator-row tool-call-row"><span>Materialized class spells</span><strong>{formatNumber(reviewedSpellPlan.materializedSpellIds.length)}</strong></div>

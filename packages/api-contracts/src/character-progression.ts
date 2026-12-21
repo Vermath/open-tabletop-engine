@@ -12,6 +12,68 @@ export interface AdvancementTrainingSelection {
   multiclassToolId?: string;
   /** Style gained at this class level. Omit for manual adjudication. */
   fightingStyle?: string;
+  /** Optional, complete sets for one advancement. Omission leaves the choice to the table. */
+  skillExpertiseChoices?: string[];
+  bonusSkillChoices?: string[];
+}
+
+/** Skills still available for training or Expertise. Existing experts are in neither set. */
+export interface AdvancementSkillPool {
+  untrained: string[];
+  proficient: string[];
+}
+
+type SkillField = "skillExpertiseChoices" | "bonusSkillChoices";
+export interface AdvancementSkillGrant {
+  title: string;
+  field: SkillField;
+  count: number;
+  options: string[];
+}
+
+function skillGrant(pool: AdvancementSkillPool, name: string, level: number, subclass?: string): AdvancementSkillGrant | undefined {
+  const field = "skillExpertiseChoices";
+  if (name === "Bard" && level === 3 && subclass?.toLowerCase().replaceAll(" ", "-") === "college-of-lore") {
+    return { title: "College of Lore · Bonus Proficiencies", field: "bonusSkillChoices", count: 3, options: pool.untrained };
+  }
+  if (name === "Wizard" && level === 2) {
+    const scholar = ["arcana", "history", "investigation", "medicine", "nature", "religion"];
+    return { title: "Scholar · Expertise", field, count: 1, options: pool.proficient.filter((id) => scholar.includes(id)) };
+  }
+  if (name === "Ranger" && level === 2) return { title: "Deft Explorer · Expertise", field, count: 1, options: pool.proficient };
+  if ((name === "Bard" && level === 2) || ((name === "Bard" || name === "Ranger") && level === 9) ||
+    (name === "Rogue" && (level === 1 || level === 6))) return { title: "Expertise", field, count: 2, options: pool.proficient };
+}
+
+function train(pool: AdvancementSkillPool, ids: string[]): AdvancementSkillPool {
+  return { untrained: pool.untrained.filter((id) => !ids.includes(id)), proficient: [...pool.proficient, ...ids] };
+}
+
+/** Class-level skill choices used by forecasts, the editor and the authoritative review.
+ * Validate a multiclass skill against the entering class separately before applying it. */
+export function reviewAdvancementSkills(
+  pool: AdvancementSkillPool, name: string, level: number, subclass: string | undefined, selection: AdvancementTrainingSelection,
+): { grant?: AdvancementSkillGrant; next: AdvancementSkillPool; issue?: { field: SkillField; message: string } } {
+  const entry = selection.multiclassSkillId;
+  const next = entry && level === 1 && pool.untrained.includes(entry) ? train(pool, [entry]) : pool;
+  const grant = skillGrant(next, name, level, subclass);
+  for (const field of ["skillExpertiseChoices", "bonusSkillChoices"] as const) {
+    const ids = selection[field];
+    if (ids === undefined) continue;
+    let message: string | undefined;
+    if (!grant || grant.field !== field) message = "This class or subclass does not grant these skill choices at this level.";
+    else if (!Array.isArray(ids) || ids.length !== grant.count || new Set(ids).size !== grant.count) {
+      message = "Choose " + grant.count + " distinct " + (grant.count === 1 ? "skill" : "skills") + " or clear the choices for GM review.";
+    } else if (!ids.every((id) => grant.options.includes(id))) {
+      message = field === "bonusSkillChoices" ? "Choose only skills you do not have." : "Choose eligible proficient skills without Expertise.";
+    }
+    if (message) return { grant, next, issue: { field, message } };
+  }
+  if (!grant) return { next };
+  const selected = selection[grant.field];
+  if (!selected) return { grant, next };
+  return { grant, next: grant.field === "bonusSkillChoices" ? train(next, selected)
+    : { ...next, proficient: next.proficient.filter((id) => !selected.includes(id)) } };
 }
 
 /** Existing, verified knowledge and a bounded repair option for older Wizard sheets. */
@@ -103,6 +165,7 @@ export interface CharacterProgression {
   bonusHitPointsPerLevel: number;
   feats: ProgressionFeat[];
   learnedFightingStyles?: string[];
+  skillPool?: AdvancementSkillPool;
   /** Explicitly granted features that affect feat eligibility outside class schedules. */
   prerequisitesMet: string[];
   /** Indexed by character level minus one. */
@@ -136,6 +199,12 @@ const text = { type: "string" };
 const count = { type: "integer", minimum: 0 };
 const totals = { type: "object", additionalProperties: count };
 
+const skillList = { type: "array", uniqueItems: true, maxItems: 18, items: text } as const;
+export const advancementSkillPoolSchema = {
+  type: "object", additionalProperties: false, required: ["untrained", "proficient"],
+  properties: { untrained: skillList, proficient: skillList }
+} as const;
+
 export const characterProgressionSchema = {
   type: "object",
   additionalProperties: false,
@@ -160,6 +229,7 @@ export const characterProgressionSchema = {
     feats: { type: "array", items: { type: "object", required: ["id", "name", "category"], properties: { id: text, name: text, category: text } } },
     prerequisitesMet: { type: "array", items: text },
     learnedFightingStyles: { type: "array", items: text },
+    skillPool: advancementSkillPoolSchema,
     attributes: totals,
     hitPointMaximum: count,
     bonusHitPointsPerLevel: count,

@@ -71,8 +71,10 @@ import { dnd5eSrdActorHasWeaponMastery, dnd5eSrdNickExtraAttackRequested, dnd5eS
 import { createDnd5eSrdDerivedStats, dnd5eSrdStealthArmor } from "./dnd-derived-stats.js";
 import { DND_5E_SRD_ABILITIES, DND_5E_SRD_STANDARD_ARRAY, dnd5eSrdValidateStandardArrayAssignment, previewDnd5eSrdStandardArrayAssignment, type Dnd5eSrdAbility } from "./dnd-standard-array.js";
 import { characterScoreIssue, pointBuyCost, type CharacterScores, type CharacterPreviewDetails } from "@open-tabletop/api-contracts/character-scores";
-import { dnd5eSrdSpellcastingClassProfile } from "./dnd-spell-grants.js";
+import { dnd5eSrdClassSpellGrantData, dnd5eSrdSpellcastingClassProfile } from "./dnd-spell-grants.js";
 import { classAbilityBoost, entryTraining, subclassHitPoints } from "./dnd-level-effects.js";
+import { applyAdvancementSkills, dnd5eSrdAdvancementSkillPool } from "./dnd-advancement-skills.js";
+export { dnd5eSrdAdvancementSkillPool };
 import { dnd5eSrdCustomAdvancementFeats } from "./dnd-homebrew-feats.js";
 export { dnd5eSrdCustomAdvancementFeats } from "./dnd-homebrew-feats.js";
 import {
@@ -3877,6 +3879,7 @@ function dnd5eSrdApplyClassLevels(
     advanced.spellSlots = normalize(wasWarlock ? {} : actor.data.spellSlots, sharedDefaults, { raiseMaxToDefault: true });
     if (warlockLevel) advanced.pactSlots = advancedPactSlots(actor, warlockLevel);
   }
+  applyAdvancementSkills(actor, advanced, leveledClassName, leveledClassLevel, subclasses[leveledClassName], choices);
   if (choices.fightingStyle !== undefined) {
     const styles = dnd5eFightingStyleChoices(leveledClassName, leveledClassLevel, subclasses[leveledClassName], dnd5eLearnedFightingStyles(actor.data));
     if (!styles?.some(({ id }) => id === choices.fightingStyle)) throw new Error("Choose an unlearned Fighting Style when this class grants one.");
@@ -3956,6 +3959,7 @@ export function dnd5eSrdCharacterProgression(actor: Actor): CharacterProgression
     classes: dnd5eSrdClassProfilesForActor(actor).map((profile) => progressionClass(actor, profile)),
     feats,
     learnedFightingStyles: dnd5eLearnedFightingStyles(actor.data),
+    skillPool: dnd5eSrdAdvancementSkillPool(actor),
     prerequisitesMet: uniqueStrings(feats.flatMap(({ requiresFeature }) => requiresFeature && features.includes(requiresFeature) ? [requiresFeature] : [])),
     spellSlots: dnd5eSrdMulticlassSlotTable.map((row) => [...row]),
     levels: dnd5eSrdXpThresholds.map((xp, index) => {
@@ -4704,19 +4708,19 @@ function dnd5eSrdSpellChoiceOptions(): Dnd5eSrdSpellChoiceOption[] {
     .sort((left, right) => left.level - right.level || left.name.localeCompare(right.name));
 }
 
-const DND_5E_SRD_CLASS_SPELL_CHOICE_SEEDS: Array<Omit<Dnd5eSrdClassSpellChoice, "cantripIds" | "levelOneSpellIds" | "source">> = [
-  { templateId: "barbarian", className: "Barbarian", cantripCount: 0, preparedSpellCount: 0, spellbookSpellCount: 0, alwaysPreparedSpellIds: [], slotPool: "none", slotCount: 0, slotRecovery: "none", changeTiming: "none", sourcePage: 28, sourcePdfPage: 27 },
-  { templateId: "bard", className: "Bard", spellcastingAbility: "charisma", cantripCount: 2, preparedSpellCount: 4, spellbookSpellCount: 0, alwaysPreparedSpellIds: [], slotPool: "spellcasting", slotCount: 2, slotRecovery: "long", changeTiming: "class-level", sourcePage: 31, sourcePdfPage: 30 },
-  { templateId: "cleric", className: "Cleric", spellcastingAbility: "wisdom", cantripCount: 3, preparedSpellCount: 4, spellbookSpellCount: 0, alwaysPreparedSpellIds: [], slotPool: "spellcasting", slotCount: 2, slotRecovery: "long", changeTiming: "long-rest", sourcePage: 36, sourcePdfPage: 35 },
-  { templateId: "druid", className: "Druid", spellcastingAbility: "wisdom", cantripCount: 2, preparedSpellCount: 4, spellbookSpellCount: 0, alwaysPreparedSpellIds: ["speak-with-animals"], slotPool: "spellcasting", slotCount: 2, slotRecovery: "long", changeTiming: "long-rest", sourcePage: 41, sourcePdfPage: 40 },
-  { templateId: "fighter", className: "Fighter", cantripCount: 0, preparedSpellCount: 0, spellbookSpellCount: 0, alwaysPreparedSpellIds: [], slotPool: "none", slotCount: 0, slotRecovery: "none", changeTiming: "none", sourcePage: 47, sourcePdfPage: 46 },
-  { templateId: "monk", className: "Monk", cantripCount: 0, preparedSpellCount: 0, spellbookSpellCount: 0, alwaysPreparedSpellIds: [], slotPool: "none", slotCount: 0, slotRecovery: "none", changeTiming: "none", sourcePage: 49, sourcePdfPage: 48 },
-  { templateId: "paladin", className: "Paladin", spellcastingAbility: "charisma", cantripCount: 0, preparedSpellCount: 2, spellbookSpellCount: 0, alwaysPreparedSpellIds: [], slotPool: "spellcasting", slotCount: 2, slotRecovery: "long", changeTiming: "long-rest", sourcePage: 53, sourcePdfPage: 52 },
-  { templateId: "ranger", className: "Ranger", spellcastingAbility: "wisdom", cantripCount: 0, preparedSpellCount: 2, spellbookSpellCount: 0, alwaysPreparedSpellIds: ["hunters-mark"], slotPool: "spellcasting", slotCount: 2, slotRecovery: "long", changeTiming: "class-level", sourcePage: 57, sourcePdfPage: 56 },
-  { templateId: "rogue", className: "Rogue", cantripCount: 0, preparedSpellCount: 0, spellbookSpellCount: 0, alwaysPreparedSpellIds: [], slotPool: "none", slotCount: 0, slotRecovery: "none", changeTiming: "none", sourcePage: 61, sourcePdfPage: 60 },
-  { templateId: "sorcerer", className: "Sorcerer", spellcastingAbility: "charisma", cantripCount: 4, preparedSpellCount: 2, spellbookSpellCount: 0, alwaysPreparedSpellIds: [], slotPool: "spellcasting", slotCount: 2, slotRecovery: "long", changeTiming: "class-level", sourcePage: 64, sourcePdfPage: 63 },
-  { templateId: "warlock", className: "Warlock", spellcastingAbility: "charisma", cantripCount: 2, preparedSpellCount: 2, spellbookSpellCount: 0, alwaysPreparedSpellIds: [], slotPool: "pact-magic", slotCount: 1, slotRecovery: "short", changeTiming: "class-level", sourcePage: 70, sourcePdfPage: 69 },
-  { templateId: "wizard", className: "Wizard", spellcastingAbility: "intelligence", cantripCount: 3, preparedSpellCount: 4, spellbookSpellCount: 6, alwaysPreparedSpellIds: [], slotPool: "spellcasting", slotCount: 2, slotRecovery: "long", changeTiming: "long-rest", sourcePage: 77, sourcePdfPage: 76 }
+const DND_5E_SRD_CLASS_SPELL_CHOICE_SEEDS: Array<Omit<Dnd5eSrdClassSpellChoice, "cantripIds" | "levelOneSpellIds" | "source" | "alwaysPreparedSpellIds">> = [
+  { templateId: "barbarian", className: "Barbarian", cantripCount: 0, preparedSpellCount: 0, spellbookSpellCount: 0, slotPool: "none", slotCount: 0, slotRecovery: "none", changeTiming: "none", sourcePage: 28, sourcePdfPage: 27 },
+  { templateId: "bard", className: "Bard", spellcastingAbility: "charisma", cantripCount: 2, preparedSpellCount: 4, spellbookSpellCount: 0, slotPool: "spellcasting", slotCount: 2, slotRecovery: "long", changeTiming: "class-level", sourcePage: 31, sourcePdfPage: 30 },
+  { templateId: "cleric", className: "Cleric", spellcastingAbility: "wisdom", cantripCount: 3, preparedSpellCount: 4, spellbookSpellCount: 0, slotPool: "spellcasting", slotCount: 2, slotRecovery: "long", changeTiming: "long-rest", sourcePage: 36, sourcePdfPage: 35 },
+  { templateId: "druid", className: "Druid", spellcastingAbility: "wisdom", cantripCount: 2, preparedSpellCount: 4, spellbookSpellCount: 0, slotPool: "spellcasting", slotCount: 2, slotRecovery: "long", changeTiming: "long-rest", sourcePage: 41, sourcePdfPage: 40 },
+  { templateId: "fighter", className: "Fighter", cantripCount: 0, preparedSpellCount: 0, spellbookSpellCount: 0, slotPool: "none", slotCount: 0, slotRecovery: "none", changeTiming: "none", sourcePage: 47, sourcePdfPage: 46 },
+  { templateId: "monk", className: "Monk", cantripCount: 0, preparedSpellCount: 0, spellbookSpellCount: 0, slotPool: "none", slotCount: 0, slotRecovery: "none", changeTiming: "none", sourcePage: 49, sourcePdfPage: 48 },
+  { templateId: "paladin", className: "Paladin", spellcastingAbility: "charisma", cantripCount: 0, preparedSpellCount: 2, spellbookSpellCount: 0, slotPool: "spellcasting", slotCount: 2, slotRecovery: "long", changeTiming: "long-rest", sourcePage: 53, sourcePdfPage: 52 },
+  { templateId: "ranger", className: "Ranger", spellcastingAbility: "wisdom", cantripCount: 0, preparedSpellCount: 2, spellbookSpellCount: 0, slotPool: "spellcasting", slotCount: 2, slotRecovery: "long", changeTiming: "class-level", sourcePage: 57, sourcePdfPage: 56 },
+  { templateId: "rogue", className: "Rogue", cantripCount: 0, preparedSpellCount: 0, spellbookSpellCount: 0, slotPool: "none", slotCount: 0, slotRecovery: "none", changeTiming: "none", sourcePage: 61, sourcePdfPage: 60 },
+  { templateId: "sorcerer", className: "Sorcerer", spellcastingAbility: "charisma", cantripCount: 4, preparedSpellCount: 2, spellbookSpellCount: 0, slotPool: "spellcasting", slotCount: 2, slotRecovery: "long", changeTiming: "class-level", sourcePage: 64, sourcePdfPage: 63 },
+  { templateId: "warlock", className: "Warlock", spellcastingAbility: "charisma", cantripCount: 2, preparedSpellCount: 2, spellbookSpellCount: 0, slotPool: "pact-magic", slotCount: 1, slotRecovery: "short", changeTiming: "class-level", sourcePage: 70, sourcePdfPage: 69 },
+  { templateId: "wizard", className: "Wizard", spellcastingAbility: "intelligence", cantripCount: 3, preparedSpellCount: 4, spellbookSpellCount: 6, slotPool: "spellcasting", slotCount: 2, slotRecovery: "long", changeTiming: "long-rest", sourcePage: 77, sourcePdfPage: 76 }
 ];
 
 /** The six classes with a cantrip column each add one at class levels 4 and 10.
@@ -4760,7 +4764,7 @@ function dnd5eSrdClassSpellChoices(): Dnd5eSrdClassSpellChoice[] {
     ...seed,
     cantripIds: spells.filter((spell) => spell.level === 0 && spell.classes.includes(seed.templateId)).map((spell) => spell.id),
     levelOneSpellIds: spells.filter((spell) => spell.level === 1 && spell.classes.includes(seed.templateId)).map((spell) => spell.id),
-    alwaysPreparedSpellIds: [...seed.alwaysPreparedSpellIds],
+    alwaysPreparedSpellIds: dnd5eSrdSpellcastingClassProfile(seed.className, 1)?.alwaysPreparedSpellIds ?? [],
     source: DND_5E_SRD_VERSION
   }));
 }
@@ -5161,6 +5165,13 @@ function dnd5eSrdResolveStartingSelections(
   };
 }
 
+function levelOneClassFeatureSpell(className: string, entryId: string): CharacterTemplateItem {
+  const grant = dnd5eSrdClassSpellGrantData({
+    compendiumEntryId: entryId, className, selectedAtLevel: 1, prepared: true, alwaysPrepared: true
+  });
+  return { entryId, data: { ...grant, source: DND_5E_SRD_VERSION } };
+}
+
 function dnd5eSrdResolveLevelOneRuleSelections(
   template: CharacterTemplate,
   background: Dnd5eSrdCharacterBackground | undefined,
@@ -5354,7 +5365,7 @@ function dnd5eSrdResolveLevelOneRuleSelections(
     entryId,
     data: { compendiumId: entryId, ...data, source: DND_5E_SRD_VERSION }
   });
-  const classSpellData = (kind: "cantrip" | "prepared" | "spellbook" | "always-prepared"): Record<string, unknown> => {
+  const classSpellData = (kind: "cantrip" | "prepared" | "spellbook"): Record<string, unknown> => {
     const profile = dnd5eSrdSpellcastingClassProfile(spellChoice.className, 1);
     const acquisitionMode = kind === "spellbook" ? "spellbook" : spellChoice.changeTiming === "long-rest" ? "prepared-long-rest" : "prepared-class-level";
     return {
@@ -5367,7 +5378,6 @@ function dnd5eSrdResolveLevelOneRuleSelections(
       ...(kind === "cantrip" ? { cantrip: true, known: true, alwaysPrepared: true, preparationMode: "known" } : {}),
       ...(kind === "prepared" ? { preparationMode: "prepared" } : {}),
       ...(kind === "spellbook" ? { inSpellbook: true, preparationMode: "spellbook" } : {}),
-      ...(kind === "always-prepared" ? { alwaysPrepared: true, preparationMode: "always-prepared" } : {}),
       spellSources: [{ kind: "class", className: spellChoice.className, selection: kind, selectedAtLevel: 1, spellcastingAbility: spellChoice.spellcastingAbility, acquisitionMode: profile?.acquisitionMode ?? acquisitionMode }]
     };
   };
@@ -5378,12 +5388,7 @@ function dnd5eSrdResolveLevelOneRuleSelections(
   } else {
     for (const id of classPrepared) items.push(spellItem(id, classSpellData("prepared")));
   }
-  for (const id of spellChoice.alwaysPreparedSpellIds) {
-    items.push(spellItem(id, {
-      ...classSpellData("always-prepared"),
-      ...(id === "hunters-mark" ? { freeCastResource: "favoredEnemy", freeCastResourceLabel: "Favored Enemy" } : {})
-    }));
-  }
+  for (const id of spellChoice.alwaysPreparedSpellIds) items.push(levelOneClassFeatureSpell(spellChoice.className, id));
   const resources: Dnd5eSrdLevelOneRuleSelectionBuild["resources"] = {};
   const magicInitiateItems = (selection: MagicInitiateSelection): CharacterTemplateItem[] => {
     resources[selection.resourceId] = { current: 1, max: 1, recovery: "long" };
@@ -6348,7 +6353,7 @@ export function dnd5eSrdCharacterTemplates(): CharacterTemplate[] {
         features: ["Spellcasting", "Favored Enemy", "Weapon Mastery"],
         feats: ["Savage Attacker"]
       },
-      items: [{ entryId: "hunters-mark" }, { entryId: "cure-wounds" }, { entryId: "longbow" }, { entryId: "scimitar" }, { entryId: "shortsword" }, { entryId: "studded-leather-armor" }]
+      items: [levelOneClassFeatureSpell("Ranger", "hunters-mark"), { entryId: "cure-wounds" }, { entryId: "longbow" }, { entryId: "scimitar" }, { entryId: "shortsword" }, { entryId: "studded-leather-armor" }]
     },
     {
       id: "monk",

@@ -28,7 +28,7 @@ export type * from "./dnd-homebrew.js";
 import { characterChoiceProperties, characterPlanSchemas } from "./character-plans.js";
 export type * from "./character-plans.js";
 export type * from "./character-scores.js";
-import { characterProgressionSchema } from "./character-progression.js";
+import { advancementSkillPoolSchema, characterProgressionSchema } from "./character-progression.js";
 export type * from "./character-progression.js";
 import { sceneLevelSchemas } from "./scene-level-schemas.js";
 import { dnd5eAbilities, terrainSurfaces } from "./domain-types.js";
@@ -11880,6 +11880,7 @@ const componentSchemas = {
       options: arrayOf({ type: "object", additionalProperties: true }),
       advancementClassName: stringSchema,
       progression: schemaRef("CharacterProgression"),
+      skillPool: advancementSkillPoolSchema,
       nextClassLevel: { type: "integer", minimum: 1, maximum: 20 },
       grantsFeat: { type: "boolean" },
       requiresSubclass: { type: "boolean" },
@@ -12148,6 +12149,8 @@ const componentSchemas = {
           multiclassSkillId: idSchema,
           multiclassToolId: idSchema,
           fightingStyle: idSchema,
+          skillExpertiseChoices: { type: "array", minItems: 1, maxItems: 2, uniqueItems: true, items: idSchema },
+          bonusSkillChoices: { type: "array", minItems: 3, maxItems: 3, uniqueItems: true, items: idSchema },
           weaponMasteryChoices: {
             type: "array",
             maxItems: 10,

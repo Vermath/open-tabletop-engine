@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import type { Actor, Scene } from "../../packages/core/src/types.js";
 import { placeSceneToken } from "./active-scene-fixture.js";
 import { temporaryChat } from "./chat-fixture.js";
@@ -119,24 +119,29 @@ test("a player plans levels before earning XP and reviews new class spells befor
   }
 });
 
+async function earningCharacter(page: Page, campaignUrl: string, templateId: string, name: string) {
+  const headers = () => ({ "idempotency-key": crypto.randomUUID() });
+  const created = await page.request.post(campaignUrl + "/systems/dnd-5e-srd/characters", {
+    data: { templateId, name, ownerUserId: "usr_demo_gm" }, headers: headers(),
+  });
+  await expect(created).toBeOK();
+  const { actor } = await created.json() as { actor: Actor };
+  await expect(await page.request.patch(tableApi + "/actors/" + actor.id, {
+    data: { expectedUpdatedAt: actor.updatedAt, data: { ...actor.data, xp: 300 }, manualOverrideReason: "Milestone award" },
+    headers: headers(),
+  })).toBeOK();
+  const scenes = await page.request.get(campaignUrl + "/scenes");
+  await expect(scenes).toBeOK();
+  const scene = (await scenes.json() as Scene[]).find((row) => row.active)!;
+  await placeSceneToken(page.request, scene.id, { name: actor.name, actorId: actor.id, ownerUserIds: ["usr_demo_gm"], x: 150, y: 150 });
+  return actor;
+}
+
 test("a legacy Wizard restores only missing book entries and resumes the exact review after reload", async ({ page }) => {
   const table = "Bookbinders " + crypto.randomUUID().slice(0, 8);
   const campaign = await temporaryChat(page, table);
-  const headers = () => ({ "idempotency-key": crypto.randomUUID() });
   try {
-    const created = await page.request.post(campaign.url + "/systems/dnd-5e-srd/characters", {
-      data: { templateId: "wizard", name: "Reed keeper", ownerUserId: "usr_demo_gm" }, headers: headers(),
-    });
-    await expect(created).toBeOK();
-    const { actor } = await created.json() as { actor: Actor };
-    await expect(await page.request.patch(tableApi + "/actors/" + actor.id, {
-      data: { expectedUpdatedAt: actor.updatedAt, data: { ...actor.data, xp: 300 }, manualOverrideReason: "Milestone award" },
-      headers: headers(),
-    })).toBeOK();
-    const scenes = await page.request.get(campaign.url + "/scenes");
-    await expect(scenes).toBeOK();
-    const scene = (await scenes.json() as Scene[]).find((row) => row.active)!;
-    await placeSceneToken(page.request, scene.id, { name: actor.name, actorId: actor.id, ownerUserIds: ["usr_demo_gm"], x: 150, y: 150 });
+    const actor = await earningCharacter(page, campaign.url, "wizard", "Reed keeper");
     const dialog = page.getByRole("dialog", { name: "Level up actor" });
     const open = async () => {
       await expectCurrentCampaign(page, table);
@@ -176,6 +181,62 @@ test("a legacy Wizard restores only missing book entries and resumes the exact r
     expect(data.spellcasting.spellbookSpells).toContain("shield");
     expect(new Set(data.spellcasting.spellbookSpells).size).toBe(8);
     expect(data.spellcasting.preparedSpells).toHaveLength(5);
+  } finally {
+    await campaign.remove();
+  }
+});
+
+test("a Rogue entrant plans Expertise in a new skill and reviews the saved pair before training", async ({ page }) => {
+  const table = "Quiet footholds " + crypto.randomUUID().slice(0, 8);
+  const campaign = await temporaryChat(page, table);
+  try {
+    const actor = await earningCharacter(page, campaign.url, "monk", "Rill scout");
+    const actorUrl = tableApi + "/actors/" + actor.id;
+    const dialog = page.getByRole("dialog", { name: "Level up actor" });
+    const plan = dialog.getByRole("region", { name: "Plan character levels" });
+    const open = async () => {
+      await expectCurrentCampaign(page, table);
+      await page.getByRole("region", { name: "Party", exact: true }).getByRole("button").filter({ hasText: actor.name }).click();
+      await page.getByRole("button", { name: "Plan levels" }).click();
+      await expect(plan).toBeVisible();
+    };
+    await page.goto(campaign.live);
+    await open();
+    await plan.getByLabel("Class at level 2", { exact: true }).selectOption({ label: "Rogue" });
+    const skills = plan.getByRole("group", { name: "Planned Expertise" });
+    const use = plan.getByRole("button", { name: "Use level 2 choices" });
+    await expect(skills.getByLabel("Perception")).toHaveCount(0);
+    await plan.getByLabel("Planned new skill proficiency").selectOption("perception");
+    await skills.getByLabel("Perception").check();
+    await expect(use).toBeDisabled();
+    await skills.getByLabel("Stealth").check();
+    await expect(use).toBeEnabled();
+    await expect(plan).toContainText("Draft saved on this device.");
+    await page.reload();
+    await open();
+    await expect(skills.getByLabel("Perception")).toBeChecked();
+    await expect(skills.getByLabel("Stealth")).toBeChecked();
+    await use.click();
+    await expect(dialog.getByLabel("New skill proficiency", { exact: true })).toHaveValue("perception");
+    const expertise = dialog.getByRole("group", { name: "Expertise", exact: true });
+    await expect(expertise.getByRole("checkbox", { checked: true })).toHaveCount(2);
+    const weapons = dialog.getByRole("group", { name: "Weapon Mastery choices" }).getByRole("checkbox");
+    await weapons.nth(0).check();
+    await weapons.nth(1).check();
+    await dialog.getByRole("button", { name: "Review advancement" }).click();
+    const review = dialog.getByRole("region", { name: "Advancement review step" });
+    await expect(review).toContainText("Perception, Stealth");
+    const current = await page.request.get(actorUrl);
+    await expect(current).toBeOK();
+    expect((await current.json()).data.skillProficiencies).not.toContain("perception");
+    await review.getByLabel("Confirm advancement review").check();
+    const committed = page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith("/actors/" + actor.id + "/advance"));
+    await dialog.getByRole("button", { name: "Multiclass", exact: true }).last().click();
+    const result = await committed;
+    expect(result.ok()).toBe(true);
+    expect((await result.json()).actor.data).toMatchObject({
+      level: 2, skillProficiencies: expect.arrayContaining(["perception"]), skillExpertise: ["perception", "stealth"],
+    });
   } finally {
     await campaign.remove();
   }

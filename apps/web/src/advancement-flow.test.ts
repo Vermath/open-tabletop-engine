@@ -90,6 +90,8 @@ describe("advancement ability allocation", () => {
   });
 
   it("maps server blocker paths to the exact choice field and deduplicates invalidations", () => {
+    expect(advancementChoiceFieldForPath("/skillExpertiseChoices/0")).toBe("skills");
+    expect(advancementChoiceFieldForPath("/bonusSkillChoices")).toBe("skills");
     expect(advancementChoiceFieldForPath("/fightingStyle")).toBe("fightingStyle");
     expect(advancementChoiceFieldForPath("/weaponMasteryChoices/1")).toBe("weaponMastery");
     expect(advancementChoiceFieldForPath("/abilityChoices/strength")).toBe("abilityChoices");
@@ -120,6 +122,21 @@ describe("advancement ability allocation", () => {
     expect(html).toContain('aria-label="Advancement load failed"');
     expect(html).toContain("Network unavailable");
     expect(html).toContain("Retry advancement load");
+  });
+
+  it("shows only trained Scholar options, with a manual fallback when all are already expert", () => {
+    const render = (proficient: string[]) => renderToStaticMarkup(createElement(AdvancementFlow, {
+      actor: { ...actor, data: { ...actor.data, class: "Wizard" } },
+      advancementOptions: [{ id: "level-up", systemId: "dnd-5e-srd", name: "Level Up", summary: "Gain a level", nextValue: 2 }],
+      advancementClassName: "Wizard", nextClassLevel: 2, advancementGrantsFeat: false, advancementFeats: [],
+      multiclassOptions: [], subclassOptions: [], onAdvanceActor: () => undefined, canAdvanceActor: true,
+      skillPool: { untrained: ["medicine"], proficient },
+    }));
+    const options = render(["stealth", "nature"]);
+    expect(options).toContain('aria-label="Scholar · Expertise"');
+    expect(options).toContain("Nature");
+    expect(options).not.toMatch(/Stealth|Medicine/);
+    expect(render([])).toContain("Too few eligible skills");
   });
 
   it("offers only unlearned styles at Champion 7 and explains manual options at Paladin 2", () => {

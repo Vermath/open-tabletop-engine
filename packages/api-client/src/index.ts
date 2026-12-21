@@ -8,7 +8,7 @@ import {
 import type { Dnd5eSrdRageActionKind } from "@open-tabletop/api-contracts";
 import type { DndWeaponTargetingInput } from "@open-tabletop/api-contracts";
 export type { DndWeaponTargetingInput } from "@open-tabletop/api-contracts";
-import type { AdvancementCantrips, AdvancementWizardBook, AdvancementTraining, AdvancementTrainingSelection, CharacterProgression } from "@open-tabletop/api-contracts";
+import type { AdvancementCantrips, AdvancementWizardBook, AdvancementSkillPool, AdvancementTraining, AdvancementTrainingSelection, CharacterProgression } from "@open-tabletop/api-contracts";
 import type { DndCustomContentKind, DndHomebrewApply, DndHomebrewInput, DndHomebrewPreview, DndHomebrewReceipt } from "@open-tabletop/api-contracts";
 export type { DndCustomContentKind, DndHomebrewApply, DndHomebrewInput, DndHomebrewPreview, DndHomebrewReceipt } from "@open-tabletop/api-contracts";
 import type { CampaignArchiveReview, CampaignArchiveReviewOptions } from "@open-tabletop/api-contracts";
@@ -2002,6 +2002,7 @@ export interface SystemActorAdvancementInfo {
   actorId: string;
   options: unknown[];
   progression?: CharacterProgression;
+  skillPool?: AdvancementSkillPool;
   pendingAdvancement?: Dnd5eSrdPendingAdvancement;
   xp?: Record<string, unknown>;
   advancementClassName?: string;

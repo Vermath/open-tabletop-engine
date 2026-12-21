@@ -1,8 +1,9 @@
+import { reviewAdvancementSkills } from "@open-tabletop/api-contracts/character-progression";
 import type { Actor } from "@open-tabletop/core";
 import { describe, expect, it } from "vitest";
 import {
   buildDndCustomContent, dnd5eSrdAdvancementCantrips, dnd5eSrdAdvancementFeatGrant, dnd5eSrdAdvancementSpells,
-  dnd5eSrdAdvancementWizardBook, dnd5eSrdApplyCharacterOrigins, dnd5eSrdCharacterOrigins, dnd5eSrdCharacterTemplates,
+  dnd5eSrdAdvancementSkillPool, dnd5eSrdAdvancementWizardBook, dnd5eSrdApplyCharacterOrigins, dnd5eSrdCharacterOrigins, dnd5eSrdCharacterTemplates,
   dnd5eSrdClassAdvancementProfile, dnd5eSrdClassLevel, dnd5eSrdMulticlassTraining, dnd5eSrdPreparedSpellIdsForClass,
   dnd5eSrdSpellReplacementLimit, dnd5eSrdSpellcastingClassProfile, dnd5eSrdStoredWeaponMasteryIds,
   dnd5eSrdSubclassOptionsForActor, dnd5eSrdValidateLevelOneCharacterCreation, dnd5eSrdWeaponMasteryChoiceCount,
@@ -27,6 +28,7 @@ function spellChoices(actor: Actor, className: string, level: number, items: Cha
   if (!profile) return {};
   const free = items.filter(({ data }) => data?.alwaysPrepared === true &&
     Number(data.minimumCharacterLevel ?? 1) <= Number(actor.data.level) + 1).map(({ entryId }) => entryId);
+  free.push(...profile.alwaysPreparedSpellIds);
   const eligibleSpells = dnd5eSrdAdvancementSpells(className, profile.maxSpellLevel);
   const current = dnd5eSrdPreparedSpellIdsForClass(actor, className);
   const cantrips = dnd5eSrdAdvancementCantrips(actor, className, level, free);
@@ -43,6 +45,7 @@ function spellChoices(actor: Actor, className: string, level: number, items: Cha
   const options = profile.spellbookAdditions ? [...book, ...restored, ...additions] : available;
   const prepared = [...new Set([...current, ...options])].filter((id) => !free.includes(id)).slice(0, profile.preparedSpellCapacity);
   const learned = cantrips?.options.slice(0, cantrips.additions).map(({ id }) => id) ?? [];
+  expect(learned).toHaveLength(cantrips?.additions ?? 0);
   const status = advancementSpellSelectionStatus(path, prepared, additions, book, free, learned, restored);
   expect(status.complete, className + " " + level + " " + status.error).toBe(true);
   return { ...advancementSpellChoicePayload(path, prepared, additions, learned, restored), serverAlwaysPreparedSpellIds: free };
@@ -54,10 +57,14 @@ function advance(actor: Actor, className: string, level: number, items: Characte
   const masteries = dnd5eSrdWeaponMasteryChoiceCount(className, level);
   const grant = dnd5eSrdAdvancementFeatGrant(className, level, actor);
   const [lowest] = Object.entries(actor.data.attributes as Record<string, number>).sort((a, b) => a[1] - b[1])[0]!;
+  const subclassId = level === profile.subclassSelectionLevel ? dnd5eSrdSubclassOptionsForActor(actor, className)[0]?.id : undefined;
+  const multiclassSkillId = training?.skillChoices[0];
+  const { grant: skill } = reviewAdvancementSkills(dnd5eSrdAdvancementSkillPool(actor), className, level, subclassId, { multiclassSkillId });
+  const selected = skill && skill.options.length >= skill.count ? skill.options.slice(0, skill.count) : undefined;
   const preview = previewDnd5eSrdRules({
-    actor, operation: "advancement", className, hitPointMode: "fixed",
-    subclassId: level === profile.subclassSelectionLevel ? dnd5eSrdSubclassOptionsForActor(actor, className)[0]?.id : undefined,
-    multiclassSkillId: training?.skillChoices?.[0], multiclassToolId: training?.toolChoices?.[0],
+    actor, operation: "advancement", className, hitPointMode: "fixed", subclassId,
+    multiclassSkillId, multiclassToolId: training?.toolChoices[0],
+    ...(skill && selected && { [skill.field]: selected }),
     weaponMasteryChoices: masteries > 0 && dnd5eSrdStoredWeaponMasteryIds(actor, className).length !== masteries
       ? dnd5eSrdWeaponMasteryEligibleWeaponIds(className).slice(0, masteries) : undefined,
     ...(grant && {
@@ -71,6 +78,10 @@ function advance(actor: Actor, className: string, level: number, items: Characte
   const advanced = { ...actor, data: preview.proposedData! };
   expect(dnd5eSrdClassLevel(advanced, className), step).toBe(level);
   expect(advanced.data.level, step).toBe(Number(actor.data.level) + 1);
+  if (skill && selected) {
+    const learned = skill.field === "skillExpertiseChoices" ? advanced.data.skillExpertise : advanced.data.skillProficiencies;
+    expect(learned, step).toEqual(expect.arrayContaining(selected));
+  }
   return advanced;
 }
 

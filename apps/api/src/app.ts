@@ -8834,6 +8834,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       if (body.optionId !== undefined && typeof body.optionId !== "string") return "Advancement optionId must be a string";
       if (body.className !== undefined && typeof body.className !== "string") return "Advancement className must be a string";
       if (body.featId !== undefined && typeof body.featId !== "string") return "Advancement featId must be a string";
+      for (const field of ["skillExpertiseChoices", "bonusSkillChoices"]) {
+        const ids = body[field];
+        if (ids !== undefined && (!Array.isArray(ids) || ids.some((id) => typeof id !== "string" || !id.trim()))) return "Advancement " + field + " must contain non-empty skill IDs";
+      }
       if (body.weaponMasteryChoices !== undefined && (!Array.isArray(body.weaponMasteryChoices) || body.weaponMasteryChoices.some((weaponId) => typeof weaponId !== "string" || !weaponId.trim()))) return "Advancement weaponMasteryChoices must contain non-empty weapon IDs";
       if (body.classCantripChoices !== undefined && (!Array.isArray(body.classCantripChoices) || body.classCantripChoices.some((id) => typeof id !== "string" || !id.trim()))) return "Advancement classCantripChoices must contain non-empty spell IDs";
       if (body.wizardSpellbookRecovery !== undefined && (!Array.isArray(body.wizardSpellbookRecovery) || body.wizardSpellbookRecovery.some((id) => typeof id !== "string" || !id.trim()))) return "Advancement wizardSpellbookRecovery must contain non-empty spell IDs";

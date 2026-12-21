@@ -19,6 +19,7 @@ Select **Prepare spells** in Spellbook or open **Loadout**. Choose when the chan
 - After a Long Rest, a Cleric or Druid can change multiple spells. A Paladin or Ranger can replace one. Browse the class list to add a new eligible spell, then uncheck an old one if you are at capacity.
 - A Wizard prepares spells from the recorded spellbook. For classes that change spells on a class level, use [advancement](character-progression.md) to acquire new ones.
 - Each class has its own capacity and spell level limit. Cantrips and always-prepared spells use no preparation capacity. A high shared slot alone does not allow a higher-level choice.
+- When you add Ranger or Druid, choose the full number of ordinary spells. Advancement adds **Hunter’s Mark** for a Ranger or **Speak with Animals** for a Druid. Both stay prepared. A Ranger can spend a Favored Enemy use to cast Hunter’s Mark without a slot.
 
 Select **Preview preparation**. Resolve any blockers, check the exact additions and removals, then confirm and choose **Apply prepared spells**. A newly added spell stays on your sheet when you unprepare it. An incomplete imported or custom spell may need GM review.
 

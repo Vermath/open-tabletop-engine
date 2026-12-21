@@ -72,7 +72,9 @@ function choices(before: Data, after: Data, prepared?: Advancement) {
     const { request, roll } = prepared;
     if (request.subclassId) result.push("Subclass · " + titleCase(request.subclassId));
     if (request.featId) result.push("Feat · " + titleCase(request.featId));
+    if (request.skillExpertiseChoices?.length) result.push("Expertise · " + request.skillExpertiseChoices.map(titleCase).join(", "));
     if (request.weaponMasteryChoices?.length) result.push("Mastery · " + request.weaponMasteryChoices.map(titleCase).join(", "));
+    if (request.wizardSpellbookRecovery?.length) result.push("Restored spellbook · " + request.wizardSpellbookRecovery.map(titleCase).join(", "));
     if (request.wizardSpellbookAdditions?.length) result.push("Spellbook · " + request.wizardSpellbookAdditions.map(titleCase).join(", "));
     if (request.classCantripChoices?.length) result.push("Cantrips · " + request.classCantripChoices.map(titleCase).join(", "));
     if (request.classPreparedSpellChoices?.length) result.push("Prepared · " + request.classPreparedSpellChoices.map(titleCase).join(", "));

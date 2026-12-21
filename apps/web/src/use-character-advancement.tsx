@@ -47,6 +47,7 @@ export function useCharacterAdvancement(options: AdvancementOptions) {
     pendingAdvancement, xp: xpProgress, loadState: advancementLoadState, loadError: advancementLoadError, setPendingAdvancement
   } = advancementCatalog;
   const advancementFields = {
+    skillPool: advancementCatalog.skillPool,
     advancementOptions, advancementGrantsFeat, advancementFeats, multiclassOptions, advancementClassName,
     nextClassLevel: advancementNextClassLevel, requiresSubclass: advancementRequiresSubclass,
     subclassOptions: advancementSubclassOptions, weaponMastery: advancementWeaponMastery, spellAdvancementPaths,
@@ -66,6 +67,8 @@ export function useCharacterAdvancement(options: AdvancementOptions) {
         ...(choices.abilityChoices ? { abilityChoices: choices.abilityChoices } : {}),
         ...(choices.multiclassInto ? { className: choices.multiclassInto } : {}),
         ...(choices.multiclassSkillId ? { multiclassSkillId: choices.multiclassSkillId } : {}),
+        ...(choices.skillExpertiseChoices ? { skillExpertiseChoices: choices.skillExpertiseChoices } : {}),
+        ...(choices.bonusSkillChoices ? { bonusSkillChoices: choices.bonusSkillChoices } : {}),
         ...(choices.fightingStyle ? { fightingStyle: choices.fightingStyle } : {}),
         ...(choices.multiclassToolId ? { multiclassToolId: choices.multiclassToolId } : {}),
         ...(choices.subclassId ? { subclassId: choices.subclassId } : {}),

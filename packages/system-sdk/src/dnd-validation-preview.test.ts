@@ -559,7 +559,8 @@ describe("pure D&D rules previews", () => {
       const existingBook = className === "Wizard" ? classSpells.slice(0, 6).map((entry) => entry.id) : [];
       const additions = className === "Wizard" ? classSpells.slice(6, 8).map((entry) => entry.id) : undefined;
       const available = className === "Wizard" ? [...existingBook, ...additions!] : classSpells.map((entry) => entry.id);
-      const prepared = available.slice(0, capacities[className]);
+      const bonus = className === "Ranger" ? ["hunters-mark"] : className === "Druid" ? ["speak-with-animals"] : [];
+      const prepared = available.filter((id) => !bonus.includes(id)).slice(0, capacities[className]);
       const caster: Actor = {
         ...actor,
         id: `act_preview_${className.toLowerCase()}`,
@@ -586,8 +587,10 @@ describe("pure D&D rules previews", () => {
         spellcastingAbility: ability,
         preparedSpellCapacity: capacities[className]
       }));
-      const plan = preview.details!.spellAdvancement as { spellGrants: Array<{ itemData: Record<string, unknown> }> };
-      expect(plan.spellGrants.length, className).toBe(className === "Wizard" ? 8 : capacities[className]);
+      const plan = preview.details!.spellAdvancement as { spellGrants: Array<{ compendiumEntryId: string; itemData: Record<string, unknown> }> };
+      expect(plan.spellGrants.length, className).toBe(className === "Wizard" ? 8 : capacities[className] + bonus.length);
+      expect(plan.spellGrants.filter(({ itemData }) => itemData.alwaysPrepared).map(({ compendiumEntryId }) => compendiumEntryId)).toEqual(bonus);
+      expect(plan.spellGrants.filter(({ itemData }) => itemData.prepared && !itemData.alwaysPrepared)).toHaveLength(capacities[className]);
       expect(plan.spellGrants).toEqual(expect.arrayContaining([
         expect.objectContaining({ itemData: expect.objectContaining({ spellcastingClass: className, spellcastingAbility: ability, preparedForClass: className }) })
       ]));

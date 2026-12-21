@@ -6,6 +6,7 @@ import { rollFormula } from "@open-tabletop/dice-engine";
 import {
   DND_5E_SRD_SYSTEM_ID,
   dnd5eSrdAdvancementCantrips,
+  dnd5eSrdAdvancementSkillPool,
   dnd5eSrdAdvancementWizardBook,
   dnd5eSrdAdvancementClassName,
   dnd5eSrdAdvancementEligibleFeats,
@@ -178,10 +179,11 @@ export function actorAdvancementInfo(store: StateStore, actor: Actor, includePro
         ...(option.alwaysPreparedSpells?.length ? { alwaysPreparedSpells: [...option.alwaysPreparedSpells] } : {}),
       })),
     );
-  const { spellItems, alwaysPreparedSpellIds } = advancementSpellContext(store, actor);
+  const { spellItems, alwaysPreparedSpellIds: ownedAlwaysPrepared } = advancementSpellContext(store, actor);
   const spellAdvancementPaths = advancementPaths.flatMap((path) => {
     const profile = dnd5eSrdSpellcastingClassProfile(path.className, path.nextClassLevel);
     if (!profile) return [];
+    const alwaysPreparedSpellIds = [...new Set([...ownedAlwaysPrepared, ...profile.alwaysPreparedSpellIds])];
     const cantrips = dnd5eSrdAdvancementCantrips(actor, profile.className, profile.classLevel, alwaysPreparedSpellIds);
     const replacementLimit = profile.classLevel > 1
       ? dnd5eSrdSpellReplacementLimit(profile.className) : undefined;
@@ -206,6 +208,7 @@ export function actorAdvancementInfo(store: StateStore, actor: Actor, includePro
   return {
     ...summary,
     advancementClassName: primaryPath.className,
+    skillPool: dnd5eSrdAdvancementSkillPool(actor),
     nextClassLevel: primaryPath.nextClassLevel,
     grantsFeat: primaryPath.grantsFeat,
     requiresSubclass: primary?.requiresSubclass ?? false,

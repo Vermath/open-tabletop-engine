@@ -1,6 +1,10 @@
-import { emptyState, type Actor, type EngineState, type Item } from "@open-tabletop/core";
-import { dnd5eSrdCharacterTemplate, dnd5eSrdCompendium, dnd5eSrdSpellcastingClassProfile } from "@open-tabletop/system-sdk";
+import { createTimestamped, emptyState, type Actor, type EngineState, type Item } from "@open-tabletop/core";
+import {
+  dnd5eSrdActionRolls, dnd5eSrdCharacterTemplate, dnd5eSrdCompendium, dnd5eSrdCompendiumEntry,
+  dnd5eSrdSpellcastingClassProfile, useDnd5eSrdAction, type Dnd5eSrdSpellAdvancementPlan
+} from "@open-tabletop/system-sdk";
 import { describe, expect, it } from "vitest";
+import { dnd5eSrdSpellAdvancementPlanFromValue } from "./advancement-spells.js";
 import { buildApp } from "./fixtures/legacy-build-app.js";
 import { MemoryStateStore } from "./store.js";
 
@@ -97,6 +101,109 @@ describe("reviewed D&D spell advancement API", () => {
       expect(commit.statusCode).toBe(409);
       expect(commit.json().message).toContain("not ready to commit");
       expect(store.state.actors.find((candidate) => candidate.id === actor.id)?.data.level).toBe(1);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it.each([
+    { className: "Ranger", id: "hunters-mark", capacity: 2 },
+    { className: "Druid", id: "speak-with-animals", capacity: 4 }
+  ])("grants $id on multiclass entry, preserving separate spells and casting without a slot", async ({ className, id, capacity }) => {
+    const store = new MemoryStateStore();
+    const actor: Actor = createTimestamped("act", {
+      campaignId: "camp_demo", systemId: "dnd-5e-srd", ownerUserId: "usr_demo_player", type: "character",
+      name: "River", permissions: {}, data: {
+        class: "Fighter", level: 1, attributes: { strength: 16, dexterity: 14, constitution: 14, intelligence: 8, wisdom: 14, charisma: 10 },
+        hp: { current: 12, max: 12 }, hitDice: { current: 1, max: 1, size: "d10" }
+      }
+    });
+    store.state.actors.push(actor);
+    const base = `/api/v1/campaigns/${actor.campaignId}/systems/${actor.systemId}/actors/${actor.id}`;
+    const app = await buildApp({ store });
+    try {
+      const path = async () => {
+        const response = await app.inject({ method: "GET", url: base + "/advancement", headers: gmHeaders });
+        expect(response.statusCode, response.body).toBe(200);
+        return response.json().spellAdvancement.paths.find((row: { className: string }) => row.className === className);
+      };
+      expect(await path()).toMatchObject({ nextClassLevel: 1, alwaysPreparedSpellIds: [id], preparedSpellCapacity: capacity });
+      const other: Item = createTimestamped("itm", {
+        campaignId: actor.campaignId, actorId: actor.id, systemId: actor.systemId, type: "spell", name: "A gift",
+        data: { ...dnd5eSrdCompendiumEntry(id)!.data, compendiumId: id, prepared: true, alwaysPrepared: true,
+          originFeatSpell: true, spellcastingAbility: "intelligence", freeCastResource: "gift", freeCastResourceLabel: "Old gift" }
+      });
+      store.state.items.push(other);
+      const original = structuredClone(other);
+      for (const level of [1, 2]) {
+        const catalog = await path();
+        expect(catalog.alwaysPreparedSpellIds).toEqual([id]);
+        const choices = catalog.eligibleSpells.map((row: { id: string }) => row.id).filter((key: string) => key !== id).slice(0, catalog.preparedSpellCapacity);
+        const request = {
+          operation: "advancement", prepare: true, hitPointMode: "fixed", className, classPreparedSpellChoices: choices,
+          ...(level === 1 && className === "Ranger" && { multiclassSkillId: "survival", weaponMasteryChoices: ["longbow", "shortsword"] })
+        };
+        const post = (suffix: string, payload: Record<string, unknown>) => app.inject({
+          method: "POST", url: base + "/" + suffix, headers: { ...gmHeaders, "idempotency-key": `spell-${className}-${level}-${suffix}` }, payload
+        });
+        const review = await post("rules-preview", request);
+        expect(review.json().status, review.body).toBe("ready");
+        const plan = review.json().details.spellAdvancement as Dnd5eSrdSpellAdvancementPlan;
+        expect(plan).toMatchObject({ alwaysPreparedSpellIds: [id], materializedSpellIds: [...choices, id] });
+        expect(dnd5eSrdSpellAdvancementPlanFromValue({ ...plan, alwaysPreparedSpellIds: [] })).toBeUndefined();
+        const changed = structuredClone(plan);
+        changed.spellGrants.at(-1)!.itemData.freeCastResource = "gift";
+        expect(dnd5eSrdSpellAdvancementPlanFromValue(changed)).toBeUndefined();
+        const payload = { preparedPreviewKey: review.json().preparation.preparedPreviewKey, expectedUpdatedAt: actor.updatedAt };
+        const commit = await post("advance", payload);
+        expect(commit.statusCode, commit.body).toBe(200);
+        expect((await post("advance", payload)).json()).toEqual(commit.json());
+        expect(actor.data.spellcasting).toMatchObject({ alwaysPreparedSpells: [id], preparedSpellsByClass: { [className]: choices } });
+        const spells = actorSpells(store, actor);
+        expect(spells.find((spell) => spell.id === other.id)).toEqual(original);
+        const grants = spells.filter((spell) => spell.data.compendiumId === id && spell.id !== other.id);
+        expect(grants).toHaveLength(1);
+        const grant = grants[0]!;
+        if (level === 1) grant.name = "My spell";
+        else expect(grant.name).toBe("My spell");
+        expect(grant.data).toMatchObject({
+          spellcastingAbility: "wisdom", prepared: true, alwaysPrepared: true, preparedForClass: className,
+          spellSources: [{ kind: "class", className, selection: "always-prepared", selectedAtLevel: 1 }]
+        });
+        const roll = dnd5eSrdActionRolls(actor, spells).find((action) => action.id.startsWith("spell-" + grant.id + "-"))!;
+        const options = className === "Ranger" ? { useFreeResource: true } : { ritualCast: true };
+        const cast = useDnd5eSrdAction(actor, spells, roll.id, options);
+        expect(cast.data.spellSlots).toEqual(actor.data.spellSlots);
+        if (className === "Ranger") expect(cast.consumed).toMatchObject([{ key: "favoredEnemy", amount: 1, remaining: 1 }]);
+        else expect(cast).toMatchObject({ ritualCast: true, consumed: [] });
+      }
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("keeps a single Hunter’s Mark when a quick-start Ranger with an untagged starter advances", async () => {
+    const store = new MemoryStateStore();
+    const app = await buildApp({ store });
+    const headers = (key: string) => ({ ...gmHeaders, "idempotency-key": key });
+    try {
+      const created = await app.inject({ method: "POST", url: characterRoute, headers: headers("quick-ranger"),
+        payload: { templateId: "ranger", name: "Fern" } });
+      const actor = created.json().actor as Actor;
+      const base = `/api/v1/campaigns/${actor.campaignId}/systems/${actor.systemId}/actors/${actor.id}`;
+      const spell = spellByEntryId(store, actor, "hunters-mark")!;
+      expect(spell.data).toMatchObject({ alwaysPrepared: true, freeCastResource: "favoredEnemy" });
+      // Recreate the original template data before class tags were recorded.
+      spell.data = { ...dnd5eSrdCompendiumEntry("hunters-mark")!.data, compendiumId: "hunters-mark", quantity: 1 };
+      const review = await app.inject({ method: "POST", url: base + "/rules-preview", headers: headers("legacy-ranger-review"),
+        payload: { operation: "advancement", prepare: true, hitPointMode: "fixed", weaponMasteryChoices: ["longbow", "shortsword"],
+          classPreparedSpellChoices: ["alarm", "cure-wounds", "goodberry"] } });
+      expect(review.json().status, review.body).toBe("ready");
+      const result = await app.inject({ method: "POST", url: base + "/advance", headers: headers("legacy-ranger-commit"),
+        payload: { preparedPreviewKey: "legacy-ranger-review", expectedUpdatedAt: actor.updatedAt } });
+      expect(result.statusCode, result.body).toBe(200);
+      const marks = actorSpells(store, actor).filter((item) => item.data.compendiumId === "hunters-mark");
+      expect(marks).toMatchObject([{ id: spell.id, data: { alwaysPrepared: true, prepared: true, freeCastResource: "favoredEnemy" } }]);
     } finally {
       await app.close();
     }

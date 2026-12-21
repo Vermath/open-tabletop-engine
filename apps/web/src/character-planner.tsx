@@ -8,7 +8,7 @@ import {
   type AdvancementPlan, type PlannedStep, type ProjectedLevel,
 } from "./advancement-plan.js";
 import { errorMessage, formatNumber, titleCaseLabel } from "./sheet-format.js";
-import { FightingStyleChoice, trainingSummary } from "./advancement-training.js";
+import { AdvancementSkills, FightingStyleChoice, NewSkillChoice, trainingSummary } from "./advancement-training.js";
 import { useDeviceDraft } from "./use-device-draft.js";
 import "./character-planner.css";
 
@@ -152,6 +152,10 @@ function PlanEditor(props: PlannerProps & { model: CharacterProgression; current
         {view.subclasses.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
       </select>
     </label>}
+    {view.entryTraining && <NewSkillChoice planned options={view.entryTraining.skillChoices} selected={choice.multiclassSkillId}
+      onChange={(multiclassSkillId) => replace({ ...choice, multiclassSkillId })} />}
+    <AdvancementSkills planned grant={view.skillGrant} selection={choice}
+      onChange={(selections) => replace({ ...choice, ...selections })} />
     {view.styleChoices && <FightingStyleChoice planned className={profile.name} styles={view.styleChoices}
       value={choice.fightingStyle} onChange={(fightingStyle) => replace({ ...choice, fightingStyle })} />}
     {milestone.feat && <label>
@@ -194,7 +198,7 @@ function LevelDetails({ view }: { view: ProjectedLevel }) {
   if (milestone.weaponMasteries) grants.push(`${milestone.weaponMasteries} Weapon Mastery choices in this class`);
   if (entryTraining) {
     grants.push(...trainingSummary(entryTraining));
-    if (entryTraining.skillChoices.length) grants.push("One skill");
+    if (entryTraining.skillChoices.length) grants.push(view.entrySkill ? "Proficiency: " + titleCaseLabel(view.entrySkill) : "One skill");
     if (entryTraining.toolChoices.length) grants.push("One instrument");
   }
   return <div className="planner-details">

@@ -4,9 +4,22 @@ Open a character you can edit and choose **Stats → Plan levels**. You can look
 
 For example, take a Monk with Dexterity 16, Wisdom 14 and Intelligence 10. Choosing Wizard at level 2 shows the missing Intelligence prerequisite. Choose Druid instead. Total level 2 now includes Monk 1 and Druid 1, with Druid spell slots and Wisdom for casting. Continue Druid to see a subclass at character level 4 and a feat or Ability Score Improvement at character level 5. Increasing Constitution can change the maximum HP for **every** character level.
 
-**Your plan stays in this browser for this seat and character.** It saves class, subclass, Fighting Style, feat and ability choices by level. Look for the saved notice before closing. Another tab can change the local copy. Reopen the planner before using conflicting choices. A change in the character's actual class levels or subclasses prompts you to keep future choices or discard the plan. Changes such as an XP award update the estimates without deleting choices. Discarding a plan has no effect on the shared sheet or a pending advancement on the host.
+**Your plan stays in this browser for this seat and character.** It saves class, subclass, skill training, Expertise, Fighting Style, feat and ability choices by level. Look for the saved notice before closing. Another tab can change the local copy. Reopen the planner before using conflicting choices. A change in the character's actual class levels or subclasses prompts you to keep future choices or discard the plan. Changes such as an XP award update the estimates without deleting choices. Discarding a plan has no effect on the shared sheet or a pending advancement on the host.
 
 **Use level choices** opens the next level for review once the XP threshold is met. Choose fixed HP or a server roll. Finish any training, Weapon Mastery and spell selections. Review the proposed changes, confirm and submit. This changes just one level. A prepared review is shared on the host and can be resumed from **Level Up**. Resolve an existing pending advancement there before using another plan.
+
+## Plan skills and Expertise
+
+When you add Rogue, choose a new skill first. It becomes available for Expertise immediately. For example, a Monk proficient in Stealth could learn Perception and take Expertise in both. The planner excludes those skills from later Expertise lists and carries new skill proficiencies forward. If an earlier decision changes, review any later levels marked as incomplete.
+
+| Class level | Choices |
+| --- | --- |
+| Bard 2 and 9, Rogue 1 and 6, Ranger 9 | Two proficient skills without Expertise |
+| Ranger 2, Deft Explorer | One proficient skill without Expertise. Choose the two languages separately with your GM. |
+| Wizard 2, Scholar | One proficient skill without Expertise from Arcana, History, Investigation, Medicine, Nature or Religion |
+| Bard 3, College of Lore | Three skills in which you lack proficiency |
+
+Use **Clear skill choices** to start over or leave all choices for that feature to the GM. A partial selection must be finished or cleared. You can plan a partial set locally and come back to it. After confirmation on the host, Expertise doubles the proficiency bonus for those skill checks, including passive Perception.
 
 ## What the planner models
 
@@ -24,6 +37,8 @@ Use the actor path `/api/v1/campaigns/{campaignId}/systems/dnd-5e-srd/actors/{ac
 1. `GET advancement` returns available next steps. Set `?include=progression` to include the read-only `progression` schedules, scores and current class levels. Check `progression.actorUpdatedAt` against the selected actor before projecting. This request sends no build decisions.
 2. `POST rules-preview` with `operation: "advancement"`, `prepare: true`, an `Idempotency-Key` header and the chosen fields creates a reviewed result or reports blockers. Use `className` for a different class, `multiclassSkillId` and `multiclassToolId` for offered training choices, and `hitPointMode` of `fixed` or `roll`. The host supplies a prepared Hit Die result. An incomplete choice can produce a saved draft. A ready result includes a proposed diff and a preparation key.
 3. `POST advance` with a new `Idempotency-Key`, the `preparedPreviewKey` and `expectedUpdatedAt` commits the reviewed level. If the actor or relevant spell items changed, load the current sheet and review again. Retry uncertain requests with their original keys and unchanged bodies.
+
+For skills, `skillPool.untrained` and `skillPool.proficient` list eligible skill IDs before the new level, excluding existing Expertise. Include the `multiclassSkillId` in the proficient pool if you are gaining one at this level. Send `skillExpertiseChoices` or `bonusSkillChoices` as the complete list of distinct skill IDs for the feature in the table above. Omit both fields to leave that feature to the GM. A starting Rogue uses the creator’s `rogueExpertiseChoices` instead.
 
 For an eligible Fighting Style, send `fightingStyle` with one of `archery`, `defense`, `great-weapon-fighting` or `two-weapon-fighting`. Check `progression.learnedFightingStyles` before offering a choice. The host rejects repeats and choices at other levels. Omit this field for manual handling. See the [attack and armor effects](../dogfood/actor-actions.md).
 
