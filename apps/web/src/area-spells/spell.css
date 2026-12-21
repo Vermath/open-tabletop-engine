@@ -104,6 +104,14 @@
 .spell-dialog summary { cursor: pointer; color: var(--turn-next); }
 .spell-dialog details label { margin-top: var(--space-2); }
 .spell-dialog .spell-inputs [role="status"] { color: var(--brass); }
+.spell-assignment {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1);
+  flex-wrap: wrap;
+}
+.spell-assignment small { display: block; }
 .spell-buttons { flex-wrap: wrap; }
 .spell-buttons > button { flex: 1; white-space: normal; padding-inline: var(--space-2); }
 @media (max-width: 780px), (max-height: 450px) {

@@ -68,11 +68,13 @@ export function AssignTargets({ scene, source, targets, limit, unit, range, chan
     {targets.map(({ token, count }) => {
       const cover = weaponCover(scene, source, token);
       const distance = weaponDistance(scene, source, token);
-      return <div key={token.id}>
-        <strong><bdi>{token.name}</bdi> × {count}</strong>
-        <small>{+distance.toFixed(1)} / {range} ft{distance > range && " · Out of range"}
-          {" · "}{coverLabel[cover.level === "three_quarters" ? "three-quarters" : cover.level]}
-          {!cover.lineOfSight && " · Check sight"}</small>
+      return <div key={token.id} className="spell-assignment">
+        <div>
+          <strong><bdi>{token.name}</bdi>{limit > 1 && <> · {count} {unit}{count > 1 ? "s" : ""}</>}</strong>
+          <small>{+distance.toFixed(1)} / {range} ft{distance > range && " · Out of range"}
+            {" · "}{coverLabel[cover.level === "three_quarters" ? "three-quarters" : cover.level]}
+            {!cover.lineOfSight && " · Check sight"}</small>
+        </div>
         {limit > 1 && <div className="spell-buttons">
           <button className="icon-button" type="button" aria-label={"Remove one from " + token.name} onClick={() => change(token, -1)}>
             <Minus size={16} />

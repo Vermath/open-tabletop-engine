@@ -381,6 +381,7 @@ test("split darts pause for a private Shield on a phone and spend each chosen sl
   const box = await map.boundingBox();
   await map.click({ position: { x: box!.width * 625 / 1200, y: box!.height * 375 / 800 } });
   await expect(cast).toContainText("1 of 6 darts assigned");
+  await expect(cast.getByText("Gatekeeper · 1 dart", { exact: true })).toBeVisible();
   await map.press("Enter");
   await expect(cast).toContainText("2 of 6 darts assigned");
   const submit = cast.getByRole("button", { name: "Review cast" });
@@ -389,6 +390,8 @@ test("split darts pause for a private Shield on a phone and spend each chosen sl
   await cast.getByRole("button", { name: "Add one to Secret shadow" }).click();
   await cast.getByRole("button", { name: "Add remaining 2" }).first().click();
   await expect(cast).toContainText("6 of 6 darts assigned");
+  await expect(cast).toContainText(/Gatekeeper · 4 darts\s+50 \/ 120 ft/, { useInnerText: true });
+  await expect(cast).toContainText(/Secret shadow · 2 darts\s+60 \/ 120 ft/, { useInnerText: true });
   await submit.click();
   await cast.getByLabel("Resolution on this device").selectOption("fast");
   await cast.getByRole("button", { name: "Roll and apply now" }).click();
