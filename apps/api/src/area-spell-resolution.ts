@@ -161,6 +161,7 @@ export function resolveAreaSpell(
       for (const hit of outcome.impacts) {
         if (!hit.save || hit.save.passed) continue;
         const target = changed.get(hit.actorId) ?? context.actors.get(hit.actorId)!;
+        // An unconscious character at 0 HP still makes Sunburst's end-of-turn saves.
         if (fallen(target)) continue;
         const update = dnd5eSrdSunburstBlindness(target, inventory.get(hit.actorId) ?? [], review.dc, tracker ?? context.combat, now);
         hit.condition = update.status;

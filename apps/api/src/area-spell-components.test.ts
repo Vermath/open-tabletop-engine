@@ -1,6 +1,6 @@
 import type { AreaSpellRulings } from "@open-tabletop/api-contracts";
 import { describe, expect, it } from "vitest";
-import { apply, gm, health, player, roll, table, version } from "./fixtures/area-spells.js";
+import { apply, campaign, gm, health, player, roll, table, version } from "./fixtures/area-spells.js";
 
 type Table = Awaited<ReturnType<typeof table>>;
 
@@ -10,6 +10,23 @@ function highSlots(t: Table) {
   t.caster.data.spellSlots = Object.fromEntries(Array.from({ length: 9 }, (_, index) => [
     "level" + (index + 1), { current: 1, max: 1, recovery: "long" },
   ]));
+}
+
+async function sunburstSave(t: Table, tracker: ReturnType<Table["initiative"]>, dc: number, outcome: "success" | "failure") {
+  tracker.turnIndex = tracker.combatants.findIndex(row => row.actorId === t.guard.actor.id);
+  const action = async (key: string, path: string, payload: object) => {
+    const res = await t.app.inject({ method: "POST", url: "/api/v1/combats/" + tracker.id + "/effects/" + path,
+      headers: { "x-user-id": gm, "idempotency-key": "sunburst-" + tracker.round + "-" + key }, payload });
+    expect(res.statusCode, res.body).toBe(200);
+    return res.json();
+  };
+  const phase = { phase: "end_turn", now: new Date().toISOString(), prepare: true };
+  const due = await action("due", "preview", phase);
+  expect(due.events).toMatchObject([{ actorId: t.guard.actor.id, status: "save_required", saveAbility: "constitution", saveDc: dc }]);
+  const checked = await action("check", "preview", { ...phase, saveOutcomes: { [due.unresolvedEventIds[0]]: outcome } });
+  const { preparedPreviewKey, revisions } = checked.preparation;
+  const applied = await action("advance", "advance", { preparedPreviewKey, expectedUpdatedAt: revisions.combatUpdatedAt });
+  expect(applied.evaluation.events).toMatchObject([{ actorId: t.guard.actor.id, outcome }]);
 }
 
 describe("map spell patterns", () => {
@@ -143,21 +160,53 @@ describe("typed spell areas", () => {
     const guardIndex = tracker.combatants.findIndex(row => row.actorId === "guard");
     expect(tracker.combatants[guardIndex]!.conditions).toContain("blinded:10");
 
-    tracker.turnIndex = guardIndex;
-    const action = async (key: string, path: string, payload: object) => {
-      const res = await t.app.inject({ method: "POST", url: "/api/v1/combats/" + tracker.id + "/effects/" + path,
-        headers: { "x-user-id": gm, "idempotency-key": key }, payload });
-      expect(res.statusCode, res.body).toBe(200);
-      return res.json();
-    };
-    const phase = { phase: "end_turn", now: new Date().toISOString(), prepare: true };
-    const due = await action("sunburst-due", "preview", phase);
-    expect(due.events).toMatchObject([{ actorId: "guard", status: "save_required", saveDc: dc }]);
-    const checked = await action("sunburst-check", "preview", { ...phase, saveOutcomes: { [due.unresolvedEventIds[0]]: "success" } });
-    const { preparedPreviewKey, revisions } = checked.preparation;
-    await action("sunburst-advance", "advance", { preparedPreviewKey, expectedUpdatedAt: revisions.combatUpdatedAt });
+    await sunburstSave(t, tracker, dc, "success");
     expect(t.guard.actor.data.conditions ?? []).toEqual([]);
     expect(tracker.combatants[guardIndex]!.conditions ?? []).toEqual([]);
+  });
+
+  it("keeps Sunburst saves at zero HP and after healing until expiry, without blinding a dead target", async () => {
+    const t = await table();
+    highSlots(t);
+    const tracker = t.initiative();
+    const guard = t.guard.actor, other = t.protectedTarget.actor;
+    guard.data.hp = { current: 18, max: 40 }; // Two temporary HP absorb the first two points.
+    other.data.hp = { current: 10, max: 10 };
+    const cast = await t.start(player, t.aim(8, t.learn(t.caster, "sunburst")));
+    const targets = cast.review!.targets.map(({ actorId }) =>
+      actorId === guard.id || actorId === other.id ? { actorId, save: "failure" as const } : { actorId, exclude: true });
+    await t.success(gm, roll(cast, { targets, damage: 20, note: "Table saves" }));
+    const preview = await t.pending();
+    const impacts = preview.review!.result!.impacts;
+    expect(impacts.find(hit => hit.actorId === guard.id)).toMatchObject({
+      hpAfter: 0, absorbed: 2, lifeState: "unconscious", condition: "blinded",
+    });
+    const fatal = impacts.find(hit => hit.actorId === other.id);
+    expect(fatal).toMatchObject({ hpAfter: 0, massiveDamage: true, lifeState: "dead" });
+    expect(fatal).not.toHaveProperty("condition");
+    expect(health(guard)).toBe(18);
+    await t.success(gm, apply(preview));
+    const combatant = (id: string) => tracker.combatants.find(row => row.actorId === id)!;
+    expect(combatant(guard.id)).toMatchObject({ defeated: false, conditions: expect.arrayContaining(["unconscious", "blinded:10"]) });
+    expect(combatant(other.id)).toMatchObject({ defeated: true, conditions: ["dead"] });
+    expect(other.data.rulesEngine).toBeUndefined();
+    const dc = cast.review!.dc;
+    await sunburstSave(t, tracker, dc, "failure");
+    expect(guard.data).toMatchObject({ lifeState: "unconscious", rulesEngine: { activeEffects: [{
+      ownedConditionIds: ["blinded"], schedule: { nextRound: tracker.round + 1, expiresAtRound: tracker.round + 10 },
+    }] } });
+
+    const recovery = await t.app.inject({ method: "POST", url: campaign + "/systems/dnd-5e-srd/actors/" + guard.id + "/combat-vitals",
+      headers: { "x-user-id": gm, "idempotency-key": "sunburst-heal" },
+      payload: { kind: "healing", amount: 4, expectedActorUpdatedAt: guard.updatedAt, expectedCombatUpdatedAt: tracker.updatedAt } });
+    expect(recovery.statusCode, recovery.body).toBe(200);
+    expect(guard.data).toMatchObject({ hp: { current: 4 }, lifeState: "conscious", conditions: [{ id: "blinded" }] });
+    expect(combatant(guard.id).conditions).toEqual(["blinded:10"]);
+    tracker.round += 10;
+    await sunburstSave(t, tracker, dc, "failure");
+    expect(guard.data.conditions ?? []).toEqual([]);
+    expect(combatant(guard.id).conditions ?? []).toEqual([]);
+    expect(guard.data.rulesEngine).toMatchObject({ activeEffects: [] });
   });
 
   it("flags failed Sunburst saves outside initiative for manual timing instead of leaving a permanent condition", async () => {
