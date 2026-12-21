@@ -8,6 +8,8 @@ import {
   dnd5eSrdCompendiumEntry,
   dnd5eSrdActionFormula,
   dnd5eSrdQuickRolls,
+  dnd5eSrdTurnActionLedger,
+  grantDnd5eSrdContinuations,
   resolveDnd5eSrdAction,
   type Dnd5eSrdActionResolutionInput,
   type RulesActionResolutionResult
@@ -130,6 +132,161 @@ describe("Attack actions across separate transactions", () => {
     expect(strike(breathed, { roll: breath }).blocked?.code).toBe("attack_once");
     const unarmed = rolls.find((roll) => roll.id === "unarmed-strike")!;
     expect(strike(breathed, { roll: unarmed }).action.ledger?.uses[0]?.attack?.used).toBe(2);
+  });
+});
+
+describe("Savage Attacker", () => {
+  const attacker: Actor = { ...hero, data: {
+    ...hero.data, feats: ["Savage Attacker"], levelOneChoices: { fightingStyle: { id: "great-weapon-fighting" } }
+  } };
+  const items = [sword, gear("dagger"), gear("shortsword")].map((item) => ({ ...item, data: { ...item.data, equipped: true } }));
+  const use = (actor: Actor, id: string, input: Partial<Dnd5eSrdActionResolutionInput> = {}) =>
+    strike(actor, { items, roll: dnd5eSrdQuickRolls(actor, items).find((row) => row.id === "item-" + id)!, ...input });
+  const options = { savageAttacker: true, applyEffect: true, consumeResources: false };
+  const deal = (actor: Actor, input: Partial<Dnd5eSrdActionResolutionInput> = {}) =>
+    use(actor, "longsword-damage", { options, targets: [{ actor: foe, rollTotal: 8 }], ...input });
+
+  it("spends one turn-wide use on the chosen Versatile critical and still applies Great Weapon Fighting", () => {
+    const trigger = use(attacker, "longsword-attack", { targets: [{ ...hit, naturalD20: 20 }] });
+    const armed = after(attacker, trigger);
+    const before = structuredClone(armed);
+    const damage = use(armed, "longsword-versatile-damage", {
+      options: { ...options, continuationId: String(trigger.action.metadata.continuationId) },
+      targets: [{ actor: foe, rollTotal: 6, rollTerms: [{ type: "die", count: 2, sides: 10, kept: [1, 2] }, { type: "modifier", value: 3 }] }]
+    });
+    expect(armed).toEqual(before);
+    expect(damage.rolls[0]?.formula).toBe("2d10+3");
+    expect(damage.effects[0]).toMatchObject({ type: "damage", targetActorId: foe.id, amount: 9, after: 31 });
+    expect(damage.action).toMatchObject({ metadata: { savageAttackerUsed: true }, ledger: { savageAttacker: true, actionsUsed: 1 } });
+    const spent = after(armed, damage);
+    expect(use(spent, "longsword-damage").blocked?.code).toBe("continuation_missing");
+    const nextHit = after(spent, use(spent, "dagger-attack", { combat: shifted }));
+    const duplicate = use(nextHit, "dagger-damage", { options, combat: shifted });
+    expect(duplicate.blocked?.code).toBe("savage_attacker_used");
+    expect(duplicate.actorUpdates).toEqual([]);
+    expect(duplicate.effects).toEqual([]);
+    expect(duplicate.action.metadata.savageAttackerUsed).toBeUndefined();
+    expect(use(nextHit, "dagger-damage", { options: { applyEffect: true } }).blocked).toBeUndefined();
+    const surged = after(nextHit, strike(nextHit, { roll: surge, targets: [], options: { consumeResources: true } }));
+    expect(use(surged, "dagger-damage", { options }).blocked?.code).toBe("savage_attacker_used");
+    const reset = advanceDnd5eSrdCombatRules({ actors: [nextHit], combat, phase: "start_turn", now: hero.createdAt });
+    const refreshed = { ...nextHit, data: reset.actorDataPatches.find((row) => row.actorId === hero.id)!.data };
+    expect(deal(refreshed).blocked?.code).toBe("continuation_missing");
+    expect(deal(after(refreshed, use(refreshed, "longsword-attack"))).action.ledger?.savageAttacker).toBe(true);
+  });
+
+  it("keeps Light's modifier rule, the feat and the hit available throughout planning and previews", () => {
+    const first = after(attacker, use(attacker, "shortsword-attack"));
+    const armed = after(first, use(first, "dagger-attack", { options: { lightExtraAttack: true } }));
+    const plan = use(armed, "dagger-damage", { options, targets: [{ actor: foe }] });
+    expect(plan.blocked).toBeUndefined();
+    expect(plan.rolls[0]?.formula).toBe("1d4");
+    expect(plan.actorUpdates).toEqual([]);
+    expect(plan.action.metadata.savageAttackerUsed).toBeUndefined();
+    const targets = [{ actor: foe, rollTotal: 3 }];
+    const preview = use(armed, "dagger-damage", { options: { ...options, commit: false }, targets });
+    expect(preview.actorUpdates.some((row) => row.actorId === hero.id)).toBe(false);
+    expect(preview.action.metadata.savageAttackerUsed).toBeUndefined();
+    const result = use(armed, "dagger-damage", { options, targets });
+    expect(result.effects[0]?.amount).toBe(3);
+    const spent = after(armed, result);
+    expect(dnd5eSrdTurnActionLedger(spent.data, combat, hero.id)).toMatchObject({ lightExtraAttack: "bonus", savageAttacker: true });
+  });
+
+  it("proposes damage and its cost together through a pending concentration save without changing live actors", () => {
+    const armed = after(attacker, use(attacker, "longsword-attack"));
+    const caster = { ...foe, data: { ...foe.data, rulesEngine: { concentration: { rollId: "spell-bless", sourceActorId: foe.id } } } };
+    const targets = [{ actor: caster, rollTotal: 8 }];
+    const before = structuredClone([armed, caster]);
+    const pending = deal(armed, { targets });
+    expect(pending.pendingSaves).toContainEqual(expect.objectContaining({ actorId: foe.id, ability: "constitution", dc: 10 }));
+    expect(pending.action.metadata.savageAttackerUsed).toBe(true);
+    expect(pending.actorUpdates.map((row) => row.actorId).sort()).toEqual([foe.id, hero.id]);
+    expect([armed, caster]).toEqual(before);
+    expect(dnd5eSrdTurnActionLedger(armed.data, combat, hero.id).savageAttacker).toBeUndefined();
+    const confirmed = deal(armed, { targets, options: { ...options, saveOutcomes: { [foe.id + ":concentration"]: "success" } } });
+    expect(confirmed.pendingSaves).toEqual([]);
+    const committed = after(armed, confirmed);
+    expect(dnd5eSrdTurnActionLedger(committed.data, combat, hero.id).savageAttacker).toBe(true);
+    expect(deal(committed).blocked?.code).toBe("savage_attacker_used");
+  });
+
+  it("requires an eligible character, one other combatant, an active turn and a real damage application", () => {
+    const armed = after(attacker, use(attacker, "longsword-attack"));
+    expect(use(attacker, "longsword-attack", { options }).blocked?.code).toBe("savage_attacker_weapon");
+    expect(deal({ ...armed, data: { ...armed.data, feats: [] } }).blocked?.code).toBe("savage_attacker_weapon");
+    expect(deal({ ...armed, type: "npc" }).blocked?.code).toBe("savage_attacker_weapon");
+    expect(deal(armed, { roll: { ...damage, formula: "3d12+9" } }).blocked?.code).toBe("savage_attacker_weapon");
+    expect(deal(armed, { roll: { ...damage, metadata: { ...damage.metadata, calculationOverride: {} } } }).blocked?.code).toBe("savage_attacker_weapon");
+    for (const input of [
+      { combat: undefined }, { combat: { ...combat, active: false } }, { combat: { ...combat, turnIndex: 1 } },
+      { targets: [] }, { targets: [hit, hit] }, { targets: [{ actor: armed }] }, { targets: [{ actor: { ...foe, id: "missing" } }] },
+      { options: { ...options, reactionUse: true } }, { options: { ...options, applyEffect: false } }
+    ]) {
+      const denied = deal(armed, input);
+      expect(denied.blocked?.code).toBe("savage_attacker_turn");
+      expect(denied.actorUpdates).toEqual([]);
+      expect(denied.effects).toEqual([]);
+    }
+    expect(deal(armed).blocked).toBeUndefined();
+  });
+
+  it("does not trust a comparison or a spend supplied by the roll definition", () => {
+    const armed = after(attacker, use(attacker, "longsword-attack"));
+    const result = deal(armed, {
+      options: { applyEffect: true },
+      roll: { ...damage, metadata: { ...damage.metadata, savageAttackerUsed: true, savageAttacker: { totals: [1, 90], kept: 1 } } },
+    });
+    expect(result.blocked).toBeUndefined();
+    expect(result.action.metadata.savageAttackerUsed).toBeUndefined();
+    expect(result.action.metadata.savageAttacker).toBeUndefined();
+    expect(result.effects[0]?.amount).toBe(8);
+  });
+
+  it("cannot spend a grouped hit's entire weapon allowance on Savage Attacker for just one enemy", () => {
+    const other = { ...foe, id: "another", name: "Guard" };
+    const fight = { ...combat, combatants: [...combat.combatants,
+      { ...combat.combatants[1]!, id: "turn-another", actorId: other.id, name: other.name, tokenId: "token-another" }] };
+    const attack = use(attacker, "longsword-attack", { combat: fight, targets: [hit, { ...hit, actor: other }] });
+    const armed = after(attacker, attack);
+    const continuationId = String(attack.action.metadata.continuationId);
+    const partial = deal(armed, { combat: fight, options: { ...options, continuationId } });
+    expect(partial.blocked?.code).toBe("savage_attacker_hit");
+    expect(partial.actorUpdates).toEqual([]);
+    expect(partial.effects).toEqual([]);
+    const both = deal(armed, { combat: fight, options: { applyEffect: true, continuationId },
+      targets: [{ actor: foe, rollTotal: 7 }, { actor: other, rollTotal: 9 }] });
+    expect(both.blocked).toBeUndefined();
+    expect(both.effects).toMatchObject([{ targetActorId: foe.id, amount: 7 }, { targetActorId: other.id, amount: 9 }]);
+  });
+
+  it("rejects misses, reactions, stale or ambiguous tickets and unverified hit claims without consuming anything", () => {
+    const miss = after(attacker, use(attacker, "longsword-attack", { targets: [{ ...hit, naturalD20: 1 }] }));
+    expect(deal(miss).blocked?.code).toBe("continuation_missing");
+    const reacted = after(attacker, use(attacker, "longsword-attack", { options: { reactionUse: true } }));
+    expect(deal(reacted).blocked?.code).toBe("savage_attacker_hit");
+    expect(deal(reacted, { options: { applyEffect: true } }).blocked).toBeUndefined();
+    for (const [sourceRollId, outcome] of [
+      [attack.id, undefined], [attack.id, "unresolved"], [attack.id, "miss"], ["item-dagger-attack", "hit"]
+    ] as const) {
+      const grant = grantDnd5eSrdContinuations(attacker.data, attacker.id, {
+        sourceRollId, allowances: [{ rollId: damage.id }], targetActorIds: [foe.id],
+        criticalOutcomes: outcome && [{ targetActorId: foe.id, criticalMinimum: 20, outcome, criticalNegated: false, finalCritical: false }]
+      }, combat, hero.createdAt);
+      const unverified = deal({ ...attacker, data: grant.data }, { options: { ...options, criticalHit: true } });
+      expect(unverified.blocked?.code).toBe("savage_attacker_hit");
+      expect(unverified.actorUpdates).toEqual([]);
+    }
+    const first = after(miss, use(miss, "longsword-attack"));
+    expect(deal(first, { combat: { ...combat, round: 2 } }).blocked?.code).toBe("continuation_missing");
+    expect(deal(first, { options: { ...options, continuationId: "stale" } }).blocked?.code).toBe("continuation_missing");
+    const armed = after(attacker, use(attacker, "longsword-attack"));
+    const second = use(armed, "longsword-attack");
+    const both = after(armed, second);
+    expect(deal(both).blocked?.code).toBe("continuation_ambiguous");
+    const chosen = deal(both, { options: { ...options, continuationId: String(second.action.metadata.continuationId) } });
+    expect(chosen.action.metadata.savageAttackerUsed).toBe(true);
+    expect(deal(after(both, chosen)).blocked?.code).toBe("savage_attacker_used");
   });
 });
 

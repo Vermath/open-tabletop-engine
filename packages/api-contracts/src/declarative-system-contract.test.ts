@@ -88,6 +88,7 @@ describe("declarative system API contracts", () => {
       { $ref: "#/components/schemas/DeclarativeActionRequest" },
     ]);
     expect(schemas.SystemActorActionRequest.properties).toHaveProperty("preparedPreviewKey");
+    expect(schemas.SystemActorActionRequest.properties.savageAttacker).toMatchObject({ type: "boolean" });
     expect(schemas.DeclarativeActionResult).toMatchObject({ additionalProperties: false, required: ["roll", "chat", "actor", "sheet", "quickRoll"], properties: { cost: { $ref: "#/components/schemas/DeclarativeResourceCost" } } });
     const operation = openApiSpec.paths[rollPath]?.post;
     expect(operation?.requestBody).toMatchObject({ content: { "application/json": { schema: { $ref: "#/components/schemas/SystemActorRollRequest" } } } });

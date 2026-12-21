@@ -2091,6 +2091,7 @@ export interface SystemActorRollInput {
   sneakAttackEligible?: boolean;
   lightExtraAttack?: boolean;
   strike?: boolean;
+  savageAttacker?: boolean;
   rechargeCheck?: number;
   commit?: boolean;
   preview?: boolean;

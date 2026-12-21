@@ -1,5 +1,5 @@
 import { dndRuleDamageTypes } from "./dnd-table-rules.js";
-import type { Dnd5eInventoryMetadata, Dnd5eInventoryOwnerRef, Item } from "./domain-types.js";
+import type { Actor, Dnd5eInventoryMetadata, Dnd5eInventoryOwnerRef, Item } from "./domain-types.js";
 
 // Use the same owner, stack and compatibility checks for drop targets, previews and commands.
 export const DND5E_INVENTORY_MAX_CONTAINER_DEPTH = 5;
@@ -241,7 +241,55 @@ export function dnd5eDefenseStyleBonus(data: Record<string, unknown>, armor: Rec
 
 interface StrikeRoll {
   id: string;
+  formula?: string;
   metadata?: Record<string, unknown>;
+}
+
+function weaponDice(formula: unknown) {
+  if (typeof formula !== "string" || formula.length > 4096) return;
+  const match = /^\+?(\d*)d(\d+)(?:\s*[+-]\s*\d+)*$/i.exec(formula.trim());
+  if (!match) return;
+  const count = Number(match[1] || 1);
+  const sides = Number(match[2]);
+  if (count > 0 && count <= 1000 && Number.isSafeInteger(sides) && sides >= 2) return { count, sides };
+}
+
+function hasDamageRider(data: Record<string, unknown>) {
+  return data.save || data.rider || data.monsterRider || data.condition || data.appliesCondition ||
+    data.damageTypeOptions || data.damageBreakdown || data.damageTypes || data.damageBonusFormula ||
+    data.spell || data.calculationOverride || Object.keys(data).some(key => /damageFormula$/i.test(key));
+}
+
+/** Savage Attacker compares the weapon dice only. The SDK puts the type on
+ * the item for plain hits and can change flat bonuses for Light or Rage. */
+export function dndSavageAttackerWeapon(
+  actor: Pick<Actor, "id" | "type" | "data">, roll: StrikeRoll, items: readonly Item[],
+): Item | undefined {
+  const feats = actor.data.feats;
+  if (actor.type !== "character" || !Array.isArray(feats) ||
+      !feats.some(feat => typeof feat === "string" && feat.trim().toLowerCase() === "savage attacker")) return;
+  const meta = roll.metadata;
+  if (meta?.effectKind !== "damage" || meta.activation !== "on-hit" || meta.sourceItemType !== "item" ||
+      typeof meta.sourceItemId !== "string" || !meta.sourceItemId || hasDamageRider(meta)) return;
+  const continuation = recordValue(meta.continuation);
+  const versatile = continuation.role === "versatile";
+  if ((!versatile && continuation.role !== "primary") || continuation.activation !== "on-hit" ||
+      continuation.family !== "item:" + meta.sourceItemId ||
+      roll.id !== "item-" + meta.sourceItemId + (versatile ? "-versatile-damage" : "-damage")) return;
+  const weapon = items.find(item => item.id === meta.sourceItemId);
+  if (!weapon || weapon.actorId !== actor.id || weapon.systemId !== DND5E_SYSTEM_ID ||
+      weapon.type !== "item" || !dnd5eInventoryMetadata(weapon).quantity) return;
+  const data = weapon.data;
+  if (data.equipped !== true || (data.category !== "weapon" && data.equipmentCategory !== "weapon") ||
+      !dndRuleDamageTypes.some(type => type === data.damageType) || hasDamageRider(data) ||
+      (meta.damageType !== undefined && meta.damageType !== data.damageType)) return;
+  const base = weaponDice(versatile ? data.versatileDamage : data.damage);
+  const actual = weaponDice(roll.formula);
+  if (!base || !actual) return;
+  const martial = weaponDice(recordValue(meta.martialArts).die);
+  const pool = martial && martial.sides > base.sides ? martial : base;
+  if (actual.sides === pool.sides && (actual.count === pool.count ||
+      (meta.criticalHit === true && actual.count === pool.count * 2))) return weapon;
 }
 
 /** A single server-derived attack and primary damage roll can be reviewed as
