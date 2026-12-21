@@ -5947,7 +5947,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const shares = rewardShares(totalXp, totalGp, recipients.length);
     const changedAt = nextRevisionTimestamp([combat.updatedAt, ...recipients.map((actor) => actor.updatedAt)].sort().at(-1)!);
     for (const actor of recipients) {
-      actor.data = rewardedData(actor, shares.xpPerActor, shares.gpPerActor);
+      actor.data = rewardedData(store, userId, actor, shares);
       actor.updatedAt = changedAt;
     }
     const reward = createTimestamped("rwrd", {

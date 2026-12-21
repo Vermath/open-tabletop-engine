@@ -3,6 +3,7 @@ import { createTimestamped, seedState, type Actor, type Combat, type EncounterRe
 import { dnd5eInventoryOwner, dnd5eLootData, dnd5ePartyStashData } from "@open-tabletop/system-sdk";
 import { describe, expect, it } from "vitest";
 import { buildApp } from "./app.js";
+import { dndCharacterReviewEntry, readDndCharacterReview } from "./dnd-character-review.js";
 import { MemoryStateStore } from "./store.js";
 
 const gm = "usr_demo_gm";
@@ -43,10 +44,93 @@ async function encounter() {
     const result = response.json<EncounterRewardPreview>();
     return { result, commit: { ...payload, action: "distribute", previewKey: result.previewKey } };
   };
-  return { app, combat, mira, bran, guest, enemies, store, post, preview };
+  const review = async (actor: Actor, approve = true) => {
+    const url = `/api/v1/campaigns/${campaignId}/dnd/character-reviews/${actor.id}`;
+    const owned = store.state.items.filter(item => item.actorId === actor.id);
+    const submit = await app.inject({ method: "POST", url: url + "/submit",
+      headers: { "x-user-id": player, "idempotency-key": randomUUID() },
+      payload: { expectedActorUpdatedAt: actor.updatedAt, expectedItemUpdatedAt: Object.fromEntries(owned.map(item => [item.id, item.updatedAt])) } });
+    expect(submit.statusCode, submit.body).toBe(200);
+    if (approve) {
+      const decision = await app.inject({ method: "POST", url: url + "/decision",
+        headers: { "x-user-id": gm, "idempotency-key": randomUUID() },
+        payload: { action: "approve", expectedActorUpdatedAt: actor.updatedAt, expectedFingerprint: submit.json().review.fingerprint,
+          overrideValidation: true, reason: "Simple encounter character" } });
+      expect(decision.statusCode, decision.body).toBe(200);
+    }
+    return structuredClone(readDndCharacterReview(actor)!);
+  };
+  const status = (actor: Actor) => dndCharacterReviewEntry(actor, store.state.items).effectiveStatus;
+  return { app, combat, mira, bran, guest, enemies, store, post, preview, review, status };
 }
 
 describe("reviewed encounter rewards", () => {
+  it("carries the same GM approval through a quick XP award and a reviewed gold split into the next combat", async () => {
+    const { app, combat, mira, store, post, preview, review, status } = await encounter();
+    try {
+      const campaign = store.state.campaigns.find(row => row.id === campaignId)!;
+      campaign.characterReviewPolicy = { mode: "required", updatedAt: campaign.updatedAt, updatedByUserId: gm };
+      store.state.items.push(createTimestamped("itm", { campaignId, systemId, actorId: mira.id,
+        type: "weapon", name: "Club", data: { damageFormula: "1d4", quantity: 1 } }));
+      const previous = await review(mira);
+      const quick = await post({ expectedUpdatedAt: combat.updatedAt, recipientActorIds: [mira.id], totalXp: 1 }, randomUUID(), gm, "/rewards");
+      expect(quick.statusCode, quick.body).toBe(200);
+      expect(status(mira)).toBe("approved");
+      const { commit } = await preview({ totalXp: 0, totalGp: 1, recipientActorIds: [mira.id] });
+      expect((await post(commit)).statusCode).toBe(200);
+      expect(mira.data).toMatchObject({ xp: 281, currency: { gp: 11, cp: 2 } });
+      const current = readDndCharacterReview(mira)!;
+      expect(current.fingerprint).not.toBe(previous.fingerprint);
+      expect(current).toEqual({ ...previous, fingerprint: current.fingerprint });
+      expect(status(mira)).toBe("approved");
+      const next = await app.inject({ method: "POST", url: `/api/v1/campaigns/${campaignId}/combats`,
+        headers: { "x-user-id": gm, "idempotency-key": randomUUID() },
+        payload: { expectedUpdatedAt: campaign.updatedAt, combatants: [combat.combatants[0]] } });
+      expect(next.statusCode, next.body).toBe(200);
+      mira.data.xp = 282;
+      expect(status(mira)).toBe("stale");
+      mira.data.xp = 281;
+      mira.data.currency = { gp: 12, cp: 2 };
+      expect(status(mira)).toBe("stale");
+    } finally { await app.close(); }
+  });
+
+  it("never refreshes a stale build or inventory, a pending submission or a sheet receiving new gear", async () => {
+    const { app, mira, bran, guest, post, preview, review, status, store } = await encounter();
+    try {
+      const archer = hero("Ash", 0);
+      const bow = createTimestamped("itm", { campaignId, systemId, actorId: archer.id,
+        type: "weapon", name: "Longbow", data: { damageFormula: "1d8", quantity: 1 } });
+      store.state.actors.push(archer);
+      store.state.items.push(bow);
+      const party = [mira, bran, guest, archer];
+      const before = [await review(mira), await review(bran), await review(guest, false), await review(archer)];
+      mira.data.hp = { current: 10, max: 20 };
+      bow.data.damageFormula = "2d8";
+      const { commit } = await preview({ recipientActorIds: party.map(actor => actor.id), totalXp: 4,
+        items: [{ name: "Brass key", quantity: 1, weightLb: 1, recipientActorId: bran.id }] });
+      expect((await post(commit)).statusCode).toBe(200);
+      expect(party.map(actor => actor.data.xp)).toEqual([281, 241, 1, 1]);
+      expect(party.map(readDndCharacterReview)).toEqual(before);
+      expect(party.map(status)).toEqual(["stale", "stale", "stale", "stale"]);
+    } finally { await app.close(); }
+  });
+
+  it("lets a delegated player award gold without renewing a GM decision", async () => {
+    const { app, combat, mira, store, post, review, status } = await encounter();
+    try {
+      const previous = await review(mira);
+      store.state.permissionGrants.push(createTimestamped("grant", {
+        subjectType: "user" as const, subjectId: player, campaignId, permissions: ["combat.manage"],
+      }));
+      const quick = await post({ expectedUpdatedAt: combat.updatedAt, recipientActorIds: [mira.id], totalGp: 2 }, randomUUID(), player, "/rewards");
+      expect(quick.statusCode, quick.body).toBe(200);
+      expect(mira.data.currency).toEqual({ gp: 12, cp: 2 });
+      expect(readDndCharacterReview(mira)).toEqual(previous);
+      expect(status(mira)).toBe("stale");
+    } finally { await app.close(); }
+  });
+
   it("suggests XP for defeated opponents, includes downed PCs, assigns treasure and only pays once after a lost response", async () => {
     const { app, combat, post, preview, mira, bran, guest, store } = await encounter();
     try {

@@ -3,11 +3,10 @@ import {
 } from "@open-tabletop/core";
 import { dnd5eInventoryAssertGraph, dnd5eInventoryItemsForOwner } from "@open-tabletop/system-sdk";
 import type { FastifyInstance } from "fastify";
-import { canCampaign } from "./campaign-record-access.js";
 import { broadcastActorUpdated } from "./campaign-record-write.js";
 import type { ContentRouteDependencies } from "./campaign-route-types.js";
 import { activeInventoryUser } from "./dnd-inventory.js";
-import { planEncounterRewards, rewardedData, type EncounterPlan } from "./encounter-reward-plan.js";
+import { canReviewEncounterRewards, planEncounterRewards, rewardedData, type EncounterPlan } from "./encounter-reward-plan.js";
 import { newPartyStash, treasureStack } from "./encounter-treasure.js";
 import { requireExpectedRevision } from "./resource-revision.js";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
@@ -30,10 +29,7 @@ export function registerEncounterRewardRoutes(app: FastifyInstance, dependencies
     const userId = activeInventoryUser(dependencies, reply, request.headers, campaignId);
     if (typeof userId !== "string") return userId;
     const input = request.body;
-    const seat = store.state.members.find((row) => row.userId === userId && row.campaignId === campaignId);
-    const permissions = ["combat.manage", "campaign.update", "actor.read", "actor.readPrivate", "actor.update", "token.reveal"] as const;
-    if (userId !== input.expectedUserId || !seat || !["gm", "owner", "assistant_gm"].includes(seat.role) ||
-        !permissions.every((permission) => canCampaign(store, userId, campaignId, permission))) {
+    if (userId !== input.expectedUserId || !canReviewEncounterRewards(store, userId, campaignId)) {
       return forbidden(reply, "Only a GM with combat and private character access can distribute encounter rewards.");
     }
     if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Include an Idempotency-Key.");
@@ -78,7 +74,7 @@ export function registerEncounterRewardRoutes(app: FastifyInstance, dependencies
       } catch { return conflict(reply, "Review the destination inventories before giving treasure."); }
     }
     const updates = recipients.filter((actor) => xpPerActor || gpPerActor || items.some((item) => item.actorId === actor.id))
-      .map((actor) => ({ actor, data: rewardedData(actor, xpPerActor, gpPerActor) }));
+      .map((actor) => ({ actor, data: rewardedData(store, userId, actor, preview, items) }));
     for (const { actor, data } of updates) Object.assign(actor, { data, updatedAt: at });
     if (stash) {
       stash.updatedAt = at;

@@ -6,13 +6,25 @@ import {
   DND_5E_SRD_SYSTEM_ID, dnd5eInventoryItemsForOwner, dnd5eInventorySummary, dnd5ePartyStashData,
   dnd5eSrdXpProgress, readDndControlledCreature,
 } from "@open-tabletop/system-sdk";
-import { canReadActorPrivateData, canUpdateActorForUser } from "./campaign-record-access.js";
+import { actorItems, canCampaign, canReadActorPrivateData, canUpdateActorForUser } from "./campaign-record-access.js";
+import { DND_CHARACTER_REVIEW_DATA_KEY, dndCharacterReviewFingerprint, readDndCharacterReview } from "./dnd-character-review.js";
 import { campaignDndPartyStash } from "./dnd-inventory.js";
 import { isRecord } from "./route-input.js";
 import { hashStableJson } from "./stable-json.js";
 import type { StateStore } from "./store.js";
 
-export function rewardedData(actor: Actor, xp: number, gp: number): Actor["data"] {
+export function canReviewEncounterRewards(store: StateStore, userId: string, campaignId: string): boolean {
+  const seat = store.state.members.find((row) => row.userId === userId && row.campaignId === campaignId);
+  const permissions = ["combat.manage", "campaign.update", "actor.read", "actor.readPrivate", "actor.update", "token.reveal"] as const;
+  return !!seat && ["gm", "owner", "assistant_gm"].includes(seat.role) &&
+    permissions.every((permission) => canCampaign(store, userId, campaignId, permission));
+}
+
+export function rewardedData(
+  store: StateStore, userId: string, actor: Actor,
+  { xpPerActor: xp, gpPerActor: gp }: Pick<EncounterRewardPreview, "xpPerActor" | "gpPerActor">,
+  awardedItems: Item[] = [],
+): Actor["data"] {
   const data = { ...actor.data };
   if (xp > 0) {
     const before = typeof data.xp === "number" && Number.isFinite(data.xp) ? Math.max(0, Math.floor(data.xp)) : 0;
@@ -22,6 +34,17 @@ export function rewardedData(actor: Actor, xp: number, gp: number): Actor["data"
     const currency = isRecord(data.currency) ? { ...data.currency } : {};
     const before = typeof currency.gp === "number" && Number.isFinite(currency.gp) ? currency.gp : 0;
     data.currency = { ...currency, gp: before + gp };
+  }
+  // Only the GM's balance change can carry a current approval forward. Keep
+  // XP and currency in the normal fingerprint for all other sheet edits.
+  const review = readDndCharacterReview(actor);
+  if (review?.status === "approved" && actor.systemId === DND_5E_SRD_SYSTEM_ID && actor.type === "character" &&
+      (xp > 0 || gp > 0) && !awardedItems.some((item) => item.actorId === actor.id) &&
+      canReviewEncounterRewards(store, userId, actor.campaignId)) {
+    const owned = actorItems(store, actor);
+    if (review.fingerprint === dndCharacterReviewFingerprint(actor, owned)) {
+      data[DND_CHARACTER_REVIEW_DATA_KEY] = { ...review, fingerprint: dndCharacterReviewFingerprint({ ...actor, data }, owned) };
+    }
   }
   return data;
 }
