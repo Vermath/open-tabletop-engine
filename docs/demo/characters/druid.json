@@ -1,0 +1,56 @@
+{
+  "format": "open-tabletop.character-plan",
+  "version": 1,
+  "systemId": "dnd-5e-srd",
+  "choices": {
+    "name": "Merren Osier",
+    "speciesId": "elf",
+    "backgroundId": "sage",
+    "abilityScoreMethod": "standard-array",
+    "abilityScoreIncreases": {
+      "wisdom": 2,
+      "constitution": 1
+    },
+    "originLanguageChoices": [
+      "elvish",
+      "draconic"
+    ],
+    "classLanguageChoices": [],
+    "classSkillProficiencies": [
+      "nature",
+      "perception"
+    ],
+    "classToolProficiencyChoices": [],
+    "classEquipmentPackageId": "equipment-a",
+    "backgroundEquipmentPackageId": "equipment-a",
+    "weaponMasteryChoices": [],
+    "standardArrayAssignment": {
+      "wisdom": 15,
+      "constitution": 14,
+      "dexterity": 13,
+      "intelligence": 12,
+      "strength": 10,
+      "charisma": 8
+    },
+    "elfLineage": "wood-elf",
+    "speciesSpellcastingAbility": "wisdom",
+    "primalOrder": "warden",
+    "classCantripChoices": [
+      "guidance",
+      "produce-flame"
+    ],
+    "classPreparedSpellChoices": [
+      "cure-wounds",
+      "entangle",
+      "faerie-fire",
+      "goodberry"
+    ],
+    "backgroundMagicInitiateCantrips": [
+      "light",
+      "ray-of-frost"
+    ],
+    "backgroundMagicInitiateSpell": "shield",
+    "backgroundMagicInitiateAbility": "wisdom",
+    "templateId": "druid"
+  }
+}

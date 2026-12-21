@@ -1,6 +1,7 @@
 import type { AreaSpell, AreaSpellOffer, AreaSpellReview, AreaSpellSave, AreaSpellSlot } from "@open-tabletop/api-contracts";
 import { useState } from "react";
-import { slotLabel, type Counter } from "./choices.js";
+import { slotLabel } from "../sheet-format.js";
+import type { Counter } from "./choices.js";
 import type { Name, SpellActions } from "./types.js";
 
 interface ReviewProps {

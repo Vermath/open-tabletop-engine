@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { Actor, Combat, CombatLegendaryActionPrompt } from "@open-tabletop/core";
+import type { Actor, Combat, CombatAction, CombatLegendaryActionPrompt } from "@open-tabletop/core";
 import { describe, expect, it } from "vitest";
 import { boundedCombatCounter, CombatPanel, combatRosterPatch, combatTurnCombatant, CombatVitalsControls, LegendaryActionPromptCard, nextCombatTurnPosition, parseCombatantConditions } from "./combat-panel.js";
 
@@ -63,13 +63,7 @@ describe("combatant draft editing", () => {
       expectedCombatUpdatedAt: combat.updatedAt, expectedActorUpdatedAt: {}, expectedItemUpdatedAt: {}, resolution,
       createdAt: combat.updatedAt, updatedAt: combat.updatedAt
     }];
-    const panel = (canManage: boolean) => {
-      const props: Partial<Parameters<typeof CombatPanel>[0]> = {
-        combat, campaignId: combat.campaignId, currentUserId: canManage ? "gm" : "player", canManage,
-        actors: [], tokens: [], recentCombats: [], auditLogs: [], portraits: new Map()
-      };
-      return renderToStaticMarkup(createElement(CombatPanel, props as Parameters<typeof CombatPanel>[0]));
-    };
+    const panel = (canManage: boolean) => renderCombat(combat, canManage);
     expect(panel(true)).toContain("Scout · 7 piercing + 5 poison before defenses · piercing resistance · poison immunity · 30 → 27 HP");
     expect(panel(false)).not.toMatch(/poison immunity|piercing resistance|30 → 27 HP|before defenses/);
     combat.actions[0]!.resolution = { ...resolution, effects: [{ type: "damage", amount: 3 }] };
@@ -87,17 +81,100 @@ describe("combatant draft editing", () => {
         resolution: { action: { metadata: { savageAttackerUsed: true, savageAttacker } } },
         createdAt: combat.updatedAt, updatedAt: combat.updatedAt
       }];
-      const props: Partial<Parameters<typeof CombatPanel>[0]> = {
-        combat, campaignId: combat.campaignId, currentUserId: canManage ? "gm" : "player", canManage,
-        actors: [], tokens: [], recentCombats: [], auditLogs: [], portraits: new Map()
-      };
-      return renderToStaticMarkup(createElement(CombatPanel, props as Parameters<typeof CombatPanel>[0]));
+      return renderCombat(combat, canManage);
     };
     const result = { totals: [12, 8], kept: 0 };
     expect(panel(true, result)).toContain("Savage Attacker · 12 or 8 · kept 12 · Adjusted damage before defenses");
     expect(panel(false, result)).not.toMatch(/Savage Attacker|12 or 8/);
     expect(panel(true)).not.toContain("Savage Attacker");
     expect(panel(false)).toContain("Roll details unavailable");
+  });
+
+  it("separates capped recovery from the roll and shows only current, visible costs", () => {
+    const combat = testCombat();
+    const base = { type: "healing", pool: "hp", amount: 15 };
+    const effects = [
+      { ...base, targetActorName: "Kest", targetActorId: "b", before: 16, after: 28 },
+      { ...base, targetActorName: "Finch", targetActorId: "c", before: 20, after: 20 }
+    ];
+    const slot = { label: "Level 2 Spell Slot", amount: 1, remaining: 0 };
+    const resourceConsumption = [slot, { label: "Sorcery Points", amount: 2, remaining: 3 }];
+    const action: CombatAction = {
+      id: "heal", actorId: "actor-a", actorName: "Ada", campaignId: combat.campaignId, combatId: combat.id,
+      rollId: "word", actionLabel: "Healing", targetActorIds: ["b", "c"], applyEffect: true, consumeResources: true,
+      requestedByUserId: "player", status: "pending_gm", actorUpdates: [], expectedCombatUpdatedAt: combat.updatedAt,
+      rolls: [{ label: "Healing", formula: "2d4+4+3", terms: [], total: 15, visibility: "public" }],
+      resolution: { effects, resourceConsumption }, resultSummary: "roll 15; 30 healing",
+      createdAt: combat.updatedAt, updatedAt: combat.updatedAt
+    };
+    combat.actions = [action];
+    const preview = renderCombat(combat);
+    expect(preview).toContain("Kest · 12 HP restored · 16 → 28 HP");
+    expect(preview).toContain("Finch · 0 HP restored · 20 → 20 HP");
+    expect(preview).toContain("2d4+4+3 = 15");
+    expect(preview).not.toContain("30 healing");
+    expect(preview).toContain("Level 2 Spell Slot · Spend 1 (0 left)");
+    expect(preview).toContain("Sorcery Points · Spend 2 (3 left)");
+    expect(renderCombat(combat, false)).not.toMatch(/HP restored|Spell Slot|Sorcery Points/);
+    combat.actions = [{ ...action, expectedCombatUpdatedAt: "old" }];
+    expect(renderCombat(combat)).not.toMatch(/HP restored|Spell Slot|Sorcery Points/);
+    combat.actions = [{ ...action, campaignId: "other" }, { ...action, combatId: "other" }];
+    expect(renderCombat(combat)).not.toContain("Pending combat actions");
+    combat.actions = [{ ...action, resolution: {
+      effects: [{ type: "healing", amount: 15, targetActorId: "b", targetActorName: "Kest" }],
+      resourceConsumption: [slot, { label: "Other", remaining: -1 }]
+    } }];
+    expect(renderCombat(combat)).not.toMatch(/HP restored|16 →|Spell Slot|30 healing/);
+  });
+
+  it("shows the defender's Reaction and Shield payment independently of the attacker's costs", () => {
+    const combat = testCombat();
+    const attack: CombatAction = {
+      id: "hit", actorId: "actor-a", actorName: "Scout", campaignId: combat.campaignId, combatId: combat.id,
+      rollId: "attack", actionLabel: "Attack", targetActorIds: ["b"], applyEffect: true, consumeResources: false,
+      requestedByUserId: "player", status: "pending_gm", actorUpdates: [], rolls: [], expectedCombatUpdatedAt: combat.updatedAt,
+      defense: { actorId: "b", actorName: "Ash", shieldSlots: [1], uncannyDodge: false, choice: "shield", slot: 1 },
+      createdAt: combat.updatedAt, updatedAt: combat.updatedAt
+    };
+    combat.actions = [attack];
+    const melee = renderCombat(combat);
+    expect(melee).toContain("Defense for Ash");
+    expect(melee).toContain("Shield · Level 1 slot");
+    expect(melee).toContain("Uses a Reaction");
+    expect(melee).not.toContain("no resource spend");
+    expect(renderCombat(combat, false)).not.toMatch(/Shield|Uses a Reaction/);
+    combat.actions = [{ ...attack, consumeResources: true, resolution: {
+      resourceConsumption: [{ label: "Arrows", amount: 1, remaining: 8 }]
+    } }];
+    const shot = renderCombat(combat);
+    expect(shot).toContain("Arrows · Spend 1 (8 left)");
+    expect(shot).toContain("Shield · Level 1 slot");
+    expect(shot).not.toContain("resource use requested");
+  });
+
+  it("distinguishes a shot that costs ammunition from its once-per-turn follow-up", () => {
+    const combat = testCombat();
+    const effects = [{ type: "damage", targetActorId: "b", targetActorName: "Scout", pool: "hp",
+      damageType: "piercing", amount: 7, before: 18, after: 16 }];
+    combat.actions = [{
+      id: "bow", actorId: "actor-a", actorName: "Finch", campaignId: combat.campaignId, combatId: combat.id,
+      rollId: "bow", actionLabel: "Shortbow", targetActorIds: ["b"], applyEffect: true, consumeResources: true,
+      requestedByUserId: "player", status: "pending_gm", actorUpdates: [], rolls: [], expectedCombatUpdatedAt: combat.updatedAt,
+      resolution: { effects, resourceConsumption: [{ label: "Arrows", amount: 1, remaining: 19 }] },
+      createdAt: combat.updatedAt, updatedAt: combat.updatedAt
+    }];
+    const shot = renderCombat(combat);
+    expect(shot).toContain("Arrows · Spend 1 (19 left)");
+    expect(shot).not.toContain("Uses Sneak Attack");
+    const rollId = "feature-sneak-attack-damage";
+    const resolution = { rollId, effects, action: { metadata: { oncePerTurn: true, continuationId: "hit" } } };
+    combat.actions = [{ ...combat.actions[0]!, rollId, resolution, actionLabel: "Sneak Attack" }];
+    const followUp = renderCombat(combat);
+    expect(followUp).toContain("Scout · 7 piercing damage · 18 → 16 HP");
+    expect(followUp).toContain("Uses Sneak Attack for this turn");
+    expect(followUp).not.toContain("Arrows");
+    combat.actions[0]!.resolution = { ...resolution, action: { metadata: {} } };
+    expect(renderCombat(combat)).not.toContain("Uses Sneak Attack");
   });
 
   it("offers only Reject for a GM when Undo restores a pending review from an earlier revision", () => {
@@ -109,11 +186,7 @@ describe("combatant draft editing", () => {
       expectedCombatUpdatedAt: combat.updatedAt, expectedActorUpdatedAt: {}, expectedItemUpdatedAt: {},
       createdAt: combat.updatedAt, updatedAt: combat.updatedAt
     }];
-    const props: Partial<Parameters<typeof CombatPanel>[0]> = {
-      combat, campaignId: combat.campaignId, currentUserId: "gm", canManage: true,
-      actors: [], tokens: [], recentCombats: [], auditLogs: [], portraits: new Map()
-    };
-    const review = () => renderToStaticMarkup(createElement(CombatPanel, props as Parameters<typeof CombatPanel>[0]))
+    const review = () => renderCombat(combat)
       .split('aria-label="Pending combat actions"')[1]!.split("</section>")[0]!;
     const buttons = (html: string) => Array.from(html.matchAll(/<button([^>]*)>(.*?)<\/button>/g), match =>
       [match[2]!.replace(/<[^>]*>/g, "").trim(), match[1]!.includes("disabled")]);
@@ -258,6 +331,14 @@ function testActor(): Actor {
     createdAt: "2026-07-17T00:00:00.000Z",
     updatedAt: "2026-07-17T00:00:00.000Z"
   };
+}
+
+function renderCombat(combat: Combat, canManage = true) {
+  const props: Partial<Parameters<typeof CombatPanel>[0]> = {
+    combat, campaignId: combat.campaignId, currentUserId: canManage ? "gm" : "player", canManage,
+    actors: [], tokens: [], recentCombats: [], auditLogs: [], portraits: new Map()
+  };
+  return renderToStaticMarkup(createElement(CombatPanel, props as Parameters<typeof CombatPanel>[0]));
 }
 
 function testCombat(): Combat {

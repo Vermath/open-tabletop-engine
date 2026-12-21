@@ -2,13 +2,15 @@
 
 Try this in a D&D SRD 5.2.1 campaign with one player and one GM. Use separate browser profiles for the two seats. If you need a campaign first, follow the [first-run GM guide](first-run-gm-guide.md) and [invite a player](invite-session-guide.md).
 
+To start with an example, [pick a level 1 plan or play The Bell at Low Water](../demo/low-water.md). The adventure includes four level 3 characters with equipment and map pieces.
+
 ## 1. Send a character plan
 
 **Player** — Open **Actors** on an empty table, or **Sheet** on a phone, and choose **Open character planner**. Pick Fighter and **Quick build** for a ready-to-play character. For a custom build, choose a background, assign scores and check your equipment. **Fill choices** can finish missing selections. Review what it changed before sending.
 
 Give the character a name. On **Finish**, choose **Send to GM**. Until you send it, the draft stays in this browser. A submitted plan lives with the campaign and is visible to the sender and GMs.
 
-**GM** — Open **Party → Review character plans**. Choose the plan, check its owner, then **Approve and create**. Use **Request changes** to send a private note if you want a revision. The player can edit and resend the plan.
+**GM** — Open **Party → Plans** or choose **Review character plans** in Find tools. Choose the plan, check its owner, then **Approve and create**. Use **Request changes** to send a private note if you want a revision. The player can edit and resend the plan.
 
 **Player** — Open the new character in **Party**. Check **Loadout** for an equipped weapon and any ammunition. Keep personal session notes in **My notes**. See [character creation](../api/character-creation.md), [equipment](../api/dnd-inventory.md) and [device storage](../api/device-storage.md) for details.
 

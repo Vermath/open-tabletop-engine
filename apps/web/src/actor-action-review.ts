@@ -2,6 +2,7 @@ import type { Actor, CombatAction, DndControlledCreatureActionHandoff, DndRulesM
 import type { ConsequenceReviewItem, ConsequenceReviewRequest, ConsequenceReviewSection } from "./consequence-review.js";
 import { actionRuleSource, rulesBoundaryFromAction } from "./rules-support-boundary.js";
 import { formatNumber, numericValue, recordValue, titleCaseLabel } from "./sheet-format.js";
+import { resourceSpendSummary } from "./action-receipt.js";
 import { monsterDamageReview } from "./monster-damage.js";
 import { damageChangeValue, damageImpact } from "./typed-damage-receipt.js";
 import { concentrationCheck } from "./typed-damage-plan.js";
@@ -356,8 +357,7 @@ export function actorActionConsequenceReview(
       targetSummary,
       hpSummary,
       strike?.summary,
-      ...(resolution.resourceConsumption ?? []).map((resource) =>
-        `${resource.label} · Spend ${formatNumber(resource.amount)} (${formatNumber(resource.remaining)} left)`)
+      ...(resolution.resourceConsumption ?? []).map(resourceSpendSummary)
     ].filter(Boolean).join(" · "),
     source: actionRuleSource,
     sections,

@@ -72,6 +72,8 @@ test("a player answers a weapon hit with Shield on a phone and only GM confirmat
     await sheet.getByLabel("Choose an action", { exact: true }).selectOption("item-" + blade.id + "-attack");
     await preview.getByLabel("Action target actor").selectOption(defender);
     await preview.getByLabel("Check range and cover").check();
+    // The attacker’s resource toggle must not hide the defender’s separate costs.
+    await preview.getByLabel("Consume action resources").uncheck();
     await preview.getByLabel("Roll damage on a hit").check();
     await preview.getByRole("button", { name: "Continue to final review for previewed action" }).click();
     const review = gm.getByRole("dialog", { name: /^Review / });
@@ -90,6 +92,7 @@ test("a player answers a weapon hit with Shield on a phone and only GM confirmat
       return;
     }
     expect(combatAction.status).toBe("pending_gm");
+    expect(combatAction.consumeResources).toBe(false);
     await inbox(gm).click();
     const pending = gm.getByRole("region", { name: "Pending combat actions" });
     const confirm = pending.getByRole("button", { name: "Confirm", exact: true });
@@ -114,7 +117,10 @@ test("a player answers a weapon hit with Shield on a phone and only GM confirmat
     expect(answer.request().postDataJSON()).toMatchObject({ expectedUserId: "usr_demo_player", choice: "shield", slot: 1 });
     await expect(card).toContainText("Awaiting GM confirmation");
     await expect(card.getByRole("radio")).toHaveCount(0);
-    await expect(pending).toContainText("Shield · Level 1");
+    await expect(pending).toContainText("Shield · Level 1 slot");
+    await expect(pending).not.toContainText("no resource spend");
+    await expect(pending).toContainText("Uses a Reaction");
+    await expect(card).toContainText("Uses a Reaction");
     await expect(confirm).toBeEnabled();
     expect((await checkSlots(2)).data.hp).toMatchObject({ current: 30 });
     // Let the GM's write through but lose the follow-up read. Even if the
@@ -142,6 +148,9 @@ test("a player answers a weapon hit with Shield on a phone and only GM confirmat
     await gm.getByRole("button", { name: "Undo last D&D rules change" }).click();
     await expect.poll(async () => (await read<Actor>(player.request.get(tableApi + "/actors/" + defender))).data.spellSlots)
       .toMatchObject({ level1: { current: 2 } });
+    expect((await checkSlots(2)).data.rulesEngine ?? {}).not.toMatchObject({
+      reactions: { [combat.id]: expect.anything() },
+    });
     expect(confirmations).toBe(1);
   } finally {
     await context.close();

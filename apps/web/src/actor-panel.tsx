@@ -56,7 +56,7 @@ import { useWeaponPath } from "./actor-weapon-map.js";
 import { actorActionResourcePlan, type ActorResourceDraft } from "./actor-action-resources.js";
 import { ActorActionCost } from "./actor-action-cost.js";
 import { AreaSpellLauncher } from "./area-spells/launcher.js";
-import { actionRollDisplay, sourcedD20Description, StatisticRollButton, StatisticRollReason } from "./actor-roll-mode.js";
+import { actionRollDisplay, ActionRollPreview, StatisticRollButton, StatisticRollReason } from "./actor-roll-mode.js";
 import { actionPreviewContinuationMetadata, actionPreviewContinuationSelection, actionPreviewContinuationTickets, actorActionDraftForScope, actorActionDraftScopeKey, actorActionTargets, actorActionPreviewRevisions, actionPreviewForFingerprint, actionPreviewIsReady, actionPreviewStatusMessage, createActionPreviewFingerprint, initialActorActionDraft, initialActionPreviewState, reduceActionPreviewState, scheduleActionPreview, type ActionPreviewContinuationTicket } from "./action-preview-state.js";
 import { ActionPreviewCommitButton, ActionPreviewUseButton } from "./action-preview-binding.js";
 import { TokenInspectorField, tokenMeasurements, tokenSizePatch } from "./token-inspector-field.js";
@@ -1168,6 +1168,10 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
     );
   };
   const sheetActor = props.actor;
+  // A sheet can be open without a board selection, for example just after import.
+  // Use an unambiguous portrait without selecting a piece for actions or edits.
+  const linkedTokens = props.token ? [] : sceneTargetTokens.filter(token => token.actorId === sheetActor.id);
+  const portraitToken = props.token ?? (linkedTokens.length === 1 ? linkedTokens[0] : undefined);
   const statisticRows = coreStatistics?.actorId === sheetActor.id
     ? <CoreStatisticsSection stats={coreStatistics.stats} canRoll={props.canUseAction} onRoll={rollStatistic} />
     : sheetError ? null
@@ -1176,14 +1180,15 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
   return (
     <div className="panel-stack actor-sidebar-summary">
       <header className={`panel-hero actor-hero actor-identity actor-tone-${sheetTone}`}>
-        <ActorPortrait actor={sheetActor} token={props.token} assets={props.assets} />
+        <ActorPortrait actor={sheetActor} token={portraitToken} assets={props.assets} />
         <div className="actor-identity-copy">
           <div className="section-title">{actorIdentityLabel(sheetActor, adversary)}</div>
           <h2>{props.actor.name}</h2>
           <div className="admin-meta">
             <span title="Rules system">{props.systemLabel ?? props.actor.systemId}</span>
             {props.token && props.token.name !== props.actor.name && <span title="Linked token">{props.token.name}</span>}
-            {!props.token && <span>No linked token</span>}
+            {!props.token && props.scene && <span>{linkedTokens.length === 0 ? "No token on this map"
+              : linkedTokens.length === 1 ? "1 token on this map" : `${linkedTokens.length} tokens on this map`}</span>}
           </div>
         </div>
         <WorkspaceLinkButton campaignId={props.actor.campaignId} kind="actor" id={props.actor.id} label={adversary ? "Copy NPC link" : "Copy character link"} />
@@ -1240,7 +1245,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
         <aside className={`actor-sheet-popout movable-panel actor-tone-${sheetTone}`} data-interface-exit={closing || undefined} inert={closing} role="dialog" aria-labelledby={`actor-full-sheet-title-${sheetActor.id}`} style={sheetPanel.style} {...sheetPanel.panelProps}>
           <header className="actor-sheet-header floating-panel-header" title="Drag panel" {...sheetPanel.dragHandleProps}>
             <Hand className="floating-panel-drag-icon" size={14} aria-hidden="true" />
-            <ActorPortrait actor={sheetActor} token={props.token} assets={props.assets} />
+            <ActorPortrait actor={sheetActor} token={portraitToken} assets={props.assets} />
             <div className="actor-sheet-title">
               <div className="section-title">{actorIdentityLabel(sheetActor, adversary)}</div>
               <h2 id={`actor-full-sheet-title-${sheetActor.id}`}>{sheetActor.name}</h2>
@@ -1514,11 +1519,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
                       <span>Previewed action</span>
                       <strong>{previewAction?.label ?? "No action"}</strong>
                     </div>
-                    {previewRoll && <div className="actor-preview-roll">
-                      <span>Roll preview</span>
-                      <strong>{previewRoll.formula === "0" ? "No dice" : previewRoll.formula}</strong>
-                    </div>}
-                    {previewRoll && sourcedD20Description(previewRoll) && <small>{sourcedD20Description(previewRoll)}</small>}
+                    {previewRoll && <ActionRollPreview roll={previewRoll} sheet={sheetRolls.get(previewRoll.rollId)} />}
                   </div>
                   {actionPreview?.action?.ledger && !actionPreview.blocked && (
                     <div className="operator-row tool-call-row">
@@ -1598,7 +1599,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
                       <strong>{actionPreview.attunement.attunedItemIds.length}/{actionPreview.attunement.limit}</strong>
                     </div>
                   )}
-                  {previewAction && previewAction.description !== previewAction.label + ": " + previewRoll?.formula &&
+                  {previewAction && previewRoll?.formula !== "" && previewAction.description !== previewAction.label + ": " + previewRoll?.formula &&
                     previewAction.description !== previewAction.label && <p className="actor-preview-description">{previewAction.description}</p>}
                   {previewAction && actionApplyEffect && !previewActionSupportsEffect && <p className="admin-status">Effect unsupported: clear Apply action effect to roll this action.</p>}
                   {actionPreview?.blocked && !previewRulesBoundary.explanation.includes(actionPreview.blocked.reason) &&

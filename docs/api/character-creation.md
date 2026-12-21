@@ -11,7 +11,7 @@ If the build includes weapons, one starts equipped. **Quick build** pairs a Rang
 ## Share a plan with the GM
 
 1. Review your name and choices on **Finish**. **Send to GM** stores one plan on the host, visible to you and the table’s GMs. They can edit your choices before creating your character.
-2. GMs open **Review character plans** from Party or the command palette. Choose a player’s plan, then **Request changes** to send private feedback or **Approve and create** to add the character for that player. Edits during GM review are temporary. A separate campaign requirement for sheet approval still applies.
+2. GMs open **Party → Plans** or choose **Review character plans** in the command palette. Choose a player’s plan, then **Request changes** to send private feedback or **Approve and create** to add the character for that player. Edits during GM review are temporary. A separate campaign requirement for sheet approval still applies.
 3. Open **Plan a character** again to read feedback. **Edit plan** and **Resend to GM** replace your previous submission. **Withdraw plan** removes it and the feedback. A stale review cannot create a character.
 4. After approval, open your character in **Party**. If you’re viewing someone else’s private profile in **Actors**, you can switch directly to your own sheet there.
 

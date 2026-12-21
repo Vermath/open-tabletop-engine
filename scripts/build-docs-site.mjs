@@ -1,5 +1,7 @@
 import {
+  copyFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -12,6 +14,25 @@ import { releaseEvidenceGates } from "./v1-release-gates.mjs";
 
 const root = process.cwd();
 const outputDir = join(root, "dist", "docs-site");
+// Only these public example files can be downloaded from the adventure guide.
+// Other campaign exports can contain private table data.
+const adventureFiles = new Set([
+  "low-water.ottx.json",
+  ...[
+    "barbarian",
+    "bard",
+    "cleric",
+    "druid",
+    "fighter",
+    "monk",
+    "paladin",
+    "ranger",
+    "rogue",
+    "sorcerer",
+    "warlock",
+    "wizard",
+  ].map((name) => `characters/${name}.json`),
+]);
 const markdownRoots = [
   join(root, "README.md"),
   join(root, "CHANGELOG.md"),
@@ -378,11 +399,24 @@ function renderMarkdown(markdown, relativePath) {
 function inline(value, relativePath) {
   return escapeHtml(value)
     .replace(/`([^`]+)`/g, "<code>$1</code>")
-    .replace(
-      /\[([^\]]+)\]\(([^)]+)\)/g,
-      (_match, text, href) =>
-        `<a href="${escapeAttribute(rewriteMarkdownHref(href, relativePath))}">${text}</a>`,
-    );
+    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_match, text, href) => {
+      if (
+        relativePath.replaceAll("\\", "/") === "docs/demo/low-water.md" &&
+        adventureFiles.has(href)
+      ) {
+        const source = join(root, "docs", "demo", href);
+        if (!lstatSync(source).isFile()) {
+          throw new Error(
+            `Expected a regular file for adventure download: ${href}`,
+          );
+        }
+        const target = join(outputDir, "docs", "demo", href);
+        mkdirSync(dirname(target), { recursive: true });
+        copyFileSync(source, target);
+        return `<a download href="${href}">${text}</a>`;
+      }
+      return `<a href="${escapeAttribute(rewriteMarkdownHref(href, relativePath))}">${text}</a>`;
+    });
 }
 
 function rewriteMarkdownHref(href, relativePath) {

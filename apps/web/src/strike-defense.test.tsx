@@ -53,7 +53,7 @@ describe("defensive reactions to a pending strike", () => {
     const html = card();
     expect(html).toContain("Defense for Keeper");
     expect(html).toContain("Incoming attack");
-    expect(html).toContain("Only GM confirmation spends a Reaction or a slot.");
+    expect(html).toContain("Only GM confirmation spends a Reaction.");
     expect(html).toContain("I can see the attacker.");
     expect(html).toContain("1d10+5");
     expect(html).toContain("redirected attack manually");
@@ -76,9 +76,9 @@ describe("defensive reactions to a pending strike", () => {
 
   it("shows just the saved decision and GM status when an answer is committed", () => {
     for (const [change, receipt] of [
-      [{ choice: "shield", slot: "pact" }, "Shield · Pact Magic"],
+      [{ choice: "shield", slot: "pact" }, "Shield · Pact Magic slot"],
       [{ choice: "shield", slot: "feature" }, "Shield · Feature use · no slot"],
-      [{ choice: "shield", slot: 1 }, "Shield · Level 1"],
+      [{ choice: "shield", slot: 1 }, "Shield · Level 1 slot"],
       [{ choice: "deflect", reduction: 12 }, "Deflect Attacks"],
       [{ choice: "dodge" }, "Uncanny Dodge"],
       [{ choice: "pass" }, "Pass"],
@@ -86,6 +86,7 @@ describe("defensive reactions to a pending strike", () => {
       const html = card(change);
       expect(html).toContain(receipt);
       if (change.choice === "deflect") expect(html).toContain("Reduction 12");
+      expect(html.includes("Uses a Reaction")).toBe(change.choice !== "pass");
       expect(html).toContain("Awaiting GM confirmation");
       expect(html).not.toContain("type=\"radio\"");
     }

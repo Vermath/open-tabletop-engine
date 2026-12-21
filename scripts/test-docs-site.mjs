@@ -25,6 +25,7 @@ const finalEvidenceText = finalEvidenceTerms
   .replace(/, ([^,]+)$/, ", and $1");
 
 runPassesWithRequiredDocsAndExcludedInternalLogs();
+runCopiesOnlyLinkedAdventureDownloads();
 runFailsWhenRequiredReleasePageLeaksLocalPath();
 runFailsWhenPublicDocsLinkIsBroken();
 runFailsWhenPublicDocsLinkTargetsExcludedSource();
@@ -71,6 +72,44 @@ function runPassesWithRequiredDocsAndExcludedInternalLogs() {
       !manifest.sources.includes("docs/verification/mvp-progress.md"),
       "excluded internal log should not appear in manifest",
     );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+function runCopiesOnlyLinkedAdventureDownloads() {
+  const root = fixtureRoot();
+  writeRequiredDocs(root);
+  const demo = join(root, "docs", "demo");
+  const built = join(root, "dist", "docs-site", "docs", "demo");
+  mkdirSync(join(demo, "characters"), { recursive: true });
+  const downloads = ["low-water.ottx.json", "characters/cleric.json"];
+  const privateFiles = ["session.ottx.json", "characters/private.json"];
+  const links = [...downloads, ...privateFiles];
+  writeFileSync(
+    join(demo, "low-water.md"),
+    links.map((file) => `- [Get this file](${file})`).join("\n"),
+  );
+  for (const file of [...links, "characters/druid.json"]) {
+    writeFileSync(join(demo, file), JSON.stringify({ file }));
+  }
+  try {
+    const result = runBuilder(root);
+    assert(result.status === 0, result.stderr);
+    const page = readFileSync(join(built, "low-water.html"), "utf8");
+    for (const file of downloads) {
+      assert(
+        page.includes(`<a download href="${file}">`),
+        `missing link to ${file}`,
+      );
+      assert(
+        readFileSync(join(demo, file)).equals(readFileSync(join(built, file))),
+        `download differs from ${file}`,
+      );
+    }
+    for (const file of [...privateFiles, "characters/druid.json"]) {
+      assert(!existsSync(join(built, file)), `unexpected download of ${file}`);
+    }
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

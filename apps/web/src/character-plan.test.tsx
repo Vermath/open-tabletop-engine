@@ -1,7 +1,8 @@
+import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { CharacterPlan, CharacterPlanChoices } from "@open-tabletop/api-contracts";
-import { dnd5eSrdCharacterOrigins, dnd5eSrdCharacterTemplates } from "../../../packages/system-sdk/src/index.js";
+import { dnd5eSrdCharacterOrigins, dnd5eSrdCharacterTemplates, dnd5eSrdValidateLevelOneCharacterCreation } from "../../../packages/system-sdk/src/index.js";
 import type { CampaignMemberInfo } from "./api.js";
 import { characterDraftKey, characterDraftStore } from "./character-draft-store.js";
 import { CharacterCreatorDialog, validateCharacterCreatorInput } from "./character-creator-dialog.js";
@@ -39,6 +40,17 @@ describe("character plans", () => {
       { id: "new" }, { campaignId: "other" }, { permissions: ["actor.read", "campaign.read"] }] satisfies Partial<CampaignMemberInfo>[]) {
       expect(characterDraftStore({ ...seat, ...change }, storage, true).initial.status).toBe("missing");
     }
+  });
+
+  it.each(templates)("opens the published $id starter with valid rules and a local owner", (template) => {
+    const file = new URL(`../../../docs/demo/characters/${template.id}.json`, import.meta.url);
+    const plan = parseCharacterPlan(readFileSync(file, "utf8"))!;
+    expect(plan).toMatchObject({ templateId: template.id, abilityScoreMethod: "standard-array" });
+    expect(plan).not.toHaveProperty("ownerUserId");
+    const { input } = planDraft(plan, seat.userId);
+    expect(input.ownerUserId).toBe(seat.userId);
+    expect(validateCharacterCreatorInput({ template, origins, value: input })).toEqual([]);
+    expect(dnd5eSrdValidateLevelOneCharacterCreation(template, input).issues).toEqual([]);
   });
 
   it("round-trips each class through choices with a new local owner and no hidden identity fields", () => {

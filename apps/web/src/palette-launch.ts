@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, useState } from "react";
  * button that sends a message, rolls dice, downloads a file or starts sharing. */
 export type PaletteTarget = "my-notes" | "device-storage" | "text-size" | "table-display" | "party-rolls" | "hotbar"
   | "weather" | "photo-map" | "trace-map" | "cards" | "tables" | "odds"
-  | "sheet-actions" | "sheet-export" | "auras";
+  | "sheet-actions" | "sheet-export" | "auras" | "combat-review";
 
 interface Launch {
   scope: string;

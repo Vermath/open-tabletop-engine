@@ -295,6 +295,30 @@ describe("ActorPanel campaign-scale actor placement", () => {
     expect(select).not.toHaveBeenCalled();
   });
 
+  it("recognizes pieces already on the map without selecting one for the token editor", () => {
+    const actor = actors[0]!;
+    const scene = { ...createVaultDemoSnapshot().scenes[0]!, campaignId: actor.campaignId };
+    const token = tokenFixture({ sceneId: scene.id, actorId: actor.id, imageAssetId: "portrait" });
+    const art = { id: "portrait", campaignId: actor.campaignId, name: "Badge", mimeType: "image/png",
+      sizeBytes: 128, url: "blob:badge", createdAt: timestamp, updatedAt: timestamp };
+    const header = (...tokens: Token[]) => {
+      const html = renderToStaticMarkup(<ActorPanel {...props()} scene={scene} tokens={tokens}
+        assets={[art]} canUpdateToken />);
+      expect(html).not.toContain('aria-label="Token inspector name"');
+      return html.match(/<header\b[^>]*>[\s\S]*?<\/header>/)?.[0];
+    };
+
+    const elsewhere = { ...token, id: "away", sceneId: "other-scene" };
+    const unrelated = { ...token, id: "other", actorId: actors[1]!.id };
+    expect(header(elsewhere, unrelated)).toContain("No token on this map");
+    const unique = header(elsewhere, token, unrelated);
+    expect(unique).toContain("1 token on this map");
+    expect(unique).toContain('src="blob:badge"');
+    const group = header(token, { ...token, id: "second", imageAssetId: undefined });
+    expect(group).toContain("2 tokens on this map");
+    expect(group).not.toContain("blob:badge");
+  });
+
   it("keeps a matching actor and token linked in the actor header", () => {
     const actor = actors[0]!;
     const token = tokenFixture({ actorId: actor.id, name: "Sentinel on the board" });

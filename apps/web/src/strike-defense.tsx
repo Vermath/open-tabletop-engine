@@ -1,5 +1,6 @@
 import type { StrikeDefense, StrikeDefenseChoice, StrikeDefenseInput } from "@open-tabletop/api-contracts";
 import { useId, useState } from "react";
+import { slotLabel } from "./sheet-format.js";
 import "./strike-defense.css";
 
 type Answer = Pick<StrikeDefenseInput, "choice" | "slot">;
@@ -7,8 +8,6 @@ type Answer = Pick<StrikeDefenseInput, "choice" | "slot">;
 const choiceLabels: Record<StrikeDefenseChoice, string> = {
   shield: "Shield", deflect: "Deflect Attacks", dodge: "Uncanny Dodge", pass: "Pass",
 };
-const slotName = (slot: StrikeDefense["shieldSlots"][number]) =>
-  slot === "feature" ? "Feature use · no slot" : slot === "pact" ? "Pact Magic" : "Level " + slot;
 
 export function StrikeDefenseCard({ defense, decideForPlayer, busy, stale, reply }: {
   defense: StrikeDefense;
@@ -41,7 +40,7 @@ export function StrikeDefenseCard({ defense, decideForPlayer, busy, stale, reply
     event.preventDefault();
     if (ready && choice && !answered) reply(choice === "shield" ? { choice, slot } : { choice });
   }}>
-    <p>Choose once. Only GM confirmation spends a Reaction or {feature ? "the selected resource" : "a slot"}.</p>
+    <p>Choose once. Only GM confirmation spends a Reaction.</p>
     {choices.map(([key, explanation]) => <div key={key}>
       <label>
         <input type="radio" name={id} checked={choice === key} disabled={busy}
@@ -52,7 +51,7 @@ export function StrikeDefenseCard({ defense, decideForPlayer, busy, stale, reply
         {feature ? "Cast Shield with" : "Shield spell slot"}
         <select value={slot} disabled={busy}
           onChange={event => setSlot(defense.shieldSlots.find(s => String(s) === event.target.value))}>
-          {defense.shieldSlots.map(value => <option key={value} value={value}>{slotName(value)}</option>)}
+          {defense.shieldSlots.map(value => <option key={value} value={value}>{slotLabel(value)}</option>)}
         </select>
       </label>}
     </div>)}
@@ -65,8 +64,9 @@ export function StrikeDefenseCard({ defense, decideForPlayer, busy, stale, reply
     <strong>{label}</strong>
     {defense.summary && <p>{defense.summary}</p>}
     {answered ? <p role="status">
-      <strong>{choiceLabels[answered]}{answered === "shield" && defense.slot ? " · " + slotName(defense.slot) : ""}</strong>
+      <strong>{choiceLabels[answered]}{answered === "shield" && defense.slot ? " · " + slotLabel(defense.slot) : ""}</strong>
       {answered === "deflect" && defense.reduction !== undefined && " · Reduction " + defense.reduction}
+      {answered !== "pass" && " · Uses a Reaction"}
       {" · Awaiting GM confirmation."}
     </p> : decideForPlayer ? <details>
       <summary>Rule for the defender</summary>
