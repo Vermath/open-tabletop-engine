@@ -128,6 +128,7 @@ describe("reactions to reviewed strikes", () => {
     const before = structuredClone(t.actor("foe").data);
     const { current, pending, answer, view, url } = await incoming(t, { visibility: "gm_only" });
     expect(pending.defense).toMatchObject({ actorId: "foe", shieldSlots: [1] });
+    expect(pending.defense?.summary).not.toContain("Shield cannot stop");
     expect((await view(gm)).defense).toEqual(pending.defense);
     const privateView = await view(player);
     expect(privateView.defense).toEqual(pending.defense);
@@ -169,10 +170,26 @@ describe("reactions to reviewed strikes", () => {
     expect(t.actor("hero").data.rulesEngine).toBeUndefined();
   });
 
+  it("labels a protected critical as a normal hit and honors older offers with the same costs", async () => {
+    const t = await duel(20);
+    shield(t);
+    t.store.state.items.push(createTimestamped("itm", {
+      campaignId, systemId, actorId: "foe", type: "item", name: "Adamantine Armor",
+      data: { category: "armor", equipped: true, criticalHitsBecomeNormalHits: true },
+    }) satisfies Item);
+    const { pending, answer, current } = await incoming(t, {}, player);
+    expect(pending.criticalOutcomes?.[0]?.criticalNegated).toBe(true);
+    expect(pending.defense?.summary).toMatch(/^Hit .*Shield cannot stop this hit/);
+    pending.defense!.summary = "Previous server wording";
+    expect((await answer(cast, gm)).statusCode).toBe(200);
+    expect(damage(current())).toBe(damage(pending));
+  });
+
   it("retains an unavoidable critical with both original fair dice even after Shield", async () => {
     const t = await duel(20);
     shield(t);
     const { pending, current, answer, view, committed } = await incoming(t, {}, player);
+    expect(pending.defense?.summary).toMatch(/^Critical hit .*Shield cannot stop this hit/);
     expect(committed.json().combatAction.defense).toBeUndefined();
     expect((await view(player)).defense).toBeUndefined();
     expect((await answer(cast)).statusCode).toBe(403);

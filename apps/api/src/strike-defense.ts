@@ -63,9 +63,9 @@ export function offerStrikeDefense(
   store: StateStore, combat: Combat, source: Actor, target: Actor, requestedBy: string,
   resolution: Resolution, targetCanSeeSource?: boolean,
 ): StrikeDefense | undefined {
-  const outcome = dnd5eSrdCriticalOutcomesForCombatAction(resolution.action.metadata.criticalOutcomes)
-    .find(row => row.targetActorId === target.id)?.outcome;
-  if ((outcome !== "hit" && outcome !== "critical-hit") || !canThreaten(target) ||
+  const hitRoll = dnd5eSrdCriticalOutcomesForCombatAction(resolution.action.metadata.criticalOutcomes)
+    .find(row => row.targetActorId === target.id);
+  if (!hitRoll || (hitRoll.outcome !== "hit" && hitRoll.outcome !== "critical-hit") || !canThreaten(target) ||
       !combat.combatants.some(row => row.actorId === target.id && !row.defeated) ||
       dnd5eSrdRuleReaction(target, combat, combat.updatedAt).blocked) return;
   const campaign = store.state.campaigns.find(row => row.id === target.campaignId);
@@ -80,11 +80,15 @@ export function offerStrikeDefense(
   if (!shieldSlots.length && !uncannyDodge && !canDeflect) return;
   const dexterity = isRecord(target.data.attributes) ? target.data.attributes.dexterity : undefined;
   const bonus = monk + abilityModifier(typeof dexterity === "number" ? dexterity : 10);
+  // A close hit on a paralyzed target also counts as critical, but higher AC
+  // can still turn that one into a miss. Keep the private dice off the card.
+  const unavoidable = hitRoll.naturalD20 !== undefined && hitRoll.naturalD20 >= hitRoll.criticalMinimum;
   resolution.action.metadata.defenseBinding = binding(store, source, target, requestedBy);
   return {
     actorId: target.id, actorName: target.name, shieldSlots, uncannyDodge,
     ...(canDeflect && { deflectFormula: "1d10" + (bonus < 0 ? "" : "+") + bonus }),
-    summary: (outcome === "critical-hit" ? "Critical hit" : "Hit") + " · " + (hit?.amount ?? 0) + " damage before your reaction",
+    summary: (hitRoll.finalCritical ? "Critical hit" : "Hit") + " · " + (hit?.amount ?? 0) + " damage before your reaction" +
+      (unavoidable && shieldSlots.length ? ". Shield cannot stop this hit, but can protect against later attacks." : ""),
   };
 }
 
@@ -136,7 +140,9 @@ export function stageStrikeDefense(
   });
   if (targeting.error) return changed;
   const offer = offerStrikeDefense(store, combat, source, target, action.requestedByUserId, structuredClone(original), targeting.target?.targetCanSeeSource);
-  if (!offer || hashStableJson(offer) !== hashStableJson(defense)) return changed;
+  // A wording change must not invalidate a saved decision. Every option and
+  // its cost still has to match the offer approved by the server.
+  if (!offer || hashStableJson({ ...offer, summary: defense.summary }) !== hashStableJson(defense)) return changed;
 
   const reaction = dnd5eSrdRuleReaction(target, combat, now);
   if (reaction.blocked) return unavailable;

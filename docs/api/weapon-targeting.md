@@ -20,7 +20,7 @@ Use **GM ruling for this attack** for an exception. The GM chooses the final rol
 
 When a combined strike hits in combat and the defender can react, the strike waits for a response. On the live table select **Defense** or open **Combat → Pending GM Confirmation**. The defender’s owner and the GM can see the available choices. If other actions also need approval, the GM sees a single **Review** button with the combined count. Players see only their own unanswered defenses in that count.
 
-- **Shield** costs a slot. Choose the slot and gain +5 AC until the start of the defender’s next turn. A natural 20 still hits. The host checks the original attack against the new AC.
+- **Shield** uses one of the defender’s available spell slots, Pact Magic slots or granted uses. It adds +5 AC until the start of their next turn. The host checks the original attack against the new AC. The card warns when the die guarantees a hit, such as a natural 20. Shield can still protect the defender from later attacks.
 - **Uncanny Dodge** halves attack damage for a level 5+ Rogue who can see the attacker. Confirm sight when sending the response.
 - **Deflect Attacks** rolls the reduction shown for a level 3+ Monk against bludgeoning, piercing or slashing damage. From Monk level 13 it applies to other damage types too. Resolve any redirection separately.
 - **Pass** keeps the Reaction and accepts the original hit.
@@ -35,4 +35,4 @@ Pass optional `weaponTargeting` on the existing D&D actor roll request. Supply e
 
 The authenticated seat must be able to use the acting character and see both pieces. The host derives all distances, cover, sight and roll modes. Invalid choices and blocked attacks return 400, unavailable pieces or unauthorized rulings return 403, and expired revisions return 409. A preview does not roll dice. Use the same selection for preparation and commit the returned prepared key once. Retry a failed transfer with the same idempotency key and request body.
 
-For an unanswered `CombatAction.defense`, send `POST /api/v1/combats/{combatId}/actions/{actionId}/defense` with an `Idempotency-Key`, `expectedUserId`, the combat’s `expectedUpdatedAt` and a `choice` of `shield`, `dodge`, `deflect` or `pass`. For Shield include a `slot` from `defense.shieldSlots` (a number or `pact`). Review the revised pending action before GM confirmation.
+For an unanswered `CombatAction.defense`, send `POST /api/v1/combats/{combatId}/actions/{actionId}/defense` with an `Idempotency-Key`, `expectedUserId`, the combat’s `expectedUpdatedAt` and a `choice` of `shield`, `dodge`, `deflect` or `pass`. For Shield include a `slot` from `defense.shieldSlots` (a number, `pact` or `feature`). Review the revised pending action before GM confirmation.

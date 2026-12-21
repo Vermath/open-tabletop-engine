@@ -30,7 +30,7 @@ Approve the effect after a qualifying hit. Check **History** for the cold damage
 
 ## 4. Try a spell
 
-For a caster, review **Spellbook** before the encounter. A Wizard with Magic Missile can use **Cast on map** to split darts between creatures. A target with Shield prepared and a slot and reaction available can answer privately. For a higher-level caster, try Fireball and compare the targets visible to the player with the GM’s full list. Review automatic saves and any rulings before applying the results.
+For a caster, review **Spellbook** before the encounter. A Wizard with Magic Missile can use **Cast on map** to split darts between creatures. A target with a reaction available can answer privately if they can cast Shield using a slot or a granted use. For a higher-level caster, try Fireball and compare the targets visible to the player with the GM’s full list. Review automatic saves and any rulings before applying the results.
 
 Read about [casting and preparation](../api/live-spells.md), [area and directed spells](../api/area-spells.md) and [hidden creatures](../api/detection.md).
 
