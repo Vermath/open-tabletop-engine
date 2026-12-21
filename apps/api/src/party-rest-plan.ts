@@ -78,7 +78,7 @@ export function planPartyRest(store: StateStore, seat: RestSeat, previous: Store
     const updates = reviewing.participants.map(row => {
       const actor = partyCharacter(store, campaignId, row.actorId);
       if (!actor || partyRestBinding(store, actor).binding !== row.binding) {
-        throw new RestConflict("A character or owner changed. Cancel and review the party again.");
+        throw new RestConflict("A character, owner or linked combat changed. Cancel and review the party again.");
       }
       const result = recover(actor, () => confirmRecovery(actor, reviewing.restType, row));
       return { actor, data: result.data };

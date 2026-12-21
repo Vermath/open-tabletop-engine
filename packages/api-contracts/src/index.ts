@@ -8006,6 +8006,19 @@ const componentSchemas = {
     required: ["expectedUpdatedAt"],
     properties: {
       expectedUpdatedAt: { type: "string", format: "date-time" },
+      endPotionEffect: {
+        type: "object", additionalProperties: false,
+        description: "End one active SRD drink effect. Send alone with expectedUpdatedAt and an Idempotency-Key. No dose is refunded.",
+        required: ["id", "expectedUserId", "confirm"],
+        properties: {
+          id: { type: "string", minLength: 1, maxLength: 4096 },
+          expectedUserId: idSchema,
+          expectedCombatUpdatedAt: {
+            type: "string", format: "date-time", description: "Current combat revision when ending a tracked Invisible condition.",
+          },
+          confirm: { type: "boolean", enum: [true] },
+        },
+      },
       manualOverrideReason: { type: "string", maxLength: 500 },
       worldId: idSchema,
       systemId: idSchema,

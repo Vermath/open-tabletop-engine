@@ -52,6 +52,14 @@ function actorRollReplayDenial(store: StateStore, userId: string, actor: Actor, 
 /** Ownership and per-actor grants can change while the seat's campaign grants stay the same. */
 export function actorReviewReplayDenial(store: StateStore, request: FastifyRequest, userId: string, responseBody: string): string | undefined {
   const path = request.routeOptions.url;
+  if (path === "/api/v1/actors/:actorId" && request.method === "PATCH" && isRecord(request.body) && request.body.endPotionEffect) {
+    const receipt: unknown = JSON.parse(responseBody);
+    const actor = isRecord(receipt) && store.state.actors.find(row => row.id === receipt.id && row.campaignId === receipt.campaignId);
+    if (!actor || !canUpdateActorForUser(store, userId, actor) || !canReadActorPrivateData(store, userId, actor.campaignId, actor)) {
+      return "This potion receipt is no longer available to this seat.";
+    }
+    return;
+  }
   if (!path?.startsWith(actorPrefix)) return;
   const operation = path.slice(actorPrefix.length);
   const { params, body } = request;

@@ -1,4 +1,5 @@
 import type { Actor, Combat, Item, RulesEffectScheduleTiming } from "@open-tabletop/api-contracts";
+import { dnd5ePotionEffect } from "@open-tabletop/api-contracts/dnd-gear";
 import type { Dnd5eSrdConcentrationCleanup, RulesResolutionActorUpdate } from "./dnd-resolution-types.js";
 import { ownsConcentrationEffect } from "./dnd-concentration-effects.js";
 import { dnd5eSrdHeavyArmorItemIds, isDnd5eSrdRageEffect } from "./dnd-rage-lifecycle.js";
@@ -73,6 +74,7 @@ function expirationDue(
   phase: RulesEffectScheduleTiming,
   now?: string
 ): boolean {
+  if (effect.potionCombatId && effect.potionCombatId !== ("id" in combat ? combat.id : undefined)) return false;
   const expiresAt = stringValue(effect.expiresAt) ?? stringValue(recordValue(effect.schedule).expiresAt);
   if (expiresAt && now) {
     const expiryMs = Date.parse(expiresAt);
@@ -130,6 +132,22 @@ function removeEffects(dataInput: JsonRecord, predicate: (effect: JsonRecord) =>
     removedEffectIds: removedEffects.map(effectId).filter((id): id is string => Boolean(id)),
     removedConditionIds
   };
+}
+
+/** A short or long rest outlasts every supported drink. Ending a single
+ * effect uses the same owned-condition cleanup as a combat expiry. */
+export function endDnd5eSrdPotionEffects(data: JsonRecord, choice: { id: string } | "rest") {
+  const raw = recordValue(data.rulesEngine).activeEffects;
+  const unchanged = { data, ended: [] as string[] };
+  if (!Array.isArray(raw) || !raw.length) return unchanged;
+  const selected = (effect: JsonRecord) => {
+    const potion = dnd5ePotionEffect(effect);
+    return !!potion && (choice === "rest" || potion.id === choice.id);
+  };
+  if (choice !== "rest" && raw.filter(row => recordValue(row).id === choice.id).length !== 1) return unchanged;
+  if (!raw.some(selected)) return unchanged;
+  const removed = removeEffects(data, selected);
+  return { data: removed.data, ended: removed.removedEffects.map(effect => dnd5ePotionEffect(effect)!.name) };
 }
 
 function concentrationCleanup(

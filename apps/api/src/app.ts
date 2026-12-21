@@ -13,6 +13,7 @@ import {
 } from "./pending-combat-action.js";
 import { advancementSpellContext, dnd5eSrdAdvancementPath, dnd5eSrdServerRestHitDice } from "./actor-advancement.js";
 import { registerActorProgressionRoutes } from "./actor-progression-routes.js";
+import { clearPotionMarkers, potionTrackerRevision } from "./potion-tracker.js";
 import { registerSpellPreparationRoutes } from "./spell-preparation-routes.js";
 import { actorReviewReplayDenial, dndUndoPayloadForUser, readableActorRoll } from "./actor-review-access.js";
 import {
@@ -378,7 +379,7 @@ import {
   type Dnd5eSrdRestPreviewRequest,
 } from "@open-tabletop/system-sdk";
 import { dnd5eSrdInitiativeMode } from "@open-tabletop/system-sdk";
-import { advanceDnd5eSrdEffectLifecycle, endDnd5eSrdConcentration } from "@open-tabletop/system-sdk";
+import { advanceDnd5eSrdEffectLifecycle, endDnd5eSrdConcentration, endDnd5eSrdPotionEffects } from "@open-tabletop/system-sdk";
 import { dnd5eCustomMonsterActorData } from "@open-tabletop/system-sdk";
 import {
   DND5E_INVENTORY_METADATA_KEY,
@@ -710,7 +711,7 @@ interface CampaignOwnershipTransferBody {
 }
 type ScenePatchBody = { mapPin?: unknown; mapMemory?: SceneMemoryCommand; foregroundTile?: SceneForegroundCommand } & Partial<Pick<Scene, "name" | "width" | "height" | "gridType" | "gridSize" | "gridOrigin" | "visibilityMode" | "weather" | "daylight" | "soundZones" | "sceneMix" | "active" | "sortOrder" | "fog" | "walls" | "lights" | "annotations" | "metadata">> & { worldId?: string | null; backgroundAssetId?: string | null; folder?: string | null; expectedUpdatedAt?: string };
 type TokenPatchBody = TokenPatchInput & { expectedUpdatedAt?: unknown };
-type ActorPatchBody = Partial<Pick<Actor, "systemId" | "ownerUserId" | "type" | "name" | "imageAssetId" | "data" | "permissions">> & { worldId?: string | null; expectedUpdatedAt?: unknown; manualOverrideReason?: unknown };
+type ActorPatchBody = Partial<Pick<Actor, "systemId" | "ownerUserId" | "type" | "name" | "imageAssetId" | "data" | "permissions">> & { worldId?: string | null; expectedUpdatedAt?: unknown; manualOverrideReason?: unknown; endPotionEffect?: unknown };
 type ItemPatchBody = Omit<Partial<Item>, "actorId" | "worldId"> & { actorId?: string | null; worldId?: string | null; expectedUpdatedAt?: unknown; manualOverrideReason?: unknown };
 type AiMemoryPatchBody = Partial<Pick<AiMemoryFact, "text" | "type" | "visibility" | "sourceIds" | "source" | "createdBy">> & { worldId?: string | null; subject?: string | null; confidence?: number | null; status?: AiMemoryFactStatus; expectedUpdatedAt: string };
 interface StructuredSessionRecap {
@@ -5385,6 +5386,23 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       if (!canUpdate) return forbidden(reply, "Only a campaign actor manager can manually override rules-managed D&D actor fields");
     }
     const patch = actorPatchFromBody(request.body);
+    const ending = request.body.endPotionEffect;
+    if (ending !== undefined) {
+      if (!canReadActorPrivateData(store, userId, actor.campaignId, actor)) return forbidden(reply, "Missing permission: actor.readPrivate");
+      if (actor.systemId !== DND_5E_SRD_SYSTEM_ID || !opaqueHeaderText(request.headers["idempotency-key"]) ||
+          Object.keys(request.body).some(key => key !== "expectedUpdatedAt" && key !== "endPotionEffect") ||
+          !isRecord(ending) || ending.confirm !== true || typeof ending.id !== "string" || !ending.id || ending.id.length > 4096 ||
+          (ending.expectedCombatUpdatedAt !== undefined && (typeof ending.expectedCombatUpdatedAt !== "string" || !Number.isFinite(Date.parse(ending.expectedCombatUpdatedAt)))) ||
+          Object.keys(ending).some(key => !["id", "confirm", "expectedUserId", "expectedCombatUpdatedAt"].includes(key))) {
+        return badRequest(reply, "Confirm one D&D potion effect with a separate keyed request.");
+      }
+      if (ending.expectedUserId !== userId) return forbidden(reply, "The active account changed. Review the sheet again.");
+      const result = endDnd5eSrdPotionEffects(actor.data, { id: ending.id });
+      if (!result.ended.length) return conflict(reply, "That potion effect is no longer active. Check the sheet again.");
+      const trackerRevision = potionTrackerRevision(store, actor, result.data);
+      if (trackerRevision && trackerRevision !== ending.expectedCombatUpdatedAt) return conflict(reply, "Combat changed. Refresh and review the potion effect again.");
+      patch.data = result.data;
+    }
     if (request.body.ownerUserId !== undefined) {
       const ownerUserId = campaignActorOwnerUserId(store, actor.campaignId, request.body.ownerUserId);
       if (!ownerUserId.ok) return badRequest(reply, ownerUserId.error);
@@ -5393,18 +5411,24 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const candidateActor = { ...structuredClone(actor), ...patch } as Actor;
     if (patch.systemId !== undefined && !findRegisteredSystem(store.state, candidateActor.systemId)) return badRequest(reply, "Actor systemId must reference an installed system");
     assertDeclarativeSystemRecord(store.state, "actors", candidateActor);
-    if ((request.body.data !== undefined || request.body.systemId === DND_5E_SRD_SYSTEM_ID) && candidateActor.systemId === DND_5E_SRD_SYSTEM_ID) {
+    if ((patch.data !== undefined || request.body.systemId === DND_5E_SRD_SYSTEM_ID) && candidateActor.systemId === DND_5E_SRD_SYSTEM_ID) {
       const validationError = dndManagedDataBoundaryError(parseDnd5eSrdActorManagedData(candidateActor), Boolean(manualOverrideReason.value));
       if (validationError) return badRequest(reply, validationError);
     }
     const previousUpdatedAt = actor.updatedAt;
     const audienceChange = characterAudienceChange(store, actor, candidateActor.ownerUserId, patch.permissions);
     const updatedAt = nextRevisionTimestamp(actor.updatedAt);
+    const publishTracker = ending === undefined ? undefined : clearPotionMarkers({ store, broadcast }, userId, [{ actor, data: candidateActor.data }]);
     Object.assign(actor, patch, { updatedAt });
+    if (ending !== undefined) appendServerAuditLog(store, userId, {
+      campaignId: actor.campaignId, action: "actor.potionEnded", targetType: "actor", targetId: actor.id,
+      before: { updatedAt: previousUpdatedAt }, after: { updatedAt },
+    });
     if (uniqueDndManagedRoots.length > 0) {
       appendServerAuditLog(store, userId, { campaignId: actor.campaignId, action: "actor.dndManualOverride", targetType: "actor", targetId: actor.id, before: { updatedAt: previousUpdatedAt, managedRoots: uniqueDndManagedRoots }, after: { updatedAt, managedRoots: uniqueDndManagedRoots, reason: manualOverrideReason.value } });
     }
     store.save();
+    publishTracker?.();
     broadcast(createEvent({ campaignId: actor.campaignId, type: "actor.updated", targetId: actor.id, payload: actor }), audienceChange);
     return actorPayloadForUser(store, userId, actor);
   });
@@ -8908,7 +8932,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
           }
         }
         const preview = previewDnd5eSrdRules({ ...preparedBody, actor });
-        return { ...preview, preparation: { preparedPreviewKey: idempotencyKey, idempotencyKey, actorUpdatedAt: actor.updatedAt, request: structuredClone(preparedBody) } };
+        const combatUpdatedAt = potionTrackerRevision(store, actor);
+        return { ...preview, preparation: { preparedPreviewKey: idempotencyKey, idempotencyKey, actorUpdatedAt: actor.updatedAt, ...(combatUpdatedAt && { combatUpdatedAt }), request: structuredClone(preparedBody) } };
       }
       return previewDnd5eSrdRules({ ...preparedBody, actor });
     }

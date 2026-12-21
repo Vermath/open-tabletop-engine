@@ -11,6 +11,7 @@ export interface ConsumableCheck {
   quantity: number;
   formula: string;
   effect: "healing" | "condition" | "utility";
+  effectChoice?: string;
   kind: "action" | "bonusAction";
 }
 
@@ -34,5 +35,8 @@ export function checkPreparedConsumable(prepared: PreparedActorActionResponse, i
   if (effect.type === "healing" && typeof effect.before === "number" && typeof effect.after === "number" && effect.after <= effect.before) {
     throw new Error("That character would not regain any HP. Nothing was spent.");
   }
-  return input.targetActorId === input.actorId && spent.length === 1 && resolution.effects?.length === 1;
+  if (input.effectChoice && effect.effectChoice !== input.effectChoice) throw new Error("Check the selected resistance before using this dose.");
+  return input.targetActorId === input.actorId && spent.length === 1 && resolution.effects?.length === 1 &&
+    prepared.rolls?.length === 1 && !resolution.actorUpdates?.some(row => row.actorId !== input.actorId) &&
+    !resolution.itemUpdates?.some(row => row.id !== input.itemId);
 }

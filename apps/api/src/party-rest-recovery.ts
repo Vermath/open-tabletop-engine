@@ -41,6 +41,7 @@ function summarize(actor: Actor, result: SystemRestResult): PartyRestRecovery {
   if (recovered.exhaustionReducedBy && !result.removedConditions.some(entry => entry.id === "exhaustion")) effects.push("Exhaustion reduced by 1");
   if (recovered.heroicInspiration) effects.push("Gained Heroic Inspiration");
   if (recovered.rageEnded) effects.push("Rage ended");
+  if (Array.isArray(recovered.potionsEnded)) for (const name of new Set(recovered.potionsEnded)) effects.push(name + " ended");
   if (recovered.effectsEnded) effects.push("Other effects ended · " + number(recovered.effectsEnded));
   if (recovered.temporaryHitPointsCleared) effects.push("Temporary HP cleared · " + number(recovered.temporaryHitPointsCleared));
   if (recovered.hitPointMaximumRestored) effects.push("Maximum HP +" + number(recovered.hitPointMaximumRestored));

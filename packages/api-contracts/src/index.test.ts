@@ -289,6 +289,14 @@ describe("api contracts", () => {
   });
 
   it("requires exact revisions and documents audited manual overrides for raw actor and item patches", () => {
+    expect(openApiSpec.components.schemas.ActorPatchRequest.properties.endPotionEffect).toMatchObject({
+      additionalProperties: false,
+      required: ["id", "expectedUserId", "confirm"],
+      properties: {
+        confirm: { type: "boolean", enum: [true] },
+        expectedCombatUpdatedAt: { type: "string", format: "date-time" },
+      },
+    });
     for (const schema of [
       openApiSpec.components.schemas.ActorPatchRequest,
       openApiSpec.components.schemas.ItemPatchRequest,

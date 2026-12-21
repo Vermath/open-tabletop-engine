@@ -24,10 +24,18 @@ Supported activations with a fixed charge cost spend that cost. The preview show
 Unpack the potion and find it in **Loadout**. **Drink now** spends one dose and applies the effect to your character. In combat it also uses the listed action on your turn. The host checks the sheet, stack and turn together. Routine drinks take one click. An extra cost or warning opens a review first.
 
 - Healing potions show the dice and stop at maximum HP. The result shows the HP change and doses left. **Undo** restores the whole change if records still match and you have permission. Reversing a combat change requires combat management.
-- For resistance, select the damage type agreed with the GM. For invisibility, the host adds the condition. The GM handles token visibility separately. Track the listed durations and any early ending conditions at the table.
+- For a Potion of Resistance, select the damage type agreed with the GM. A Potion of Invulnerability grants resistance to all supported damage types. A Potion of Invisibility adds the Invisible condition. The GM handles token visibility separately.
 - To help someone else, choose **Administer to another → Recipient → Review dose**. Confirm they are willing or unconscious and within 5 feet. The host does not check consent or distance. In combat, a player can request help for an ally whose sheet they cannot edit. The GM must confirm before the dose or turn resource is spent. A character at 0 HP needs someone else to administer it.
 
 For a roll without applying an effect or using a dose, use **Actions** with resource spending and target changes off. In combat, the action can still count against the turn limit. Applying a consumable healing or potion effect requires spending the dose. Supplying a dose does not grant access to the recipient's private sheet.
+
+### End a potion effect
+
+The recipient's **Loadout → Active potions** tracks these three SRD potions after use. Carrying a bottle grants no protection. A short or long rest ends the effects. If you drink in combat, Invulnerability lasts 10 rounds and Resistance or Invisibility lasts 600 rounds in that combat. A different combat has its own round count.
+
+Outside combat, track elapsed game time together. A sheet owner or GM can choose **End effect → Confirm end** after time passes or when a rule ends the benefit early. This leaves the dose and action spent and preserves other sources of the same benefit. Custom and older unmarked effects still require manual tracking.
+
+Clients can send `PATCH /api/v1/actors/{actorId}` with an `Idempotency-Key`, `expectedUpdatedAt` and `endPotionEffect` alone. Supply the active effect's `id`, the current account's `expectedUserId` and `confirm` set to `true`. Include `expectedCombatUpdatedAt` inside `endPotionEffect` to clear the potion's Invisible marker from its active combat tracker. Refresh the sheet and tracker before retrying a stale revision.
 
 ## Shots and recovery
 

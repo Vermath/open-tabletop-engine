@@ -16,6 +16,8 @@ export type { CampaignArchiveApplyMode, CampaignArchiveReview, CampaignArchiveRe
 import type { CampaignPluginCommand, CampaignPluginReceipt, CampaignPluginReview } from "@open-tabletop/api-contracts";
 export type { CampaignPluginCommand, CampaignPluginReceipt, CampaignPluginReview, CampaignPluginInstallation } from "@open-tabletop/api-contracts";
 import type { Dnd5eSrdConcentrationEndInput, Dnd5eSrdConcentrationEndResult } from "@open-tabletop/api-contracts";
+import type { Dnd5eEndPotionEffect } from "@open-tabletop/api-contracts/dnd-gear";
+export type { Dnd5eEndPotionEffect } from "@open-tabletop/api-contracts/dnd-gear";
 export type { Dnd5eSrdConcentrationEndInput, Dnd5eSrdConcentrationEndResult } from "@open-tabletop/api-contracts";
 import type { AudioCueCommand, AudioCueResult } from "@open-tabletop/api-contracts";
 export type { AudioCueCommand, AudioCueResult, AudioCueScene, AudioCueLayer, TableSound } from "@open-tabletop/api-contracts";
@@ -3959,7 +3961,8 @@ export class OpenTabletopClient {
       worldId?: string | null;
       expectedUpdatedAt: string;
       manualOverrideReason?: string;
-    },
+      endPotionEffect?: never;
+    } | { expectedUpdatedAt: string; endPotionEffect: Dnd5eEndPotionEffect },
     idempotencyKey: string,
   ): Promise<Actor> {
     return this.patch(routes.actor(actorId), input, {

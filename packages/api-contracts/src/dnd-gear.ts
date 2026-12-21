@@ -20,6 +20,58 @@ export interface Dnd5eInventoryPatchInput {
   adjustUses?: number;
 }
 
+export interface Dnd5eEndPotionEffect {
+  id: string;
+  expectedUserId: string;
+  /** Required to clear an Invisible condition mirrored on the live tracker. */
+  expectedCombatUpdatedAt?: string;
+  confirm: true;
+}
+
+const timedPotions = {
+  "potion-of-invisibility": { name: "Potion of Invisibility", duration: "1 hour", rounds: 600 },
+  "potion-of-invulnerability": { name: "Potion of Invulnerability", duration: "1 minute", rounds: 10 },
+  "potion-of-resistance": { name: "Potion of Resistance", duration: "1 hour", rounds: 600 },
+} as const;
+
+export type Dnd5eTimedPotionId = keyof typeof timedPotions;
+
+function timedPotionId(value: unknown): value is Dnd5eTimedPotionId {
+  return typeof value === "string" && Object.hasOwn(timedPotions, value);
+}
+
+export function dnd5eTimedPotionId(item: Item) {
+  const data = item.data;
+  const id = data.compendiumId;
+  if (item.systemId === DND5E_SYSTEM_ID && item.type === "item" && data.magicItemCategory === "potion" &&
+      data.consumable === true && timedPotionId(id) && data.duration === timedPotions[id].duration) return id;
+}
+
+/** Only named, host-tracked potion effects can be ended by the drink command.
+ * Never infer ownership from a translated label or from a live item's name. */
+export function dnd5ePotionEffect(value: unknown) {
+  const effect = recordValue(value);
+  const { id, srdPotionId, rollId, resistance, conditionIds, ownedConditionIds } = effect;
+  if (!timedPotionId(srdPotionId) || typeof id !== "string" || !id || typeof rollId !== "string" ||
+      !rollId.startsWith("item-") || !rollId.endsWith("-effect") || effect.concentration ||
+      effect.duration !== timedPotions[srdPotionId].duration) return;
+  let benefit: string;
+  if (srdPotionId === "potion-of-invisibility") {
+    if (!Array.isArray(conditionIds) || conditionIds.length !== 1 || conditionIds[0] !== "invisible" ||
+        !Array.isArray(ownedConditionIds) || ownedConditionIds.some(row => row !== "invisible")) return;
+    benefit = "Invisible";
+  } else {
+    if (ownedConditionIds || conditionIds || !Array.isArray(resistance) || resistance.length !== 1) return;
+    const type = resistance[0];
+    if (srdPotionId === "potion-of-invulnerability" ? type !== "all" : !dndRuleDamageTypes.includes(type)) return;
+    benefit = type === "all" ? "Resistance to all damage types" : "Resistance to " + type;
+  }
+  return {
+    id, srdPotionId, ...timedPotions[srdPotionId], benefit,
+    combatId: nonEmptyString(effect.potionCombatId), expiresAtRound: positiveNumber(effect.expiresAtRound),
+  };
+}
+
 const nonInventoryTypes = new Set([
   "spell", "feat", "feature", "class-feature", "condition", "talent", "ritual", "clue",
   DND5E_PARTY_STASH_ITEM_TYPE, DND5E_MERCHANT_ITEM_TYPE

@@ -1,6 +1,7 @@
 import { captureAdvancement, recordAdvancement } from "./character-history.js";
 import { findSystemActor } from "./system-actor-access.js";
 import { dispatchRuleAction } from "./table-rule-actions.js";
+import { clearPotionMarkers, potionTrackerRevision } from "./potion-tracker.js";
 import { UnsupportedSystemCapabilityError, advancementOptionsForActor, applySystemAdvancement, applySystemRest } from "./system-catalog.js";
 import { canReadActorPrivateData, canUpdateActorForUser } from "./campaign-record-access.js";
 import { isStringRecord, isRecord, normalizeNonEmptyString, opaqueHeaderText } from "./route-input.js";
@@ -156,6 +157,9 @@ function reviewedRest(store: StateStore, editor: ActorEditor, review: ReviewedPr
   }
   if (preparation.actorUpdatedAt !== editor.actor.updatedAt) {
     return { response: staleActorRevision(store, reply, editor, preparation.actorUpdatedAt) };
+  }
+  if (preparation.combatUpdatedAt !== potionTrackerRevision(store, editor.actor)) {
+    return { response: conflict(reply, "The combat tracker changed. Review the rest again.") };
   }
   return {
     prepared: {
@@ -375,6 +379,7 @@ export function registerActorProgressionRoutes(app: FastifyInstance, dependencie
         const message = error instanceof Error ? error.message : "System rest recovery is unavailable";
         return conflict(reply, editor.privateDataVisible ? message : "System rest recovery is unavailable");
       }
+      const publishTracker = clearPotionMarkers(dependencies, editor.userId, [{ actor, data: rest.data }]);
       actor.data = rest.data;
       actor.updatedAt = nextRevisionTimestamp(actor.updatedAt);
 
@@ -393,6 +398,7 @@ export function registerActorProgressionRoutes(app: FastifyInstance, dependencie
           ...(request.body?.preparedPreviewKey ? { preparedPreviewKey: request.body.preparedPreviewKey } : {}),
         },
       });
+      publishTracker();
       return {
         rest: editor.privateDataVisible ? rest : { systemId: rest.systemId, actorId: rest.actorId, restType: rest.restType },
         ...actorChangePayload(store, editor),

@@ -20,6 +20,7 @@ import { useStructurallyStable } from "./board-render-stability.js";
 import { ActorEntry, type ActorEntryActions } from "./actor-entry.js";
 import { CharacterTools, type CharacterChangeActions } from "./character-tools.js";
 import { DetectionTools } from "./detection-tools.js";
+import { ActivePotions } from "./active-potions.js";
 import { DndHomebrewRules } from "./dnd-homebrew-rules.js";
 import { CharacterExportControl } from "./character-export-control.js";
 import { OfflineSheetControl } from "./offline-sheet-control.js";
@@ -1421,6 +1422,11 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
               {rulesTraceOpen && <CalculationExplanationPanel campaignId={props.campaignId} actor={props.actor} canManageOverrides={props.canUpdateActor} />}
             </details>
           </section>
+        )}
+        {sheetView === "loadout" && readableActor?.systemId === "dnd-5e-srd" && !props.onDemoCheck && (
+          <ActivePotions key={JSON.stringify([actorSheetScope, viewer?.updatedAt, readableActor.updatedAt, props.combat?.updatedAt])}
+            actor={readableActor} userId={props.currentUserId} combat={props.combat}
+            canUpdate={props.canUpdateActor} onUpdated={props.onActorUpdated} onTrackerChange={props.onCharacterChange} />
         )}
         {sheetView === "loadout" && (
             <ActorLoadoutPanel

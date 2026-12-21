@@ -88,6 +88,8 @@ import { normalizeDnd5eSrdCharacterImportFields } from "./dnd-character-import.j
 import { dnd5eSrdManagedEndTurnRepeatSaveSchedule } from "./dnd-advanced-mechanics.js";
 import { dnd5eSrdActorIsDead, dnd5eSrdExhaustionDeathData, normalizeConditionRecords, type NormalizedConditionRecord } from "./dnd-condition-lifecycle.js";
 import { consumableProblem } from "./dnd-consumable-use.js";
+import { dnd5ePotionEffect, dnd5eTimedPotionId } from "@open-tabletop/api-contracts/dnd-gear";
+import { endDnd5eSrdPotionEffects } from "./dnd-effect-lifecycle.js";
 import * as dndRollIds from "./dnd-roll-identifiers.js";
 import { dnd5eSrdSpellEntries } from "./dnd-spell-catalog.js";
 import * as dndStaticContent from "./dnd-static-content.js";
@@ -2449,6 +2451,8 @@ function dnd5eSrdHasEffectRollData(data: Record<string, unknown>): boolean {
 function dnd5eSrdEffectRoll(actor: Actor, item: Item, data: Record<string, unknown>): QuickRoll {
   const prefix = item.type === "spell" ? "spell" : "item";
   const metadata = dnd5eSrdEffectMetadata(actor, data, item.type === "spell");
+  const potionId = dnd5eTimedPotionId(item);
+  if (potionId) metadata.srdPotionId = potionId;
   const activation = stringValue(metadata.activation)?.toLowerCase();
   return {
     id: `${prefix}-${item.id}-effect`,
@@ -7034,7 +7038,8 @@ export function applyDnd5eSrdRest(actor: Actor, restType: SystemRestType, option
     : { data: humanResourceful.data, recovered: {}, removedConditions: [] as AppliedCondition[] };
   const rechargeRecovery = dnd5eSrdRecoverRechargeState(longRestState.data, restType);
   const rageEnd = endDnd5eSrdRage(rechargeRecovery.data, "rest");
-  const finalData = rageEnd.data;
+  const drinks = endDnd5eSrdPotionEffects(rageEnd.data, "rest");
+  const finalData = drinks.data;
   const recovered = dnd5eSrdRestRecovered(
     actor,
     finalData,
@@ -7046,6 +7051,7 @@ export function applyDnd5eSrdRest(actor: Actor, restType: SystemRestType, option
       ...(sorcerousRestoration.recovered ?? {}),
       ...(humanResourceful.recovered ?? {}),
       ...longRestState.recovered,
+      ...(drinks.ended.length ? { potionsEnded: drinks.ended } : {}),
       ...(rageEnd.ended ? { rageEnded: true } : {}),
       ...(rechargeRecovery.recoveredActionIds.length > 0 ? { rechargedActions: rechargeRecovery.recoveredActionIds } : {})
     }
@@ -8734,7 +8740,7 @@ function dnd5eSrdApplyTargetEffectResolution(
     auditEvents.push(...conditionResult.auditEvents);
   }
 
-  const utilityResult = dnd5eSrdApplyUtilityEffectResolution({ ...target, data }, sourceActorId, roll, metadata, options, now);
+  const utilityResult = dnd5eSrdApplyUtilityEffectResolution({ ...target, data }, sourceActorId, roll, metadata, options, combat, now);
   if (utilityResult) {
     data = utilityResult.data;
     effects.push(utilityResult.effect);
@@ -8764,6 +8770,7 @@ function dnd5eSrdApplyUtilityEffectResolution(
   roll: QuickRoll,
   metadata: Record<string, unknown>,
   options: RulesResolverOptions,
+  combat: Combat | undefined,
   now: string
 ): { data: Record<string, unknown>; effect: RulesResolutionEffectResult; auditEvent: RulesResolutionAuditEvent } | undefined {
   const traits = dnd5eSrdUtilityTraits(metadata, options);
@@ -8779,6 +8786,7 @@ function dnd5eSrdApplyUtilityEffectResolution(
     sourceActorId,
     targetActorId: target.id,
     startedAt: now,
+    ...(metadata.srdPotionId ? { srdPotionId: metadata.srdPotionId } : {}),
     ...(metadata.concentration === true ? { concentration: true } : {}),
     ...(duration ? { duration } : {}),
     ...(traits.resistance.length > 0 ? { resistance: traits.resistance } : {}),
@@ -8786,6 +8794,8 @@ function dnd5eSrdApplyUtilityEffectResolution(
     ...(traits.vulnerability.length > 0 ? { vulnerability: traits.vulnerability } : {}),
     ...(resolvedChoice ? { effectChoice: resolvedChoice.value, choiceKind: resolvedChoice.kind } : {})
   };
+  const drink = dnd5ePotionEffect(nextEffect);
+  if (drink && combat) Object.assign(nextEffect, { potionCombatId: combat.id, expiresAtRound: combat.round + drink.rounds });
   rules.activeEffects = [...activeEffects.filter((effect) => stringValue(effect.id) !== nextEffect.id), nextEffect];
   return {
     data: dnd5eSrdDataWithRulesEngineState(target.data, rules),
@@ -8845,14 +8855,15 @@ export function dnd5eSrdActorDamageDefenses(actor: Actor, items: Item[] = []): {
   const activeItems = items
     .filter((item) => itemBelongsToActor(actor, item))
     .filter((item) => itemQuantity(recordValue(item.data)) > 0)
-    .filter((item) => recordValue(item.data).equipped !== false)
+    .filter((item) => item.data.equipped !== false && item.data.consumable !== true)
     .filter((item) => dnd5eSrdItemModifiersAreActive(actor, item))
     .map((item) => recordValue(item.data));
   const monster = dnd5eSrdMonsterTraitDamageDefenses(actor);
   return {
     resistance: uniqueStrings([
       ...dnd5eSrdDamageDefenseValues(actor.data, ["resistance", "resistances", "damageResistance", "damageResistances"]),
-      ...activeEffects.flatMap((effect) => dnd5eSrdDamageDefenseValues(effect, ["resistance", "resistances"])),
+      ...activeEffects.flatMap((effect) => dnd5ePotionEffect(effect)?.srdPotionId === "potion-of-invulnerability"
+        ? [...DND_5E_SRD_DAMAGE_TYPE_IDS] : dnd5eSrdDamageDefenseValues(effect, ["resistance", "resistances"])),
       ...activeItems.flatMap((item) => dnd5eSrdDamageDefenseValues(item, ["resistance", "resistances", "damageResistance", "damageResistances"])),
       ...monster.resistance
     ]),
@@ -9211,7 +9222,12 @@ function dnd5eSrdApplyTargetConditionResolution(
   const rules = dnd5eSrdRulesEngineState(target.data);
   const activeEffects = Array.isArray(rules.activeEffects) ? rules.activeEffects.map((effect) => cloneJsonRecord(recordValue(effect))) : [];
   const existingConditionIds = dnd5eSrdConditionIds(target.data.conditions);
-  const ownedConditionIds = conditionIds.filter((conditionId) => !existingConditionIds.includes(conditionId));
+  // An overlapping effect shares ownership only when a previous effect
+  // introduced Invisible. A pre-existing manual condition still belongs to the table.
+  const invisibleDrink = metadata.srdPotionId === "potion-of-invisibility";
+  const ownedConditionIds = conditionIds.filter((id) => !existingConditionIds.includes(id) ||
+    (id === "invisible" && activeEffects.some(effect => (invisibleDrink || effect.srdPotionId === "potion-of-invisibility") &&
+      normalizeStringArray(effect.ownedConditionIds).includes(id))));
   const nextEffect = {
     id: `${roll.id}:${target.id}:${now}`,
     rollId: roll.id,
@@ -9222,6 +9238,7 @@ function dnd5eSrdApplyTargetConditionResolution(
     conditionNames: appliedConditionNames,
     ownedConditionIds,
     startedAt: now,
+    ...(invisibleDrink ? { srdPotionId: metadata.srdPotionId, ...(combat ? { potionCombatId: combat.id } : {}) } : {}),
     ...(metadata.concentration === true ? { concentration: true } : {}),
     ...(duration ? { duration } : {}),
     ...(durationRounds ? { durationRounds } : {}),

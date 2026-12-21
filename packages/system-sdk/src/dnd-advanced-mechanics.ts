@@ -186,6 +186,7 @@ function effectExpired(
   phase: RulesEffectScheduleTiming,
   now: string
 ): boolean {
+  if (effect.potionCombatId && effect.potionCombatId !== ("id" in combat ? combat.id : undefined)) return false;
   const expiresAtRound = numberValue(effect.expiresAtRound) ?? schedule?.expiresAtRound;
   const expiresAt = stringValue(effect.expiresAt) ?? schedule?.expiresAt;
   if (expiresAt) {

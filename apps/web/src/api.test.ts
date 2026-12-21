@@ -91,6 +91,21 @@ describe("abortable API requests", () => {
     for (const [, init] of fetchMock.mock.calls) expect(new Headers(init?.headers).get("idempotency-key")).toMatch(/^setup-step-/);
   });
 
+  it("marks only successful replayed patches so consumers can request the latest sheet", async () => {
+    const options = { idempotencyKey: "end-potion", onReplay: vi.fn() };
+    const replay = { "idempotency-replayed": "true", "content-type": "application/json" };
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce(jsonResponse({ ok: true }))
+      .mockResolvedValueOnce(new Response('{"error":"stale"}', { status: 409, headers: replay }))
+      .mockResolvedValueOnce(new Response('{"ok":true}', { headers: replay })));
+    const patch = () => apiPatch("/api/v1/actors/hero", {}, options);
+    await patch();
+    await expect(patch()).rejects.toThrow();
+    expect(options.onReplay).not.toHaveBeenCalled();
+    await expect(patch()).resolves.toEqual({ ok: true });
+    expect(options.onReplay).toHaveBeenCalledTimes(1);
+  });
+
   it("checks an uncertain creation by its original key without changing the request body", async () => {
     const fetchMock = vi.fn(async (_path: RequestInfo | URL, _init?: RequestInit) => jsonResponse({ ok: true }));
     vi.stubGlobal("fetch", fetchMock);
