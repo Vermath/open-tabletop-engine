@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from "vitest";
 import { buildApp } from "./app.js";
 import { archiveForExportScope, archiveWithRegeneratedIds } from "./archive-operations.js";
 import { MemoryStateStore } from "./store.js";
+import { gameCheckpoint } from "./table-rule-characters.js";
 import { dispatchAreaImpact, dispatchRuleAction, reactionSpellEvents, dispatchResolvedAction } from "./table-rule-actions.js";
 
 vi.mock("./fair-dice.js", async (load) => {
@@ -87,6 +88,16 @@ async function table() {
     return () => post(url, { preparedPreviewKey: key, expectedUpdatedAt }, player, commit);
   };
   return { app, actor, store, post, act, send, current, arm, advance, prepareAttack };
+}
+
+function useLegacyReceipts(store: MemoryStateStore) {
+  for (const { reversal } of store.state.tableRules[0]!.history) {
+    if (!reversal?.expected) continue;
+    // Earlier servers included the participant timestamps in the revision itself.
+    reversal.revision = gameCheckpoint(store, campaignId, reversal.binding,
+      reversal.actors.map((row) => row.actorId), reversal.expected).revision;
+    delete reversal.expected;
+  }
 }
 
 describe("gameplay rules on the real mutation path", () => {
@@ -263,8 +274,8 @@ describe("gameplay rules on the real mutation path", () => {
     } finally { await app.close(); }
   });
 
-  it("undoes overlapping effects in order before restoring the parent action, without reusing stale versions", async () => {
-    const { app, arm, current, actor, prepareAttack, post, send, act } = await table();
+  it.each(["current", "legacy"])("undoes overlapping %s effects before restoring the parent action, without reusing stale versions", async (format) => {
+    const { app, arm, current, actor, prepareAttack, post, send, act, store } = await table();
     try {
       const spending = { ...frost, cost: { kind: "resource" as const, resource: "focus", amount: 1 } };
       await arm(definition(spending));
@@ -275,6 +286,7 @@ describe("gameplay rules on the real mutation path", () => {
       const { mutationId, ...descriptor } = response.json().undo;
       const undoBase = () => post(base + "/dnd/rules-mutations/" + mutationId + "/undo", descriptor);
       expect(actor("hero").data.resources).toMatchObject({ focus: { current: 0 } });
+      if (format === "legacy") useLegacyReceipts(store);
       const [latest, earlier] = (await current()).history;
       expect(latest?.status).toBe("ran");
       expect(earlier?.reversal?.problem).toBeTruthy();
@@ -300,8 +312,8 @@ describe("gameplay rules on the real mutation path", () => {
     } finally { await app.close(); }
   });
 
-  it.each(["restore", "external edit"])("tracks alternating target, source and target receipts across inverses · %s", async mode => {
-    const { app, arm, current, actor, prepareAttack, post, send, act } = await table();
+  it.each(["restore", "external edit", "legacy undo", "legacy replay", "legacy stale"])("tracks alternating target, source and target receipts across inverses · %s", async mode => {
+    const { app, arm, current, actor, prepareAttack, post, send, act, store } = await table();
     try {
       const chill = (amount: string) => definition({
         ...frost, limit: "none", steps: [{ kind: "damage", damageType: "cold", amount }],
@@ -324,6 +336,12 @@ describe("gameplay rules on the real mutation path", () => {
       };
       const step = (index: number, action: "undo" | "replay") => act({ action, eventId: history[index]!.id });
       check(33, 1);
+      if (mode === "legacy stale") {
+        const older = store.state.tableRules[0]!.history[2]!.reversal!;
+        const source = older.expected!.actors.find((row) => row.actorId === "hero")!;
+        source.updatedAt = "2000-01-01T00:00:00.000Z";
+      }
+      if (mode === "legacy undo" || mode === "legacy stale") useLegacyReceipts(store);
       await step(0, "undo");
       check(34, 1);
       await step(1, "undo");
@@ -331,6 +349,8 @@ describe("gameplay rules on the real mutation path", () => {
       if (mode === "external edit") {
         const edit = await post("/api/v1/actors/hero", { expectedUpdatedAt: actor("hero").updatedAt, name: "Aster" }, gm, randomUUID(), "PATCH");
         expect(edit.statusCode, edit.body.slice(0, 160)).toBe(200);
+      }
+      if (mode === "external edit" || mode === "legacy stale") {
         expect((await send({ action: "undo", eventId: history[2]!.id })).statusCode).toBe(409);
         expect((await undoBase()).statusCode).toBe(409);
         check(34, 2);
@@ -338,6 +358,7 @@ describe("gameplay rules on the real mutation path", () => {
       }
       await step(2, "undo");
       check(36, 2);
+      if (mode === "legacy replay") useLegacyReceipts(store);
       for (const index of [2, 1, 0]) await step(index, "replay");
       check(33, 1);
       expect((await undoBase()).statusCode).toBe(409);

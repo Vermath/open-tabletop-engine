@@ -150,17 +150,24 @@ export function gamePlan(store: StateStore, campaignId: string, rule: StoredTabl
 /** Keep the mutable timestamps separate for history. Only the inverse of
  * another rule may move one of them without invalidating the whole event.
  * Ordinary prompts and older receipts use a digest including every timestamp. */
-export function gameCheckpoint(store: StateStore, campaignId: string, binding: RuleBinding, extraIds: string[], separateVersions = true) {
+export function gameCheckpoint(store: StateStore, campaignId: string, binding: RuleBinding, extraIds: string[],
+  versions: "separate" | "current" | RuleRevisionPoint = "separate") {
+  const restored = typeof versions === "object" ? versions : undefined;
   const ids = new Set([...binding.targetActorIds, ...extraIds, binding.sourceActorId].filter((id): id is string => !!id));
   const combat = ruleCombat(store, campaignId);
   const point: RuleRevisionPoint = { actors: [] };
-  if (combat) point.combat = { id: combat.id, updatedAt: combat.updatedAt };
+  if (combat) {
+    const updatedAt = restored?.combat?.id === combat.id ? restored.combat.updatedAt : combat.updatedAt;
+    point.combat = { id: combat.id, updatedAt };
+  }
   const revision = hashStableJson([
-    binding, extraIds, combat && [combat.id, separateVersions ? null : combat.updatedAt, combat.round, combat.combatants[combat.turnIndex]?.id],
+    binding, extraIds, combat && [combat.id, versions === "separate" ? null : point.combat?.updatedAt, combat.round, combat.combatants[combat.turnIndex]?.id],
     [...ids].sort().map((id) => {
       const actor = findRuleActor(store, campaignId, id);
-      if (actor) point.actors.push({ actorId: id, updatedAt: actor.updatedAt });
-      return actor && [actor.id, separateVersions ? null : actor.updatedAt, actor.ownerUserId, actor.systemId];
+      if (!actor) return;
+      const updatedAt = restored?.actors.find((row) => row.actorId === id)?.updatedAt ?? actor.updatedAt;
+      point.actors.push({ actorId: id, updatedAt });
+      return [actor.id, versions === "separate" ? null : updatedAt, actor.ownerUserId, actor.systemId];
     }),
     store.state.items.filter((item) => item.campaignId === campaignId && item.actorId && ids.has(item.actorId))
       .map((item) => [item.id, item.actorId, item.updatedAt]).sort(),
@@ -169,5 +176,5 @@ export function gameCheckpoint(store: StateStore, campaignId: string, binding: R
 }
 
 export function gameRevision(store: StateStore, campaignId: string, binding: RuleBinding, extraIds: string[]) {
-  return gameCheckpoint(store, campaignId, binding, extraIds, false).revision;
+  return gameCheckpoint(store, campaignId, binding, extraIds, "current").revision;
 }

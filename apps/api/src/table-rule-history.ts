@@ -40,8 +40,8 @@ export function planRuleReversal(store: StateStore, campaignId: string, binding:
   return receipt;
 }
 
-function checkpoint(store: StateStore, campaignId: string, receipt: StoredRuleReversal, separateVersions = true) {
-  return gameCheckpoint(store, campaignId, receipt.binding, receipt.actors.map((row) => row.actorId), separateVersions);
+function checkpoint(store: StateStore, campaignId: string, receipt: StoredRuleReversal, versions?: "separate" | "current" | RuleRevisionPoint) {
+  return gameCheckpoint(store, campaignId, receipt.binding, receipt.actors.map((row) => row.actorId), versions);
 }
 
 function ruleParent(store: StateStore, campaignId: string, mutationId?: string) {
@@ -50,7 +50,7 @@ function ruleParent(store: StateStore, campaignId: string, mutationId?: string) 
 
 function canReverse(store: StateStore, campaignId: string, receipt: StoredRuleReversal) {
   if (receipt.mutationId && ruleParent(store, campaignId, receipt.mutationId)?.status !== "applied") return false;
-  const current = checkpoint(store, campaignId, receipt, !!receipt.expected);
+  const current = checkpoint(store, campaignId, receipt, receipt.expected ? "separate" : "current");
   return receipt.revision === current.revision && (!receipt.expected || stableJson(receipt.expected) === stableJson(current.point));
 }
 
@@ -129,6 +129,29 @@ function rebindRestored(expected: RuleRevisionPoint, restored: RuleRevisionPoint
       expected.combat.updatedAt === restored.combat.updatedAt) expected.combat.updatedAt = now.combat.updatedAt;
 }
 
+/** Older histories sealed timestamps in a single revision. Walk the inverses
+ * in order before their return points are replaced. Accept inferred versions
+ * only if the whole original revision matches. The normal guards still check
+ * each participant against the live sheet before allowing a reversal. */
+function recoverCheckpoints(store: StateStore, campaignId: string, board: StoredTableRules, command: "undo" | "replay") {
+  const stack = board.history.flatMap(({ reversal }) => reversal?.next === command ? [reversal] : []);
+  if (!stack.some((receipt) => !receipt.expected)) return;
+  if (command === "replay") stack.reverse();
+  const restored: RuleRevisionPoint = { actors: [] };
+  for (const receipt of stack) {
+    if (!receipt.expected) {
+      const prior = checkpoint(store, campaignId, receipt, restored);
+      if (prior.revision === receipt.revision) {
+        receipt.expected = prior.point;
+        receipt.revision = checkpoint(store, campaignId, receipt).revision;
+      }
+    }
+    if (!receipt.returnPoint) continue;
+    restored.actors.unshift(...receipt.returnPoint.actors);
+    if (receipt.returnPoint.combat) restored.combat = receipt.returnPoint.combat;
+  }
+}
+
 export function reverseRuleEvent(runtime: RuleRuntime, member: CampaignMember, board: StoredTableRules,
   eventId: string, command: "undo" | "replay") {
   if (!canManageGameRules(runtime.store, member)) throw new TableRuleError("Only a GM with sheet access may reverse effects.", 403);
@@ -138,6 +161,7 @@ export function reverseRuleEvent(runtime: RuleRuntime, member: CampaignMember, b
   const { store } = runtime;
   const { campaignId } = member;
   if (!canReverse(store, campaignId, receipt)) ruleConflict(missing);
+  recoverCheckpoints(store, campaignId, board, command);
   const restored = receipt.returnPoint;
   const now = applyRuleChanges(runtime, campaignId, receipt, command === "undo" ? "before" : "after");
   if (restored) for (const { reversal: other } of board.history) {
