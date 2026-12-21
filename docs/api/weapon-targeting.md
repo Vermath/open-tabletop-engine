@@ -27,6 +27,8 @@ When a combined strike hits in combat and the defender can react, the strike wai
 
 Choose once and send the defense. The GM can use **Rule for the defender** to answer on a player’s behalf. Only the first answer applies. The GM reviews the outcome and chooses **Confirm** to apply it or **Reject** to cancel. The pending strike changes no hit points and spends no slots or Reactions before confirmation. If the map or sheets change and the strike is stale, reject it and review a new attack.
 
+If the GM sees **Action confirmed** with a refresh warning, the hit has already been resolved. Select **Retry** while still in Combat. The table reloads the result and checks whether **Undo last D&D rules change** is available. This retry cannot spend a second slot or repeat the attack.
+
 Resolve the current review first. Changing the turn or rejecting an older action expires the current review. If a new review arrives while the GM is changing turns, the table pauses and opens **Combat**. The GM can resolve it or choose the turn control again to move on. Undoing a confirmation restores an expired review. Reject that entry and prepare a fresh action to try again.
 
 ## API
