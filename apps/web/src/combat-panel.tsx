@@ -149,7 +149,7 @@ export function CombatPanel(props: RewardControls & { campaignId: string; curren
                     {(!defense || props.canManage) && <>
                       <div className="admin-meta">
                         <span>{action.targetActorIds.length} target{action.targetActorIds.length === 1 ? "" : "s"}</span>
-                        {!receipt?.costs.length && <span>{action.consumeResources ? "resource use requested" : "no resource spend"}</span>}
+                        {action.consumeResources && !receipt?.costs.length && !defense && <span>resource use requested</span>}
                         <span>{action.applyEffect ? "effect previewed" : "roll only"}</span>
                       </div>
                       <div className="admin-actions">

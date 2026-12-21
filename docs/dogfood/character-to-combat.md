@@ -10,7 +10,7 @@ To start with an example, [pick a level 1 plan or play The Bell at Low Water](..
 
 Give the character a name. On **Finish**, choose **Send to GM**. Until you send it, the draft stays in this browser. A submitted plan lives with the campaign and is visible to the sender and GMs.
 
-**GM** — Open **Party → Review character plans**. Choose the plan, check its owner, then **Approve and create**. Use **Request changes** to send a private note if you want a revision. The player can edit and resend the plan.
+**GM** — Open **Party → Plans** or choose **Review character plans** in Find tools. Choose the plan, check its owner, then **Approve and create**. Use **Request changes** to send a private note if you want a revision. The player can edit and resend the plan.
 
 **Player** — Open the new character in **Party**. Check **Loadout** for an equipped weapon and any ammunition. Keep personal session notes in **My notes**. See [character creation](../api/character-creation.md), [equipment](../api/dnd-inventory.md) and [device storage](../api/device-storage.md) for details.
 

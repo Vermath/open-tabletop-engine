@@ -35,7 +35,7 @@ When a combined strike hits in combat and the defender can react, the strike wai
 - **Deflect Attacks** rolls the reduction shown for a level 3+ Monk against bludgeoning, piercing or slashing damage. From Monk level 13 it applies to other damage types too. Resolve any redirection separately.
 - **Pass** keeps the Reaction and accepts the original hit.
 
-Choose once and send the defense. The GM can use **Rule for the defender** to answer on a player’s behalf. Only the first answer applies. The GM reviews the outcome and chooses **Confirm** to apply it or **Reject** to cancel. The pending strike changes no hit points and spends no slots or Reactions before confirmation. If the map or sheets change and the strike is stale, reject it and review a new attack.
+Choose once and send the defense. The attacker’s **Resources** toggle only applies to the attack. The defense card shows the defender’s separate Reaction and any cost for Shield. The GM can use **Rule for the defender** to answer on a player’s behalf. Only the first answer applies. The GM reviews the outcome and chooses **Confirm** to apply it or **Reject** to cancel. The pending strike changes no hit points and spends no slots or Reactions before confirmation. If the map or sheets change and the strike is stale, reject it and review a new attack.
 
 If the GM sees **Action confirmed** with a refresh warning, the hit has already been resolved. Select **Retry** while still in Combat. The table reloads the result and checks whether **Undo last D&D rules change** is available. This retry cannot spend a second slot or repeat the attack.
 

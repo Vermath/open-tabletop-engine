@@ -4,6 +4,7 @@ import type {
 import type { Actor, Item } from "@open-tabletop/core";
 import { dnd5eSpellUsesAttack } from "@open-tabletop/api-contracts/dnd-spells";
 import { actorActionResourcePlan } from "../actor-action-resources.js";
+import { slotLabel } from "../sheet-format.js";
 import type { SpellLaunch } from "./launcher.js";
 
 export type Automation = "review" | "fast" | "manual";
@@ -15,11 +16,6 @@ export function isAutomation(value: unknown): value is Automation {
 export const coverLabel: Record<AreaSpellCover, string> = {
   "none": "Clear", "half": "Half cover", "three-quarters": "¾ cover", "total": "Total cover",
 };
-
-export function slotLabel(slot: AreaSpellSlot) {
-  if (slot === "feature") return "Feature use · no slot";
-  return slot === "pact" ? "Pact Magic" : slot ? "Level " + slot + " slot" : "Cantrip · no slot";
-}
 
 export function spellCosts(actor: Actor, spell: Item, launch: SpellLaunch) {
   if (spell.data.level === 0) return [{ slot: 0, label: slotLabel(0), empty: false }];

@@ -127,6 +127,31 @@ describe("combatant draft editing", () => {
     expect(renderCombat(combat)).not.toMatch(/HP restored|16 →|Spell Slot|30 healing/);
   });
 
+  it("shows the defender's Reaction and Shield payment independently of the attacker's costs", () => {
+    const combat = testCombat();
+    const attack: CombatAction = {
+      id: "hit", actorId: "actor-a", actorName: "Scout", campaignId: combat.campaignId, combatId: combat.id,
+      rollId: "attack", actionLabel: "Attack", targetActorIds: ["b"], applyEffect: true, consumeResources: false,
+      requestedByUserId: "player", status: "pending_gm", actorUpdates: [], rolls: [], expectedCombatUpdatedAt: combat.updatedAt,
+      defense: { actorId: "b", actorName: "Ash", shieldSlots: [1], uncannyDodge: false, choice: "shield", slot: 1 },
+      createdAt: combat.updatedAt, updatedAt: combat.updatedAt
+    };
+    combat.actions = [attack];
+    const melee = renderCombat(combat);
+    expect(melee).toContain("Defense for Ash");
+    expect(melee).toContain("Shield · Level 1 slot");
+    expect(melee).toContain("Uses a Reaction");
+    expect(melee).not.toContain("no resource spend");
+    expect(renderCombat(combat, false)).not.toMatch(/Shield|Uses a Reaction/);
+    combat.actions = [{ ...attack, consumeResources: true, resolution: {
+      resourceConsumption: [{ label: "Arrows", amount: 1, remaining: 8 }]
+    } }];
+    const shot = renderCombat(combat);
+    expect(shot).toContain("Arrows · Spend 1 (8 left)");
+    expect(shot).toContain("Shield · Level 1 slot");
+    expect(shot).not.toContain("resource use requested");
+  });
+
   it("distinguishes a shot that costs ammunition from its once-per-turn follow-up", () => {
     const combat = testCombat();
     const effects = [{ type: "damage", targetActorId: "b", targetActorName: "Scout", pool: "hp",

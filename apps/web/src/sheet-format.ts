@@ -1,3 +1,4 @@
+import type { AreaSpellSlot } from "@open-tabletop/api-contracts";
 import type { Actor, ContentImportBatch, DiceRoll, FogHistoryEntry, VisionPoint, VisionPointSample } from "@open-tabletop/core";
 import { probabilityRange, scoreKeptDice } from "@open-tabletop/dice-engine";
 import type { AdminJob } from "./api.js";
@@ -167,6 +168,13 @@ export function safeProbabilityRange(formula: string): { min: number; max: numbe
     return undefined;
   }
 }
+
+export function slotLabel(slot: AreaSpellSlot) {
+  if (slot === "feature") return "Feature use · no slot";
+  if (slot === "pact") return "Pact Magic slot";
+  return slot ? "Level " + slot + " slot" : "Cantrip · no slot";
+}
+
 
 export function formatNumber(value?: number): string {
   return typeof value === "number" && Number.isFinite(value) ? numberFormatter.format(value) : "0";

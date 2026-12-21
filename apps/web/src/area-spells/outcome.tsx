@@ -1,5 +1,6 @@
 import type { AreaSpellCheck, AreaSpellReview, AreaSpellResult } from "@open-tabletop/api-contracts";
-import { coverLabel, slotLabel } from "./choices.js";
+import { slotLabel } from "../sheet-format.js";
+import { coverLabel } from "./choices.js";
 import type { Name } from "./types.js";
 
 export function describeCheck(save: AreaSpellCheck) {
