@@ -12,7 +12,7 @@ import { hasUnmodeledMixedDamageType, templateSaveAbilities } from "./aim.js";
 import { assertTemplateCurrent, templateHitCurrent, type TemplateSave } from "./damage.js";
 import type { TemplateActions } from "./review.js";
 
-interface TemplateActionOptions extends Pick<SnapshotUpdates, "snapshotRef"> {
+export interface TemplateActionOptions extends Pick<SnapshotUpdates, "snapshotRef"> {
   campaignId: string;
   sceneId: string;
   currentUserId: string;

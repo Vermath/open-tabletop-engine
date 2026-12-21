@@ -138,7 +138,6 @@ import { sessionReportAllowed } from "./session-report.js";
 import { usePlayerPreview } from "./player-preview.js";
 import { LazyPlayerPreviewPanel as PlayerPreviewPanel, LazyCampaignSearchPanel as CampaignSearchPanel } from "./deferred-panels.js";
 import { beginSessionSwitch, sessionSwitchIsCurrent } from "./session-switch-guard.js";
-import { templateActions } from "./templates/actions.js";
 import { errorMessage, formatNumber, recordValue, stringArrayValue, titleCaseLabel } from "./sheet-format.js";
 import type { TokenDropPayload } from "./token-drag.js";
 import type { TokenNoteDrafts } from "./token-notes-editor.js";
@@ -2135,12 +2134,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     setQuietStatus(`${tokenLayerLabel(layer)} active`);
   }
 
-  const { rollTemplateDamage, applyTemplateDamage, resolveTemplateSaves } = templateActions({
-    campaignId, sceneId: selectedScene?.id ?? sceneId, currentUserId, diceVisibility,
-    snapshotRef, realtimeSelectionRef, requests, refresh, hasPermission, setStatus, setRollStatusAfterDiceReveal,
-    applyActorToSnapshot, applyTokensToSnapshot, prepareAndApplyDndTypedDamage
-  });
-
   async function runWorkspaceBoundAiRequest<T>(label: string, task: (request: WorkspaceBoundRequest) => Promise<T>, successMessage: (result: T) => string) {
     const request = beginWorkspaceBoundRequest();
     try {
@@ -3922,7 +3915,11 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
               </div>}
             </div>
             {hasPermission("token.reveal") && renderFogPanel()}
-            {renderAnnotationPanel({ selectedOverlay, setTokenTargets, rollTemplateDamage, applyTemplateDamage, resolveTemplateSaves })}
+            {renderAnnotationPanel({ selectedOverlay, setTokenTargets, templateOptions: {
+              campaignId, sceneId: selectedScene?.id ?? sceneId, currentUserId, diceVisibility,
+              snapshotRef, realtimeSelectionRef, requests, refresh, hasPermission, setStatus, setRollStatusAfterDiceReveal,
+              applyActorToSnapshot, applyTokensToSnapshot, prepareAndApplyDndTypedDamage
+            } })}
             {workspaceMode === "prep" && !fogBrushMode && tab === "content" && (
               <CanvasAssetDock picker={assetPicker} onBoardImages={boardImages.open} selectedScene={selectedScene} hasPermission={hasPermission}
                 runAction={campaignAction.runAction} onPlace={placeCanvasAssetTokens} onBackground={tableAssets.setSceneBackgroundFromAsset} />
