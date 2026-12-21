@@ -1,0 +1,44 @@
+{
+  "format": "open-tabletop.character-plan",
+  "version": 1,
+  "systemId": "dnd-5e-srd",
+  "choices": {
+    "name": "Halla Crag",
+    "speciesId": "goliath",
+    "backgroundId": "soldier",
+    "abilityScoreMethod": "standard-array",
+    "abilityScoreIncreases": {
+      "strength": 2,
+      "constitution": 1
+    },
+    "originLanguageChoices": [
+      "elvish",
+      "draconic"
+    ],
+    "classLanguageChoices": [],
+    "classSkillProficiencies": [
+      "perception",
+      "survival"
+    ],
+    "classToolProficiencyChoices": [],
+    "classEquipmentPackageId": "equipment-a",
+    "backgroundEquipmentPackageId": "equipment-a",
+    "backgroundToolProficiencyChoice": "dice-set",
+    "weaponMasteryChoices": [
+      "greataxe",
+      "handaxe"
+    ],
+    "standardArrayAssignment": {
+      "strength": 15,
+      "constitution": 14,
+      "dexterity": 13,
+      "wisdom": 12,
+      "intelligence": 10,
+      "charisma": 8
+    },
+    "giantAncestry": "cloud",
+    "classCantripChoices": [],
+    "classPreparedSpellChoices": [],
+    "templateId": "barbarian"
+  }
+}

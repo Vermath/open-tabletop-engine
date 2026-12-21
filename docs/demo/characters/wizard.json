@@ -1,0 +1,64 @@
+{
+  "format": "open-tabletop.character-plan",
+  "version": 1,
+  "systemId": "dnd-5e-srd",
+  "choices": {
+    "name": "Pella Quire",
+    "speciesId": "gnome",
+    "backgroundId": "sage",
+    "abilityScoreMethod": "standard-array",
+    "abilityScoreIncreases": {
+      "intelligence": 2,
+      "constitution": 1
+    },
+    "originLanguageChoices": [
+      "elvish",
+      "draconic"
+    ],
+    "classLanguageChoices": [],
+    "classSkillProficiencies": [
+      "investigation",
+      "insight"
+    ],
+    "classToolProficiencyChoices": [],
+    "classEquipmentPackageId": "equipment-a",
+    "backgroundEquipmentPackageId": "equipment-a",
+    "weaponMasteryChoices": [],
+    "standardArrayAssignment": {
+      "intelligence": 15,
+      "constitution": 14,
+      "dexterity": 13,
+      "wisdom": 12,
+      "strength": 10,
+      "charisma": 8
+    },
+    "gnomeLineage": "forest-gnome",
+    "speciesSpellcastingAbility": "intelligence",
+    "classCantripChoices": [
+      "fire-bolt",
+      "light",
+      "mage-hand"
+    ],
+    "wizardSpellbookChoices": [
+      "magic-missile",
+      "shield",
+      "burning-hands",
+      "detect-magic",
+      "charm-person",
+      "alarm"
+    ],
+    "classPreparedSpellChoices": [
+      "magic-missile",
+      "shield",
+      "burning-hands",
+      "detect-magic"
+    ],
+    "backgroundMagicInitiateCantrips": [
+      "ray-of-frost",
+      "mending"
+    ],
+    "backgroundMagicInitiateSpell": "mage-armor",
+    "backgroundMagicInitiateAbility": "intelligence",
+    "templateId": "wizard"
+  }
+}

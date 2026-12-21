@@ -1,0 +1,57 @@
+{
+  "format": "open-tabletop.character-plan",
+  "version": 1,
+  "systemId": "dnd-5e-srd",
+  "choices": {
+    "name": "Vessa Kiln",
+    "speciesId": "dragonborn",
+    "backgroundId": "acolyte",
+    "abilityScoreMethod": "standard-array",
+    "abilityScoreIncreases": {
+      "charisma": 2,
+      "wisdom": 1
+    },
+    "originLanguageChoices": [
+      "elvish",
+      "draconic"
+    ],
+    "classLanguageChoices": [],
+    "classSkillProficiencies": [
+      "arcana",
+      "persuasion"
+    ],
+    "classToolProficiencyChoices": [],
+    "classEquipmentPackageId": "equipment-a",
+    "backgroundEquipmentPackageId": "equipment-a",
+    "backgroundEquipmentChoices": {
+      "holy-symbol": "holy-symbol-amulet"
+    },
+    "weaponMasteryChoices": [],
+    "standardArrayAssignment": {
+      "charisma": 15,
+      "constitution": 14,
+      "dexterity": 13,
+      "wisdom": 12,
+      "strength": 10,
+      "intelligence": 8
+    },
+    "draconicAncestry": "gold",
+    "classCantripChoices": [
+      "fire-bolt",
+      "light",
+      "message",
+      "acid-splash"
+    ],
+    "classPreparedSpellChoices": [
+      "shield",
+      "sleep"
+    ],
+    "backgroundMagicInitiateCantrips": [
+      "guidance",
+      "mending"
+    ],
+    "backgroundMagicInitiateSpell": "healing-word",
+    "backgroundMagicInitiateAbility": "charisma",
+    "templateId": "sorcerer"
+  }
+}

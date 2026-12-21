@@ -37,6 +37,8 @@ OpenTabletop Engine is an API-first virtual tabletop platform for campaigns, wor
 
 ## Documentation
 
+[Play The Bell at Low Water or pick a level 1 starter](docs/demo/low-water.md). Import a four-round rescue with a map, four claimable heroes and optional GM-approved rules, or load an editable plan for any of the twelve SRD classes.
+
 [Build a character and run a first encounter](docs/dogfood/character-to-combat.md) with a player and a GM. Try an approved character plan, a weapon strike with a defensive reaction, a custom rule and a shared rest.
 
 - Public documentation index: `docs/site/index.md`

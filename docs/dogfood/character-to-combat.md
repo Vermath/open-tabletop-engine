@@ -2,6 +2,8 @@
 
 Try this in a D&D SRD 5.2.1 campaign with one player and one GM. Use separate browser profiles for the two seats. If you need a campaign first, follow the [first-run GM guide](first-run-gm-guide.md) and [invite a player](invite-session-guide.md).
 
+To start with an example, [pick a level 1 plan or play The Bell at Low Water](../demo/low-water.md). The adventure includes four level 3 characters with equipment and map pieces.
+
 ## 1. Send a character plan
 
 **Player** — Open **Actors** on an empty table, or **Sheet** on a phone, and choose **Open character planner**. Pick Fighter and **Quick build** for a ready-to-play character. For a custom build, choose a background, assign scores and check your equipment. **Fill choices** can finish missing selections. Review what it changed before sending.
