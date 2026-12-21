@@ -62,9 +62,14 @@ describe("combatant draft editing", () => {
     const buttons = (html: string) => Array.from(html.matchAll(/<button([^>]*)>(.*?)<\/button>/g), match =>
       [match[2]!.replace(/<[^>]*>/g, "").trim(), match[1]!.includes("disabled")]);
     expect(buttons(review())).toEqual([["Reject", false], ["Confirm", false]]);
+    expect(review()).toContain("Changing the turn expires the current review.");
     combat.updatedAt = "2026-07-17T00:00:02.000Z";
     expect(review()).toContain("This review has expired");
     expect(buttons(review())).toEqual([["Reject", false], ["Confirm", true]]);
+    combat.actions.push({ ...combat.actions[0]!, id: "new", actionLabel: "Torch", expectedCombatUpdatedAt: combat.updatedAt });
+    expect(review()).toContain("or rejecting an older review");
+    expect(review().indexOf("Torch")).toBeLessThan(review().indexOf("Sword"));
+    expect(combat.actions.map(row => row.id)).toEqual(["attack", "new"]);
   });
 
   it("preserves the active combatant when initiative sorting changes around a roster update", () => {

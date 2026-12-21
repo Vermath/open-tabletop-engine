@@ -390,6 +390,7 @@ import {
 } from "@open-tabletop/system-sdk";
 import { combatEnvironmentView, environmentMechanicAuditSummary, normalizeCombatEnvironmentMechanic, type CombatEnvironmentMechanicBody } from "./combat-environment.js";
 import { legendaryView, planLegendaryUse, type LegendaryInput } from "./dnd-legendary-combat.js";
+import { checkMonsterRecharge } from "./dnd-monster-recharge.js";
 import { advanceDnd5eSrdCombatRules, combatEnvironmentMechanicDue, evaluateDnd5eSrdEffectSchedules, previewDnd5eSrdSpellHelper, type Dnd5eSrdCombatRulesProgressionResult, type Dnd5eSrdEffectScheduleEvaluation, type Dnd5eSrdSpellHelperPreview } from "@open-tabletop/system-sdk";
 import type { CampaignWebhookDelivery, CampaignWebhookEnvelopeV1, CampaignWebhookEventType, CampaignWebhookSubscription } from "@open-tabletop/core";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
@@ -6124,12 +6125,14 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
 
     const combat = createTimestamped("cmb", { campaignId: campaign.id, ...(encounter ? { encounterId: encounter.id } : {}), active: true, round: 1, turnIndex: 0, manualTurnOrder, combatants: orderedCombatants(combatants, manualTurnOrder) }) satisfies Combat;
     store.state.combats.push(combat);
+    const notifyRecharges = checkMonsterRecharge(store, userId, combat);
     dispatchRuleTurn({ store, broadcast }, combat);
     const campaignRevision = advanceCampaignAggregateRevision(store, combat.campaignId);
     store.state.rolls.push(...rolls);
     store.state.chat.push(...chatMessages);
     appendServerAuditLog(store, userId, { campaignId: combat.campaignId, action: "combat.started", targetType: "combat", targetId: combat.id, after: { ...combatAuditSummary(combat), sceneId: scene.id, rolledInitiativeCount: rolls.length } });
     store.save();
+    notifyRecharges?.(broadcast);
     broadcast(createEvent({ campaignId: combat.campaignId, type: "combat.started", actorUserId: userId, targetId: combat.id, payload: combat }));
     for (const roll of rolls) {
       broadcast(createEvent({ campaignId: roll.campaignId, type: "dice.roll.created", actorUserId: userId, targetId: roll.id, payload: roll }));
@@ -6178,6 +6181,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       ),
     }) satisfies Combat;
     store.state.combats.push(combat);
+    const notifyRecharges = checkMonsterRecharge(store, userId, combat);
     dispatchRuleTurn({ store, broadcast }, combat);
     const campaignRevision = advanceCampaignAggregateRevision(store, combat.campaignId);
     appendServerAuditLog(store, userId, { campaignId: combat.campaignId, action: "combat.started", targetType: "combat", targetId: combat.id, after: combatAuditSummary(combat) });
@@ -6185,6 +6189,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     for (const deactivatedCombat of deactivatedCombats) {
       broadcast(createEvent({ campaignId: deactivatedCombat.campaignId, type: "combat.ended", targetId: deactivatedCombat.id, payload: deactivatedCombat }));
     }
+    notifyRecharges?.(broadcast);
     broadcast(createEvent({ campaignId: combat.campaignId, type: "combat.started", targetId: combat.id, payload: combat }));
     if (campaignRevision) broadcast(createEvent({ campaignId: campaignRevision.id, type: "campaign.updated", actorUserId: userId, targetId: campaignRevision.id, payload: campaignRevision }));
     return combatPayloadForUser(store, userId, combat);
@@ -6251,6 +6256,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       return badRequest(reply, "saveOutcomes may only be supplied while advancing the combat turn or round");
     }
     let rulesProgression: DndCombatTurnProgression | undefined;
+    let notifyRecharges: ReturnType<typeof checkMonsterRecharge>;
     let updatedActors: Actor[] = [];
     if (forwardTurnProgression) {
       const actorAllowed = requireCampaignPermission(store, reply, request.headers, combat.campaignId, "actor.update");
@@ -6260,6 +6266,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         return reply.code(422).send({ error: "combat_progression_outcomes_required", message: "Resolve every due repeat save before advancing combat.", phases: rulesProgression.results.map((result) => result.phase), events: rulesProgression.results.flatMap((result) => result.events), unresolvedEventIds: rulesProgression.results.flatMap((result) => result.unresolvedEventIds), canApply: false, combatUpdatedAt: combat.updatedAt });
       }
       nextCombat = rulesProgression.combat;
+      notifyRecharges = checkMonsterRecharge(store, userId, nextCombat, rulesProgression.actors);
       updatedActors = rulesProgression.actors.flatMap((nextActor) => {
         const actor = store.state.actors.find((candidate) => candidate.id === nextActor.id && candidate.campaignId === combat.campaignId);
         if (!actor || stableJson(actor.data) === stableJson(nextActor.data)) return [];
@@ -6277,6 +6284,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     appendServerAuditLog(store, userId, { campaignId: combat.campaignId, action: combat.active ? (combat.round !== previousRound ? "combat.roundAdvanced" : "combat.updated") : "combat.ended", targetType: "combat", targetId: combat.id, before, after: { ...combatAuditSummary(combat), ...(rulesProgression ? { rulesProgression: { phases: rulesProgression.results.map((result) => result.phase), actorIds: updatedActors.map((actor) => actor.id), eventIds: rulesProgression.results.flatMap((result) => result.events.map((event) => event.id)) } } : {}) } });
     store.save();
     for (const actor of updatedActors) broadcastActorUpdated(broadcast, actor);
+    notifyRecharges?.(broadcast);
     broadcast(createEvent({ campaignId: combat.campaignId, type: combat.active ? (combat.round !== previousRound ? "combat.roundAdvanced" : "combat.turnChanged") : "combat.ended", targetId: combat.id, payload: combat }));
     return combatPayloadForUser(store, userId, combat);
   });
@@ -9463,6 +9471,14 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     }
     if (actionBody.expectedUpdatedAt !== undefined && (typeof actionBody.expectedUpdatedAt !== "string" || !actionBody.expectedUpdatedAt.trim())) {
       return badRequest(reply, "expectedUpdatedAt must be a non-empty string");
+    }
+    if (actor.systemId === DND_5E_SRD_SYSTEM_ID && actionBody.rechargeCheck !== undefined) {
+      if (!canCampaign(store, userId, actor.campaignId, "combat.manage") || !canUpdateActorForUser(store, userId, actor)) {
+        return forbidden(reply, "A manual recharge check requires combat and actor management.");
+      }
+      if (!Number.isInteger(actionBody.rechargeCheck) || actionBody.rechargeCheck < 1 || actionBody.rechargeCheck > 6) {
+        return badRequest(reply, "A manual recharge check must be a whole d6 result from 1 to 6.");
+      }
     }
     if (actionBody.strike !== undefined && typeof actionBody.strike !== "boolean") return badRequest(reply, "strike must be a boolean");
     if (actionBody.lightExtraAttack !== undefined && (typeof actionBody.lightExtraAttack !== "boolean" || actor.systemId !== DND_5E_SRD_SYSTEM_ID)) return badRequest(reply, "lightExtraAttack must be a D&D weapon attack option");

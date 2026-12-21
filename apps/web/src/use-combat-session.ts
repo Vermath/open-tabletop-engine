@@ -7,7 +7,7 @@ import { mergeActorChanges } from "./realtime-snapshot-delta.js";
 import { campaignParty } from "./actor-rails.js";
 import { combatRosterPatch, nextCombatTurnPosition } from "./combat-order.js";
 import { recordLegendaryActionSpend, type LegendaryChoices } from "./legendary-action-client.js";
-import { combatTurnAdvanceRetryIsSafe, staleWriteCurrentCombat } from "./combat-conflict.js";
+import { combatTurnAdvanceRetryIsSafe, hasCurrentCombatReview, staleWriteCurrentCombat } from "./combat-conflict.js";
 import { combatRewardAttemptForIntent, combatRewardIntentFingerprint, type CombatRewardAttempt } from "./combat-reward-idempotency.js";
 import type { CombatSetupSubmission } from "./combat-setup.js";
 import { errorMessage, formatNumber } from "./sheet-format.js";
@@ -161,8 +161,15 @@ export function useCombatSession(options: CombatSessionOptions) {
   async function advanceCombatTurn(combat: Combat, direction: 1 | -1) {
     if (combat.combatants.length === 0) return;
     const request = currentWorkspaceRequestIdentity();
+    function pauseForReview(current: Combat) {
+      if (!current.active || !hasCurrentCombatReview(current)) return false;
+      showCombatTracker();
+      setStatus("Turn paused for a new combat review. Resolve it or change the turn again to let it expire.");
+      return true;
+    }
     const attempted = snapshotCombat(combat);
     if (!attempted.active || !combatTurnAdvanceRetryIsSafe(combat, attempted)) {
+      if (pauseForReview(attempted)) return;
       reportCombatError(request, new Error("The turn order changed. Review it before advancing."));
     }
     const next = nextCombatTurnPosition(attempted, direction);
@@ -171,10 +178,14 @@ export function useCombatSession(options: CombatSessionOptions) {
     } catch (error) {
       if (!workspaceIdentityIsCurrent(request)) return;
       const refreshed = staleWriteCurrentCombat(error, combat.id);
-      if (!refreshed?.active || refreshed.campaignId !== request.campaignId || !combatTurnAdvanceRetryIsSafe(attempted, refreshed)) throw error;
+      if (!refreshed?.active || refreshed.campaignId !== request.campaignId) throw error;
       // Realtime may already be ahead of the conflict response.
       const current = snapshotCombat(refreshed);
       if (current.updatedAt > refreshed.updatedAt) throw error;
+      if (!combatTurnAdvanceRetryIsSafe(attempted, refreshed)) {
+        if (pauseForReview(refreshed)) return;
+        throw error;
+      }
       await updateCombat(refreshed, next);
     }
   }

@@ -18,7 +18,7 @@ Use **GM ruling for this attack** for an exception. The GM chooses the final rol
 
 ## Respond to a hit
 
-When a combined strike hits in combat and the defender can react, the strike waits for a response. On the live table select the shield icon with the count of defenses, or open **Combat → Pending GM Confirmation**. The defender’s owner and the GM can see the available choices.
+When a combined strike hits in combat and the defender can react, the strike waits for a response. On the live table select **Defense** or open **Combat → Pending GM Confirmation**. The defender’s owner and the GM can see the available choices. If other actions also need approval, the GM sees a single **Review** button with the combined count. Players see only their own unanswered defenses in that count.
 
 - **Shield** costs a slot. Choose the slot and gain +5 AC until the start of the defender’s next turn. A natural 20 still hits. The host checks the original attack against the new AC.
 - **Uncanny Dodge** halves attack damage for a level 5+ Rogue who can see the attacker. Confirm sight when sending the response.
@@ -26,6 +26,8 @@ When a combined strike hits in combat and the defender can react, the strike wai
 - **Pass** keeps the Reaction and accepts the original hit.
 
 Choose once and send the defense. The GM can use **Rule for the defender** to answer on a player’s behalf. Only the first answer applies. The GM reviews the outcome and chooses **Confirm** to apply it or **Reject** to cancel. The pending strike changes no hit points and spends no slots or Reactions before confirmation. If the map or sheets change and the strike is stale, reject it and review a new attack.
+
+Resolve the current review first. Changing the turn or rejecting an older action expires the current review. If a new review arrives while the GM is changing turns, the table pauses and opens **Combat**. The GM can resolve it or choose the turn control again to move on. Undoing a confirmation restores an expired review. Reject that entry and prepare a fresh action to try again.
 
 ## API
 

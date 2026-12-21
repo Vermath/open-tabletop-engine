@@ -40,15 +40,15 @@ describe("staleWriteCurrentCombat", () => {
 });
 
 describe("combatTurnAdvanceRetryIsSafe", () => {
-  const attempted = { round: 2, turnIndex: 1, combatants };
+  const attempted = { round: 2, turnIndex: 1, combatants, updatedAt: currentCombat.createdAt };
 
   it("permits one retry when the concurrent write left the turn position unchanged", () => {
-    expect(combatTurnAdvanceRetryIsSafe(attempted, { round: 2, turnIndex: 1, combatants: [...combatants] })).toBe(true);
+    expect(combatTurnAdvanceRetryIsSafe(attempted, { ...currentCombat, combatants: [...combatants] })).toBe(true);
   });
 
   it("requires review when the turn, round, or combatant count moved", () => {
-    expect(combatTurnAdvanceRetryIsSafe(attempted, { round: 2, turnIndex: 0, combatants })).toBe(false);
-    expect(combatTurnAdvanceRetryIsSafe(attempted, { round: 3, turnIndex: 1, combatants })).toBe(false);
-    expect(combatTurnAdvanceRetryIsSafe(attempted, { round: 2, turnIndex: 1, combatants: combatants.slice(0, 1) })).toBe(false);
+    expect(combatTurnAdvanceRetryIsSafe(attempted, { ...currentCombat, turnIndex: 0 })).toBe(false);
+    expect(combatTurnAdvanceRetryIsSafe(attempted, { ...currentCombat, round: 3 })).toBe(false);
+    expect(combatTurnAdvanceRetryIsSafe(attempted, { ...currentCombat, combatants: combatants.slice(0, 1) })).toBe(false);
   });
 });

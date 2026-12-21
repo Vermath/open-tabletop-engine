@@ -15,16 +15,20 @@ export function staleWriteCurrentCombat(error: unknown, combatId: string): Comba
   return current as unknown as Combat;
 }
 
-/**
- * A turn/round advance may be retried against refreshed combat state only when
- * the same participants would take the same turn. A swap, replacement or
- * defeat can change the destination without changing the roster length.
- */
+type TurnState = Pick<Combat, "round" | "turnIndex" | "combatants" | "actions" | "updatedAt">;
+
+export function hasCurrentCombatReview(combat: Pick<Combat, "actions" | "updatedAt">): boolean {
+  return combat.actions?.some(row => row.status === "pending_gm" && row.expectedCombatUpdatedAt === combat.updatedAt) ?? false;
+}
+
+/** Only retry the same turn, without expiring a review the GM hasn't seen.
+ * An explicit advance from that review's own revision is still allowed. */
 export function combatTurnAdvanceRetryIsSafe(
-  attempted: Pick<Combat, "round" | "turnIndex" | "combatants">,
-  refreshed: Pick<Combat, "round" | "turnIndex" | "combatants">
+  attempted: TurnState,
+  refreshed: TurnState
 ): boolean {
   return (
+    (attempted.updatedAt === refreshed.updatedAt || !hasCurrentCombatReview(refreshed)) &&
     refreshed.round === attempted.round &&
     refreshed.turnIndex === attempted.turnIndex &&
     refreshed.combatants.length === attempted.combatants.length &&

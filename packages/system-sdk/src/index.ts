@@ -2719,6 +2719,7 @@ export function dnd5eSrdMonsterActionRolls(actor: Actor): QuickRoll[] {
         effectKind: "attack" as const,
         continuation: dnd5eSrdAttackSourceContinuation(`monster:${id}`, sourceTags),
         attackType: "monster",
+        ...(stringValue(action.recharge) && sourceTags.length ? { rechargeOnAttack: action.recharge } : {}),
         ...(stringValue(action.range) ? { range: action.range } : {}),
         ...(stringValue(action.damageType) ? { damageType: action.damageType } : {}),
         ...(stringValue(action.summary) || normalizeStringArray(action.effects).length > 0 ? { monsterRider: true } : {}),
@@ -7859,9 +7860,15 @@ export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): Rul
     for (const update of mastery.targetData) { const target = targetInputs.find((candidate) => candidate.actor.id === update.actorId); if (target) setResolvedTargetData(target, update.data, `weapon-mastery:${weaponMastery?.property ?? "effect"}`); }
     if (mastery.blocked) blocked = mastery.blocked;
   }
-  const recharge = stringValue(metadata.recharge);
+  // For Rock and Gore the encounter spends the use on the attack, even on
+  // a miss. Keep the original damage key so existing sheets retain the cost.
+  const chargedAttack = input.combat?.active && metadata.attackType === "monster" && stringValue(metadata.rechargeOnAttack);
+  const onHit = input.combat?.active && /^monster-.+-damage$/.test(input.roll.id) && metadata.activation === "on-hit";
+  const recharge = chargedAttack || (!onHit && stringValue(metadata.recharge));
   if (recharge && !blocked) {
-    const rechargeResult = dnd5eSrdApplyRechargeResolution(actorData, input.roll, recharge, options, now);
+    const source = chargedAttack ? { ...input.roll, id: input.roll.id.replace(/-attack$/, "-damage") } : input.roll;
+    const onTurn = input.combat?.active && input.combat.combatants[input.combat.turnIndex]?.actorId === input.actor.id;
+    const rechargeResult = dnd5eSrdApplyRechargeResolution(actorData, source, recharge, options, now, onTurn ? input.combat : undefined);
     actorData = rechargeResult.data;
     warnings.push(...rechargeResult.warnings);
     auditEvents.push(...rechargeResult.auditEvents);
@@ -8510,6 +8517,11 @@ export function dnd5eSrdRecoverRechargeState(
     const current = recordValue(raw);
     const recharge = stringValue(current.recharge);
     const profile = recharge ? dnd5eSrdRechargeProfile(recharge) : undefined;
+    if (profile?.kind === "roll" && current.available === false) {
+      nextState[rollId] = { ...current, available: true, recoveredBy: restType };
+      recoveredActionIds.push(rollId);
+      continue;
+    }
     if (!profile || profile.kind !== "uses" || !profile.recovery) continue;
     const recovers = profile.recovery === "short" || restType === "long";
     if (!recovers) continue;
@@ -8530,7 +8542,8 @@ function dnd5eSrdApplyRechargeResolution(
   roll: QuickRoll,
   recharge: string,
   options: RulesResolverOptions,
-  now: string
+  now: string,
+  turn?: Combat
 ): { data: Record<string, unknown>; blocked?: RulesResolutionBlocked; warnings: string[]; auditEvents: RulesResolutionAuditEvent[] } {
   const rules = dnd5eSrdRulesEngineState(data);
   const rechargeState = recordValue(rules.recharge);
@@ -8548,13 +8561,14 @@ function dnd5eSrdApplyRechargeResolution(
   }
   let remaining = profile.kind === "uses" ? Math.max(0, Math.min(profile.maxUses ?? 1, Math.floor(numericValue(current.remaining, profile.maxUses ?? 1)))) : undefined;
   let available = profile.kind === "uses" ? (remaining ?? 0) > 0 : current.available !== false;
-  if (profile.kind === "roll" && Number.isFinite(numericValue(options.rechargeCheck, Number.NaN))) {
-    const check = Math.floor(numericValue(options.rechargeCheck, 0));
-    if (check < 1 || check > 6) {
+  if (profile.kind === "roll" && options.rechargeCheck !== undefined) {
+    const check = options.rechargeCheck;
+    if (!Number.isInteger(check) || check < 1 || check > 6) {
       return { data, blocked: { code: "recharge_check_invalid", reason: "Recharge checks must be whole-number d6 results from 1 to 6." }, warnings, auditEvents };
     }
     available = check >= (profile.minimumRoll ?? 7) && check <= (profile.maximumRoll ?? 6);
-    rechargeState[roll.id] = { ...current, recharge, available, lastCheck: check, checkedAt: now };
+    Object.assign(current, { recharge, available, lastCheck: check, checkedAt: now });
+    rechargeState[roll.id] = current;
     auditEvents.push({
       code: available ? "recharge.available" : "recharge.unavailable",
       actorId: "",
@@ -8575,7 +8589,10 @@ function dnd5eSrdApplyRechargeResolution(
     remaining = Math.max(0, (remaining ?? profile.maxUses ?? 1) - 1);
     rechargeState[roll.id] = { ...current, recharge, remaining, maxUses: profile.maxUses, available: remaining > 0, spentAt: now };
   } else {
-    rechargeState[roll.id] = { ...current, recharge, available: false, spentAt: now };
+    rechargeState[roll.id] = {
+      ...current, recharge, available: false, spentAt: now,
+      ...(turn ? { spentCombatId: turn.id, spentRound: turn.round } : {}),
+    };
   }
   rules.recharge = rechargeState;
   if (profile.kind === "roll" || remaining === 0) warnings.push(`${roll.label} will need recharge ${recharge} before it can be used again.`);

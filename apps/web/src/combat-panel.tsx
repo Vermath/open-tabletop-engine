@@ -3,6 +3,8 @@ import { StrikeDefenseCard } from "./strike-defense.js";
 import { defenseForSeat } from "./strike-defense-access.js";
 import type { StrikeDefenseInput } from "@open-tabletop/api-contracts";
 import { nextCombatTurnPosition, combatTurnCombatant } from "./combat-order.js";
+import { hasCurrentCombatReview } from "./combat-conflict.js";
+import { MonsterRecharge } from "./monster-recharge.js";
 import type { Actor, AuditLog, Combat, CombatAction, CombatLegendaryActionPrompt, Dnd5eSrdCombatVitalsKind, DndRulesMutationUndoDescriptor, MapAsset, Token } from "@open-tabletop/core";
 import { actorPortraitImage, Portrait } from "./actor-identity.js";
 import { EncounterRewards, type RewardControls } from "./encounter-rewards.js";
@@ -31,7 +33,7 @@ export function CombatPanel(props: RewardControls & { campaignId: string; curren
   const activeCombatant = combatTurnCombatant(props.combat, "current");
   const readyCount = combatants.filter((combatant) => combatant.readiness === "ready").length;
   const defeatedCount = combatants.filter((combatant) => combatant.defeated).length;
-  const pendingActions = props.combat?.actions?.filter((action) => action.status === "pending_gm") ?? [];
+  const pendingActions = props.combat?.actions?.filter((action) => action.status === "pending_gm").reverse() ?? [];
   const turnPending = props.combat ? pendingControls.has(`turn:${props.combat.id}`) : false;
   const previousTurn = props.combat ? nextCombatTurnPosition(props.combat, -1) : undefined;
   const canGoPrevious = Boolean(props.combat && previousTurn && (previousTurn.round !== props.combat.round || previousTurn.turnIndex !== props.combat.turnIndex));
@@ -94,9 +96,13 @@ export function CombatPanel(props: RewardControls & { campaignId: string; curren
             <span>{formatNumber(defeatedCount)} defeated</span>
             {readyCount > 0 && <span>{formatNumber(readyCount)} ready</span>}
           </p>
+          {props.canManage && activeCombatant && <MonsterRecharge combat={props.combat} actor={combatantActor(activeCombatant)} />}
           {pendingActions.length > 0 && (
             <section className="admin-list" aria-label="Pending combat actions">
               <div className="section-title">Pending GM Confirmation</div>
+              {props.canManage && hasCurrentCombatReview(props.combat) && (
+                <p>Changing the turn{pendingActions.length > 1 ? " or rejecting an older review" : ""} expires the current review.</p>
+              )}
               {pendingActions.map((action) => {
                 const actionPending = pendingControls.has(`action:${action.id}`);
                 const strike = props.canManage && weaponStrikeReceipt(action.resolution);

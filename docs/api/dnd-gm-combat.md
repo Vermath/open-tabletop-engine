@@ -12,6 +12,14 @@ Try a Brown Bear against two nearby enemies. Pick **Bite Attack**, select the fi
 
 The private sheet’s derived `data.monsterMultiattack` lists the opening options. Send a normal actor roll with a listed `rollId` and target. A committed or GM-approved turn records `resolution.action.ledger.uses[].multiattack` with the source, committed `picks`, eligible `next` roll IDs and maximum `remaining` choices. A separate hit or damage review still uses the normal continuation and revision checks. No client-supplied attack count or summary grants extra uses.
 
+## Recharge
+
+Try the Ape’s **Rock Attack**. A hit or miss spends Rock during combat. Review the damage separately on a hit. At the start of the ape’s next turn, **Combat** shows the GM a d6 roll. A 6 brings Rock back. Choose **Verify die** to check the saved result against its recorded seed.
+
+The host checks each spent d6 power whose charge matches a current stat-block action. This includes opening turns in a new fight. A failed check waits for the next round. Stepping back and forward in the same round, retrying a request or reloading a sheet gives no extra chance. A Short or Long Rest restores these powers. Daily and rest-only counters keep their own schedules.
+
+The manager needs actor edit, private-sheet and dice permissions. The roll log is GM-only. The current check and availability are part of the private actor record. A GM using physical dice can supply an integer `rechargeCheck` from 1 to 6 in a normal reviewed actor roll. Custom recharge rules outside the supported ranges require a table ruling.
+
 ## Legendary turns
 
 Add an SRD monster such as an Aboleth to the initiative order. Open **Combat** and advance past another creature's turn. Choose one of the listed options in **Between-turn legendary actions**. If the monster itself is up next, open **Last chance before recharge** as the current creature finishes, before clicking **Next turn**. This gives even a two-creature fight a window.

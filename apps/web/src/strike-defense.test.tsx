@@ -2,7 +2,7 @@ import type { StrikeDefense } from "@open-tabletop/api-contracts";
 import { seedState, type Combat, type CombatAction } from "@open-tabletop/core";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { defenseForSeat, pendingDefenseCount } from "./strike-defense-access.js";
+import { combatReviewPrompt, defenseForSeat } from "./strike-defense-access.js";
 import { StrikeDefenseCard } from "./strike-defense.js";
 
 const defense: StrikeDefense = {
@@ -19,18 +19,34 @@ describe("defensive reactions to a pending strike", () => {
     const actor = { ...seedState().actors[0]!, id: defense.actorId, ownerUserId: "keeper-owner" };
     const action = { status: "pending_gm", campaignId: actor.campaignId, defense, expectedCombatUpdatedAt: "review" } as CombatAction;
     const combat = { active: true, actions: [action], updatedAt: "review" } as Combat;
-    expect(pendingDefenseCount(combat, [actor], actor.ownerUserId, false)).toBe(1);
-    expect(pendingDefenseCount(combat, [actor], "other", false)).toBe(0);
-    expect(pendingDefenseCount(combat, [], "gm", true)).toBe(1);
+    const prompt = { count: 1, defensesOnly: true };
+    expect(combatReviewPrompt(combat, [actor], actor.ownerUserId, false)).toEqual(prompt);
+    expect(combatReviewPrompt(combat, [actor], "other", false)).toBeUndefined();
+    expect(combatReviewPrompt(combat, [], "gm", true)).toEqual(prompt);
     const stale = { ...combat, updatedAt: "new turn" };
-    expect(pendingDefenseCount(stale, [actor], actor.ownerUserId, false)).toBe(0);
-    expect(pendingDefenseCount(stale, [], "gm", true)).toBe(1);
-    expect(pendingDefenseCount({ ...combat, active: false }, [actor], "gm", true)).toBe(0);
+    expect(combatReviewPrompt(stale, [actor], actor.ownerUserId, false)).toBeUndefined();
+    expect(combatReviewPrompt(stale, [], "gm", true)).toEqual(prompt);
+    expect(combatReviewPrompt({ ...combat, active: false }, [actor], "gm", true)).toBeUndefined();
     expect(defenseForSeat(action, [{ ...actor, ownerUserId: "other" }], actor.ownerUserId, false)).toBeUndefined();
     expect(defenseForSeat({ ...action, status: "confirmed" }, [actor], "gm", true)).toBeUndefined();
     const answered: CombatAction = { ...action, defense: { ...defense, choice: "pass" } };
-    expect(pendingDefenseCount({ ...combat, actions: [answered] }, [actor], actor.ownerUserId, false)).toBe(0);
-    expect(pendingDefenseCount({ ...combat, actions: [answered] }, [actor], "gm", true)).toBe(1);
+    expect(combatReviewPrompt({ ...combat, actions: [answered] }, [actor], actor.ownerUserId, false)).toBeUndefined();
+    expect(combatReviewPrompt({ ...combat, actions: [answered] }, [actor], "gm", true)).toEqual(prompt);
+  });
+
+  it("combines ordinary and defense reviews for the GM without counting other actions for the player", () => {
+    const actor = { ...seedState().actors[0]!, id: defense.actorId, ownerUserId: "keeper-owner" };
+    const ordinary = { id: "heal", status: "pending_gm", campaignId: actor.campaignId } as CombatAction;
+    const combat = { active: true, updatedAt: "current", actions: [ordinary] } as Combat;
+    expect(combatReviewPrompt(combat, [actor], actor.ownerUserId, false)).toBeUndefined();
+    expect(combatReviewPrompt(combat, [], "gm", true)).toEqual({ count: 1, defensesOnly: false });
+    combat.actions = [
+      ordinary, { ...ordinary, id: "done", status: "confirmed" }, { ...ordinary, id: "refused", status: "rejected" },
+      { ...ordinary, id: "strike", defense, expectedCombatUpdatedAt: combat.updatedAt },
+    ];
+    expect(combatReviewPrompt(combat, [actor], actor.ownerUserId, false)).toEqual({ count: 1, defensesOnly: true });
+    expect(combatReviewPrompt(combat, [actor], "other", false)).toBeUndefined();
+    expect(combatReviewPrompt(combat, [], "gm", true)).toEqual({ count: 2, defensesOnly: false });
   });
 
   it("keeps the choice unselected and explains sight, Reaction costs and manual redirection", () => {
