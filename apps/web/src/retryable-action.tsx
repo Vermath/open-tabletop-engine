@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { errorMessage } from "./sheet-format.js";
 
+/** The write succeeded. Only the follow-up read can be retried. */
+export class CommittedActionRefreshError extends Error {}
+
 export interface RetryableActionFailure {
+  committed?: boolean;
   kind: "pending" | "error";
   label: string;
   message: string;
@@ -9,6 +13,7 @@ export interface RetryableActionFailure {
 }
 
 export function retryableActionError(label: string, error: unknown): string {
+  if (error instanceof CommittedActionRefreshError) return error.message;
   return `${label} failed: ${errorMessage(error)}`;
 }
 
@@ -31,6 +36,7 @@ export function useRetryableAction(scopeKey?: string) {
       if (generation !== generationRef.current) return;
       setOperation({
         kind: "error",
+        committed: error instanceof CommittedActionRefreshError,
         label,
         message: retryableActionError(label, error),
         retry: () => runAction(label, action)
@@ -61,7 +67,7 @@ export function RetryableActionNotice(props: {
       aria-live={failed ? "assertive" : "polite"}
       aria-atomic="true"
     >
-      <strong>{failed ? "Action failed" : "Updating"}</strong>
+      <strong>{props.operation.committed ? "Action confirmed" : failed ? "Action failed" : "Updating"}</strong>
       <span>{props.operation.message}</span>
       {failed && (
         <span className="admin-actions">

@@ -2,13 +2,24 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { RetryableActionNotice, retryableActionError } from "./retryable-action.js";
+import { CommittedActionRefreshError, RetryableActionNotice, retryableActionError } from "./retryable-action.js";
 
 describe("retryable campaign actions", () => {
   it("keeps the action label and underlying failure in the user-facing message", () => {
     expect(retryableActionError("Move token", new Error("revision conflict"))).toBe(
       "Move token failed: revision conflict"
     );
+  });
+
+  it("distinguishes a confirmed action from its interrupted refresh", () => {
+    const message = retryableActionError("Confirm attack", new CommittedActionRefreshError("Retry the refresh."));
+    const html = renderToStaticMarkup(
+      <RetryableActionNotice operation={{ kind: "error", committed: true, label: "Confirm attack", message }}
+        onRetry={vi.fn()} onDismiss={vi.fn()} />
+    );
+    expect(html).toContain("Action confirmed");
+    expect(html).toContain("Retry the refresh.");
+    expect(html).not.toContain("failed");
   });
 
   it("renders an assertive retryable alert", () => {

@@ -117,13 +117,32 @@ test("a player answers a weapon hit with Shield on a phone and only GM confirmat
     await expect(pending).toContainText("Shield · Level 1");
     await expect(confirm).toBeEnabled();
     expect((await checkSlots(2)).data.hp).toMatchObject({ current: 30 });
+    // Let the GM's write through but lose the follow-up read. Even if the
+    // realtime message arrives first, Retry must only recover the Undo receipt.
+    let confirmations = 0;
+    const confirmation = tableRoute(actionUrl + "/confirm");
+    gm.on("request", request => {
+      if (request.method() === "POST" && confirmation(request.url())) confirmations++;
+    });
+    const snapshot = (url: URL) => url.pathname === new URL(table.url).pathname + "/snapshot";
+    await gm.route(snapshot, route => route.abort("failed"));
     await confirm.click();
+    const interrupted = gm.getByRole("alert").filter({ hasText: "Action confirmed" });
+    await expect(interrupted).toContainText("without repeating the action");
+    await checkSlots(1);
+    await gm.unroute(snapshot);
+    await interrupted.getByRole("button", { name: "Retry" }).click();
+    await expect(interrupted).toHaveCount(0);
     await expect(pending).toHaveCount(0);
     await expect(card).toHaveCount(0);
     const updated = await checkSlots(1);
     expect(updated.data.rulesEngine).toMatchObject({
       reactions: { [combat.id]: { actorId: defender, rollId: "spell-" + shield.id + "-effect", shield: true } },
     });
+    await gm.getByRole("button", { name: "Undo last D&D rules change" }).click();
+    await expect.poll(async () => (await read<Actor>(player.request.get(tableApi + "/actors/" + defender))).data.spellSlots)
+      .toMatchObject({ level1: { current: 2 } });
+    expect(confirmations).toBe(1);
   } finally {
     await context.close();
     await table.remove();
