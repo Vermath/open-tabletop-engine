@@ -1,4 +1,4 @@
-import type { Combat, Item } from "@open-tabletop/api-contracts";
+import type { Combat, CombatAction, Item } from "@open-tabletop/api-contracts";
 import { describe, expect, it } from "vitest";
 import {
   consumeDnd5eSrdContinuation,
@@ -144,6 +144,41 @@ describe("D&D critical-hit continuations", () => {
       criticalHitTargetActorIds: ["act_target"],
       criticalOutcomes: [{ targetActorId: "act_target", naturalD20: 20, criticalMinimum: 20, outcome: "critical-hit", criticalNegated: false, finalCritical: true }]
     });
+  });
+
+  it("holds just the reviewed allowance on this hit until the GM decides or the review expires", () => {
+    const grant = {
+      sourceRollId: "item-sword-attack",
+      allowances: [
+        ...damageAllowance,
+        { rollId: "item-sword-versatile-damage", exclusiveGroup: "sword-primary" },
+        { rollId: "item-sword-secondary-damage" }
+      ],
+      targetActorIds: ["act_target"]
+    };
+    const hit = grantDnd5eSrdContinuations({}, "act_attacker", grant, combat, combat.updatedAt);
+    const pending: CombatAction = {
+      id: "review", campaignId: combat.campaignId, combatId: combat.id, actorId: "act_attacker", actorName: "Attacker",
+      requestedByUserId: "player", status: "pending_gm", rollId: "item-sword-damage", actionLabel: "Sword Damage",
+      targetActorIds: grant.targetActorIds, applyEffect: true, consumeResources: false, continuationId: hit.continuationId,
+      preparedPreviewKey: "reviewed-damage", expectedCombatUpdatedAt: combat.updatedAt, rolls: [], actorUpdates: [],
+      createdAt: combat.updatedAt, updatedAt: combat.updatedAt
+    };
+    const review = { ...combat, actions: [pending] };
+    const use = (tracker: Combat, rollId = pending.rollId, id?: string) =>
+      consumeDnd5eSrdContinuation(hit.data, pending.actorId, rollId, grant.targetActorIds, tracker, undefined, id);
+    expect(use(review)).toMatchObject({ data: hit.data, blocked: { code: "continuation_pending" }, auditEvents: [] });
+    expect(use(review, pending.rollId, hit.continuationId).blocked?.code).toBe("continuation_pending");
+    expect(use(review, "item-sword-versatile-damage").blocked?.code).toBe("continuation_pending");
+    expect(use(review, "item-sword-secondary-damage").blocked).toBeUndefined();
+    const second = grantDnd5eSrdContinuations(hit.data, pending.actorId, grant, combat, combat.updatedAt);
+    expect(consumeDnd5eSrdContinuation(second.data, pending.actorId, pending.rollId, grant.targetActorIds,
+      review, undefined, second.continuationId).blocked).toBeUndefined();
+    // A defense replays a combined attack, which internally resolves this hit's damage.
+    expect(use({ ...combat, actions: [{ ...pending, rollId: grant.sourceRollId }] }).blocked).toBeUndefined();
+    expect(use({ ...combat, actions: [{ ...pending, status: "rejected" }] }).blocked).toBeUndefined();
+    expect(use({ ...review, updatedAt: "2026-07-17T00:00:01.000Z" }).blocked).toBeUndefined();
+    expect(use({ ...review, turnIndex: 1 }).blocked?.code).toBe("continuation_out_of_turn");
   });
 
   it("retains every same-turn ticket instead of silently dropping older attacks", () => {

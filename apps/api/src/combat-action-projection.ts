@@ -69,7 +69,7 @@ export function rulesResolutionPayloadForUser(store: StateStore, userId: string,
     const hiddenTarget = auditEvent.targetActorId ? hiddenActorIds.has(auditEvent.targetActorId) : false;
     return hiddenActor || hiddenTarget ? { ...auditEvent, message: "Resolution event redacted", data: undefined } : auditEvent;
   });
-  const { defenseBinding: _binding, defenseReceipt: _receipt, defenseRollId: _defenseRoll, ...metadata } = value.action.metadata ?? {};
+  const { defenseBinding: _binding, defenseReceipt: _receipt, defenseRollId: _defenseRoll, strikeEquipment: _equipment, ...metadata } = value.action.metadata ?? {};
   return {
     ...value,
     action: sourceVisible ? { ...value.action, metadata } : { ...value.action, metadata: {}, ledger: undefined },

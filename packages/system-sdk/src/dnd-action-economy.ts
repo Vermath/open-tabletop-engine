@@ -128,7 +128,7 @@ export interface Dnd5eSrdContinuationGrant {
 
 export interface Dnd5eSrdContinuationResult {
   data: JsonRecord;
-  blocked?: { code: "continuation_missing" | "continuation_out_of_turn" | "continuation_ambiguous"; reason: string };
+  blocked?: { code: "continuation_missing" | "continuation_out_of_turn" | "continuation_ambiguous" | "continuation_pending"; reason: string };
   continuationId?: string;
   criticalOutcomes?: Dnd5eSrdCriticalOutcome[];
   /** Targets whose follow-up damage must use the critical-hit formula. */
@@ -301,7 +301,7 @@ export function consumeDnd5eSrdContinuation(
   actorId: string,
   rollId: string,
   targetActorIds: string[],
-  combat: Pick<Combat, "id" | "round" | "turnIndex" | "combatants"> | undefined,
+  combat: Pick<Combat, "id" | "round" | "turnIndex" | "combatants"> & Partial<Pick<Combat, "active" | "updatedAt" | "actions">> | undefined,
   spellSlotLevel?: number,
   continuationId?: string
 ): Dnd5eSrdContinuationResult {
@@ -332,7 +332,17 @@ export function consumeDnd5eSrdContinuation(
   const allowances = Array.isArray(ticket.allowances) ? ticket.allowances.map(record) : [];
   const matched = allowances.find(matches)!;
   const exclusiveGroup = text(matched.exclusiveGroup);
-  const remaining = allowances.filter((allowance) => exclusiveGroup ? text(allowance.exclusiveGroup) !== exclusiveGroup : text(allowance.rollId) !== rollId);
+  const spends = (allowance: JsonRecord) => exclusiveGroup ? text(allowance.exclusiveGroup) === exclusiveGroup : text(allowance.rollId) === rollId;
+  // A pending effect hasn't changed the actor's ledger yet. Reserve only the
+  // allowance it would spend, including alternatives such as Versatile damage.
+  if (matchedContinuationId && combat.active && combat.updatedAt && combat.actions?.some(action =>
+    action.combatId === combat.id && action.status === "pending_gm" && action.expectedCombatUpdatedAt === combat.updatedAt &&
+    action.actorId === actorId && action.continuationId === matchedContinuationId && action.preparedPreviewKey &&
+    allowances.some(allowance => text(allowance.rollId) === action.rollId && spends(allowance))
+  )) {
+    return { data, blocked: { code: "continuation_pending", reason: "This follow-up is awaiting GM confirmation. Ask the GM to reject it before rolling again." }, auditEvents: [] };
+  }
+  const remaining = allowances.filter(allowance => !spends(allowance));
   if (remaining.length > 0) tickets[ticketIndex] = { ...ticket, allowances: remaining };
   else tickets.splice(ticketIndex, 1);
   if (matched.oncePerTurn === true) {

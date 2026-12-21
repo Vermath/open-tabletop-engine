@@ -31,6 +31,8 @@ If the GM sees **Action confirmed** with a refresh warning, the hit has already 
 
 Resolve the current review first. Changing the turn or rejecting an older action expires the current review. If a new review arrives while the GM is changing turns, the table pauses and opens **Combat**. The GM can resolve it or choose the turn control again to move on. Undoing a confirmation restores an expired review. Reject that entry and prepare a fresh action to try again.
 
+When a player rolls damage separately after a hit, the same hit cannot be rolled again while its GM review is current. If either side changes equipment, reject the outdated request and review the action again. Pending damage from older versions may also require a fresh review.
+
 ## API
 
 Pass optional `weaponTargeting` on the existing D&D actor roll request. Supply exactly one other target actor, `sceneId`, `sourceTokenId`, `targetTokenId`, and the three corresponding revisions in `expectedSceneUpdatedAt`, `expectedSourceUpdatedAt` and `expectedTargetUpdatedAt`. Optional `mode` is `melee`, `thrown` or `ranged`. A GM can include `ruling` set to `normal`, `advantage` or `disadvantage`. Omit it to apply the map checks.

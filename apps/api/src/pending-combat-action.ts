@@ -85,6 +85,14 @@ export function createPendingCombatAction(input: { combat: Combat; actor: Actor;
   });
   const continuationId = normalizeNonEmptyString(input.resolution.action.metadata.continuationId);
   const criticalOutcomes = dnd5eSrdCriticalOutcomesForCombatAction(input.resolution.action.metadata.criticalOutcomes);
+  // A separate damage card also depends on equipment it doesn't modify.
+  // Bind it at submission. A strike already carries its original review through reactions.
+  let resolution = input.resolution;
+  if (!isStrikeResolution(resolution) && input.effects.some((effect) => effect.type === "damage")) {
+    const strikeEquipment = strikeEquipmentRevision(input.currentItems, input.combat.campaignId, input.actor.id, input.targetActorIds);
+    const metadata = { ...resolution.action.metadata, strikeEquipment };
+    resolution = { ...resolution, action: { ...resolution.action, metadata } };
+  }
   const action = createTimestamped("cact", {
     campaignId: input.combat.campaignId,
     combatId: input.combat.id,
@@ -112,7 +120,7 @@ export function createPendingCombatAction(input: { combat: Combat; actor: Actor;
         return currentItem ? [[currentItem.id, currentItem.updatedAt]] : [];
       }),
     ),
-    resolution: input.resolution,
+    resolution,
     rolls: input.rolledResults.map(({ resolutionRoll, rolled, fairness }) => ({ label: resolutionRoll.label ?? input.actionLabel, formula: resolutionRoll.formula, terms: rolled.terms, total: rolled.total, fairness, targetActorId: resolutionRoll.targetActorId, visibility: input.visibility })),
     actorUpdates: input.actorUpdates.map((update) => ({ actorId: update.actorId, before: cloneRecord(update.before), after: cloneRecord(update.after) })),
     itemUpdates,
@@ -127,9 +135,9 @@ export function createPendingCombatAction(input: { combat: Combat; actor: Actor;
 
 export function applyPendingCombatAction(store: StateStore, userId: string, combat: Combat, action: CombatAction): { combat: Combat; combatAction: CombatAction; updatedActors: Actor[]; rolls: DiceRoll[]; chatMessages: ChatMessage[] } | { error: string; conflict?: true } {
   const resolution = action.resolution as RulesActionResolutionResult | undefined;
-  if (isStrikeResolution(resolution) &&
-      resolution?.action.metadata.strikeEquipment !== strikeEquipmentRevision(store.state.items, combat.campaignId, action.actorId, action.targetActorIds)) {
-    return { error: "Equipment changed after the strike was reviewed. Review the attack again.", conflict: true };
+  if ((isStrikeResolution(resolution) || action.effects?.some((effect) => effect.type === "damage")) &&
+      resolution?.action?.metadata?.strikeEquipment !== strikeEquipmentRevision(store.state.items, combat.campaignId, action.actorId, action.targetActorIds)) {
+    return { error: "Equipment no longer matches the review. Reject this request and review the action again.", conflict: true };
   }
   const actorIds = new Set(action.actorUpdates.map((update) => update.actorId));
   const missingActorId = [...actorIds].find((actorId) => !store.state.actors.some((actor) => actor.id === actorId && actor.campaignId === combat.campaignId));
