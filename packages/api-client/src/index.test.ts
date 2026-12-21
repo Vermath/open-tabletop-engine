@@ -2666,7 +2666,11 @@ describe("OpenTabletopClient", () => {
         campaignId,
         {
           sceneId,
-          participants: [{ tokenId, initiativeMode: "manual", initiative: 12 }],
+          participants: [
+            { tokenId, initiativeMode: "manual", initiative: 12 },
+            { tokenId: "rogue", initiativeMode: "character", surprised: true },
+            { tokenId: "goblin", initiativeMode: "server" },
+          ],
           expectedUpdatedAt: "2026-07-13T00:00:00.000Z",
         },
         "combat-start-client",
