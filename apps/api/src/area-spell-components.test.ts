@@ -12,6 +12,73 @@ function highSlots(t: Table) {
   ]));
 }
 
+describe("map spell patterns", () => {
+  it("requires every Meteor Swarm point to be distinct and in sight unless the GM records a ruling", async () => {
+    const t = await table();
+    highSlots(t);
+    t.scene.walls = [{ id: "curtain", kind: "wall", blocksMovement: false, blocksVision: true, x1: 750, y1: 0, x2: 750, y2: 800 }];
+    const aim = t.aim(9, t.learn(t.caster, "meteor-swarm"));
+    const morePoints = [{ x: 625, y: 325 }, { x: 675, y: 325 }, { x: 820, y: 325 }];
+    for (const points of [morePoints.slice(1), [...morePoints, aim.point], [aim.point, ...morePoints.slice(1)], [...morePoints.slice(1), { x: -10, y: 500 }]]) {
+      expect((await t.post(player, { action: "aim", aim: { ...aim, morePoints: points } })).statusCode).toBe(400);
+    }
+    expect(t.state.areaSpells).toHaveLength(0);
+    const cast = await t.start(player, { ...aim, morePoints });
+    expect(cast.review).toMatchObject({ range: 5280, blocked: true, obscured: true, formula: "20d6+20d6" });
+    expect(cast.review!.targets.map(row => row.actorId).sort()).toEqual(["act_secret", "guard", "immune"]);
+    expect(await t.pending(player)).not.toHaveProperty("review");
+    expect((await t.post(gm, roll(cast))).statusCode).toBe(400);
+    expect((await t.post(gm, roll(cast, { allowPosition: true }))).statusCode).toBe(400);
+    const note = "The curtain is an illusion.";
+    const tiers: AreaSpellRulings = {
+      allowPosition: true, note, components: [{ damageType: "fire", amount: 24 }, { damageType: "bludgeoning", amount: 28 }],
+      targets: cast.review!.targets.map(row => ({ actorId: row.actorId, save: "success" })),
+    };
+    const receipt = await t.success(gm, roll(cast, tiers, true));
+    expect(receipt.result?.impacts).toHaveLength(3);
+    expect(health(t.guard.actor)).toBe(22);
+    expect(health(t.hidden.actor)).toBe(2);
+    expect(t.caster.data.spellSlots).toMatchObject({ level9: { current: 0 } });
+    const message = (await t.snapshot(player)).chat.at(-1)!.body;
+    expect(message).toMatch(/Meteor Swarm.*24 fire.*28 bludgeoning/);
+    expect(message).not.toMatch(/curtain|act_secret|hp/i);
+  });
+
+  it("rejects isolated Fire Storm cubes, recomputes recipients and guards the approved scene revision", async () => {
+    const t = await table();
+    highSlots(t);
+    const aim = { ...t.aim(7, t.learn(t.caster, "fire-storm")), point: { x: 500, y: 300 } };
+    for (const morePoints of [undefined, [{ x: 550, y: 300 }], [{ x: 600, y: 400 }]]) {
+      expect((await t.post(gm, { action: "aim", aim: { ...aim, morePoints } })).statusCode).toBe(400);
+    }
+    const cast = await t.start(gm, { ...aim, morePoints: [{ x: 600, y: 300 }] });
+    expect(cast.review).toMatchObject({ formula: "7d10", level: 7, damageType: "fire" });
+    expect(cast.review!.targets.map(row => row.actorId).sort()).toEqual(["act_secret", "guard", "immune"]);
+    await t.success(gm, roll(cast));
+    const preview = await t.pending();
+    t.scene.updatedAt = new Date(Date.parse(t.scene.updatedAt) + 1).toISOString();
+    expect((await t.post(gm, apply(preview))).statusCode).toBe(409);
+    expect(t.caster.data.spellSlots).toMatchObject({ level7: { current: 1 } });
+    expect(health(t.guard.actor)).toBe(40);
+  });
+
+  it("charges the Thunderwave upcast once and never pushes a creature through an unreviewed obstacle", async () => {
+    const t = await table();
+    const spell = t.learn(t.caster, "thunderwave");
+    t.guard.token.x = 100;
+    t.hidden.token.x = 200;
+    const cast = await t.start(player, t.aim(3, spell));
+    expect(cast.review).toMatchObject({ formula: "2d8+2d8", range: 0, ability: "constitution" });
+    expect(cast.review!.targets.map(row => row.actorId).sort()).toEqual(["act_secret", "guard"]);
+    const positions = structuredClone(t.state.tokens);
+    const targets = cast.review!.targets.map(row => ({ actorId: row.actorId, save: "failure" as const }));
+    await t.success(gm, roll(cast, { damage: 11, targets, note: "Table dice" }, true));
+    expect(t.caster.data.spellSlots).toMatchObject({ level3: { current: 1 } });
+    expect(health(t.guard.actor)).toBe(31);
+    expect(t.state.tokens).toEqual(positions);
+  });
+});
+
 describe("typed spell areas", () => {
   it.each([
     ["circle-of-death", 7, /^(10d8|8d8\+2d8)$/],

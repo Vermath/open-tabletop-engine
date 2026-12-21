@@ -1,5 +1,5 @@
 import type { AreaSpellSlot } from "@open-tabletop/api-contracts";
-import { tokenCenter, type Token } from "@open-tabletop/core";
+import { createTimestamped, tokenCenter, type Token } from "@open-tabletop/core";
 import { dnd5eSrdShieldActive } from "@open-tabletop/system-sdk";
 import { describe, expect, it } from "vitest";
 import { resolveShieldSpell } from "./area-spell-actions.js";
@@ -37,12 +37,88 @@ describe("directed spell targeting", () => {
     ["scorching-ray", 4, 5, "ray", "2d6"],
     ["eldritch-blast", 0, 2, "beam", "1d10"],
     ["fire-bolt", 0, 1, "attack", "2d10"],
+    ["shocking-grasp", 0, 1, "attack", "2d8"],
+    ["ray-of-frost", 0, 1, "attack", "2d8"],
   ] as const)("matches the real %s charge to its damage per recipient", async (id, slot, count, unit, formula) => {
     const t = await table();
     t.initiative();
     const cast = await t.start(player, assign(t, id, slot, [t.guard.token, count]));
     expect(cast.review).toMatchObject({ directed: { unit }, formula, targets: [{ actorId: "guard", strike: { count } }] });
     expect(cast.review?.targets[0]?.strike?.formula?.includes("d20") ?? false).toBe(unit !== "dart");
+  });
+});
+
+describe("single-target saving throws", () => {
+  it("uses the visible token and one actual Dexterity save without a partial cover bonus for Sacred Flame", async () => {
+    const t = await table();
+    t.caster.data.class = "Cleric";
+    t.learn(t.guard.actor, "shield");
+    t.scene.coverOverrides = [createTimestamped("cover", {
+      sourceTokenId: t.origin.id, targetTokenId: t.guard.token.id, sceneId: t.scene.id, createdByUserId: gm, level: "three_quarters" as const,
+    })];
+    const aim = assign(t, "sacred-flame", 0, [t.guard.token, 1]);
+    const cast = await t.start(player, aim);
+    expect(cast.review).toMatchObject({
+      range: 60, ability: "dexterity", formula: "2d8", damageType: "radiant",
+      targets: [{ actorId: "guard", cover: "three-quarters", ignoresPartialCover: true }],
+    });
+    expect(cast.review?.directed).toBeUndefined();
+    const receipt = await t.success(gm, roll(cast, { note: "Rolled 11", damage: 11 }, true));
+    const impact = receipt.result!.impacts[0]!;
+    const die = t.state.rolls.at(-1)!;
+    expect(impact.save!.total).toBe(die.total);
+    expect(impact.incoming).toBe(die.total >= cast.review!.dc ? 0 : 11);
+    expect(receipt.result!.shieldTargets).toBeUndefined();
+    expect(t.guard.actor.data.spellSlots).toMatchObject({ level3: { current: 2 } });
+  });
+
+  it("keeps an obscured or fully covered spell pending until the GM adjudicates it", async () => {
+    const t = await table();
+    t.scene.walls = [{ id: "veil", kind: "wall", x1: 200, y1: 0, x2: 200, y2: 700, blocksVision: true, blocksMovement: false }];
+    const cast = await t.start(gm, assign(t, "sacred-flame", 0, [t.guard.token, 1]));
+    expect(cast.review).toMatchObject({ blocked: true, obscured: true, targets: [{ visible: false }] });
+    expect((await t.post(gm, roll(cast, {}, true))).statusCode).toBe(400);
+    const receipt = await t.success(gm, roll(cast, {
+      allowPosition: true, note: "Rule solid cover at this angle", targets: [{ actorId: "guard", cover: "total" }],
+    }, true));
+    expect(receipt.result?.impacts).toEqual([]);
+    expect(health(t.guard.actor)).toBe(40);
+  });
+
+  it("checks touch range, requires one assignment and revalidates player access before applying", async () => {
+    const t = await table();
+    t.caster.data.class = "Cleric";
+    const aim = assign(t, "inflict-wounds", 3, [t.guard.token, 1]);
+    const send = (assignments: typeof aim.assignments) => t.post(player, { action: "aim", aim: { ...aim, assignments } });
+    const duplicate = await send([aim.assignments[0]!, aim.assignments[0]!]);
+    expect(duplicate.statusCode, duplicate.body).toBe(400);
+    const far = await t.start(player, aim);
+    expect(far.review).toMatchObject({ range: 5, ability: "constitution", formula: "2d10+2d10" });
+    expect((await t.post(gm, roll(far))).statusCode).toBe(400);
+    await t.success(player, { ...version(far), action: "cancel" });
+    t.guard.token.x = t.origin.x + t.origin.width;
+    const cast = await t.start(player, { ...aim, point: tokenCenter(t.guard.token) });
+    expect(cast.review!.distance).toBe(5);
+    await t.success(gm, roll(cast));
+    const prepared = await t.pending();
+    t.guard.token.hidden = true;
+    expect((await t.post(gm, apply(prepared))).statusCode).toBe(409);
+    expect(t.caster.data.spellSlots).toMatchObject({ level3: { current: 2 } });
+    expect(health(t.guard.actor)).toBe(40);
+    await t.success(player, { ...version(prepared), action: "cancel" });
+    // The schema rejects an empty allocation even before the route runs.
+    expect((await send([])).statusCode).toBe(400);
+  });
+
+  it("makes a Plant automatically fail Blight", async () => {
+    const t = await table();
+    t.guard.token.x = 250;
+    t.guard.actor.data.creatureType = "Plant";
+    const cast = await t.start(player, assign(t, "blight", 4, [t.guard.token, 1]));
+    expect(cast.review!.targets[0]!.automaticFailure).toBe(true);
+    const receipt = await t.success(gm, roll(cast, { damage: 13, note: "Table roll" }, true));
+    expect(receipt.result?.impacts).toMatchObject([{ damage: 13, save: { automatic: true, passed: false } }]);
+    expect(t.state.rolls).toHaveLength(0);
   });
 });
 

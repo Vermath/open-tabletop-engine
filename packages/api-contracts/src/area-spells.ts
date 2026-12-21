@@ -1,7 +1,9 @@
 // Canonical public data contracts. See ../TYPE_CONTRACT_NOTICE.md.
 import type { DiceRoll, DndRulesMutationUndoDescriptor, ID, Timestamps, VisionPoint } from "./domain-types.js";
 
-export type AreaSpellSlot = number | "pact";
+/** A numeric slot (0 for a cantrip), Pact Magic, or one use of the
+ * feature granted to this spell. Only the server determines its resource. */
+export type AreaSpellSlot = number | "pact" | "feature";
 export type AreaSpellCover = "none" | "half" | "three-quarters" | "total";
 export type AreaSpellSave = "success" | "failure";
 
@@ -84,6 +86,7 @@ export interface AreaSpellTarget {
   saveFormula?: string;
   strike?: { count: number; distance: number; ac?: number; formula?: string; immune?: boolean; shielded?: boolean; threatened?: boolean };
   automaticFailure?: boolean;
+  ignoresPartialCover?: boolean;
   evasion?: boolean;
   sculpt?: boolean;
 }
@@ -208,8 +211,8 @@ const choice = (...values: string[]) => ({ type: "string", enum: values });
 const object = (properties: Record<string, unknown>, required = Object.keys(properties)) =>
   ({ type: "object", additionalProperties: false, properties, required });
 const array = (items: unknown, maxItems = 48) => ({ type: "array", items, maxItems });
-const slot = { oneOf: [integer(0, 9), choice("pact")] };
-const react = { oneOf: [integer(1, 9), choice("pact", "pass")] };
+const slot = { oneOf: [integer(0, 9), choice("pact", "feature")] };
+const react = { oneOf: [integer(1, 9), choice("pact", "feature", "pass")] };
 const commonAim = {
   sceneId: id, casterTokenId: id, spellItemId: id, slot, point: object({ x: numeric, y: numeric }),
   expectedSceneUpdatedAt: date, expectedTokenUpdatedAt: date, expectedActorUpdatedAt: date, expectedItemUpdatedAt: date,
@@ -236,7 +239,7 @@ const rulings = object({
   shields, separateDarts: flag,
   counters: array(object({ actorId: id, slot, save }, ["actorId", "slot"]), 16),
 }, []);
-const offer = { actorId: id, dc: numeric, reaction: choice("shield"), invited: flag, invitedAt: date, slots: array(slot, 10), choice: react };
+const offer = { actorId: id, dc: numeric, reaction: choice("shield"), invited: flag, invitedAt: date, slots: array(slot, 11), choice: react };
 const offerRequired = ["actorId", "slots", "invited"];
 const gmOffer = object({ ...offer, player: flag }, [...offerRequired, "player"]);
 const check = object({ passed: flag, dc: numeric, total: numeric, automatic: flag }, ["passed"]);
@@ -260,7 +263,7 @@ const review = {
   distance: numeric, range: numeric, blocked: flag, obscured: flag, inCombat: flag, ignored: numeric,
   targets: array(object({
     actorId: id, tokenId: id, cover, clear: integer(0, 5), visible: flag,
-    saveFormula: text(512), automaticFailure: flag, evasion: flag, sculpt: flag,
+    saveFormula: text(512), automaticFailure: flag, ignoresPartialCover: flag, evasion: flag, sculpt: flag,
     strike: object({ count: index, distance: numeric, ac: numeric, formula: text(512), immune: flag, shielded: flag, threatened: flag }, ["count", "distance"]),
   }, ["actorId", "tokenId", "cover", "clear", "visible"])),
   counters: array(gmOffer, 16),

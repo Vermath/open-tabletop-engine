@@ -10,7 +10,7 @@ type Target = CombatZoneHit & Partial<AreaSpellTarget>;
 
 interface TargetProps {
   snapshot: Snapshot;
-  review: Pick<AreaSpellReview, "ability" | "directed" | "components" | "result"> & { targets: Target[]; ignored?: number };
+  review: Pick<AreaSpellReview, "ability" | "directed" | "components" | "result"> & { targets: Target[]; aim?: AreaSpellReview["aim"]; ignored?: number };
   name: Name;
   mode: Automation | "zone";
   rulings: AreaSpellRulings;
@@ -48,7 +48,7 @@ function Creature({ snapshot, review, name, mode, rulings, setRulings, target }:
   const cover = decision.cover ?? target.cover;
   const { strike } = target;
   const unit = review.directed?.unit;
-  const bonus = (review.ability === "dexterity" || strike?.ac !== undefined) && (cover === "half" ? 2 : cover === "three-quarters" ? 5 : 0);
+  const bonus = !target.ignoresPartialCover && (review.ability === "dexterity" || strike?.ac !== undefined) && (cover === "half" ? 2 : cover === "three-quarters" ? 5 : 0);
   const applies = !skippedTarget(target, decision);
   const notation = target.automaticFailure ? "Automatic failure" : (target.saveFormula ?? "Current sheet") + (bonus ? " +" + bonus : "");
   const label = name(actorId);
@@ -66,6 +66,7 @@ function Creature({ snapshot, review, name, mode, rulings, setRulings, target }:
         {strike.threatened && " · Nearby enemy"}
         {strike.shielded && " · Shield active"}
         {strike.immune && " · Immune to Magic Missile"}</>}
+      {target.ignoresPartialCover && cover !== "total" && " · Ignores partial cover"}
       {target.evasion && " · Evasion"}</small>
     {applies && !strike && <select aria-label={"Save for " + label} value={decision.save ?? ""}
       onChange={e => change({ save: (e.target.value || undefined) as AreaSpellTargetRuling["save"] })}>
@@ -76,7 +77,7 @@ function Creature({ snapshot, review, name, mode, rulings, setRulings, target }:
     </select>}
     {!decision.exclude && <details open={strike && mode === "manual" ? true : undefined}>
       <summary>Cover and damage{concentrating && " · Concentrating"}</summary>
-      <label>Cover from {strike ? "caster" : "area"}
+      <label>Cover from {review.aim?.assignments ? "caster" : "area"}
         <select aria-label={"Cover for " + label} value={decision.cover ?? ""}
           onChange={e => change({ cover: (e.target.value || undefined) as AreaSpellTargetRuling["cover"] })}>
           <option value="">Estimated · {coverLabel[target.cover]}</option>
@@ -132,9 +133,10 @@ export function SpellTargets(props: TargetProps & {
           ...rulings, damage: e.target.value === "" ? undefined : e.target.valueAsNumber,
         })} />
     </label>}
-    <h3>{review.targets.length} {props.mode === "zone" ? "at contact" : "in the area"}</h3>
+    <h3>{review.targets.length} {props.mode === "zone" ? "at contact" : review.aim?.assignments ? "target" : "in the area"}</h3>
     {review.targets.length === 0 ? <p>No characters here. Continuing still uses spell resources.</p>
       : props.mode === "zone" ? <small>Verify cover and eligibility at the time of contact. Saves use the current sheets.</small>
+      : review.aim?.assignments ? <small>Check the path from the caster. Total cover prevents a direct hit.</small>
       : <small>Cover from the area’s origin. Total cover prevents a hit. Partial cover adds +2 or +5 to Dexterity saves.
         Walls are sampled. Check creatures, furniture and light at the table.</small>}
     </>}

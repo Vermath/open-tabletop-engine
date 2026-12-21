@@ -3,6 +3,7 @@ import { areaSpellProfile, directedSpellCount, seedState, tokenCenter, type Item
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { dnd5eSrdCompendiumEntry } from "../../../../packages/system-sdk/src/index.js";
+import { actorActionOptions } from "../actor-sheet-data.js";
 import { aimToken, allocate, allocationTargets } from "./allocation.js";
 import { chosenCounters, isAutomation, replaceTarget, reviewProblem, spellCosts } from "./choices.js";
 import { AreaSpellLauncher, PendingAreaSpells, SpellTable } from "./launcher.js";
@@ -43,7 +44,21 @@ describe("tabletop area spells", () => {
     expect(renderToStaticMarkup(<AreaSpellLauncher item={spell} />)).toBe("");
     expect(button(spell)).toContain("Cast on map");
     expect(button({ ...spell, data: { ...spell.data, prepared: false } })).toBe("");
-    expect(button(learn("ray-of-frost"))).toBe("");
+    for (const id of ["ray-of-frost", "shocking-grasp", "sacred-flame", "blight", "inflict-wounds"]) {
+      expect(button(learn(id))).toContain("Cast on map");
+    }
+    expect(button(learn("produce-flame"))).toBe("");
+    expect(button(learn("light"))).toBe("");
+  });
+
+  it("shows scaled cantrip damage and the attack on earlier catalog grants", () => {
+    const frost = learn("ray-of-frost");
+    delete frost.data.spellAttack;
+    const options = actorActionOptions(caster, [frost, learn("sacred-flame")]);
+    expect(options.find(row => row.rollId === "spell-ray-of-frost-damage")?.description).toContain("2d8");
+    expect(options.find(row => row.rollId === "spell-ray-of-frost-attack")?.description).toContain("1d20");
+    expect(options.find(row => row.rollId === "spell-sacred-flame-damage")?.description).toContain("2d8");
+    expect(options.some(row => row.rollId === "spell-sacred-flame-attack")).toBe(false);
   });
 
   it("retains a depleted base slot, exposes actual higher pools and treats cantrips independently", () => {
@@ -54,6 +69,26 @@ describe("tabletop area spells", () => {
     expect(spellCosts(caster, learn("acid-splash"), { itemId: "acid-splash" })).toEqual([
       { slot: 0, label: "Cantrip · no slot", empty: false },
     ]);
+  });
+
+  it("shows the exact free use next to standard slots only when the sheet grants it", () => {
+    const missile = learn("magic-missile");
+    const key = "backgroundMagicInitiate";
+    Object.assign(missile.data, { freeCastResource: key, freeCastResourceLabel: "Magic Initiate" });
+    const quickRoll = { id: "spell-" + missile.id + "-damage", label: missile.name, formula: "3d4+3" };
+    const launch = { itemId: missile.id, quickRoll: { ...quickRoll, metadata: { freeCastResource: key } } };
+    const sheet = (current: number) => ({ ...caster, data: { ...caster.data, resources: { [key]: { current, max: 1 } } } });
+    expect(spellCosts(sheet(1), missile, launch).at(-1)).toEqual({
+      slot: "feature", label: "Magic Initiate · no slot · 1/1 left", empty: false,
+    });
+    expect(spellCosts(sheet(0), missile, launch).at(-1)).toMatchObject({ slot: "feature", empty: true });
+    expect(spellCosts(sheet(1), missile, { ...launch, quickRoll }).map(option => option.slot)).toEqual([1, 3, 4]);
+    const interrupted = renderToStaticMarkup(<SpellOutcome name={id => id} applied review={{
+      ...review, aim: { ...review.aim, slot: "feature" },
+    }} result={{ countered: true, attempts: [], impacts: [] }} />);
+    expect(interrupted).toContain("Spell interrupted");
+    expect(interrupted).toContain("Feature use · no slot");
+    expect(interrupted).not.toContain("No spell slot spent");
   });
 
   it("requires an explicit reason to overrule range or cover and drops stale checks when a target becomes ineligible", () => {
@@ -69,6 +104,35 @@ describe("tabletop area spells", () => {
     expect(sculpt.targets).toEqual([{ actorId: "ward", save: "sculpt" }]);
     expect(reviewProblem(review, sculpt, "review")).toBeUndefined();
     expect(reviewProblem(review, { targets: Array(6).fill(sculpt.targets?.[0]) }, "review")).toContain("5 creatures");
+  });
+
+  it("requires typed table dice and clears individual amounts when a creature becomes covered", () => {
+    const components = [{ damageType: "fire", formula: "20d6" }, { damageType: "bludgeoning", formula: "20d6" }];
+    const spell = { ...review, components };
+    const fire = { damageType: "fire", amount: 0 };
+    const bludgeoning = { damageType: "bludgeoning", amount: 75 };
+    const first = replaceTarget({ components: [fire], note: "Table dice" }, target, { save: "success", components: [fire] });
+    expect(reviewProblem(spell, first, "manual")).toContain("shared damage");
+    expect(reviewProblem(spell, { ...first, components: [fire, bludgeoning] }, "manual")).toBeUndefined();
+    expect(replaceTarget(first, target, { cover: "total" }).targets).toEqual([{ actorId: "ward", cover: "total" }]);
+    expect(reviewProblem(spell, { components: [fire] }, "review")).toContain("GM note");
+  });
+
+  it("reports each damage type and distinguishes active blindness from a manual reminder", () => {
+    const impact = {
+      actorId: "ward", hpBefore: 40, hpAfter: 37, incoming: 6, damage: 3, absorbed: 0, cover: "none" as const, defense: "by type",
+      components: [
+        { damageType: "fire", amount: 6, adjustedAmount: 3, defense: "resistance" },
+        { damageType: "bludgeoning", amount: 0, adjustedAmount: 0, defense: "normal" },
+      ],
+    };
+    const result = { countered: false, attempts: [], damage: 12, impacts: [
+      { ...impact, condition: "blinded" as const }, { ...impact, actorId: "off", condition: "manual" as const },
+    ] };
+    const text = renderToStaticMarkup(<SpellOutcome result={result} review={review} name={s => s} applied />);
+    expect(text).toContain("6 fire · resistance → 3");
+    expect(text).toContain("Blinded · repeat CON save");
+    expect(text).toContain("Track Blinded manually");
   });
 
   it("allows a physical zero, honors automatic failures and does not require a damage amount for a stopped cast", () => {

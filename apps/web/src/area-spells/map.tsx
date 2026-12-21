@@ -22,32 +22,42 @@ type Marker = {
   estimate?: ReturnType<typeof areaSpellMap>;
   choose?(point: VisionPoint): void;
   assign?(point: VisionPoint): void;
+  pattern?: boolean;
 };
 
-function Shape({ scene, point, estimate, caster }: Marker & { scene: Scene }) {
+function Shape({ scene, point, estimate, caster, pattern }: Marker & { scene: Scene }) {
   const origin = tokenCenter(caster);
   const cell = scene.gridSize;
   const source = <circle cx={origin.x} cy={origin.y} r={Math.max(caster.width, caster.height) * .6}
     fill="none" stroke="var(--turn-next)" strokeDasharray="5 3" />;
-  if (!point || !estimate) return source;
-  const { points, templateShape, radius } = estimate.area;
-  const [start, end] = points;
-  if (!start || !end) return source;
-  const cone = templateShape === "cone" && templateConePointList(estimate.area);
+  const marker = point && <circle cx={point.x} cy={point.y} r={pattern ? cell / 3 : cell / 8}
+    stroke={pattern ? "var(--brass)" : "var(--color-black)"} strokeWidth={4} fill={pattern ? "none" : "var(--color-white)"} />;
+  if (!estimate) return <>{source}{pattern && marker}</>;
   const danger = estimate.blocked || estimate.outOfRange;
   return <>
     {source}
     <g stroke="currentColor" fill="currentColor" fillOpacity=".21" style={{ color: danger ? "var(--red)" : "var(--brass)" }}>
-      {templateShape === "circle" && <>
-        <line x1={origin.x} y1={origin.y} x2={point.x} y2={point.y} strokeDasharray="8 5" />
-        {isProjectedGrid(scene.gridType) ? <ProjectedArea scene={scene} start={start} radius={radius} />
-          : <circle cx={start.x} cy={start.y} r={radius} />}
-      </>}
-      {templateShape === "line" && <>
-        <line x1={start.x} y1={start.y} x2={end.x} y2={end.y} strokeWidth={cell} strokeOpacity=".33" vectorEffect="none" />
-        <line x1={start.x} y1={start.y} x2={end.x} y2={end.y} />
-      </>}
-      {cone && <polygon points={cone.map(v => v.x + "," + v.y).join(" ")} />}
+      {estimate.footprints.map((area, index) => {
+        const { points: [start, end], templateShape, radius } = area;
+        if (!start || !end) return null;
+        const polygon = templateShape === "cone" ? templateConePointList(area) : area.polygon;
+        return <g key={index} data-spell-footprint={templateShape}>
+          {templateShape === "circle" && <>
+            <line x1={origin.x} y1={origin.y} x2={start.x} y2={start.y} strokeDasharray="8 5" />
+            {isProjectedGrid(scene.gridType) ? <ProjectedArea scene={scene} start={start} radius={radius} />
+              : <circle cx={start.x} cy={start.y} r={radius} />}
+          </>}
+          {templateShape === "line" && <>
+            <line x1={start.x} y1={start.y} x2={end.x} y2={end.y} strokeWidth={cell} strokeOpacity=".33" vectorEffect="none" />
+            <line x1={start.x} y1={start.y} x2={end.x} y2={end.y} />
+          </>}
+          {polygon && <polygon points={polygon.map(v => v.x + "," + v.y).join(" ")} />}
+          {pattern && <g fillOpacity="1" stroke="none">
+            <circle cx={start.x} cy={start.y} r={cell / 4} fill="var(--color-black)" />
+            <text x={start.x} y={start.y} dy=".35em" textAnchor="middle" fontSize={cell / 3} fill="var(--color-white)">{index + 1}</text>
+          </g>}
+        </g>;
+      })}
     </g>
     {estimate.targets.map(({ token, cover }) => {
       const { x, y } = tokenCenter(token);
@@ -58,7 +68,7 @@ function Shape({ scene, point, estimate, caster }: Marker & { scene: Scene }) {
           strokeWidth={3} strokeDasharray={cover === "total" ? "4 4" : undefined} />
       </g>;
     })}
-    <circle cx={point.x} cy={point.y} r={cell / 8} stroke="var(--color-black)" strokeWidth={4} fill="var(--color-white)" />
+    {marker}
   </>;
 }
 
@@ -120,13 +130,13 @@ export function SpellMap(props: MapSource & ReviewMarker) {
         actors={snapshot.actors} vision={vision} boardCurrentUserId={userId} currentTurnTokenIds={[]} nextTurnTokenIds={[]}
         onZoomBy={zoomBy} boardOverlay={<svg ref={surface} className="spell-burst" viewBox={"0 0 " + scene.width + " " + scene.height}
           preserveAspectRatio="none" role="group" tabIndex={choose ? 0 : undefined} onKeyDown={arrows}
-          aria-label={props.assign ? "Assign spell targets on map. Tap or use arrows, then Enter." : choose ? "Aim spell on map. Tap or use arrow keys. Shift moves one pixel." : "Spell area"}>
+          aria-label={props.pattern && choose ? "Place spell areas. Tap or use arrows, then Enter." : props.assign ? "Assign spell targets on map. Tap or use arrows, then Enter." : choose ? "Aim spell on map. Tap or use arrow keys. Shift moves one pixel." : "Spell area"}>
           {props.caster && <Shape {...props} caster={props.caster} />}
           {props.overlay}
         </svg>} />
     </div>
     <div className="spell-map-footer">
-      <span>{props.assign ? "Tap a target · Drag to pan · Arrows then Enter" : choose ? "Tap to aim · Drag to pan · Arrows move one cell" : "Locked aim · Drag to pan"}</span>
+      <span>{props.pattern && choose ? "Tap to place · Drag to pan · Arrows then Enter" : props.assign ? "Tap a target · Drag to pan · Arrows then Enter" : choose ? "Tap to aim · Drag to pan · Arrows move one cell" : "Locked aim · Drag to pan"}</span>
       <button type="button" className="icon-button" aria-label="Zoom spell map out" onClick={() => zoomBy(-battleMapZoomStep)}><ZoomOut size={16} /></button>
       <button type="button" className="icon-button" aria-label="Fit spell map" onClick={() => setZoom(1)}><RefreshCw size={15} /></button>
       <button type="button" className="icon-button" aria-label="Zoom spell map in" onClick={() => zoomBy(battleMapZoomStep)}><ZoomIn size={16} /></button>

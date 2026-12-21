@@ -65,6 +65,7 @@ describe("defensive reactions to a pending strike", () => {
     expect(shieldOnly).toContain("Rule for the defender");
     expect(shieldOnly).toContain("Ask the player first");
     expect(card({ shieldSlots: [] })).not.toContain("Shield");
+    expect(card({ shieldSlots: ["feature"] })).toContain("Choose how to pay for Shield.");
   });
 
   it("explains recovery when the combat has changed and offers no stale controls", () => {
@@ -76,6 +77,7 @@ describe("defensive reactions to a pending strike", () => {
   it("shows just the saved decision and GM status when an answer is committed", () => {
     for (const [change, receipt] of [
       [{ choice: "shield", slot: "pact" }, "Shield · Pact Magic"],
+      [{ choice: "shield", slot: "feature" }, "Shield · Feature use · no slot"],
       [{ choice: "shield", slot: 1 }, "Shield · Level 1"],
       [{ choice: "deflect", reduction: 12 }, "Deflect Attacks"],
       [{ choice: "dodge" }, "Uncanny Dodge"],

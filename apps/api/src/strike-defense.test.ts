@@ -97,6 +97,26 @@ describe("reactions to reviewed strikes", () => {
     expect(t.actor("foe").data.hp).toMatchObject({ current: 26 });
     expect(t.actor("foe").data.rulesEngine).toHaveProperty("concentration");
   });
+  it("honors the defender’s choice of a granted Shield without spending a slot or charging it before confirmation", async () => {
+    const t = await duel(7);
+    shield(t);
+    const foe = t.actor("foe");
+    foe.ownerUserId = player;
+    foe.data.resources = { backgroundMagicInitiate: { current: 1, max: 1, recovery: "long" } };
+    t.store.state.items.find(row => row.id === "ward")!.data.freeCastResource = "backgroundMagicInitiate";
+    const { current, pending, answer } = await incoming(t);
+    expect(pending.defense?.shieldSlots).toEqual([1, "feature"]);
+    const reply = await answer({ choice: "shield", slot: "feature" });
+    expect(reply.statusCode, reply.body.slice(0, 200)).toBe(200);
+    expect(foe.data.resources).toMatchObject({ backgroundMagicInitiate: { current: 1 } });
+    expect(current().criticalOutcomes?.[0]?.outcome).toBe("miss");
+    expect((await t.confirm(current())).statusCode).toBe(200);
+    expect(t.actor("foe").data).toMatchObject({
+      resources: { backgroundMagicInitiate: { current: 0 } }, spellSlots: { level1: { current: 2 } },
+    });
+    expect(dnd5eSrdShieldActive(t.actor("foe"), t.store.state.combats[0])).toBe(true);
+  });
+
   it("lets a defender turn a hit into a miss, holds the slot until approval, and undoes both sides together", async () => {
     const t = await duel(7);
     shield(t);
@@ -127,6 +147,7 @@ describe("reactions to reviewed strikes", () => {
     expect((await answer({ ...cast, expectedUserId: gm })).statusCode).toBe(403);
     expect((await answer({ ...cast, reduction: 999 })).statusCode).toBe(400);
     expect((await answer({ ...cast, slot: 3 })).statusCode).toBe(409);
+    expect((await answer({ ...cast, slot: "feature" })).statusCode).toBe(409);
     const staged = await answer(cast);
     expect(staged.statusCode, staged.body.slice(0, 300)).toBe(200);
     expect((await answer(cast)).json()).toEqual(staged.json());

@@ -87,7 +87,7 @@ export function validateRulings(review: DamageReview & Partial<AreaSpellReview>,
   for (const field of counters) {
     const option = offers.find(row => row.actorId === field.actorId);
     if (!option?.slots.includes(field.slot) || (option.player && option.choice !== field.slot)) {
-      throw new AreaSpellError("Choose a ready reaction using the exact slot offered by that player.");
+      throw new AreaSpellError("Choose a ready reaction using the exact option offered by that player.");
     }
   }
   if (targets.filter(row => row.save === "sculpt").length > (review.level ?? 0) + 1 ||
@@ -202,7 +202,7 @@ export function resolveAreaDamage(
     const cover = ruling?.cover ?? target.cover;
     if (ruling?.exclude || cover === "total") continue;
     validateSpellSheet(actor, inventory.get(actorId) ?? []);
-    const bonus = review.ability === "dexterity" && cover !== "none" ? dnd5eSrdCoverBonus(cover).dexteritySaveBonus : 0;
+    const bonus = !target.ignoresPartialCover && review.ability === "dexterity" && cover !== "none" ? dnd5eSrdCoverBonus(cover).dexteritySaveBonus : 0;
     const formula = target.saveFormula;
     if (!formula) throw changedSpell();
     const save = check(review.dc, ruling?.save, !!target.automaticFailure, () =>

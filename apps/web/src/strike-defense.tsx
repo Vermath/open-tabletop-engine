@@ -7,7 +7,8 @@ type Answer = Pick<StrikeDefenseInput, "choice" | "slot">;
 const choiceLabels: Record<StrikeDefenseChoice, string> = {
   shield: "Shield", deflect: "Deflect Attacks", dodge: "Uncanny Dodge", pass: "Pass",
 };
-const slotName = (slot: number | "pact") => slot === "pact" ? "Pact Magic" : "Level " + slot;
+const slotName = (slot: StrikeDefense["shieldSlots"][number]) =>
+  slot === "feature" ? "Feature use · no slot" : slot === "pact" ? "Pact Magic" : "Level " + slot;
 
 export function StrikeDefenseCard({ defense, decideForPlayer, busy, stale, reply }: {
   defense: StrikeDefense;
@@ -27,7 +28,9 @@ export function StrikeDefenseCard({ defense, decideForPlayer, busy, stale, reply
     <p role="status">Combat changed. The GM must reject this strike and review a new attack.</p>
   </section>;
   const choices: Array<[StrikeDefenseChoice, string]> = [];
-  if (defense.shieldSlots.length) choices.push(["shield", "+5 AC until the start of your next turn. Costs a spell slot."]);
+  const feature = defense.shieldSlots.includes("feature");
+  if (defense.shieldSlots.length) choices.push(["shield", "+5 AC until the start of your next turn. " +
+    (feature ? "Choose how to pay for Shield." : "Costs a spell slot.")]);
   if (defense.uncannyDodge) choices.push(["dodge", (decideForPlayer ? "The defender can see the attacker." : "I can see the attacker.") + " Halve the attack’s damage."]);
   if (defense.deflectFormula) choices.push(["deflect", "Reduce damage by " + defense.deflectFormula + ". Resolve a redirected attack manually."]);
   choices.push(["pass", "Keep the Reaction and take the hit."]);
@@ -38,7 +41,7 @@ export function StrikeDefenseCard({ defense, decideForPlayer, busy, stale, reply
     event.preventDefault();
     if (ready && choice && !answered) reply(choice === "shield" ? { choice, slot } : { choice });
   }}>
-    <p>Choose once. Only GM confirmation spends a Reaction or a slot.</p>
+    <p>Choose once. Only GM confirmation spends a Reaction or {feature ? "the selected resource" : "a slot"}.</p>
     {choices.map(([key, explanation]) => <div key={key}>
       <label>
         <input type="radio" name={id} checked={choice === key} disabled={busy}
@@ -46,7 +49,7 @@ export function StrikeDefenseCard({ defense, decideForPlayer, busy, stale, reply
         <span><strong>{choiceLabels[key]}</strong><small id={id + key}>{explanation}</small></span>
       </label>
       {key === "shield" && choice === key && <label className="strike-defense-slot">
-        Shield spell slot
+        {feature ? "Cast Shield with" : "Shield spell slot"}
         <select value={slot} disabled={busy}
           onChange={event => setSlot(defense.shieldSlots.find(s => String(s) === event.target.value))}>
           {defense.shieldSlots.map(value => <option key={value} value={value}>{slotName(value)}</option>)}

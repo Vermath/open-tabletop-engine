@@ -228,6 +228,38 @@ describe("actor sheet casting costs", () => {
 });
 
 describe("server-derived roll modes", () => {
+  it("distinguishes class copies in Actions without leaking formula placeholders or changing roll IDs", () => {
+    const multi = { ...actor, data: { ...actor.data, classes: [{ className: "Cleric", level: 2 }, { className: "Bard", level: 1 }] } };
+    const cleric = spell("healing-word", { preparedForClass: "Cleric", spellcastingAbility: "wisdom" });
+    const bard = { ...spell("healing-word", { preparedForClass: "Bard", spellcastingAbility: "charisma" }), id: "healing-word-bard" };
+    const items = [cleric, bard];
+    const rolls = dnd5eSrdSheet(multi, items).quickRolls;
+    const actions = actorActionOptions(multi, items, rolls).filter((option) => option.rollId.startsWith("spell-"));
+    expect(actions.map(({ rollId, label }) => [rollId, label])).toEqual([
+      [action, "Healing Word Healing · Cleric"], ["spell-healing-word-bard-healing", "Healing Word Healing · Bard"]
+    ]);
+    expect(actions.map(actorActionDiceFormula)).toEqual(["2d4+3", "2d4+0"]);
+    const current = actionRollDisplay(actions[1]!, rolls.find((roll) => roll.id === actions[1]!.rollId),
+      { rollId: actions[1]!.rollId, formula: "2d4+0+2d4" });
+    expect(current.description).toBe("Healing Word Healing: 2d4+0+2d4");
+    const single = actorActionOptions(multi, [cleric, { ...bard, data: { ...bard.data, prepared: false } }], rolls);
+    expect(single.find((row) => row.rollId === action)?.label).toBe("Healing Word Healing");
+  });
+
+  it("keeps class-specific utility labels and the Magic Initiate ability through sheet review", () => {
+    const charm = spell("charm-person", { preparedForClass: "Wizard", spellcastingAbility: "intelligence" });
+    const bard = { ...spell("charm-person", { preparedForClass: "Bard", spellcastingAbility: "charisma" }), id: "charm-bard" };
+    const gift = spell("healing-word", { originFeat: "Magic Initiate (Cleric)", spellcastingAbility: "intelligence" });
+    const items = [charm, bard, gift];
+    const rolls = dnd5eSrdSheet(actor, items).quickRolls;
+    const actions = actorActionOptions(actor, items, rolls);
+    expect(actions.filter((row) => row.rollId.endsWith("-effect")).map((row) => row.label))
+      .toEqual(expect.arrayContaining(["Charm Person Effect · Wizard", "Charm Person Effect · Bard"]));
+    const local = actions.find((row) => row.rollId === action)!;
+    expect(local.description).toBe("Healing Word Healing: 2d4+1");
+    expect(actionRollDisplay(local, rolls.find((roll) => roll.id === action)).description).toBe(local.description);
+  });
+
   it("keeps the true formula and source on actions, including target-specific cancellation", () => {
     const strike = { rollId: "item-lance-attack", description: "Lance Attack: 1d20+4", label: "Lance Attack" };
     const quick = { id: strike.rollId, label: strike.label, formula: "2d20kl1+4", metadata: { d20Mode: "disadvantage", disadvantageSources: ["Poisoned"] } };

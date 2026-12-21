@@ -8981,7 +8981,7 @@ const componentSchemas = {
       undo: schemaRef("DndRulesMutationUndoDescriptor"),
     },
   },
-  StrikeDefenseSlot: { oneOf: [{ type: "integer", minimum: 1, maximum: 9 }, { type: "string", enum: ["pact"] }] },
+  StrikeDefenseSlot: { oneOf: [{ type: "integer", minimum: 1, maximum: 9 }, { type: "string", enum: ["pact", "feature"] }] },
   StrikeDefenseChoice: { type: "string", enum: ["pass", "shield", "dodge", "deflect"] },
   StrikeDefense: {
     type: "object", additionalProperties: false,

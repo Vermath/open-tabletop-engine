@@ -1338,7 +1338,7 @@ export function dnd5eSrdSpellEntries(): Array<Omit<GenericFantasyCompendiumEntry
       type: "spell",
       name: "Ray of Frost",
       summary: "Evocation cantrip that makes a ranged spell attack for cold damage and slows the target.",
-      data: { level: 0, school: "evocation", action: "action", range: "60 ft", classes: ["sorcerer", "wizard"], duration: "instantaneous", attackType: "ranged spell", damageFormula: "1d8", cantripScaling: { 5: "2d8", 11: "3d8", 17: "4d8" }, damageType: "cold", speedReductionFt: 10, speedReductionDuration: "until the start of your next turn", source: DND_5E_SRD_VERSION }
+      data: { level: 0, school: "evocation", action: "action", range: "60 ft", classes: ["sorcerer", "wizard"], duration: "instantaneous", attackType: "ranged spell", spellAttack: true, damageFormula: "1d8", cantripScaling: { 5: "2d8", 11: "3d8", 17: "4d8" }, damageType: "cold", speedReductionFt: 10, speedReductionDuration: "until the start of your next turn", source: DND_5E_SRD_VERSION }
     },
     {
       id: "regenerate",
@@ -1478,7 +1478,7 @@ export function dnd5eSrdSpellEntries(): Array<Omit<GenericFantasyCompendiumEntry
       type: "spell",
       name: "Shocking Grasp",
       summary: "Evocation cantrip that makes a melee spell attack for lightning damage and blocks opportunity attacks.",
-      data: { level: 0, school: "evocation", action: "action", range: "touch", classes: ["sorcerer", "wizard"], duration: "instantaneous", attackType: "melee spell", damageFormula: "1d8", cantripScaling: { 5: "2d8", 11: "3d8", 17: "4d8" }, damageType: "lightning", blocksOpportunityAttacksUntil: "start of target's next turn", source: DND_5E_SRD_VERSION }
+      data: { level: 0, school: "evocation", action: "action", range: "touch", classes: ["sorcerer", "wizard"], duration: "instantaneous", attackType: "melee spell", spellAttack: true, damageFormula: "1d8", cantripScaling: { 5: "2d8", 11: "3d8", 17: "4d8" }, damageType: "lightning", blocksOpportunityAttacksUntil: "start of target's next turn", source: DND_5E_SRD_VERSION }
     },
     {
       id: "silent-image",

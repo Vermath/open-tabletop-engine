@@ -1,12 +1,12 @@
 import type { StrikeDefense, StrikeDefenseInput } from "@open-tabletop/api-contracts";
-import type { Actor, Combat, CombatAction, Item } from "@open-tabletop/core";
+import type { Actor, Combat, CombatAction } from "@open-tabletop/core";
 import {
-  abilityModifier, dnd5eSrdActorConditions, dnd5eSrdClassLevel, dnd5eSrdRuleReaction, dnd5eSrdShieldSpell,
+  abilityModifier, dnd5eSrdActorConditions, dnd5eSrdClassLevel, dnd5eSrdRuleReaction,
   resolveDnd5eSrdAction, type RulesActionResolutionResult,
 } from "@open-tabletop/system-sdk";
 import { dnd5eSrdResolutionWithConcentrationCleanups } from "./actor-action-resolution.js";
 import { calculationOverrideContextForActor, systemActionOptions } from "./actor-runtime.js";
-import { AreaSpellError, resolveShieldSpell } from "./area-spell-actions.js";
+import { shieldFor } from "./area-spell-actions.js";
 import { actorItems, canCampaign } from "./campaign-record-access.js";
 import { dndCharacterIsApproved } from "./dnd-character-review.js";
 import { rollFormulaWithFairness } from "./fair-dice.js";
@@ -26,18 +26,6 @@ import { canThreaten, describeWeaponTargeting, pendingWeaponTargetConflict, reso
 type Resolution = RulesActionResolutionResult;
 const changed = { error: "The strike, combatants or equipment changed. Review the attack again." };
 const unavailable = { error: "That defense is no longer available." };
-
-function shieldFor(store: StateStore, target: Actor, items: Item[], combat: Combat) {
-  for (const item of items) {
-    if (!dnd5eSrdShieldSpell(item)) continue;
-    try {
-      const spell = resolveShieldSpell(store, target, items, item, combat);
-      if (spell.slots.length) return spell;
-    } catch (error) {
-      if (!(error instanceof AreaSpellError)) throw error;
-    }
-  }
-}
 
 function participant(store: StateStore, campaignId: string, userId?: string) {
   const seat = userId && rulesReviewSeat(store, campaignId, userId);

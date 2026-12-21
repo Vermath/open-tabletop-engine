@@ -103,8 +103,8 @@ export function SpellReview(props: Props) {
 
   return <div className="spell-layout">
     {showMap ? <SpellMap scene={scene} caster={caster} snapshot={snapshot} visionStore={table.visionStore}
-      userId={table.seat.userId} point={aim.point} estimate={areaSpellMap(scene, caster, profile, aim.point, snapshot.tokens)}
-      overlay={review.directed && <AllocationOverlay caster={caster} targets={targets} />} />
+      userId={table.seat.userId} point={profile.pointLimit ? undefined : aim.point} pattern={!!profile.pointLimit} estimate={areaSpellMap(scene, caster, profile, aim.point, snapshot.tokens, aim.morePoints)}
+      overlay={aim.assignments && <AllocationOverlay caster={caster} targets={targets} />} />
       : <p role="status">{!valid ? "This cast is out of date." : "Open " + location?.name + " to see the placement."}</p>}
     <div className="spell-sidebar">
       <header>
@@ -114,7 +114,7 @@ export function SpellReview(props: Props) {
           review.formula + " " + review.damageType}{review.directed
           ? " per " + review.directed.unit : " · DC " + review.dc + " " + review.ability}</span>
         <span>{review.range ? +review.distance.toFixed(1) + " / " + review.range + " ft" : "From caster"}
-          {review.blocked && " · blocked path"}{review.obscured && " · obscured sight"}
+          {review.blocked && " · blocked aim"}{review.obscured && " · obscured sight"}
           {review.distance > review.range + 1e-7 && " · out of range"}</span>
       </header>
       {review.potent && <small>Potent Cantrip deals half damage on a miss or a successful save. Enter full damage for table dice.</small>}

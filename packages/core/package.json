@@ -27,6 +27,8 @@
     "dist/annotation-geometry.d.ts",
     "dist/area-spell-map.js",
     "dist/area-spell-map.d.ts",
+    "dist/area-spell-pattern.js",
+    "dist/area-spell-pattern.d.ts",
     "dist/combat-zone-geometry.js",
     "dist/combat-zone-geometry.d.ts",
     "dist/firing-lines.js",

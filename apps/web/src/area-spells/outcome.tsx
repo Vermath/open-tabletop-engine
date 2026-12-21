@@ -20,7 +20,7 @@ export function SpellOutcome({ result, review, applied, name }: {
     <p>{applied ? "Resolved." : "Preview only. Apply to commit."}{" "}
       {"casterId" in review && <>
         <bdi>{name(review.casterId)}</bdi> · {review.inCombat ? "Action" : "Outside initiative"} ·{" "}
-        {countered ? "No spell slot spent" : slotLabel(review.aim.slot)}
+        {countered && review.aim.slot !== "feature" ? "No spell slot spent" : slotLabel(review.aim.slot)}
       </>}
     </p>
     {attempts.map(attempt => <div className="spell-report" key={attempt.actorId}>

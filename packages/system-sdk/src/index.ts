@@ -90,6 +90,7 @@ import { normalizeDnd5eSrdCharacterImportFields } from "./dnd-character-import.j
 import { dnd5eSrdManagedEndTurnRepeatSaveSchedule } from "./dnd-advanced-mechanics.js";
 import { dnd5eSrdActorIsDead, dnd5eSrdExhaustionDeathData, normalizeConditionRecords, type NormalizedConditionRecord } from "./dnd-condition-lifecycle.js";
 import { consumableProblem } from "./dnd-consumable-use.js";
+import { dnd5eCantripScalingFormula, dnd5eSpellUsesAttack } from "@open-tabletop/api-contracts/dnd-spells";
 import { dnd5ePotionEffect, dnd5eTimedPotionId } from "@open-tabletop/api-contracts/dnd-gear";
 import { endDnd5eSrdPotionEffects } from "./dnd-effect-lifecycle.js";
 import * as dndRollIds from "./dnd-roll-identifiers.js";
@@ -2182,7 +2183,7 @@ function dnd5eSrdItemActionRolls(actor: Actor, actionItems: Item[], sources = ac
     const weapon = !spell && dnd5eSrdIsWeaponData(data);
     const monkWeapon = Boolean(weapon && context.martialArtsDie && dnd5eSrdIsMonkWeapon(data));
     const ability = weapon ? dnd5eSrdWeaponAttackAbility(actor, data, monkWeapon) : undefined;
-    if (spell && booleanValue(data.spellAttack)) {
+    if (spell && dnd5eSpellUsesAttack(data)) {
       spellAttackBonus ??= dnd5eSrdEquippedItemNumericBonus(actor, actionItems, "spellAttackBonus");
       attacks.push(dnd5eSrdSpellAttackRoll(actor, item, data, context, spellAttackBonus));
     } else if (ability && stringValue(data.damage)) {
@@ -2238,7 +2239,7 @@ function applyDnd5eSrdActionMetadata(actor: Actor, item: Item, roll: QuickRoll):
   const isDamage = effectKind === "damage";
   const isHealing = effectKind === "healing";
   const pairedAttackDamage = isDamage
-    && ((item.type !== "spell" && dnd5eSrdIsWeaponData(data) && Boolean(stringValue(data.damage))) || (item.type === "spell" && booleanValue(data.spellAttack)));
+    && ((item.type !== "spell" && dnd5eSrdIsWeaponData(data) && Boolean(stringValue(data.damage))) || (item.type === "spell" && dnd5eSpellUsesAttack(data)));
   let hasResolutionMetadata = false;
   if (isDamage) {
     if (isSecondaryDamage || pairedAttackDamage) {
@@ -2278,6 +2279,12 @@ function applyDnd5eSrdActionMetadata(actor: Actor, item: Item, roll: QuickRoll):
   if (isDamage || isHealing) {
     const action = stringValue(data.action);
     if (action) metadata.action = action;
+    // For saves and automatic hits the damage roll is the cast. An on-hit
+    // continuation was paid for by its attack and never offers a second use.
+    if (item.type === "spell" && !pairedAttackDamage && !isSecondaryDamage) {
+      const grant = stringValue(data.freeCastResource) ?? stringValue(data.speciesSpellResource);
+      if (grant) metadata.freeCastResource = grant;
+    }
   }
   if (isDamage && !isSecondaryDamage && item.type === "spell" && data.compendiumId === "divine-smite") {
     Object.assign(metadata, divineSmiteEffect());
@@ -2367,8 +2374,7 @@ function dnd5eSrdWeaponAttackRoll(actor: Actor, item: Item, data: Record<string,
 }
 
 function dnd5eSrdSpellAttackRoll(actor: Actor, item: Item, data: Record<string, unknown>, context: Dnd5eSrdActionContext, equippedBonus: ReturnType<typeof dnd5eSrdEquippedItemNumericBonus>): QuickRoll {
-  const className = stringValue(actor.data.class) || "Fighter";
-  const ability = stringValue(data.spellcastingAbility) || dndHomebrewCastingAbility(actor, className) || dnd5eSrdPrimaryAbility(className);
+  const ability = dnd5eSrdCastingAbility(actor, stringValue(data.spellcastingAbility));
   const { conditionRoll, proficiencyBonus } = context;
   const abilityBonus = genericFantasyAttributeModifier(actor, ability);
   const directBonus = numericValue(data.spellAttackBonus, 0);
@@ -7838,7 +7844,8 @@ export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): Rul
       };
     }
   }
-  if (!blocked && actionKind === "reaction" && requestedItem && usage?.consumed.some(({ type }) => type === "spellSlot" || type === "pactSlot")) {
+  if (!blocked && actionKind === "reaction" && requestedItem && usage?.consumed.some(({ type }) =>
+      type === "spellSlot" || type === "pactSlot" || (options.useFreeResource && type === "resource"))) {
     actorData = dnd5eSrdWithShield({ ...input.actor, data: actorData }, requestedItem, input.combat).data;
   }
   if (input.roll.id === DND_5E_SRD_ACTION_SURGE_ROLL_ID && usage && !blocked) {
@@ -11736,11 +11743,12 @@ function mysticNoirSkillModifier(actor: Actor, skill: string): number {
   return numericValue(skills?.[skill], 1);
 }
 
-function resolveGenericFantasyFormulaTokens(formula: string, actor: Actor): string {
+function resolveGenericFantasyFormulaTokens(formula: string, actor: Actor, data: Record<string, unknown>): string {
   return formula
     .replace(/([+-]?)@spellcasting\b/g, (_match, operator: string) => {
-      const className = stringValue(actor.data.class) || "";
-      const ability = actor.systemId === DND_5E_SRD_SYSTEM_ID ? dnd5eSrdPrimaryAbility(className) : className === "Mender" ? "wisdom" : "charisma";
+      const ability = actor.systemId === DND_5E_SRD_SYSTEM_ID
+        ? dnd5eSrdCastingAbility(actor, stringValue(data.spellcastingAbility))
+        : stringValue(actor.data.class) === "Mender" ? "wisdom" : "charisma";
       const modifier = genericFantasyAttributeModifier(actor, ability);
       const signedModifier = operator === "-" ? -modifier : modifier;
       return operator ? formatSignedNumber(signedModifier) : String(signedModifier);
@@ -11753,11 +11761,11 @@ function resolveGenericFantasyFormulaTokens(formula: string, actor: Actor): stri
 }
 
 function genericFantasyHealingFormula(actor: Actor, data: Record<string, unknown>, spellSlotLevel?: number): string {
-  const baseFormula = resolveGenericFantasyFormulaTokens(stringValue(data.healingFormula) ?? "0", actor);
+  const baseFormula = resolveGenericFantasyFormulaTokens(stringValue(data.healingFormula) ?? "0", actor, data);
   const spellLevel = Math.floor(numericValue(data.level, 0));
   const slotLevel = spellActionSlotLevel(spellLevel, spellSlotLevel);
   const upcastFormula = stringValue(data.upcastFormula);
-  let formula = spellLevel <= 0 || slotLevel <= spellLevel || !upcastFormula ? baseFormula : appendFormulaTerm(baseFormula, scaleDiceFormula(resolveGenericFantasyFormulaTokens(upcastFormula, actor), slotLevel - spellLevel));
+  let formula = spellLevel <= 0 || slotLevel <= spellLevel || !upcastFormula ? baseFormula : appendFormulaTerm(baseFormula, scaleDiceFormula(resolveGenericFantasyFormulaTokens(upcastFormula, actor, data), slotLevel - spellLevel));
   if (actor.systemId === DND_5E_SRD_SYSTEM_ID && spellLevel > 0 && dnd5eSrdHasLifeDisciple(actor)) {
     formula = appendFormulaTerm(formula, dnd5eSrdLifeSlotBonusFormula(slotLevel));
   }
@@ -11772,12 +11780,12 @@ function maximizeDiceTerms(formula: string): string {
 }
 
 function genericFantasyDamageFormula(actor: Actor, data: Record<string, unknown>, spellSlotLevel?: number, formulaKey = "damageFormula", upcastKey = "upcastFormula"): string {
-  const baseFormula = resolveGenericFantasyFormulaTokens(stringValue(data[formulaKey]) ?? "0", actor);
+  const baseFormula = resolveGenericFantasyFormulaTokens(stringValue(data[formulaKey]) ?? "0", actor, data);
   const spellLevel = Math.floor(numericValue(data.level, 0));
   const scaledBaseFormula = formulaKey === "damageFormula" && spellLevel <= 0 ? genericFantasyCantripDamageFormula(actor, data, baseFormula) : baseFormula;
   const slotLevel = spellActionSlotLevel(spellLevel, spellSlotLevel);
   const upcastFormula = stringValue(data[upcastKey]);
-  let formula = spellLevel <= 0 || slotLevel <= spellLevel || !upcastFormula ? scaledBaseFormula : appendFormulaTerm(scaledBaseFormula, scaleDiceFormula(resolveGenericFantasyFormulaTokens(upcastFormula, actor), slotLevel - spellLevel));
+  let formula = spellLevel <= 0 || slotLevel <= spellLevel || !upcastFormula ? scaledBaseFormula : appendFormulaTerm(scaledBaseFormula, scaleDiceFormula(resolveGenericFantasyFormulaTokens(upcastFormula, actor, data), slotLevel - spellLevel));
   const bonus = formulaKey === "damageFormula" && dnd5eSrdEmpoweredEvocationBonusForSpell(actor, data);
   return bonus ? appendFormulaTerm(formula, String(bonus)) : formula;
 }
@@ -11791,14 +11799,8 @@ export function dnd5eSrdEmpoweredEvocationBonusForSpell(actor: Actor, data: Item
 }
 
 function genericFantasyCantripDamageFormula(actor: Actor, data: Record<string, unknown>, baseFormula: string): string {
-  const scaling = recordValue(data.cantripScaling);
-  const actorLevel = dnd5eSrdCharacterLevel(actor);
-  for (const level of [17, 11, 5]) {
-    if (actorLevel < level) continue;
-    const formula = stringValue(scaling[`level${level}`]);
-    if (formula) return resolveGenericFantasyFormulaTokens(formula, actor);
-  }
-  return baseFormula;
+  const formula = dnd5eCantripScalingFormula(data, dnd5eSrdCharacterLevel(actor));
+  return formula ? resolveGenericFantasyFormulaTokens(formula, actor, data) : baseFormula;
 }
 
 function dnd5eSrdSpeciesResourceAction(rollId: string): { key: string; label: string } | undefined {
@@ -13842,9 +13844,15 @@ function dnd5eSrdRogueSaveDc(actor: Actor): number {
   return 8 + dnd5eSrdProficiencyBonus(actor) + genericFantasyAttributeModifier(actor, "dexterity");
 }
 
-function dnd5eSrdSpellSaveDc(actor: Actor, abilityOverride?: string): number {
+/** A class, species or feat can grant a spell using a different ability
+ * from the character's first class. Attacks, saves and dice must agree. */
+function dnd5eSrdCastingAbility(actor: Actor, abilityOverride?: string): string {
   const className = stringValue(actor.data.class) || "Fighter";
-  return 8 + dnd5eSrdProficiencyBonus(actor) + genericFantasyAttributeModifier(actor, abilityOverride || dndHomebrewCastingAbility(actor, className) || dnd5eSrdPrimaryAbility(className));
+  return abilityOverride || dndHomebrewCastingAbility(actor, className) || dnd5eSrdPrimaryAbility(className);
+}
+
+function dnd5eSrdSpellSaveDc(actor: Actor, abilityOverride?: string): number {
+  return 8 + dnd5eSrdProficiencyBonus(actor) + genericFantasyAttributeModifier(actor, dnd5eSrdCastingAbility(actor, abilityOverride));
 }
 
 function dnd5eSrdAttacksPerAction(actor: Actor): number {

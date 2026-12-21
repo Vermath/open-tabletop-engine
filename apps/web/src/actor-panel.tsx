@@ -1,4 +1,5 @@
 import { weaponStrikeOption } from "./weapon-strike.js";
+import { dnd5eSpellUsesAttack } from "@open-tabletop/api-contracts/dnd-spells";
 import { dnd5eAbilities, type Dnd5eSrdSpellClass } from "@open-tabletop/api-contracts/domain-types";
 import { useFocusAfterRender } from "./use-focus-after-render.js";
 import { SpellbookLauncher } from "./spellbook/launcher.js";
@@ -1113,7 +1114,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
       {!actionContinuationSelectionRequired && <ActorActionCost plan={resourcePlan}
         consume={actionConsumeResources} disabled={!props.canUseAction} onChange={selectActionResource} />}
       {props.canUseAction && previewAction && !availableActionContinuations.length && <AreaSpellLauncher
-        item={actorItems.find((item) => previewAction.rollId === "spell-" + item.id + (item.data.spellAttack ? "-attack" : "-damage"))}
+        item={actorItems.find((item) => previewAction.rollId === "spell-" + item.id + (dnd5eSpellUsesAttack(item.data) ? "-attack" : "-damage"))}
         slot={resourcePlan.control?.kind === "cast" ? resourcePlan.control.selected.value : undefined}
         quickRoll={selectedQuickRoll} />}
     </div>

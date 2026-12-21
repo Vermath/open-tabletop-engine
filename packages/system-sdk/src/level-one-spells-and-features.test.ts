@@ -1,5 +1,8 @@
+import type { Actor, Item } from "@open-tabletop/api-contracts";
 import { describe, expect, it } from "vitest";
 import {
+  dnd5eSrdActionFormula,
+  dnd5eSrdActionRolls,
   dnd5eSrdApplyCharacterOrigins,
   dnd5eSrdCharacterOrigins,
   dnd5eSrdCharacterTemplate,
@@ -164,6 +167,31 @@ describe("D&D SRD level-one spell and feature choices", () => {
     expect(spellItems(build).find((item) => item.entryId === "comprehend-languages")?.data?.preparationMode).toBe("spellbook");
     expect(spellItems(build).find((item) => item.entryId === "comprehend-languages")?.data?.known).toBeUndefined();
     expect(spellItems(build).find((item) => item.entryId === "acid-splash")?.data).toEqual(expect.objectContaining({ known: true, alwaysPrepared: true, preparationMode: "known" }));
+  });
+
+  it("uses the chosen Magic Initiate ability for a free cast and higher-slot healing", () => {
+    const wizard = dnd5eSrdCharacterTemplate("wizard")!;
+    const options = validOptions("wizard", "acolyte", {
+      backgroundMagicInitiateCantrips: ["guidance", "thaumaturgy"],
+      backgroundMagicInitiateSpell: "healing-word", backgroundMagicInitiateAbility: "charisma"
+    });
+    expect(dnd5eSrdValidateLevelOneCharacterCreation(wizard, options)).toEqual({ ok: true, issues: [] });
+    const build = dnd5eSrdApplyCharacterOrigins(wizard, options);
+    const grant = spellItems(build).find((item) => item.entryId === "healing-word")!;
+    const stamp = { campaignId: "table", systemId: "dnd-5e-srd", createdAt: "2026-12-20T00:00:00Z", updatedAt: "2026-12-20T00:00:00Z" };
+    const actor: Actor = {
+      ...stamp, id: "mage", type: "character", name: "Mage", permissions: {},
+      data: { ...build.data, level: 3, classes: [{ className: "Wizard", level: 3 }],
+        attributes: { intelligence: 18, wisdom: 12, charisma: 8 }, spellSlots: { level2: { current: 2, max: 2 } } }
+    };
+    const spell: Item = {
+      ...stamp, actorId: actor.id, id: "gift", name: "Healing Word", type: "spell",
+      data: { ...dnd5eSrdCompendiumEntry(grant.entryId)!.data, ...grant.data }
+    };
+    const roll = "spell-gift-healing";
+    expect(dnd5eSrdActionRolls(actor, [spell]).find(({ id }) => id === roll)?.formula).toBe("2d4-1");
+    expect(dnd5eSrdActionFormula(actor, [spell], roll, { useFreeResource: true })).toBe("2d4-1");
+    expect(dnd5eSrdActionFormula(actor, [spell], roll, { spellSlotLevel: 2 })).toBe("2d4-1+2d4");
   });
 
   it("persists background and Human Magic Initiate choices with separate Long Rest free-cast pools", () => {

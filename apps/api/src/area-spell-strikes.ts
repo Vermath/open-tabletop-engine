@@ -29,7 +29,7 @@ export function validateStrikeRulings(
   for (const { actorId, slot } of shields) {
     const offer = directed.shields.find(row => row.actorId === actorId);
     if (!prior?.shieldTargets?.includes(actorId) || !offer?.slots.includes(slot) || (offer.player && offer.choice !== slot)) {
-      throw new AreaSpellError("Review the hit and confirm an available Shield slot with its owner.");
+      throw new AreaSpellError("Review the hit and confirm an available Shield payment with its owner.");
     }
   }
   for (const { actorId, strikes = [] } of choices) {

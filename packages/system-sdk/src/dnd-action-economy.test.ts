@@ -1,5 +1,6 @@
 import type { Actor, Combat, Item } from "@open-tabletop/api-contracts";
 import { describe, expect, it } from "vitest";
+import { dnd5eSrdShieldActive } from "./dnd-shield.js";
 import { advanceDnd5eSrdCombatRules, dnd5eSrdActionClassificationIssues, dnd5eSrdActionKind, dnd5eSrdActionRolls, dnd5eSrdClassFeatureRolls, dnd5eSrdMonsterActionRolls, dnd5eSrdQuickRolls, dnd5eSrdSpeciesTraitRolls, resolveDnd5eSrdAction } from "./index.js";
 
 const updatedAt = "2026-07-15T20:00:00.000Z";
@@ -350,6 +351,34 @@ describe("D&D standard Action economy", () => {
     const damage = dnd5eSrdActionRolls(actor, [mark]).find((roll) => roll.id === `spell-${mark.id}-damage`)!;
     expect(damage.metadata).toMatchObject({ action: "bonus" });
     expect(dnd5eSrdActionKind(damage)).toBe("bonusAction");
+  });
+
+  it("offers a grant on the roll that pays for a spell, never a damage continuation", () => {
+    const shared = { level: 1, action: "action", prepared: true, freeCastResource: "backgroundMagicInitiate" };
+    const missiles = actionItem("magic-missile", "spell", { ...shared, damageFormula: "3d4+3" });
+    const bolt = actionItem("guiding-bolt", "spell", { ...shared, damageFormula: "4d6", spellAttack: true });
+    const rolls = dnd5eSrdActionRolls(fighter(), [missiles, bolt]);
+    const grant = (id: string) => rolls.find(roll => roll.id === "spell-" + id)!.metadata?.freeCastResource;
+    expect(grant("magic-missile-damage")).toBe("backgroundMagicInitiate");
+    expect(grant("guiding-bolt-attack")).toBe("backgroundMagicInitiate");
+    expect(grant("guiding-bolt-damage")).toBeUndefined();
+  });
+
+  it("applies Shield only after paying a granted use and does not count it as a slot", () => {
+    const actor = fighter({ resources: { backgroundMagicInitiate: { current: 1, max: 1, recovery: "long" } } });
+    const spell = actionItem("shield", "spell", {
+      level: 1, action: "reaction", effectArmorClassBonus: 5, blocksDamageFrom: ["magic-missile"],
+      prepared: true, freeCastResource: "backgroundMagicInitiate",
+    });
+    const roll = dnd5eSrdActionRolls(actor, [spell]).find((candidate) => candidate.id === "spell-shield-effect")!;
+    const input = { actor, items: [spell], roll, combat: combat() };
+    const noCost = resolveDnd5eSrdAction(input);
+    expect(dnd5eSrdShieldActive(afterSource(actor, noCost), input.combat)).toBe(false);
+    const paid = resolveDnd5eSrdAction({ ...input, options: { commit: true, consumeResources: true, useFreeResource: true } });
+    expect(paid.blocked).toBeUndefined();
+    expect(paid.resourceConsumption).toMatchObject([{ type: "resource", key: "backgroundMagicInitiate", remaining: 0 }]);
+    expect(dnd5eSrdShieldActive(afterSource(actor, paid), input.combat)).toBe(true);
+    expect(dnd5eSrdShieldActive(actor, input.combat)).toBe(false);
   });
 
   it("preserves simple spell healing casting times and reaction spell effects", () => {
