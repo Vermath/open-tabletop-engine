@@ -5,6 +5,7 @@ import type { StrikeDefenseInput } from "@open-tabletop/api-contracts";
 import { nextCombatTurnPosition, combatTurnCombatant } from "./combat-order.js";
 import { hasCurrentCombatReview } from "./combat-conflict.js";
 import { MonsterRecharge } from "./monster-recharge.js";
+import { pendingMonsterDamage } from "./monster-damage.js";
 import type { Actor, AuditLog, Combat, CombatAction, CombatLegendaryActionPrompt, Dnd5eSrdCombatVitalsKind, DndRulesMutationUndoDescriptor, MapAsset, Token } from "@open-tabletop/core";
 import { actorPortraitImage, Portrait } from "./actor-identity.js";
 import { EncounterRewards, type RewardControls } from "./encounter-rewards.js";
@@ -106,6 +107,7 @@ export function CombatPanel(props: RewardControls & { campaignId: string; curren
               {pendingActions.map((action) => {
                 const actionPending = pendingControls.has(`action:${action.id}`);
                 const strike = props.canManage && weaponStrikeReceipt(action.resolution);
+                const split = props.canManage && pendingMonsterDamage(action.resolution);
                 const defense = defenseForSeat(action, props.actors, props.currentUserId, props.canManage);
                 const waitingForDefense = Boolean(defense && !defense.choice);
                 const staleAction = action.expectedCombatUpdatedAt !== props.combat?.updatedAt;
@@ -125,6 +127,7 @@ export function CombatPanel(props: RewardControls & { campaignId: string; curren
                       {strike.concentration && <p>{strike.concentration}</p>}
                       {action.rolls.map((roll, index) => <small key={index}>{roll.label} · {roll.formula} = {roll.total}</small>)}
                     </> : (action.resultSummary || !defense?.summary) && <p>{action.resultSummary ?? combatActionRollSummary(action)}</p>}
+                    {split && <small>{split}</small>}
                     {staleAction && !defense && <p role="status">This review has expired. {props.canManage ? "Reject it and request a new action if needed." : "Ask the GM to reject it before trying again."}</p>}
                     {defense && props.combat && <StrikeDefenseCard
                       key={JSON.stringify([props.currentUserId, props.combat.updatedAt, action.id, decideForPlayer])}

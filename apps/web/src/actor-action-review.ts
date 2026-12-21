@@ -2,7 +2,7 @@ import type { Actor, CombatAction, DndControlledCreatureActionHandoff, DndRulesM
 import type { ConsequenceReviewItem, ConsequenceReviewRequest, ConsequenceReviewSection } from "./consequence-review.js";
 import { actionRuleSource, rulesBoundaryFromAction } from "./rules-support-boundary.js";
 import { formatNumber, numericValue, recordValue, titleCaseLabel } from "./sheet-format.js";
-import { monsterDamageFormula, monsterDamageParts } from "./monster-damage.js";
+import { monsterDamageReview } from "./monster-damage.js";
 import { damageChangeValue, damageImpact } from "./typed-damage-receipt.js";
 import { concentrationCheck } from "./typed-damage-plan.js";
 import type { TemplateHit } from "./templates/damage.js";
@@ -266,19 +266,8 @@ export function actorActionConsequenceReview(
       : `${roll.formula} = ${formatNumber(roll.total)}`,
     detail: roll.targetActorId ? `Target: ${actorNameFor(roll.targetActorId)}` : undefined
   }));
-  const metadata = resolution.action?.metadata;
-  const parts = monsterDamageParts(resolution.rollId ?? resolution.rolls?.[0]?.rollId, metadata);
-  const amounts = recordValue(metadata?.damageBreakdown);
-  if (parts && Object.keys(amounts).length === parts.length && parts.every(({ damageType }) => {
-    const amount = amounts[damageType];
-    return typeof amount === "number" && Number.isSafeInteger(amount) && amount >= 0;
-  })) {
-    rollItems.push({
-      label: "Before defenses",
-      value: parts.map(({ damageType }) => amounts[damageType] + " " + damageType).join(" + "),
-      detail: monsterDamageFormula(parts)
-    });
-  }
+  const split = monsterDamageReview(resolution);
+  if (split) rollItems.push({ label: "Before defenses", value: split.before, detail: split.formula });
   const targetIds = unique([
     ...(resolution.rolls ?? []).flatMap((roll) => roll.targetActorId ? [roll.targetActorId] : []),
     ...(resolution.effects ?? []).map((effect) => effect.targetActorId),
@@ -299,9 +288,7 @@ export function actorActionConsequenceReview(
     ? `HP ${formatNumber(hp.before)} → ${formatNumber(hp.after)}` : "";
   const effectItems = (resolution.effects ?? []).map((effect) => {
     const detail = effect.before !== undefined || effect.after !== undefined ? `${displayValue(effect.before)} to ${displayValue(effect.after)}${effect.duration ? `; ${effect.duration}` : ""}` : effect.duration;
-    const defenses = parts && effect.type === "damage" ? parts.flatMap(({ damageType }) =>
-      (["resistance", "immunity", "vulnerability"] as const).filter((kind) => effect[kind]?.includes(damageType))
-        .map((kind) => damageType + " " + kind)) : [];
+    const defenses = split && effect.type === "damage" ? split.defenses(effect) : [];
     return {
       label: `${effect.type} - ${actorNameFor(effect.targetActorId)}`,
       value: effect.amount !== undefined ? `${formatNumber(effect.amount)}${effect.damageType ? ` ${effect.damageType}` : ""}` : effect.conditionName ?? effect.effectChoice ?? "Structured effect",

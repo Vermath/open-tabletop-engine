@@ -18,6 +18,8 @@ After a Giant Spider hits, select **Bite Damage** for that target. The sheet sho
 
 The same flow works for 88 attacks across 84 SRD stat blocks. The server checks the original attack against the catalog and records both amounts in `resolution.action.metadata.damageBreakdown`. Confirmation reuses the reviewed dice. Older sheets qualify when the original action still matches. The separate attack and damage steps let the GM check the hit first.
 
+When a player sends the roll for approval, **Combat → Pending combat actions** shows the GM the rolled amounts, the defenses that applied and the target’s HP change. If equipment changes before confirmation, reject the outdated request and review the damage again.
+
 If the action needs a save or another ruling, uses a modified formula, or lacks a verified split, roll the damage and use **Reviewed typed damage** to enter each amount. The combined total alone cannot establish what an immunity blocks.
 
 ## Recharge

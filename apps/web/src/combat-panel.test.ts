@@ -44,6 +44,38 @@ describe("combatant draft editing", () => {
     expect(source).not.toContain("console.error");
   });
 
+  it("shows both rolled amounts and applied defenses only in the GM's pending damage review", () => {
+    const combat = testCombat();
+    const hit = { type: "damage", targetActorName: "Scout", amount: 3, before: 30, after: 27,
+      resistance: ["piercing"], immunity: ["poison"] };
+    const resolution = {
+      rollId: "monster-bite-damage",
+      action: { metadata: {
+        damageComponents: [{ formula: "1d8+3", damageType: "piercing" }, { formula: "2d6", damageType: "poison" }],
+        damageBreakdown: { piercing: 7, poison: 5 }
+      } },
+      effects: [hit]
+    };
+    combat.actions = [{
+      id: "bite", actorId: "spider", actorName: "Spider", campaignId: combat.campaignId, combatId: combat.id,
+      rollId: resolution.rollId, actionLabel: "Bite Damage", targetActorIds: ["b"], applyEffect: true, consumeResources: true,
+      requestedByUserId: "player", status: "pending_gm", actorUpdates: [], rolls: [], preparedPreviewKey: "review",
+      expectedCombatUpdatedAt: combat.updatedAt, expectedActorUpdatedAt: {}, expectedItemUpdatedAt: {}, resolution,
+      createdAt: combat.updatedAt, updatedAt: combat.updatedAt
+    }];
+    const panel = (canManage: boolean) => {
+      const props: Partial<Parameters<typeof CombatPanel>[0]> = {
+        combat, campaignId: combat.campaignId, currentUserId: canManage ? "gm" : "player", canManage,
+        actors: [], tokens: [], recentCombats: [], auditLogs: [], portraits: new Map()
+      };
+      return renderToStaticMarkup(createElement(CombatPanel, props as Parameters<typeof CombatPanel>[0]));
+    };
+    expect(panel(true)).toContain("Scout · 7 piercing + 5 poison before defenses · piercing resistance · poison immunity · 30 → 27 HP");
+    expect(panel(false)).not.toMatch(/poison immunity|piercing resistance|30 → 27 HP|before defenses/);
+    combat.actions[0]!.resolution = { ...resolution, effects: [{ type: "damage", amount: 3 }] };
+    expect(panel(true)).toContain("7 piercing + 5 poison before defenses</small>");
+  });
+
   it("offers only Reject for a GM when Undo restores a pending review from an earlier revision", () => {
     const combat = testCombat();
     combat.actions = [{
