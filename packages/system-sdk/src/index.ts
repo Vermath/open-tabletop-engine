@@ -8572,7 +8572,17 @@ function dnd5eSrdApplyRechargeResolution(
     if (!Number.isInteger(check) || check < 1 || check > 6) {
       return { data, blocked: { code: "recharge_check_invalid", reason: "Recharge checks must be whole-number d6 results from 1 to 6." }, warnings, auditEvents };
     }
+    if (turn && current.spentCombatId === turn.id && numericValue(current.spentRound, 0) >= turn.round) {
+      return { data, blocked: { code: "recharge_unavailable", reason: roll.label + " was already spent this turn." }, warnings, auditEvents };
+    }
     available = check >= (profile.minimumRoll ?? 7) && check <= (profile.maximumRoll ?? 6);
+    const prior = recordValue(current.turnCheck);
+    const replacing = turn && prior.combatId === turn.id && prior.round === turn.round && typeof prior.total === "number";
+    if (available) {
+      if (replacing) current.turnCheck = { ...prior, tableRoll: check };
+      warnings.push("GM table roll · " + check + " on 1d6" + (replacing ? " replaces the host’s " + prior.total : "") +
+        ". This recharges and spends " + roll.label + "." + (replacing ? " The original die record stays unchanged." : ""));
+    }
     Object.assign(current, { recharge, available, lastCheck: check, checkedAt: now });
     rechargeState[roll.id] = current;
     auditEvents.push({

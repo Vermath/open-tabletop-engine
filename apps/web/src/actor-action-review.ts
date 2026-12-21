@@ -137,6 +137,7 @@ export function actorActionRequest(
     ...(options.ritualCast !== undefined ? { ritualCast: options.ritualCast } : {}),
     ...(options.usePactSlot !== undefined ? { usePactSlot: options.usePactSlot } : {}),
     ...(options.lightExtraAttack ? { lightExtraAttack: true } : {}),
+    ...(options.rechargeCheck !== undefined ? { rechargeCheck: options.rechargeCheck } : {}),
     ...(options.sneakAttackEligible !== undefined ? { sneakAttackEligible: options.sneakAttackEligible } : {}),
     ...(options.weaponTargeting ? { weaponTargeting: options.weaponTargeting } : {}),
     ...(options.strike ? { strike: true } : {}),

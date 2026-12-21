@@ -90,6 +90,37 @@ describe("monster recharge at the start of a turn", () => {
     expect((await t.advance(1)).statusCode).toBe(200);
     expect(t.generated).toHaveBeenCalledTimes(1);
     expect((await t.prepare()).json().message).toMatch(/not recharged/);
+    const forced = await t.post(postRock, {
+      prepare: true, rollId: attack, targetActorId: "hero", rechargeCheck: 6, expectedUpdatedAt: t.ape.updatedAt,
+    });
+    expect(forced.statusCode).toBe(409);
+    expect(forced.json().message).toMatch(/already spent this turn/);
+  });
+
+  it("reviews a GM table die without changing the original check or spending it twice", async () => {
+    const t = await encounter();
+    t.generated.mockImplementationOnce(formula => fair(formula, { serverSeed: "recharge-0" }));
+    expect((await t.advance(1)).statusCode).toBe(200);
+    const original = t.store.state.rolls.find(row => row.actorId === t.ape.id)!;
+    const expectedUpdatedAt = t.ape.updatedAt;
+    const tableDie = (rechargeCheck: number) => t.post(postRock, {
+      prepare: true, rollId: attack, targetActorId: "hero", expectedUpdatedAt, rechargeCheck,
+    });
+    expect((await tableDie(3)).statusCode).toBe(409);
+    const review = await tableDie(6);
+    expect(review.statusCode, review.body.slice(0, 200)).toBe(200);
+    expect(review.json().resolution.warnings).toContainEqual(expect.stringContaining("6 on 1d6 replaces the host’s 2"));
+    expect(t.ape.updatedAt).toBe(expectedUpdatedAt);
+    expect(t.ape.data.rulesEngine).toMatchObject({ recharge: { [rock]: { available: false, lastCheck: 2 } } });
+    const approval = { preparedPreviewKey: review.json().preparation.preparedPreviewKey, expectedUpdatedAt };
+    const receipt = await t.post(postRock, approval, gm, "physical-die");
+    expect(receipt.statusCode, receipt.body.slice(0, 200)).toBe(200);
+    expect((await t.post(postRock, approval, gm, "physical-die")).headers["idempotency-replayed"]).toBe("true");
+    expect(t.ape.data.rulesEngine).toMatchObject({ recharge: { [rock]: {
+      available: false, spentRound: 1, lastCheck: 6, turnCheck: { total: 2, rollId: original.id, succeeded: false, tableRoll: 6 },
+    } } });
+    expect((await t.read(gm, "/rolls/" + original.id + "/verify")).json()).toMatchObject({ verified: true, expected: { total: 2 } });
+    expect(t.store.state.rolls.filter(row => row.actorId === t.ape.id && row.formula === "1d6")).toHaveLength(1);
   });
 
   it.each([false, true])("checks an opening turn once without adding a false initiative roll (token start %s)", async fromTokens => {

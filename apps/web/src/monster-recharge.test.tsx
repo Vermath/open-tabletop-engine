@@ -1,6 +1,10 @@
 import type { Actor, Combat } from "@open-tabletop/core";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { createActionPreviewFingerprint } from "./action-preview-state.js";
+import { actorActionRequest } from "./actor-action-review.js";
+import { tableRechargeOffer } from "./actor-recharge.js";
+import type { ActorSheetQuickRoll } from "./actor-sheet-data.js";
 import { matchesRechargeDie, MonsterRecharge } from "./monster-recharge.js";
 
 const common = { campaignId: "lair", createdAt: "2026-01-01", updatedAt: "2026-01-02" };
@@ -40,5 +44,29 @@ describe("GM recharge receipt", () => {
       { expected: { total: 3 } }, { recomputed: { total: 2 } }, { recomputed: undefined }]) {
       expect(matchesRechargeDie({ ...result, ...changes }, "die", 5)).toBe(false);
     }
+  });
+
+  it("offers a ruling only for a spent d6 power on this turn, including the original cost of a rechargeable attack", () => {
+    const breath: ActorSheetQuickRoll = { id: "monster-fire-breath-damage", label: "Fire Breath Damage", formula: "1d6", metadata: { recharge: "5-6" } };
+    const offer = (changes = {}, roll = breath) => {
+      const value = { recharge: "5-6", available: false, turnCheck: { ...check, total: 2, succeeded: false }, ...changes };
+      const data = { rulesEngine: { recharge: { "monster-fire-breath-damage": value, "monster-gore-damage": value } } };
+      return tableRechargeOffer({ ...actor, data }, combat, roll);
+    };
+    expect(offer()).toEqual({ label: "Fire Breath", total: 2, threshold: "5-6" });
+    expect(offer({ available: true })).toBeUndefined();
+    expect(offer({ spentCombatId: combat.id, spentRound: combat.round })).toBeUndefined();
+    expect(offer({ recharge: "2/day" }, { ...breath, metadata: { recharge: "2/day" } })).toBeUndefined();
+    expect(offer({}, { ...breath, id: "monster-gore-damage", metadata: { ...breath.metadata, activation: "on-hit" } })).toBeUndefined();
+    expect(offer({}, { ...breath, id: "monster-gore-attack", label: "Gore Attack", metadata: { rechargeOnAttack: "5-6" } })?.label).toBe("Gore");
+  });
+
+  it("invalidates a preview on a new table roll and sends only an explicit ruling", () => {
+    const input = { campaignId: actor.campaignId, actorId: actor.id, actorUpdatedAt: actor.updatedAt, systemId: actor.systemId,
+      rollId: "monster-fire-breath-damage", targetActorId: "target", applyEffect: false, consumeResources: true };
+    const replace = { ...input, rechargeCheck: 6 };
+    expect(createActionPreviewFingerprint(input)).not.toBe(createActionPreviewFingerprint(replace));
+    expect(actorActionRequest(input.rollId, actor.updatedAt, replace, "gm_only")).toMatchObject({ rechargeCheck: 6 });
+    expect(actorActionRequest(input.rollId, actor.updatedAt, input, "gm_only")).not.toHaveProperty("rechargeCheck");
   });
 });

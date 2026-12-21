@@ -101,7 +101,7 @@ test("the GM resolves a last-chance legendary strike in a duel and recharges in 
 
 test("a spent Rock gets one private verified recharge check on the ape's next turn", async ({ page, browser }, info) => {
   test.slow();
-  await duel(page, browser, async ({ player, hero, monster, combat }) => {
+  await duel(page, browser, async ({ player, hero, monster, combat, url }) => {
     const next = page.getByRole("group", { name: "Turn controls" }).getByRole("button", { name: "Next turn" });
     const receipt = page.getByRole("region", { name: "Monster recharge" });
     await next.click();
@@ -120,6 +120,33 @@ test("a spent Rock gets one private verified recharge check on the ape's next tu
     const review = page.getByRole("dialog", { name: /^Review / });
     await review.getByRole("button", { name: "Commit exact action" }).click();
     await expect(review).toHaveCount(0);
+
+    // Correcting the round and turn order together doesn't run turn
+    // automation. The GM can supply a d6 already rolled at the table.
+    const current = (await (await page.request.get(url + "/combats")).json() as Combat[]).find(row => row.id === combat.id)!;
+    const corrected = await page.request.patch(tableApi + "/combats/" + combat.id, {
+      headers: { "idempotency-key": crypto.randomUUID() },
+      data: { expectedUpdatedAt: current.updatedAt, manualTurnOrder: true, round: 2, turnIndex: 1 },
+    });
+    await expect(corrected).toBeOK();
+    await expect(player.getByRole("heading", { name: "Round 2", exact: true })).toBeVisible();
+    await sheet.getByLabel("Choose an action", { exact: true }).selectOption("monster-rock-attack");
+    await preview.getByLabel("Action target actor").selectOption(hero.id);
+    const override = preview.getByText("Use a table roll for Rock", { exact: true });
+    await override.click();
+    const tableDie = preview.getByLabel("Recharge d6");
+    await tableDie.selectOption("6");
+    await expect(preview).toContainText("GM table roll · 6");
+    await override.click();
+    await expect(preview).toContainText("not recharged");
+    await override.click();
+    await expect(tableDie).toHaveValue("");
+    await tableDie.selectOption("6");
+    await preview.getByRole("button", { name: "Continue to final review for previewed action" }).click();
+    await expect(review).toContainText("GM table roll · 6");
+    await review.getByRole("button", { name: "Commit exact action" }).click();
+    await expect(review).toHaveCount(0);
+    await expect(override).toHaveCount(0);
 
     await selectInspectorPanel(page, "Combat");
     await next.click();

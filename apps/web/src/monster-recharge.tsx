@@ -49,6 +49,7 @@ export function MonsterRecharge({ combat, actor }: { combat: Combat; actor?: Act
         <strong>{label} · Recharge {range}</strong>
         <p>Rolled {total} on 1d6 · {succeeded ? "Recharged" : "Did not recharge"}
           {succeeded && entry.available === false ? " · Used again" : null}</p>
+        {typeof check.tableRoll === "number" && <p>GM table roll · {check.tableRoll} · Recharged and spent</p>}
       </div>
       <VerifyDie campaignId={actor.campaignId} label={label} rollId={rollId} total={total} />
     </article>;

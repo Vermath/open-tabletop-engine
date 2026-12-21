@@ -50,6 +50,7 @@ import { ActorTurnActions } from "./actor-turn-actions.js";
 import { ActorMultiattack } from "./actor-multiattack.js";
 import { actorActionPreviewRequiresInput, additionalActionWarnings, turnAllowance, type ActorActionResolutionPreview } from "./actor-action-review.js";
 import { HitFeatures, weaponFeatureScopes, useSneakAttack, useLightAttack } from "./actor-hit-features.js";
+import { useTableRecharge } from "./actor-recharge.js";
 import { useWeaponPath } from "./actor-weapon-map.js";
 import { actorActionResourcePlan, type ActorResourceDraft } from "./actor-action-resources.js";
 import { ActorActionCost } from "./actor-action-cost.js";
@@ -388,6 +389,10 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
     : {};
   const sneak = useSneakAttack(hit.sneak);
   const light = useLightAttack(selectedPreviewWeaponMasteryUse?.nickExtraAttack !== undefined ? undefined : hit.light);
+  const recharge = useTableRecharge(
+    showActionControls && props.canUseAction && canManageActorRules && viewer?.permissions.includes("combat.manage") ? readableActor : undefined,
+    props.combat, selectedQuickRoll, resourceScope,
+  );
   const actionPreviewFingerprint = showActionControls && props.actor && selectedPreviewAction && !actionContinuationSelectionRequired && !resourcePlan.problem && !weaponPath.problem
     ? createActionPreviewFingerprint({
         campaignId: props.campaignId,
@@ -403,6 +408,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
         ...weaponPath.input,
         ...sneak.input,
         ...light.input,
+        ...recharge.input,
         ...strikeInput,
         saveOutcomes: Object.keys(actionSaveOutcomes).length > 0 ? actionSaveOutcomes : undefined,
         effectChoice: actionEffectChoice || undefined,
@@ -525,6 +531,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
       ...weaponPath.input,
       ...sneak.input,
       ...light.input,
+      ...recharge.input,
       ...strikeInput,
       saveOutcomes: Object.keys(actionSaveOutcomes).length > 0 ? actionSaveOutcomes : undefined,
       effectChoice: actionEffectChoice || undefined,
@@ -1016,6 +1023,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
     ...weaponPath.input,
     ...sneak.input,
     ...light.input,
+    ...recharge.input,
     ...strikeInput,
   };
   const commitCurrentActionPreview = (): void => {
@@ -1093,6 +1101,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
       {weaponPath.control}
       {sneak.control}
       {light.control}
+      {recharge.control}
       {props.canUseAction && previewAction && <HitFeatures actor={props.actor} combat={props.combat}
         actions={actionOptions} targetId={actionTargetActorId} selected={previewAction.rollId} select={selectActionPreview} />}
       <small className="actor-effect-mode">{strikeActive ? "Roll damage only on a hit. Other owners’ sheets require GM approval." :

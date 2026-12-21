@@ -16,6 +16,7 @@ export interface ActorActionResourceInput {
   usePactSlot?: boolean;
   sneakAttackEligible?: boolean;
   lightExtraAttack?: boolean;
+  rechargeCheck?: number;
   weaponTargeting?: DndWeaponTargetingInput;
   strike?: boolean;
 }

@@ -18,7 +18,9 @@ Try the Ape’s **Rock Attack**. A hit or miss spends Rock during combat. Review
 
 The host checks each spent d6 power whose charge matches a current stat-block action. This includes opening turns in a new fight. A failed check waits for the next round. Stepping back and forward in the same round, retrying a request or reloading a sheet gives no extra chance. A Short or Long Rest restores these powers. Daily and rest-only counters keep their own schedules.
 
-The manager needs actor edit, private-sheet and dice permissions. The roll log is GM-only. The current check and availability are part of the private actor record. A GM using physical dice can supply an integer `rechargeCheck` from 1 to 6 in a normal reviewed actor roll. Custom recharge rules outside the supported ranges require a table ruling.
+To honor a physical die instead, go to **Actors → Actions** on the monster’s turn. Choose the spent power, open **Use a table roll** and select the d6 result. A successful ruling recharges and spends that power when you confirm the reviewed action. Closing the choice before review cancels the ruling. You cannot use it to spend a power twice this turn. The original roll remains verifiable.
+
+The manager needs actor edit, private-sheet and dice permissions. The roll log is GM-only. The current check and availability are part of the private actor record. A reviewed actor roll accepts an integer `rechargeCheck` from 1 to 6 for the table ruling. Custom recharge rules outside the supported ranges require manual resolution.
 
 ## Legendary turns
 
