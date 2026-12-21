@@ -34,6 +34,8 @@ For a separate copy, **Download plan** on Finish saves the name and choices in a
 
 **Interrupted rolls** can be recovered from a saved draft. Wait for the result before closing the creator. If the connection stalls, the form unlocks after 30 seconds. After a reload, choose **Resume saved draft** and return to **Background → Rolled**. **Retry score roll** asks for the original result. If the request never reached the host, the retry rolls once. Resuming alone never posts dice. After an interrupted reroll, **Keep previous scores** uses your last confirmed set. The recovery key stays in the draft and never goes into an exported plan.
 
+A new sign-in or a removed Chat post can prevent recovery. Check Chat with your GM. If the first roll is unavailable, **Clear pending roll** removes only the retry request from this device. Your other choices stay in the draft. Enter the original values under **Manual** or choose **Roll six scores** to make a new roll.
+
 **Drafts** stay in the current browser for this campaign and seat. Watch for the saved indicator before leaving. If another tab changed the draft or storage failed, keep this tab open while you resolve it. Previews send rules choices to the host without the character name or owner. They create no characters or rolls.
 
 ## API

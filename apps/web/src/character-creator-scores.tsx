@@ -6,6 +6,8 @@ import { classPriorities, suggestScores } from "./character-recommendations.js";
 import { manualScore, scoreLabels, swapCreatorScore, type ScoreChoices } from "./character-score-state.js";
 import { prettyOriginId } from "./sheet-format.js";
 
+export type ScoreRollError = { message: string; conflict?: boolean };
+
 interface ScoreEditorProps {
   templateId: string;
   method: Dnd5eAbilityScoreMethod;
@@ -15,8 +17,8 @@ interface ScoreEditorProps {
   onMethod(method: Dnd5eAbilityScoreMethod): void;
   onRoll?: () => void;
   rolling: boolean;
-  rollError: string;
-  onKeepPrevious?(): void;
+  rollError?: ScoreRollError;
+  onClearPending(): void;
 }
 
 function formatModifier(score: number) {
@@ -30,6 +32,7 @@ export function CharacterCreatorScores(props: ScoreEditorProps) {
   const pointBuy = choices["point-buy"];
   const spent = pointBuyCost(pointBuy);
   const rolled = choices.rolled;
+  const conflict = props.rollError?.conflict;
   const standard = choices["standard-array"];
   const methods = Object.keys(scoreLabels) as Dnd5eAbilityScoreMethod[];
   const priority = classPriorities(templateId)[0]!;
@@ -87,11 +90,14 @@ export function CharacterCreatorScores(props: ScoreEditorProps) {
     </p>
     {method === "rolled" && <>
       <div className="creator-score-commands">
-        {onRoll ? <button className="ghost-button" type="button" disabled={rolling} onClick={onRoll}>
+        {!onRoll && <p className="creator-note">Your seat cannot roll dice. Choose another method.</p>}
+        {onRoll && !conflict && <button className="ghost-button" type="button" disabled={rolling} onClick={onRoll}>
           <Dice5 aria-hidden="true" size={16} /> {rolling ? "Rolling…" : choices.pendingRollKey ? "Retry score roll" : rolled ? "Roll again" : "Roll six scores"}
-        </button> : <p className="creator-note">Your seat cannot roll dice. Choose another method.</p>}
-        {rolled && choices.pendingRollKey && !rolling && props.onKeepPrevious &&
-          <button className="ghost-button" type="button" onClick={props.onKeepPrevious}>Keep previous scores</button>}
+        </button>}
+        {choices.pendingRollKey && !rolling && (rolled || conflict) &&
+          <button className="ghost-button" type="button" onClick={props.onClearPending}>
+            {rolled ? "Keep previous scores" : "Clear pending roll"}
+          </button>}
         {rolled && <details>
           <summary tabIndex={0}>Show the dice</summary>
           <ol aria-label="Ability score dice">
@@ -104,9 +110,9 @@ export function CharacterCreatorScores(props: ScoreEditorProps) {
           </ol>
         </details>}
       </div>
-      {!rolling && choices.pendingRollKey && onRoll &&
+      {!rolling && !conflict && choices.pendingRollKey && onRoll &&
         <p className="creator-note" role="status">Retry to recover the same request. If it never reached the table, this rolls once.</p>}
-      {props.rollError && <p className="creator-error" role="alert">{props.rollError}</p>}
+      {props.rollError && <p className="creator-error" role="alert">{props.rollError.message}</p>}
       {rolled && <p className="creator-note" role="status">{choices.pendingRollKey ? "Previous scores" : "Kept scores"} {rolled.scoreRoll.dice.map(rolledScore).join(", ")}. Reassigning swaps two scores.</p>}
     </>}
     {method === "point-buy" && <div className="creator-budget">

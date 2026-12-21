@@ -65,7 +65,7 @@ If the host copied or deleted a campaign but could not load the next screen, cho
 
 ### Check a creation after a lost connection
 
-If you refresh the page before a private ability roll returns, choose **Resume saved draft** and **Retry score roll** on Background. Only the browser draft stores the retry key. The original dice stay in private Chat.
+If you refresh the page before a private ability roll returns, choose **Resume saved draft** and **Retry score roll** on Background. Only the browser draft stores the retry key. If the host can no longer recover the first roll, check private Chat before choosing **Clear pending roll**. Clearing the request keeps your draft, leaves Chat untouched and rolls no dice.
 
 If you lose the reply after creating a character, return to the creator, choose **Resume saved draft**, then **Check original submission**. The host checks for the same character, including any changes since the first save. A check cannot add another character or grant extra gear.
 

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { temporaryChat } from "./chat-fixture.js";
-import { expectCurrentCampaign, temporaryCampaign, watchForSentText } from "./table-seats.js";
+import { expectCurrentCampaign, prepareTableSeat, temporaryCampaign, watchForSentText } from "./table-seats.js";
 
 const creator = (page: Page) => page.getByRole("dialog", { name: "Character creator" });
 const preview = (panel: Locator) => panel.getByRole("region", { name: "Authoritative character sheet preview" });
@@ -199,7 +199,7 @@ test("a 320px GM can compare score methods, restore a recorded roll and create o
 
 type ScoreReceipt = { id: string; terms: { results: number[] }[]; replay?: string };
 
-async function checkPendingScoreRoll(page: Page, interruption: "close" | "reload" | "keep previous") {
+async function checkPendingScoreRoll(page: Page, interruption: "close" | "reload" | "keep previous" | "new session") {
   test.setTimeout(80_000);
   const table = "Tarn " + randomUUID().slice(0, 8);
   const campaign = await temporaryCampaign(page, table, "dnd-5e-srd");
@@ -233,6 +233,10 @@ async function checkPendingScoreRoll(page: Page, interruption: "close" | "reload
       if (request.method() !== "POST") return route.continue();
       const first = keys.push(request.headers()["idempotency-key"]) === 1;
       const response = await route.fetch();
+      if (interruption === "new session" && keys.length === 2) {
+        expect(response.status()).toBe(409);
+        return route.fulfill({ response });
+      }
       await expect(response).toBeOK();
       const { id, terms } = await response.json();
       receipts.push({ id, terms, replay: response.headers()["idempotency-replayed"] });
@@ -263,6 +267,7 @@ async function checkPendingScoreRoll(page: Page, interruption: "close" | "reload
       await page.getByRole("button", { name: "Keep draft and close", exact: true }).click();
       await expect(panel).toBeHidden();
     } else {
+      if (interruption === "new session") await prepareTableSeat(page, "gm");
       await page.reload({ waitUntil: "commit" });
       release();
       await expectCurrentCampaign(page, table);
@@ -270,12 +275,29 @@ async function checkPendingScoreRoll(page: Page, interruption: "close" | "reload
 
     await open.click();
     await page.getByRole("button", { name: "Resume saved draft", exact: true }).click();
-    if (interruption === "reload") {
+    let chosen = previous ?? original;
+    if (interruption === "new session") {
+      await expect(button("Clear pending roll")).toHaveCount(0);
+      await button("Retry score roll").click();
+      await expect(panel.getByRole("alert")).toContainText("Check Chat");
+      await button("Clear pending roll").click();
+      await expect(button("Next")).toBeDisabled();
+      await expect(button("Retry score roll")).toHaveCount(0);
+      await expect(button("Roll six scores")).toBeEnabled();
+      expect(keys).toEqual([keys[0], keys[0]]);
+      await button("Roll six scores").click();
+      await expect(panel).toContainText("Kept scores");
+      expect(keys[2]).toBeTruthy();
+      expect(keys[2]).not.toBe(keys[0]);
+      chosen = receipts[1]!;
+      expect(chosen.id).not.toBe(original.id);
+    } else if (interruption === "reload") {
       const retry = button("Retry score roll");
       await expect(retry).toBeEnabled();
       expect(keys).toHaveLength(1);
       await retry.click();
       await expect(panel).toContainText("Kept scores");
+      expect(keys).toEqual([keys[0], keys[0]]);
       expect(receipts[1]).toMatchObject({ id: original.id, terms: original.terms, replay: "true" });
     } else if (previous) {
       expect(previous.id).not.toBe(original.id);
@@ -290,8 +312,8 @@ async function checkPendingScoreRoll(page: Page, interruption: "close" | "reload
     await button("Create character").click();
     const response = await created;
     expect(response.ok()).toBe(true);
-    expect(keys).toEqual(interruption === "reload" ? [keys[0], keys[0]] : [keys[0]]);
-    const chosen = previous ?? original;
+    const attempts = { close: 1, reload: 2, "keep previous": 1, "new session": 3 };
+    expect(keys).toHaveLength(attempts[interruption]);
     expect((await response.json()).actor.data.origin).toMatchObject({
       abilityScoreMethod: "rolled", scoreRoll: { rollId: chosen.id, dice: chosen.terms.map(term => term.results) },
     });
@@ -312,4 +334,8 @@ test("a reload during ability rolling waits for an explicit retry and replays th
 
 test("the creator can keep earlier scores after an interrupted reroll without rolling again", async ({ page }) => {
   await checkPendingScoreRoll(page, "keep previous");
+});
+
+test("a new sign-in lets the creator clear an unrecoverable first roll without losing the draft", async ({ page }) => {
+  await checkPendingScoreRoll(page, "new session");
 });

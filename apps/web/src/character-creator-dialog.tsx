@@ -1,7 +1,7 @@
 import "./character-creator.css";
 import { dnd5eAbilities, dnd5eStandardArray } from "@open-tabletop/api-contracts/domain-types";
 import { characterScoreIssue, pointBuyBudget, pointBuyCost, rolledScore, type CharacterScoreRoll } from "@open-tabletop/api-contracts/character-scores";
-import { CharacterCreatorScores } from "./character-creator-scores.js";
+import { CharacterCreatorScores, type ScoreRollError } from "./character-creator-scores.js";
 import type { CharacterChoices, CharacterPlan, CharacterPlanChoices } from "@open-tabletop/api-contracts/character-plans";
 import { planChoices, planDraft, planEditor, sendCharacterPlan, type CharacterPlanAccess, type PlanEditor } from "./character-plan.js";
 import { CharacterPlanInbox, CharacterPlanUnavailable, DownloadPlan, LoadPlan, PlanFeedback } from "./character-plan-panel.js";
@@ -806,7 +806,7 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
   const [scoreChoices, setScoreChoices] = useState(() => initialScoreChoices(initialInput, storedDraft?.scoreChoices));
   const standardArrayAssignment = scoreChoices["standard-array"];
   const [rolling, setRolling] = useState(false);
-  const [rollError, setRollError] = useState("");
+  const [rollError, setRollError] = useState<ScoreRollError>();
   const [showPreview, setShowPreview] = useState(false);
   const [hostIssues, setHostIssues] = useState<{ build: string; messages: string[] }>();
   const [previous, setPrevious] = useState(props.previous);
@@ -1107,7 +1107,7 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
   const { onPreview } = props;
   const scorePending = scoreMethod === "rolled" && scoreChoices.pendingRollKey;
   const activeScoreError = scorePending
-    ? { message: rolling ? "The host is recording your dice." : "Retry the score roll or choose another score method." }
+    ? { message: rolling ? "The host is recording your dice." : "Resolve the pending roll under Ability scores or choose another method." }
     : characterScoreIssue(draftSnapshot.input);
   if (scorePending && scoreChoices.rolled && activeScoreError) validationIssues.push({ step: "Background", message: activeScoreError.message });
   const previewOpen = stepName === "Finish" || (stepName === "Background" && showPreview);
@@ -1273,13 +1273,17 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
     setScoreChoices(pending);
     setDraftTouched(true);
     setRolling(true);
-    setRollError("");
+    setRollError(undefined);
     try {
       const scoreRoll = await props.onRollScores(key);
       const abilityScores = suggestScores(templateId, scoreRoll.dice.map(rolledScore));
       setScoreChoices(current => ({ ...current, pendingRollKey: undefined, rolled: { scoreRoll, abilityScores } }));
     } catch (reason) {
-      setRollError(errorMessage(reason));
+      // A new session or a removed Chat post can make this receipt unavailable.
+      // Never replace the key automatically, especially on a timeout.
+      setRollError(reason instanceof ApiError && reason.status === 409
+        ? { conflict: true, message: "The table can’t recover these dice. Check Chat before rolling again. Clearing the request keeps your draft and chat history." }
+        : { message: errorMessage(reason) });
     } finally {
       setRolling(false);
     }
@@ -1575,12 +1579,12 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
               <div className="creator-choices">
                 <CharacterCreatorScores
                   templateId={templateId} method={scoreMethod} choices={scoreChoices} increases={abilityScoreIncreases}
-                  onMethod={(method) => { setScoreMethod(method); setDraftTouched(true); setRollError(""); }}
+                  onMethod={(method) => { setScoreMethod(method); setDraftTouched(true); }}
                   onChange={(choices) => { setScoreChoices(choices); setDraftTouched(true); }}
                   onRoll={props.onRollScores && (() => void rollScores())} rolling={rolling} rollError={rollError}
-                  onKeepPrevious={() => {
+                  onClearPending={() => {
                     setScoreChoices(current => ({ ...current, pendingRollKey: undefined }));
-                    setRollError("");
+                    setRollError(undefined);
                   }}
                 />
                 <strong className="creator-note">Background increases · {background?.name}</strong>
