@@ -106,11 +106,23 @@ test("a player drinks a potion from Loadout, undoes it and helps a companion aft
     await stack.getByRole("button", { name: "Review dose" }).click();
     const review = player.getByRole("dialog", { name: /^Review / });
     await expect(review).toContainText(ally.name);
+    const layer = (selector: string) => player.locator(selector).evaluate(node => Number(getComputedStyle(node).zIndex));
+    expect(await layer(".consequence-review-backdrop")).toBeGreaterThan(await layer(".dice-table-stage"));
     await review.getByRole("button", { name: "Commit exact action" }).click();
-    const confirm = gm.getByRole("region", { name: "Pending combat actions" }).getByRole("button", { name: "Confirm", exact: true });
+    const pending = gm.getByRole("region", { name: "Pending combat actions" });
+    await expect(pending).toContainText(/Pearl · \d+ HP restored · 2 → \d+ HP/);
+    await expect(pending).toContainText("Potion of Healing · Spend 1 (1 left)");
+    const confirm = pending.getByRole("button", { name: "Confirm", exact: true });
     await expect(confirm).toBeEnabled();
     await expect(player.getByRole("button", { name: "Undo last D&D rules change" })).toHaveCount(0);
     expect(await records()).toEqual({ hero: 2, ally: 2, quantity: 2 });
+    // A GM inspecting loot on a small screen can jump straight back to the
+    // request. The reward forms used to cover the entire pending card.
+    await gm.setViewportSize({ width: 390, height: 844 });
+    await gm.getByLabel("Combat loot items").scrollIntoViewIfNeeded();
+    await gm.getByRole("button", { name: "Review combat actions · 1" }).click();
+    await expect(pending).toBeFocused();
+    await expect(pending).toBeInViewport();
     await confirm.click();
     await expect(stack).toContainText("Bonus Action already used");
     const after = await records();

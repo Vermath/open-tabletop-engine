@@ -1,5 +1,5 @@
-/* Transient table notifications must never cover or intercept a decision. */
-.modal-backdrop.consequence-review-backdrop { z-index: 100; }
+/* Keep transient dice and table notifications behind the next decision. */
+.modal-backdrop.consequence-review-backdrop { z-index: 111; }
 
 /* The title gets initial focus inside the reading pane. Arrow and page keys
    scroll the receipt. Tab still leads directly to the review decisions. */

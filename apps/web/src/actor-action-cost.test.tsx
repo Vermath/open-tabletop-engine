@@ -7,7 +7,7 @@ import { actorActionRequest, unspentRollRequiresPreparation } from "./actor-acti
 import { ActorActionCost } from "./actor-action-cost.js";
 import { actorActionResourcePlan, type ActorResourcePlan } from "./actor-action-resources.js";
 import { actorActionDiceFormula, actorActionOptions, actorCoreStatistics, actorSheetItems } from "./actor-sheet-data.js";
-import { actionRollDisplay, sourcedD20Description } from "./actor-roll-mode.js";
+import { actionRollDisplay, ActionRollPreview, sourcedD20Description } from "./actor-roll-mode.js";
 import { CoreStatisticsSection } from "./actor-panel.js";
 
 const timestamp = "2026-07-17T10:00:00.000Z";
@@ -278,6 +278,20 @@ describe("server-derived roll modes", () => {
     const local = actions.find((row) => row.rollId === action)!;
     expect(local.description).toBe("Healing Word Healing: 2d4+1");
     expect(actionRollDisplay(local, rolls.find((roll) => roll.id === action)).description).toBe(local.description);
+  });
+
+  it("labels a caster's sheet formula when the target preview is private", () => {
+    const option = { rollId: "spell-word-healing", description: "Healing Word Healing: 2d4+4", label: "Healing Word Healing" };
+    const sheet = { id: option.rollId, label: option.label, formula: "2d4+4+3" };
+    const hidden = { rollId: option.rollId, formula: "" };
+    expect(actionRollDisplay(option, sheet, hidden).description).toBe("Healing Word Healing: 2d4+4+3");
+    const render = (formula: string, id = sheet.id) =>
+      renderToStaticMarkup(<ActionRollPreview roll={{ ...hidden, formula }} sheet={{ ...sheet, id }} />);
+    expect(render("")).toContain("Sheet formula</span><strong>2d4+4+3");
+    expect(render("")).toContain("Target-specific roll hidden");
+    expect(render("", "other")).not.toMatch(/Sheet formula|2d4|Roll preview/);
+    expect(render("0")).toContain("Roll preview</span><strong>No dice");
+    expect(render("4d4+4+4")).not.toMatch(/Sheet formula|2d4|hidden/);
   });
 
   it("keeps the true formula and source on actions, including target-specific cancellation", () => {

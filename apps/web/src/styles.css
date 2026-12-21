@@ -10523,40 +10523,32 @@ a:focus-visible {
   }
 }
 
+/* Keep just the turn buttons in reach. The reward forms must scroll with
+   the roster so a GM can still review an action on a phone. */
 .combat-turn-controls {
-  position: sticky;
-  bottom: 4px;
-  z-index: 3;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  display: flex;
   gap: 6px;
-  padding: 8px;
+  padding: 6px;
   border: 1px solid var(--line);
   border-radius: var(--radius-m);
   background: var(--surface-1);
   box-shadow: var(--shadow-1);
 }
 
-.combat-turn-controls .primary-button {
-  justify-content: center;
+@media (min-height: 550px) {
+  .combat-turn-controls { position: sticky; bottom: 4px; z-index: 3; }
+  .inspector-panel-content:has(.combat-turn-controls) { scroll-padding-bottom: 72px; }
 }
 
-.combat-turn-navigation {
-  display: grid;
-  grid-template-columns: minmax(76px, auto) minmax(120px, 1fr) minmax(76px, auto);
-  gap: 6px;
-}
-
-.combat-turn-navigation > button {
+.combat-turn-controls > button {
   min-width: 0;
-  min-height: 40px;
+  min-height: 44px;
   justify-content: center;
-  white-space: nowrap;
+  white-space: normal;
+  padding-inline: 8px;
 }
 
-.combat-turn-navigation .combat-next-turn {
-  min-width: 120px;
-}
+.combat-turn-controls .combat-next-turn { flex: 1 1 auto; }
 
 .combat-reward-controls {
   display: flex;

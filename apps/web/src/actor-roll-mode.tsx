@@ -65,6 +65,20 @@ export function StatisticRollReason({ rolls }: { rolls: Array<SourcedD20Roll | u
   return reasons.length ? <small className="actor-roll-reason">{reasons.join(" · ")}</small> : null;
 }
 
+/** A blank target formula is a privacy boundary. The actor's own sheet can
+ * still show the base roll, which may differ from the final action. */
+export function ActionRollPreview({ roll, sheet }: { roll: SourcedD20Roll; sheet?: ActorSheetQuickRoll }) {
+  const formula = roll.formula || (sheet?.id === roll.rollId ? sheet?.formula : undefined);
+  const note = roll.formula ? sourcedD20Description(roll) : "Target-specific roll hidden";
+  return <>
+    {formula && <div className="actor-preview-roll">
+      <span>{roll.formula ? "Roll preview" : "Sheet formula"}</span>
+      <strong>{formula === "0" ? "No dice" : formula}</strong>
+    </div>}
+    {note && <small>{note}</small>}
+  </>;
+}
+
 /** Prefer the exact target preview over the actor's sheet, and the sheet over
  * a local equipment description. Never let display text change the roll ID. */
 export function actionRollDisplay(
@@ -72,7 +86,7 @@ export function actionRollDisplay(
 ): ActorActionOption {
   const sheet = quickRoll?.id === option.rollId ? actorCoreStatisticRoll(quickRoll) : undefined;
   const current = preview?.rollId === option.rollId ? preview : undefined;
-  const formula = current?.formula ?? sheet?.formula;
+  const formula = current?.formula || sheet?.formula;
   if (!formula) return option;
   // A critical preview can supersede the split on the base sheet. Use the
   // exact roll until the host returns the revised components in final review.

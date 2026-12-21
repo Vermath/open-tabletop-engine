@@ -33,11 +33,12 @@ interface LiveTableActionsProps {
   showMap?: () => void;
   canManage: boolean;
   canRoll: boolean;
+  onReviewCombat(): void;
   onRefresh(): Promise<void>;
   onUpdate(update: TableToolsUpdate): void;
 }
 
-export function LiveTableActions({ snapshot, member, canManage, canRoll, onRefresh, onUpdate, table, sceneId, showMap, catchUp }: LiveTableActionsProps) {
+export function LiveTableActions({ snapshot, member, canManage, canRoll, onReviewCombat, onRefresh, onUpdate, table, sceneId, showMap, catchUp }: LiveTableActionsProps) {
   const party = useRef<PartyRollHandle>(null);
   const { campaignId, userId } = member;
   const tools = snapshot.tableTools;
@@ -51,7 +52,7 @@ export function LiveTableActions({ snapshot, member, canManage, canRoll, onRefre
     {review && catchUp && <button type="button" className="primary-button spell-inbox"
       title={review.defensesOnly ? "Review defense in Combat" : "Review combat actions"} aria-live="polite"
       aria-label={(review.defensesOnly ? "Review defense · " : "Review combat actions · ") + review.count}
-      onClick={() => catchUp.selectInspectorTab("combat")}>
+      onClick={onReviewCombat}>
       {review.defensesOnly ? <ShieldCheck size={15} aria-hidden="true" /> : <Swords size={15} aria-hidden="true" />}
       <span>{review.defensesOnly ? "Defense" : "Review"}</span>{review.count}
     </button>}

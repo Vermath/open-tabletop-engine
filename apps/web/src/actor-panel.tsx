@@ -56,7 +56,7 @@ import { useWeaponPath } from "./actor-weapon-map.js";
 import { actorActionResourcePlan, type ActorResourceDraft } from "./actor-action-resources.js";
 import { ActorActionCost } from "./actor-action-cost.js";
 import { AreaSpellLauncher } from "./area-spells/launcher.js";
-import { actionRollDisplay, sourcedD20Description, StatisticRollButton, StatisticRollReason } from "./actor-roll-mode.js";
+import { actionRollDisplay, ActionRollPreview, StatisticRollButton, StatisticRollReason } from "./actor-roll-mode.js";
 import { actionPreviewContinuationMetadata, actionPreviewContinuationSelection, actionPreviewContinuationTickets, actorActionDraftForScope, actorActionDraftScopeKey, actorActionTargets, actorActionPreviewRevisions, actionPreviewForFingerprint, actionPreviewIsReady, actionPreviewStatusMessage, createActionPreviewFingerprint, initialActorActionDraft, initialActionPreviewState, reduceActionPreviewState, scheduleActionPreview, type ActionPreviewContinuationTicket } from "./action-preview-state.js";
 import { ActionPreviewCommitButton, ActionPreviewUseButton } from "./action-preview-binding.js";
 import { TokenInspectorField, tokenMeasurements, tokenSizePatch } from "./token-inspector-field.js";
@@ -1519,11 +1519,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
                       <span>Previewed action</span>
                       <strong>{previewAction?.label ?? "No action"}</strong>
                     </div>
-                    {previewRoll && <div className="actor-preview-roll">
-                      <span>Roll preview</span>
-                      <strong>{previewRoll.formula === "0" ? "No dice" : previewRoll.formula}</strong>
-                    </div>}
-                    {previewRoll && sourcedD20Description(previewRoll) && <small>{sourcedD20Description(previewRoll)}</small>}
+                    {previewRoll && <ActionRollPreview roll={previewRoll} sheet={sheetRolls.get(previewRoll.rollId)} />}
                   </div>
                   {actionPreview?.action?.ledger && !actionPreview.blocked && (
                     <div className="operator-row tool-call-row">
@@ -1603,7 +1599,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
                       <strong>{actionPreview.attunement.attunedItemIds.length}/{actionPreview.attunement.limit}</strong>
                     </div>
                   )}
-                  {previewAction && previewAction.description !== previewAction.label + ": " + previewRoll?.formula &&
+                  {previewAction && previewRoll?.formula !== "" && previewAction.description !== previewAction.label + ": " + previewRoll?.formula &&
                     previewAction.description !== previewAction.label && <p className="actor-preview-description">{previewAction.description}</p>}
                   {previewAction && actionApplyEffect && !previewActionSupportsEffect && <p className="admin-status">Effect unsupported: clear Apply action effect to roll this action.</p>}
                   {actionPreview?.blocked && !previewRulesBoundary.explanation.includes(actionPreview.blocked.reason) &&
