@@ -27,6 +27,8 @@ export async function prepareTableSeat(page: Page, seat: "gm" | "player") {
   expect(response.ok(), await response.text()).toBe(true);
   const { user } = await response.json();
   await page.addInitScript((id) => {
+    // This also runs when leaving a table for about:blank, which has no storage.
+    if (location.href === "about:blank") return;
     localStorage.setItem("otte:selectedCampaignId", "camp_demo");
     localStorage.setItem("otte:userId", id);
     localStorage.setItem("otte:sessionTransport", "cookie");
