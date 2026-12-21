@@ -21,6 +21,7 @@ import { hashStableJson } from "./stable-json.js";
 import type { StateStore } from "./store.js";
 import { systemActionFormula, systemQuickRolls } from "./system-catalog.js";
 import { planWeaponStrike } from "./weapon-strike.js";
+import { planSavageAttack } from "./savage-attacker.js";
 import { canThreaten, describeWeaponTargeting, pendingWeaponTargetConflict, resolveWeaponTargeting, type SightForRequest } from "./weapon-targeting.js";
 
 type Resolution = RulesActionResolutionResult;
@@ -180,7 +181,9 @@ export function stageStrikeDefense(
   if ("error" in strike) return changed;
   const plan = resolveDnd5eSrdAction(input);
   if (plan.blocked) return changed;
-  const rerun = rollReviewedAction(input, plan, review, strike, true);
+  const savage = request.savageAttacker ? planSavageAttack(input, strike, action.id) : undefined;
+  if (savage && "error" in savage) return changed;
+  const rerun = rollReviewedAction(input, plan, review, strike, { reacting: true, savage });
   if ("error" in rerun || rerun.resolution.blocked || rerun.resolution.pendingChoice || rerun.resolution.pendingSaves.length) return changed;
   const result = rerun.resolution;
   describeWeaponTargeting(result, targeting);

@@ -50,7 +50,7 @@ import { WeaponMasteryControls, emptyWeaponMasteryDraft, weaponMasterySelectionF
 import { ActorTurnActions } from "./actor-turn-actions.js";
 import { ActorMultiattack } from "./actor-multiattack.js";
 import { actorActionPreviewRequiresInput, additionalActionWarnings, turnAllowance, type ActorActionResolutionPreview } from "./actor-action-review.js";
-import { HitFeatures, weaponFeatureScopes, useSneakAttack, useLightAttack } from "./actor-hit-features.js";
+import { HitFeatures, savageAttackerChoice, useSavageAttacker, weaponFeatureScopes, useSneakAttack, useLightAttack } from "./actor-hit-features.js";
 import { useTableRecharge } from "./actor-recharge.js";
 import { useWeaponPath } from "./actor-weapon-map.js";
 import { actorActionResourcePlan, type ActorResourceDraft } from "./actor-action-resources.js";
@@ -390,6 +390,13 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
     : {};
   const sneak = useSneakAttack(hit.sneak);
   const light = useLightAttack(selectedPreviewWeaponMasteryUse?.nickExtraAttack !== undefined ? undefined : hit.light);
+  const savage = useSavageAttacker(showActionControls && props.canUseAction && !secondaryPreviewTargetId &&
+      (strikeActive || (actionApplyEffect && selectedActionContinuation))
+    ? savageAttackerChoice(
+        JSON.stringify([resourceScope, actionConsumeResources, light.input, selectedPreviewWeaponMasteryUse, weaponPath.input]),
+        props.combat, props.actor, selectedPreviewTarget, strikeActive ? strike?.damage : selectedQuickRoll,
+        previewActorItems, strikeActive ? "strike" : selectedActionContinuation)
+    : {});
   const recharge = useTableRecharge(
     showActionControls && props.canUseAction && canManageActorRules && viewer?.permissions.includes("combat.manage") ? readableActor : undefined,
     props.combat, selectedQuickRoll, resourceScope,
@@ -409,6 +416,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
         ...weaponPath.input,
         ...sneak.input,
         ...light.input,
+        ...savage.input,
         ...recharge.input,
         ...strikeInput,
         saveOutcomes: Object.keys(actionSaveOutcomes).length > 0 ? actionSaveOutcomes : undefined,
@@ -532,6 +540,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
       ...weaponPath.input,
       ...sneak.input,
       ...light.input,
+      ...savage.input,
       ...recharge.input,
       ...strikeInput,
       saveOutcomes: Object.keys(actionSaveOutcomes).length > 0 ? actionSaveOutcomes : undefined,
@@ -1024,20 +1033,19 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
     ...weaponPath.input,
     ...sneak.input,
     ...light.input,
+    ...savage.input,
     ...recharge.input,
     ...strikeInput,
   };
-  const commitCurrentActionPreview = (): void => {
+  const submitActionPreview = (oneStep: boolean): void => {
     if (!actionPreviewReady || !actionPreview || !previewAction) return;
     if (previewContinuation.continuationId) setPreferredActionContinuationId(previewContinuation.continuationId);
-    props.useActorAction(previewAction.rollId, previewActionCommitOptions);
+    props.useActorAction(previewAction.rollId, oneStep ? { ...previewActionCommitOptions, oneStep } : previewActionCommitOptions);
+    savage.clear();
   };
-  /** Commits at once when the server resolves the action completely; anything needing a ruling still opens the review. */
-  const useCurrentActionPreviewNow = (): void => {
-    if (!actionPreviewReady || !actionPreview || !previewAction) return;
-    if (previewContinuation.continuationId) setPreferredActionContinuationId(previewContinuation.continuationId);
-    props.useActorAction(previewAction.rollId, { ...previewActionCommitOptions, oneStep: true });
-  };
+  const commitCurrentActionPreview = () => submitActionPreview(false);
+  // A one-step request still opens review if the action needs a ruling.
+  const useCurrentActionPreviewNow = () => submitActionPreview(true);
   const actionSaveActorName = (actorId: string): string => props.actors.find((actor) => actor.id === actorId)?.name ?? actorId;
   const updateActionSaveOutcome = (actorId: string, outcome: RulesSaveOutcome): void => {
     invalidateActionPreview();
@@ -1102,6 +1110,15 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
       {weaponPath.control}
       {sneak.control}
       {light.control}
+      <ActionContinuationTicketPicker
+        tickets={availableActionContinuations}
+        selectedContinuationId={selectedActionContinuationId}
+        disabled={!props.canUseAction}
+        actorName={actionSaveActorName}
+        onSelect={selectActionContinuation}
+      />
+      {actionContinuationSelectionRequired && <p className="admin-status">Choose the exact committed attack before previewing this follow-up.</p>}
+      {savage.control}
       {recharge.control}
       {props.canUseAction && previewAction && <HitFeatures actor={props.actor} combat={props.combat}
         actions={actionOptions} targetId={actionTargetActorId} selected={previewAction.rollId} select={selectActionPreview} />}
@@ -1492,14 +1509,6 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
                 </div>}
                 <div className="asset-pressure-list actor-action-setup" role="region" aria-label="Action resolution preview">
                   {actionControls}
-                  <ActionContinuationTicketPicker
-                    tickets={availableActionContinuations}
-                    selectedContinuationId={selectedActionContinuationId}
-                    disabled={!props.canUseAction}
-                    actorName={actionSaveActorName}
-                    onSelect={selectActionContinuation}
-                  />
-                  {actionContinuationSelectionRequired && <p className="admin-status">Choose the exact committed attack before previewing this follow-up.</p>}
                   <div className="operator-row actor-preview-result">
                     <div>
                       <span>Previewed action</span>

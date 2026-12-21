@@ -76,6 +76,30 @@ describe("combatant draft editing", () => {
     expect(panel(true)).toContain("7 piercing + 5 poison before defenses</small>");
   });
 
+  it("reports Savage Attacker comparisons in GM review only when both rolls are visible", () => {
+    const combat = testCombat();
+    const panel = (canManage: boolean, savageAttacker?: unknown) => {
+      combat.actions = [{
+        id: "hit", actorId: "actor-a", actorName: "A", campaignId: combat.campaignId, combatId: combat.id,
+        rollId: "item-sword-damage", actionLabel: "Longsword", targetActorIds: ["b"], applyEffect: true, consumeResources: true,
+        requestedByUserId: "player", status: "pending_gm", actorUpdates: [], rolls: [], preparedPreviewKey: "review",
+        expectedCombatUpdatedAt: combat.updatedAt, expectedActorUpdatedAt: {}, expectedItemUpdatedAt: {},
+        resolution: { action: { metadata: { savageAttackerUsed: true, savageAttacker } } },
+        createdAt: combat.updatedAt, updatedAt: combat.updatedAt
+      }];
+      const props: Partial<Parameters<typeof CombatPanel>[0]> = {
+        combat, campaignId: combat.campaignId, currentUserId: canManage ? "gm" : "player", canManage,
+        actors: [], tokens: [], recentCombats: [], auditLogs: [], portraits: new Map()
+      };
+      return renderToStaticMarkup(createElement(CombatPanel, props as Parameters<typeof CombatPanel>[0]));
+    };
+    const result = { totals: [12, 8], kept: 0 };
+    expect(panel(true, result)).toContain("Savage Attacker · 12 or 8 · kept 12 · Adjusted damage before defenses");
+    expect(panel(false, result)).not.toMatch(/Savage Attacker|12 or 8/);
+    expect(panel(true)).not.toContain("Savage Attacker");
+    expect(panel(false)).toContain("Roll details unavailable");
+  });
+
   it("offers only Reject for a GM when Undo restores a pending review from an earlier revision", () => {
     const combat = testCombat();
     combat.actions = [{

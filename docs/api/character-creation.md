@@ -6,6 +6,8 @@ Pick a class and choose **Quick build** for a playable character with standard s
 
 For your own build, choose **Next**. On **Origin** or **Background**, **Fill choices** fills gaps and replaces conflicting picks. Check the suggestions on **Finish** or use **Undo suggestions** to return to your previous picks. Expand **Actions and rolls**, **How the stats work** or **Starting gear** to see how the build plays.
 
+If the build includes weapons, one starts equipped. **Quick build** pairs a Ranger’s Longbow or a Rogue’s Shortbow with its mastery when available. **Fill choices** keeps the masteries you already picked. Open **Actors → Loadout** after creation to switch weapons or check ammunition before [your first attack](weapon-targeting.md).
+
 ## Share a plan with the GM
 
 1. Review your name and choices on **Finish**. **Send to GM** stores one plan on the host, visible to you and the table’s GMs. They can edit your choices before creating your character.
@@ -29,6 +31,10 @@ For a separate copy, **Download plan** on Finish saves the name and choices in a
 | Manual | Enter six whole numbers from 3 to 18, such as scores rolled at a physical table. |
 
 **Recorded dice** require permission to roll. Each **Roll six scores** or **Roll again** posts one private roll in Chat visible to you and chat moderators. The sheet records the selected dice in its origin data. Closing the draft or choosing a different method leaves the Chat roll in place.
+
+**Interrupted rolls** can be recovered from a saved draft. Wait for the result before closing the creator. If the connection stalls, the form unlocks after 30 seconds. After a reload, choose **Resume saved draft** and return to **Background → Rolled**. **Retry score roll** asks for the original result. If the request never reached the host, the retry rolls once. Resuming alone never posts dice. After an interrupted reroll, **Keep previous scores** uses your last confirmed set. The recovery key stays in the draft and never goes into an exported plan.
+
+A new sign-in or a removed Chat post can prevent recovery. Check Chat with your GM. If the first roll is unavailable, **Clear pending roll** removes only the retry request from this device. Your other choices stay in the draft. Enter the original values under **Manual** or choose **Roll six scores** to make a new roll.
 
 **Drafts** stay in the current browser for this campaign and seat. Watch for the saved indicator before leaving. If another tab changed the draft or storage failed, keep this tab open while you resolve it. Previews send rules choices to the host without the character name or owner. They create no characters or rolls.
 

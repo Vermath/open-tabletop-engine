@@ -28,6 +28,7 @@ export interface SystemActorRollBody {
   sneakAttackEligible?: boolean;
   lightExtraAttack?: boolean;
   strike?: boolean;
+  savageAttacker?: boolean;
   tacticalMindCheck?: { failedCheckRollId: string; dc: number };
   rechargeCheck?: number;
   commit?: boolean;

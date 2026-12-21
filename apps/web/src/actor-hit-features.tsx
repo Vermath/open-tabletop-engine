@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
+import { dndSavageAttackerWeapon } from "@open-tabletop/api-contracts/dnd-gear";
 import type { Actor, Combat, Item } from "@open-tabletop/core";
-import { actionPreviewContinuationTickets } from "./action-preview-state.js";
+import { actionPreviewContinuationTickets, type ActionPreviewContinuationTicket } from "./action-preview-state.js";
 import type { ActorActionOption, ActorSheetQuickRoll } from "./actor-sheet-data.js";
 import { combatTurnCombatant } from "./combat-order.js";
 import { recordValue } from "./sheet-format.js";
@@ -44,13 +45,16 @@ function useAttackChoice(scope?: string) {
   const [confirmed, setConfirmed] = useState<string>();
   useEffect(() => { setConfirmed(undefined); }, [scope]);
   return {
-    checked: Boolean(scope && scope === confirmed),
-    onChange: (event: React.ChangeEvent<HTMLInputElement>) => setConfirmed(event.target.checked ? scope : undefined)
+    choice: {
+      checked: Boolean(scope && scope === confirmed),
+      onChange: (event: React.ChangeEvent<HTMLInputElement>) => setConfirmed(event.target.checked ? scope : undefined)
+    },
+    clear: () => setConfirmed(undefined)
   };
 }
 
 export function useSneakAttack(scope?: string) {
-  const choice = useAttackChoice(scope);
+  const { choice } = useAttackChoice(scope);
   return {
     input: choice.checked ? { sneakAttackEligible: true } : {},
     control: scope && <label className="inline-check">
@@ -64,7 +68,7 @@ export function useSneakAttack(scope?: string) {
 }
 
 export function useLightAttack(scope?: string) {
-  const choice = useAttackChoice(scope);
+  const { choice } = useAttackChoice(scope);
   return {
     input: choice.checked ? { lightExtraAttack: true } : {},
     control: scope && <label className="inline-check">
@@ -72,6 +76,55 @@ export function useLightAttack(scope?: string) {
       <span>
         <strong>Light extra attack</strong> · Spend a Bonus Action.
         <br /><small>Once per turn. If you have Nick on this weapon, you can declare it below instead.</small>
+      </span>
+    </label>
+  };
+}
+
+/** A combined strike can declare before the attack. Separate damage needs the
+ * armed ticket for this weapon's confirmed hit, never a table ruling or miss. */
+export function savageAttackerChoice(
+  scope: string, combat: Combat | undefined, actor: Actor | undefined, target: Actor | undefined,
+  damage: ActorSheetQuickRoll | undefined, items: Item[], source: "strike" | ActionPreviewContinuationTicket | undefined,
+): { scope?: string; notice?: string } {
+  if (!source || !damage || !combat?.active || !actor || !target || actor.id === target.id ||
+      actor.systemId !== "dnd-5e-srd" || target.systemId !== actor.systemId ||
+      actor.campaignId !== combat.campaignId || target.campaignId !== combat.campaignId) return {};
+  const current = combatTurnCombatant(combat, "current");
+  if (current?.actorId !== actor.id || current.defeated ||
+      !combat.combatants.some(row => row.actorId === target.id && !row.defeated)) return {};
+  const weapon = dndSavageAttackerWeapon(actor, damage, items);
+  if (!weapon || weapon.campaignId !== actor.campaignId) return {};
+  if (source !== "strike" && (source.sourceRollId !== "item-" + weapon.id + "-attack" ||
+      source.targetActorIds.length !== 1 || source.targetActorIds[0] !== target.id ||
+      !source.criticalOutcomes.some(row => row.targetActorId === target.id &&
+        (row.outcome === "hit" || row.outcome === "critical-hit")))) return {};
+  const economy = recordValue(recordValue(actor.data.rulesEngine).actionEconomy);
+  const turn = recordValue(recordValue(economy.standardActions)[combat.id]);
+  if (turn.round === combat.round && turn.actorId === actor.id && turn.savageAttacker === true) {
+    return { notice: "Savage Attacker used this turn." };
+  }
+  if (combat.actions?.some(action => action.status === "pending_gm" && action.actorId === actor.id &&
+      action.expectedCombatUpdatedAt === combat.updatedAt &&
+      recordValue(recordValue(recordValue(action.resolution).action).metadata).savageAttackerUsed === true)) {
+    return { notice: "Savage Attacker is awaiting GM confirmation." };
+  }
+  return { scope: JSON.stringify([scope, combat.id, combat.round, combat.turnIndex, combat.updatedAt, actor.id,
+    actor.updatedAt, target.id, target.updatedAt, weapon.updatedAt, damage.id, damage.formula,
+    source === "strike" ? source : source.continuationId]) };
+}
+
+export function useSavageAttacker({ scope, notice }: ReturnType<typeof savageAttackerChoice>) {
+  const { choice, clear } = useAttackChoice(scope);
+  const hintId = useId();
+  return {
+    clear,
+    input: choice.checked ? { savageAttacker: true } : {},
+    control: notice ? <small className="actor-effect-mode">{notice}</small> : scope && <label className="inline-check">
+      <input type="checkbox" aria-label="Use Savage Attacker" aria-describedby={hintId} {...choice} />
+      <span>
+        <strong>Savage Attacker</strong>
+        <br /><small id={hintId}>On a hit, roll weapon damage twice and keep the higher total. Once per turn.</small>
       </span>
     </label>
   };

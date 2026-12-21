@@ -4,6 +4,16 @@ In **Actors → Actions**, choose a weapon attack, choose another D&D character 
 
 Read the distance, reach or range, and cover before continuing to final review. Turn on **On-hit damage** where available to review both parts of a strike. Screen readers announce **Roll damage on a hit**. The host checks the map again before applying a prepared strike and before approving a pending one. If a participant, weapon, map or relevant permission changes, review again. A failed check spends no action or ammunition.
 
+A new guided character with starting weapons has one equipped for the first encounter. To use a different weapon, open **Actors → Loadout** and check **Equipped** for it. Check the ammunition link if the weapon needs one.
+
+## Savage Attacker
+
+On your turn, choose one enemy in combat. If your character has **Savage Attacker** and you are using an equipped weapon, turn it on alongside **On-hit damage**. You can also wait until the attack hits and select the feat on the matching damage card when you apply the effect.
+
+The host rolls the whole weapon damage pool twice. A critical hit doubles the weapon dice in each pool. The review shows both totals after Great Weapon Fighting, when applicable, and keeps the higher one. A tie keeps the first. Only the kept roll appears in the roll history, with its original dice. Resistance and other defenses apply once to the kept damage.
+
+A miss, including one caused by Shield, spends no use. A pending hit holds the choice until the GM approves or rejects it. Approval uses the feat once for the turn, including across Extra Attack and Action Surge. Rejection releases the choice. For weapons with extra damage dice or custom formulas, resolve the feat with your GM and handle any riders separately.
+
 ## What the host checks
 
 - One cell represents 5 feet. Diagonal neighbors count as adjacent on a square grid. A larger square piece uses the nearest occupied square. On hexes and projected grids the host uses cell centers. Use the greater of horizontal and vertical separation.

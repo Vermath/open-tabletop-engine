@@ -1,4 +1,4 @@
-import { dnd5eDefenseStyleBonus, dnd5eHasFightingStyle } from "@open-tabletop/api-contracts/dnd-gear";
+import { dnd5eDefenseStyleBonus, dnd5eHasFightingStyle, dnd5eInventoryItem, dnd5eInventoryMetadata, dnd5eInventoryWeapon } from "@open-tabletop/api-contracts/dnd-gear";
 import { dnd5eCantripScalingFormula, dnd5eSpellUsesAttack } from "@open-tabletop/api-contracts/dnd-spells";
 import { homebrewFeatureActions } from "@open-tabletop/api-contracts/dnd-homebrew";
 import type { Actor, CompendiumCatalogEntry, Item, Token, VisionPoint } from "@open-tabletop/core";
@@ -532,9 +532,25 @@ export function itemPreparedLabel(item: Item): string {
 }
 
 
+export function isDndInventoryWeapon(item: Item): boolean {
+  return dnd5eInventoryItem(item) && dnd5eInventoryWeapon(item);
+}
+
+// Older weapons can still grant passive bonuses until explicitly stowed.
+export function weaponNeedsEquipmentChoice(item: Item): boolean {
+  return isDndInventoryWeapon(item) && item.data.equipped === undefined && dnd5eInventoryMetadata(item).quantity > 0;
+}
+
+export function isItemEquipped(item: Item): boolean {
+  // Weapon strikes and reactions require an explicit choice, even on older sheets.
+  if (isDndInventoryWeapon(item)) return item.data.equipped === true && dnd5eInventoryMetadata(item).quantity > 0;
+  return recordValue(item.data).equipped !== false;
+}
+
 export function itemEquippedLabel(item: Item): string {
   if (item.type === "spell" || item.type === "ritual" || item.type === "talent" || item.type === "clue") return "equipment n/a";
-  return recordValue(item.data).equipped === false ? "unequipped" : "equipped";
+  if (weaponNeedsEquipmentChoice(item)) return "No equipment choice";
+  return isItemEquipped(item) ? "equipped" : "unequipped";
 }
 
 
@@ -724,9 +740,40 @@ export function dnd5eSrdActionOptions(actor: Actor, items: Item[], quickRolls?: 
     }
   }
   const spellLabels = duplicateSpellLabels(actor, items, options);
+  const weaponLabels = duplicateWeaponLabels(actor, items, options);
   return [...options.values()].map((option) => ({
-    ...option, label: spellLabels.get(option.rollId) ?? option.label, actionKind: dnd5eSrdActionOptionKind(actor, items, option)
+    ...option, label: spellLabels.get(option.rollId) ?? weaponLabels.get(option.rollId) ?? option.label,
+    actionKind: dnd5eSrdActionOptionKind(actor, items, option)
   }));
+}
+
+/** Qualify only matching choices. Keep the original IDs, order and roll descriptions. */
+function duplicateWeaponLabels(actor: Actor, items: Item[], options: ReadonlyMap<string, ActorActionOption>) {
+  const groups = new Map<string, { rollId: string; item: Item }[]>();
+  for (const item of items) {
+    if (item.actorId !== actor.id || item.campaignId !== actor.campaignId || !isDndInventoryWeapon(item)) continue;
+    for (const suffix of ["attack", "damage", "versatile-damage", "secondary-damage", "healing", "effect"]) {
+      const action = options.get("item-" + item.id + "-" + suffix);
+      if (!action) continue;
+      const group = groups.get(action.label) ?? [];
+      group.push({ rollId: action.rollId, item });
+      groups.set(action.label, group);
+    }
+  }
+  const labels = new Map<string, string>();
+  for (const [label, group] of groups) {
+    if (group.length < 2) continue;
+    const hints = group.map(({ item }) => {
+      const kind = recordValue(item.data.startingEquipment).kind;
+      const source = kind === "class" ? " · Class" : kind === "background" ? " · Background" : "";
+      const state = weaponNeedsEquipmentChoice(item) ? "No equipment choice" : isItemEquipped(item) ? "Equipped" : "Carried";
+      return state + source;
+    });
+    const numberCopies = new Set(hints).size < group.length;
+    group.forEach(({ rollId }, index) => labels.set(rollId,
+      label + " · " + hints[index] + (numberCopies ? " · Item " + (index + 1) : "")));
+  }
+  return labels;
 }
 
 

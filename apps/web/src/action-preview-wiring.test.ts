@@ -45,7 +45,9 @@ describe("actor action preview wiring", () => {
     expect(actorPanelSource).toContain("Continue to final review shows the exact outcome first");
     expect(actorPanelSource).toContain('aria-label="Continue to final review"');
     // One-step use is opt-in per click, and only skips the dialog for a result the server resolved completely.
-    expect(actorPanelSource).toContain("props.useActorAction(previewAction.rollId, { ...previewActionCommitOptions, oneStep: true })");
+    expect(actorPanelSource).toContain("commitCurrentActionPreview = () => submitActionPreview(false)");
+    expect(actorPanelSource).toContain("useCurrentActionPreviewNow = () => submitActionPreview(true)");
+    expect(actorPanelSource).toContain("props.useActorAction(previewAction.rollId, oneStep ? { ...previewActionCommitOptions, oneStep } : previewActionCommitOptions)");
     expect(actorActionsSource).toContain("const quickUse = !options.consumable || checkPreparedConsumable(prepared, options.consumable);");
     expect(actorActionsSource).toContain("committedWithoutReview = Boolean(options.oneStep) && quickUse && preparedActionIsRoutine(prepared, review);");
     expect(actorActionsSource).toContain("if (!await consequenceReview.review(review)) return { cancelled: true };");

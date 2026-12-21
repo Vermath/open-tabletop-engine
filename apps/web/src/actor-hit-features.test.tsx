@@ -3,9 +3,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { dnd5eSrdSheet } from "../../../packages/system-sdk/src/index.js";
 import { actionPreviewContinuationTickets, createActionPreviewFingerprint } from "./action-preview-state.js";
-import { actorActionRequest } from "./actor-action-review.js";
+import { actorActionConsequenceReview, actorActionRequest } from "./actor-action-review.js";
 import { actorActionResourcePlan } from "./actor-action-resources.js";
-import { HitFeatures, weaponFeatureScopes } from "./actor-hit-features.js";
+import { HitFeatures, savageAttackerChoice, useSavageAttacker, weaponFeatureScopes } from "./actor-hit-features.js";
+import { savageAttackerReceipt, weaponStrikeOption } from "./weapon-strike.js";
 
 const updatedAt = "2026-07-17T10:00:00.000Z";
 const common = { createdAt: updatedAt, updatedAt, campaignId: "camp", systemId: "dnd-5e-srd" };
@@ -17,6 +18,114 @@ const dagger: Item = { ...common, actorId: rogue.id, id: "dagger", type: "item",
 } };
 const combat: Combat = { ...common, active: true, id: "c", round: 1, turnIndex: 0,
   combatants: [{ actorId: rogue.id, id: "spot", tokenId: "t", name: rogue.name, initiative: 20, defeated: false }] };
+
+describe("Savage Attacker", () => {
+  const actor: Actor = { ...rogue, data: { ...rogue.data, feats: ["Savage Attacker"] } };
+  const sword: Item = { ...dagger, id: "sword", name: "Longsword", data: {
+    equipped: true, category: "weapon", ability: "strength", damage: "1d8", damageType: "slashing",
+    versatileDamage: "1d10", properties: ["versatile"]
+  } };
+  const duel = { ...combat, combatants: [...combat.combatants,
+    { actorId: target.id, id: "other-spot", tokenId: "other-token", name: "Guard", initiative: 10, defeated: false }] };
+  const rolls = dnd5eSrdSheet(actor, [sword]).quickRolls;
+  const attack = rolls.find(r => r.id === "item-sword-attack")!;
+  const strike = weaponStrikeOption(actor, target, duel, attack, [sword], rolls)!;
+  const choose = (scene = duel, source = actor, other = target, weapon = sword, seat = "player") =>
+    savageAttackerChoice(seat, scene, source, other, strike.damage, [weapon], "strike");
+  function Choice({ owner = actor }: { owner?: Actor }) {
+    return useSavageAttacker(choose(duel, owner)).control || null;
+  }
+
+  it("offers an unchecked declaration for a paired weapon on the actor’s own turn only", () => {
+    const view = renderToStaticMarkup(<Choice />);
+    expect(view).toContain('aria-label="Use Savage Attacker"');
+    expect(view).toContain("Once per turn.");
+    expect(view).not.toContain("checked");
+    const { scope } = choose();
+    expect(scope).toBeDefined();
+    expect(choose(duel, actor, target, sword, "GM").scope).not.toBe(scope);
+    expect(choose(duel, actor, { ...target, updatedAt: "new" }).scope).not.toBe(scope);
+    expect(choose(duel, actor, target, { ...sword, updatedAt: "new" }).scope).not.toBe(scope);
+    expect(choose(duel, rogue)).toEqual({});
+    expect(choose(duel, actor, actor)).toEqual({});
+    expect(choose(duel, actor, { ...target, systemId: "generic-fantasy" })).toEqual({});
+    expect(choose(duel, actor, target, dagger)).toEqual({});
+    expect(choose(combat)).toEqual({});
+    expect(choose({ ...duel, active: false })).toEqual({});
+    expect(choose({ ...duel, turnIndex: 1 })).toEqual({});
+    expect(choose({ ...duel, turnPresentation: {} })).toEqual({});
+  });
+
+  it("requires the selected confirmed hit for separate primary and Versatile damage", () => {
+    const follow = (id: string, outcome: string, sourceRollId = attack.id) => {
+      const ticket = { continuationId: "hit", sourceRollId, targetActorIds: [target.id], allowances: [{ rollId: id }],
+        criticalOutcomes: [{ targetActorId: target.id, criticalMinimum: 20, outcome }] };
+      const ledger = { actorId: actor.id, round: duel.round, turnIndex: 0, tickets: [ticket] };
+      const data = { rulesEngine: { actionEconomy: { continuations: { c: ledger } } } };
+      const [armed] = actionPreviewContinuationTickets(data, actor.id, duel, id, [target.id]);
+      return savageAttackerChoice("player", duel, actor, target, rolls.find(r => r.id === id), [sword], armed);
+    };
+    expect(follow(strike.damage.id, "hit").scope).toBeDefined();
+    expect(follow(strike.damage.id, "hit").scope).not.toBe(choose().scope);
+    expect(follow("item-sword-versatile-damage", "critical-hit").scope).toBeDefined();
+    expect(follow(strike.damage.id, "unresolved")).toEqual({});
+    expect(follow(strike.damage.id, "miss")).toEqual({});
+    expect(follow(strike.damage.id, "hit", "item-other-attack")).toEqual({});
+    expect(savageAttackerChoice("player", duel, actor, target, strike.damage, [sword], undefined)).toEqual({});
+  });
+
+  it("keeps the spent indication through initiative changes and ignores previous rounds", () => {
+    const turn = { actorId: actor.id, round: duel.round, turnIndex: 1, savageAttacker: true };
+    const owner = { ...actor, data: { ...actor.data, rulesEngine: { actionEconomy: { standardActions: { c: turn } } } } };
+    const view = renderToStaticMarkup(<Choice owner={owner} />);
+    expect(view).toContain("Savage Attacker used this turn.");
+    expect(view).not.toContain("checkbox");
+    expect(choose({ ...duel, round: 2 }, owner).scope).toBeDefined();
+  });
+
+  it("changes preview identity and requests the second roll only after explicit opt-in", () => {
+    const input = { ...common, actorId: actor.id, actorUpdatedAt: updatedAt,
+      rollId: attack.id, targetActorId: target.id, strike: true, applyEffect: false, consumeResources: true };
+    const enabled = { ...input, savageAttacker: true };
+    expect(createActionPreviewFingerprint(input)).not.toBe(createActionPreviewFingerprint(enabled));
+    expect(actorActionRequest(attack.id, updatedAt, enabled, "public")).toMatchObject({ strike: true, savageAttacker: true });
+    expect(actorActionRequest(attack.id, updatedAt, input, "public")).not.toHaveProperty("savageAttacker");
+  });
+
+  it("summarizes both parts of a strike once and states when the feat will be spent", () => {
+    const state = (metadata: Record<string, unknown>) => actorActionConsequenceReview(actor.name, {
+      resolution: {
+        commitMode: "preview", rollId: attack.id,
+        action: { kind: "action", label: "Longsword", metadata },
+        actorUpdates: [
+          { actorId: actor.id, reason: "action-resolution. action-resolution" },
+          { actorId: target.id, reason: "target-effect. concentration-damage" },
+        ]
+      }
+    }).sections.find(row => row.id === "state")!.items.map(item => item.value);
+    expect(state({ strike: true, savageAttacker: { totals: [9, 11], kept: 1 } })).toEqual([
+      "Use Savage Attacker for this turn", "Apply the target effect. Check concentration after damage",
+    ]);
+    expect(state({ strike: true })[0]).toBe("Update this character’s sheet");
+  });
+
+  it("shows both adjusted totals as reported and never reconstructs a missing comparison", () => {
+    const review = (savageAttacker?: unknown) => actorActionConsequenceReview(actor.name, {
+      resolution: { commitMode: "preview", rollId: attack.id,
+        action: { kind: "action", label: "Longsword", metadata: { strike: true, savageAttacker } } },
+      rolls: [{ formula: "2d8+4", total: 12 }]
+    }).sections.find(row => row.id === "rolls")?.items;
+    // Great Weapon Fighting can raise the kept pool without changing the verified dice.
+    expect(review({ totals: [13, 14], kept: 1 })).toMatchObject([
+      { value: "2d8+4 = 12" },
+      { label: "Savage Attacker", value: "13 or 14 · kept 14", detail: "Adjusted damage before defenses" }
+    ]);
+    expect(review()).toHaveLength(1);
+    expect(review({ totals: [8, 13], kept: 0 })).toHaveLength(1);
+    expect(review({ totals: ["hidden", 13], kept: 1 })).toHaveLength(1);
+    expect(savageAttackerReceipt({ action: { metadata: { savageAttackerUsed: true } } })).toBeUndefined();
+  });
+});
 
 describe("class feature controls", () => {
   const sneakAttackScope = (...args: Parameters<typeof weaponFeatureScopes>) => weaponFeatureScopes(...args).sneak;

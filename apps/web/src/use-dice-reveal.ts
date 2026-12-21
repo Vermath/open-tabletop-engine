@@ -128,6 +128,11 @@ export function useDiceReveal(options: Options) {
         releaseStatus(plan.rollId);
       }, plan.settleMs);
     }
+    // Firefox can settle the renderer promise while React is still rendering
+    // the new roll. Publish on the next task and check visibility again then.
+    function queueReveal(plan: DiceCastPlan) {
+      if (current(plan)) schedule(() => show(plan), 0);
+    }
     if (fresh.length && !casts.length) playCue();
     for (const cast of casts) {
       if (still) {
@@ -140,8 +145,8 @@ export function useDiceReveal(options: Options) {
       const linger = physicsDiceLingerMs + (cast.highlight ? 400 : 0);
       // Fall back promptly when the optional renderer is still warming up.
       void castPhysicsDiceWhenReady(cast, linger, 700, () => current(cast)).then((physics) => {
-        show(physics ? { ...cast, dice: [], settleMs: physicsDiceLabelDelayMs, ttlMs: physicsDiceLabelDelayMs + linger } : cast);
-      }, () => show(cast));
+        queueReveal(physics ? { ...cast, dice: [], settleMs: physicsDiceLabelDelayMs, ttlMs: physicsDiceLabelDelayMs + linger } : cast);
+      }, () => queueReveal(cast));
     }
     const last = status.current;
     if (last && known.has(last.id) && !pending.current.has(last.id)) releaseStatus(last.id);

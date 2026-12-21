@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { ActorLoadoutPanel, actorLoadoutItemAnchorId, actorLoadoutOperationError, filterActorLoadoutItems } from "./actor-loadout-panel.js";
+import { itemEquippedLabel } from "./actor-sheet-data.js";
 
 const timestamp = "2026-07-13T00:00:00.000Z";
 
@@ -49,6 +50,67 @@ describe("ActorLoadoutPanel", () => {
     expect(filterActorLoadoutItems(items, "", "consumable")).toEqual([potion]);
     expect(filterActorLoadoutItems(items, "", "magic")).toEqual([spell]);
     expect(filterActorLoadoutItems(items, "EVOCATION", "all")).toEqual([spell]);
+  });
+
+  it("requires an individual choice for legacy D&D weapons and keeps empty stacks unavailable", () => {
+    const actor = actorFixture();
+    const legacy = itemFixture("sword", "Sword", "item", { category: "weapon" });
+    const stowed = itemFixture("bow", "Bow", "item", { weaponKind: "ranged", equipped: false });
+    const empty = itemFixture("spear", "Spear", "item", { equipmentCategory: "weapon", quantity: 0, equipped: true });
+    const ready = itemFixture("club", "Club", "item", { category: "weapon", equipped: true });
+    const armor = itemFixture("coat", "Coat", "item", { category: "armor" });
+    const items = [legacy, stowed, empty, ready, armor];
+    const render = (entries: Item[]) => renderToStaticMarkup(<ActorLoadoutPanel
+      actor={actor} actors={[actor]} items={entries} search="" filter="all" canUpdateActor
+      onSearchChange={vi.fn()} onFilterChange={vi.fn()} updateItemData={vi.fn()}
+      changeActorAttunement={vi.fn()} assignItemToActor={vi.fn()} onSpellPreparationApplied={vi.fn()}
+    />);
+    const html = render(items);
+    const checkbox = (name: string) => html.match(new RegExp('<input[^>]*aria-label="' + name + ' equipped"[^>]*>'))?.[0];
+    expect(checkbox("Sword")).toBeDefined();
+    expect(checkbox("Sword")).not.toMatch(/checked|disabled/);
+    expect(checkbox("Spear")).toContain("disabled");
+    expect(checkbox("Spear")).not.toContain("checked");
+    expect(checkbox("Club")).toContain("checked");
+    expect(checkbox("Coat")).toContain("checked");
+    expect(filterActorLoadoutItems(items, "", "equipped")).toEqual([ready, armor]);
+    expect(items.map(itemEquippedLabel)).toEqual(["No equipment choice", "unequipped", "unequipped", "equipped", "equipped"]);
+    expect(html.match(/aria-label="Stow [^"]+"/g)).toEqual(['aria-label="Stow Sword"']);
+
+    const bulkButton = (markup: string) => markup.split("Ready carried gear")[0]!.split("<button").at(-1);
+    expect(bulkButton(html)).toContain("disabled");
+    expect(bulkButton(render([stowed, { ...armor, data: { equipped: false } }]))).not.toContain("disabled");
+    const generic = { ...legacy, systemId: "generic-fantasy" };
+    expect(itemEquippedLabel(generic)).toBe("equipped");
+    expect(filterActorLoadoutItems([generic], "", "equipped")).toEqual([generic]);
+  });
+
+  it("offers one-click equip or stow for an undecided Staff of Power without changing attunement", () => {
+    const actor = actorFixture({ class: "Wizard", attunedItemIds: ["staff"] });
+    const staff = itemFixture("staff", "Staff of Power", "item", {
+      equipmentCategory: "weapon", requiresAttunement: true, armorClassBonus: 2
+    });
+    const render = (item: Item, canUpdateActor = true) => renderToStaticMarkup(<ActorLoadoutPanel
+      actor={actor} actors={[actor]} items={[item]} search="" filter="all" canUpdateActor={canUpdateActor}
+      onSearchChange={vi.fn()} onFilterChange={vi.fn()} updateItemData={vi.fn()}
+      changeActorAttunement={vi.fn()} assignItemToActor={vi.fn()} onSpellPreparationApplied={vi.fn()}
+    />);
+    const controls = (html: string) => html.match(/<(?:input|button)[^>]*aria-label="(?:Staff of Power equipped|Stow Staff of Power)"[^>]*>/g);
+    const html = render(staff);
+    expect(html).toContain("No equipment choice");
+    expect(html).toContain('id="equipment-choice-staff">Passive bonuses may still apply.');
+    expect(controls(html)).toHaveLength(2);
+    for (const control of controls(html)!) {
+      expect(control).toContain('aria-describedby="equipment-choice-staff"');
+      expect(control).not.toMatch(/checked|disabled/);
+    }
+    expect(controls(render(staff, false))?.filter(control => control.includes("disabled"))).toHaveLength(2);
+    expect(staff.data).not.toHaveProperty("equipped");
+    for (const patch of [{ equipped: false }, { equipped: true }, { quantity: 0 }]) {
+      const decided = render({ ...staff, data: { ...staff.data, ...patch } });
+      expect(decided).not.toMatch(/No equipment choice|Stow Staff of Power|Passive bonuses/);
+      expect(decided).toContain("Unattune");
+    }
   });
 
   it("renders permission-gated preparation and attunement controls with explicit status", () => {

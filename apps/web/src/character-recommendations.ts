@@ -1,4 +1,5 @@
 import { dnd5eAbilities, dnd5eStandardArray, type Dnd5eAbility } from "@open-tabletop/api-contracts/domain-types";
+import { dndPreferredStartingWeapon } from "@open-tabletop/api-contracts/dnd-gear";
 import type { Dnd5eAbilityScores } from "@open-tabletop/api-contracts/character-scores";
 import type { CharacterCreateInput, CharacterOriginsInfo } from "./character-creator-dialog.js";
 
@@ -133,6 +134,8 @@ export function suggestCharacter(
     [...(current?.classToolProficiencyChoices ?? []), "flute", "lute", "drum"]);
   const priorities = classPriorities(templateId);
   const boosts = choose(background.abilityScores, 2, priorities);
+  const preferredWeapon = dndPreferredStartingWeapon(templateId);
+  const kitItems = kit.grants.map((row) => row.entryId);
   const result: CharacterCreateInput = {
     ownerUserId: identity.ownerUserId, name: identity.name.trim() ? identity.name : suggestCharacterName(),
     creationMode: "level-one-srd", speciesId, backgroundId: background.id,
@@ -148,7 +151,7 @@ export function suggestCharacter(
     backgroundToolProficiencyChoice: choose(gear.toolProficiencyChoice.optionIds, gear.toolProficiencyChoice.count,
       [current?.backgroundToolProficiencyChoice])[0],
     weaponMasteryChoices: choose(mastery.weaponIds, mastery.count,
-      [...(current?.weaponMasteryChoices ?? []), ...kit.grants.map((row) => row.entryId)])
+      [...(current?.weaponMasteryChoices ?? []), kitItems.find((id) => id === preferredWeapon), ...kitItems])
   };
   if (result.abilityScoreMethod === "standard-array") result.standardArrayAssignment = current?.standardArrayAssignment ?? suggestScores(templateId);
   else {

@@ -62,7 +62,7 @@ import { dnd5eFightingStyles as DND_5E_SRD_FIGHTING_STYLES, dnd5eFightingStyleCh
 import { dnd5eGreatWeaponBonus } from "./dnd-fighting-styles.js";
 export { dnd5eGreatWeaponBonus };
 import { monsterMultiattackSheet, multiattackSpellAction } from "./dnd-multiattack.js";
-import { refreshMultiattack, applyLightExtraAttack, applyDnd5eSrdSlotCast, applyDnd5eSrdStandardActionUse, dnd5eSrdTurnActionLedger, consumeDnd5eSrdContinuation, dnd5eSrdActionKind, grantDnd5eSrdActionSurge, grantDnd5eSrdContinuations, type Dnd5eSrdTurnActionLedger } from "./dnd-action-economy.js";
+import { refreshMultiattack, applyLightExtraAttack, applyDnd5eSrdSlotCast, applyDnd5eSrdStandardActionUse, dnd5eSrdTurnActionLedger, consumeDnd5eSrdContinuation, dnd5eSrdActionKind, grantDnd5eSrdActionSurge, grantDnd5eSrdContinuations, savageAttackerProblem, spendSavageAttacker, type Dnd5eSrdTurnActionLedger } from "./dnd-action-economy.js";
 import { sneakAttackWeaponDamageType, dnd5eSrdResolvedAttacks, dnd5eSrdAttackSourceContinuation, dnd5eSrdContinuationGrantForRoll, dnd5eSrdContinuationTrigger, dnd5eSrdGuardedContinuation, type Dnd5eSrdContinuationRollMetadata, type Dnd5eSrdRollEffectKind } from "./dnd-action-continuations.js";
 import { resolveDnd5eSrdTacticalMind, type Dnd5eSrdTacticalMindCheck, type Dnd5eSrdTacticalMindOutcome } from "./dnd-tactical-mind.js";
 import { dnd5eSrdD20AutomationFromSources, dnd5eSrdFeatureAdvantageRoll, dnd5eSrdFormulaD20Mode, dnd5eSrdWeaponRollMode, type Dnd5eSrdD20Automation, type Dnd5eSrdWeaponTargeting } from "./dnd-roll-mode.js";
@@ -92,7 +92,7 @@ import { dnd5eSrdManagedEndTurnRepeatSaveSchedule } from "./dnd-advanced-mechani
 import { dnd5eSrdActorIsDead, dnd5eSrdExhaustionDeathData, normalizeConditionRecords, type NormalizedConditionRecord } from "./dnd-condition-lifecycle.js";
 import { consumableProblem } from "./dnd-consumable-use.js";
 import { dnd5eCantripScalingFormula, dnd5eSpellUsesAttack } from "@open-tabletop/api-contracts/dnd-spells";
-import { dnd5ePotionEffect, dnd5eTimedPotionId } from "@open-tabletop/api-contracts/dnd-gear";
+import { dnd5ePotionEffect, dnd5eTimedPotionId, dndPreferredStartingWeapon } from "@open-tabletop/api-contracts/dnd-gear";
 import { endDnd5eSrdPotionEffects } from "./dnd-effect-lifecycle.js";
 import * as dndRollIds from "./dnd-roll-identifiers.js";
 import { dnd5eSrdSpellEntries } from "./dnd-spell-catalog.js";
@@ -539,6 +539,8 @@ export interface SystemActionConsumption {
   remaining: number;
 }
 export interface SystemActionUseOptions {
+  /** Use Savage Attacker on a confirmed weapon hit's damage continuation. */
+  savageAttacker?: boolean;
   spellSlotLevel?: number;
   /** Spend the actor's independently tracked Pact Magic slot pool. */
   usePactSlot?: boolean;
@@ -5160,11 +5162,22 @@ function dnd5eSrdResolveStartingSelections(
       swapTiming: "manual-long-rest" as const
     };
   });
+  const items = [
+    ...grants("class", classEquipment.templateId, classPackage, classEquipmentChoices, classToolChoices, backgroundToolChoices),
+    ...grants("background", backgroundEquipment.backgroundId, backgroundPackage, backgroundEquipmentChoices, classToolChoices, backgroundToolChoices)
+  ];
+  // Make one weapon ready for a strike. Keep spare weapons in the pack.
+  // Class grants come first, with a background fallback for a coin package.
+  const catalog = srdIndex().byId;
+  const weapons = items.filter(item => catalog.get(item.entryId)?.data.category === "weapon");
+  const preferred = dndPreferredStartingWeapon(template.id);
+  const available = weapons.filter(item => (item.data?.equipped ?? catalog.get(item.entryId)?.data.equipped) !== false);
+  const ready = available.find(item => item.data?.equipped ?? catalog.get(item.entryId)?.data.equipped)
+    ?? available.find(item => item.entryId === preferred && recordValue(item.data?.startingEquipment).kind === "class")
+    ?? available[0];
+  for (const item of weapons) item.data = { ...item.data, equipped: item === ready };
   return {
-    items: [
-      ...grants("class", classEquipment.templateId, classPackage, classEquipmentChoices, classToolChoices, backgroundToolChoices),
-      ...grants("background", backgroundEquipment.backgroundId, backgroundPackage, backgroundEquipmentChoices, classToolChoices, backgroundToolChoices)
-    ],
+    items,
     gp: classPackage.gp + backgroundPackage.gp,
     classToolProficiencyIds,
     backgroundToolProficiencyIds,
@@ -7676,13 +7689,16 @@ export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): Rul
   const now = input.now ?? new Date().toISOString();
   const commitMode: RulesResolutionCommitMode = options.commit === false ? "preview" : "commit";
   const metadata = cloneJsonRecord(recordValue(input.roll.metadata));
+  // Only a resolved hit can mark the spend. The host adds its own comparison.
+  delete metadata.savageAttackerUsed;
+  delete metadata.savageAttacker;
   const ordinaryKind = dnd5eSrdActionKind(input.roll);
   const actionKind = options.lightExtraAttack ? "bonusAction" : ordinaryKind;
   const warnings: string[] = [];
   const conditions: RulesResolutionConditionChange[] = [];
   const pendingSaves: RulesResolutionPendingSave[] = [];
   const pendingReactions: RulesResolutionPendingReaction[] = [];
-  const auditEvents: RulesResolutionAuditEvent[] = [];
+  let auditEvents: RulesResolutionAuditEvent[] = [];
   const concentrationCleanups: Dnd5eSrdConcentrationCleanup[] = [];
   const effects: RulesResolutionEffectResult[] = [];
   const actorUpdates = new Map<string, RulesResolutionActorUpdate>();
@@ -7726,6 +7742,7 @@ export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): Rul
   if (!blocked && options.usePactSlot) metadata.usePactSlot = true;
   if (!blocked) blocked = dnd5eSrdRagePreflight({ actor: input.actor, items, ...(requestedItem ? { requestedItem } : {}), roll: { id: input.roll.id, metadata }, consumeResources: Boolean(options.consumeResources) });
   if (!blocked) blocked = classActionProblem(input);
+  if (!blocked && options.savageAttacker) blocked = savageAttackerProblem(input, requestedItem);
   // Only a measured attack can establish the five-foot condition rider.
   // Keep the natural die and the weapon's critical threshold unchanged.
   const targetInputs = targets.map(target => ({
@@ -7758,7 +7775,8 @@ export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): Rul
       ? dnd5eSrdSpellActionSlotLevel(input.actor, items, input.roll.id, options)
         ?? spellActionSlotLevel(Math.floor(numericValue(recordValue(requestedItem.data).level, 0)), options.spellSlotLevel)
       : undefined;
-    const continuation = consumeDnd5eSrdContinuation(actorData, input.actor.id, input.roll.id, targetInputs.map((target) => target.actor.id), input.combat, requestedSlotLevel, options.continuationId);
+    const continuation = consumeDnd5eSrdContinuation(actorData, input.actor.id, input.roll.id, targetInputs.map((target) => target.actor.id), input.combat, requestedSlotLevel, options.continuationId,
+      options.savageAttacker && requestedItem ? `item-${requestedItem.id}-attack` : undefined);
     actorData = continuation.data;
     auditEvents.push(...continuation.auditEvents);
     if (continuation.blocked) blocked = continuation.blocked;
@@ -8057,6 +8075,7 @@ export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): Rul
         dnd5eSrdResolvedAttacks(resolutionRoll, attackTargets).map(({ criticalOutcome }) => criticalOutcome);
     }
     if (grant) {
+      if (options.reactionUse || actionKind === "reaction") grant.reaction = true;
       const continuation = grantDnd5eSrdContinuations(actorData, input.actor.id, grant, input.combat, now);
       actorData = continuation.data;
       auditEvents.push(...continuation.auditEvents);
@@ -8072,6 +8091,22 @@ export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): Rul
   const pendingChoice = dnd5eSrdPendingChoice(metadata, options);
   const manualResolutionRequired = dnd5eSrdManualResolution(input.roll, metadata, pendingChoice, options);
   if (manualResolutionRequired) warnings.push(manualResolutionRequired.reason);
+
+  if (options.savageAttacker && input.combat) {
+    // The server first needs the authoritative (possibly critical or Light)
+    // formula and may resolve again after a concentration save. Keep the hit
+    // ticket and feat together until the damage can actually be committed.
+    if (commitMode === "commit" && !blocked && !manualResolutionRequired && !pendingSaves.some((save) => save.requiredForCommit) &&
+        Number.isFinite(targetInputs[0]?.rollTotal) && effects.some((effect) => effect.type === "damage" && effect.targetActorId === targetInputs[0]?.actor.id)) {
+      const spent = spendSavageAttacker(actorData, input.combat, input.actor.id);
+      actorData = spent.data;
+      actionLedger = spent.ledger;
+      metadata.savageAttackerUsed = true;
+    } else {
+      actorData = input.actor.data;
+      auditEvents = auditEvents.filter((event) => !event.code.startsWith("continuation."));
+    }
+  }
 
   const attunement = dnd5eSrdAttunementStateForData(actorData);
   if (attunement.overLimitBy > 0) {

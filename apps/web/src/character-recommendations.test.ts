@@ -44,6 +44,32 @@ describe("catalog-backed level-one suggestions", () => {
     }
   });
 
+  it.each([
+    ["ranger", "longbow", "scimitar"],
+    ["rogue", "shortbow", "dagger"]
+  ])("trains the ready bow and keeps a Nick weapon in the %s quick build", (id, bow, melee) => {
+    const template = templates.find((row) => row.id === id)!;
+    const input = suggestCharacter(id, origins, identity)!;
+    expect(input.weaponMasteryChoices).toEqual([bow, melee]);
+    const preview = previewDnd5eSrdCharacterOrigins(template, characterPreviewInput(template, input)!);
+    expect(preview.proposedItems).toContainEqual(expect.objectContaining({
+      entryId: bow, data: expect.objectContaining({ equipped: true })
+    }));
+
+    const suggest = (weaponMasteryChoices: string[]) =>
+      suggestCharacter(id, origins, identity, { ...identity, weaponMasteryChoices })?.weaponMasteryChoices;
+    expect(suggest(["shortsword"])).toEqual(["shortsword", bow]);
+    expect(suggest(["shortsword", melee])).toEqual(["shortsword", melee]);
+    const coins = { ...identity, classEquipmentPackageId: "gold" };
+    const fallback = origins.classWeaponMasteryChoices.find((row) => row.templateId === id)!;
+    expect(suggestCharacter(id, origins, identity, coins)?.weaponMasteryChoices).toEqual(fallback.weaponIds.slice(0, fallback.count));
+  });
+
+  it("keeps the Fighter's alternative kit in grant order even with a longbow", () => {
+    const kit = { ...identity, classEquipmentPackageId: "equipment-b" };
+    expect(suggestCharacter("fighter", origins, identity, kit)?.weaponMasteryChoices).toEqual(["scimitar", "shortsword", "longbow"]);
+  });
+
   it("keeps manual scores, user spell picks and prepared spells in the same book", () => {
     const scores = { strength: 8, dexterity: 16, constitution: 13, intelligence: 17, wisdom: 11, charisma: 9 };
     const manual = { ...identity, speciesId: "human", backgroundId: "sage", abilityScoreMethod: "manual", abilityScores: scores } as const;

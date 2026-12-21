@@ -1,4 +1,6 @@
-import type { Combat, Dnd5eSrdAttackOutcome, Dnd5eSrdCriticalOutcome } from "@open-tabletop/api-contracts";
+import type { Combat, Dnd5eSrdAttackOutcome, Dnd5eSrdCriticalOutcome, Item } from "@open-tabletop/api-contracts";
+import { dndSavageAttackerWeapon } from "@open-tabletop/api-contracts/dnd-gear";
+import type { Dnd5eSrdActionResolutionInput, RulesResolutionBlocked } from "./index.js";
 import {
   multiattackGroupUse, multiattackProgress, resolveMultiattack, restoreMultiattack, type MultiattackProgress,
 } from "./dnd-multiattack.js";
@@ -82,6 +84,7 @@ export interface Dnd5eSrdTurnActionLedger {
   magicActionUsed?: true;
   spellSlotCast?: true;
   lightExtraAttack?: "bonus" | "nick";
+  savageAttacker?: true;
 }
 
 export interface Dnd5eSrdActionEconomyBlocked {
@@ -118,6 +121,7 @@ export interface Dnd5eSrdContinuationAllowance {
 
 export interface Dnd5eSrdContinuationGrant {
   sourceRollId: string;
+  reaction?: true;
   allowances: Dnd5eSrdContinuationAllowance[];
   targetActorIds: string[];
   criticalOutcomes?: Dnd5eSrdCriticalOutcome[];
@@ -128,7 +132,7 @@ export interface Dnd5eSrdContinuationGrant {
 
 export interface Dnd5eSrdContinuationResult {
   data: JsonRecord;
-  blocked?: { code: "continuation_missing" | "continuation_out_of_turn" | "continuation_ambiguous" | "continuation_pending"; reason: string };
+  blocked?: { code: "continuation_missing" | "continuation_out_of_turn" | "continuation_ambiguous" | "continuation_pending" | "savage_attacker_hit"; reason: string };
   continuationId?: string;
   criticalOutcomes?: Dnd5eSrdCriticalOutcome[];
   /** Targets whose follow-up damage must use the critical-hit formula. */
@@ -227,6 +231,7 @@ export function dnd5eSrdTurnActionLedger(data: JsonRecord, combat: Pick<Combat, 
     ...(stored.magicActionUsed === true || uses.some((use) => use.rollId.startsWith("spell-")) ? { magicActionUsed: true } : {}),
     ...(stored.spellSlotCast === true ? { spellSlotCast: true } : {}),
     ...(stored.lightExtraAttack === "bonus" || stored.lightExtraAttack === "nick" ? { lightExtraAttack: stored.lightExtraAttack } : {}),
+    ...(stored.savageAttacker === true ? { savageAttacker: true } : {}),
     ...(text(stored.actionSurgeUsedAt) ? { actionSurgeUsedAt: text(stored.actionSurgeUsedAt) } : {})
   };
 }
@@ -238,6 +243,33 @@ function withLedger(data: JsonRecord, combatId: string, ledger: Dnd5eSrdTurnActi
   economy.standardActions = standardActions;
   rules.actionEconomy = economy;
   return { ...data, rulesEngine: rules };
+}
+
+/** The attack paid for the weapon use. The separate feat cost belongs to the
+ * character's turn, even across Extra Attack, Light weapons and Action Surge. */
+export function savageAttackerProblem(
+  { actor, combat, items = [], options, roll, targets = [] }: Dnd5eSrdActionResolutionInput, item?: Item
+): RulesResolutionBlocked | undefined {
+  const target = targets[0]?.actor;
+  if (!options?.applyEffect || options.reactionUse || options.ignoreSourceActionRestrictions ||
+      !combat?.active || combat.campaignId !== actor.campaignId || currentActorId(combat) !== actor.id ||
+      targets.length !== 1 || !target || target.id === actor.id || target.campaignId !== actor.campaignId ||
+      target.systemId !== actor.systemId || !combat.combatants.some((row) => row.actorId === target.id)) {
+    return { code: "savage_attacker_turn", reason: "Apply weapon damage to one other combatant on your own turn to use Savage Attacker." };
+  }
+  if (!item || item.campaignId !== actor.campaignId || item.systemId !== actor.systemId ||
+      dndSavageAttackerWeapon(actor, roll, items) !== item) {
+    return { code: "savage_attacker_weapon", reason: "Savage Attacker requires the feat and the normal or Versatile damage of an equipped weapon." };
+  }
+  if (dnd5eSrdTurnActionLedger(actor.data, combat, actor.id).savageAttacker) {
+    return { code: "savage_attacker_used", reason: "Savage Attacker has already been used this turn." };
+  }
+}
+
+export function spendSavageAttacker(data: JsonRecord, combat: Combat, actorId: string) {
+  const ledger = dnd5eSrdTurnActionLedger(data, combat, actorId);
+  ledger.savageAttacker = true;
+  return { data: withLedger(data, combat.id, ledger), ledger };
 }
 
 /** Hasten can be used before, between or after the ordinary Slams. */
@@ -280,6 +312,7 @@ export function grantDnd5eSrdContinuations(
   const ticket = {
     continuationId,
     sourceRollId: grant.sourceRollId,
+    ...(grant.reaction ? { reaction: true } : {}),
     allowances: availableAllowances.map((allowance) => ({ ...allowance })),
     targetActorIds: [...new Set(grant.targetActorIds)],
     ...(grant.criticalHitTargetActorIds?.length ? { criticalHitTargetActorIds: [...new Set(grant.criticalHitTargetActorIds)] } : {}),
@@ -303,7 +336,8 @@ export function consumeDnd5eSrdContinuation(
   targetActorIds: string[],
   combat: Pick<Combat, "id" | "round" | "turnIndex" | "combatants"> & Partial<Pick<Combat, "active" | "updatedAt" | "actions">> | undefined,
   spellSlotLevel?: number,
-  continuationId?: string
+  continuationId?: string,
+  requiredWeaponAttackId?: string
 ): Dnd5eSrdContinuationResult {
   if (!combat) return { data, blocked: { code: "continuation_missing", reason: `${rollId} requires a matching committed predecessor.` }, auditEvents: [] };
   if (currentActorId(combat) !== actorId) return { data, blocked: { code: "continuation_out_of_turn", reason: `${rollId} can be continued only on this actor's turn.` }, auditEvents: [] };
@@ -329,6 +363,17 @@ export function consumeDnd5eSrdContinuation(
   if (ticketIndex < 0) return { data, blocked: { code: "continuation_missing", reason: `${rollId} requires an unused matching predecessor from this turn and target.` }, auditEvents: [] };
   const ticket = tickets[ticketIndex]!;
   const matchedContinuationId = text(ticket.continuationId);
+  if (requiredWeaponAttackId) {
+    const outcomes = parsedCriticalOutcomes(ticket.criticalOutcomes, requestedTargets);
+    const outcome = outcomes[0]?.outcome;
+    // The primary allowance is shared by all hits on the ticket. Spending it
+    // on a single Savage Attacker roll would discard the other hits.
+    if (!matchedContinuationId || ticket.sourceRollId !== requiredWeaponAttackId || ticket.reaction ||
+        !Array.isArray(ticket.targetActorIds) || ticket.targetActorIds.length !== 1 || ticket.targetActorIds[0] !== requestedTargets[0] ||
+        requestedTargets.length !== 1 || outcomes.length !== 1 || (outcome !== "hit" && outcome !== "critical-hit")) {
+      return { data, blocked: { code: "savage_attacker_hit", reason: "Savage Attacker requires a confirmed hit on a single target with this weapon on your turn." }, auditEvents: [] };
+    }
+  }
   const allowances = Array.isArray(ticket.allowances) ? ticket.allowances.map(record) : [];
   const matched = allowances.find(matches)!;
   const exclusiveGroup = text(matched.exclusiveGroup);

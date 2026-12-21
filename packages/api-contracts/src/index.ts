@@ -11847,6 +11847,7 @@ const componentSchemas = {
       sneakAttackEligible: { type: "boolean", description: "Confirm a non-Incapacitated ally within 5 feet of the primary target of a Rogue attack." },
       lightExtraAttack: { type: "boolean", description: "Use a Bonus Action for the Light extra attack after attacking with a different Light weapon this turn. Cannot be combined with Nick." },
       strike: { type: "boolean", description: "Resolve a targeted combat weapon attack and roll its damage only on a hit." },
+      savageAttacker: { type: "boolean", description: "For an eligible weapon hit, roll damage twice and use the higher total once on the character's turn." },
       rechargeCheck: { type: "number" },
       commit: { type: "boolean" },
       preview: { type: "boolean" },

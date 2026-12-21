@@ -46,7 +46,7 @@ describe("character creator standard array", () => {
     expect(source).toContain("input.standardArrayAssignment = { ...standardArrayAssignment }");
     const html = renderToStaticMarkup(createElement(CharacterCreatorScores, {
       templateId: "fighter", method: "standard-array", choices: initialScoreChoices(), increases: {},
-      onChange: () => undefined, onMethod: () => undefined, rolling: false, rollError: ""
+      onChange: () => undefined, onMethod: () => undefined, onClearPending: () => undefined, rolling: false
     }));
     for (const ability of ["Strength", "Dexterity", "Constitution", "Intelligence", "Wisdom", "Charisma"]) {
       expect(html).toContain(`aria-label="${ability} standard array score"`);

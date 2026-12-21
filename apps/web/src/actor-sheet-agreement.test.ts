@@ -1,14 +1,16 @@
 import type { Actor, Item } from "@open-tabletop/core";
+import { dndStrikeDamage } from "@open-tabletop/api-contracts/dnd-gear";
 import { describe, expect, it } from "vitest";
 
 import {
   dnd5eSrdActionKind,
+  dnd5eSrdArmorClass,
   dnd5eSrdCharacterTemplates,
   dnd5eSrdCompendiumEntry,
   dnd5eSrdMonsterActorData,
   dnd5eSrdSheet,
 } from "../../../packages/system-sdk/src/index.js";
-import { actorActionOptions, type ActorActionKind } from "./actor-sheet-data.js";
+import { actorActionOptions, isItemEquipped, itemEquippedLabel, type ActorActionKind } from "./actor-sheet-data.js";
 
 const timestamp = "2026-07-17T00:00:00.000Z";
 const actionRollId = /^(?:feature|species|monster|item|spell)-/;
@@ -115,6 +117,76 @@ describe("D&D authoritative sheet/API and web action agreement", () => {
       expect(web.every((row) => row.actionKind !== undefined)).toBe(true);
     });
   }
+
+  it.each([["monk", "spear"], ["rogue", "shortbow"]] as const)(
+    "distinguishes the %s weapon from the Soldier copy of the %s without renaming rolls",
+    (classId, weaponId) => {
+      const owner = templateActor(classId, { background: "Soldier" });
+      const weapon = item(owner, weaponId);
+      const copy = (kind: string, equipped: boolean) => ({
+        ...weapon, id: kind + "-gear", data: { ...weapon.data, equipped, startingEquipment: { kind } }
+      });
+      const gear = [copy("background", false), copy("class", true)];
+      const rolls = dnd5eSrdSheet(owner, gear).quickRolls;
+      const actions = actorActionOptions(owner, gear, rolls).filter(row => row.rollId.startsWith("item-"));
+      const attacks = actions.filter(row => row.rollId.endsWith("-attack"));
+      expect(attacks.map(row => [row.rollId, row.label])).toEqual([
+        ["item-background-gear-attack", weapon.name + " Attack · Carried · Background"],
+        ["item-class-gear-attack", weapon.name + " Attack · Equipped · Class"]
+      ]);
+      for (const entry of actions) {
+        const roll = rolls.find(row => row.id === entry.rollId)!;
+        // The existing selector shortens "Versatile Damage" to "Versatile".
+        const label = entry.rollId.endsWith("-versatile-damage") ? "Spear Versatile" : roll.label;
+        expect(roll.label).not.toContain(" · ");
+        expect(entry.label).toBe(label + (entry.rollId.startsWith("item-class-") ? " · Equipped · Class" : " · Carried · Background"));
+        expect(entry.description).toContain(label + ":");
+        if (entry.rollId.endsWith("-attack")) {
+          expect(Boolean(dndStrikeDamage(owner.id, roll, gear, rolls))).toBe(entry.rollId === "item-class-gear-attack");
+        }
+      }
+      const single = actorActionOptions(owner, [gear[1]!]);
+      expect(single.find(row => row.rollId === attacks[1]!.rollId)?.label).toBe(weapon.name + " Attack");
+    }
+  );
+
+  it("preserves an attuned Staff of Power's passive bonus until the owner stows it", () => {
+    const staff = item(wizard, "staff-of-power");
+    const owner = { ...wizard, data: { ...wizard.data, attunedItemIds: [staff.id] } };
+    const base = dnd5eSrdArmorClass(owner).value;
+    const ready = { ...staff, data: { ...staff.data, equipped: true } };
+    const stowed = { ...staff, data: { ...staff.data, equipped: false } };
+    expect([staff, ready, stowed].map(weapon => dnd5eSrdArmorClass(owner, [weapon]).value))
+      .toEqual([base + 2, base + 2, base]);
+    expect([staff, ready, stowed].map(isItemEquipped)).toEqual([false, true, false]);
+    expect([staff, ready, stowed].map(itemEquippedLabel)).toEqual(["No equipment choice", "equipped", "unequipped"]);
+  });
+
+  it("distinguishes an undecided weapon from a stowed copy and requires explicit readiness for strikes", () => {
+    const spear = item(fighter, "spear");
+    const gear = [spear, { ...spear, id: "stowed", data: { ...spear.data, equipped: false } },
+      { ...spear, id: "ready", data: { ...spear.data, equipped: true } }];
+    const rolls = dnd5eSrdSheet(fighter, gear).quickRolls;
+    const attacks = actorActionOptions(fighter, gear, rolls).filter(row => row.rollId.endsWith("-attack"));
+    expect(attacks.map(row => row.label)).toEqual([
+      "Spear Attack · No equipment choice", "Spear Attack · Carried", "Spear Attack · Equipped"
+    ]);
+    expect(attacks.map(action => Boolean(dndStrikeDamage(fighter.id, rolls.find(roll => roll.id === action.rollId)!, gear, rolls))))
+      .toEqual([false, false, true]);
+  });
+
+  it("numbers otherwise identical copies only in D&D and keeps the unique Versatile choice", () => {
+    const spear = item(fighter, "spear");
+    const carried = { ...spear, data: { ...spear.data, equipped: false } };
+    const other = { ...carried, id: "spare", data: { ...carried.data, versatileDamage: undefined } };
+    const actions = actorActionOptions(fighter, [carried, other]);
+    expect(actions.filter(row => row.rollId.endsWith("-attack")).map(row => row.label))
+      .toEqual(["Spear Attack · Carried · Item 1", "Spear Attack · Carried · Item 2"]);
+    expect(actions.find(row => row.rollId.endsWith("-versatile-damage"))?.label).toBe("Spear Versatile");
+    const owner = { ...fighter, systemId: "generic-fantasy" };
+    const generic = actorActionOptions(owner, [carried, other].map(row => ({ ...row, systemId: owner.systemId })));
+    expect(generic.filter(row => row.label === "Spear Damage")).toHaveLength(2);
+  });
 
   it("pins the T38/T39 and monster economy counterexamples in the generated fixtures", () => {
     expect(authoritativeApiRows(fighter, [])).toEqual(expect.arrayContaining([

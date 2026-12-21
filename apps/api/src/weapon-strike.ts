@@ -49,6 +49,10 @@ function combine(attack: Resolution, damage: Resolution): Resolution {
   const items = new Map([...attack.itemUpdates, ...damage.itemUpdates].map((item) => [item.id, item]));
   return {
     ...attack,
+    ...(damage.action.metadata.savageAttackerUsed === true && { action: {
+      ...attack.action, ledger: damage.action.ledger,
+      metadata: { ...attack.action.metadata, savageAttackerUsed: true },
+    } }),
     rolls: [...attack.rolls, ...damage.rolls], actorUpdates: [...actors.values()], itemUpdates: [...items.values()],
     effects: [...attack.effects, ...damage.effects], conditions: [...attack.conditions, ...damage.conditions],
     pendingSaves: [...attack.pendingSaves, ...damage.pendingSaves],
@@ -89,7 +93,7 @@ function withConcentration(
 
 /** Damage consumes the SDK's real hit ticket. No critical flag, AC, damage
  * formula, resource amount or save outcome is supplied by the caller. */
-export function resolveWeaponStrike(input: Dnd5eSrdActionResolutionInput, attack: Resolution, strike: StrikeDamage, roll: Roll): { resolution: Resolution } | { error: string } | undefined {
+export function resolveWeaponStrike(input: Dnd5eSrdActionResolutionInput, attack: Resolution, strike: StrikeDamage, roll: Roll, savageAttacker = false): { resolution: Resolution } | { error: string } | undefined {
   const choice = input.targets![0]!;
   const outcome = dnd5eSrdCriticalOutcomesForCombatAction(attack.action.metadata.criticalOutcomes)
     .find((row) => row.targetActorId === choice.actor.id);
@@ -116,6 +120,7 @@ export function resolveWeaponStrike(input: Dnd5eSrdActionResolutionInput, attack
     targets: [{ actor: target, items: choice.items, rollTotal: rolled?.total, rollTerms: rolled?.terms, strikeReduction: choice.strikeReduction }],
     options: {
       commit: true, consumeResources: false, applyEffect: true, continuationId,
+      ...(savageAttacker && { savageAttacker }),
       ...(save && { saveOutcomes: { [target.id + ":concentration"]: save } }),
     },
   });

@@ -194,29 +194,26 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
     return result.preview;
   }
 
-  async function rollAbilityScores(): Promise<CharacterScoreRoll> {
+  async function rollAbilityScores(idempotencyKey: string): Promise<CharacterScoreRoll> {
     const seat = options.deviceSeat;
     if (!seat?.active || seat.campaignId !== campaignId || seat.userId !== currentUserId || !seat.permissions.includes("dice.roll") ||
         !workspaceIdentityIsCurrent({ campaignId, userId: currentUserId })) throw new Error("The seat changed. Reopen the creator.");
     const request = beginWorkspaceBoundRequest();
+    const timeout = setTimeout(() => request.controller.abort(new Error("No reply yet. Retry the score roll to check for the result.")), 30_000);
     try {
       const { id, role, createdAt } = seat;
       const payload = {
         campaignId, expectedUserId: currentUserId, expectedSeat: { id, role, createdAt },
         formula: abilityRollFormula, visibility: "whisper", label: "Ability scores"
       };
-      const scope = "creator-scores:" + id;
-      const attempt = beginAppendMutation(scope, payload);
-      const roll = await apiPost<DiceRoll>("/api/v1/dice/roll", payload, {
-        idempotencyKey: attempt.idempotencyKey, signal: request.controller.signal
-      });
+      const roll = await apiPost<DiceRoll>("/api/v1/dice/roll", payload, { idempotencyKey, signal: request.controller.signal });
       if (!workspaceBoundRequestIsCurrent(request) || roll.campaignId !== campaignId || roll.userId !== currentUserId ||
           roll.formula !== abilityRollFormula || roll.visibility !== "whisper") throw new Error("Check the roll in Chat before trying again.");
       const receipt = { rollId: roll.id, dice: roll.terms.map((term) => term.results) };
       if (!validScoreRoll(receipt)) throw new Error("Check the roll in Chat before trying again.");
-      completeAppendMutation(scope, attempt);
       return receipt;
     } finally {
+      clearTimeout(timeout);
       finishWorkspaceBoundRequest(request);
     }
   }

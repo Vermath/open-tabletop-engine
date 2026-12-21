@@ -2,6 +2,7 @@ import { dnd5eAbilities, dnd5eStandardArray, type Dnd5eAbility, type Dnd5eAbilit
 import {
   characterScoreIssue, validAbilityScores, type CharacterScores, type Dnd5eAbilityScores, type CharacterScoreRoll
 } from "@open-tabletop/api-contracts/character-scores";
+import { validCreationKey } from "./creation-receipt.js";
 
 export const scoreLabels: Record<Dnd5eAbilityScoreMethod, string> = {
   "standard-array": "Standard array", "point-buy": "Point buy", rolled: "Rolled", manual: "Manual"
@@ -12,6 +13,8 @@ export type ScoreChoices = {
   "standard-array": Dnd5eAbilityScores;
   "point-buy": Dnd5eAbilityScores;
   rolled?: { scoreRoll: CharacterScoreRoll; abilityScores: Dnd5eAbilityScores };
+  /** Private to the draft. A refresh must not cause a second score roll. */
+  pendingRollKey?: string;
   manual: ManualScores;
 };
 
@@ -33,6 +36,7 @@ export function initialScoreChoices(input?: CharacterScores, saved?: ScoreChoice
     manual: method === "manual" && input?.abilityScores
       ? abilityMap((ability) => String(input.abilityScores![ability]))
       : saved?.manual ?? abilityMap(() => ""),
+    ...(saved?.pendingRollKey && { pendingRollKey: saved.pendingRollKey }),
     rolled: method === "rolled" && input?.abilityScores && input.scoreRoll
       ? { scoreRoll: input.scoreRoll, abilityScores: input.abilityScores } : saved?.rolled
   };
@@ -42,7 +46,8 @@ export function validScoreChoices(value: unknown): value is ScoreChoices {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const choices = value as Partial<ScoreChoices>;
   const { manual, rolled } = choices;
-  return validStandardAssignment(choices["standard-array"]) &&
+  return (choices.pendingRollKey === undefined || validCreationKey(choices.pendingRollKey)) &&
+    validStandardAssignment(choices["standard-array"]) &&
     !!choices["point-buy"] && !characterScoreIssue({ abilityScoreMethod: "point-buy", abilityScores: choices["point-buy"] }) &&
     !!manual && typeof manual === "object" && !Array.isArray(manual) && Object.keys(manual).length === 6 &&
     dnd5eAbilities.every((ability) => typeof manual[ability] === "string" && manual[ability].length <= 8) &&
