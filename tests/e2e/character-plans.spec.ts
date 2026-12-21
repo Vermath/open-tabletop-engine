@@ -133,6 +133,20 @@ test("a phone player keeps a local draft, requests GM review, receives feedback 
     await button(review, "Send feedback").click();
     await expect(review).toBeHidden();
     await received;
+
+    // A new invitation for the same account and role on a second device
+    // must keep the submitted choices and the GM's private feedback intact.
+    const secondDevice = await browser.newPage();
+    try {
+      await campaign.invitePlayer(secondDevice);
+      await open(secondDevice, campaign.live, table);
+      await command(secondDevice, "Plan a character");
+      await expect(dialog(secondDevice, "Your character plan")).toContainText(note);
+    } finally {
+      await secondDevice.close();
+    }
+    await player.reload();
+    await expectCurrentCampaign(player, table);
     await command(player, "Plan a character");
     const inbox = dialog(player, "Your character plan");
     await expect(inbox).toContainText(note);

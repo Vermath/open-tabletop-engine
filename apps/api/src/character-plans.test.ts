@@ -158,6 +158,66 @@ it("binds the sender's exact dice to GM preview and approval and consumes the pl
   } finally { await app.close(); }
 });
 
+it("keeps a plan across a same-role refresh without reviving it after a role change", async () => {
+  const { app, post, read, submit, send, seat } = await harness();
+  const setRole = async (role: "player" | "observer") => {
+    const { id, updatedAt } = seat(player);
+    const reply = await app.inject({
+      method: "PATCH", url: base + "/members/" + id,
+      headers: { "x-user-id": gm, "idempotency-key": randomUUID() },
+      payload: { role, expectedUpdatedAt: updatedAt }
+    });
+    expect(reply.statusCode, reply.body).toBe(200);
+    expect(seat(player).updatedAt).not.toBe(updatedAt);
+  };
+  try {
+    const plan = await submit();
+    const review = { ...fighter, ...choices, sourcePlanId: plan.id };
+    await setRole("player");
+    expect(await read(player)).toEqual([plan]);
+    expect(await read(gm)).toEqual([plan]);
+    expect(await read(peer)).toEqual([]);
+    expect((await post(endpoint + "/preview", review)).statusCode).toBe(200);
+    const stale = { ...send, replaces: plan.id, expectedUpdatedAt: plan.updatedAt };
+    expect((await post(route, stale, player)).statusCode).toBe(409);
+    await setRole("observer");
+    await setRole("player");
+    await setRole("player");
+    expect(await read(player)).toEqual([]);
+    expect(await read(gm)).toEqual([]);
+    expect((await post(endpoint, review)).statusCode).toBe(409);
+  } finally { await app.close(); }
+});
+
+it("does not recover a hidden plan when a new invitation restores access to the workspace", async () => {
+  const { app, store, post, read, submit, seat } = await harness();
+  try {
+    const plan = await submit();
+    const login = await app.inject({ method: "POST", url: "/api/v1/auth/login", payload: { email: "player@example.test" } });
+    expect(login.statusCode).toBe(200);
+    const created = await post(base + "/invites", { role: "player" });
+    expect(created.statusCode, created.body).toBe(200);
+    const { token, invite } = created.json();
+    const memberId = seat(player).id;
+    const org = store.state.campaigns.find((entry) => entry.id === campaignId)!.organizationId;
+    store.state.organizationMembers = store.state.organizationMembers.filter((row) =>
+      row.organizationId !== org || row.userId !== player);
+    store.save();
+    store.flush();
+    expect(await read(gm)).toEqual([]);
+    const accepted = await app.inject({
+      method: "POST", url: "/api/v1/invites/accept",
+      headers: { authorization: "Bearer " + login.json().token, "idempotency-key": randomUUID() },
+      payload: { token, expectedUpdatedAt: invite.updatedAt },
+    });
+    expect(accepted.statusCode, accepted.body).toBe(200);
+    expect(accepted.json().membership).toMatchObject({ id: memberId, role: "player" });
+    expect(await read(gm)).toEqual([]);
+    expect(await read(player)).toEqual([]);
+    expect((await post(endpoint, { ...fighter, ...choices, sourcePlanId: plan.id })).statusCode).toBe(409);
+  } finally { await app.close(); }
+});
+
 it("checks the sender's current membership and seat revision even during an open review", async () => {
   const { app, post, read, submit, seat, store } = await harness();
   try {

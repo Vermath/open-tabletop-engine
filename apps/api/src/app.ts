@@ -43,7 +43,7 @@ import { registerCompendiumRoutes, registerCustomContentRoutes } from "./compend
 import { campaignActorsInOrder, findSystemActor, campaignActorOwnerUserId } from "./system-actor-access.js";
 import { systemRuntimeInfo, registeredSystemDetails } from "./system-details.js";
 import { registerSystemRoutes, registerSystemInstallRoutes } from "./system-routes.js";
-import { characterPlanEventForReader, characterPlansForReader, registerCharacterPlanRoutes } from "./character-plan-routes.js";
+import { activePlayerPlan, characterPlanEventForReader, characterPlansForReader, registerCharacterPlanRoutes } from "./character-plan-routes.js";
 import { registerCharacterRoutes, registerCharacterImportRoutes } from "./character-routes.js";
 import { registerCharacterManagementRoutes } from "./character-management-routes.js";
 import { detectionAccess, detectionSeat } from "./detection.js";
@@ -2911,8 +2911,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const role = assignableInviteRole(request.body?.role);
     if (!role) return badRequest(reply, "role must be gm, assistant_gm, player, or observer");
     const before = { role: member.role };
-    member.role = role;
-    member.updatedAt = nextRevisionTimestamp(member.updatedAt);
+    updateCampaignMemberRole(store, member, role);
     appendServerAuditLog(store, userId, { campaignId: member.campaignId, action: "campaign.member.update", targetType: "campaign_member", targetId: member.id, before, after: { role: member.role, userId: member.userId } });
     store.save();
     broadcast(createEvent({ campaignId: member.campaignId, type: "campaign.member.updated", actorUserId: userId, targetId: member.id, payload: member }));
@@ -3070,8 +3069,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         member = createTimestamped("mem", { campaignId: invite.campaignId, userId: user.id, role: invite.role }) satisfies CampaignMember;
         store.state.members.push(member);
       } else if (member.role !== "owner") {
-        member.role = invite.role;
-        member.updatedAt = nextRevisionTimestamp(member.updatedAt);
+        updateCampaignMemberRole(store, member, invite.role);
       }
       invite.acceptedAt = nowIso();
       invite.acceptedByUserId = user.id;
@@ -18619,6 +18617,14 @@ function normalizeOrganizationWorkspacePatch(body: OrganizationWorkspaceDefaults
 function campaignVisibility(value: unknown, fallback?: Campaign["visibility"]): Campaign["visibility"] | undefined {
   if (value === "private" || value === "invite_only" || value === "public") return value;
   return fallback;
+}
+
+function updateCampaignMemberRole(store: StateStore, member: CampaignMember, role: CampaignMember["role"]) {
+  const plan = member.role === "player" && role === "player"
+    ? activePlayerPlan(store, member.campaignId, member.userId) : undefined;
+  member.role = role;
+  member.updatedAt = nextRevisionTimestamp(member.updatedAt);
+  if (plan) plan.memberUpdatedAt = member.updatedAt;
 }
 
 function assignableInviteRole(value: unknown): Exclude<UserRole, "owner" | "plugin" | "ai_assistant"> | undefined {
