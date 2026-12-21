@@ -4,6 +4,7 @@ import {
 import { describeWeaponTargeting, pendingWeaponTargetConflict, resolveWeaponTargeting } from "./weapon-targeting.js";
 import { rollReviewedAction } from "./reviewed-action.js";
 import { planWeaponStrike } from "./weapon-strike.js";
+import { planSavageAttack } from "./savage-attacker.js";
 import {
   applyPendingCombatAction, strikeEquipmentRevision,
   combatActionEffectSummary,
@@ -9460,7 +9461,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const actor = findSystemActor(store, request.params.campaignId, request.params.systemId, request.params.actorId);
     if (!actor) return notFound(reply, "System actor not found");
     if (!canReadActorPrivateData(store, userId, actor.campaignId, actor)) return forbidden(reply, "Missing permission: actor.readPrivate");
-    if (actor.systemId !== DND_5E_SRD_SYSTEM_ID && (request.body?.weaponTargeting !== undefined || request.body?.strike !== undefined)) {
+    if (actor.systemId !== DND_5E_SRD_SYSTEM_ID && (request.body?.weaponTargeting !== undefined || request.body?.strike !== undefined || request.body?.savageAttacker !== undefined)) {
       return badRequest(reply, "Map weapon checks and combined strikes require a D&D weapon attack");
     }
     const castingError = systemCastingRequestError(actor.systemId, request.body ?? {});
@@ -9520,6 +9521,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       }
     }
     if (actionBody.strike !== undefined && typeof actionBody.strike !== "boolean") return badRequest(reply, "strike must be a boolean");
+    if (actionBody.savageAttacker !== undefined && typeof actionBody.savageAttacker !== "boolean") {
+      return badRequest(reply, "savageAttacker must be a boolean");
+    }
     if (actionBody.lightExtraAttack !== undefined && (typeof actionBody.lightExtraAttack !== "boolean" || actor.systemId !== DND_5E_SRD_SYSTEM_ID)) return badRequest(reply, "lightExtraAttack must be a D&D weapon attack option");
     if (actionBody.sneakAttackEligible !== undefined && typeof actionBody.sneakAttackEligible !== "boolean") return badRequest(reply, "sneakAttackEligible must be a boolean");
     if (actionBody.expectedUpdatedAt !== undefined && actionBody.expectedUpdatedAt !== actor.updatedAt) {
@@ -9630,7 +9634,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         return badRequest(reply, "A Death Saving Throw resolves in one step; roll it without prepare, resource, or effect options");
       }
       const consequential = Boolean(actionBody.consumeResources || effectRequested || baseControlledCreatureHandoff || (activeCombat && (actionKind !== "free" || guardedContinuation)));
-      const commitRequested = actionBody.commit ?? (actionBody.preview === true ? false : true);
+      const commitRequested = actionBody.commit ?? (actionBody.preview !== true);
       // Unlike an ordinary quick roll, a committed Death Saving Throw always
       // mutates its source actor. Reject before dice are generated so a caller
       // without actor-update authority cannot probe and abandon outcomes.
@@ -9647,7 +9651,23 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         const mismatch = reviewedRollConflict(store.state, actor.campaignId, preparedAction, activeCombat);
         if (mismatch) return conflict(reply, mismatch);
       }
-      const resolutionOptions = { ...actionOptions, consumeResources: Boolean(actionBody.consumeResources), applyEffect: Boolean(actionBody.applyEffect), commit: actionBody.prepare === true || preparedAction ? true : (actionBody.commit ?? (actionBody.preview === true ? false : true)), effectChoice: actionBody.effectChoice, saveOutcomes: actionBody.saveOutcomes, reactionUse: actionBody.reactionUse, sneakAttackEligible: actionBody.sneakAttackEligible, lightExtraAttack: actionBody.lightExtraAttack, rechargeCheck: actionBody.rechargeCheck, continuationId: actionBody.continuationId, ...(tacticalMindCheck ? { tacticalMindCheck } : {}), weaponMastery };
+      const resolutionOptions = {
+        ...actionOptions,
+        consumeResources: Boolean(actionBody.consumeResources),
+        applyEffect: Boolean(actionBody.applyEffect),
+        commit: actionBody.prepare === true || preparedAction ? true : commitRequested,
+        effectChoice: actionBody.effectChoice,
+        saveOutcomes: actionBody.saveOutcomes,
+        reactionUse: actionBody.reactionUse,
+        sneakAttackEligible: actionBody.sneakAttackEligible,
+        lightExtraAttack: actionBody.lightExtraAttack,
+        // For combined strikes the feat belongs to the subsequent damage step.
+        ...(actionBody.savageAttacker && !actionBody.strike && { savageAttacker: true }),
+        rechargeCheck: actionBody.rechargeCheck,
+        continuationId: actionBody.continuationId,
+        ...(tacticalMindCheck ? { tacticalMindCheck } : {}),
+        weaponMastery,
+      };
       const targeting = resolveWeaponTargeting({
         store, userId, actor, items, roll: resolvedRollDefinition, targets: targetActorsForResolution,
         input: actionBody.weaponTargeting, sightForRequest,
@@ -9666,6 +9686,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       };
       const strike = actionBody.strike ? planWeaponStrike(resolutionInput, quickRolls, calculationContext) : undefined;
       if (strike && "error" in strike) return badRequest(reply, strike.error);
+      const savage = actionBody.savageAttacker ? planSavageAttack(resolutionInput, strike) : undefined;
+      if (savage && "error" in savage) return savage.status === 409 ? conflict(reply, savage.error) : badRequest(reply, savage.error);
       let resolution = resolveDnd5eSrdAction(resolutionInput);
       describeWeaponTargeting(resolution, targeting);
       if (resolution.commitMode === "preview") {
@@ -9675,7 +9697,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       const pendingMessage = dnd5eSrdCommitInputMessage(resolution, effectRequested);
       if (pendingMessage) return pendingResolution(reply, pendingMessage, rulesResolutionPayloadForUser(store, userId, actor.campaignId, resolution), actor, systemSheetForStore(store, actor, actorItems(store, actor)));
 
-      const outcome = rollReviewedAction(resolutionInput, resolution, preparedAction, strike);
+      const outcome = rollReviewedAction(resolutionInput, resolution, preparedAction, strike, { savage });
       if ("error" in outcome) return conflict(reply, outcome.error);
       const { rolledResults, proof } = outcome;
       resolution = outcome.resolution;
@@ -9708,7 +9730,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
           rolledResults: proof, resolutionHash,
         };
         const readableActors = new Set([...involvedActorIds].filter((id) => canReadActorPrivateDataById(store, userId, actor.campaignId, id)));
-        const privateProof = Boolean(strike || targeting.target || readableActors.size !== involvedActorIds.size);
+        const privateProof = Boolean(strike || savage || targeting.target || readableActors.size !== involvedActorIds.size);
         if (privateProof) privateActorReviews.set(request, JSON.stringify(preparation));
         return {
           status: "ready", quickRoll: { ...resolvedRollDefinition, formula: resolution.rolls[0]?.formula ?? resolvedRollDefinition.formula },
