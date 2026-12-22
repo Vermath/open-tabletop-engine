@@ -12,7 +12,7 @@ function physicalLineCount(source: string): number {
 
 describe("System SDK module boundaries", () => {
   it("keeps the public orchestration entrypoint below the remediated architecture budget", () => {
-    expect(physicalLineCount(indexSource)).toBeLessThanOrEqual(17_150);
+    expect(physicalLineCount(indexSource)).toBeLessThanOrEqual(14_000);
     expect(indexSource).toContain('from "./dnd-check-proficiencies.js"');
     expect(indexSource).not.toContain("function dnd5eSrdSkillProficienciesForClass(");
     expect(indexSource).toContain('from "./dnd-monster-catalog.js"');

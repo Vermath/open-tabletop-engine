@@ -105,7 +105,7 @@ The screen follows the active scene while you prepare other scenes. It uses the 
 
 Before the first session and after play, open **Manage → Archives**. Under **Archive Export**, select **Current campaign** and choose **Export Large Archive (.ottx)**. **Export JSON (small archives)** is available for small campaigns and older tooling. Keep the completed file somewhere you can find outside the table's data folder.
 
-Campaign archives omit **My notes**. Before ending a desktop share, give each player time to download finished entries with **My notes → Files → Save backup** and unfinished text with **Save draft file**. The next share opens a separate notebook.
+Campaign archives omit **My notes**. Before ending a desktop share, give each player time to download finished entries with **My notes → Files → Save backup** and unfinished text with **Save draft file**. Your table keeps its address for the next share, so the notebook stays in each player's browser. Replacing the link opens a separate notebook.
 
 To check an archive without applying it, select **Dry run validation** and **All records** under **Archive Import**, then choose **Validate Archive** and your saved file. Read the validation result. Applying an archive is a deliberate import/restore operation; it is not a reconnect step. Server owners should also follow [Backup and Restore](../deployment/backup-restore.md) for installation recovery.
 

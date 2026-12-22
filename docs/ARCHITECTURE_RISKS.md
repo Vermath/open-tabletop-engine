@@ -1,5 +1,7 @@
 # Architecture Risks
 
+> **Historical record.** These are the risks found during the alpha audits. It describes revisions from May to July 2026, and its open items, test counts and “uncommitted working tree” wording no longer apply. See the [roadmap](ROADMAP.md) for current work.
+
 ## 2026-07-17 remediation disposition (authoritative)
 
 This disposition supersedes conflicting 2026-07-16 open-risk labels. It covers the current uncommitted tree and distinguishes code mitigation from independent operational proof.

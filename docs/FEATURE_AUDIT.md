@@ -1,5 +1,24 @@
 # Feature Audit
 
+## 2026-12-22 status
+
+The July sections below are historical records of earlier revisions. These areas have changed since:
+
+| Area | Now |
+| --- | --- |
+| Token groups | One command checks every token's permission and moves all or none. |
+| Critical hits and recovery | The critical result reaches damage. Healing from 0 HP restores the combatant. |
+| Combat panel | The GM can apply damage, healing and temporary HP, and add or remove combatants. |
+| Spells | [Reviewed casting](api/live-spells.md) covers healing, automatic damage, conditions and area saves. Terrain and unusual effects stay with the GM. |
+| Dice | Reviewed rolls are held until used, and the GM can see [unused reviews](api/dice-fairness.md). |
+| Chat and handouts | Whispers, illustrated handouts, notes and drafts are recoverable. |
+| Remote play | Shared tables [keep their address](deployment/desktop-hosting.md) through disconnects and restarts. Expired tables are deleted. |
+| Second rules system | [Stellar Frontiers](system-sdk/stellar-frontiers.md) has crew, ships, defense, attacks and recovery. |
+| Notifications | [Web push](api/push-notifications.md) for turns, checks and sessions. |
+| Languages | English, and [Spanish](engineering/translations.md) on player screens. |
+
+Work still ahead is on the [roadmap](ROADMAP.md).
+
 ## 2026-07-17 remediation closure addendum (authoritative)
 
 This addendum supersedes the 2026-07-16 status language wherever it conflicts. The earlier audit is retained as the discovery ledger. All code-addressable findings identified there have now been remediated in the current **uncommitted working tree**; this is not a claim that the tranche is committed, deployed, independently reviewed, or production-proven.

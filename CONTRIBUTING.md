@@ -33,6 +33,16 @@ normal discovery without starting a browser or servers.
 Use `pnpm e2e` for the full forward gate, including the separate bootstrap, demo,
 built-web and call fixtures.
 
+Run the longer browser suites for the area you changed:
+
+| Command | Covers |
+| --- | --- |
+| `pnpm e2e:crossbrowser` | Core play in Firefox and WebKit, including phone and tablet sizes |
+| `pnpm e2e:tables` | Several players reconnecting, a full level 3 fight and the board's frame budget |
+| `pnpm e2e:desktop` | The desktop app hosting and sharing a table |
+
+`pnpm e2e:tables` runs three suites. Use `pnpm e2e:multiplayer`, `pnpm e2e:full-combat` or `pnpm perf:board` for one of them. All run on every pull request.
+
 ## Expectations
 
 - Add tests for shared package behavior and permission boundaries.

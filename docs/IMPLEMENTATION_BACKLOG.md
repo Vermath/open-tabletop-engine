@@ -1,5 +1,7 @@
 # Implementation Backlog
 
+> **Historical record.** This backlog is closed: its tickets are merged or moved to the roadmap. It describes revisions from May to July 2026, and its open items, test counts and “uncommitted working tree” wording no longer apply. See the [roadmap](ROADMAP.md) for current work.
+
 ## 2026-07-17 remediation closure ledger (authoritative)
 
 This ledger supersedes conflicting open statuses below. The earlier specifications remain the acceptance history. “Closed in working tree” means implemented with focused regression coverage in the current uncommitted tree; it does not mean committed, deployed, or externally accepted.

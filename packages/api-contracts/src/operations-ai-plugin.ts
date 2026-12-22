@@ -1,0 +1,291 @@
+import {
+  arrayOf, dateTimeSchema, idempotencyKeyParameter, jsonRequestBody, jsonResponse, type OpenApiOperation,
+  requiredOperatorIdempotencyKeyParameter, schemaRef,
+} from "./openapi-helpers.js";
+
+export const aiPluginOperations: Record<string, Partial<OpenApiOperation>> = {
+  "GET /api/v1/campaigns/{campaignId}/ai/policy": {
+    responses: {
+      "200": jsonResponse("Effective installation and campaign AI policy", schemaRef("AiEffectivePolicy")),
+    },
+  },
+  "PATCH /api/v1/campaigns/{campaignId}/ai/policy": {
+    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    requestBody: jsonRequestBody(schemaRef("AiPolicyUpdateRequest")),
+    responses: {
+      "200": jsonResponse("Updated effective campaign AI policy", schemaRef("AiEffectivePolicy")),
+    },
+  },
+  "POST /api/v1/campaigns/{campaignId}/ai/privacy/preview": {
+    requestBody: jsonRequestBody(schemaRef("AiPrivacyRequest")),
+    responses: {
+      "200": jsonResponse("Exact local AI operational-history category counts without hidden content", schemaRef("AiPrivacyResult")),
+    },
+  },
+  "POST /api/v1/campaigns/{campaignId}/ai/privacy/prune": {
+    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    requestBody: jsonRequestBody(schemaRef("AiPrivacyRequest")),
+    responses: {
+      "200": jsonResponse("Dry-run or bounded local AI operational-history pruning result", schemaRef("AiPrivacyResult")),
+    },
+  },
+  "GET /api/v1/campaigns/{campaignId}/ai/threads": {
+    responses: {
+      "200": jsonResponse(
+        "Campaign AI threads",
+        arrayOf(schemaRef("AiThread")),
+      ),
+    },
+  },
+  "POST /api/v1/campaigns/{campaignId}/ai/threads": {
+    parameters: [{
+      ...idempotencyKeyParameter,
+      required: true,
+      description: "Stable turn identity. Reusing the same key, caller, campaign, and request replays the completed turn without invoking the provider or applying automatic commands twice.",
+    }],
+    requestBody: jsonRequestBody(schemaRef("AiThreadCreateRequest")),
+    responses: {
+      "200": jsonResponse(
+        "Completed AI thread response",
+        schemaRef("AiThreadResponse"),
+      ),
+      "428": jsonResponse(
+        "Codex app-server ChatGPT sign-in required",
+        schemaRef("AiThreadAuthRequiredResponse"),
+      ),
+    },
+  },
+  "GET /api/v1/campaigns/{campaignId}/ai/usage": {
+    responses: {
+      "200": jsonResponse(
+        "Campaign AI usage summary",
+        schemaRef("AiUsageMetrics"),
+      ),
+    },
+  },
+  "GET /api/v1/campaigns/{campaignId}/ai/evaluations": {
+    responses: {
+      "200": jsonResponse(
+        "AI evaluation snapshot",
+        schemaRef("AiEvaluationSnapshot"),
+      ),
+    },
+  },
+  "POST /api/v1/campaigns/{campaignId}/ai/evaluations": {
+    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    requestBody: jsonRequestBody(schemaRef("AiEvaluationInput")),
+    responses: {
+      "200": jsonResponse(
+        "Created AI evaluation run",
+        schemaRef("AiEvaluationRun"),
+      ),
+    },
+  },
+  "GET /api/v1/campaigns/{campaignId}/ai/memory": {
+    responses: {
+      "200": jsonResponse(
+        "Visible campaign AI memory facts",
+        arrayOf(schemaRef("AiMemoryFact")),
+      ),
+    },
+  },
+  "POST /api/v1/campaigns/{campaignId}/ai/memory": {
+    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    requestBody: jsonRequestBody(schemaRef("AiMemoryCreateRequest")),
+    responses: {
+      "200": jsonResponse("Created AI memory fact", schemaRef("AiMemoryFact")),
+    },
+  },
+  "POST /api/v1/campaigns/{campaignId}/ai/memory/extract": {
+    parameters: [{ ...idempotencyKeyParameter, required: true, description: "Stable extraction identity used to replay a completed provider-backed mutation without creating duplicate memory." }],
+    requestBody: jsonRequestBody(schemaRef("AiMemoryExtractRequest")),
+    responses: {
+      "200": jsonResponse(
+        "Extracted memory through the configured AI provider",
+        schemaRef("AiMemoryExtractResponse"),
+      ),
+    },
+  },
+  "GET /api/v1/campaigns/{campaignId}/ai/tool-calls": {
+    responses: {
+      "200": jsonResponse(
+        "Campaign AI tool calls",
+        arrayOf(schemaRef("AiToolCall")),
+      ),
+    },
+  },
+  "POST /api/v1/campaigns/{campaignId}/ai/tool-calls/{toolCallId}/retry": {
+    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    requestBody: jsonRequestBody(schemaRef("AiToolCallRetryRequest")),
+    responses: {
+      "200": jsonResponse(
+        "Campaign-scoped replay of a retryable failed AI tool call through the proposal-safe tool executor",
+        schemaRef("AdminAiToolCallRetryResult"),
+      ),
+    },
+  },
+  "POST /api/v1/ai/memory/{factId}/approve": {
+    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    requestBody: jsonRequestBody(schemaRef("AiMemoryRevisionRequest")),
+    responses: {
+      "200": jsonResponse("Approved AI memory fact", schemaRef("AiMemoryFact")),
+    },
+  },
+  "DELETE /api/v1/ai/memory/{factId}": {
+    parameters: [
+      { ...idempotencyKeyParameter, required: true },
+      { name: "expectedUpdatedAt", in: "query", required: true, schema: dateTimeSchema },
+    ],
+    responses: {
+      "200": jsonResponse("Deleted AI memory fact", schemaRef("AiMemoryFact")),
+    },
+  },
+  "POST /api/v1/campaigns/{campaignId}/ai/session-recap": {
+    parameters: [{ ...idempotencyKeyParameter, required: true, description: "Stable recap identity used to replay a completed provider-backed mutation without creating duplicate proposals or memory." }],
+    requestBody: jsonRequestBody(schemaRef("AiSessionRecapRequest")),
+    responses: {
+      "200": jsonResponse(
+        "Created session recap proposal and memory",
+        schemaRef("AiSessionRecapResponse"),
+      ),
+    },
+  },
+  "POST /api/v1/campaigns/{campaignId}/ai/encounter-design": {
+    parameters: [{ ...idempotencyKeyParameter, required: true, description: "Stable encounter-design identity used to replay a completed provider-backed mutation without creating duplicate proposals." }],
+    requestBody: jsonRequestBody(schemaRef("AiEncounterDesignRequest")),
+    responses: {
+      "200": jsonResponse(
+        "Created encounter design proposal",
+        schemaRef("AiEncounterDesignResponse"),
+      ),
+    },
+  },
+  "POST /api/v1/campaigns/{campaignId}/ai/generate-map-asset": {
+    parameters: [{ ...idempotencyKeyParameter, required: true, description: "Stable image-generation identity used to replay a completed request without generating or proposing the map twice." }],
+    requestBody: jsonRequestBody(schemaRef("AiGenerateMapAssetRequest")),
+    responses: {
+      "200": jsonResponse("Generated a stored map asset proposal", schemaRef("AiGeneratedAssetProposalResponse")),
+      "400": jsonResponse("Invalid map generation request", schemaRef("ErrorResponse")),
+      "502": jsonResponse("Image generation provider failed", schemaRef("ErrorResponse")),
+    },
+  },
+  "POST /api/v1/campaigns/{campaignId}/ai/generate-token-asset": {
+    parameters: [{ ...idempotencyKeyParameter, required: true, description: "Stable image-generation identity used to replay a completed request without generating or proposing token art twice." }],
+    requestBody: jsonRequestBody(schemaRef("AiGenerateTokenAssetRequest")),
+    responses: {
+      "200": jsonResponse("Generated a stored token asset proposal", schemaRef("AiGeneratedAssetProposalResponse")),
+      "400": jsonResponse("Invalid token generation request", schemaRef("ErrorResponse")),
+      "502": jsonResponse("Image generation provider failed", schemaRef("ErrorResponse")),
+    },
+  },
+  "GET /api/v1/plugins": {
+    responses: {
+      "200": jsonResponse(
+        "Installed plugin catalog",
+        arrayOf(schemaRef("PluginRuntimeInfo")),
+      ),
+    },
+  },
+  "POST /api/v1/plugins/install": {
+    parameters: [requiredOperatorIdempotencyKeyParameter],
+    requestBody: jsonRequestBody(schemaRef("PluginPackageInstallRequest")),
+    responses: {
+      "200": jsonResponse(
+        "Registered plugin package",
+        schemaRef("PluginRuntimeInfo"),
+      ),
+      "400": jsonResponse("Invalid package request or missing retry identity", schemaRef("ErrorResponse")),
+      "403": jsonResponse("Campaign or server-admin permission denied", schemaRef("ErrorResponse")),
+      "409": jsonResponse("Idempotency identity was reused for another package request", schemaRef("ErrorResponse")),
+    },
+  },
+  "POST /api/v1/plugins/registry/sync": {
+    parameters: [requiredOperatorIdempotencyKeyParameter],
+    requestBody: jsonRequestBody(schemaRef("PluginRegistrySyncRequest")),
+    responses: {
+      "200": jsonResponse(
+        "Plugin registry sync result",
+        schemaRef("PluginRegistrySyncResponse"),
+      ),
+      "400": jsonResponse("Missing retry identity or registry generation", schemaRef("ErrorResponse")),
+      "403": jsonResponse("Campaign or server-admin permission denied", schemaRef("ErrorResponse")),
+      "409": jsonResponse("Plugin registry generation is stale", schemaRef("ErrorResponse")),
+    },
+  },
+  "GET /api/v1/campaigns/{campaignId}/plugins": {
+    responses: {
+      "200": jsonResponse(
+        "Plugin catalog with campaign installation posture",
+        arrayOf(schemaRef("PluginCampaignInfo")),
+      ),
+    },
+  },
+  "GET /api/v1/campaigns/{campaignId}/plugins/manage": {
+    responses: {
+      "200": jsonResponse("Campaign plugin grants, outstanding work and recovery options", schemaRef("CampaignPluginReview")),
+      "403": jsonResponse("Campaign plugin installation permission denied", schemaRef("ErrorResponse")),
+    },
+  },
+  "POST /api/v1/campaigns/{campaignId}/plugins/{pluginId}/manage": {
+    parameters: [requiredOperatorIdempotencyKeyParameter],
+    requestBody: jsonRequestBody(schemaRef("CampaignPluginCommand")),
+    responses: {
+      "200": jsonResponse("Campaign-only plugin lifecycle receipt", schemaRef("CampaignPluginReceipt")),
+      "400": jsonResponse("Invalid confirmation, revision or retry key", schemaRef("ErrorResponse")),
+      "403": jsonResponse("Installation, storage or proposal permission denied", schemaRef("ErrorResponse")),
+      "409": jsonResponse("Review changed or recovery unavailable", schemaRef("ErrorResponse")),
+    },
+  },
+  "POST /api/v1/campaigns/{campaignId}/plugins/{pluginId}/install": {
+    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    requestBody: jsonRequestBody(schemaRef("PluginInstallRequest")),
+    responses: {
+      "200": jsonResponse(
+        "Installed plugin grant and permission review",
+        schemaRef("PluginInstallResponse"),
+      ),
+    },
+  },
+  "GET /api/v1/campaigns/{campaignId}/plugins/{pluginId}/storage": {
+    responses: {
+      "200": jsonResponse(
+        "Plugin storage entries visible to the caller",
+        arrayOf(schemaRef("PluginStorageEntry")),
+      ),
+    },
+  },
+  "GET /api/v1/campaigns/{campaignId}/plugins/{pluginId}/storage/{key}": {
+    responses: {
+      "200": jsonResponse(
+        "Plugin storage entry",
+        schemaRef("PluginStorageEntry"),
+      ),
+    },
+  },
+  "PUT /api/v1/campaigns/{campaignId}/plugins/{pluginId}/storage/{key}": {
+    requestBody: jsonRequestBody(schemaRef("PluginStorageSetRequest")),
+    responses: {
+      "200": jsonResponse(
+        "Updated plugin storage entry",
+        schemaRef("PluginStorageEntry"),
+      ),
+    },
+  },
+  "DELETE /api/v1/campaigns/{campaignId}/plugins/{pluginId}/storage/{key}": {
+    responses: {
+      "200": jsonResponse(
+        "Deleted plugin storage key result",
+        schemaRef("PluginStorageDeleteResponse"),
+      ),
+    },
+  },
+  "POST /api/v1/campaigns/{campaignId}/plugins/{pluginId}/chat-command": {
+    requestBody: jsonRequestBody(schemaRef("PluginChatCommandRequest")),
+    responses: {
+      "200": jsonResponse(
+        "Staged plugin command output as reviewable proposals",
+        schemaRef("PluginChatCommandResponse"),
+      ),
+    },
+  }
+};

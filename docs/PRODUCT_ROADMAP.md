@@ -1,5 +1,7 @@
 # Product Roadmap
 
+> **Historical record.** This is the alpha qualification plan. It describes revisions from May to July 2026, and its open items, test counts and “uncommitted working tree” wording no longer apply. See the [roadmap](ROADMAP.md) for current work.
+
 ## Alpha qualification roadmap
 
 Updated 2026-11-17. Outside-session capture (X01, RQ03–RQ04) is retired across all milestones.

@@ -1,5 +1,8 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { appSource, nonAiRoutes, routeSources } from "./fixtures/route-inventory.js";
+
+const accountAuthSource = readFileSync(new URL("./account-auth.ts", import.meta.url), "utf8");
 
 const oidcCallbackPath = "/api/v1/auth/oidc/callback";
 
@@ -89,9 +92,9 @@ describe("GET read-side-effect contract", () => {
     expect(callback).toBeDefined();
     expect(callback!.handlerSource).toContain("completeOidcCallback");
     expect(callback!.handlerSource).not.toContain("appendSerializedReadAudit");
-    const callbackHelperStart = appSource.indexOf("async function completeOidcCallback");
+    const callbackHelperStart = accountAuthSource.indexOf("async function completeOidcCallback");
     expect(callbackHelperStart).toBeGreaterThanOrEqual(0);
-    const callbackHelperSource = appSource.slice(callbackHelperStart, callbackHelperStart + 5_000);
+    const callbackHelperSource = accountAuthSource.slice(callbackHelperStart, callbackHelperStart + 5_000);
     expect(callbackHelperSource).toContain("upsertOidcUser");
     expect(callbackHelperSource).toContain("createUserSession");
     expect(callbackHelperSource).toContain("store.save()");
