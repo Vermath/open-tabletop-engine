@@ -15,6 +15,12 @@ export function boostSpellId(item: Pick<Item, "type" | "data">): string | undefi
   return item.type === "spell" && typeof id === "string" && (dndSpellBoost(id) || dndSpellBoostChoices(id).length || id === "aid") ? id : undefined;
 }
 
+/** Aid raises the maximum by its own amount. A caster's healing bonuses only restore current Hit Points. */
+export function aidMaximumIncrease({ data }: Pick<Item, "data">, slotLevel: number): number {
+  const whole = (value: unknown, fallback: number) => Number.isSafeInteger(Number(value ?? undefined)) ? Number(value) : fallback;
+  return whole(data.hitPointMaximumIncreaseFormula, 5) + whole(data.upcastFormula, 5) * Math.max(0, slotLevel - whole(data.level, 2));
+}
+
 export interface BoostTerm { label: string; formula: string }
 
 /** Dice and flat numbers a roll gains, in casting order. */

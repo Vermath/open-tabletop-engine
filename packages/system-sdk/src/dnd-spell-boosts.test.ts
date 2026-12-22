@@ -1,7 +1,7 @@
 import type { Actor, Combat, Item } from "@open-tabletop/api-contracts";
 import { describe, expect, it } from "vitest";
 import {
-  advanceDnd5eSrdEffectLifecycle, applyDnd5eSrdRest, dnd5eSrdActionRolls, dnd5eSrdArmorClass, dnd5eSrdCompendiumEntry, dnd5eSrdSavingThrow,
+  advanceDnd5eSrdEffectLifecycle, applyDnd5eSrdRest, dnd5eSrdActionFormula, dnd5eSrdActionRolls, dnd5eSrdArmorClass, dnd5eSrdCompendiumEntry, dnd5eSrdSavingThrow,
   dnd5eSrdSkillCheck, dnd5eSrdSpeed, endDnd5eSrdConcentration, endDnd5eSrdPotionEffects, resolveDnd5eSrdAction,
 } from "./index.js";
 
@@ -106,6 +106,14 @@ describe("spells that change later rolls", () => {
     const [row] = (aided.data.rulesEngine as { activeEffects: Array<{ id: string }> }).activeEffects;
     const ended = endDnd5eSrdPotionEffects(aided.data, { id: row!.id });
     expect([ended.ended, ended.data.hp]).toEqual([["Aid"], { current: 25, max: 40 }]);
+  });
+
+  it("keeps a Life Domain Cleric's healing bonus out of Aid's maximum", () => {
+    const caster = actor("caster", { subclass: "Life Domain", features: ["Disciple of Life"] });
+    const formula = (slot: number) => dnd5eSrdActionFormula(caster, [spell("aid")], "spell-spell_aid-healing", { spellSlotLevel: slot });
+    expect([formula(2), formula(3)]).toEqual(["5+4", "5+5+5"]);
+    expect(cast("aid", { caster, total: 9, slot: 2 }).target.data.hp).toEqual({ current: 29, max: 45 });
+    expect(cast("aid", { caster, total: 15, slot: 3 }).target.data.hp).toEqual({ current: 35, max: 50 });
   });
 
   it("ends the chosen condition with Lesser Restoration and stabilizes with Spare the Dying", () => {

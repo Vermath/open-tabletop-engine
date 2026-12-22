@@ -98,7 +98,7 @@ import * as dndRollIds from "./dnd-roll-identifiers.js";
 import { dnd5eSrdSpellEntries } from "./dnd-spell-catalog.js";
 import * as dndStaticContent from "./dnd-static-content.js";
 import { dnd5eSrdShieldActive, dnd5eSrdWithShield } from "./dnd-shield.js";
-import { boostSpellId, spellAttackedModes, spellRollFormula, spellRollModes, spellRollTerms, withoutSpellHitPoints } from "./dnd-spell-boosts.js";
+import { aidMaximumIncrease, boostSpellId, spellAttackedModes, spellRollFormula, spellRollModes, spellRollTerms, withoutSpellHitPoints } from "./dnd-spell-boosts.js";
 import { dndSpellBoost, dndSpellBoostChoices, dndSpellEffect, dndSpellEffects } from "@open-tabletop/api-contracts/dnd-spell-effects";
 export * from "./dnd-shield.js";
 export { dnd5eSrdResolvedAttacks };
@@ -7999,6 +7999,12 @@ export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): Rul
   if (greatWeapon && !targetInputs.some((target) => target.rollTerms)) {
     warnings.push("Great Weapon Fighting counts each 1 or 2 on a weapon damage die as 3. The roll record keeps the original faces.");
   }
+  if (metadata.boostSpellId === "aid" && requestedItem) {
+    const { atWill, noSpellSlotRequired, level } = requestedItem.data;
+    const slot = booleanValue(atWill) || booleanValue(noSpellSlotRequired) ? undefined
+      : dnd5eSrdSpellActionSlotLevel(input.actor, items, input.roll.id, options);
+    metadata.hitPointMaximumIncrease = aidMaximumIncrease(requestedItem, slot ?? Math.floor(numericValue(level, 2)));
+  }
   if (options.applyEffect && !blocked) {
     for (const target of targetInputs) {
       const resolvedTarget = targetActorForResolution(target);
@@ -8800,7 +8806,7 @@ function dnd5eSrdApplyTargetEffectResolution(
   const auditEvents: RulesResolutionAuditEvent[] = [];
   const concentrationCleanups: Dnd5eSrdConcentrationCleanup[] = [];
 
-  if (metadata.boostSpellId === "aid" && rollTotal && !dnd5eSrdActorIsDead(target)) data = withAid(target.id, data, sourceActorId, roll, metadata, rollTotal, combat, now);
+  if (metadata.boostSpellId === "aid" && rollTotal && !dnd5eSrdActorIsDead(target)) data = withAid(target.id, data, sourceActorId, roll, metadata, combat, now);
   const poolEffect = dnd5eSrdApplyRollTotalEffectResolution({ ...target, data }, targetItems, roll, metadata, rollTotal, saveOutcome, options, now);
   if (poolEffect) {
     data = poolEffect.data;
@@ -8871,7 +8877,7 @@ function endedConditions(data: Record<string, unknown>, metadata: Record<string,
   return { ids, conditions: current.filter(({ id }) => !wanted.has(id)) };
 }
 
-function withAid(targetActorId: string, input: Record<string, unknown>, sourceActorId: string, roll: QuickRoll, metadata: Record<string, unknown>, amount: number, combat: Combat | undefined, now: string) {
+function withAid(targetActorId: string, input: Record<string, unknown>, sourceActorId: string, roll: QuickRoll, metadata: Record<string, unknown>, combat: Combat | undefined, now: string) {
   // A second casting replaces the first one's maximum. It never adds to it.
   const rules = dnd5eSrdRulesEngineState(input);
   const rows = Array.isArray(rules.activeEffects) ? rules.activeEffects : [];
@@ -8879,10 +8885,11 @@ function withAid(targetActorId: string, input: Record<string, unknown>, sourceAc
   const data = withoutSpellHitPoints(input, replaced);
   const hp = recordValue(data.hp);
   const max = numericValue(hp.max, Number.NaN);
-  if (!Number.isFinite(max)) return input;
-  const effect = spellBoostEffect({ targetActorId, sourceActorId, roll, metadata, combat, now, extra: { hitPointMaximum: Math.floor(amount) } });
+  const increase = numericValue(metadata.hitPointMaximumIncrease, 0);
+  if (!Number.isFinite(max) || increase <= 0) return input;
+  const effect = spellBoostEffect({ targetActorId, sourceActorId, roll, metadata, combat, now, extra: { hitPointMaximum: increase } });
   rules.activeEffects = [...rows.filter((row) => !replaced.includes(row)), effect];
-  return dnd5eSrdDataWithRulesEngineState({ ...data, hp: { ...hp, max: max + Math.floor(amount) } }, rules);
+  return dnd5eSrdDataWithRulesEngineState({ ...data, hp: { ...hp, max: max + increase } }, rules);
 }
 
 function spellBoostEffect({ targetActorId, sourceActorId, roll, metadata, combat, now, extra }: {
