@@ -33,6 +33,9 @@
     "appId": "org.opentabletop.desktop",
     "productName": "OpenTabletop",
     "asar": true,
+    "asarUnpack": [
+      "**/node_modules/@img/**"
+    ],
     "directories": {
       "output": "release"
     },

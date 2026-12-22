@@ -54,8 +54,8 @@ jobs:
 
   windows:
     name: Windows installer
+    # Builds run beside the quality gates. Publishing waits for both.
     runs-on: windows-latest
-    needs: verify
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -79,16 +79,22 @@ jobs:
           AZURE_TRUSTED_SIGNING_ENDPOINT: ${{ secrets.AZURE_TRUSTED_SIGNING_ENDPOINT }}
           AZURE_TRUSTED_SIGNING_ACCOUNT_NAME: ${{ secrets.AZURE_TRUSTED_SIGNING_ACCOUNT_NAME }}
           AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE_NAME: ${{ secrets.AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE_NAME }}
+      - name: Open the packaged app
+        run: pnpm e2e:desktop:packaged
       - name: Inspect Authenticode signature
         shell: pwsh
         run: |
           $installer = Get-ChildItem apps/desktop/release -Filter *.exe | Select-Object -First 1
           if (-not $installer) { throw "No Windows installer produced." }
           $signature = Get-AuthenticodeSignature $installer.FullName
-          $signatureRequired = "${{ startsWith(github.ref, 'refs/tags/') || vars.REQUIRE_DESKTOP_SIGNING == 'true' }}" -eq "true"
+          $signatureRequired = "${{ vars.REQUIRE_DESKTOP_SIGNING == 'true' }}" -eq "true"
           Write-Host "Authenticode status: $($signature.Status); required: $signatureRequired"
           if ($signatureRequired -and $signature.Status -ne "Valid") {
-            throw "Installer signature is $($signature.Status). Tagged releases must be signed."
+            throw "Installer signature is $($signature.Status), and REQUIRE_DESKTOP_SIGNING is on."
+          }
+          # An unsigned installer is allowed. One with a broken signature never is.
+          if ($signature.Status -notin @("Valid", "NotSigned")) {
+            throw "Installer signature is $($signature.Status)."
           }
       - name: Generate CycloneDX SBOM
         shell: pwsh
@@ -146,12 +152,17 @@ jobs:
 
   mac:
     name: macOS DMG
-    runs-on: macos-latest
-    needs: verify
+    # Native modules are installed for the runner's own processor.
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     strategy:
+      fail-fast: false
       matrix:
-        arch: [x64, arm64]
+        include:
+          - arch: x64
+            runner: macos-15-intel
+          - arch: arm64
+            runner: macos-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -162,7 +173,19 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @open-tabletop/desktop dist --mac dmg --${{ matrix.arch }} --publish never
+      - name: Build the installer
+        shell: bash
+        run: |
+          # A missing secret arrives as an empty string, which electron-builder reads as a file path.
+          for name in CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID APPLE_API_KEY APPLE_API_KEY_ID APPLE_API_ISSUER; do
+            if [ -z "${!name}" ]; then unset "$name"; fi
+          done
+          signing=()
+          if [ -z "${CSC_LINK:-}" ]; then
+            # Apple silicon only runs signed code, so give the app a local signature.
+            signing=(-c.mac.identity=- -c.mac.hardenedRuntime=false)
+          fi
+          pnpm --filter @open-tabletop/desktop dist --mac dmg --${{ matrix.arch }} --publish never ${signing[@]+"${signing[@]}"}
         env:
           CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
@@ -172,6 +195,8 @@ jobs:
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+      - name: Open the packaged app
+        run: pnpm e2e:desktop:packaged
       - name: Inspect signature and notarization assessment
         run: |
           DMG_PATH="$(find apps/desktop/release -name '*.dmg' -print | head -n 1)"
@@ -192,9 +217,13 @@ jobs:
           echo "app Gatekeeper status: ${APP_SPCTL_STATUS:-0}"
           echo "DMG codesign status: ${DMG_CODESIGN_STATUS:-0}"
           echo "DMG Gatekeeper status: ${DMG_SPCTL_STATUS:-0}"
-          SIGNATURE_REQUIRED="${{ startsWith(github.ref, 'refs/tags/') || vars.REQUIRE_DESKTOP_SIGNING == 'true' }}"
+          if [ "${APP_CODESIGN_STATUS:-0}" != "0" ]; then
+            echo "The app's signature is broken, so macOS would refuse to open it." >&2
+            exit 1
+          fi
+          SIGNATURE_REQUIRED="${{ vars.REQUIRE_DESKTOP_SIGNING == 'true' }}"
           if [ "$SIGNATURE_REQUIRED" = "true" ] && { [ "${APP_CODESIGN_STATUS:-0}" != "0" ] || [ "${APP_SPCTL_STATUS:-0}" != "0" ] || [ "${DMG_CODESIGN_STATUS:-0}" != "0" ] || [ "${DMG_SPCTL_STATUS:-0}" != "0" ]; }; then
-            echo "Tagged releases must contain a signed and notarized app and DMG." >&2
+            echo "REQUIRE_DESKTOP_SIGNING is on, so the app and DMG must be signed and notarized." >&2
             exit 1
           fi
       - name: Generate CycloneDX SBOM
@@ -260,3 +289,6 @@ jobs:
         with:
           fail_on_unmatched_files: true
           files: artifacts/**/*
+          body: |
+            ${{ vars.REQUIRE_DESKTOP_SIGNING != 'true' && format('These installers are not signed, so your computer warns you the first time. [How to open them](https://github.com/{0}/blob/{1}/docs/deployment/desktop-hosting.md#open-an-unsigned-installer).', github.repository, github.ref_name) || 'These installers are signed.' }}
+            Check a download against the matching SHA256SUMS file.

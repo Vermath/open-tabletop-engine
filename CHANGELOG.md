@@ -4,6 +4,7 @@ All notable OpenTabletop Engine release-track changes are recorded here. Release
 
 ## Unreleased
 
+- Install the desktop app on Windows, Intel Macs and Apple silicon. The installers are unsigned, so [your computer warns you the first time](docs/deployment/desktop-hosting.md#open-an-unsigned-installer).
 - Shared desktop tables reconnect on their own and keep their address. Expired tables are deleted, sign-in limits apply to each player, and a relay can give every table [its own origin](docs/deployment/desktop-hosting.md).
 - A reviewed roll is held until someone uses it. The GM can see [reviews that were never used](docs/api/dice-fairness.md).
 - [Cast more spells from the sheet](docs/api/live-spells.md), including healing, automatic damage and conditions.

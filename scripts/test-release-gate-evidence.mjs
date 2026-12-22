@@ -145,6 +145,8 @@ for (const [stage, name, command, traceId] of [
   ["crossbrowser", "Run ${{ matrix.engine }} journeys", "pnpm e2e:crossbrowser", "engines"],
   ["tables", "Run a full combat, reconnects and board measurements", "pnpm e2e:tables", "tables"],
   ["desktop", "Run desktop journeys", `xvfb-run -a -s "-screen 0 1536x1080x24" pnpm e2e:desktop`, "desktop"],
+  ["desktop", "Package the desktop app", "pnpm --filter @open-tabletop/desktop dist --linux dir --publish never"],
+  ["desktop", "Open the packaged desktop app", `xvfb-run -a -s "-screen 0 1536x1080x24" pnpm e2e:desktop:packaged`, "packaged"],
   ["local-play", "Check the disposable sample", "pnpm sample:check", "sample"],
   ["local-play", "Check persistent table restarts", "pnpm table:check --trace retain-on-failure", "table"],
   ["runtime", "Run runtime and recovery checks", "pnpm release:smoke:runtime"],

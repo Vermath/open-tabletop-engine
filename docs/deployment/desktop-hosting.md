@@ -104,11 +104,20 @@ Run `pnpm e2e:desktop` with Electron and Playwright Chromium installed. On a hea
 - A local Wrangler instance handles an invitation and a phone-sized browser joins. The player reloads into chat with the browser HTTP cache disabled and sends a message. The host stops sharing at 200% zoom before the player returns to the notebook. The player checks the old link and exports a note and draft from the still-open table tab. No public relay is needed.
 - Five players share a single relay address with a desktop GM. They listen for the GM’s message, send chat together, save private drafts and reload all five profiles. They resume chat and check all 14 public lines on the host. The test checks for private writing in network requests, WebSocket frames and SQLite.
 
-These checks cover the development build. Verify signed installers and a real public relay separately.
+These checks cover the development build. After packaging, run `pnpm e2e:desktop:packaged` to open the packaged app, create a campaign and find it again after a restart. CI does this on Linux for every change, and on Windows and both kinds of Mac when it builds installers. Verify signatures and a real public relay separately.
 
 For an unpacked application directory without an installer, use `pnpm --filter @open-tabletop/desktop dist --dir --publish never`. Pass build flags directly after `dist`; an extra `--` separator reaches electron-builder as an end-of-options marker.
 
-`.github/workflows/desktop-release.yml` builds unsigned installers for manual runs by default; tagged releases require valid signatures. If signing credentials are present, electron-builder can sign the artifacts. Set repository variable `REQUIRE_DESKTOP_SIGNING=true` to require signing on manual runs as well.
+`.github/workflows/desktop-release.yml` builds installers when you run it by hand, and publishes a release when you push a `desktop-v*` tag that matches the desktop package version. Publishing waits for every quality gate.
+
+If signing credentials are present, electron-builder signs the installers. Without them the Windows installer is unsigned, and the Mac app gets a local signature because Apple silicon only runs signed code. A broken signature always fails the build. Set repository variable `REQUIRE_DESKTOP_SIGNING=true` to require valid signatures and macOS notarization.
+
+### Open an unsigned installer
+
+Download installers only from this repository's releases, and check the file against its SHA256SUMS list first.
+
+- **Windows:** when SmartScreen appears, choose **More info**, then **Run anyway**.
+- **Mac:** drag OpenTabletop to Applications and open it once. When macOS blocks it, go to **System Settings → Privacy & Security** and choose **Open Anyway**.
 
 Optional signing secrets are the electron-builder signing inputs for each platform:
 

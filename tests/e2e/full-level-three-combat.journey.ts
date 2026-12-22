@@ -1519,9 +1519,11 @@ test("generated map, four legal level-3 sheets, encounter placement, R-04, and c
       action: sneakAttackTurn?.triggeredFeatureAction,
     };
 
+    // The dice are real, so a hero can fall too. Compare with the fight's own outcome.
+    const defeated = resolved.finalCombat.combatants.filter((combatant) => combatant.defeated).length;
     const expectFinalRound = async () => {
       await expect(combatPanel.getByRole("heading", { name: new RegExp(`Round ${resolved.finalCombat.round}`) })).toBeVisible();
-      await expect(combatPanel).toContainText("3 defeated");
+      await expect(combatPanel).toContainText(`combatants${defeated} defeated`);
       await expect(combatPanel.getByRole("button", { name: /Goblin Warrior \d+ Defeated - dead/ })).toHaveCount(3);
     };
     await expectFinalRound();
