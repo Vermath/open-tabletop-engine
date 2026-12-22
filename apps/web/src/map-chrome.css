@@ -153,7 +153,7 @@
   .rail-live + .workspace > .topbar > .quick-create-form > .quick-create-close { grid-column: auto; width: 44px; min-height: 40px; }
 }
 
-@media (min-width: 760px) and (max-width: 1040px) {
+@media (min-width: 860px) and (max-width: 1040px) {
   /* Scene tabs share the heading's row too, and scroll when there are many. */
   .shell .rail-live + .workspace > .topbar:has(> .scene-tabs):not([data-minimized], :has(> .quick-create-form, .party-roll-control > .primary-button)) {
     grid-template-columns: fit-content(260px) minmax(80px, 1fr) auto auto auto;
