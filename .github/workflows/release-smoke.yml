@@ -78,7 +78,7 @@ jobs:
         run: pnpm exec turbo run build --filter=@open-tabletop/api... --filter=@open-tabletop/web...
 
       - name: Install Playwright Chromium
-        if: contains(fromJSON('["browser", "tables", "local-play"]'), matrix.stage)
+        if: contains(fromJSON('["browser", "tables", "desktop", "local-play"]'), matrix.stage)
         run: pnpm exec playwright install --with-deps chromium
 
       - name: Install ${{ matrix.engine }}
