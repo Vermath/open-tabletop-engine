@@ -29,7 +29,7 @@ import { AnimatedMap } from "./animated-map.js";
 import { hasLampMotion, mapHasMotion, useBoardMotionPaused } from "./scene-motion.js";
 import { SceneWeatherLayer } from "./scene-weather.js";
 import { DaylightTint } from "./scene-daylight.js";
-import { BrickWall, ChevronLeft, ChevronRight, Circle, Crosshair, Eraser, Eye, Grip, Image as ImageIcon, Layers, Map as MapIcon, MapPin, Paintbrush, PencilLine, Pentagon, Plus, Ruler, Swords, Trash2, Triangle, X, ZoomIn, ZoomOut, RefreshCw, Hand, RotateCcw, Boxes, ScrollText } from "lucide-react";
+import { BrickWall, ChevronLeft, ChevronRight, Circle, Crosshair, Eraser, Eye, Grip, Image as ImageIcon, Layers, Map as MapIcon, MapPin, Paintbrush, PencilLine, Pentagon, Plus, Ruler, Shapes, Swords, Trash2, Triangle, X, ZoomIn, ZoomOut, RefreshCw, Hand, RotateCcw, Boxes, ScrollText } from "lucide-react";
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from "react";
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -1844,8 +1844,8 @@ export function MapZoomControls(props: { zoom: number; onZoomOut(): void; onZoom
   const atMinimum = props.zoom <= battleMapZoomMin;
   const atMaximum = props.zoom >= battleMapZoomMax;
   return (
-    <div className="map-zoom-control" role="group" aria-label={t("Battle map zoom controls")}>
-      <button className="tool" type="button" title={t("Zoom battle map out")} aria-label={t("Zoom battle map out")} onClick={props.onZoomOut} disabled={atMinimum}>
+    <div className="map-zoom-control" role="group" data-zoomed={props.zoom !== 1 || undefined} aria-label={t("Battle map zoom controls")}>
+      <button className="tool map-zoom-step" type="button" title={t("Zoom battle map out")} aria-label={t("Zoom battle map out")} onClick={props.onZoomOut} disabled={atMinimum}>
         <ZoomOut size={17} />
       </button>
       <span className="map-zoom-value" aria-live="polite">
@@ -1854,7 +1854,7 @@ export function MapZoomControls(props: { zoom: number; onZoomOut(): void; onZoom
       <button className="tool" type="button" title={t("Reset battle map zoom")} aria-label={t("Reset battle map zoom from {0}", formatBattleMapZoom(props.zoom))} onClick={props.onReset}>
         <RefreshCw size={16} />
       </button>
-      <button className="tool" type="button" title={t("Zoom battle map in")} aria-label={t("Zoom battle map in")} onClick={props.onZoomIn} disabled={atMaximum}>
+      <button className="tool map-zoom-step" type="button" title={t("Zoom battle map in")} aria-label={t("Zoom battle map in")} onClick={props.onZoomIn} disabled={atMaximum}>
         <ZoomIn size={17} />
       </button>
     </div>
@@ -1929,7 +1929,7 @@ export function Toolbar(props: { onSelectTool: ToolAction; onCreateToken: ToolAc
                 <PencilLine size={17} />
               </button>
               <button className={`tool tool-mobile-secondary ${props.activeAnnotationTool === "template" ? "active" : ""}`} title={t("Area template (A)")} data-tooltip="Template · A" aria-label={t("Area template")} aria-pressed={props.activeAnnotationTool === "template"} onClick={() => props.onToggleAnnotationTool("template")}>
-                <Circle size={17} />
+                <Shapes size={17} />
               </button>
             </>
           )}
@@ -1967,7 +1967,7 @@ export function Toolbar(props: { onSelectTool: ToolAction; onCreateToken: ToolAc
               )}
               {props.canUpdateScene && (
                 <button className={`ghost-button ${props.activeAnnotationTool === "template" ? "active" : ""}`} type="button" onClick={() => runToolAction(() => props.onToggleAnnotationTool("template"), { closeAdvanced: true })}>
-                  <Circle size={15} /> {t("Area template")}
+                  <Shapes size={15} /> {t("Area template")}
                 </button>
               )}
               {props.canUpdateScene && (

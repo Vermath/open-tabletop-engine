@@ -2792,6 +2792,7 @@ describe("OpenTabletopClient", () => {
         },
         { idempotencyKey: "ai-evaluation-client" },
       ),
+      client.aiSignIn(campaignId),
       client.aiMemory(campaignId),
       client.createAiMemory(campaignId, { text: "Fact", expectedUpdatedAt: "2026-07-13T00:00:00.000Z" }, { idempotencyKey: "ai-memory-create-client" }),
       client.extractAiMemory(campaignId, { sourceText: "Transcript", expectedUpdatedAt: "2026-07-13T00:00:00.000Z" }, { idempotencyKey: "ai-memory-extract-client" }),

@@ -45,7 +45,8 @@ export async function executeAiTool(tools: AiToolDefinition[], toolName: string,
       ? failedToolOutput({ error: "tool_cancelled", message: "Agent turn stopped by the user." })
       : { output, failed: isToolErrorOutput(output) };
   } catch (error) {
-    result = failedToolOutput({ error: "tool_failed", message: error instanceof Error ? error.message.slice(0, 300) : "Tool execution failed" });
+    // The cause stays out of the output, which the model reads and the activity log keeps.
+    result = { ...failedToolOutput({ error: "tool_failed", message: error instanceof Error ? error.message.slice(0, 300) : "Tool execution failed" }), cause: error };
   }
 
   if (!(await rollbackUnadoptedAiGeneratedAssets(generatedAssetLease))) {

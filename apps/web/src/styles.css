@@ -7323,51 +7323,10 @@ body {
   font-size: var(--type-body);
 }
 
-.ai-agent-auth-actions {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(132px, auto);
-  align-items: stretch;
-  gap: 8px;
-}
-
 .ai-agent-auth-link {
   justify-content: center;
   min-height: 40px;
   text-decoration: none;
-}
-
-.ai-agent-auth-missing {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 40px;
-  border: 1px solid color-mix(in srgb, var(--muted) 20%, transparent);
-  border-radius: var(--radius-m);
-  color: var(--muted);
-}
-
-.ai-agent-auth-code {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-  padding: 6px 8px;
-  border: 1px solid color-mix(in srgb, var(--muted) 20%, transparent);
-  border-radius: var(--radius-m);
-  background: color-mix(in srgb, var(--color-white) 6%, transparent);
-}
-
-.ai-agent-auth-code span {
-  color: var(--muted);
-  font-size: var(--type-label);
-  text-transform: uppercase;
-}
-
-.ai-agent-auth-code code {
-  display: inline-block;
-  color: var(--paper);
-  font-size: var(--type-control);
-  letter-spacing: 0;
-  white-space: nowrap;
 }
 
 .ai-agent-proposals {
@@ -7679,6 +7638,11 @@ body {
 .ai-trust-note.ai-availability-failed {
   border-color: color-mix(in srgb, var(--red) 34%, transparent);
   background: color-mix(in srgb, var(--red) 10%, transparent);
+}
+
+.ai-trust-note.ai-availability-sign-in {
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
 }
 
 .ai-trust-note.ai-availability-running {
@@ -8008,10 +7972,6 @@ body {
   }
 
   .ai-agent-auth-callout {
-    grid-template-columns: 1fr;
-  }
-
-  .ai-agent-auth-actions {
     grid-template-columns: 1fr;
   }
 
@@ -15145,8 +15105,8 @@ textarea:focus-visible, summary:focus-visible, a:focus-visible,
   .workspace .topbar h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .workspace .topbar > .workspace-view-actions { width: auto; max-width: 126px; }
   .workspace .topbar > .workspace-view-actions .ghost-button { white-space: normal; padding: 5px 8px; line-height: 1.2; }
-  .workspace .topbar:has(.workspace-view-actions > :nth-child(2)) { grid-template-areas: "title title" "actions actions" "scenes create" "filters filters"; }
-  .workspace .topbar:has(.workspace-view-actions > :nth-child(2)) > .workspace-view-actions { width: 100%; max-width: none; }
+  .workspace .topbar:has(.workspace-view-actions > :nth-child(2 of :not(.banner-toggle))) { grid-template-areas: "title title" "actions actions" "scenes create" "filters filters"; }
+  .workspace .topbar:has(.workspace-view-actions > :nth-child(2 of :not(.banner-toggle))) > .workspace-view-actions { width: 100%; max-width: none; }
   .workspace-scene-tools:not(:has(.scene-management-disclosure[open])) { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-inline: contain; scrollbar-width: thin; padding-bottom: 2px; }
   .workspace-scene-tools .prep-primary-actions { flex: 0 0 auto; flex-wrap: nowrap; gap: 4px; }
   .workspace-scene-tools > .scene-management-disclosure { flex: 0 0 auto; }

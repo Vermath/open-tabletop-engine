@@ -354,6 +354,8 @@ export const routes = {
     `/api/v1/campaigns/${pathPart(campaignId)}/ai/threads`,
   aiPolicy: (campaignId: string) =>
     `/api/v1/campaigns/${pathPart(campaignId)}/ai/policy`,
+  aiSignIn: (campaignId: string) =>
+    `/api/v1/campaigns/${pathPart(campaignId)}/ai/sign-in`,
   aiPrivacyPreview: (campaignId: string) =>
     `/api/v1/campaigns/${pathPart(campaignId)}/ai/privacy/preview`,
   aiPrivacyPrune: (campaignId: string) =>

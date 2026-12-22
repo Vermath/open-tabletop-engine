@@ -42,6 +42,7 @@ test("a tablet player can find a stacked token and move it with taps at overview
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   const finder = button("Find token");
   const zoomOut = button("Zoom battle map out");
+  await page.locator(".map-layer-dock-toggle").tap();
   await reachable(zoomOut);
   await zoomOut.tap();
   await zoomOut.tap();

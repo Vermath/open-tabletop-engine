@@ -627,6 +627,33 @@ describe("CodexAppServerWebSocketTransport", () => {
     expect(socket?.sent.some((message) => message.method === "thread/start")).toBe(false);
   });
 
+  it("checks the sign-in without ever starting one", async () => {
+    const sockets: FakeCodexSocket[] = [];
+    const providerFor = (account: unknown) => new CodexAppServerProvider({
+      transport: new CodexAppServerWebSocketTransport({
+        url: "ws://codex.test", requestTimeoutMs: 1000, turnTimeoutMs: 1000, loginType: "chatgptDeviceCode",
+        webSocketFactory: () => { const socket = new FakeCodexSocket({ account }); sockets.push(socket); return socket; }
+      })
+    });
+    await expect(providerFor({ authMode: null }).signedIn()).resolves.toBe(false);
+    await expect(providerFor({ authMode: "chatgpt" }).signedIn()).resolves.toBe(true);
+    for (const socket of sockets) expect(socket.sent.map((message) => message.method)).toEqual(["initialize", "initialized", "account/read"]);
+  });
+
+  it("gives requests sent together the same sign-in, because a second one would cancel the first", async () => {
+    const sockets: FakeCodexSocket[] = [];
+    const provider = new CodexAppServerProvider({
+      transport: new CodexAppServerWebSocketTransport({
+        url: "ws://codex.test", requestTimeoutMs: 1000, turnTimeoutMs: 1000, loginType: "chatgptDeviceCode",
+        webSocketFactory: () => { const socket = new FakeCodexSocket({ account: { authMode: null } }); sockets.push(socket); return socket; }
+      })
+    });
+    const ask = async () => { for await (const _event of provider.stream({ ...baseRequest, providerLoginAllowed: true })) { /* signed out */ } };
+    const failures = await Promise.allSettled([ask(), ask(), ask()]);
+    for (const failure of failures) expect(failure).toMatchObject({ status: "rejected", reason: { login: { userCode: "ABCD-1234" } } });
+    expect(sockets.flatMap((socket) => socket.sent).filter((message) => message.method === "account/login/start")).toHaveLength(1);
+  });
+
   it("auto-starts a local Codex app-server before retrying an agent turn", async () => {
     const starts: CodexAppServerStartOptions[] = [];
     let attempts = 0;

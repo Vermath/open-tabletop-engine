@@ -2,6 +2,8 @@ import type { ChildProcess } from "node:child_process";
 import { permissionFilteredContextForProvider, type AiMessage, type AiProvider, type AiProviderEvent, type AiProviderRequest, type AiReasoningEffort, type AiToolParameterSchema, type PermissionFilteredContext } from "@open-tabletop/ai-core";
 
 export interface JsonRpcTransport {
+  /** Whether the account behind the transport is signed in, for transports that have one. */
+  signedIn?(signal?: AbortSignal): Promise<boolean>;
   request<TResponse>(method: string, params: unknown): Promise<TResponse>;
 }
 
@@ -237,11 +239,17 @@ export class CodexAppServerProvider implements AiProvider {
       yield event;
     }
   }
+
+  async signedIn(signal?: AbortSignal): Promise<boolean> {
+    return await this.options.transport.signedIn?.(signal) ?? true;
+  }
 }
 
 function isCodexStreamingTurnTransport(transport: JsonRpcTransport): transport is CodexStreamingTurnTransport {
   return typeof (transport as { streamTurn?: unknown }).streamTurn === "function";
 }
+
+const sharedLoginMs = 10_000;
 
 export class CodexAppServerWebSocketTransport implements JsonRpcTransport {
   private readonly url: string;
@@ -251,6 +259,7 @@ export class CodexAppServerWebSocketTransport implements JsonRpcTransport {
   private readonly autoStart: boolean;
   private readonly appServerStarter: CodexAppServerStarter;
   private clientSessionId = "codex_app_server";
+  private recentLogin?: { at: number; start: Promise<CodexAppServerLoginStart> };
 
   constructor(private readonly options: CodexAppServerWebSocketTransportOptions = {}) {
     this.url = options.url ?? "ws://127.0.0.1:4500";
@@ -270,6 +279,26 @@ export class CodexAppServerWebSocketTransport implements JsonRpcTransport {
       return { events: await this.runTurn(assertTurnStartParams(params)) } as TResponse;
     }
     throw new Error(`Unsupported Codex app-server transport method: ${method}`);
+  }
+
+  /** Reads the account without starting a sign-in: a new one would replace the code someone is typing. */
+  async signedIn(signal?: AbortSignal): Promise<boolean> {
+    const socket = await this.connect(signal);
+    const rpc = new CodexAppServerRpc(socket, { requestTimeoutMs: this.requestTimeoutMs, turnTimeoutMs: this.turnTimeoutMs, tools: [] });
+    const stop = () => socket.close(4000, "OpenTabletop sign-in check stopped");
+    signal?.addEventListener("abort", stop, { once: true });
+    try {
+      await rpc.request("initialize", {
+        clientInfo: { name: "open-tabletop-engine", title: "OpenTabletop Engine", version: "0.0.0" },
+        capabilities: { experimentalApi: true }
+      });
+      rpc.notify("initialized");
+      return await codexAccountSignedIn(rpc);
+    } finally {
+      signal?.removeEventListener("abort", stop);
+      socket.close();
+      rpc.dispose();
+    }
   }
 
   async generateImage(input: CodexAppServerImageGenerationInput): Promise<CodexAppServerGeneratedImage> {
@@ -302,7 +331,7 @@ export class CodexAppServerWebSocketTransport implements JsonRpcTransport {
       });
       rpc.notify("initialized");
       if (input.signal?.aborted) throw codexTurnAbortError();
-      await ensureCodexAppServerAuthenticated(rpc, this.options.loginType, input.providerLoginAllowed === true);
+      await this.ensureSignedIn(rpc, input.providerLoginAllowed === true);
       if (input.signal?.aborted) throw codexTurnAbortError();
       const capabilities = await rpc.request<{ imageGeneration?: boolean }>("modelProvider/capabilities/read", {});
       if (capabilities.imageGeneration !== true) {
@@ -392,7 +421,7 @@ export class CodexAppServerWebSocketTransport implements JsonRpcTransport {
       });
       rpc.notify("initialized");
       if (input.signal?.aborted) throw codexTurnAbortError();
-      await ensureCodexAppServerAuthenticated(rpc, this.options.loginType, input.providerLoginAllowed === true);
+      await this.ensureSignedIn(rpc, input.providerLoginAllowed === true);
       if (input.signal?.aborted) throw codexTurnAbortError();
       const thread = await rpc.request<{ thread: { id: string } }>("thread/start", {
         cwd: this.options.cwd ?? null,
@@ -427,6 +456,22 @@ export class CodexAppServerWebSocketTransport implements JsonRpcTransport {
       socket.close();
       rpc.dispose();
     }
+  }
+
+  private async ensureSignedIn(rpc: CodexAccountRpc, loginAllowed: boolean): Promise<void> {
+    if (await codexAccountSignedIn(rpc)) return;
+    const type = this.options.loginType ?? "chatgpt";
+    // Only callers allowed to bind the server's Codex account get a login link or device code.
+    throw new CodexAppServerAuthRequiredError(loginAllowed ? await this.startLogin(rpc, type) : { type });
+  }
+
+  /** Starting a login cancels the one before it, so requests sent together share one code. */
+  private startLogin(rpc: CodexAccountRpc, type: CodexAppServerLoginType): Promise<CodexAppServerLoginStart> {
+    if (this.recentLogin && Date.now() - this.recentLogin.at < sharedLoginMs) return this.recentLogin.start;
+    const recent = { at: Date.now(), start: requestCodexManagedLogin(rpc, type) };
+    this.recentLogin = recent;
+    recent.start.catch(() => { if (this.recentLogin === recent) this.recentLogin = undefined; });
+    return recent.start;
   }
 
   private async connect(signal?: AbortSignal): Promise<CodexWebSocketLike> {
@@ -1398,18 +1443,14 @@ function optionalTimeout(timeoutMs: number, callback: () => void): TimeoutHandle
   return timeoutMs === 0 ? undefined : setTimeout(callback, timeoutMs);
 }
 
-async function ensureCodexAppServerAuthenticated(rpc: CodexAccountRpc, loginType: CodexAppServerLoginType = "chatgpt", loginAllowed = false): Promise<void> {
-  let account: unknown;
+async function codexAccountSignedIn(rpc: CodexAccountRpc): Promise<boolean> {
   try {
-    account = await rpc.request("account/read", {});
+    return !codexAccountNeedsLogin(await rpc.request("account/read", {}));
   } catch (error) {
-    if (isCodexMethodNotFoundError(error)) return;
+    if (isCodexMethodNotFoundError(error)) return true;
     if (!isCodexAuthError(error)) throw error;
-    throw new CodexAppServerAuthRequiredError(loginAllowed ? await requestCodexManagedLogin(rpc, loginType) : { type: loginType });
+    return false;
   }
-  if (!codexAccountNeedsLogin(account)) return;
-  // Only callers allowed to bind the server's Codex account get a login link or device code.
-  throw new CodexAppServerAuthRequiredError(loginAllowed ? await requestCodexManagedLogin(rpc, loginType) : { type: loginType });
 }
 
 async function requestCodexManagedLogin(rpc: CodexAccountRpc, loginType: CodexAppServerLoginType): Promise<CodexAppServerLoginStart> {

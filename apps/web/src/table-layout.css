@@ -103,7 +103,7 @@
   .live-table-actions:has(> .spell-inbox):not(:has(.party-roll-control > .primary-button)) { max-width: calc(100vw - 10rem); }
   /* Let Token span two cells without making the icon above it as wide. */
   .rail-live + .workspace .topbar:has(> .quick-create-toggle):not(:has(.party-roll-control > .primary-button)):has(> .live-table-actions) {
-    grid-template-columns: minmax(0, 1fr) auto 44px 44px;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, max-content) max-content;
     grid-template-areas: "title rolls rolls actions" "scenes scenes create create";
   }
   .rail-live + .workspace .topbar:has(> .live-table-actions) > .quick-create-toggle {

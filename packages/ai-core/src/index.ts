@@ -237,6 +237,12 @@ export interface AiProvider {
   label: string;
   executesToolsInTurn?: boolean;
   stream(input: AiProviderRequest): AsyncIterable<AiProviderEvent>;
+  /**
+   * Whether the provider's own account is signed in. Checking must never start a
+   * sign-in, so a client can ask again while someone finishes one. Providers
+   * without an account of their own leave this out.
+   */
+  signedIn?(signal?: AbortSignal): Promise<boolean>;
 }
 
 export interface AiProviderRequest {

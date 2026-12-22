@@ -50,6 +50,8 @@ interface GeneratedImageAssetToolOutput {
 export interface AiToolExecutionResult {
   output: unknown;
   failed: boolean;
+  /** What the tool threw, for the server's own use. */
+  cause?: unknown;
 }
 
 export interface MemoryToolOutput {

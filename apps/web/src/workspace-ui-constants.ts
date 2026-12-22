@@ -23,6 +23,7 @@ export const keyboardShortcutRows: ReadonlyArray<{ keys: string; label: string }
   { keys: "?", label: "Toggle this overlay" }
 ];
 
+export const bannerHiddenStorageKey = "otte:bannerHidden";
 export const mapDockOpenStorageKey = "otte:mapDockOpen";
 export const quickCreateOpenStorageKey = "otte:quickCreateOpen";
 

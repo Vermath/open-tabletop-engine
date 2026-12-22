@@ -447,13 +447,18 @@ test.describe("short phone scene view", () => {
     await expect(board).toBeVisible();
     const dock = page.locator(".map-layer-dock");
     const buttons = dock.locator("button:visible");
-    await expect(buttons).toHaveCount(5);
+    // Pinching zooms, so the zoom buttons and weather wait inside Layers instead of on the map.
+    await expect(buttons).toHaveCount(2);
     await expectUnclippedLabels(buttons);
     expect(await buttons.evaluateAll((items) => {
       const boxes = items.map((item) => item.getBoundingClientRect());
       return boxes.every((box) => box.width >= 44 && box.height >= 44 && box.left >= 0 && box.right <= innerWidth
         && Math.abs(box.top + box.height / 2 - boxes[0]!.top - boxes[0]!.height / 2) <= 1);
-    }), "weather, zoom and layers remain a single row of touch targets").toBe(true);
+    }), "focus and layers remain a single row of touch targets").toBe(true);
+    await dock.getByRole("button", { name: "Expand layer panel" }).tap();
+    await expect(dock.getByRole("button", { name: "Zoom battle map in", exact: true })).toBeVisible();
+    await dock.getByRole("button", { name: "Collapse layer panel" }).tap();
+    await expect(buttons).toHaveCount(2);
     await page.screenshot({ path: testInfo.outputPath("short-phone-board.png"), animations: "disabled" });
 
     const usableMap = await board.evaluate((element) => {

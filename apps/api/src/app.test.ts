@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import type { AiProvider, AiProviderEvent, AiProviderRequest } from "@open-tabletop/ai-core";
 import { openApiSpec } from "@open-tabletop/api-contracts";
 import { CodexAppServerWebSocketTransport } from "@open-tabletop/codex-app-server-provider";
-import { createTimestamped, emptyState, hasPermission, isPointInsideVisionPolygon, isPointInsideVisionPolygons, permissionsForRole, type Actor, type AssetStorageRef, type AuditLog, type AudioTrack, type CampaignArchive, type ChatMessage, type Combat, type CombatAction, type ContentImportBatch, type DiceMacro, type DiceRoll, type EngineState, type Item, type JournalEntry, type MapAsset, type PasswordResetToken, type PermissionGrant, type PluginReview, type Proposal, type Scene, type Token, type User, type VisionSnapshot, type WorkerJobRecord } from "@open-tabletop/core";
+import { createTimestamped, emptyState, hasPermission, isPointInsideVisionPolygon, isPointInsideVisionPolygons, permissionsForRole, type Actor, type AssetStorageRef, type AiToolCall, type AuditLog, type AudioTrack, type CampaignArchive, type ChatMessage, type Combat, type CombatAction, type ContentImportBatch, type DiceMacro, type DiceRoll, type EngineState, type Item, type JournalEntry, type MapAsset, type PasswordResetToken, type PermissionGrant, type PluginReview, type Proposal, type Scene, type Token, type User, type VisionSnapshot, type WorkerJobRecord } from "@open-tabletop/core";
 import { grantDnd5eSrdContinuations } from "@open-tabletop/system-sdk";
 import { describe, expect, it } from "vitest";
 import { assetStorageKey, LocalAssetStorage, type AssetStorage } from "./asset-storage.js";
@@ -237,6 +237,7 @@ function classifyMcpRouteSurface(method: string, path: string): { tools?: string
   }
   if (path.includes("/ai/session-recap") || path.includes("/ai/encounter-design")) return { tools: ["create_memory", "draft_encounter"] };
   if (path.includes("/ai/policy") || path.includes("/ai/privacy/")) return { excluded: "ai_campaign_governance" };
+  if (path.endsWith("/ai/sign-in")) return { excluded: "ai_provider_account" };
   if (path.includes("/ai/generate-map-asset")) return { tools: ["generate_map_asset"] };
   if (path.includes("/ai/generate-token-asset")) return { tools: ["generate_token_asset"] };
   if (path === "/api/v1/campaigns/{campaignId}/plugins/manage") return { excluded: "plugin_install_config_or_execution" };
@@ -12438,6 +12439,7 @@ describe("api", () => {
       { method: "DELETE", url: "/api/v1/content-imports/imp_auth_matrix" },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/ai/threads" },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/ai/policy" },
+      { method: "GET", url: "/api/v1/campaigns/camp_demo/ai/sign-in" },
       { method: "PATCH", url: "/api/v1/campaigns/camp_demo/ai/policy", headers: { "idempotency-key": "auth-matrix-ai-policy" }, payload: { expectedRevision: 0, enabled: true, contextScopes: ["public", "gm_private"], providerTransmissionDisclosure: "Selected campaign context is transmitted to the configured provider.", retentionDays: 30 } },
       { method: "POST", url: "/api/v1/campaigns/camp_demo/ai/privacy/preview", payload: { limit: 100 } },
       { method: "POST", url: "/api/v1/campaigns/camp_demo/ai/privacy/prune", headers: { "idempotency-key": "auth-matrix-ai-privacy-prune" }, payload: { dryRun: true, confirmation: "CLEAR_AI_OPERATIONAL_HISTORY", limit: 100 } },
@@ -12768,6 +12770,7 @@ describe("api", () => {
       ["GET /api/v1/campaigns/{campaignId}/dice-macros", "macro roster requires dice rolling"],
       ["GET /api/v1/campaigns/{campaignId}/rollable-tables", "table roster requires dice rolling or campaign management"],
       ["GET /api/v1/campaigns/{campaignId}/ai/threads", "AI thread roster requires AI proposal permission"],
+      ["GET /api/v1/campaigns/{campaignId}/ai/sign-in", "the AI sign-in check requires AI use"],
       ["GET /api/v1/campaigns/{campaignId}/ai/usage", "AI usage requires AI proposal permission"],
       ["GET /api/v1/campaigns/{campaignId}/ai/evaluations", "AI evaluations require AI proposal permission"],
       ["GET /api/v1/campaigns/{campaignId}/ai/memory", "AI memory requires AI memory permission"],
@@ -21202,6 +21205,67 @@ registerCommand("/state", (input) => {
     });
     expect(store.state.aiThreads.at(-1)).toMatchObject({ status: "failed", providerError: "Codex app-server ChatGPT sign-in is required." });
     await app.close();
+  });
+
+  it("leads every AI action to the same sign-in while the provider is signed out", async () => {
+    const signInRequired = () => Object.assign(new Error("Codex app-server ChatGPT sign-in is required."), {
+      code: "codex_auth_required", login: { type: "chatgptDeviceCode", verificationUrl: "https://auth.openai.test/codex/device", userCode: "ABCD-1234" }
+    });
+    let signedIn = false;
+    let providerDown = false;
+    const aiProvider: AiProvider = {
+      id: "codex-app-server",
+      label: "Codex App Server",
+      // eslint-disable-next-line require-yield
+      async *stream() { throw signInRequired(); },
+      async signedIn() { if (providerDown) throw new Error("connect ECONNREFUSED 10.0.0.1"); return signedIn; }
+    };
+    const store = new MemoryStateStore();
+    const app = await buildApp({ store, aiProvider, imageAssetGenerator: { id: "codex-app-server", async generate() { throw signInRequired(); } } as unknown as ImageAssetGenerator });
+    try {
+      const campaign = () => store.state.campaigns.find((candidate) => candidate.id === "camp_demo")!;
+      for (const [path, body] of [
+        ["memory/extract", { sourceText: "The door opens at dusk." }], ["session-recap", {}], ["encounter-design", { prompt: "A gate ambush" }],
+        ["generate-map-asset", { prompt: "A ruined gate" }], ["generate-token-asset", { prompt: "A gate guard" }]
+      ] as const) {
+        const response = await app.inject({
+          method: "POST", url: `/api/v1/campaigns/camp_demo/ai/${path}`, headers: { ...authHeaders, "idempotency-key": `signed-out-${path}` },
+          payload: { ...body, expectedUpdatedAt: campaign().updatedAt }
+        });
+        expect([path, response.statusCode]).toEqual([path, 428]);
+        expect(response.json()).toMatchObject({ error: "codex_auth_required", codexAuth: { userCode: "ABCD-1234", verificationUrl: "https://auth.openai.test/codex/device" } });
+      }
+
+      const failedCall = {
+        id: "tool_signed_out", threadId: store.state.aiThreads.at(-1)!.id, toolName: "generate_map_asset", input: { prompt: "A ruined gate" },
+        output: { error: "tool_failed" }, status: "failed" as const, createdAt: "2026-05-01T00:00:00.000Z", updatedAt: "2026-05-01T00:00:00.000Z"
+      } as AiToolCall;
+      store.state.aiToolCalls.push(failedCall);
+      const calls = store.state.aiToolCalls.length;
+      for (const key of ["retry-same", "retry-same"]) {
+        const retried = await app.inject({
+          method: "POST", url: `/api/v1/campaigns/camp_demo/ai/tool-calls/${failedCall.id}/retry`,
+          headers: { ...authHeaders, "idempotency-key": key }, payload: { expectedUpdatedAt: failedCall.updatedAt }
+        });
+        expect(retried.statusCode, retried.body).toBe(428);
+      }
+      expect(store.state.aiToolCalls).toHaveLength(calls);
+      expect(failedCall.retry).toBeUndefined();
+
+      const check = (headers: Record<string, string>) => app.inject({ method: "GET", url: "/api/v1/campaigns/camp_demo/ai/sign-in", headers });
+      expect((await check(authHeaders)).json()).toEqual({ signedIn: false });
+      signedIn = true;
+      expect((await check(authHeaders)).json()).toEqual({ signedIn: true });
+      expect((await check({})).statusCode).toBe(401);
+      store.state.members = store.state.members.filter((member) => member.userId !== "usr_demo_player");
+      expect((await check({ "x-user-id": "usr_demo_player" })).statusCode).toBe(403);
+      providerDown = true;
+      const down = await check(authHeaders);
+      expect(down.statusCode).toBe(502);
+      expect(down.body).not.toContain("10.0.0.1");
+    } finally {
+      await app.close();
+    }
   });
 
   it("treats blank optional Codex app-server settings as unset", async () => {

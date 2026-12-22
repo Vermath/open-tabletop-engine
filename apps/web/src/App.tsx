@@ -149,9 +149,10 @@ import { clampFloatingPanel, useMovablePanel, type FloatingPanelPosition, type F
 import { DiceTableStage } from "./dice-table-stage.js";
 import { CommandPalette, KeyboardShortcutDialog, RealtimeSyncGuard, ToastStack } from "./tabletop-overlays.js";
 import type { FirstSessionSetupStep } from "./campaign-setup-steps.js";
-import { closeWorkspaceDialogState, isInspectorTabAllowed, workspaceInspectorTabs, mapDockOpenStorageKey, quickCreateOpenStorageKey } from "./workspace-ui-constants.js";
+import { closeWorkspaceDialogState, isInspectorTabAllowed, workspaceInspectorTabs, bannerHiddenStorageKey, mapDockOpenStorageKey, quickCreateOpenStorageKey } from "./workspace-ui-constants.js";
 import { initialStoredId, initialStoredPanelFlag, persistStoredId, persistStoredPanelFlag } from "./startup-state.js";
-import { activityTracesFromEvents, aiAgentToolProgressText, appendAiAgentActivity, appendReasoningDelta, codexAuthPromptFromError, completedReasoningTraces, isAbortError, isProposalNotFoundError, isSessionAuthError, openCodexAuthPrompt, reasoningTracesFromEvents, sceneIdToOpenAfterProposalApply, upsertAiAgentMessage, type AiAgentMessage, type AiAgentProviderEvent, type AiAgentRealtimeEvent, type CodexAuthStart } from "./ai-agent-event-utils.js";
+import { useAiSignIn } from "./ai-sign-in.js";
+import { activityTracesFromEvents, aiAgentToolProgressText, appendAiAgentActivity, appendReasoningDelta, codexAuthPromptFromError, completedReasoningTraces, isAbortError, isProposalNotFoundError, isSessionAuthError, reasoningTracesFromEvents, sceneIdToOpenAfterProposalApply, upsertAiAgentMessage, type AiAgentMessage, type AiAgentProviderEvent, type AiAgentRealtimeEvent, type CodexAuthStart } from "./ai-agent-event-utils.js";
 import { aiAgentReadinessPresentation, useAiStudioReadiness, type AiStudioReadiness } from "./ai-readiness.js";
 import { InitiativeStrip } from "./initiative-strip.js";
 import { InspectorResizeHandle, useInspectorWidth } from "./inspector-resize.js";
@@ -177,9 +178,9 @@ import { baseUrl as apiBase } from "./api.js";
 import { createVaultDemoSnapshot } from "./ember-vault-demo.js";
 import { VaultGuide, useVaultAdventure } from "./vault-guide.js";
 import "./table-styles.css";
+// Last: the built app loads the shared table styles before each control's own.
+import "./map-chrome.css";
 import { t } from "./i18n.js";
-const aiAgentAuthRetryIntervalMs = 3_000;
-const aiAgentAuthRetryTimeoutMs = 10 * 60_000;
 
 export { hasUnmodeledMixedDamageType } from "./use-scene-tools.js";
 
@@ -202,11 +203,6 @@ interface AiAgentPendingAuthRequest {
   prompt: string;
   requestMessages: AiAgentMessage[];
   selectedAssetId?: string;
-}
-
-interface AiAgentCodexAuthPrompt extends CodexAuthStart {
-  message: string;
-  opened: boolean;
 }
 
 function aiAgentApprovalModeStorageKey(campaignId: string, userId: string | null): string {
@@ -348,11 +344,18 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const [tableFocusMode, setTableFocusMode] = useState(false);
   const [actionPick, setActionPick] = useState<ActionMapPick>();
   const compactMap = useMedia("(max-width: 900px)");
+  const smallMap = useMedia("(max-width: 1040px)");
+  const layersShown = mapDockOpen && !(tableFocusMode && smallMap);
   const inspectorVisible = inspectorOpen && !tableFocusMode && !(actionPick && compactMap);
   const liveLayout = useLiveLayout(workspaceMode === "live", tab);
   const chatPanelVisible = workspaceMode === "live" && (tab === "chat" || liveLayout.docked) && inspectorVisible;
   const [quickCreateOpen, setQuickCreateOpen] = useState(() => initialStoredPanelFlag(quickCreateOpenStorageKey, false));
   const [shortcutOverlayOpen, setShortcutOverlayOpen] = useState(false);
+  const [bannerHidden, setBannerHidden] = useState(() => initialStoredPanelFlag(bannerHiddenStorageKey, false));
+  const toggleBanner = () => {
+    persistStoredPanelFlag(bannerHiddenStorageKey, !bannerHidden);
+    setBannerHidden(!bannerHidden);
+  };
   const toggleMapDock = () => {
     setMapDockOpen((open) => {
       const next = !open;
@@ -379,7 +382,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const [aiAgentStatus, setAiAgentStatus] = useState("Agent ready");
   const [aiAgentReferenceAssetId, setAiAgentReferenceAssetId] = useState<string | undefined>(undefined);
   const [aiAgentReferenceUploadStatus, setAiAgentReferenceUploadStatus] = useState("");
-  const [aiAgentCodexAuth, setAiAgentCodexAuth] = useState<AiAgentCodexAuthPrompt | null>(null);
+  const [aiAgentCodexAuth, setAiAgentCodexAuth] = useState<CodexAuthStart | null>(null);
   const [aiAgentHiddenProposalIds, setAiAgentHiddenProposalIds] = useState<Set<string>>(() => new Set());
   const aiAgentAbortRef = useRef<AbortController | null>(null);
   const tableFocusToggleRef = useRef<HTMLButtonElement | null>(null);
@@ -388,8 +391,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const workspaceModeButtonRefs = useRef<Partial<Record<WorkspaceMode, HTMLButtonElement | null>>>({});
   const blankCanvasAssetUrlsRef = useRef<Set<string>>(new Set());
   const aiAgentBusyRef = useRef(false);
-  const aiAgentAuthRetryTimerRef = useRef<number | null>(null);
-  const aiAgentAuthRetryStartedAtRef = useRef(0);
   const aiAgentPendingAuthRequestRef = useRef<AiAgentPendingAuthRequest | null>(null);
   const aiAgentLiveThreadIdRef = useRef<string | null>(null);
   const aiAgentPendingAssistantIdRef = useRef<string | null>(null);
@@ -680,9 +681,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
 
   function cancelAiAgentForWorkspaceChange() {
     aiAgentPendingAuthRequestRef.current = null;
-    if (aiAgentAuthRetryTimerRef.current !== null) window.clearTimeout(aiAgentAuthRetryTimerRef.current);
-    aiAgentAuthRetryTimerRef.current = null;
-    aiAgentAuthRetryStartedAtRef.current = 0;
     aiAgentLiveThreadIdRef.current = null;
     aiAgentPendingAssistantIdRef.current = null;
     const abortController = aiAgentAbortRef.current;
@@ -1202,7 +1200,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   }, [blankCanvasDemoOpen, aiAgentHistoryKey, aiAgentMessages]);
 
   useEffect(() => () => {
-    if (aiAgentAuthRetryTimerRef.current !== null) window.clearTimeout(aiAgentAuthRetryTimerRef.current);
     aiAgentAbortRef.current?.abort();
     revokeBlankCanvasAssetUrls();
     snapshotRequests.cancel();
@@ -1349,7 +1346,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const restorePanelFocus = useFocusAfterRender();
 
   function enterTableFocusMode() {
-    if (!window.matchMedia("(min-width: 1041px)").matches) return;
     tableFocusRestoreRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setTableFocusMode(true);
   }
@@ -1367,15 +1363,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     if (tableFocusMode) exitTableFocusMode();
     else enterTableFocusMode();
   }
-
-  useEffect(() => {
-    const desktop = window.matchMedia("(min-width: 1041px)");
-    const handleViewportChange = () => {
-      if (!desktop.matches && tableFocusMode) exitTableFocusMode();
-    };
-    desktop.addEventListener("change", handleViewportChange);
-    return () => desktop.removeEventListener("change", handleViewportChange);
-  }, [tableFocusMode]);
 
   const inspectorWidth = useInspectorWidth();
   const dungeon = useDungeonBuilder(`dungeon:${campaignId}:${currentUserId}:${getSessionTransportEpoch()}`,
@@ -1477,7 +1464,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       return;
     }
     if (action) {
-      if (action === "focus" && !window.matchMedia("(min-width: 1041px)").matches) return;
       event.preventDefault();
       if (action === "palette") setCommandPaletteOpen((open) => !open);
       else if (action === "help") setShortcutOverlayOpen((open) => !open);
@@ -2137,6 +2123,8 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     setQuietStatus(t("{0} active", tokenLayerLabel(layer)));
   }
 
+  const { signIn: aiSignIn, dialog: aiSignInDialog } = useAiSignIn(campaignId, currentUserId, () => setStatus(t("Signed in to OpenAI")));
+
   async function runWorkspaceBoundAiRequest<T>(label: string, task: (request: WorkspaceBoundRequest) => Promise<T>, successMessage: (result: T) => string) {
     const request = beginWorkspaceBoundRequest();
     try {
@@ -2145,7 +2133,9 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       setStatus(successMessage(result));
       await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
     } catch (error) {
-      if (workspaceBoundRequestIsCurrent(request)) setStatus(t("{0} failed: {1}", label, errorMessage(error)));
+      if (!workspaceBoundRequestIsCurrent(request)) return;
+      if (aiSignIn.handle(error, () => void runWorkspaceBoundAiRequest(label, task, successMessage))) setStatus(t("Sign in to OpenAI to continue"));
+      else setStatus(t("{0} failed: {1}", label, errorMessage(error)));
     } finally {
       finishWorkspaceBoundRequest(request);
     }
@@ -2165,36 +2155,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     }, { signal: request.controller.signal, idempotencyKey: `ai-encounter-design:${browserUuid()}` }), () => "Encounter and scene proposal drafted");
   }
 
-  function clearAiAgentAuthRetry() {
-    if (aiAgentAuthRetryTimerRef.current !== null) window.clearTimeout(aiAgentAuthRetryTimerRef.current);
-    aiAgentAuthRetryTimerRef.current = null;
-    aiAgentAuthRetryStartedAtRef.current = 0;
-  }
-
-  function scheduleAiAgentAuthRetry() {
-    if (!aiAgentPendingAuthRequestRef.current) return;
-    if (aiAgentAuthRetryStartedAtRef.current === 0) aiAgentAuthRetryStartedAtRef.current = Date.now();
-    if (Date.now() - aiAgentAuthRetryStartedAtRef.current > aiAgentAuthRetryTimeoutMs) {
-      aiAgentPendingAuthRequestRef.current = null;
-      clearAiAgentAuthRetry();
-      const message = "ChatGPT sign-in timed out before the original agent request could resume.";
-      setAiAgentStatus(t("Codex sign-in timed out"));
-      setAiAgentMessages((messages) => [...messages, { id: `agent-auth-timeout-${Date.now()}`, role: "system", content: message, createdAt: new Date().toISOString() }]);
-      return;
-    }
-    if (aiAgentAuthRetryTimerRef.current !== null) window.clearTimeout(aiAgentAuthRetryTimerRef.current);
-    aiAgentAuthRetryTimerRef.current = window.setTimeout(() => {
-      aiAgentAuthRetryTimerRef.current = null;
-      retryAiAgentPendingAuthRequest().catch((error) => {
-        const message = errorMessage(error);
-        aiAgentPendingAuthRequestRef.current = null;
-        clearAiAgentAuthRetry();
-        setAiAgentStatus(t("Agent failed: {0}", message));
-        setAiAgentMessages((messages) => [...messages, { id: `agent-auth-retry-error-${Date.now()}`, role: "system", content: message, createdAt: new Date().toISOString() }]);
-      });
-    }, aiAgentAuthRetryIntervalMs);
-  }
-
   async function retryAiAgentPendingAuthRequest() {
     const pending = aiAgentPendingAuthRequestRef.current;
     if (!pending) return;
@@ -2211,7 +2171,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   function startNewAiAgentChat() {
     if (aiAgentBusyRef.current) return;
     aiAgentPendingAuthRequestRef.current = null;
-    clearAiAgentAuthRetry();
     aiAgentLiveThreadIdRef.current = null;
     aiAgentPendingAssistantIdRef.current = null;
     setAiAgentCodexAuth(null);
@@ -2235,7 +2194,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     const userMessage: AiAgentMessage = { id: `agent-user-${Date.now()}`, role: "user", content: prompt, createdAt: new Date().toISOString() };
     const requestMessages = [...aiAgentMessages, userMessage];
     aiAgentPendingAuthRequestRef.current = null;
-    clearAiAgentAuthRetry();
     setAiAgentMessages((messages) => [...messages, userMessage]);
     setAiAgentPrompt("");
     try {
@@ -2384,7 +2342,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
         streaming: false
       };
       aiAgentPendingAuthRequestRef.current = null;
-      clearAiAgentAuthRetry();
       setAiAgentMessages((messages) => {
         const pendingAssistantId = aiAgentPendingAssistantIdRef.current;
         aiAgentPendingAssistantIdRef.current = null;
@@ -2410,7 +2367,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       if (isAbortError(error) || abortController.signal.aborted) {
         const message = "Agent turn stopped.";
         aiAgentPendingAuthRequestRef.current = null;
-        clearAiAgentAuthRetry();
         clearPendingAiAgentAssistantMessage();
         setAiAgentMessages((messages) => [...messages, { id: `agent-stop-${Date.now()}`, role: "system", content: message, createdAt: new Date().toISOString() }]);
         setAiAgentStatus(t("Agent stopped"));
@@ -2418,22 +2374,16 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       }
       const codexAuth = codexAuthPromptFromError(error);
       if (codexAuth) {
-        const opened = openCodexAuthPrompt(codexAuth);
         aiAgentPendingAuthRequestRef.current = { prompt, requestMessages, selectedAssetId: requestSelectedAssetId };
-        const promptMessage = opened
-          ? "Codex sign-in opened. Finish the ChatGPT OAuth flow; the original agent request will resume automatically."
-          : codexAuth.authUrl ?? codexAuth.verificationUrl ? "Codex sign-in is required. Use the sign-in button below; the original agent request will resume automatically." : "Codex needs a ChatGPT sign-in, which only a server admin can start. Ask a server admin to send one AI request, then try again.";
-        setAiAgentCodexAuth({ ...codexAuth, opened, message: promptMessage });
+        setAiAgentCodexAuth(codexAuth);
         clearPendingAiAgentAssistantMessage();
-        if (!options.authRetry) setAiAgentMessages((messages) => [...messages, { id: `agent-auth-${Date.now()}`, role: "system", content: promptMessage, createdAt: new Date().toISOString() }]);
-        setAiAgentStatus(opened || options.authRetry ? t("Waiting for ChatGPT sign-in") : t("Codex sign-in required"));
-        if (opened || options.authRetry) scheduleAiAgentAuthRetry();
+        setAiAgentStatus(t("Waiting for ChatGPT sign-in"));
+        aiSignIn.open(codexAuth, () => void retryAiAgentPendingAuthRequest().catch(reportError));
         return;
       }
       if (isSessionAuthError(error)) {
         const message = errorMessage(error);
         aiAgentPendingAuthRequestRef.current = null;
-        clearAiAgentAuthRetry();
         requireInteractiveSignIn(`Sign in required. ${message}`);
         clearPendingAiAgentAssistantMessage();
         setAiAgentMessages((messages) => [...messages, { id: `agent-auth-session-${Date.now()}`, role: "system", content: message, createdAt: new Date().toISOString() }]);
@@ -2442,7 +2392,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       }
       const message = errorMessage(error);
       aiAgentPendingAuthRequestRef.current = null;
-      clearAiAgentAuthRetry();
       clearPendingAiAgentAssistantMessage();
       setAiAgentMessages((messages) => [...messages, { id: `agent-error-${Date.now()}`, role: "system", content: message, createdAt: new Date().toISOString() }]);
       setAiAgentStatus(t("Agent failed: {0}", message));
@@ -2458,20 +2407,13 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
 
   function stopAiAgentTurn() {
     if (!aiAgentAbortRef.current && !aiAgentPendingAuthRequestRef.current) return;
+    aiSignIn.close();
     aiAgentPendingAuthRequestRef.current = null;
-    clearAiAgentAuthRetry();
     setAiAgentStatus(t("Stopping agent turn"));
     aiAgentLiveThreadIdRef.current = null;
     aiAgentBusyRef.current = false;
     clearPendingAiAgentAssistantMessage();
     aiAgentAbortRef.current?.abort();
-  }
-
-  function startAiAgentCodexAuth(auth: CodexAuthStart) {
-    const opened = openCodexAuthPrompt(auth);
-    setAiAgentCodexAuth((current) => (current ? { ...current, opened } : current));
-    setAiAgentStatus(opened ? t("Waiting for ChatGPT sign-in") : t("Codex sign-in blocked"));
-    if (opened) scheduleAiAgentAuthRetry();
   }
 
   async function trackAiGenerationJob(job: AiGenerationJob, task: (request: WorkspaceBoundRequest) => Promise<void>) {
@@ -2484,7 +2426,9 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     try {
       await task(request);
     } catch (error) {
-      if (workspaceBoundRequestIsCurrent(request)) setStatus(t("{0} failed: {1}", job.label, errorMessage(error)));
+      if (!workspaceBoundRequestIsCurrent(request)) return;
+      if (aiSignIn.handle(error, () => void trackAiGenerationJob(job, task))) setStatus(t("Sign in to OpenAI to continue"));
+      else setStatus(t("{0} failed: {1}", job.label, errorMessage(error)));
     } finally {
       finishWorkspaceBoundRequest(request);
       if (aiGenerationControllersRef.current.get(job.id) !== request.controller) return;
@@ -3230,7 +3174,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       mode: workspaceMode, prep: canUsePrepWorkspace, local: blankCanvasDemoOpen, hasPermission, campaignId, snapshot,
       scenes: accessibleScenes, workspaces: workspaceModeOptions, switchMode: selectWorkspaceMode,
       themeActionLabel, toggleTheme, dice3dActionLabel, toggleDice3d, focused: tableFocusMode,
-      focus: workspaceMode === "live" && selectedScene && window.matchMedia("(min-width: 1041px)").matches ? toggleTableFocusMode : undefined,
+      focus: workspaceMode === "live" && selectedScene ? toggleTableFocusMode : undefined,
       shortcuts: () => setShortcutOverlayOpen(true), soundboard: () => setAudioSoundboardOpen(true),
       tableCall: !playerPreview.open && hasPermission("chat.read") && hasPermission("chat.write") && callLink.snapshot().available ? callLink.open : undefined,
       dungeon: dungeon.open, geometry: openMapTool(geometry.open), mapMemory: openMapTool(openMapMemory), fogPresets: openMapTool(openFogPresets),
@@ -3299,6 +3243,8 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const contentWorkspace = workspaceMode === "prep" && ["sessions", "worlds", "handouts", "journal", "memory", "search", "compendium", "plugins"].includes(tab);
   const phonePanel = liveLayout.panelOnly && workspaceModeOptions.length === 2 && inspectorVisible;
   const sceneWorkspaceHidden = showTableWorkspace && ((contentWorkspace && !prepScenePreview) || shortPhone || phonePanel) && inspectorVisible;
+  // The banner gives its room to the map, so it stays put wherever the map isn't showing.
+  const bannerMinimized = bannerHidden && workspaceMode === "live" && showTableWorkspace && !sceneWorkspaceHidden;
   const showSceneTabs = workspaceMode !== "manage" && !sceneWorkspaceHidden && !(playingVault && accessibleScenes.length === 1);
   const showScenePrepControls = workspaceMode === "prep" && !sceneWorkspaceHidden;
   const canJumpToMap = showTableWorkspace && !sceneWorkspaceHidden && Boolean(selectedScene);
@@ -3345,7 +3291,8 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     connectionState={realtimeUiState} />
   const aiPanelElement = (
     <DeferredPanel label={t("AI Studio")}><LazyAiPanel
-      campaignId={selectedCampaign?.id}
+      campaignId={blankCanvasDemoOpen ? undefined : selectedCampaign?.id}
+      onSignIn={blankCanvasDemoOpen ? exitBlankCanvasDemo : undefined}
       canManagePolicy={hasPermission("campaign.update")}
       prompt={aiPrompt}
       setPrompt={setAiPrompt}
@@ -3441,6 +3388,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       onDismiss={campaignAction.clearAction}
       className="global-action-failure"
     />
+    {aiSignInDialog}
     <main className="shell" aria-label={t("OpenTabletop workspace")} aria-busy={realtimeUiState === "syncing"} inert={realtimeUiState === "syncing" ? true : undefined} data-table-focus={tableFocusMode ? "true" : undefined}
       data-vault-guide={adventure ? adventure.collapsed ? "collapsed" : "expanded" : undefined}
       data-vault-hidden={adventure && sceneWorkspaceHidden ? "true" : undefined}>
@@ -3657,7 +3605,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       {tableFocusMode && <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{t(status)}</div>}
 
       <section className="workspace">
-        <header className="topbar">
+        <header className="topbar" data-minimized={bannerMinimized || undefined}>
           <WorkspaceHeading
             campaignName={selectedCampaign?.name}
             workspaceEyebrow={workspaceEyebrow}
@@ -3687,6 +3635,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
             chatUnreadCount={chatUnreadCount}
             onToggleScenePreview={() => setPrepScenePreview((shown) => !shown)}
             onToggleInspector={toggleInspector}
+            banner={workspaceMode === "live" && !sceneWorkspaceHidden ? { hidden: bannerMinimized, toggle: toggleBanner } : undefined}
           />}
           <div className="workspace-scene-tools" hidden={!showScenePrepControls}>
             <div className="button-row prep-primary-actions" aria-label={t("Primary preparation actions")} inert={Boolean(sceneSwitchTarget)}>
@@ -3735,7 +3684,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
           />}
           {showQuickCreate && !quickCreateOpen && (
             <button className="ghost-button quick-create-toggle" type="button" aria-expanded={false} onClick={toggleQuickCreate}>
-              <Plus size={15} /> {t("Token")} <ChevronDown size={14} aria-hidden="true" />
+              <Plus size={15} /> <span>{t("Token")}</span> <ChevronDown size={14} aria-hidden="true" />
             </button>
           )}
           {showQuickCreate && quickCreateOpen && <form
@@ -3873,7 +3822,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                 onClose={() => setGridCalibrationOpen(false)}
               />
             )}
-            <div className="map-layer-dock" aria-label={t("Map controls and layers")} data-collapsed={mapDockOpen ? undefined : "true"}>
+            <div className="map-layer-dock" aria-label={t("Map controls and layers")} data-collapsed={layersShown ? undefined : "true"}>
               <div className="map-motion-controls">
                 {selectedScene && <SceneAtmosphere key={`${currentUserId}:${selectedScene.id}`} userId={currentUserId} scene={selectedScene} asset={selectedMapAsset}
                   switching={Boolean(sceneSwitchTarget)}
@@ -3902,13 +3851,13 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                 <span>{tableFocusMode ? t("Show panels") : t("Focus map")}</span>
                 <kbd aria-hidden="true">F</kbd>
               </button>
-              {(!compactMap || !mapDockOpen) && selectionStatus}
-              <button className="ghost-button map-layer-dock-toggle" type="button" aria-expanded={mapDockOpen} aria-label={mapDockOpen ? t("Collapse layer panel") : t("Expand layer panel")} onClick={toggleMapDock}>
+              {(!compactMap || !layersShown) && selectionStatus}
+              <button className="ghost-button map-layer-dock-toggle" type="button" aria-expanded={layersShown} aria-label={layersShown ? t("Collapse layer panel") : t("Expand layer panel")} onClick={toggleMapDock}>
                 <Layers size={15} />
                 <span>{t("Layers")}</span>
-                {mapDockOpen ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
+                {layersShown ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
               </button>
-              {mapDockOpen && <div className="map-layer-content">
+              {layersShown && <div className="map-layer-content">
                 {compactMap && selectionStatus}
                 <LiveMapLayerStack visionStore={visionStore} vision={snapshot.vision} userId={currentUserId} scene={selectedScene} tokens={snapshot.tokens} activeTokenLayer={activeTokenLayer} visibleAnnotationLayers={visibleAnnotationLayers} onSelectTokenLayer={selectTokenLayer} onToggleAnnotationLayer={setAnnotationLayerVisible}
                   showGeometry={geometry.shown} onToggleGeometry={geometry.toggle} onEditGeometry={geometry.open} />
@@ -4084,7 +4033,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
             {tab === "combat" && <CombatPanel dndSeat={activeSystemId === "dnd-5e-srd" ? deviceSeat : undefined} onShowRewardActor={selectActor} campaignId={campaignId} currentUserId={currentUserId} sceneId={selectedScene?.id} combat={activeCombat} recentCombats={recentEndedCombats} auditLogs={snapshot.combatAudit} actors={snapshot.actors} tokens={selectedSceneTokens} portraits={roster.portraits} onFocusCombatant={(combatant) => selectSingleToken(combatant.tokenId)} onStart={openCombatSetup} onPlanEncounter={planSystemEncounter} onNext={(combat) => advanceCombatTurn(combat, 1)} onPrevious={(combat) => advanceCombatTurn(combat, -1)} onEnd={endCombat} onAwardPartyXp={awardPartyXp} onAwardPartyGold={awardPartyGold} onRecordLoot={recordCombatLoot} canAwardRewards={hasPermission("combat.manage") && hasPermission("actor.update")} onUpdateCombatant={updateCombatant} onConfirmAction={confirmCombatAction} onRejectAction={rejectCombatAction} onDefendAction={defendCombatAction} onCombatUpdated={(combat) => setSnapshot((current) => ({ ...current, combats: current.combats.map((candidate) => candidate.id === combat.id ? combat : candidate) }))} onRefresh={async () => { await refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }); }} onStatus={setStatus} onRulesMutationApplied={setLastDndRulesUndo} onTypedDamageApplied={applyTypedDamageResult} onEndConcentration={endConcentration} onAdjustVitals={adjustCombatVitals} onAddCombatant={addCombatantToActiveCombat} onRemoveCombatant={removeCombatantFromActiveCombat} onSpendLegendaryAction={spendLegendaryAction} canManage={hasPermission("combat.manage")} canManageEffects={hasPermission("combat.manage") && hasPermission("actor.update")} canPreviewEffects={hasPermission("actor.readPrivate")} canAdjustVitals={hasPermission("combat.manage") && hasPermission("actor.update")} vitalsDisabledReason={hasPermission("combat.manage") ? "Requires actor.update permission" : "Requires combat.manage permission"} canManageRoster={hasPermission("combat.manage")} rosterDisabledReason="Requires combat.manage permission" canManageLegendaryActions={hasPermission("combat.manage") && hasPermission("actor.update")} legendaryActionsDisabledReason={hasPermission("combat.manage") ? "Requires actor.update permission" : "Requires combat.manage permission"} />}
             {tab === "content" && <LazyContentImportPanel
               key={JSON.stringify([campaignId, currentUserId, sessionTransportEpoch, deviceSeat?.id, deviceSeat?.role, deviceSeat?.createdAt, hasPermission("campaign.update")])}
-              context={{ campaignId, currentUserId, sessionTransportEpoch, seat: deviceSeat, snapshotRef, realtimeSelectionRef, requests, refresh, setStatus }}
+              context={{ campaignId, currentUserId, sessionTransportEpoch, seat: deviceSeat, snapshotRef, realtimeSelectionRef, requests, refresh, setStatus, aiSignIn }}
               worldImportContext={{ campaignId, snapshot }} assets={snapshot.assets} assetStorage={snapshot.assetStorage} selectedScene={selectedScene}
               {...tableAssets.library} onPlaceAssetToken={placeCanvasAssetTokens} imports={snapshot.contentImports}
               canManage={hasPermission("campaign.update")} canProposeAiChanges={hasPermission("ai.proposeChanges")} canCreateAsset={hasPermission("scene.create")} canUpdateScene={hasPermission("scene.update")} canCreateToken={hasPermission("token.create")} />}
@@ -4144,7 +4093,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
           onStop={stopAiAgentTurn}
           onUploadReference={uploadAiAgentReferenceAsset}
           onClearReference={clearAiAgentReferenceAsset}
-          onStartCodexAuth={startAiAgentCodexAuth}
+          onStartCodexAuth={() => void retryAiAgentPendingAuthRequest().catch(reportError)}
           onClose={closeAiAgent}
           onApply={applyAiAgentProposal}
           onReject={rejectAiAgentProposal}
@@ -4243,7 +4192,7 @@ function AiAgentPanel(props: {
   prompt: string;
   status: string;
   busy: boolean;
-  codexAuth: AiAgentCodexAuthPrompt | null;
+  codexAuth: CodexAuthStart | null;
   referenceAsset?: MapAsset;
   referenceUploadStatus: string;
   proposals: Proposal[];
@@ -4257,7 +4206,7 @@ function AiAgentPanel(props: {
   onStop(): void;
   onUploadReference(file: File, input?: HTMLInputElement): Promise<void>;
   onClearReference(): void;
-  onStartCodexAuth(auth: CodexAuthStart): void;
+  onStartCodexAuth(): void;
   onClose(): void;
   onApply(proposal: Proposal): void;
   onReject(proposal: Proposal): void;
@@ -4268,7 +4217,6 @@ function AiAgentPanel(props: {
     ? { providerBackedActionsAvailable: true, label: "Local demo agent", detail: "This demo drafts proposals locally without calling an AI provider.", statusClass: "completed" }
     : providerReadiness;
   const readinessPresentation = aiAgentReadinessPresentation(readiness, props.busy, agentProposals.length, props.status);
-  const codexAuthUrl = props.codexAuth?.authUrl ?? props.codexAuth?.verificationUrl;
   const agentPanel = useMovablePanel(initialAiAgentPanelPosition, initialAiAgentPanelSize, { minWidth: 340, minHeight: 420 });
   const feedRef = useRef<HTMLElement | null>(null);
   const promptRef = useInitialControlFocus<HTMLTextAreaElement>(!readinessPresentation.composerDisabled);
@@ -4400,26 +4348,14 @@ function AiAgentPanel(props: {
           )}
         </section>
         {props.codexAuth && (
-          <section className="ai-agent-auth-callout" aria-label={t("Codex app-server sign-in")}>
+          <section className="ai-agent-auth-callout" aria-label={t("OpenAI sign-in")}>
             <div>
               <strong>{t("ChatGPT sign-in required")}</strong>
-              <p>{props.codexAuth.message}</p>
+              <p>{t("Your request is waiting. Sign in to carry on with it.")}</p>
             </div>
-            <div className="ai-agent-auth-actions">
-              {codexAuthUrl ? (
-                <button className="primary-button ai-agent-auth-link" type="button" onClick={() => props.onStartCodexAuth(props.codexAuth!)}>
-                  <KeyRound size={16} /> {t("Open sign-in")}
-                </button>
-              ) : (
-                <span className="ai-agent-auth-missing">{t("Server admin sign-in needed")}</span>
-              )}
-              {props.codexAuth.userCode && (
-                <div className="ai-agent-auth-code">
-                  <span>{t("Device code")}</span>
-                  <code>{props.codexAuth.userCode}</code>
-                </div>
-              )}
-            </div>
+            <button className="primary-button ai-agent-auth-link" type="button" onClick={props.onStartCodexAuth}>
+              <KeyRound size={16} /> {t("Sign in to OpenAI")}
+            </button>
           </section>
         )}
         {agentProposals.length > 0 && (

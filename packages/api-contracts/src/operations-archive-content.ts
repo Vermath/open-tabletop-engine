@@ -395,6 +395,7 @@ export const archiveContentOperations: Record<string, Partial<OpenApiOperation>>
         "AI-generated PDF content import preview batch",
         schemaRef("ContentImportBatch"),
       ),
+      "428": jsonResponse("Codex app-server ChatGPT sign-in required", schemaRef("AiThreadAuthRequiredResponse")),
       "422": jsonResponse("AI analysis did not return importable content", {
         type: "object",
         additionalProperties: true,

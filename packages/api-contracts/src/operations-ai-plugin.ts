@@ -16,6 +16,12 @@ export const aiPluginOperations: Record<string, Partial<OpenApiOperation>> = {
       "200": jsonResponse("Updated effective campaign AI policy", schemaRef("AiEffectivePolicy")),
     },
   },
+  "GET /api/v1/campaigns/{campaignId}/ai/sign-in": {
+    responses: {
+      "200": jsonResponse("Whether the AI provider's own account is signed in; checking never starts a sign-in", schemaRef("AiSignInStatus")),
+      "502": jsonResponse("AI provider could not be reached", schemaRef("ErrorResponse")),
+    },
+  },
   "POST /api/v1/campaigns/{campaignId}/ai/privacy/preview": {
     requestBody: jsonRequestBody(schemaRef("AiPrivacyRequest")),
     responses: {
@@ -104,6 +110,7 @@ export const aiPluginOperations: Record<string, Partial<OpenApiOperation>> = {
         "Extracted memory through the configured AI provider",
         schemaRef("AiMemoryExtractResponse"),
       ),
+      "428": jsonResponse("Codex app-server ChatGPT sign-in required", schemaRef("AiThreadAuthRequiredResponse")),
     },
   },
   "GET /api/v1/campaigns/{campaignId}/ai/tool-calls": {
@@ -122,6 +129,7 @@ export const aiPluginOperations: Record<string, Partial<OpenApiOperation>> = {
         "Campaign-scoped replay of a retryable failed AI tool call through the proposal-safe tool executor",
         schemaRef("AdminAiToolCallRetryResult"),
       ),
+      "428": jsonResponse("Codex app-server ChatGPT sign-in required; the call can still be retried", schemaRef("AiAuthRequiredResponse")),
     },
   },
   "POST /api/v1/ai/memory/{factId}/approve": {
@@ -148,6 +156,7 @@ export const aiPluginOperations: Record<string, Partial<OpenApiOperation>> = {
         "Created session recap proposal and memory",
         schemaRef("AiSessionRecapResponse"),
       ),
+      "428": jsonResponse("Codex app-server ChatGPT sign-in required", schemaRef("AiThreadAuthRequiredResponse")),
     },
   },
   "POST /api/v1/campaigns/{campaignId}/ai/encounter-design": {
@@ -158,6 +167,7 @@ export const aiPluginOperations: Record<string, Partial<OpenApiOperation>> = {
         "Created encounter design proposal",
         schemaRef("AiEncounterDesignResponse"),
       ),
+      "428": jsonResponse("Codex app-server ChatGPT sign-in required", schemaRef("AiThreadAuthRequiredResponse")),
     },
   },
   "POST /api/v1/campaigns/{campaignId}/ai/generate-map-asset": {
@@ -167,6 +177,7 @@ export const aiPluginOperations: Record<string, Partial<OpenApiOperation>> = {
       "200": jsonResponse("Generated a stored map asset proposal", schemaRef("AiGeneratedAssetProposalResponse")),
       "400": jsonResponse("Invalid map generation request", schemaRef("ErrorResponse")),
       "502": jsonResponse("Image generation provider failed", schemaRef("ErrorResponse")),
+      "428": jsonResponse("Codex app-server ChatGPT sign-in required", schemaRef("AiAuthRequiredResponse")),
     },
   },
   "POST /api/v1/campaigns/{campaignId}/ai/generate-token-asset": {
@@ -176,6 +187,7 @@ export const aiPluginOperations: Record<string, Partial<OpenApiOperation>> = {
       "200": jsonResponse("Generated a stored token asset proposal", schemaRef("AiGeneratedAssetProposalResponse")),
       "400": jsonResponse("Invalid token generation request", schemaRef("ErrorResponse")),
       "502": jsonResponse("Image generation provider failed", schemaRef("ErrorResponse")),
+      "428": jsonResponse("Codex app-server ChatGPT sign-in required", schemaRef("AiAuthRequiredResponse")),
     },
   },
   "GET /api/v1/plugins": {

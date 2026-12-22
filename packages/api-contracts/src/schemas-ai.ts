@@ -375,6 +375,22 @@ export const aiSchemas = {
       events: arrayOf(schemaRef("AiProviderEvent")),
     },
   },
+  AiSignInStatus: {
+    type: "object",
+    additionalProperties: false,
+    required: ["signedIn"],
+    properties: { signedIn: { type: "boolean" } },
+  },
+  AiAuthRequiredResponse: {
+    type: "object",
+    additionalProperties: true,
+    required: ["error", "message", "codexAuth"],
+    properties: {
+      error: { type: "string", enum: ["codex_auth_required"] },
+      message: stringSchema,
+      codexAuth: schemaRef("CodexAuthStart"),
+    },
+  },
   AiThreadAuthRequiredResponse: {
     type: "object",
     additionalProperties: true,

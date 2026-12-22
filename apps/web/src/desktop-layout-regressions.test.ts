@@ -139,7 +139,7 @@ describe("desktop layout regressions", () => {
     expect(appSource).toContain('if (event.key === "Enter" && (event.ctrlKey || event.metaKey))');
     expect(appSource).toContain('onKeyDown={handleAiAgentPromptKeyDown}');
     expect(appSource).toContain('aiAgentPendingAuthRequestRef.current = { prompt, requestMessages, selectedAssetId: requestSelectedAssetId };');
-    expect(appSource).toContain('scheduleAiAgentAuthRetry();');
+    expect(appSource).toContain("aiSignIn.open(codexAuth, () => void retryAiAgentPendingAuthRequest()");
     expect(appSource).toContain("Review proposed changes");
     expect(appSource).toContain("proposal.changesJson.slice(0, 8)");
     expect(stylesSource).toContain(".ai-agent-controls {");

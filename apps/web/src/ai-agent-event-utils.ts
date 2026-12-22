@@ -144,12 +144,6 @@ export function sceneIdToOpenAfterProposalApply(proposal: Proposal): string | un
   return updatedSceneIdFromProposal(proposal) ?? createdSceneIdFromProposal(proposal);
 }
 
-export function openCodexAuthPrompt(auth: CodexAuthStart): boolean {
-  const url = auth.authUrl ?? auth.verificationUrl;
-  if (!url) return false;
-  return Boolean(window.open(url, "_blank", "noopener,noreferrer"));
-}
-
 function aiAgentProviderToolProgressText(event: AiAgentProviderEvent): string | undefined {
   if (event.type !== "tool.started" && event.type !== "tool.completed") return undefined;
   const toolName = typeof event.toolName === "string" ? event.toolName.trim() : "";
