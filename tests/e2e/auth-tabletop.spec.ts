@@ -2405,7 +2405,8 @@ test("GM can export and safely re-import a campaign archive", async ({ page }) =
   const downloadPromise = page.waitForEvent("download");
   await exportWizard.getByRole("button", { name: "Export JSON (small archives)" }).click();
   const download = await downloadPromise;
-  expect(download.suggestedFilename()).toContain("The Ember Vault");
+  // WebKit writes spaces as underscores in a download name.
+  expect(download.suggestedFilename().replaceAll("_", " ")).toContain("The Ember Vault");
 
   const archiveDirectory = mkdtempSync(join(tmpdir(), "otte-e2e-archive-"));
   const archivePath = join(archiveDirectory, download.suggestedFilename());
