@@ -6,7 +6,7 @@ Open **Manage → Account → Notifications** and choose **Turn on notifications
 - a check your GM asks for
 - a session that starts within the hour. Players hear about a date after the GM shares it, unless they answered no.
 
-Nothing appears while you are already looking at the table. Signing out, losing your seat or choosing **Turn off** stops notifications for that device. **Send a test** checks the whole path.
+Nothing appears while you are already looking at that campaign. A notification from another campaign still arrives. Signing out, losing your seat or choosing **Turn off** stops notifications for that device. **Send a test** checks the whole path.
 
 Notifications need HTTPS and a current browser. On iPhone and iPad, add the table to the Home Screen first. The desktop app and tables opened under a shared relay path can't receive them.
 

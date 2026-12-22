@@ -48,13 +48,29 @@ export function pushSupported() {
   return "PushManager" in window && "Notification" in window && "serviceWorker" in navigator;
 }
 
-export function PushNotifications({ userId }: { userId: string }) {
-  const [device, setDevice] = useDevicePreference<PushDevice | null>(devicePreferenceKey("push", "account", userId), null,
+/** Runs for the whole visit. Signing in again starts a new session, and browsers
+ * replace addresses, so the saved device can't wait for its settings to open. */
+export function usePushDevice(userId: string | undefined, sessionEpoch: number) {
+  const [device, setDevice] = useDevicePreference<PushDevice | null>(userId && devicePreferenceKey("push", "account", userId), null,
     (value): value is PushDevice | null => value === null || isPushDevice(value));
+  const supported = useOfflineShell() && pushSupported();
+  const saved = device?.id;
+  // Refresh quietly, but never ask for permission outside a click.
+  useEffect(() => {
+    if (!supported || !saved || Notification.permission !== "granted") return;
+    let current = true;
+    void navigator.serviceWorker.ready.then((registration) => subscribeDevice(registration, device!.topics))
+      .then((next) => { if (current && next.id !== saved) setDevice(next); }).catch(() => { /* The next visit tries again. */ });
+    return () => { current = false; };
+    // Topic changes are saved by their own control.
+  }, [supported, userId, saved, sessionEpoch]);
+  return { supported, device, setDevice };
+}
+
+export function PushNotifications({ push: { supported, device, setDevice } }: { push: ReturnType<typeof usePushDevice> }) {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
-  const supported = useOfflineShell() && pushSupported();
 
   const run = useCallback(async (work: () => Promise<string>) => {
     setBusy(true);
@@ -64,18 +80,6 @@ export function PushNotifications({ userId }: { userId: string }) {
     catch (failure) { setError(errorMessage(failure)); }
     finally { setBusy(false); }
   }, []);
-
-  // Browsers replace addresses, and signing in again starts a new session.
-  // Refresh quietly, but never ask for permission outside a click.
-  const saved = device?.id;
-  useEffect(() => {
-    if (!supported || !saved || Notification.permission !== "granted") return;
-    let current = true;
-    void navigator.serviceWorker.ready.then((registration) => subscribeDevice(registration, device!.topics))
-      .then((next) => { if (current && next.id !== saved) setDevice(next); }).catch(() => { /* The next visit tries again. */ });
-    return () => { current = false; };
-    // Topic changes are saved by their own control.
-  }, [supported, saved]);
 
   const turnOn = () => run(async () => {
     const permission = await Notification.requestPermission();

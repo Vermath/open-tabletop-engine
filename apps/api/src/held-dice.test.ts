@@ -86,6 +86,32 @@ describe("held dice", () => {
     expect(store.state.diceReviews.map(row => row.status)).toEqual(["used", "held"]);
   });
 
+  it("still settles an early review after many more, and forgets it with its receipt", async () => {
+    const { store, review, send, hero } = await table();
+    const keys = Array.from({ length: 53 }, (_, index) => "review-" + index);
+    const prepared = [];
+    for (const key of keys) prepared.push((await review("item-sword-attack", "foe", key)).body.preparation);
+    const [row] = store.state.diceReviews;
+    expect(row).toMatchObject({ status: "held", reviewCount: 53, olderReviews: [1, 2, 3].map(index => ({ userId: player, key: "review-" + index })) });
+    expect(row!.reviews).toHaveLength(50);
+
+    const early = prepared[1];
+    const commit = await send("POST", base + "/systems/" + systemId + "/actors/hero/roll",
+      { ...early.request, preparedPreviewKey: early.preparedPreviewKey, expectedUpdatedAt: hero().updatedAt });
+    expect(commit.status, JSON.stringify(commit.body)).toBe(200);
+    expect(store.state.diceReviews[0]).toMatchObject({ status: "used", usedKey: "review-1" });
+    expect(heldDiceConflict(store, campaignId, player, "review-2")).toMatch(/already used/);
+    const report = await send("GET", base + "/dice-fairness", undefined, gm);
+    expect(JSON.stringify(report.body)).not.toContain("review-3");
+
+    restoreHeldDice(store, campaignId, "review-1");
+    store.state.idempotencyRecords = [];
+    const dice = heldDice(store, { actor: hero(), purpose: "action" });
+    dice.roll("1d20");
+    dice.keep(player, "latest", "Attack");
+    expect(store.state.diceReviews[0]!.olderReviews).toEqual([]);
+  });
+
   it("shows repeated reviews to the GM only, without seeds, and lets the GM release them", async () => {
     const { store, review, send } = await table();
     await review();

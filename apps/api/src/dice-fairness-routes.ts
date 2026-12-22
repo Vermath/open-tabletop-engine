@@ -10,7 +10,7 @@ import type { StateStore } from "./store.js";
 
 const limit = 100;
 
-function publicReview({ seeds: _seeds, usedKey: _used, reviews, ...review }: StoredDiceReview): DiceReview {
+function publicReview({ seeds: _seeds, usedKey: _used, olderReviews: _older, reviews, ...review }: StoredDiceReview): DiceReview {
   return { ...review, reviews: reviews.map(({ key: _key, ...row }) => row) };
 }
 

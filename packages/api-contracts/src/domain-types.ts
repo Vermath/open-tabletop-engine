@@ -4069,6 +4069,8 @@ export interface StoredDiceReview extends Omit<DiceReview, "reviews"> {
   seeds: string[];
   usedKey?: string;
   reviews: Array<DiceReview["reviews"][number] & { key: string }>;
+  /** Reviews that left the list while they could still be committed. */
+  olderReviews?: Array<{ userId: ID; key: string }>;
 }
 
 export interface EngineState {

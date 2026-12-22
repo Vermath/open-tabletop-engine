@@ -135,12 +135,14 @@ describe("players behind the relay", () => {
     const { connect, http, table } = await publish();
     const { host, response } = await connect();
     expect(response.headers.get("x-otte-relay-client-id")).toBe("1");
-    const requests = [
-      http({ "cf-connecting-ip": "192.0.2.10", "x-otte-relay-client": "someone-else-entirely" }),
-      http({ "cf-connecting-ip": "192.0.2.10" }),
-      http({ "cf-connecting-ip": "192.0.2.11" }),
+    const requests: Array<ReturnType<typeof http>> = [];
+    const players: Array<Record<string, string>> = [
+      { "cf-connecting-ip": "192.0.2.10", "x-otte-relay-client": "someone-else-entirely" }, { "cf-connecting-ip": "192.0.2.10" }, { "cf-connecting-ip": "192.0.2.11" },
     ];
-    await vi.waitFor(() => expect(host.sent.filter((frame) => frame.type === "http.request")).toHaveLength(3));
+    for (const headers of players) {
+      requests.push(http(headers));
+      await vi.waitFor(() => expect(host.sent.filter((frame) => frame.type === "http.request")).toHaveLength(requests.length));
+    }
     const ids = host.sent.filter((frame) => frame.type === "http.request").map((frame) => frame.headers!["x-otte-relay-client"]);
     expect(ids[0]).toBe(ids[1]);
     expect(ids[2]).not.toBe(ids[0]);
@@ -156,6 +158,20 @@ describe("players behind the relay", () => {
     expect(await id("2001:db8:1:2::5")).toBe(await id("2001:0db8:0001:0002:aaaa:bbbb:cccc:dddd"));
     expect(await id("2001:db8:1:3::5")).not.toBe(await id("2001:db8:1:2::5"));
     expect(await id("2001:db8::1")).toBe(await id("2001:db8:0:0:9::1"));
+  });
+
+  it("keeps the connection limit when players join together", async () => {
+    const { tunnel, connect } = await publish();
+    const { host } = await connect();
+    const limits = relayLimits as unknown as { maxClientWebSocketsPerTable: number };
+    const original = limits.maxClientWebSocketsPerTable;
+    limits.maxClientWebSocketsPerTable = 2;
+    try {
+      const joins = await Promise.all(Array.from({ length: 5 }, () => tunnel.fetch(new Request(
+        "https://table.internal/ws?path=" + encodeURIComponent("/api/v1/realtime"), { headers: { upgrade: "websocket" } }))));
+      expect(joins.filter((response) => response.status === 429)).toHaveLength(3);
+      expect(host.sent.filter((frame) => frame.type === "ws.open")).toHaveLength(2);
+    } finally { limits.maxClientWebSocketsPerTable = original; }
   });
 
   it("disconnects a player who floods the host, and nobody else", async () => {

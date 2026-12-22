@@ -94,12 +94,20 @@ describe("table notifications", () => {
     const { dispatch, windows, showNotification } = worker();
     await dispatch("push", push(notice));
     expect(showNotification).toHaveBeenCalledWith("Your turn", expect.objectContaining({ body: "Echo is up", tag: "turn:fight", data: { path: notice.path } }));
-    windows.push({ url: origin + "/", focused: true, focus: async () => {} });
+    windows.push({ url: origin + "/#/c/camp/prep/scene", focused: true, focus: async () => {} });
     await dispatch("push", push(notice));
     await dispatch("push", push("not json"));
     expect(showNotification).toHaveBeenCalledTimes(1);
     await dispatch("push", push({ ...notice, tag: "test" }));
     expect(showNotification).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows a notice from another campaign, even while a table is in front", async () => {
+    const { dispatch, windows, showNotification } = worker();
+    windows.push({ url: origin + "/#/c/other/live", focused: true, focus: async () => {} });
+    windows.push({ url: origin + "/#/c/camp/live", focused: false, focus: async () => {} });
+    await dispatch("push", push(notice));
+    expect(showNotification).toHaveBeenCalledTimes(1);
   });
 
   it("returns to the open campaign, or opens it, and never leaves the site", async () => {

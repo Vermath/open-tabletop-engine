@@ -243,7 +243,8 @@ describe("relay core", () => {
       (tunnel as unknown as { hostSocket: WebSocket }).hostSocket = { readyState: 1, send: vi.fn(), close: vi.fn() } as unknown as WebSocket;
 
       const responsePromise = tunnel.fetch(new Request("https://table.internal/http?path=%2Fapi%2Fv1%2Fhealth"));
-      await vi.advanceTimersByTimeAsync(0);
+      // The wait for the host starts once the player's ID has been hashed, outside the fake clock.
+      await vi.waitFor(() => expect((tunnel as unknown as { pendingHttp: Map<string, unknown> }).pendingHttp.size).toBe(1));
       expect((tunnel as unknown as { activeHttpRequests: number }).activeHttpRequests).toBe(1);
 
       await vi.advanceTimersByTimeAsync(relayLimits.maxHttpWaitMs);

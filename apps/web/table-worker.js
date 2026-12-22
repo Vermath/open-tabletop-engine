@@ -52,13 +52,20 @@ self.addEventListener("fetch", event => {
   }
 });
 
-// A visible table already shows its own turn and roll prompts.
+// The address always names the open campaign, whichever screen is showing.
+function showsTable(client, target) {
+  const { pathname, hash } = new URL(client.url);
+  return pathname === target.pathname && (!target.hash || hash.split("/")[2] === target.hash.split("/")[2]);
+}
+
+// A visible table already shows its own turn and roll prompts. Another campaign's table doesn't.
 self.addEventListener("push", event => {
   event.waitUntil((async () => {
     let notice;
     try { notice = event.data.json(); } catch { return; }
     const open = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-    if (notice.tag !== "test" && open.some(client => client.focused)) return;
+    const target = new URL(String(notice.path), self.location.origin);
+    if (notice.tag !== "test" && open.some(client => client.focused && showsTable(client, target))) return;
     await self.registration.showNotification(String(notice.title), {
       body: String(notice.body), tag: String(notice.tag), renotify: true,
       icon: "/tabletop-192.png", badge: "/tabletop-192.png", data: { path: String(notice.path) }
@@ -73,10 +80,7 @@ self.addEventListener("notificationclick", event => {
     if (target.origin !== self.location.origin) return;
     // Return to the open table. Navigating it could interrupt unsaved work.
     const open = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-    const table = open.find(client => {
-      const { pathname, hash } = new URL(client.url);
-      return pathname === target.pathname && (!target.hash || hash.split("/")[2] === target.hash.split("/")[2]);
-    });
+    const table = open.find(client => showsTable(client, target));
     if (table) await table.focus();
     else await self.clients.openWindow(target.href);
   })());

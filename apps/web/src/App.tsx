@@ -97,7 +97,7 @@ import { roomKeyPermissions } from "@open-tabletop/core";
 import { useDungeonBuilder } from "./dungeon/control.js";
 import { sceneBackgroundChangePlan } from "./scene-background-calibration.js";
 import { ProfilePreferences } from "./profile-preferences.js";
-import { PushNotifications } from "./push-notifications.js";
+import { PushNotifications, usePushDevice } from "./push-notifications.js";
 import { TextSizePreference } from "./text-size.js";
 import { saveScenePin } from "./scene-pin-client.js";
 import type { ActionMapPick } from "./action-map-target.js";
@@ -543,6 +543,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       tokens: snapshot.tokens, actors: snapshot.actors
     }
   });
+  const pushDevice = usePushDevice(blankCanvasDemoOpen ? undefined : profileUser?.id, sessionTransportEpoch);
   const currentTurnTokenIds = useMemo(() => currentTurnCombatant?.tokenId ? [currentTurnCombatant.tokenId] : [], [currentTurnCombatant?.tokenId]);
   const nextTurnTokenIds = useMemo(() => nextTurnCombatant?.tokenId && nextTurnCombatant.id !== currentTurnCombatant?.id ? [nextTurnCombatant.tokenId] : [], [nextTurnCombatant?.tokenId, nextTurnCombatant?.id, currentTurnCombatant?.id]);
   const recentEndedCombats = snapshot.combats.filter((combat) => !combat.active).sort((left, right) => right.updatedAt.localeCompare(left.updatedAt)).slice(0, 3);
@@ -3585,7 +3586,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
               <div className="manage-card-grid">
                 {accountOpen && demoSessionPicker}
                 {profileUser && <ProfilePreferences key={profileUser.id} user={profileUser} sync={syncPreferences} localDemo={blankCanvasDemoOpen} onSave={saveProfilePreferences} />}
-                {profileUser && !blankCanvasDemoOpen && <PushNotifications key={profileUser.id} userId={profileUser.id} />}
+                {profileUser && !blankCanvasDemoOpen && <PushNotifications key={profileUser.id} push={pushDevice} />}
                 {deviceSeat && <DeferredPanel label={t("device storage")}>
                   <LazyDeviceStoragePanel key={JSON.stringify([campaignId, currentUserId, deviceSeat.id, deviceSeat.role, deviceSeat.createdAt])}
                     seat={deviceSeat} apiBase={apiBase} campaignName={selectedCampaign?.name ?? "this campaign"} />

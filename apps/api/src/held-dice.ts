@@ -51,12 +51,25 @@ export function heldDice(store: DiceStore, holder: Holder) {
     row.actorName = actor.name;
     row.reviewCount += 1;
     const review = { at: row.updatedAt, userId, key, label: label.slice(0, 200), rolls: rolls.slice(0, 40) };
-    // The first review and the latest ones are the useful evidence.
-    row.reviews = row.reviews.length < maxReviews ? [...row.reviews, review]
-      : [row.reviews[0]!, ...row.reviews.slice(2), review];
+    addReview(store, row, review);
     return row;
   }
   return { roll, keep };
+}
+
+/** The first review and the latest ones are the useful evidence. An older
+ * review leaves the list, but it still settles these dice while its receipt
+ * lets someone commit it. */
+function addReview(store: DiceStore, row: StoredDiceReview, review: StoredDiceReview["reviews"][number]) {
+  if (row.reviews.length < maxReviews) {
+    row.reviews = [...row.reviews, review];
+    return;
+  }
+  const [first, dropped, ...latest] = row.reviews;
+  row.reviews = [first!, ...latest, review];
+  const receipts = new Set(store.state.idempotencyRecords.map(receipt => receipt.userId + "\n" + receipt.key));
+  row.olderReviews = [...row.olderReviews ?? [], { userId: dropped!.userId, key: dropped!.key }]
+    .filter(older => receipts.has(older.userId + "\n" + older.key));
 }
 
 /** A withdrawn cast or reaction was already rolled. Hold those dice too. */
@@ -75,15 +88,15 @@ export function holdWithdrawnDice(
   row.updatedAt = nextRevisionTimestamp(row.updatedAt);
   row.seeds = [...seeds, ...row.seeds.slice(seeds.length)].slice(0, maxSeeds);
   row.reviewCount += 1;
-  row.reviews = [...row.reviews, {
+  addReview(store, row, {
     at: row.updatedAt, userId, key, label: label.slice(0, 200), rolls: dice.slice(0, 40).map(({ formula, total }) => ({ formula, total })),
-  }].slice(-maxReviews);
+  });
   trimClosed(store, holder.actor.campaignId);
 }
 
 function reviewForKey(store: DiceStore, campaignId: string, userId: string, key: string) {
   return store.state.diceReviews.find(row => row.campaignId === campaignId &&
-    row.reviews.some(review => review.key === key && review.userId === userId));
+    [...row.reviews, ...row.olderReviews ?? []].some(review => review.key === key && review.userId === userId));
 }
 
 /** One set of dice settles one action. Two open reviews can share them, so

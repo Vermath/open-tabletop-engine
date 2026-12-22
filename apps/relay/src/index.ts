@@ -286,15 +286,16 @@ export class TableTunnel {
     } catch {
       return json({ error: "bad_tunnel_path" }, 400);
     }
-    if (this.playerSockets.size >= relayLimits.maxClientWebSocketsPerTable) return json({ error: "too_many_websockets" }, 429);
     if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") return json({ error: "websocket_required" }, 426);
     const selectedProtocol = selectRelayWebSocketProtocol(request.headers.get("sec-websocket-protocol"));
+    const headers = await tunnelRequestHeaders(request, table);
+    // Nothing may wait between these checks and the new socket, or players who join together pass the limit.
+    if (!this.hostConnected()) return json({ error: "host_offline" }, 503);
+    if (this.playerSockets.size >= relayLimits.maxClientWebSocketsPerTable) return json({ error: "too_many_websockets" }, 429);
 
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair) as [WebSocket, WebSocket];
     const socketId = crypto.randomUUID();
-    const headers = await tunnelRequestHeaders(request, table);
-    if (!this.hostConnected()) return json({ error: "host_offline" }, 503);
     server.binaryType = "arraybuffer";
     server.accept();
     try {
