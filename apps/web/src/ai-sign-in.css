@@ -1,0 +1,46 @@
+.ai-sign-in {
+  inline-size: min(27rem, calc(100vw - 24px));
+  max-block-size: calc(100dvh - 24px);
+  margin: auto;
+  padding: 0;
+  overflow: auto;
+  color: var(--paper);
+  background: var(--surface-1);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow-3);
+}
+.ai-sign-in[open] { display: grid; gap: var(--space-3); }
+.ai-sign-in::backdrop { background: color-mix(in srgb, var(--color-black) 62%, transparent); }
+.ai-sign-in > * { margin: 0 var(--space-4); }
+.ai-sign-in > :last-child { margin-bottom: var(--space-4); }
+.ai-sign-in > header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-2);
+}
+.ai-sign-in > header svg { flex: none; }
+.ai-sign-in h2 { flex: 1; margin: 0; font-size: var(--type-title); }
+.ai-sign-in header button { min-width: 44px; min-height: 44px; }
+.ai-sign-in p { font-size: var(--type-body); line-height: 1.45; }
+.ai-sign-in :is(a.primary-button, .primary-button, .ghost-button) { min-height: 44px; justify-content: center; text-decoration: none; }
+.ai-sign-in-code {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-m);
+  background: var(--accent-soft);
+}
+.ai-sign-in-code > :is(span, small) { grid-column: 1 / -1; font-size: var(--type-small); color: var(--muted); }
+.ai-sign-in-code code { font-size: var(--type-heading); font-weight: 650; letter-spacing: 0.08em; user-select: all; overflow-wrap: anywhere; }
+.ai-sign-in .ai-sign-in-wait { display: flex; align-items: center; justify-content: center; gap: var(--space-2); color: var(--muted); font-size: var(--type-small); }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduced-motion="true"]) .ai-sign-in-wait svg { animation: ai-generation-spin var(--duration-status-spin) linear infinite; }
+}

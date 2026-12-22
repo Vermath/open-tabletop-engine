@@ -13,7 +13,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { createHash } from "node:crypto";
 import { type AiEvaluationInput, aiEvaluationSnapshot, createAiEvaluationRun, ensureAiEvaluations } from "./ai-evaluations.js";
 import { retryFailedAiToolCalls } from "./ai-operations.js";
-import { agentModel, agentReasoningEffort, aiProviderRetryAttempts, codexAuthRequiredPayload } from "./ai-providers.js";
+import { agentModel, agentReasoningEffort, aiProviderRetryAttempts, codexAuthRequiredPayload, sendAiProviderFailure, sendAiSignInRequired } from "./ai-providers.js";
 import {
   aiProviderConfiguration, aiRetentionExpiresAt, annotateAiToolOutput, normalizeAiCampaignPolicyInput, resolveEffectiveAiPolicy,
   validateAiContextScopes,
@@ -82,6 +82,18 @@ export function registerAiRoutes(
     const campaign = store.state.campaigns.find((item) => item.id === request.params.campaignId);
     if (!campaign) return notFound(reply, "Campaign not found");
     return { ...resolveEffectiveAiPolicy(campaign), provider: aiProviderConfiguration(aiProvider) };
+  });
+
+  // A client waits on this while someone signs in. It never starts a sign-in, which would replace the code on their screen.
+  app.get<{ Params: { campaignId: string } }>("/api/v1/campaigns/:campaignId/ai/sign-in", async (request, reply) => {
+    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "ai.use");
+    if (allowed !== true) return allowed;
+    try {
+      return { signedIn: await aiProvider.signedIn?.(aiProviderAbortSignal(request, reply)) ?? true };
+    } catch (error) {
+      request.log.warn({ err: error }, "AI provider sign-in check failed");
+      return reply.code(502).send({ error: "ai_provider_failed", message: "The AI provider could not be reached." });
+    }
   });
 
   app.patch<{ Params: { campaignId: string }; Body: unknown }>("/api/v1/campaigns/:campaignId/ai/policy", async (request, reply) => {
@@ -498,7 +510,7 @@ export function registerAiRoutes(
         responseFinished = true;
         detachAbortListeners();
         activeAiThreadIds.delete(thread.id);
-        return reply.code(codexAuthRequired ? 428 : 502).send({ error: codexAuthRequired ? "codex_auth_required" : "ai_provider_failed", message: thread.providerError, codexAuth: codexAuthRequired, thread, events });
+        return sendAiProviderFailure(reply, error, thread, events);
       }
     }
     try {
@@ -603,7 +615,13 @@ export function registerAiRoutes(
     const body = optionalJsonObjectBody(request.body);
     if (!body) return badRequest(reply, "AI tool-call retry body must be a JSON object");
     if (body.dryRun !== undefined && typeof body.dryRun !== "boolean") return badRequest(reply, "dryRun must be a boolean");
-    const result = await retryFailedAiToolCalls(store, aiToolRuntime, { actorUserId: userId, dryRun: body.dryRun === true, campaignId: request.params.campaignId, toolCallId: request.params.toolCallId, limit: 1 });
+    let result: Awaited<ReturnType<typeof retryFailedAiToolCalls>>;
+    try {
+      result = await retryFailedAiToolCalls(store, aiToolRuntime, { actorUserId: userId, dryRun: body.dryRun === true, campaignId: request.params.campaignId, toolCallId: request.params.toolCallId, limit: 1, stopForSignIn: true });
+    } catch (error) {
+      if (!codexAuthRequiredPayload(error)) throw error;
+      return sendAiSignInRequired(reply, error);
+    }
     store.state.auditLogs.push(createTimestamped("audit", { campaignId: request.params.campaignId, actorUserId: userId, actorType: "user" as const, action: "ai.toolCalls.retry", targetType: "ai_tool_call", targetId: request.params.toolCallId, after: { dryRun: result.dryRun, campaignId: request.params.campaignId, toolCallId: request.params.toolCallId, matched: result.matched, retried: result.retried, skipped: result.skipped, completed: result.completed, failed: result.failed } }));
     store.save();
     return result;
@@ -728,7 +746,7 @@ export function registerAiRoutes(
       broadcastAiThreadState(thread, "ai.thread.updated");
       activeAiThreadIds.delete(thread.id);
       if (providerSignal.aborted) return reply.code(499).send({ error: "ai_turn_cancelled", message: thread.providerError, thread, events });
-      return reply.code(502).send({ error: "ai_provider_failed", message: thread.providerError, thread, events });
+      return sendAiProviderFailure(reply, error, thread, events);
     }
     const memory = normalizeAiMemoryFact(createTimestamped("mem", { campaignId: request.params.campaignId, text: extractedMemoryText(providerOutput, sourceText), type: "ai_suggestion" as const, visibility: body.visibility === "public" ? "public" : "gm_only", sourceIds: [thread.id], source: { type: "ai_thread", id: thread.id, label: "Memory extraction" }, createdBy: "ai" as const, status: "candidate" as const }) satisfies AiMemoryFact);
     let commitFailure: { statusCode: number; body: Record<string, unknown> } | undefined;
@@ -1003,7 +1021,7 @@ export function registerAiRoutes(
         broadcastAiThreadState(thread, "ai.thread.updated");
         activeAiThreadIds.delete(thread.id);
         if (providerSignal.aborted) return reply.code(499).send({ error: "ai_turn_cancelled", message: thread.providerError, thread, events });
-        return reply.code(502).send({ error: "ai_provider_failed", message: thread.providerError, thread, events });
+        return sendAiProviderFailure(reply, error, thread, events);
       }
     }
 
@@ -1163,7 +1181,7 @@ export function registerAiRoutes(
         broadcastAiThreadState(thread, "ai.thread.updated");
         activeAiThreadIds.delete(thread.id);
         if (providerSignal.aborted) return reply.code(499).send({ error: "ai_turn_cancelled", message: thread.providerError, thread, events });
-        return reply.code(502).send({ error: "ai_provider_failed", message: thread.providerError, thread, events });
+        return sendAiProviderFailure(reply, error, thread, events);
       }
     }
     const design = parseStructuredEncounterDesign(providerOutput, { prompt: promptText, difficulty, sceneName: normalizeBoundedText(request.body.sceneName, 160) });
@@ -1286,6 +1304,7 @@ export function registerAiRoutes(
     });
     if (policyFailure) return reply.code(policyFailure.statusCode).send(policyFailure.body);
     const output = result.output;
+    if (codexAuthRequiredPayload(result.cause)) return sendAiSignInRequired(reply, result.cause);
     if (result.failed) return sendAiToolErrorReply(reply, output);
     let proposal: Proposal | undefined;
     await runPhasedAiMutation(request, store, durableMutations, () => {

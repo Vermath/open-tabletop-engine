@@ -5,6 +5,7 @@ import type React from "react";
 import { useEffect, useState } from "react";
 import { apiGet, apiPatch, apiPost, assetBlobUrl, type AiUsageSummary, type EncounterPlanInfo, type Snapshot } from "./api.js";
 import { aiStudioProviderActionAvailable, aiStudioReadiness, useAiStudioReadiness, type AiStudioReadiness, type AiStudioReadinessPolicy } from "./ai-readiness.js";
+import { t } from "./i18n.js";
 import { aiToolCallErrorCode } from "./admin-panel-utils.js";
 import { MetricTile } from "./metric-tile.js";
 import { proposalQueueAction, proposalReviewActionLabel } from "./proposal-review.js";
@@ -22,7 +23,7 @@ interface AiGenerationJob {
 export { aiStudioProviderActionAvailable, aiStudioReadiness } from "./ai-readiness.js";
 export type { AiStudioReadiness, AiStudioReadinessPolicy } from "./ai-readiness.js";
 
-export function AiPanel(props: { campaignId?: string; canManagePolicy: boolean; prompt: string; setPrompt(value: string): void; askAi(): void; mapPrompt: string; setMapPrompt(value: string): void; generateMapAsset(): void; tokenPrompt: string; setTokenPrompt(value: string): void; generateTokenAsset(): void; generateSceneTokenAssets(): void; generationJobs: AiGenerationJob[]; selectedSceneName?: string; selectedTokenId?: string; selectedTokenName?: string; tokenOptions: Token[]; selectToken(tokenId: string): void; tokenArtMissingCount: number; tokenArtPendingCount: number; replayAiThread(thread: AiThread): void; retryAiToolCall(toolCall: AiToolCall): void; recapSession(): void; extractMemory(): void; activeSystemName?: string; encounterPlan?: EncounterPlanInfo; planEncounter(): void; proposals: Proposal[]; records: ProposalRecordCollections; memory: AiMemoryFact[]; aiThreads: AiThread[]; aiUsage?: AiUsageSummary; aiToolCalls: AiToolCall[]; approveAndApply(proposal: Proposal): void; rejectProposal(proposal: Proposal): void; revertProposal(proposal: Proposal): Promise<void>; approveMemory(fact: AiMemoryFact): void; deleteMemory(fact: AiMemoryFact): void; canDraftEncounter: boolean; canPropose: boolean; canRecapSession: boolean; canApply: boolean; canRevert: boolean; canPlanEncounter: boolean; canGenerateMap: boolean; canGenerateToken: boolean; canGenerateTokenBatch: boolean }) {
+export function AiPanel(props: { campaignId?: string; /** Set in the local demo, which has no server to run AI on. */ onSignIn?(): void; canManagePolicy: boolean; prompt: string; setPrompt(value: string): void; askAi(): void; mapPrompt: string; setMapPrompt(value: string): void; generateMapAsset(): void; tokenPrompt: string; setTokenPrompt(value: string): void; generateTokenAsset(): void; generateSceneTokenAssets(): void; generationJobs: AiGenerationJob[]; selectedSceneName?: string; selectedTokenId?: string; selectedTokenName?: string; tokenOptions: Token[]; selectToken(tokenId: string): void; tokenArtMissingCount: number; tokenArtPendingCount: number; replayAiThread(thread: AiThread): void; retryAiToolCall(toolCall: AiToolCall): void; recapSession(): void; extractMemory(): void; activeSystemName?: string; encounterPlan?: EncounterPlanInfo; planEncounter(): void; proposals: Proposal[]; records: ProposalRecordCollections; memory: AiMemoryFact[]; aiThreads: AiThread[]; aiUsage?: AiUsageSummary; aiToolCalls: AiToolCall[]; approveAndApply(proposal: Proposal): void; rejectProposal(proposal: Proposal): void; revertProposal(proposal: Proposal): Promise<void>; approveMemory(fact: AiMemoryFact): void; deleteMemory(fact: AiMemoryFact): void; canDraftEncounter: boolean; canPropose: boolean; canRecapSession: boolean; canApply: boolean; canRevert: boolean; canPlanEncounter: boolean; canGenerateMap: boolean; canGenerateToken: boolean; canGenerateTokenBatch: boolean }) {
   const readiness = useAiStudioReadiness(props.campaignId);
   const providerActionAvailable = (capabilityAvailable: boolean) => aiStudioProviderActionAvailable(capabilityAvailable, readiness);
   const [activeView, setActiveView] = useState<AiPanelView>("create");
@@ -85,9 +86,12 @@ export function AiPanel(props: { campaignId?: string; canManagePolicy: boolean; 
         </div>
       </header>
 
-      <div className={`ai-trust-note ai-availability-${readiness.statusClass}`} role="status" aria-label="AI availability">
+      <div className={`ai-trust-note ai-availability-${props.onSignIn ? "sign-in" : readiness.statusClass}`} role="status" aria-label="AI availability">
         <Shield size={15} />
-        <span><strong>{readiness.label}.</strong> {readiness.detail}</span>
+        {props.onSignIn
+          ? <span><strong>{t("Sign in to use AI.")}</strong> {t("This demo runs only in this tab. Leaving it resets the table.")}</span>
+          : <span><strong>{readiness.label}.</strong> {readiness.detail}</span>}
+        {props.onSignIn && <button className="primary-button" type="button" onClick={props.onSignIn}>{t("Go to sign-in")}</button>}
       </div>
 
       <nav className="ai-view-tabs" aria-label="AI workspace views">

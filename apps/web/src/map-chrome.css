@@ -1,0 +1,212 @@
+/* Give the map the room: a banner that can be put away, a focus mode on every
+   screen, and floating controls that stay clear of the board. */
+
+.banner-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  min-height: 34px;
+  padding: 0;
+  flex: none;
+}
+.workspace-view-actions > .banner-toggle { order: 2; }
+.workspace .topbar > .workspace-view-actions:has(> .banner-toggle) { flex-wrap: nowrap; }
+
+/* A hidden banner leaves its live actions floating over the corner of the
+   map. The bar keeps its grid row, at no height, so nothing else moves. */
+.shell .rail + .workspace > .topbar[data-minimized] {
+  position: relative;
+  z-index: 8;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 6px;
+  height: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  overflow: visible;
+  flex-wrap: wrap;
+  /* Stay clear of the map controls in the other corner. */
+  padding-right: 108px;
+}
+.shell .topbar[data-minimized] > :not(.workspace-view-actions, .live-table-actions) { display: none; }
+.shell .topbar[data-minimized] > :is(.workspace-view-actions, .live-table-actions) {
+  flex: none;
+  flex-wrap: nowrap;
+  width: auto;
+  max-width: none;
+  margin-top: 8px;
+}
+.shell .topbar[data-minimized] > .workspace-view-actions { order: -1; }
+.shell .rail + .workspace > .topbar[data-minimized] { padding-left: 8px; }
+.shell .topbar[data-minimized] .workspace-view-actions > .banner-toggle { order: -1; }
+.shell .topbar[data-minimized] :is(.ghost-button, .icon-button) {
+  flex: none;
+  border-color: var(--glass-border);
+  background: var(--glass);
+  box-shadow: var(--shadow-1);
+}
+.shell .topbar[data-minimized] .inspector-toggle { width: 38px; padding: 0; justify-content: center; }
+.shell .topbar[data-minimized] .inspector-toggle-label { display: none; }
+.shell .topbar[data-minimized] .inspector-unread-badge { position: absolute; inset: auto auto -9px 4px; }
+.shell .topbar[data-minimized] .inspector-toggle { position: relative; }
+/* The desktop drawing tools and the turn order start below the floating row. */
+.workspace:has(> .topbar[data-minimized]) .map-play-surface > .initiative-strip { top: 60px; }
+@media (min-width: 901px) {
+  .workspace:has(> .topbar[data-minimized]) .table-area > .toolbar { top: 58px; }
+}
+@media (min-width: 901px) and (max-width: 1250px) {
+  .workspace:has(> .topbar[data-minimized]) .map-play-surface > .scene-canvas-tools[data-board-actions="closed"]:not(:has(> .foreground-placement-bar)) { top: 48px; }
+  .workspace:has(> .topbar[data-minimized]) .map-play-surface:has(> .initiative-strip) > .scene-canvas-tools[data-board-actions="closed"]:not(:has(> .foreground-placement-bar)) { top: 118px; }
+}
+@media (pointer: coarse) {
+  .banner-toggle { width: 44px; min-height: 44px; }
+  .shell .topbar[data-minimized] .inspector-toggle { width: 44px; min-height: 44px; }
+}
+
+@media (max-width: 1040px) {
+  .map-layer-dock[data-collapsed] > .workspace-focus-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 44px;
+    min-height: 44px;
+    padding: 0;
+    order: 1;
+  }
+  .map-layer-dock[data-collapsed] > .workspace-focus-toggle :is(span, kbd) { display: none; }
+
+  /* One row in the corner. The 220px column let the zoom buttons spill out. */
+  .table-area > .map-layer-dock[data-collapsed="true"] {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px;
+    top: 7px;
+    right: 8px;
+    bottom: auto;
+    left: auto;
+    width: max-content;
+    max-width: calc(100% - 16px);
+    max-height: none;
+  }
+  .table-area > .map-layer-dock[data-collapsed="true"] > :is(.map-motion-controls, .map-layer-dock-toggle) { flex: none; width: auto; }
+  .table-area > .map-layer-dock[data-collapsed="true"] .map-zoom-control { width: auto; }
+  .table-area > .map-layer-dock[data-collapsed="true"] > .map-layer-dock-toggle { min-height: 44px; }
+
+  /* Focus: only the map, its pieces and the way back. A roll someone has
+     asked this player for still shows. */
+  .shell[data-table-focus="true"] > .rail,
+  .shell[data-table-focus="true"] .table-area > .toolbar,
+  .shell[data-table-focus="true"] .map-play-surface > :is(.scene-canvas-tools, .personal-hotbar, .vault-guide),
+  .shell[data-table-focus="true"] .map-layer-dock > :is(.map-motion-controls, .map-layer-dock-toggle),
+  .shell[data-table-focus="true"] .topbar > :not(.live-table-actions),
+  .shell[data-table-focus="true"] .live-table-actions > :not(.spell-inbox, .party-roll-control:has(> .primary-button)) { display: none; }
+  .shell[data-table-focus="true"] { grid-template-rows: minmax(0, 1fr); }
+  .shell[data-table-focus="true"] > .workspace > .topbar.topbar.topbar {
+    position: relative;
+    z-index: 8;
+    display: flex;
+    align-items: flex-start;
+    height: 0;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    overflow: visible;
+  }
+  .shell[data-table-focus="true"] .topbar > .live-table-actions { margin: 8px; flex: none; max-width: calc(100% - 76px); }
+  .shell[data-table-focus="true"] .table-area:has(.vault-guide) { --guide-height: 0px; }
+}
+
+/* Pinching zooms the board, so on touch screens the zoom buttons and weather
+   wait inside Layers, except while aligning a grid. Once zoomed, the way back to the whole map stays out. */
+@media (max-width: 1040px) and (pointer: coarse) {
+  .table-area:not(:has(> .grid-calibration-panel)) > .map-layer-dock[data-collapsed] > .map-motion-controls > :not(.map-zoom-control),
+  .table-area:not(:has(> .grid-calibration-panel)) > .map-layer-dock[data-collapsed] .map-zoom-control:not([data-zoomed]),
+  .table-area:not(:has(> .grid-calibration-panel)) > .map-layer-dock[data-collapsed] .map-zoom-control > .map-zoom-step { display: none; }
+  .table-area:not(:has(> .grid-calibration-panel)) > .map-layer-dock[data-collapsed] .map-zoom-control[data-zoomed] { padding: 0 0 0 10px; gap: 0; }
+}
+
+@media (min-width: 641px) and (max-width: 900px) {
+  /* The tool strip is as wide as its tools, not as wide as the screen. Beside
+     hotbar slots it fills the shared row, which its container query measures. */
+  .table-area:not(:has(.personal-hotbar)) > .toolbar { right: auto; width: max-content; max-width: calc(100% - 16px); }
+
+  /* With one scene there are no tabs to give a second row to. */
+  .rail-live + .workspace > .topbar:not([data-minimized], :has(> .scene-tabs)) {
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+    grid-template-areas: "title rolls create actions";
+    align-items: center;
+  }
+  .rail-live + .workspace > .topbar:not([data-minimized], :has(> .scene-tabs)) .quick-create-toggle { min-height: 38px; }
+  .rail-live + .workspace > .topbar:not([data-minimized], :has(> .scene-tabs)):has(> .quick-create-form) {
+    grid-template-areas: "title title rolls actions" "create create create create";
+  }
+  .rail-live + .workspace > .topbar > .quick-create-form {
+    grid-template-columns: minmax(110px, 1.4fr) minmax(104px, 1fr) minmax(96px, 0.8fr) minmax(74px, 0.5fr) max-content 44px;
+    width: 100%;
+  }
+  .rail-live + .workspace > .topbar > .quick-create-form > .quick-create-close { grid-column: auto; width: 44px; min-height: 40px; }
+}
+
+@media (min-width: 760px) and (max-width: 1040px) {
+  /* Scene tabs share the heading's row too, and scroll when there are many. */
+  .shell .rail-live + .workspace > .topbar:has(> .scene-tabs):not([data-minimized], :has(> .quick-create-form, .party-roll-control > .primary-button)) {
+    grid-template-columns: fit-content(260px) minmax(80px, 1fr) auto auto auto;
+    grid-template-areas: "title scenes rolls create actions";
+    align-items: center;
+  }
+}
+
+/* The adventure's folded bar has room for the tools, so the two share a row
+   and neither sits on the map. */
+@media (min-width: 741px) and (max-width: 900px) {
+  .table-area:has(.vault-guide[data-collapsed="true"]) { --guide-height: 56px; }
+  .table-area:has(.vault-guide[data-collapsed="true"]) > .toolbar {
+    bottom: 7px;
+    left: 8px;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    backdrop-filter: none;
+  }
+  .vault-guide[data-collapsed="true"] { justify-content: flex-end; }
+  .vault-guide[data-collapsed="true"] .vault-guide-message { flex: none; }
+  .map-play-surface:has(> .vault-guide[data-collapsed="true"]) > .scene-canvas-tools { bottom: calc(var(--guide-height) + 12px); }
+}
+@media (min-width: 741px) and (max-width: 860px) {
+  .vault-guide[data-collapsed="true"] .vault-guide-message { display: none; }
+}
+
+/* A folded phone or small tablet on its side: spend the height on the map. */
+@media (min-width: 641px) and (max-width: 1040px) and (max-height: 640px) {
+  .rail-live + .workspace > .topbar:not([data-minimized]) { padding-block: 6px; row-gap: 6px; }
+  .rail-live + .workspace > .topbar:not([data-minimized]) .workspace-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
+  .rail-live + .workspace > .topbar:not([data-minimized]) .workspace-heading .eyebrow { flex-basis: 100%; }
+  /* Beside scene tabs, the name of the scene matters more than the campaign's. */
+  .rail-live + .workspace > .topbar:has(> .scene-tabs) .workspace-heading .eyebrow { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+  .rail-live + .workspace > .topbar:has(> .scene-tabs) .workspace-heading h1 { flex-basis: 100%; }
+  .rail-live + .workspace > .topbar:not([data-minimized]) .workspace-heading :is(h1, .session-pulse, .scene-visibility-badge) { margin: 0; padding: 0; }
+}
+
+/* Two 44px buttons share the last column once the inspector's label is gone. */
+@media (max-width: 1099px) {
+  .rail-live + .workspace > .topbar > .quick-create-toggle { justify-self: end; }
+  .rail-live + .workspace > .topbar:has(> .live-table-actions, > .quick-create-toggle):not([data-minimized]) > .workspace-view-actions:has(> .banner-toggle) { width: max-content; max-width: none; }
+}
+
+@media (max-width: 640px) {
+  .workspace .topbar > .workspace-view-actions:has(> .banner-toggle) { max-width: none; }
+  .workspace .topbar > .workspace-view-actions:has(> .banner-toggle) > .ghost-button { flex: none; width: 44px; min-height: 44px; padding: 0; justify-content: center; }
+  .workspace-view-actions:has(> .banner-toggle) .inspector-toggle-label { display: none; }
+  .rail-live + .workspace > .topbar:not([data-minimized], :has(> .scene-tabs, > .quick-create-form, > .live-table-actions)) {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas: "title create actions";
+  }
+  .map-layer-dock[data-collapsed] > .map-layer-dock-toggle { width: 44px; padding: 0; justify-content: center; }
+  .map-layer-dock[data-collapsed] > .map-layer-dock-toggle > :is(span, svg:last-child) { display: none; }
+}

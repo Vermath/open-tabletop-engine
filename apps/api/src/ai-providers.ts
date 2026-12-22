@@ -1,5 +1,7 @@
 import type { AiProvider, AiProviderEvent, AiProviderRequest, AiReasoningEffort } from "@open-tabletop/ai-core";
+import type { AiThread } from "@open-tabletop/core";
 import { CodexAppServerProvider, CodexAppServerWebSocketTransport, LoopbackCodexTransport } from "@open-tabletop/codex-app-server-provider";
+import type { FastifyReply } from "fastify";
 import { isRailwayRuntime, normalizedEnvValue, trimmedEnvValue } from "./app-values.js";
 import { isRecord, stringFromRecord } from "./route-input.js";
 import { envNumber } from "./runtime-settings.js";
@@ -212,4 +214,14 @@ export function codexAuthRequiredPayload(error: unknown): { type: "chatgpt" | "c
   const type = login.type === "chatgptDeviceCode" ? "chatgptDeviceCode" : login.type === "chatgpt" ? "chatgpt" : undefined;
   if (!type) return undefined;
   return { type, loginId: stringFromRecord(login, "loginId"), authUrl: stringFromRecord(login, "authUrl"), verificationUrl: stringFromRecord(login, "verificationUrl"), userCode: stringFromRecord(login, "userCode") };
+}
+
+/** Sign-in problems get their own status, so every AI action can lead to the same sign-in screen. */
+export function sendAiProviderFailure(reply: FastifyReply, error: unknown, thread: AiThread, events: AiProviderEvent[]): FastifyReply {
+  const codexAuth = codexAuthRequiredPayload(error);
+  return reply.code(codexAuth ? 428 : 502).send({ error: codexAuth ? "codex_auth_required" : "ai_provider_failed", message: thread.providerError, codexAuth, thread, events });
+}
+
+export function sendAiSignInRequired(reply: FastifyReply, error: unknown): FastifyReply {
+  return reply.code(428).send({ error: "codex_auth_required", message: "Codex app-server ChatGPT sign-in is required.", codexAuth: codexAuthRequiredPayload(error) });
 }

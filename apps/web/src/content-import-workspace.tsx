@@ -2,6 +2,8 @@ import type { ContentImportBatch } from "@open-tabletop/core";
 import { useState, type ComponentProps, type RefObject } from "react";
 import { apiAnalyzePdfContentImport, apiDelete, apiPost, getSessionTransportEpoch, type CampaignMemberInfo } from "./api.js";
 import { contentImportEntityData, type ContentImportDraftEntity, type ContentImportPreviewSource } from "./content-import-data.js";
+import type { AiSignIn } from "./ai-sign-in.js";
+import { errorMessage } from "./browser-output.js";
 import { ContentImportPanel } from "./content-import-panel.js";
 import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
 import { activeTableSeat, localDraftKeyForSeat } from "./table-seat.js";
@@ -16,6 +18,7 @@ type Context = Pick<SnapshotUpdates, "snapshotRef"> & {
   requests: Pick<WorkspaceRequests, "workspaceRequestIsCurrent" | "beginAppendMutation" | "completeAppendMutation">;
   refresh: RefreshWorkspace;
   setStatus(message: string): void;
+  aiSignIn: Pick<AiSignIn, "handle">;
 };
 type Panel = ComponentProps<typeof ContentImportPanel>;
 type Props = Omit<Panel, "onPreview" | "onAnalyzePdf" | "onApply" | "onRollback" | "onDelete" | "status" | "draftKey"> & {
@@ -73,7 +76,16 @@ export function contentImportActions(context: Context, report: (message: string)
     const attempt = requests.beginAppendMutation(scope, { name: file.name, type: file.type, size: file.size, lastModified: file.lastModified });
     const expectedUpdatedAt = snapshotRef.current.campaigns.find((candidate) => candidate.id === campaignId)?.updatedAt;
     if (!expectedUpdatedAt) throw new Error("Reload the campaign before analyzing a PDF.");
-    const batch = await apiAnalyzePdfContentImport({ campaignId, file, expectedUpdatedAt }, { idempotencyKey: attempt.idempotencyKey });
+    let batch: ContentImportBatch;
+    try {
+      batch = await apiAnalyzePdfContentImport({ campaignId, file, expectedUpdatedAt }, { idempotencyKey: attempt.idempotencyKey });
+    } catch (error) {
+      if (!context.aiSignIn.handle(error, () => void onAnalyzePdf(file).catch((failure) => report(errorMessage(failure))))) throw error;
+      // Nothing was imported, and the same key would replay this answer after signing in.
+      requests.completeAppendMutation(scope, attempt);
+      report("Sign in to OpenAI to analyze this PDF");
+      return;
+    }
     requests.completeAppendMutation(scope, attempt);
     await confirmed(`Previewed ${recordCount(batch.entities, "PDF ")}`, "PDF content import previewed");
   }

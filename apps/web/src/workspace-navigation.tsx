@@ -1,6 +1,6 @@
 import { shortLandscape, useMedia } from "./use-media.js";
 import type { Campaign, MapAsset, Scene } from "@open-tabletop/core";
-import { BookOpen, Boxes, Brain, ChevronDown, Eye, FileText, Globe2, Map as MapIcon, MessageSquare, PanelRightClose, PanelRightOpen, PencilLine, Plus, ScrollText, Search, Shield, Swords, Timer, Trash2, Upload, Users } from "lucide-react";
+import { BookOpen, Boxes, Brain, ChevronDown, ChevronUp, Eye, FileText, Globe2, Map as MapIcon, MessageSquare, PanelRightClose, PanelRightOpen, PencilLine, Plus, ScrollText, Search, Shield, Swords, Timer, Trash2, Upload, Users } from "lucide-react";
 import { Fragment, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { MapThumbnail } from "./animated-map.js";
 import { useBoardDisclosure } from "./board-actions.js";
@@ -216,11 +216,12 @@ interface WorkspaceViewControlsProps {
   chatUnreadCount: number;
   onToggleScenePreview: () => void;
   onToggleInspector: () => void;
+  banner?: { hidden: boolean; toggle: () => void };
 }
 
 export function WorkspaceViewControls({
   shortPhone, contentWorkspace, inspectorVisible, prepScenePreview, chatUnreadCount,
-  onToggleScenePreview, onToggleInspector
+  onToggleScenePreview, onToggleInspector, banner
 }: WorkspaceViewControlsProps) {
   const viewAction = inspectorVisible ? (shortPhone ? t("Show scene") : t("Hide inspector")) : t("Show inspector");
   const targetsScene = shortPhone && inspectorVisible;
@@ -239,6 +240,10 @@ export function WorkspaceViewControls({
           <span id="inspector-chat-unread" className="sr-only">{formatNumber(chatUnreadCount)} unread chat {chatUnreadCount === 1 ? t("message") : t("messages")}</span>
         </>}
       </button>
+      {banner && <button className="ghost-button banner-toggle" type="button" aria-expanded={!banner.hidden} aria-label={banner.hidden ? t("Show banner") : t("Hide banner")}
+        title={banner.hidden ? t("Show banner") : t("Hide banner")} onClick={banner.toggle}>
+        {banner.hidden ? <ChevronDown size={17} aria-hidden="true" /> : <ChevronUp size={17} aria-hidden="true" />}
+      </button>}
     </div>
   );
 }

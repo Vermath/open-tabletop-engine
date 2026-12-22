@@ -7,7 +7,7 @@ import {
 } from "@open-tabletop/core";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { createHash } from "node:crypto";
-import { agentModel, agentReasoningEffort, codexAuthRequiredPayload } from "./ai-providers.js";
+import { agentModel, agentReasoningEffort, sendAiProviderFailure } from "./ai-providers.js";
 import { aiRetentionExpiresAt } from "./ai-safety.js";
 import { createInitialAiUsage, mergeAiUsage, recordAiResponseUsage } from "./ai-thread-summaries.js";
 import {
@@ -187,7 +187,6 @@ export function registerContentImportRoutes(
       thread.assistantMessage = assistantMessage;
       completeAiThread(thread, startedAtMs, 0, events.length, 0);
     } catch (error) {
-      const codexAuthRequired = codexAuthRequiredPayload(error);
       thread.assistantMessage = pageSummaries.join("\n");
       if (providerSignal.aborted) cancelAiThread(thread, startedAtMs, 0, events.length, 0);
       else failAiThread(thread, startedAtMs, 0, events.length, 0, error);
@@ -195,7 +194,7 @@ export function registerContentImportRoutes(
       broadcastAiThreadState(thread, "ai.thread.updated");
       activeAiThreadIds.delete(thread.id);
       if (providerSignal.aborted) return reply.code(499).send({ error: "ai_turn_cancelled", message: thread.providerError, thread, events });
-      return reply.code(codexAuthRequired ? 428 : 502).send({ error: codexAuthRequired ? "codex_auth_required" : "ai_provider_failed", message: thread.providerError, codexAuth: codexAuthRequired, thread, events });
+      return sendAiProviderFailure(reply, error, thread, events);
     }
 
     if (entityInputs.length === 0) {

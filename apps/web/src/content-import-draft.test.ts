@@ -7,7 +7,8 @@ import { localDraftKeyForSeat } from "./table-seat.js";
 import { createDeviceDraft } from "./use-device-draft.js";
 
 const post = vi.hoisted(() => vi.fn());
-vi.mock("./api.js", () => ({ getSessionTransportEpoch: () => 1, apiPost: post, apiDelete: post }));
+const analyze = vi.hoisted(() => vi.fn());
+vi.mock("./api.js", () => ({ getSessionTransportEpoch: () => 1, apiPost: post, apiDelete: post, apiAnalyzePdfContentImport: analyze }));
 vi.mock("./content-import-panel.js", () => ({ ContentImportPanel: () => null }));
 afterEach(() => { vi.unstubAllGlobals(); post.mockReset(); });
 
@@ -58,19 +59,21 @@ function workspace() {
   const batch = { id: "b", updatedAt: "a", campaignId: "c", entities: [row], selectedEntityIds: ["i"], source: { sourceName: "Old" } } as unknown as ContentImportBatch;
   const snapshot = {
     membershipScope: { sessionEpoch: 1, campaignId: "c", userId: "gm" }, session: { user: { id: "gm" } },
-    members: [seat], contentImports: [batch],
+    members: [seat], contentImports: [batch], campaigns: [{ id: "c", updatedAt: "a" }],
   } as unknown as Snapshot;
   const refresh = vi.fn(async () => snapshot);
   const report = vi.fn();
   const setStatus = vi.fn();
+  const aiSignIn = vi.fn((_error: unknown, _resume: () => void) => false);
   const selection = { campaignId: "c", userId: "gm", sceneId: "first" };
+  const completed = vi.fn();
   const actions = contentImportActions({
     campaignId: "c", currentUserId: "gm", sessionTransportEpoch: 1, seat, snapshotRef: { current: snapshot },
-    realtimeSelectionRef: { current: selection }, refresh, setStatus,
+    realtimeSelectionRef: { current: selection }, refresh, setStatus, aiSignIn: { handle: aiSignIn },
     requests: { beginAppendMutation: vi.fn().mockReturnValue({ idempotencyKey: "test" }),
-      completeAppendMutation: vi.fn(), workspaceRequestIsCurrent: () => true },
+      completeAppendMutation: completed, workspaceRequestIsCurrent: () => true },
   }, report);
-  return { actions, batch, snapshot, refresh, selection, report, setStatus };
+  return { actions, batch, snapshot, refresh, selection, report, setStatus, aiSignIn, completed };
 }
 
 describe("content import receipts", () => {
@@ -84,6 +87,21 @@ describe("content import receipts", () => {
     expect(post).toHaveBeenCalledOnce();
     expect(refresh).toHaveBeenCalledWith("c", "next", { syncStatus: false });
     expect(report).toHaveBeenLastCalledWith(expect.stringContaining("Previewed 1 record. Reconnect"));
+  });
+
+  it("waits for a sign-in before analyzing a PDF, then analyzes it again as a new request", async () => {
+    const { actions, batch, aiSignIn, completed, report } = workspace();
+    const signedOut = new Error("Sign in");
+    analyze.mockRejectedValueOnce(signedOut).mockResolvedValueOnce(batch);
+    aiSignIn.mockReturnValueOnce(true);
+    await actions.onAnalyzePdf(new File(["%PDF"], "vault.pdf"));
+    expect(aiSignIn).toHaveBeenCalledWith(signedOut, expect.any(Function));
+    expect(completed).toHaveBeenCalledOnce();
+    expect(report).toHaveBeenLastCalledWith("Sign in to OpenAI to analyze this PDF");
+    aiSignIn.mock.calls[0]![1]();
+    await vi.waitFor(() => expect(report).toHaveBeenLastCalledWith("Previewed 1 PDF record"));
+    analyze.mockRejectedValueOnce(new Error("Unreadable"));
+    await expect(actions.onAnalyzePdf(new File([""], "vault.pdf"))).rejects.toThrow("Unreadable");
   });
 
   it("refuses to apply, delete or roll back an unseen revision", async () => {

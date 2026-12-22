@@ -7,7 +7,7 @@ import {
 import {
   ensureAiEvaluations, summarizeAiEvaluationCoverage, summarizeAiEvaluationFailedChecks, summarizeAiEvaluations,
 } from "./ai-evaluations.js";
-import { aiProviderRetryAttempts, configuredAiProviderName } from "./ai-providers.js";
+import { aiProviderRetryAttempts, codexAuthRequiredPayload, configuredAiProviderName } from "./ai-providers.js";
 import { resolveAiInstallationPolicy } from "./ai-safety.js";
 import { aggregateAiUsage, sanitizeAiProviderError, summarizeAiThreads, summarizeDurations } from "./ai-thread-summaries.js";
 import { createAiThreadTools } from "./ai-thread-tools.js";
@@ -531,7 +531,7 @@ export function failStaleAiToolCalls(store: StateStore, options: { dryRun?: bool
   };
 }
 
-export async function retryFailedAiToolCalls(store: StateStore, runtime: AiToolRuntime, options: { actorUserId: string; dryRun?: boolean; campaignId?: string; threadId?: string; toolCallId?: string; limit?: number | string }) {
+export async function retryFailedAiToolCalls(store: StateStore, runtime: AiToolRuntime, options: { actorUserId: string; dryRun?: boolean; campaignId?: string; threadId?: string; toolCallId?: string; limit?: number | string; stopForSignIn?: boolean }) {
   const dryRun = options.dryRun === true;
   const campaignId = typeof options.campaignId === "string" && options.campaignId.trim() ? options.campaignId.trim() : undefined;
   const threadId = typeof options.threadId === "string" && options.threadId.trim() ? options.threadId.trim() : undefined;
@@ -578,6 +578,11 @@ export async function retryFailedAiToolCalls(store: StateStore, runtime: AiToolR
     const started = createTimestamped("tool", { threadId: thread.id, toolName: call.toolName, input: originalInputCall.input, output: undefined, status: "started" as const });
     store.state.aiToolCalls.push(started);
     const result = await executeAiTool(tools, call.toolName, originalInputCall.input, createAiToolContext(store, thread.campaignId, options.actorUserId, permissions, runtime, undefined, thread.id));
+    // A call can be retried once. Being signed out does not use that up.
+    if (options.stopForSignIn && codexAuthRequiredPayload(result.cause)) {
+      store.state.aiToolCalls.splice(store.state.aiToolCalls.indexOf(started), 1);
+      throw result.cause;
+    }
     const resultStatus = result.failed ? ("failed" as const) : ("completed" as const);
     resolveAiToolCall(started, { output: result.output, status: resultStatus, startedAtMs });
     retried += 1;
