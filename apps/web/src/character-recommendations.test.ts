@@ -31,16 +31,14 @@ describe("catalog-backed level-one suggestions", () => {
     }
   });
 
-  it("completes every combination of class, species and background without replacing those choices", () => {
-    for (const template of templates) {
-      for (const { id: speciesId } of origins.species) for (const { id: backgroundId } of origins.backgrounds) {
-        const selected = { ...identity, speciesId, backgroundId };
-        const value = suggestCharacter(template.id, origins, identity, selected)!;
-        const label = [template.id, speciesId, backgroundId].join(" · ");
-        expect(value, label).toMatchObject(selected);
-        expect(validateCharacterCreatorInput({ template, origins, value }), label).toEqual([]);
-        expect(dnd5eSrdValidateLevelOneCharacterCreation(template, value).issues, label).toEqual([]);
-      }
+  it.each(templates)("completes every combination of species and background for the $id without replacing those choices", (template) => {
+    for (const { id: speciesId } of origins.species) for (const { id: backgroundId } of origins.backgrounds) {
+      const selected = { ...identity, speciesId, backgroundId };
+      const value = suggestCharacter(template.id, origins, identity, selected)!;
+      const label = [template.id, speciesId, backgroundId].join(" · ");
+      expect(value, label).toMatchObject(selected);
+      expect(validateCharacterCreatorInput({ template, origins, value }), label).toEqual([]);
+      expect(dnd5eSrdValidateLevelOneCharacterCreation(template, value).issues, label).toEqual([]);
     }
   });
 
