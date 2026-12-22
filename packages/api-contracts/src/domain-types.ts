@@ -1292,7 +1292,10 @@ export interface DndRulesMutationItemRoot {
  */
 export interface DndRulesMutationCombatRoot {
   combatId: ID;
+  /** Requests this commit left alone are not copied. They stay on the tracker. */
   before: Combat;
+  /** Requests this commit added. Present when `before.actions` holds only the requests it changed. */
+  addedActionIds?: ID[];
   afterRevision: string;
 }
 
@@ -2657,7 +2660,10 @@ export interface Combat extends Timestamps {
   };
   manualTurnOrder?: boolean;
   combatants: Combatant[];
+  /** Every open request, plus the latest decided ones. */
   actions?: CombatAction[];
+  /** Confirmed requests no longer listed in `actions`. */
+  olderConfirmedActions?: number;
   /** Immutable, server-authored encounter reward distributions. */
   rewards?: CombatReward[];
   /** GM-authored lair actions and regional effects. These remain prompts, not an executable rules DSL. */
@@ -4041,6 +4047,30 @@ export interface CampaignWebhookDelivery extends Timestamps {
   initiatedByUserId?: ID;
 }
 
+export type DiceReviewPurpose = "action" | "damage" | "rest" | "advancement" | "area-spell" | "opportunity";
+
+/** Dice already shown in a review. They stay with the character until an action uses them. */
+export interface DiceReview extends Timestamps {
+  id: ID;
+  campaignId: ID;
+  actorId: ID;
+  actorName: string;
+  purpose: DiceReviewPurpose;
+  status: "held" | "used" | "released";
+  reviewCount: number;
+  /** How often an undo returned the dice to the character. */
+  returned?: number;
+  closedByUserId?: ID;
+  reviews: Array<{ at: string; userId: ID; label: string; rolls: Array<{ formula: string; total: number }> }>;
+}
+
+/** Seeds and review keys never leave the server. */
+export interface StoredDiceReview extends Omit<DiceReview, "reviews"> {
+  seeds: string[];
+  usedKey?: string;
+  reviews: Array<DiceReview["reviews"][number] & { key: string }>;
+}
+
 export interface EngineState {
   users: User[];
   sessions: UserSession[];
@@ -4072,6 +4102,9 @@ export interface EngineState {
   characterHistories: StoredCharacterHistory[];
   partyRests: StoredPartyRest[];
   detectionChecks: StoredDetection[];
+  diceReviews: StoredDiceReview[];
+  pushSubscriptions: StoredPushSubscription[];
+  pushKeys: StoredPushKey[];
   journals: JournalEntry[];
   handouts: Handout[];
   chat: ChatMessage[];
@@ -4114,6 +4147,33 @@ export interface EngineState {
   jobs: WorkerJobRecord[];
 }
 
+/** What a device wants to hear about while its player is away. */
+export interface PushTopics {
+  turns: boolean;
+  rolls: boolean;
+  sessions: boolean;
+}
+
+/** One browser on one account. The address and keys never leave the server again. */
+export interface StoredPushSubscription extends Timestamps {
+  id: ID;
+  userId: ID;
+  /** Notifications stop when this sign-in ends. */
+  sessionId?: ID;
+  endpoint: string;
+  keys: { p256dh: string; auth: string };
+  topics: PushTopics;
+  senderKey: string;
+  origin: string;
+  reminded?: string[];
+}
+
+export interface StoredPushKey extends Timestamps {
+  id: ID;
+  publicKey: string;
+  privateKey: string;
+}
+
 export interface IdempotencyRecord extends Timestamps {
   key: string;
   method: string;
@@ -4128,6 +4188,8 @@ export interface IdempotencyRecord extends Timestamps {
   statusCode: number;
   contentType?: string;
   responseBody: string;
+  /** Large responses are stored as base64 deflate. */
+  responseEncoding?: "deflate";
 }
 
 export type JobStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";

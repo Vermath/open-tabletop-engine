@@ -82,6 +82,8 @@ export interface StoredOpportunityAttack extends Omit<OpportunityAttack, "mine" 
   review: OpportunityReview;
   firstStep: number;
   dice: DiceRoll[];
+  /** Whose dice were rolled, if the review reached that point. */
+  rolledActorId?: ID;
 }
 
 const text = (maxLength: number) => ({ type: "string", minLength: 1, maxLength });

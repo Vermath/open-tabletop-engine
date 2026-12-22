@@ -19,6 +19,10 @@ export type * from "./character-portability.js";
 import { characterManagementSchemas } from "./character-management.js";
 export type * from "./character-management.js";
 import { detectionSchemas } from "./detection.js";
+import { diceFairnessSchemas } from "./dice-fairness.js";
+import { pushNotificationSchemas } from "./push-notifications.js";
+export type * from "./push-notifications.js";
+export type * from "./dice-fairness.js";
 export type * from "./detection.js";
 import { partyRestSchemas } from "./party-rest.js";
 export type * from "./party-rest.js";
@@ -150,6 +154,11 @@ export const routes = {
   characterClaimOffer: (campaignId: string, actorId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/actors/${pathPart(actorId)}/claim-offer`,
   characterClaim: (campaignId: string, actorId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/actors/${pathPart(actorId)}/claim`,
   partyRollRequests: (campaignId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/party-roll-requests`,
+  pushNotifications: () => "/api/v1/notifications/push",
+  pushDevice: (subscriptionId: string) => `/api/v1/notifications/push/${pathPart(subscriptionId)}`,
+  testPushDevice: (subscriptionId: string) => `/api/v1/notifications/push/${pathPart(subscriptionId)}/test`,
+  diceFairness: (campaignId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/dice-fairness`,
+  releaseHeldDice: (campaignId: string, reviewId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/dice-fairness/${pathPart(reviewId)}/release`,
   tokenDetection: (campaignId: string, tokenId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/tokens/${pathPart(tokenId)}/detection`,
   partyRest: (campaignId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/party-rest`,
   combatZones: (campaignId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/combat-zones`,
@@ -883,6 +892,12 @@ const endpointSpecs = [
   ["POST", "/api/v1/campaigns/{campaignId}/actors/{actorId}/claim-offer"],
   ["POST", "/api/v1/campaigns/{campaignId}/actors/{actorId}/claim"],
   ["GET", "/api/v1/campaigns/{campaignId}/party-roll-requests/choices"],
+  ["GET", "/api/v1/notifications/push"],
+  ["POST", "/api/v1/notifications/push"],
+  ["DELETE", "/api/v1/notifications/push/{subscriptionId}"],
+  ["POST", "/api/v1/notifications/push/{subscriptionId}/test"],
+  ["GET", "/api/v1/campaigns/{campaignId}/dice-fairness"],
+  ["POST", "/api/v1/campaigns/{campaignId}/dice-fairness/{reviewId}/release"],
   ["GET", "/api/v1/campaigns/{campaignId}/tokens/{tokenId}/detection"],
   ["POST", "/api/v1/campaigns/{campaignId}/tokens/{tokenId}/detection"],
   ["POST", "/api/v1/campaigns/{campaignId}/party-rest"],
@@ -1802,6 +1817,8 @@ const componentSchemas = {
   ...characterPlanSchemas,
   ...characterManagementSchemas,
   ...detectionSchemas,
+  ...diceFairnessSchemas,
+  ...pushNotificationSchemas,
   ...partyRestSchemas,
   ...dndHomebrewSchemas,
   ...sceneLevelSchemas,
@@ -8008,7 +8025,7 @@ const componentSchemas = {
       expectedUpdatedAt: { type: "string", format: "date-time" },
       endPotionEffect: {
         type: "object", additionalProperties: false,
-        description: "End one active SRD drink effect. Send alone with expectedUpdatedAt and an Idempotency-Key. No dose is refunded.",
+        description: "End one active SRD drink or non-concentration spell effect. Send alone with expectedUpdatedAt and an Idempotency-Key. No dose or spell slot is refunded.",
         required: ["id", "expectedUserId", "confirm"],
         properties: {
           id: { type: "string", minLength: 1, maxLength: 4096 },
@@ -8784,6 +8801,7 @@ const componentSchemas = {
       } },
       combatants: arrayOf(schemaRef("Combatant")),
       actions: arrayOf(schemaRef("CombatAction")),
+      olderConfirmedActions: { type: "integer", minimum: 0 },
       rewards: arrayOf(schemaRef("CombatReward")),
       environmentMechanics: arrayOf(schemaRef("CombatEnvironmentMechanic")),
       environmentMechanicTriggers: arrayOf(schemaRef("CombatEnvironmentMechanicTrigger")),
@@ -15165,6 +15183,36 @@ const routeOperationOverrides: Record<string, Partial<OpenApiOperation>> = {
   },
   "GET /api/v1/campaigns/{campaignId}/party-roll-requests/choices": {
     responses: { "200": jsonResponse("Player characters and available sheet checks", arrayOf(schemaRef("PartyRollChoice"))) },
+  },
+  "GET /api/v1/notifications/push": {
+    responses: { "200": jsonResponse("The sender key for a browser subscription, and how many devices this account uses", schemaRef("PushSettings")) },
+  },
+  "POST /api/v1/notifications/push": {
+    requestBody: jsonRequestBody(schemaRef("PushSubscribeRequest")),
+    responses: {
+      "200": jsonResponse("This browser receives the chosen notifications until its account signs out", schemaRef("PushDevice")),
+      "400": jsonResponse("Unsupported notification service or key", schemaRef("ErrorResponse")),
+    },
+  },
+  "DELETE /api/v1/notifications/push/{subscriptionId}": {
+    responses: { "200": jsonResponse("Notifications are off for the device", { type: "object", required: ["id"], properties: { id: idSchema } }) },
+  },
+  "POST /api/v1/notifications/push/{subscriptionId}/test": {
+    responses: {
+      "200": jsonResponse("The browser's notification service accepted a test", schemaRef("PushDevice")),
+      "409": jsonResponse("The notification service did not accept it", schemaRef("ErrorResponse")),
+    },
+  },
+  "GET /api/v1/campaigns/{campaignId}/dice-fairness": {
+    responses: { "200": jsonResponse("GM-only record of repeated reviews, rerolls and manual results", schemaRef("DiceFairnessReport")) },
+  },
+  "POST /api/v1/campaigns/{campaignId}/dice-fairness/{reviewId}/release": {
+    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    requestBody: jsonRequestBody({ type: "object", additionalProperties: false, required: ["expectedUpdatedAt"], properties: { expectedUpdatedAt: dateTimeSchema } }),
+    responses: {
+      "200": jsonResponse("The character rolls new dice at the next review", schemaRef("DiceReview")),
+      "409": jsonResponse("Dice were used or reviewed again", schemaRef("ErrorResponse")),
+    },
   },
   "GET /api/v1/campaigns/{campaignId}/tokens/{tokenId}/detection": {
     responses: { "200": jsonResponse("Private Hide and Search checks with GM-only comparisons", schemaRef("DetectionReview")) },

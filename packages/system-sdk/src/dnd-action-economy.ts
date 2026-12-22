@@ -25,7 +25,7 @@ function supportedActionEconomyValue(field: Dnd5eSrdActionClassificationIssue["f
   if (field === "activation") return ["free", "no-action", "on-hit", "follow-up", "bonus", "bonus-action", "reaction"].includes(normalized);
   if (field === "actionEconomy") return ["action", "bonus action", "bonusaction", "reaction", "free"].includes(normalized);
   if (field !== "action") return false;
-  if (["action", "magic", "magic action", "hide", "utilize", "study", "search", "action or ritual", "part of the attack action", "replace one attack from the attack action", "no action required"].includes(normalized)) return true;
+  if (["action", "magic", "magic action", "hide", "utilize", "study", "search", "action or ritual", "action or 8 hours", "part of the attack action", "replace one attack from the attack action", "no action required"].includes(normalized)) return true;
   if (normalized.includes("bonus") || normalized.includes("reaction")) return true;
   return /^\d+ (?:minute|minutes|hour|hours)(?: or ritual| rite)?$/.test(normalized);
 }

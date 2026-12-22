@@ -2676,8 +2676,8 @@ describe("dnd 5.5e srd rules", () => {
     );
     expect(dnd5eSrdQuickRolls(srdActor, [bane, bless, colorSpray, command, charmMonster])).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ id: "spell-itm_bane-effect", label: "Bane Effect", formula: "1d4", metadata: expect.objectContaining({ effectType: "penalty", save: { ability: "charisma", dc: 13 }, upcastTargets: { base: 3, perSlotAbove: 1 } }) }),
-        expect.objectContaining({ id: "spell-itm_bless-effect", label: "Bless Effect", formula: "1d4", metadata: expect.objectContaining({ effectType: "bonus", targetCount: 3, affectedRolls: ["attack", "save"] }) }),
+        expect.objectContaining({ id: "spell-itm_bane-effect", label: "Bane Effect", formula: "0", metadata: expect.objectContaining({ boostSpellId: "bane", save: { ability: "charisma", dc: 13 }, upcastTargets: { base: 3, perSlotAbove: 1 } }) }),
+        expect.objectContaining({ id: "spell-itm_bless-effect", label: "Bless Effect", formula: "0", metadata: expect.objectContaining({ boostSpellId: "bless", targetCount: 3, affectedRolls: ["attack", "save"] }) }),
         expect.objectContaining({ id: "spell-itm_color_spray-effect", label: "Color Spray Effect", formula: "0", metadata: expect.objectContaining({ effectType: "condition", condition: "Blinded", save: { ability: "constitution", dc: 13 } }) }),
         expect.objectContaining({ id: "spell-itm_command-effect", label: "Command Effect", formula: "0", metadata: expect.objectContaining({ effectType: "utility", save: { ability: "wisdom", dc: 13 }, commandOptions: ["Approach", "Drop", "Flee", "Grovel", "Halt"] }) }),
         expect.objectContaining({ id: "spell-itm_charm_monster-effect", label: "Charm Monster Effect", formula: "0", metadata: expect.objectContaining({ effectType: "condition", spellLevel: 4, condition: "Charmed", save: { ability: "wisdom", dc: 13 } }) })
@@ -3715,7 +3715,7 @@ describe("dnd 5.5e srd rules", () => {
     expect(dnd5eSrdActionFormula(srdActor, [spell], "spell-itm_healing_word-healing", { spellSlotLevel: 2 })).toBe("1d4+3+2d4");
     expect(dnd5eSrdActionFormula(srdActor, [chromaticOrb], "spell-itm_chromatic_orb-attack")).toBe("1d20+5");
     expect(dnd5eSrdActionFormula(poisonedActor, [shortbow], "item-itm_shortbow-attack")).toBe("2d20kl1+3");
-    expect(dnd5eSrdActionFormula(srdActor, [bane], "spell-itm_bane-effect")).toBe("1d4");
+    expect(dnd5eSrdActionFormula(srdActor, [bane], "spell-itm_bane-effect")).toBe("0");
     expect(dnd5eSrdActionFormula(srdActor, [command], "spell-itm_command-effect")).toBe("0");
     expect(dnd5eSrdActionFormula(srdActor, [counterspell], "spell-itm_counterspell-effect")).toBe("0");
     expect(dnd5eSrdActionFormula(srdActor, [dispelMagic], "spell-itm_dispel_magic-effect")).toBe("0");

@@ -1,6 +1,8 @@
 import type { Actor, Combat, Item, RulesEffectScheduleTiming } from "@open-tabletop/api-contracts";
 import { dnd5ePotionEffect } from "@open-tabletop/api-contracts/dnd-gear";
 import type { Dnd5eSrdConcentrationCleanup, RulesResolutionActorUpdate } from "./dnd-resolution-types.js";
+import { dndSpellEffect } from "@open-tabletop/api-contracts/dnd-spell-effects";
+import { withoutSpellHitPoints } from "./dnd-spell-boosts.js";
 import { ownsConcentrationEffect } from "./dnd-concentration-effects.js";
 import { dnd5eSrdHeavyArmorItemIds, isDnd5eSrdRageEffect } from "./dnd-rage-lifecycle.js";
 
@@ -127,27 +129,30 @@ function removeEffects(dataInput: JsonRecord, predicate: (effect: JsonRecord) =>
     });
   }
   return {
-    data: dataWithRules(data, rules),
+    data: withoutSpellHitPoints(dataWithRules(data, rules), removedEffects),
     removedEffects,
     removedEffectIds: removedEffects.map(effectId).filter((id): id is string => Boolean(id)),
     removedConditionIds
   };
 }
 
-/** A short or long rest outlasts every supported drink. Ending a single
- * effect uses the same owned-condition cleanup as a combat expiry. */
+/** Ending one effect uses the same owned-condition and hit point cleanup as a
+ * combat expiry. A rest outlasts every supported drink, while a spell such as
+ * Mage Armor lasts through a short rest. Concentration has its own command. */
 export function endDnd5eSrdPotionEffects(data: JsonRecord, choice: { id: string } | "rest") {
   const raw = recordValue(data.rulesEngine).activeEffects;
   const unchanged = { data, ended: [] as string[] };
   if (!Array.isArray(raw) || !raw.length) return unchanged;
   const selected = (effect: JsonRecord) => {
     const potion = dnd5ePotionEffect(effect);
-    return !!potion && (choice === "rest" || potion.id === choice.id);
+    if (potion) return choice === "rest" || potion.id === choice.id;
+    const spell = choice === "rest" ? undefined : dndSpellEffect(effect);
+    return !!spell && !spell.concentration && choice !== "rest" && spell.id === choice.id;
   };
   if (choice !== "rest" && raw.filter(row => recordValue(row).id === choice.id).length !== 1) return unchanged;
   if (!raw.some(selected)) return unchanged;
   const removed = removeEffects(data, selected);
-  return { data: removed.data, ended: removed.removedEffects.map(effect => dnd5ePotionEffect(effect)!.name) };
+  return { data: removed.data, ended: removed.removedEffects.map(effect => (dnd5ePotionEffect(effect) ?? dndSpellEffect(effect))!.name) };
 }
 
 function concentrationCleanup(
