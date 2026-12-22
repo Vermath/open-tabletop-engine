@@ -125,7 +125,7 @@ The `desktop-release` GitHub Actions workflow builds:
 - macOS `.dmg` packages for `x64` and `arm64`.
 - SHA256 checksum files.
 
-Manual workflow runs can build unsigned artifacts; tagged releases require valid signatures and macOS notarization. Set repository variable `REQUIRE_DESKTOP_SIGNING=true` to require signing on manual runs as well. Signing secrets can be supplied later through electron-builder-compatible Apple, Authenticode, or Azure Trusted Signing variables.
+Installers may be unsigned, and [your computer warns you the first time](docs/deployment/desktop-hosting.md#open-an-unsigned-installer). Set repository variable `REQUIRE_DESKTOP_SIGNING=true` to require valid signatures and macOS notarization. Signing secrets can be supplied later through electron-builder-compatible Apple, Authenticode, or Azure Trusted Signing variables.
 
 Run a local unpacked app build (without an installer) with:
 
