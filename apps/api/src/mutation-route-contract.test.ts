@@ -1,6 +1,7 @@
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { openApiSpec } from "@open-tabletop/api-contracts";
-import { appSource, nonAiRoutes, routeSources, type DeclaredRoute } from "./fixtures/route-inventory.js";
+import { nonAiRoutes, routeSources, type DeclaredRoute } from "./fixtures/route-inventory.js";
 
 type MutationMethod = "POST" | "PUT" | "PATCH" | "DELETE";
 
@@ -24,13 +25,17 @@ interface OperatorMutationContract {
   guarantees: readonly OperatorGuarantee[];
 }
 
-const aggregateSource = routeSources.map(({ source }) => source).join("\n");
+const sourceDirectory = new URL("./", import.meta.url);
+const aggregateSource = readdirSync(sourceDirectory)
+  .filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts"))
+  .map((name) => readFileSync(new URL(name, sourceDirectory), "utf8")).join("\n");
 
 const EXEMPTIONS: readonly ExemptionRule[] = [
   { pattern: /^\/api\/v1\/campaigns\/:[^/]+\/presentations$/, reason: "connection-local presentation with no saved campaign mutation or replay" },
   { pattern: /^\/api\/v1\/campaigns\/:[^/]+\/library-copy\/preview$/, reason: "local review of authorized records with no persistence or replay" },
   { pattern: /^\/api\/v1\/mcp$/, reason: "MCP transport; invoked domain tools own their mutation contracts" },
   { pattern: /^\/api\/v1\/auth\//, reason: "caller identity/session lifecycle, not campaign shared state" },
+  { pattern: /^\/api\/v1\/notifications\/push(?:\/|$)/, reason: "caller's own browser address, replaced or removed by its stable ID; not campaign shared state" },
   { pattern: /^\/api\/v1\/organization\/session$/, reason: "caller-local active-workspace selection" },
   { pattern: /^\/api\/v1\/admin\/auth\/test-connection$/, reason: "read-only external identity connectivity probe with append-only audit" },
   { pattern: /^\/api\/v1\/admin\/storage\/restore-drill$/, reason: "read-only copied-backup verification drill with append-only audit" },
@@ -131,7 +136,7 @@ const APPEND_ONLY_IDEMPOTENCY_RULES: readonly RegExp[] = [
   /^POST \/api\/v1\/campaigns\/:[^/]+\/plugins\/:[^/]+\/chat-command$/,
 ];
 
-const SPECIALIZED_ROUTE_EVIDENCE: ReadonlyArray<{ pattern: RegExp; helper?: string; evidence: readonly string[] }> = [
+const SPECIALIZED_ROUTE_EVIDENCE: ReadonlyArray<{ pattern: RegExp; helper?: string; hook?: RegExp; evidence: readonly string[] }> = [
   {
     pattern: /^POST \/api\/v1\/campaigns\/:campaignId\/tokens\/:tokenId\/detection$/,
     evidence: ["idempotency-key", "resolve(request, reply)", "review.revision !== command.revision", "nextRevisionTimestamp"]
@@ -148,6 +153,12 @@ const SPECIALIZED_ROUTE_EVIDENCE: ReadonlyArray<{ pattern: RegExp; helper?: stri
   {
     pattern: /^POST \/api\/v1\/import\/campaign$/,
     evidence: ["idempotency-key", "findArchiveConflicts", "reject_conflicts", "skip_conflicts"]
+  },
+  {
+    // The key is checked before the upload is parsed, in this route's onRequest hook.
+    pattern: /^POST \/api\/v1\/import\/campaign\/stream$/,
+    evidence: ["requireExpectedRevision", "findArchiveConflicts", "reject_conflicts", "skip_conflicts"],
+    hook: /request\.routeOptions\.url !== "\/api\/v1\/import\/campaign\/stream"\) return;[\s\S]{0,900}?if \(!opaqueHeaderText\(request\.headers\["idempotency-key"\]\)\) return badRequest/
   }
 ];
 
@@ -210,7 +221,7 @@ function appendOnlyRoute(route: SourceRoute): boolean {
 function specializedRouteGuards(route: SourceRoute, source: string): boolean {
   const key = `${route.method} ${route.path}`;
   const rule = SPECIALIZED_ROUTE_EVIDENCE.find((candidate) => candidate.pattern.test(key));
-  if (!rule) return false;
+  if (!rule || (rule.hook && !rule.hook.test(source))) return false;
   if (!rule.helper) return rule.evidence.every((token) => route.handlerSource.includes(token));
   if (!route.handlerSource.includes(rule.helper)) return false;
   const helperStart = source.indexOf(`function ${rule.helper}`);
@@ -228,10 +239,10 @@ function directGuardEvidence(route: SourceRoute): { idempotency: boolean; revisi
 
 describe("non-AI mutation route contract", () => {
   const routes = nonAiRoutes.filter((route): route is SourceRoute => route.method !== "GET");
-  const centralDescriptors = extractCentralGuardDescriptors(appSource);
+  const centralDescriptors = extractCentralGuardDescriptors(readFileSync(new URL("./request-durability.ts", import.meta.url), "utf8"));
 
   it("keeps the current mutation inventory explicit and classified", () => {
-    expect(routes).toHaveLength(297);
+    expect(routes).toHaveLength(301);
     for (const { name, mutations } of routeSources) {
       expect(routes.filter((route) => route.sourceName === name), name).toHaveLength(mutations);
     }

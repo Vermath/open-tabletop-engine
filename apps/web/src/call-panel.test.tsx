@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -16,9 +15,10 @@ import {
   validatedCampaignCall,
   type CampaignCall
 } from "./call-panel.js";
+import { readUiSource } from "./source-text.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const source = (name: string) => readFileSync(resolve(here, name), "utf8");
+const source = (name: string) => readUiSource(resolve(here, name), "utf8");
 const call: CampaignCall = { provider: "Guild Jitsi", origin: "https://meet.example.test", host: "meet.example.test", url: "https://meet.example.test/otte-0123456789abcdef" };
 
 function memoryStorage(initial: Record<string, string> = {}) {

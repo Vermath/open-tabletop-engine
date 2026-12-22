@@ -4,6 +4,7 @@ import { DeferredPanelErrorBoundary } from "./deferred-panel-boundary.js";
 import { initialResetMode } from "./startup-state.js";
 import { useSessionEntry } from "./use-session-entry.js";
 import { WorkspaceLoading } from "./workspace-states.js";
+import { t } from "./i18n.js";
 
 const loadWorkspace = () => import("./App.js");
 const Workspace = lazy(async () => ({ default: (await loadWorkspace()).App }));
@@ -18,7 +19,7 @@ export function SessionRoot() {
 
   if (!entry.launch) return entry.screen ?? <WorkspaceLoading status={entry.status} />;
   return (
-    <DeferredPanelErrorBoundary label="table">
+    <DeferredPanelErrorBoundary label={t("table")}>
       <Suspense fallback={<WorkspaceLoading status="Opening table" />}>
         {/* A trial has its own undo stack, object URLs, sheet drafts and request queues. */}
         <Workspace key={entry.localRun} entry={entry} launch={entry.launch} />

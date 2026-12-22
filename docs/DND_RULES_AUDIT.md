@@ -1,6 +1,6 @@
 # D&D 5.5e Rules Audit
 
-## 2026-12-21 character and encounter coverage
+## 2026-12-22 character and encounter coverage
 
 Start with [the player and GM walkthrough](dogfood/character-to-combat.md) for the current workflow. The July entries below are historical records. Their verdicts and test counts refer to those revisions.
 

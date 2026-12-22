@@ -10,6 +10,7 @@ import { DeferredPanel, LazyCampaignSetupSteps } from "./deferred-panels.js";
 import { isAbortError } from "./ai-agent-event-utils.js";
 import type { ManageCategoryId, WorkspaceMode } from "./workspace-types.js";
 import type { RefreshWorkspace, SelectWorkspace } from "./use-workspace-requests.js";
+import { t } from "./i18n.js";
 
 interface CampaignSetupOptions {
   campaignId: string;
@@ -105,15 +106,15 @@ export function useCampaignSetup(options: CampaignSetupOptions) {
     if (storedProgress && campaign) {
       campaignSetupProgressRef.current = { key: idempotencyKeys?.draftKey ?? JSON.stringify(draft), organizationId: campaignSetupDraftScope.organizationId, userId: campaignSetupDraftScope.userId, campaign, draftScopeCampaignId: storedProgress.sourceCampaignId ?? campaignSetupDraftScope.campaignId, scene: snapshot.scenes.find((scene) => scene.id === storedProgress.sceneId), onboardingCreated: storedProgress.onboardingCreated, inviteEmail: storedProgress.inviteEmail, inviteRole: storedProgress.inviteRole, inviteRequestStarted: storedProgress.inviteRequestStarted, inviteCreatedWithoutLink: storedProgress.inviteCreatedWithoutLink };
       setCampaignSetupRecoveryPending(true);
-      setCampaignSetupDraftNotice(`Resumed ${campaign.name}; retry to finish its remaining setup or keep it as-is.`);
+      setCampaignSetupDraftNotice(t("Resumed {0}; retry to finish its remaining setup or keep it as-is.", campaign.name));
     } else {
       campaignSetupProgressRef.current = null;
       setCampaignSetupRecoveryPending(false);
       if (storedProgress) {
         campaignSetupIdempotencyRef.current = null;
-        setCampaignSetupDraftNotice("The campaign recorded by this draft is no longer available. Its safe inputs were recovered; start fresh before creating it again.");
+        setCampaignSetupDraftNotice(t("The campaign recorded by this draft is no longer available. Its safe inputs were recovered; start fresh before creating it again."));
       } else {
-        setCampaignSetupDraftNotice("Resumed the setup draft saved in this browser.");
+        setCampaignSetupDraftNotice(t("Resumed the setup draft saved in this browser."));
       }
     }
     if (snapshot.workspaceDefaults) setupDefaultsAppliedRef.current = `${snapshot.workspaceDefaults.id}:${snapshot.workspaceDefaults.updatedAt}`;
@@ -139,7 +140,7 @@ export function useCampaignSetup(options: CampaignSetupOptions) {
   function blockCampaignSetupNavigation(action: string): boolean {
     const recoveryCampaign = campaignSetupProgressRef.current?.campaign.name;
     if (!campaignSetupBusyRef.current && !recoveryCampaign) return false;
-    setStatus(campaignSetupBusyRef.current ? `Finish or cancel campaign setup before ${action}` : `Retry or keep ${recoveryCampaign} as-is before ${action}`);
+    setStatus(campaignSetupBusyRef.current ? t("Finish or cancel campaign setup before {0}", action) : t("Retry or keep {0} as-is before {1}", recoveryCampaign, action));
     return true;
   }
 
@@ -184,7 +185,7 @@ export function useCampaignSetup(options: CampaignSetupOptions) {
     invalidateCampaignSetupProgress();
     resetCampaignSetupDraft();
     if (result === "failed") setCampaignSetupDraftNotice(setupStorageUnavailable);
-    setStatus(result === "idle" ? "Campaign setup draft cleared" : "Setup reset in this tab. Could not clear device storage.");
+    setStatus(result === "idle" ? t("Campaign setup draft cleared") : t("Setup reset in this tab. Could not clear device storage."));
   }
 
   function invalidateCampaignSetupProgress() {
@@ -211,13 +212,13 @@ export function useCampaignSetup(options: CampaignSetupOptions) {
       campaignSetupProgressRef.current = progress;
       persistCampaignSetupDraft(progress);
       setCampaignSetupRecoveryPending(true);
-      setStatus(`${progress.campaign.name} was kept; retry to finish its remaining setup`);
+      setStatus(t("{0} was kept; retry to finish its remaining setup", progress.campaign.name));
       window.requestAnimationFrame(() => campaignSetupSubmitRef.current?.focus());
       return;
     }
     campaignSetupProgressRef.current = null;
     setCampaignSetupRecoveryPending(false);
-    setStatus("Campaign setup canceled before confirmation; check the campaign list before trying again");
+    setStatus(t("Campaign setup canceled before confirmation; check the campaign list before trying again"));
     window.requestAnimationFrame(() => campaignSetupSubmitRef.current?.focus());
   }
 
@@ -240,7 +241,7 @@ export function useCampaignSetup(options: CampaignSetupOptions) {
     setWorkspaceMode("manage");
     pendingFocus.current = { campaignId: progress.campaign.id, currentUserId, mode: "manage", inviteLink };
     await refresh(progress.campaign.id, targetSceneId, { syncStatus: false });
-    setStatus(progress.inviteCreatedWithoutLink ? `${progress.campaign.name} kept; revoke the existing invite and create a new one to get a fresh link` : `${progress.campaign.name} kept as-is`);
+    setStatus(progress.inviteCreatedWithoutLink ? t("{0} kept; revoke the existing invite and create a new one to get a fresh link", progress.campaign.name) : t("{0} kept as-is", progress.campaign.name));
   }
 
   function leaveCampaignSetup() {
@@ -307,7 +308,7 @@ export function useCampaignSetup(options: CampaignSetupOptions) {
         campaignSetupProgressRef.current = progress;
         persistCampaignSetupDraft(progress);
       } else {
-        setStatus(`Continuing ${progress.campaign.name} setup`);
+        setStatus(t("Continuing {0} setup", progress.campaign.name));
       }
       const campaign = progress.campaign;
       if (!setupStarterContent && !progress.scene) {
@@ -401,9 +402,9 @@ export function useCampaignSetup(options: CampaignSetupOptions) {
       const permissionSummary = setupPermissionTemplate === "standard" ? "" : `; ${selectedPermissionTemplate.label} permissions applied`;
       const createdWith = starterScene ? ` with ${starterScene.name}` : "";
       setStatus(progress.inviteCreatedWithoutLink
-        ? `${campaign.name} created${createdWith}; invite exists but its one-time link could not be recovered - revoke it and create a new invite${permissionSummary}`
+        ? t("{0} created{1}; invite exists but its one-time link could not be recovered - revoke it and create a new invite{2}", campaign.name, createdWith, permissionSummary)
         : setupInvite
-          ? `${campaign.name} created${createdWith}; invite link ready to copy${permissionSummary}`
+          ? t("{0} created{1}; invite link ready to copy{2}", campaign.name, createdWith, permissionSummary)
           : `${campaign.name} created${createdWith}; opened ${setupStarterAdventure ? "live table" : "session prep"}${permissionSummary}`);
       pendingFocus.current = { campaignId: campaign.id, currentUserId, mode: hasSetupInvite ? "manage" : setupStarterAdventure ? "live" : "prep", inviteLink };
     } catch (error) {
@@ -422,8 +423,8 @@ export function useCampaignSetup(options: CampaignSetupOptions) {
   function renderCampaignSetup(selectedCampaign: Campaign | undefined, reportError: (error: unknown) => void) {
     return (
       <details className="account-box create-drawer campaign-create" open={!selectedCampaign || undefined}>
-        <summary><Plus size={15} /> New campaign</summary>
-        <DeferredPanel label="campaign setup">
+        <summary><Plus size={15} /> {t("New campaign")}</summary>
+        <DeferredPanel label={t("campaign setup")}>
           <LazyCampaignSetupSteps
             draft={currentCampaignSetupDraft()}
             systems={snapshot.systems}

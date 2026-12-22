@@ -28,7 +28,9 @@ export type { CharacterChoices, CharacterPlan, CharacterPlanChoices, CharacterPl
 export type { CharacterScores, CharacterScoreRoll, CharacterPreviewDetails } from "@open-tabletop/api-contracts";
 export type { CharacterImportDraft, CharacterFile, CharacterExport, CharacterImportPreview } from "@open-tabletop/api-contracts";
 import type { CharacterAdvancementHistory, UndoCharacterAdvancement, CharacterDuplicatePreview, DuplicateCharacter, CharacterChangeReceipt } from "@open-tabletop/api-contracts";
-import type { DetectionReview, DetectionCommand } from "@open-tabletop/api-contracts";
+import type { DetectionReview, DetectionCommand, DiceFairnessReport, DiceReview, PushDevice, PushSettings, PushSubscribeRequest } from "@open-tabletop/api-contracts";
+export type { PushDevice, PushSettings, PushSubscribeRequest, PushTopics } from "@open-tabletop/api-contracts";
+export type { DiceFairnessReport, DiceReroll, FairnessOverride, FairnessOverrideKind } from "@open-tabletop/api-contracts";
 import type { PartyRest, PartyRestCommand } from "@open-tabletop/api-contracts";
 export type { PartyRest, PartyRestCommand, PartyRestChoice, PartyRestParticipant, PartyRestTarget, PartyRestKind, PartyRestRecovery } from "@open-tabletop/api-contracts";
 export type { DetectionReview, DetectionCommand, DetectionObserver, DetectionResult, DetectionPassive, DetectionCheck } from "@open-tabletop/api-contracts";
@@ -2152,6 +2154,8 @@ export interface Dnd5eSrdPreparedActionInfo {
 
 export interface SystemActorRollResult {
   status?: "ready";
+  /** Whether a Stellar Frontiers attack or contest met each target's Defense. */
+  attack?: Array<{ targetActorId: string; hit: boolean }>;
   roll?: DiceRoll;
   rolls?: DiceRoll[] | Array<Record<string, unknown>>;
   chat?: ChatMessage;
@@ -5203,6 +5207,34 @@ export class OpenTabletopClient {
     campaignId: string, systemId: string, actorId: string,
   ): Promise<CharacterExport> {
     return this.get(routes.systemCharacterExport(campaignId, systemId, actorId));
+  }
+
+  /** GM only: dice reviewed more than once, rerolls and results entered by hand. */
+  async diceFairness(campaignId: string): Promise<DiceFairnessReport> {
+    return this.get(routes.diceFairness(campaignId));
+  }
+
+  /** Let a character roll new dice instead of the ones held from an earlier review. */
+  async releaseHeldDice(campaignId: string, reviewId: string, expectedUpdatedAt: string, idempotencyKey: string): Promise<DiceReview> {
+    return this.post(routes.releaseHeldDice(campaignId, reviewId), { expectedUpdatedAt }, { "Idempotency-Key": idempotencyKey });
+  }
+
+  /** The sender key a browser needs for a push subscription. */
+  async pushSettings(): Promise<PushSettings> {
+    return this.get(routes.pushNotifications());
+  }
+
+  /** Notify one browser until this sign-in ends. */
+  async subscribePush(subscription: PushSubscribeRequest): Promise<PushDevice> {
+    return this.post(routes.pushNotifications(), subscription);
+  }
+
+  async unsubscribePush(subscriptionId: string): Promise<{ id: string }> {
+    return this.delete(routes.pushDevice(subscriptionId));
+  }
+
+  async testPush(subscriptionId: string): Promise<PushDevice> {
+    return this.post(routes.testPushDevice(subscriptionId), {});
   }
 
   async tokenDetection(campaignId: string, tokenId: string): Promise<DetectionReview> {

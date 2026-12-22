@@ -395,7 +395,7 @@ export function NotebookEditor({ storageKey, online, shortcutRemoved, onOfflineA
       {!online && <p className="notebook-status">Open the live table to follow links. Backups include finished entries only.</p>}
       {online && !files && !review && (tableMount || import.meta.env.MODE === "table-sample") && (
         <p className="notebook-status">
-          {tableMount ? "This link can expire. A new share opens a separate notebook." : "This sample opens a new notebook when the server restarts."}
+          {tableMount ? "This link can expire or be replaced. A new link opens a separate notebook." : "This sample opens a new notebook when the server restarts."}
           {" "}Save a copy in <strong>Files</strong> before leaving.
         </p>
       )}

@@ -30,9 +30,16 @@ export function recordShareUrl(origin: string, path: string, relay?: DesktopShar
   if (relay?.state === "connected" && relay.tableSlug && relay.publicUrl) {
     try {
       const remote = new URL(relay.publicUrl);
+      const base = new URL(relay.relayBaseUrl);
       const mount = relayMount(remote.pathname);
-      if (remote.protocol === "https:" && remote.origin === new URL(relay.relayBaseUrl).origin
+      if (remote.protocol === "https:" && remote.origin === base.origin
         && mount === "/t/" + relay.tableSlug && remote.pathname === mount) return remote.origin + mount + path;
+      // A relay with isolated origins publishes each table on its own host name.
+      const label = relay.tableSlug.replace("_", "-") + ".";
+      const domain = remote.hostname.slice(label.length);
+      if (remote.protocol === "https:" && /^tbl_[a-zA-Z0-9_-]{20,128}$/.test(relay.tableSlug) && remote.pathname === "/"
+        && remote.hostname.startsWith(label) && remote.port === base.port && domain.includes(".")
+        && (base.hostname === domain || base.hostname.endsWith("." + domain))) return remote.origin + path;
     } catch { /* Local links still work when the desktop cannot resolve the current relay. */ }
   }
   return origin + path;

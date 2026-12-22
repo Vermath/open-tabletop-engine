@@ -6,6 +6,7 @@ import { canTraceImage } from "./map-trace/frame.js";
 import type { PaletteTarget } from "./palette-launch.js";
 import { partyRollsForSeat } from "./party-roll-access.js";
 import type { WorkspaceMode } from "./workspace-types.js";
+import { t } from "./i18n.js";
 
 type Location = "Live" | "Prep" | "Map" | "Character" | "Journal" | "Chat" | "Account";
 type Destination = { mode: "live" | "prep" | "manage"; tab?: "actors" | "journal" | "chat" };
@@ -45,7 +46,7 @@ export function paletteDestinations(input: Discovery): PaletteCommand[] {
   const can = (name: PermissionName) => permissions.includes(name);
   const commands: PaletteCommand[] = [];
   function add(target: PaletteTarget, label: string, hint: Location, keywords: string) {
-    commands.push({ id: "tool:" + target, label, hint, keywords, section: "Tools", navigates: true,
+    commands.push({ id: "tool:" + target, label: t(label), hint: t(hint), keywords: label + " " + keywords, section: "Tools", navigates: true,
       open: () => input.open(target, destination(hint, input.mode)) });
   }
 
@@ -84,6 +85,9 @@ export function paletteDestinations(input: Discovery): PaletteCommand[] {
     add("party-rolls", managesParty ? "Party rolls" : "My rolls", "Live", "party checks group check skill challenge roll requests");
   }
   if (can("dice.roll")) add("odds", "Explore dice odds", "Chat", "probability chances success target advantage compare rolls");
+  if (managesParty && can("actor.readPrivate") && can("dice.roll")) {
+    add("dice-record", "Dice record", "Chat", "fairness audit rerolls unused reviews overrides cheating history held dice GM");
+  }
   if (can("chat.read")) {
     const manager = can("campaign.update");
     if (snapshot.cardDecks && (manager || snapshot.cardDecks.some((deck) =>

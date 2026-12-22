@@ -13,6 +13,7 @@ import {
   type User,
 } from "@open-tabletop/core";
 import { buildApp } from "./app.js";
+import { capacityCombatBytes, capacityTurn, seedCapacityCombat } from "./capacity-combat.js";
 import { SqliteStateStore } from "./sqlite-store.js";
 
 export interface SmallGroupCapacityEnvelope {
@@ -40,6 +41,7 @@ export interface SmallGroupCapacityEnvelope {
     parallelReadsPerCycle: 3;
     sequentialMutationsPerCycle: 2;
     reconnectsPerCycle: 1;
+    combatTurnsPerCycle: number;
   };
   thresholdsMs: {
     initialConnectP95: number;
@@ -47,7 +49,11 @@ export interface SmallGroupCapacityEnvelope {
     mutationP95: number;
     eventFanoutP95: number;
     reconnectP95: number;
+    combatP95: number;
     workloadTotal: number;
+  };
+  limitsBytes: {
+    combatPerTurn: number;
   };
 }
 
@@ -58,6 +64,7 @@ export interface SmallGroupCapacityTimingCheck {
     | "mutation_p95"
     | "event_fanout_p95"
     | "reconnect_p95"
+    | "combat_p95"
     | "workload_total";
   actualMs: number;
   maximumMs: number;
@@ -82,12 +89,15 @@ export interface SmallGroupCapacityResult {
       mutations: number;
       eventFanouts: number;
       reconnects: number;
+      combatRequests: number;
     };
     initialConnectP95Ms: number;
     readP95Ms: number;
     mutationP95Ms: number;
     eventFanoutP95Ms: number;
     reconnectP95Ms: number;
+    combatP95Ms: number;
+    combatBytesPerTurn: number;
     workloadTotalMs: number;
     sqliteBytes: number;
   };
@@ -210,6 +220,11 @@ export async function runSmallGroupCapacityGate(
     const mutationSamples: number[] = [];
     const fanoutSamples: number[] = [];
     const reconnectSamples: number[] = [];
+    const combatSamples: number[] = [];
+    const combatBytesBefore = capacityCombatBytes(store);
+    const sendAs = <T>(userId: string, path: string, options: { method: string; body: unknown; idempotencyKey: string }) =>
+      requestJson<T>(baseUrl, path, { ...options, token: requiredMapValue(sessionTokens, userId) });
+    let turn = 0;
     const workloadStarted = performance.now();
     let observedTokens = 0;
     let observedChat = 0;
@@ -327,7 +342,11 @@ export async function runSmallGroupCapacityGate(
         ),
       );
       fanoutSamples.push(performance.now() - chatFanoutStarted);
+
+      for (const last = turn + envelope.workload.combatTurnsPerCycle; turn < last; turn += 1)
+        combatSamples.push(...(await capacityTurn(store, sendAs, turn)));
     }
+    const combatBytesPerTurn = Math.round((capacityCombatBytes(store) - combatBytesBefore) / turn);
 
     const workloadTotalMs = performance.now() - workloadStarted;
     const journals = await requestJson<unknown[]>(
@@ -369,12 +388,15 @@ export async function runSmallGroupCapacityGate(
         mutations: mutationSamples.length,
         eventFanouts: fanoutSamples.length,
         reconnects: reconnectSamples.length,
+        combatRequests: combatSamples.length,
       },
       initialConnectP95Ms: roundedPercentile(initialConnectionSamples, 0.95),
       readP95Ms: roundedPercentile(readSamples, 0.95),
       mutationP95Ms: roundedPercentile(mutationSamples, 0.95),
       eventFanoutP95Ms: roundedPercentile(fanoutSamples, 0.95),
       reconnectP95Ms: roundedPercentile(reconnectSamples, 0.95),
+      combatP95Ms: roundedPercentile(combatSamples, 0.95),
+      combatBytesPerTurn,
       workloadTotalMs: roundMs(workloadTotalMs),
       sqliteBytes: statSync(databasePath).size,
     };
@@ -403,6 +425,11 @@ export async function runSmallGroupCapacityGate(
         "reconnect_p95",
         measurements.reconnectP95Ms,
         envelope.thresholdsMs.reconnectP95,
+      ),
+      timingCheck(
+        "combat_p95",
+        measurements.combatP95Ms,
+        envelope.thresholdsMs.combatP95,
       ),
       timingCheck(
         "workload_total",
@@ -445,6 +472,7 @@ export async function runSmallGroupCapacityGate(
       passed:
         checks.every((check) => check.passed) &&
         dataShapePassed &&
+        combatBytesPerTurn <= envelope.limitsBytes.combatPerTurn &&
         persistedAfterReopen,
       caveat:
         "This is a deterministic local compatibility gate for the declared single-node/single-writer small-group envelope. It is not a production load observation, hosted-service SLO, or multi-node capacity claim.",
@@ -543,6 +571,7 @@ function seedCapacitySurface(
       }) satisfies JournalEntry,
   );
 
+  seedCapacityCombat(store);
   store.state.users.push(...users);
   store.state.members.push(...members);
   for (const userId of capacityUserIds(envelope)) {
@@ -828,7 +857,8 @@ function assertSmallGroupCapacityEnvelope(
     !isPositiveInteger(value.workload.cycles) ||
     value.workload.parallelReadsPerCycle !== 3 ||
     value.workload.sequentialMutationsPerCycle !== 2 ||
-    value.workload.reconnectsPerCycle !== 1
+    value.workload.reconnectsPerCycle !== 1 ||
+    !isPositiveInteger(value.workload.combatTurnsPerCycle)
   ) {
     throw new Error("Capacity envelope workload shape is unsupported");
   }
@@ -840,12 +870,15 @@ function assertSmallGroupCapacityEnvelope(
     "mutationP95",
     "eventFanoutP95",
     "reconnectP95",
+    "combatP95",
     "workloadTotal",
   ] as const) {
     if (!isPositiveNumber(value.thresholdsMs[key])) {
       throw new Error(`Capacity envelope threshold ${key} must be positive`);
     }
   }
+  if (!isRecord(value.limitsBytes) || !isPositiveNumber(value.limitsBytes.combatPerTurn))
+    throw new Error("Capacity envelope must limit stored bytes per combat turn");
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

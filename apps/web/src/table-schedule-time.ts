@@ -1,4 +1,5 @@
 import type { TableSchedule } from "@open-tabletop/api-contracts";
+import { dateLocale } from "./i18n.js";
 
 const day = 86_400_000;
 
@@ -48,13 +49,13 @@ export function weekLater(local: string): string {
 }
 
 export function localDay(iso: string, timeZone: string): string {
-  return new Intl.DateTimeFormat(undefined, {
+  return new Intl.DateTimeFormat(dateLocale(), {
     timeZone, weekday: "short", month: "short", day: "numeric", year: "numeric",
   }).format(Date.parse(iso));
 }
 
 export function localTime(iso: string, timeZone: string): string {
-  return new Intl.DateTimeFormat(undefined, {
+  return new Intl.DateTimeFormat(dateLocale(), {
     timeZone, hour: "numeric", minute: "2-digit", timeZoneName: "short",
   }).format(Date.parse(iso));
 }

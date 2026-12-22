@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import type { ActorSheetQuickRoll } from "./actor-sheet-data.js";
 import { combatTurnCombatant } from "./combat-order.js";
 import { recordValue, stringValue } from "./sheet-format.js";
+import { t } from "./i18n.js";
 
 /** A physical die replaces a start-of-turn result, never a spent attack.
  * The normal server preview still decides whether the die qualifies. */
@@ -34,13 +35,13 @@ export function useTableRecharge(actor: Actor | undefined, combat: Combat | unde
     input: die ? { rechargeCheck: die } : {},
     control: <details key={scope} open={die ? true : undefined}
       onToggle={event => { if (!event.currentTarget.open) setChoice(undefined); }}>
-      <summary>Use a table roll for {offer.label}</summary>
+      <summary>{t("Use a table roll for {0}", offer.label)}</summary>
       <p>Recharge {offer.threshold}. {offer.total ? "The host rolled " + offer.total + ". " : ""}
         A successful table roll replaces this check and spends the power when you confirm the action. Closing this choice cancels the ruling.</p>
       <label>
-        <span>Recharge d6</span>
+        <span>{t("Recharge d6")}</span>
         <select value={die ?? ""} onChange={event => setChoice(event.target.value ? { scope, die: Number(event.target.value) } : undefined)}>
-          <option value="">Keep the original result</option>
+          <option value="">{t("Keep the original result")}</option>
           {[1, 2, 3, 4, 5, 6].map(value => <option key={value} value={value}>{value}</option>)}
         </select>
       </label>

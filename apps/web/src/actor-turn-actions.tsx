@@ -3,6 +3,7 @@ import { combatTurnCombatant } from "./combat-order.js";
 import { turnAllowance } from "./actor-action-review.js";
 import { recordValue, stringValue } from "./sheet-format.js";
 import "./actor-turn-actions.css";
+import { t } from "./i18n.js";
 
 export function actorTurnBudget(actor: Actor, combat?: Combat) {
   if (actor.systemId !== "dnd-5e-srd" || !combat?.active || actor.campaignId !== combat.campaignId ||
@@ -24,23 +25,23 @@ export function ActorTurnActions({ actor, combat }: { actor: Actor; combat?: Com
   if (!budget) return null;
   const { round, acting, turn, bonusUsed, reacted } = budget;
   return (
-    <div className="actor-turn-actions" role="group" aria-label="Turn resources">
+    <div className="actor-turn-actions" role="group" aria-label={t("Turn resources")}>
       <div>
-        <strong>Round {round}</strong>
-        <span>{acting ? "Acting now" : "Off turn"}</span>
+        <strong>{t("Round {0}", round)}</strong>
+        <span>{acting ? t("Acting now") : t("Off turn")}</span>
       </div>
       <dl>
         {acting && <>
-          <div><dt>Actions left</dt><dd>{turn.actions}/{turn.maximum}</dd></div>
-          <div><dt>Bonus action</dt><dd>{bonusUsed ? "Used" : "Unused"}</dd></div>
+          <div><dt>{t("Actions left")}</dt><dd>{turn.actions}/{turn.maximum}</dd></div>
+          <div><dt>{t("Bonus action")}</dt><dd>{bonusUsed ? t("Used") : t("Unused")}</dd></div>
         </>}
-        <div title="Resets at the start of this actor’s turn"><dt>Reaction</dt><dd>{reacted ? "Used" : "Unused"}</dd></div>
+        <div title={t("Resets at the start of this actor’s turn")}><dt>{t("Reaction")}</dt><dd>{reacted ? t("Used") : t("Unused")}</dd></div>
       </dl>
       {acting && turn.attacks > 0 && (
-        <p><strong>{turn.attackLabel}</strong> in the Attack action. Strike again or change targets.</p>
+        <p><strong>{turn.attackLabel}</strong> {t("in the Attack action. Strike again or change targets.")}</p>
       )}
-      {acting && turn.magicLimited && <p>Action Surge cannot grant another Magic action.</p>}
-      {acting && turn.slotSpent && <p>Slotted spell cast this turn. Cantrips and free casts don’t spend slots.</p>}
+      {acting && turn.magicLimited && <p>{t("Action Surge cannot grant another Magic action.")}</p>}
+      {acting && turn.slotSpent && <p>{t("Slotted spell cast this turn. Cantrips and free casts don’t spend slots.")}</p>}
     </div>
   );
 }

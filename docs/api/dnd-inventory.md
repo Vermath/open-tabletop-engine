@@ -39,7 +39,7 @@ For a roll without applying an effect or using a dose, use **Actions** with reso
 
 ### End a potion effect
 
-The recipient's **Loadout → Active potions** tracks these three SRD potions after use. Carrying a bottle grants no protection. A short or long rest ends the effects. If you drink in combat, Invulnerability lasts 10 rounds and Resistance or Invisibility lasts 600 rounds in that combat. A different combat has its own round count.
+The recipient's **Loadout → Active potions** tracks these three SRD potions after use. The heading changes to **Active effects** or **Active spells** when [spells](live-spells.md#spells-that-change-the-sheet) are listed too. Carrying a bottle grants no protection. A short or long rest ends the effects. If you drink in combat, Invulnerability lasts 10 rounds and Resistance or Invisibility lasts 600 rounds in that combat. A different combat has its own round count.
 
 Outside combat, track elapsed game time together. A sheet owner or GM can choose **End effect → Confirm end** after time passes or when a rule ends the benefit early. This leaves the dose and action spent and preserves other sources of the same benefit. Custom and older unmarked effects still require manual tracking.
 

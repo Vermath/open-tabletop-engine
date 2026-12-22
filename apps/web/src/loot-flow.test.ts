@@ -1,16 +1,16 @@
-import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { readUiSource } from "./source-text.js";
 
-const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8");
-const rosterSource = readFileSync(resolve(__dirname, "actor-rail-list.tsx"), "utf8");
-const combatSource = readFileSync(resolve(__dirname, "use-combat-session.ts"), "utf8");
-const inventorySource = readFileSync(resolve(__dirname, "use-inventory-actions.ts"), "utf8");
-const recordsSource = readFileSync(resolve(__dirname, "use-actor-records.ts"), "utf8");
-const actorLoadoutSource = readFileSync(resolve(__dirname, "actor-loadout-panel.tsx"), "utf8");
-const tokenDragSource = readFileSync(resolve(__dirname, "token-drag.ts"), "utf8");
-const combatPanelSource = readFileSync(resolve(__dirname, "combat-panel.tsx"), "utf8");
-const stylesSource = readFileSync(resolve(__dirname, "styles.css"), "utf8");
+const appSource = readUiSource(resolve(__dirname, "App.tsx"), "utf8");
+const rosterSource = readUiSource(resolve(__dirname, "actor-rail-list.tsx"), "utf8");
+const combatSource = readUiSource(resolve(__dirname, "use-combat-session.ts"), "utf8");
+const inventorySource = readUiSource(resolve(__dirname, "use-inventory-actions.ts"), "utf8");
+const recordsSource = readUiSource(resolve(__dirname, "use-actor-records.ts"), "utf8");
+const actorLoadoutSource = readUiSource(resolve(__dirname, "actor-loadout-panel.tsx"), "utf8");
+const tokenDragSource = readUiSource(resolve(__dirname, "token-drag.ts"), "utf8");
+const combatPanelSource = readUiSource(resolve(__dirname, "combat-panel.tsx"), "utf8");
+const stylesSource = readUiSource(resolve(__dirname, "styles.css"), "utf8");
 
 describe("loot flow", () => {
   it("applies item mutation responses locally", () => {

@@ -14,6 +14,7 @@ import { DeferredPanel, LazyCharacterCreatorDialog, LazyCharacterImportDialog } 
 import { errorMessage } from "./sheet-format.js";
 import type { ActorRecords } from "./use-actor-records.js";
 import type { RefreshWorkspace, WorkspaceRequests, WorkspaceSelection } from "./use-workspace-requests.js";
+import { t } from "./i18n.js";
 
 type ActorResult = { actor: Actor; userId: string };
 
@@ -64,7 +65,7 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
     aria-label={planLabel} aria-description={gm ? `${waiting} awaiting review` : undefined}
     title={planLabel} onClick={planLauncher.open}>
     <ClipboardList size={14} aria-hidden="true" />
-    {gm ? (waiting ? `Plans · ${waiting}` : "Plans") : plans.length ? (waiting ? "Plan sent" : "Feedback") : "Plan"}
+    {gm ? (waiting ? t("Plans · {0}", waiting) : t("Plans")) : plans.length ? (waiting ? t("Plan sent") : t("Feedback")) : t("Plan")}
   </button>;
 
   function currentActor(result?: ActorResult) {
@@ -83,7 +84,7 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
       return created.actor;
     }, async (actor, request) => {
       if (monster) setCreatedMonster({ actor, userId: request.userId });
-      setStatus(monster ? `${actor.name} monster created` : `${actor.name} created`);
+      setStatus(monster ? t("{0} monster created", actor.name) : t("{0} created", actor.name));
       await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
     });
   }
@@ -109,7 +110,7 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
         setCharacterOrigins(origins);
       } catch {
         if (planning) {
-          if (workspaceIdentityIsCurrent(request)) setStatus("Couldn’t load the character rules. Reopen character plans to try again.");
+          if (workspaceIdentityIsCurrent(request)) setStatus(t("Couldn’t load the character rules. Reopen character plans to try again."));
           return;
         }
         if (workspaceIdentityIsCurrent(request)) setCharacterOrigins(undefined);
@@ -177,7 +178,7 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
     } catch (refreshError) {
       if (!workspaceIdentityIsCurrent(request)) return;
       applyActorToSnapshot(created.actor);
-      setStatus(`${successStatus}; background refresh failed: ${errorMessage(refreshError)}. Reload to reconcile the workspace.`);
+      setStatus(t("{0}; background refresh failed: {1}. Reload to reconcile the workspace.", successStatus, errorMessage(refreshError)));
     }
     setCharacterCreatorOpen(false);
     options.selectActor(created.actor.id);
@@ -238,7 +239,7 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
       try {
         await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
       } catch (refreshError) {
-        if (workspaceBoundRequestIsCurrent(request)) setStatus(`${importSuccessStatus}; background refresh failed: ${errorMessage(refreshError)}. Reload to reconcile the workspace.`);
+        if (workspaceBoundRequestIsCurrent(request)) setStatus(t("{0}; background refresh failed: {1}. Reload to reconcile the workspace.", importSuccessStatus, errorMessage(refreshError)));
       }
       return outcome;
     } finally {
@@ -255,13 +256,14 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
     return (
       <>
         {characterCreatorOpen && (!plannerKey || plannerKey === planKey) && (
-          <DeferredPanel label="character creator">
+          <DeferredPanel label={t("character creator")}>
             <LazyCharacterCreatorDialog
               key={plannerKey ? "plan:" + plannerKey : characterDraftKey(options.deviceSeat) ?? `character-creator:${campaignId}:${currentUserId}`}
               planning={plannerKey && seat ? { gm, seat, plans, update: updateCharacterPlan } : undefined}
               deviceSeat={options.deviceSeat}
               campaignId={campaignId}
-              templates={snapshot.characterTemplates}
+              // Opponents and ships are GM quick-creates, not characters to play.
+              templates={snapshot.characterTemplates.filter((template) => template.actorType === "character")}
               origins={characterOrigins}
               members={snapshot.members}
               currentUserId={currentUserId}
@@ -273,7 +275,7 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
           </DeferredPanel>
         )}
         {characterImportOpen && system && (
-          <DeferredPanel label="character import">
+          <DeferredPanel label={t("character import")}>
             <LazyCharacterImportDialog
               key={`character-import:${campaignId}:${currentUserId}:${system.id}`}
               campaignId={campaignId}

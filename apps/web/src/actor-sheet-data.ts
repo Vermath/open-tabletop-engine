@@ -201,6 +201,8 @@ export interface ActorCoreDeathSave {
 
 export interface ActorCoreArmorClass {
   value: number;
+  /** Set by systems that call this score something else. */
+  name?: string;
   label?: string;
   calculationOverride?: boolean;
   overrideReason?: string;
@@ -284,14 +286,14 @@ export function actorCoreStatisticRoll(roll: ActorSheetQuickRoll): ActorCoreStat
  * from the server quick-roll list, so proficiency, expertise, condition, and
  * item effects are already applied.
  */
-export function actorCoreStatistics(sheet: { quickRolls?: ActorSheetQuickRoll[]; data?: Record<string, unknown> }, context?: { actorType?: string }): ActorCoreStatistics {
+export function actorCoreStatistics(sheet: { quickRolls?: ActorSheetQuickRoll[]; data?: Record<string, unknown>; defense?: unknown }, context?: { actorType?: string }): ActorCoreStatistics {
   const quickRolls = Array.isArray(sheet.quickRolls) ? sheet.quickRolls : [];
   const data = recordValue(sheet.data);
   const attributes = recordValue(data.attributes);
   const abilities = quickRolls
-    .filter((roll) => roll.id.startsWith("ability-"))
+    .filter((roll) => roll.id.startsWith("ability-") || roll.id.startsWith("aptitude-"))
     .map((roll) => {
-      const key = roll.id.slice("ability-".length);
+      const key = roll.id.slice(roll.id.indexOf("-") + 1);
       const save = quickRolls.find((candidate) => candidate.id === `save-${key}`);
       const score = numericValue(attributes[key], Number.NaN);
       const modifier = rollFormulaModifier(roll.formula);
@@ -319,7 +321,11 @@ export function actorCoreStatistics(sheet: { quickRolls?: ActorSheetQuickRoll[];
     : requiresReview
       ? `${armorName ?? "Derived Armor Class"}; legacy AC${Number.isFinite(legacyStoredValue) ? ` ${legacyStoredValue}` : ""} requires review${reviewReason ? `: ${reviewReason}` : ""}`
       : armorName;
-  const armorClass = Number.isFinite(armorClassValue)
+  const defense = recordValue(sheet.defense);
+  const defenseParts = Array.isArray(defense.parts) ? defense.parts.map(recordValue).map((part) => `${stringValue(part.label)} ${numericValue(part.value, 0)}`) : [];
+  const armorClass: ActorCoreArmorClass | undefined = typeof defense.value === "number"
+    ? { value: defense.value, name: "Defense", label: defenseParts.join(" · ") }
+    : Number.isFinite(armorClassValue)
     ? {
         value: armorClassValue,
         ...(armorClassLabel ? { label: armorClassLabel } : {}),
@@ -554,7 +560,7 @@ export function itemEquippedLabel(item: Item): string {
 }
 
 
-export function actorArmorClass(actor: Actor, items: Item[]): { value: number; label?: string } | undefined {
+export function actorArmorClass(actor: Actor, items: Item[]): Pick<ActorCoreArmorClass, "value" | "name" | "label"> | undefined {
   const storedArmorClass = numericValue(actor.data.armorClass, NaN);
   if (Number.isFinite(storedArmorClass)) return { value: storedArmorClass };
   if (actor.systemId !== "dnd-5e-srd") return undefined;
@@ -709,7 +715,7 @@ export function actorSheetItems(actor: Actor | undefined, items: Item[], spells?
 }
 
 export function actorActionOptions(actor: Actor, items: Item[], quickRolls?: ActorSheetQuickRoll[]): ActorActionOption[] {
-  if (actor.systemId === "stellar-frontiers") return stellarFrontiersActionOptions(actor, items);
+  if (actor.systemId === "stellar-frontiers") return stellarFrontiersActionOptions(actor, items, quickRolls);
   if (actor.systemId === "mystic-noir") return mysticNoirActionOptions(actor, items);
   if (actor.systemId === "dnd-5e-srd") return dnd5eSrdActionOptions(actor, items, quickRolls);
   return genericFantasyActionOptions(actor, items);
@@ -2267,13 +2273,21 @@ export function genericFantasyActionOptions(actor: Actor, items: Item[]): ActorA
 }
 
 
-export function stellarFrontiersActionOptions(actor: Actor, items: Item[]): ActorActionOption[] {
+export function stellarFrontiersActionOptions(actor: Actor, items: Item[], quickRolls?: ActorSheetQuickRoll[]): ActorActionOption[] {
+  // The sheet's own rolls include armor and conditions.
+  const sheetActions = quickRolls?.filter((roll) => /^(?:gear|talent)-/.test(roll.id) && items.some((item) => roll.id.includes(`-${item.id}-`)));
+  if (sheetActions?.length) return sheetActions.map(({ id, label, formula, metadata }) => ({
+    rollId: id, label, description: `${label}: ${formula}${recordValue(metadata).against === "defense" ? " vs Defense" : ""}`,
+  }));
   return items.filter((item) => item.actorId === actor.id).flatMap((item) => {
     const data = recordValue(item.data);
     const options: ActorActionOption[] = [];
     const prefix = item.type === "talent" ? "talent" : "gear";
     const aptitude = stringValue(data.aptitude);
     const damage = stringValue(data.damage);
+    const check = aptitude ? appendActionFormulaBonus("1d20", stellarFrontiersAptitudeModifier(actor, aptitude) + numericValue(data.attackBonus, 0)) : undefined;
+    if (damage && check) options.push({ rollId: `${prefix}-${item.id}-attack`, label: `${item.name} Attack`, description: `${item.name} Attack: ${check} vs Defense` });
+    if (data.contest === true && check) options.push({ rollId: `${prefix}-${item.id}-effect`, label: `${item.name} Effect`, description: `${item.name} Effect: ${check} vs Defense` });
     if (damage) options.push({ rollId: `${prefix}-${item.id}-damage`, label: `${item.name} Damage`, description: `${item.name} Damage: ${aptitude ? appendActionFormulaBonus(damage, stellarFrontiersAptitudeModifier(actor, aptitude)) : damage}` });
     const healingFormula = stringValue(data.healingFormula);
     if (healingFormula) options.push({ rollId: `${prefix}-${item.id}-healing`, label: `${item.name} Healing`, description: `${item.name} Healing: ${healingFormula}` });

@@ -14,6 +14,7 @@ import "./inspector-tabs.css";
 import { formatNumber } from "./sheet-format.js";
 
 import type { InspectorTab } from "./workspace-ui-constants.js";
+import { t } from "./i18n.js";
 export type { InspectorTab } from "./workspace-ui-constants.js";
 export const inspectorPanelNames: Record<InspectorTab, string> = {
   actors: "Actors", compendium: "Compendium", sessions: "Sessions", worlds: "Worlds", handouts: "Handouts", journal: "Journal", memory: "Canon", search: "Search", chat: "Chat", combat: "Combat", content: "Assets", plugins: "Plugins"
@@ -45,7 +46,7 @@ export function WorkspaceCampaignSwitcher({ campaigns, campaignId, onSelectCampa
   const selectedCampaign = campaigns.find((campaign) => campaign.id === campaignId);
   const switcher = useBoardDisclosure<HTMLDetailsElement>();
   const campaignNavigation = (
-    <nav className="campaign-list" aria-label="Campaigns">
+    <nav className="campaign-list" aria-label={t("Campaigns")}>
       {campaigns.map((campaign) => (
         <button
           className={campaign.id === campaignId ? "nav-item active" : "nav-item"}
@@ -65,7 +66,7 @@ export function WorkspaceCampaignSwitcher({ campaigns, campaignId, onSelectCampa
       <details className="campaign-switcher" ref={switcher.ref}>
         <summary aria-label={`Switch campaign: ${selectedCampaign?.name ?? "Choose campaign"}`} title={selectedCampaign?.name}>
           <Shield size={16} aria-hidden="true" />
-          <span><small>Campaign</small><strong>{selectedCampaign?.name ?? "Choose campaign"}</strong></span>
+          <span><small>{t("Campaign")}</small><strong>{selectedCampaign?.name ?? t("Choose campaign")}</strong></span>
           <ChevronDown size={15} aria-hidden="true" />
         </summary>
         {campaignNavigation}
@@ -149,21 +150,21 @@ function SceneTabs({
     return () => observer.disconnect();
   }, [sceneId, activeIndex, visibleScenes.length, canSelectPrepScenes, canQuickDeleteScenes]);
   return (
-    <div className="scene-tabs" role="group" aria-label="Scene navigation">
+    <div className="scene-tabs" role="group" aria-label={t("Scene navigation")}>
       {visibleScenes.map((scene, index) => {
         const backgroundAsset = scene.backgroundAssetId ? assetsById.get(scene.backgroundAssetId) : undefined;
         const sceneSelected = canSelectPrepScenes && selectedIds.has(scene.id);
         return (
           <Fragment key={scene.id}>
             {canQuickCreateScene && index === quickCreateSceneIndex && (
-              <button className="icon-button scene-tab-add" type="button" aria-label={`Add draft scene before ${scene.name}`} title={`Add draft scene before ${scene.name}`} onClick={() => onCreateScene(scene)}>
+              <button className="icon-button scene-tab-add" type="button" aria-label={t("Add draft scene before {0}", scene.name)} title={t("Add draft scene before {0}", scene.name)} onClick={() => onCreateScene(scene)}>
                 <Plus size={16} />
               </button>
             )}
             <div className={sceneTabWrapClass(canSelectPrepScenes, sceneSelected, canQuickDeleteScenes)}>
               {canSelectPrepScenes && (
                 <input
-                  aria-label={`Select scene ${scene.name}`}
+                  aria-label={t("Select scene {0}", scene.name)}
                   checked={sceneSelected}
                   className="scene-tab-select"
                   type="checkbox"
@@ -179,26 +180,26 @@ function SceneTabs({
                 {scene.folder && <small>{scene.folder}</small>}
               </button>
               {canQuickDeleteScenes && (
-                <button className="icon-button scene-tab-delete" type="button" aria-label={`Review deletion for scene ${scene.name}`} title={`Review deletion for ${scene.name}`} onClick={() => onDeleteScene(scene)}>
+                <button className="icon-button scene-tab-delete" type="button" aria-label={t("Review deletion for scene {0}", scene.name)} title={t("Review deletion for {0}", scene.name)} onClick={() => onDeleteScene(scene)}>
                   <Trash2 size={14} />
                 </button>
               )}
             </div>
-            {scene.id === sceneId && <WorkspaceLinkButton campaignId={scene.campaignId} kind="scene" id={scene.id} label="Copy scene link" />}
+            {scene.id === sceneId && <WorkspaceLinkButton campaignId={scene.campaignId} kind="scene" id={scene.id} label={t("Copy scene link")} />}
           </Fragment>
         );
       })}
       {canQuickCreateScene && showTrailingSceneCreateButton && (
-        <button className="icon-button scene-tab-add" type="button" aria-label="Add draft scene after newest scene" title="Add draft scene after newest scene" onClick={() => onCreateScene()}>
+        <button className="icon-button scene-tab-add" type="button" aria-label={t("Add draft scene after newest scene")} title={t("Add draft scene after newest scene")} onClick={() => onCreateScene()}>
           <Plus size={16} />
         </button>
       )}
       {visibleScenes.length === 0 && accessibleSceneCount === 0 && canQuickCreateScene && (
-        <button className="icon-button scene-tab-add" type="button" aria-label="Add draft scene" title="Add draft scene" onClick={() => onCreateScene()}>
+        <button className="icon-button scene-tab-add" type="button" aria-label={t("Add draft scene")} title={t("Add draft scene")} onClick={() => onCreateScene()}>
           <Plus size={16} />
         </button>
       )}
-      {visibleScenes.length === 0 && <span className="empty-state compact">No scenes match filters.</span>}
+      {visibleScenes.length === 0 && <span className="empty-state compact">{t("No scenes match filters.")}</span>}
     </div>
   );
 }
@@ -221,21 +222,21 @@ export function WorkspaceViewControls({
   shortPhone, contentWorkspace, inspectorVisible, prepScenePreview, chatUnreadCount,
   onToggleScenePreview, onToggleInspector
 }: WorkspaceViewControlsProps) {
-  const viewAction = inspectorVisible ? (shortPhone ? "Show scene" : "Hide inspector") : "Show inspector";
+  const viewAction = inspectorVisible ? (shortPhone ? t("Show scene") : t("Hide inspector")) : t("Show inspector");
   const targetsScene = shortPhone && inspectorVisible;
   return (
-    <div className="workspace-view-actions" aria-label="Workspace view">
+    <div className="workspace-view-actions" aria-label={t("Workspace view")}>
       {contentWorkspace && inspectorVisible && !shortPhone && (
         <button className={prepScenePreview ? "ghost-button active" : "ghost-button"} type="button" aria-controls="scene-workspace" aria-expanded={prepScenePreview} onClick={onToggleScenePreview}>
-          <MapIcon size={15} /> {prepScenePreview ? "Hide scene" : "Show scene"}
+          <MapIcon size={15} /> {prepScenePreview ? t("Hide scene") : t("Show scene")}
         </button>
       )}
       <button className="ghost-button inspector-toggle" type="button" aria-label={viewAction} title={viewAction} aria-controls={targetsScene ? "scene-workspace" : "workspace-inspector"} aria-expanded={targetsScene ? false : inspectorVisible} aria-describedby={!inspectorVisible && chatUnreadCount > 0 ? "inspector-chat-unread" : undefined} onClick={onToggleInspector}>
         {targetsScene ? <MapIcon size={17} /> : inspectorVisible ? <PanelRightClose size={17} /> : <PanelRightOpen size={17} />}
         <span className="inspector-toggle-label">{viewAction}</span>
         {!inspectorVisible && chatUnreadCount > 0 && <>
-          <span className="inspector-unread-badge" aria-hidden="true">Chat {formatNumber(chatUnreadCount)}</span>
-          <span id="inspector-chat-unread" className="sr-only">{formatNumber(chatUnreadCount)} unread chat {chatUnreadCount === 1 ? "message" : "messages"}</span>
+          <span className="inspector-unread-badge" aria-hidden="true">{t("Chat {0}", formatNumber(chatUnreadCount))}</span>
+          <span id="inspector-chat-unread" className="sr-only">{formatNumber(chatUnreadCount)} unread chat {chatUnreadCount === 1 ? t("message") : t("messages")}</span>
         </>}
       </button>
     </div>
@@ -262,7 +263,7 @@ export function WorkspaceInspectorTabs({ inspectorTabs, tab, chatUnreadCount, on
   const [available, setAvailable] = useState<number | undefined>(undefined);
   const [widths, setWidths] = useState<Record<string, number>>({});
   const [remembered, setRemembered] = useState<InspectorTab>();
-  const labels = (item: InspectorTab) => item === "chat" && chatUnreadCount ? "Chat (" + formatNumber(chatUnreadCount) + ")" : inspectorPanelNames[item];
+  const labels = (item: InspectorTab) => item === "chat" && chatUnreadCount ? `${t("Chat")} (${formatNumber(chatUnreadCount)})` : t(inspectorPanelNames[item]);
   const choicesKey = ordered.join(":");
   useLayoutEffect(() => {
     if (!row.current || !measurement.current) return;
@@ -302,7 +303,7 @@ export function WorkspaceInspectorTabs({ inspectorTabs, tab, chatUnreadCount, on
   };
   return (
     <div className="inspector-tab-bar" ref={row}>
-      <div className="tabs inspector-tabs" role="tablist" aria-label="Inspector panels" onKeyDownCapture={(event) => {
+      <div className="tabs inspector-tabs" role="tablist" aria-label={t("Inspector panels")} onKeyDownCapture={(event) => {
         if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
         const focused = (event.target as HTMLElement).closest("[role='tab']");
         const index = ordered.findIndex((item) => focused?.id === "inspector-tab-" + item);
@@ -319,7 +320,7 @@ export function WorkspaceInspectorTabs({ inspectorTabs, tab, chatUnreadCount, on
         })}
       </div>
       {overflow.length > 0 && (
-        <ActionMenu label="More inspector panels" className={inspectorMoreClassName} trigger={<>More <ChevronDown size={12} /></>}>
+        <ActionMenu label={t("More inspector panels")} className={inspectorMoreClassName} trigger={<>{t("More")} <ChevronDown size={12} /></>}>
           {(close) => overflow.map((item) => {
             const Icon = inspectorIcons[item];
             return <button className="ghost-button small" type="button" role="menuitem" key={item} onClick={() => {
@@ -335,7 +336,7 @@ export function WorkspaceInspectorTabs({ inspectorTabs, tab, chatUnreadCount, on
           const Icon = inspectorIcons[item];
           return <span key={item} data-measure={item}><Icon size={15} /> {labels(item)}</span>;
         })}
-        <span className={inspectorMoreClassName} data-measure="more">More <ChevronDown size={12} /></span>
+        <span className={inspectorMoreClassName} data-measure="more">{t("More")} <ChevronDown size={12} /></span>
       </div>
     </div>
   );
@@ -358,22 +359,22 @@ export function WorkspaceHeading({
   sessionPulseStatus, onlineParticipantLabel, onlineCount, sceneActive, localDemo
 }: WorkspaceHeadingProps) {
   const sharedTitle = campaignName === heading;
-  const campaign = <span aria-label="Current campaign">{campaignName ?? "No campaign selected"}</span>;
+  const campaign = <span aria-label={t("Current campaign")}>{campaignName ?? t("No campaign selected")}</span>;
   return (
     <div className="workspace-heading">
       <div className="eyebrow" title={sharedTitle ? workspaceEyebrow : [campaignName, workspaceEyebrow].filter(Boolean).join(" · ")}>
         {!sharedTitle && <>{campaign}<span aria-hidden="true"> · </span></>}{workspaceEyebrow}
       </div>
       <h1 title={heading} aria-label={sharedTitle ? heading : undefined}>{sharedTitle ? campaign : heading}</h1>
-      {localDemo ? <div className="session-pulse" role="status">Local demo · Only in this tab</div> :
-      <div className="session-pulse" data-connection-state={realtimeUiState} role="status" aria-live="polite" aria-atomic="true" aria-label={`Session connection: ${sessionPulseStatus}; ${onlineParticipantLabel}`}>
+      {localDemo ? <div className="session-pulse" role="status">{t("Local demo · Only in this tab")}</div> :
+      <div className="session-pulse" data-connection-state={realtimeUiState} role="status" aria-live="polite" aria-atomic="true" aria-label={t("Session connection: {0}; {1}", sessionPulseStatus, onlineParticipantLabel)}>
         <span aria-hidden="true" />
-        {sessionPulseStatus} · {formatNumber(onlineCount)} online
+        {t("{0} · {1} online", sessionPulseStatus, formatNumber(onlineCount))}
       </div>}
       {!localDemo && sceneActive !== undefined && (
         <div className={sceneActive ? "scene-visibility-badge live" : "scene-visibility-badge draft"} role="status">
           {sceneActive ? <Eye size={13} aria-hidden="true" /> : <PencilLine size={13} aria-hidden="true" />}
-          {sceneActive ? "Live to players" : "Draft preview"}
+          {sceneActive ? t("Live to players") : t("Draft preview")}
         </div>
       )}
     </div>

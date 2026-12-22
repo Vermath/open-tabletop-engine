@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { mkdir, readdir, rename, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { startApiRuntime, type ApiRuntime } from "@open-tabletop/api/runtime";
@@ -52,10 +53,13 @@ export async function startLocalHost(
   webRoot: string,
   retry: Retry,
   options: HostProfile | ((paths: DesktopDataPaths) => Promise<HostProfile>) = {},
-): Promise<{ web: WebStaticRuntime; api: ApiRuntime } | undefined> {
+): Promise<{ web: WebStaticRuntime; api: ApiRuntime; relayClientSecret: string } | undefined> {
   await Promise.all([paths.dataDir, paths.uploadDir, paths.pluginDir, paths.logsDir, paths.backupsDir]
     .map((path) => mkdir(path, { recursive: true })));
   const env = desktopRuntimeEnv(paths);
+  // Known only to this process and its API, and replaced on every launch.
+  const relayClientSecret = randomBytes(32).toString("hex");
+  env.OTTE_RELAY_CLIENT_SECRET = relayClientSecret;
   env.OTTE_ASSET_URL_SIGNING_SECRET = await ensureDesktopAssetSigningSecret(paths, env);
 
   // Bind first so cookie authentication trusts this profile's exact browser origin.
@@ -82,7 +86,7 @@ export async function startLocalHost(
     });
     await profile.markStarted?.();
     webOptions.apiBaseUrl = api.url;
-    return { web, api };
+    return { web, api, relayClientSecret };
   } catch (error) {
     // The caller owns neither listener until the profile is ready.
     const failures = await shutdownDesktopResources({ web, api });

@@ -70,7 +70,7 @@ export function CharacterPrintSheet({ actor, items, systemLabel, stats, sheet }:
     : hitDie ? [hitDie.size + " · " + pool(hitDie)] : [];
   const armor = stats?.armorClass ?? actorArmorClass(actor, carried);
   const vital = [
-    ["HP", pool(data.hp)], ["Armor Class", armor?.value], ["Initiative", roll(stats?.initiative)],
+    ["HP", pool(data.hp)], [armor?.name ?? "Armor Class", armor?.value], ["Initiative", roll(stats?.initiative)],
     ["Speed", stats?.speed !== undefined && stats.speed + " ft"],
     ["Proficiency", typeof data.proficiencyBonus === "number" && "+" + data.proficiencyBonus],
     ["Strain", pool(data.strain)], ["Composure", pool(data.composure)],

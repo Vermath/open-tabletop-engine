@@ -22,6 +22,7 @@ import { errorMessage, formatDateTime, formatNumber, numericValue, titleCaseLabe
 import { RetryableActionNotice, useRetryableAction } from "./retryable-action.js";
 import { TypedDamageCard, type TypedDamageApplyResult } from "./typed-damage-card.js";
 import type { EndConcentration } from "./concentration-review.js";
+import { t } from "./i18n.js";
 
 
 export function CombatPanel(props: RewardControls & { campaignId: string; currentUserId: string; sceneId?: string; combat?: Combat; recentCombats: Combat[]; auditLogs: AuditLog[]; actors: Actor[]; tokens: Token[]; portraits: ReadonlyMap<string, MapAsset>; onFocusCombatant(combatant: Combat["combatants"][number]): void; onStart(): Promise<void>; onPlanEncounter(): void; onNext(combat: Combat): Promise<void>; onPrevious(combat: Combat): Promise<void>; onEnd(combat: Combat): Promise<void>; onAwardPartyXp(total: number): Promise<void>; onAwardPartyGold(totalGp: number): Promise<void>; onRecordLoot(loot: string, note?: string): Promise<void>; canAwardRewards: boolean; onUpdateCombatant(combat: Combat, combatantId: string, patch: Partial<Combat["combatants"][number]>): Promise<void>; onConfirmAction(combat: Combat, action: CombatAction): Promise<void>; onRejectAction(combat: Combat, action: CombatAction): Promise<void>; onDefendAction(combat: Combat, action: CombatAction, input: StrikeDefenseInput): Promise<void>; onCombatUpdated(combat: Combat): void; onRefresh(): Promise<void>; onStatus(message: string): void; onRulesMutationApplied?(undo: DndRulesMutationUndoDescriptor): void; onTypedDamageApplied(result: TypedDamageApplyResult): void; onEndConcentration?: EndConcentration; onAdjustVitals(actor: Actor, kind: Dnd5eSrdCombatVitalsKind, amount: number, combat: Combat): Promise<void>; onAddCombatant(combat: Combat, token: Token, initiative: number): Promise<void>; onRemoveCombatant(combat: Combat, combatantId: string): Promise<void>; onSpendLegendaryAction: SpendLegendary; canManage: boolean; canManageEffects: boolean; canPreviewEffects: boolean; canAdjustVitals: boolean; vitalsDisabledReason: string; canManageRoster: boolean; rosterDisabledReason: string; canManageLegendaryActions: boolean; legendaryActionsDisabledReason: string }) {
@@ -90,25 +91,25 @@ export function CombatPanel(props: RewardControls & { campaignId: string; curren
     <div className="panel-stack">
       <header className="panel-hero combat-hero">
         <div>
-          <div className="section-title">Combat</div>
-          <h2>{props.combat ? `Round ${formatNumber(props.combat.round)}` : "No Active Combat"}</h2>
-          {activeCombatant && <p className="panel-subtitle">{activeCombatant.name} is up</p>}
+          <div className="section-title">{t("Combat")}</div>
+          <h2>{props.combat ? t("Round {0}", formatNumber(props.combat.round)) : t("No Active Combat")}</h2>
+          {activeCombatant && <p className="panel-subtitle">{t("{0} is up", activeCombatant.name)}</p>}
         </div>
       </header>
       <RetryableActionNotice operation={action.operation} onRetry={action.retryAction ? () => void action.retryAction?.() : undefined} onDismiss={action.clearAction} />
       {props.combat ? (
         <>
-          <p className="panel-status-line" aria-label="Combat summary">
-            <span>{formatNumber(combatants.length)} combatants</span>
-            <span>{formatNumber(defeatedCount)} defeated</span>
-            {readyCount > 0 && <span>{formatNumber(readyCount)} ready</span>}
+          <p className="panel-status-line" aria-label={t("Combat summary")}>
+            <span>{t("{0} combatants", formatNumber(combatants.length))}</span>
+            <span>{t("{0} defeated", formatNumber(defeatedCount))}</span>
+            {readyCount > 0 && <span>{t("{0} ready", formatNumber(readyCount))}</span>}
           </p>
           {props.canManage && activeCombatant && <MonsterRecharge combat={props.combat} actor={combatantActor(activeCombatant)} />}
           {pendingActions.length > 0 && (
-            <section ref={reviewPanel} tabIndex={-1} className="admin-list" aria-label="Pending combat actions">
-              <div className="section-title">Pending GM Confirmation</div>
+            <section ref={reviewPanel} tabIndex={-1} className="admin-list" aria-label={t("Pending combat actions")}>
+              <div className="section-title">{t("Pending GM Confirmation")}</div>
               {props.canManage && hasCurrentCombatReview(props.combat) && (
-                <p>Changing the turn{pendingActions.length > 1 ? " or rejecting an older review" : ""} expires the current review.</p>
+                <p>Changing the turn{pendingActions.length > 1 ? t(" or rejecting an older review") : ""} expires the current review.</p>
               )}
               {pendingActions.map((action) => {
                 const actionPending = pendingControls.has(`action:${action.id}`);
@@ -126,7 +127,7 @@ export function CombatPanel(props: RewardControls & { campaignId: string; curren
                         <span>{action.actorName}</span>
                         <strong>{action.actionLabel}</strong>
                       </div>
-                      <span className="status-pill">{staleAction ? "Combat changed" : waitingForDefense ? "Defense needed" : "pending"}</span>
+                      <span className="status-pill">{staleAction ? t("Combat changed") : waitingForDefense ? t("Defense needed") : t("pending")}</span>
                     </div>
                     {strike ? <>
                       <p>{[strike.target, strike.outcome, strike.amount, strike.hp].filter(Boolean).join(" · ")}</p>
@@ -137,8 +138,8 @@ export function CombatPanel(props: RewardControls & { campaignId: string; curren
                       <small key={index}>{roll.label} · {roll.formula} = {roll.total}</small>)}
                     {receipt?.costs.map((cost, index) => <small key={index}>{cost}</small>)}
                     {split && <small>{split}</small>}
-                    {savage && <small>Savage Attacker · {savage} · Adjusted damage before defenses</small>}
-                    {staleAction && !defense && <p role="status">This review has expired. {props.canManage ? "Reject it and request a new action if needed." : "Ask the GM to reject it before trying again."}</p>}
+                    {savage && <small>{t("Savage Attacker · {0} · Adjusted damage before defenses", savage)}</small>}
+                    {staleAction && !defense && <p role="status">This review has expired. {props.canManage ? t("Reject it and request a new action if needed.") : t("Ask the GM to reject it before trying again.")}</p>}
                     {defense && props.combat && <StrikeDefenseCard
                       key={JSON.stringify([props.currentUserId, props.combat.updatedAt, action.id, decideForPlayer])}
                       defense={defense} decideForPlayer={decideForPlayer} busy={actionPending} stale={staleAction}
@@ -149,15 +150,15 @@ export function CombatPanel(props: RewardControls & { campaignId: string; curren
                     {(!defense || props.canManage) && <>
                       <div className="admin-meta">
                         <span>{action.targetActorIds.length} target{action.targetActorIds.length === 1 ? "" : "s"}</span>
-                        {action.consumeResources && !receipt?.costs.length && !defense && <span>resource use requested</span>}
-                        <span>{action.applyEffect ? "effect previewed" : "roll only"}</span>
+                        {action.consumeResources && !receipt?.costs.length && !defense && <span>{t("resource use requested")}</span>}
+                        <span>{action.applyEffect ? t("effect previewed") : t("roll only")}</span>
                       </div>
                       <div className="admin-actions">
                         <button className="ghost-button" onClick={() => runPendingControl(`action:${action.id}`, `Reject ${action.actionLabel}`, () => props.onRejectAction(props.combat!, action))} disabled={!props.canManage || actionPending}>
-                          <X size={14} /> Reject
+                          <X size={14} /> {t("Reject")}
                         </button>
                         <button className="primary-button" onClick={() => runPendingControl(`action:${action.id}`, `Confirm ${action.actionLabel}`, () => props.onConfirmAction(props.combat!, action))} disabled={!props.canManage || actionPending || waitingForDefense || staleAction}>
-                          <Check size={14} /> Confirm
+                          <Check size={14} /> {t("Confirm")}
                         </button>
                       </div>
                     </>}
@@ -176,7 +177,7 @@ export function CombatPanel(props: RewardControls & { campaignId: string; curren
             disabledReason={props.rosterDisabledReason}
             onAdd={props.onAddCombatant}
           />
-          <div className="combatant-list" role="list" aria-label="Initiative order">
+          <div className="combatant-list" role="list" aria-label={t("Initiative order")}>
             {combatants.map((combatant, index) => {
               const isTurn = combatant.id === activeCombatant?.id;
               const expanded = expandedCombatantId === combatant.id;
@@ -194,7 +195,7 @@ export function CombatPanel(props: RewardControls & { campaignId: string; curren
                 <div className={`combatant-row ${isTurn ? "current" : ""} ${combatant.defeated ? "defeated" : ""}`} role="listitem" key={combatant.id}>
                   <div className="combatant-row-main">
                     <span className="combatant-order" aria-hidden="true">{isTurn ? <ChevronRight size={14} /> : formatNumber(index + 1)}</span>
-                    <button className="combatant-focus" type="button" title="Select this token on the board" onClick={() => props.onFocusCombatant(combatant)}>
+                    <button className="combatant-focus" type="button" title={t("Select this token on the board")} onClick={() => props.onFocusCombatant(combatant)}>
                       <Portrait compact name={combatant.name} src={portrait?.src} adversary={token?.disposition === "hostile"} />
                       <span className="combatant-name">
                         <strong>{combatant.name}</strong>
@@ -213,7 +214,7 @@ export function CombatPanel(props: RewardControls & { campaignId: string; curren
                       <CombatantDraftInput
                         ariaLabel={`${combatant.name} initiative`}
                         className="combatant-initiative"
-                        title="Initiative"
+                        title={t("Initiative")}
                         type="number"
                         value={String(combatant.initiative)}
                         disabled={!props.canManage}
@@ -221,9 +222,9 @@ export function CombatPanel(props: RewardControls & { campaignId: string; curren
                         onError={props.onStatus}
                       />
                     ) : (
-                      <span className="combatant-initiative combatant-initiative-static" title="Initiative">{formatNumber(combatant.initiative)}</span>
+                      <span className="combatant-initiative combatant-initiative-static" title={t("Initiative")}>{formatNumber(combatant.initiative)}</span>
                     )}
-                    <button className="icon-button combatant-expand" type="button" aria-expanded={expanded} aria-label={`${combatant.name} details`} onClick={() => setExpandedCombatantId(expanded ? "" : combatant.id)}>
+                    <button className="icon-button combatant-expand" type="button" aria-expanded={expanded} aria-label={t("{0} details", combatant.name)} onClick={() => setExpandedCombatantId(expanded ? "" : combatant.id)}>
                       <ChevronDown className={expanded ? "open" : ""} size={14} />
                     </button>
                   </div>
@@ -231,47 +232,47 @@ export function CombatPanel(props: RewardControls & { campaignId: string; curren
                     <div className="combatant-detail">
                       <div className="combatant-controls">
                         <label>
-                          <span>Readiness</span>
-                          <select aria-label={`${combatant.name} readiness`} value={combatant.readiness ?? "normal"} disabled={!props.canManage || readinessPending} onChange={(event) => runPendingControl(`combatant:${combatant.id}:readiness`, `Update ${combatant.name} readiness`, () => props.onUpdateCombatant(props.combat!, combatant.id, { readiness: event.target.value as NonNullable<typeof combatant.readiness> }))}>
-                            <option value="normal">Normal turn</option>
-                            <option value="ready">Ready action</option>
-                            <option value="delayed">Delayed turn</option>
+                          <span>{t("Readiness")}</span>
+                          <select aria-label={t("{0} readiness", combatant.name)} value={combatant.readiness ?? "normal"} disabled={!props.canManage || readinessPending} onChange={(event) => runPendingControl(`combatant:${combatant.id}:readiness`, `Update ${combatant.name} readiness`, () => props.onUpdateCombatant(props.combat!, combatant.id, { readiness: event.target.value as NonNullable<typeof combatant.readiness> }))}>
+                            <option value="normal">{t("Normal turn")}</option>
+                            <option value="ready">{t("Ready action")}</option>
+                            <option value="delayed">{t("Delayed turn")}</option>
                           </select>
                         </label>
                         <label>
-                          <span>Conditions</span>
-                          <CombatantDraftInput ariaLabel={`${combatant.name} combat conditions`} placeholder="prone, stunned" value={formatCombatantConditions(combatant)} disabled={!props.canManage} onCommit={(value) => props.onUpdateCombatant(props.combat!, combatant.id, { conditions: parseCombatantConditions(value) })} onError={props.onStatus} />
+                          <span>{t("Conditions")}</span>
+                          <CombatantDraftInput ariaLabel={`${combatant.name} combat conditions`} placeholder={t("prone, stunned")} value={formatCombatantConditions(combatant)} disabled={!props.canManage} onCommit={(value) => props.onUpdateCombatant(props.combat!, combatant.id, { conditions: parseCombatantConditions(value) })} onError={props.onStatus} />
                         </label>
                         <label>
-                          <span>Successes</span>
+                          <span>{t("Successes")}</span>
                           <CombatantDraftInput ariaLabel={`${combatant.name} death save successes`} type="number" min={0} max={3} value={String(combatant.deathSaveSuccesses ?? 0)} disabled={!props.canManage} onCommit={(value) => props.onUpdateCombatant(props.combat!, combatant.id, { deathSaveSuccesses: boundedCombatCounter(value) })} onError={props.onStatus} />
                         </label>
                         <label>
-                          <span>Failures</span>
+                          <span>{t("Failures")}</span>
                           <CombatantDraftInput ariaLabel={`${combatant.name} death save failures`} type="number" min={0} max={3} value={String(combatant.deathSaveFailures ?? 0)} disabled={!props.canManage} onCommit={(value) => props.onUpdateCombatant(props.combat!, combatant.id, { deathSaveFailures: boundedCombatCounter(value) })} onError={props.onStatus} />
                         </label>
                       </div>
                       <div className="combatant-flags">
                         <label className="inline-check">
                           <input type="checkbox" checked={combatant.defeated} disabled={!props.canManage || defeatedPending} onChange={(event) => runPendingControl(`combatant:${combatant.id}:defeated`, `Update ${combatant.name} defeated state`, () => props.onUpdateCombatant(props.combat!, combatant.id, { defeated: event.target.checked }))} />
-                          <span>Defeated</span>
+                          <span>{t("Defeated")}</span>
                         </label>
                         <label className="inline-check">
                           <input type="checkbox" checked={combatant.resourceUsed ?? false} disabled={!props.canManage || resourcePending} onChange={(event) => runPendingControl(`combatant:${combatant.id}:resource`, `Update ${combatant.name} resource use`, () => props.onUpdateCombatant(props.combat!, combatant.id, { resourceUsed: event.target.checked }))} />
-                          <span>{combatant.resourceLabel ? `${combatant.resourceLabel} used` : "Resource used"}</span>
+                          <span>{combatant.resourceLabel ? t("{0} used", combatant.resourceLabel) : t("Resource used")}</span>
                         </label>
                       </div>
-                      <p className="panel-status-line" aria-label={`${combatant.name} combat state`}>
-                        {combatant.surprised && <span>Surprised at combat start</span>}
-                        <span>Death saves {combatant.deathSaveSuccesses ?? 0}/3 - {combatant.deathSaveFailures ?? 0}/3</span>
+                      <p className="panel-status-line" aria-label={t("{0} combat state", combatant.name)}>
+                        {combatant.surprised && <span>{t("Surprised at combat start")}</span>}
+                        <span>{t("Death saves {0}/3 - {1}/3", combatant.deathSaveSuccesses ?? 0, combatant.deathSaveFailures ?? 0)}</span>
                         {combatant.deathSaveOutcome && <span>{titleCaseLabel(combatant.deathSaveOutcome)}</span>}
-                        {combatant.resourceSpent && <span>{combatant.resourceLabel ?? "Resource"} depleted</span>}
+                        {combatant.resourceSpent && <span>{combatant.resourceLabel ?? t("Resource")} depleted</span>}
                         {combatantConditionTimingLabels(combatant).map((label) => (
                           <span key={`${combatant.id}-${label}`}>{label}</span>
                         ))}
                       </p>
                       {actor?.systemId === "dnd-5e-srd" && (
-                        <section className="combatant-vitals-tools" aria-label={`${combatant.name} hit point tools`}>
+                        <section className="combatant-vitals-tools" aria-label={t("{0} hit point tools", combatant.name)}>
                           <CombatVitalsControls
                             actor={actor}
                             combat={props.combat!}
@@ -290,10 +291,10 @@ export function CombatPanel(props: RewardControls & { campaignId: string; curren
                         className="ghost-button small combatant-remove"
                         type="button"
                         disabled={!props.canManageRoster || pendingControls.has(`combatant:${combatant.id}:remove`)}
-                        title={props.canManageRoster ? `Remove ${combatant.name} from combat` : props.rosterDisabledReason}
+                        title={props.canManageRoster ? t("Remove {0} from combat", combatant.name) : props.rosterDisabledReason}
                         onClick={() => runPendingControl(`combatant:${combatant.id}:remove`, `Remove ${combatant.name} from combat`, () => props.onRemoveCombatant(props.combat!, combatant.id))}
                       >
-                        <Trash2 size={14} /> Remove from combat
+                        <Trash2 size={14} /> {t("Remove from combat")}
                       </button>
                     </div>
                   )}
@@ -302,50 +303,50 @@ export function CombatPanel(props: RewardControls & { campaignId: string; curren
             })}
           </div>
           {props.canManage && (
-            <div className="combat-turn-controls" role="group" aria-label="Turn controls">
+            <div className="combat-turn-controls" role="group" aria-label={t("Turn controls")}>
               <button className="ghost-button" type="button" onClick={() => runPendingControl(`turn:${props.combat!.id}`, "Move to the previous turn", () => props.onPrevious(props.combat!))} disabled={!canGoPrevious || turnPending}>
-                <ChevronLeft size={14} /> Prev
+                <ChevronLeft size={14} /> {t("Prev")}
               </button>
               <button className="primary-button combat-next-turn" type="button" onClick={() => runPendingControl(`turn:${props.combat!.id}`, "Move to the next turn", () => props.onNext(props.combat!))} disabled={combatants.length === 0 || turnPending}>
-                Next turn <ChevronRight size={14} />
+                {t("Next turn")} <ChevronRight size={14} />
               </button>
               <button
                 className={endConfirmationId === props.combat.id ? "danger-button" : "ghost-button"}
                 type="button"
-                aria-label={endConfirmationId === props.combat.id ? "Confirm end combat" : "End combat"}
+                aria-label={endConfirmationId === props.combat.id ? t("Confirm end combat") : t("End combat")}
                 onClick={() => requestCombatEnd(props.combat!)}
                 disabled={turnPending}
               >
-                <X size={14} /> {endConfirmationId === props.combat.id ? "Confirm end" : "End"}
+                <X size={14} /> {endConfirmationId === props.combat.id ? t("Confirm end") : t("End")}
               </button>
             </div>
           )}
           {props.canAwardRewards && (
-            <div className="combat-reward-controls" aria-label="Combat rewards">
+            <div className="combat-reward-controls" aria-label={t("Combat rewards")}>
               <EncounterRewards key={props.combat.id} combat={props.combat} controls={props} />
               <form className="xp-award" onSubmit={(event) => { event.preventDefault(); const input = event.currentTarget.elements.namedItem("party-xp-award") as HTMLInputElement; const amount = Number(input.value); if (Number.isFinite(amount) && amount > 0) runPendingControl("reward:xp", "Award party XP", async () => { await props.onAwardPartyXp(amount); input.value = ""; }); }}>
-                <input name="party-xp-award" aria-label="Party XP award" type="number" placeholder="XP" />
-                <button className="ghost-button small" type="submit" disabled={pendingControls.has("reward:xp")}>Split XP</button>
+                <input name="party-xp-award" aria-label={t("Party XP award")} type="number" placeholder={t("XP")} />
+                <button className="ghost-button small" type="submit" disabled={pendingControls.has("reward:xp")}>{t("Split XP")}</button>
               </form>
-              <form className="xp-award" aria-label="Party gold award" onSubmit={(event) => { event.preventDefault(); const input = event.currentTarget.elements.namedItem("party-gp-award") as HTMLInputElement; const amount = Number(input.value); if (Number.isFinite(amount) && amount > 0) runPendingControl("reward:gp", "Award party gold", async () => { await props.onAwardPartyGold(amount); input.value = ""; }); }}>
-                <input name="party-gp-award" aria-label="Party gold award" type="number" placeholder="GP" />
-                <button className="ghost-button small" type="submit" disabled={pendingControls.has("reward:gp")}>Split GP</button>
+              <form className="xp-award" aria-label={t("Party gold award")} onSubmit={(event) => { event.preventDefault(); const input = event.currentTarget.elements.namedItem("party-gp-award") as HTMLInputElement; const amount = Number(input.value); if (Number.isFinite(amount) && amount > 0) runPendingControl("reward:gp", "Award party gold", async () => { await props.onAwardPartyGold(amount); input.value = ""; }); }}>
+                <input name="party-gp-award" aria-label={t("Party gold award")} type="number" placeholder={t("GP")} />
+                <button className="ghost-button small" type="submit" disabled={pendingControls.has("reward:gp")}>{t("Split GP")}</button>
               </form>
-              <form className="xp-award combat-loot-award" aria-label="Combat loot award" onSubmit={(event) => { event.preventDefault(); const lootInput = event.currentTarget.elements.namedItem("combat-loot-award") as HTMLInputElement; const noteInput = event.currentTarget.elements.namedItem("combat-loot-note") as HTMLInputElement; if (lootInput.value.trim()) runPendingControl("reward:loot", "Record combat loot", async () => { await props.onRecordLoot(lootInput.value, noteInput.value); lootInput.value = ""; noteInput.value = ""; }); }}>
-                <input name="combat-loot-award" aria-label="Combat loot items" type="text" placeholder="Loot (comma separated)" />
-                <input name="combat-loot-note" aria-label="Combat loot note" type="text" placeholder="Source or note" />
-                <button className="ghost-button small" type="submit" disabled={pendingControls.has("reward:loot")}>Record loot</button>
+              <form className="xp-award combat-loot-award" aria-label={t("Combat loot award")} onSubmit={(event) => { event.preventDefault(); const lootInput = event.currentTarget.elements.namedItem("combat-loot-award") as HTMLInputElement; const noteInput = event.currentTarget.elements.namedItem("combat-loot-note") as HTMLInputElement; if (lootInput.value.trim()) runPendingControl("reward:loot", "Record combat loot", async () => { await props.onRecordLoot(lootInput.value, noteInput.value); lootInput.value = ""; noteInput.value = ""; }); }}>
+                <input name="combat-loot-award" aria-label={t("Combat loot items")} type="text" placeholder={t("Loot (comma separated)")} />
+                <input name="combat-loot-note" aria-label={t("Combat loot note")} type="text" placeholder={t("Source or note")} />
+                <button className="ghost-button small" type="submit" disabled={pendingControls.has("reward:loot")}>{t("Record loot")}</button>
               </form>
             </div>
           )}
           {(props.combat.rewards?.length ?? 0) > 0 && (
-            <section className="admin-list combat-reward-history" aria-label="Combat reward history">
-              <div className="section-title">Rewards &amp; loot history</div>
+            <section className="admin-list combat-reward-history" aria-label={t("Combat reward history")}>
+              <div className="section-title">{t("Rewards & loot history")}</div>
               {[...(props.combat.rewards ?? [])].reverse().map((reward) => (
                 <article className="operator-item admin-item" key={reward.id}>
                   <div className="combatant-header">
                     <strong>{combatRewardSummary(reward)}</strong>
-                    <span className="status-pill">recorded</span>
+                    <span className="status-pill">{t("recorded")}</span>
                   </div>
                   {reward.loot.length > 0 && <p>{reward.loot.join(", ")}</p>}
                   {reward.note && <p>{reward.note}</p>}
@@ -376,10 +377,10 @@ export function CombatPanel(props: RewardControls & { campaignId: string; curren
             onStatus={props.onStatus}
             onRulesMutationApplied={props.onRulesMutationApplied}
           />
-          <details className="create-drawer diagnostics-drawer" aria-label="Combat audit">
-            <summary><ScrollText size={15} /> Combat audit <strong>{formatNumber(props.auditLogs.length)}</strong></summary>
+          <details className="create-drawer diagnostics-drawer" aria-label={t("Combat audit")}>
+            <summary><ScrollText size={15} /> {t("Combat audit")} <strong>{formatNumber(props.auditLogs.length)}</strong></summary>
             {props.auditLogs.length === 0 ? (
-              <div className="empty-state compact">No combat audit entries loaded.</div>
+              <div className="empty-state compact">{t("No combat audit entries loaded.")}</div>
             ) : (
               props.auditLogs.slice(0, 5).map((entry) => (
                 <article className="operator-item admin-item" key={entry.id}>
@@ -393,33 +394,33 @@ export function CombatPanel(props: RewardControls & { campaignId: string; curren
         </>
       ) : (
         <>
-          <section className="combat-empty-state" aria-label="Review scene combatants">
+          <section className="combat-empty-state" aria-label={t("Review scene combatants")}>
             <div>
               <Swords size={18} />
               <div>
-                <strong>Review combatants first</strong>
-                <p>Confirm participants and initiative before round 1.</p>
+                <strong>{t("Review combatants first")}</strong>
+                <p>{t("Confirm participants and initiative before round 1.")}</p>
               </div>
             </div>
             {props.canManage && (
               <div className="button-row">
                 <button className="primary-button" onClick={() => runPendingControl("combat:start", "Start combat", props.onStart)} disabled={startPending}>
-                  <Swords size={15} /> {startPending ? "Opening..." : "Review combatants"}
+                  <Swords size={15} /> {startPending ? t("Opening...") : t("Review combatants")}
                 </button>
                 <button className="ghost-button" type="button" onClick={props.onPlanEncounter}>
-                  <Swords size={15} /> Plan encounter
+                  <Swords size={15} /> {t("Plan encounter")}
                 </button>
               </div>
             )}
           </section>
           {props.recentCombats.length > 0 && (
-            <details className="create-drawer diagnostics-drawer" aria-label="Ended combat recap">
-              <summary><ScrollText size={15} /> Recent combats <strong>{formatNumber(props.recentCombats.length)}</strong></summary>
+            <details className="create-drawer diagnostics-drawer" aria-label={t("Ended combat recap")}>
+              <summary><ScrollText size={15} /> {t("Recent combats")} <strong>{formatNumber(props.recentCombats.length)}</strong></summary>
               {props.recentCombats.map((combat) => (
                 <article className="operator-item admin-item" key={combat.id}>
-                  <strong>Round {combat.round}</strong>
+                  <strong>{t("Round {0}", combat.round)}</strong>
                   <span>{formatDateTime(combat.updatedAt)}</span>
-                  <p>{combat.combatants.length} combatants, {combat.combatants.filter((combatant) => combatant.defeated).length} defeated, {combat.actions?.filter((action) => action.status === "confirmed").length ?? 0} confirmed actions, {combat.rewards?.length ?? 0} reward records</p>
+                  <p>{combat.combatants.length} combatants, {combat.combatants.filter((combatant) => combatant.defeated).length} defeated, {(combat.olderConfirmedActions ?? 0) + (combat.actions?.filter((action) => action.status === "confirmed").length ?? 0)} confirmed actions, {combat.rewards?.length ?? 0} reward records</p>
                   {props.canAwardRewards && <EncounterRewards combat={combat} controls={props} />}
                   {(combat.rewards?.length ?? 0) > 0 && <p>{combat.rewards!.map(combatRewardSummary).join("; ")}</p>}
                 </article>
@@ -444,16 +445,16 @@ function LegendaryTracker({ panel, combat }: { panel: Parameters<typeof CombatPa
     onSpend={panel.onSpendLegendaryAction}
     onStrike={(use) => setReceipts((current) => [...current.filter((row) => row.id !== use.id), use])}
   />;
-  return <section className="admin-list legendary-action-prompts" aria-label="Legendary action opportunities">
-    <div className="section-title">Between-turn legendary actions</div>
+  return <section className="admin-list legendary-action-prompts" aria-label={t("Legendary action opportunities")}>
+    <div className="section-title">{t("Between-turn legendary actions")}</div>
     {prompts.map(card)}
     {panel.canManageLegendaryActions && receipts.map((use) => <LegendaryStrikeReview key={use.id} use={use}
       actors={panel.actors} viewerId={panel.currentUserId} sceneId={panel.sceneId} tokens={panel.tokens}
       canApply={panel.canAdjustVitals} onApplied={panel.onTypedDamageApplied} onEndConcentration={panel.onEndConcentration}
       close={() => setReceipts((current) => current.filter((row) => row.id !== use.id))} />)}
     {closing && <details className="create-drawer" key={closing.id}>
-      <summary>{closing.actorName} · Last chance before recharge</summary>
-      <p>Use only as {combat.combatants[combat.turnIndex]?.name} finishes. Advancing to {closing.actorName} refreshes the pool.</p>
+      <summary>{t("{0} · Last chance before recharge", closing.actorName)}</summary>
+      <p>{t("Use only as {0} finishes. Advancing to {1} refreshes the pool.", combat.combatants[combat.turnIndex]?.name, closing.actorName)}</p>
       {card(closing)}
     </details>}
   </section>;
@@ -507,38 +508,38 @@ export function LegendaryActionPromptCard(props: {
   };
 
   if (props.prompt.spentOption) return <p role="status">
-    {props.prompt.actorName} used {props.prompt.spentOption}. {props.prompt.remainingUses} uses left for later turns.
+    {t("{0} used {1}. {2} uses left for later turns.", props.prompt.actorName, props.prompt.spentOption, props.prompt.remainingUses)}
   </p>;
   const previous = props.combat.combatants[props.prompt.afterTurnIndex];
   return (
-    <article className="operator-item admin-item legendary-action-prompt" aria-label={`${props.prompt.actorName} legendary action prompt`}>
+    <article className="operator-item admin-item legendary-action-prompt" aria-label={t("{0} legendary action prompt", props.prompt.actorName)}>
       <div className="combatant-header">
         <strong>{props.prompt.actorName}</strong>
-        <span className="status-pill">Legendary action available ({formatNumber(props.prompt.remainingUses)}/{formatNumber(props.prompt.maximumUses)})</span>
+        <span className="status-pill">{t("Legendary action available ({0}/{1})", formatNumber(props.prompt.remainingUses), formatNumber(props.prompt.maximumUses))}</span>
       </div>
-      {!props.prompt.atTurnEnd && previous && <small>After {previous.name} · one option for this turn</small>}
+      {!props.prompt.atTurnEnd && previous && <small>{t("After {0} · one option for this turn", previous.name)}</small>}
       <form className="rest-choice-grid" onSubmit={(event) => { event.preventDefault(); void spend(); }}>
         <label>
-          <span>Reviewed option</span>
-          <select aria-label={`${props.prompt.actorName} legendary action option`} value={selectedOption} disabled={!props.canSpend || pending || props.prompt.options.length === 0} onChange={(event) => { setOptionName(event.target.value); setChoices({ inLair: choices.inLair }); setError(""); }}>
+          <span>{t("Reviewed option")}</span>
+          <select aria-label={t("{0} legendary action option", props.prompt.actorName)} value={selectedOption} disabled={!props.canSpend || pending || props.prompt.options.length === 0} onChange={(event) => { setOptionName(event.target.value); setChoices({ inLair: choices.inLair }); setError(""); }}>
             {props.prompt.options.length === 0
-              ? <option value="">No structured options</option>
+              ? <option value="">{t("No structured options")}</option>
               : props.prompt.options.map((option) => <option key={option} value={option}>{option}</option>)}
           </select>
         </label>
         <LegendaryChoicesEditor prompt={props.prompt} option={selectedOption} targets={targets} choices={choices}
           disabled={!props.canSpend || pending} change={(next) => { setChoices(next); setError(""); }} />
         <label>
-          <span>Uses spent</span>
-          <input aria-label={`${props.prompt.actorName} legendary action cost`} type="number" inputMode="numeric" min={1} max={props.prompt.remainingUses} step={1} value={strike ? "1" : cost} disabled={!props.canSpend || pending || !!strike} onChange={(event) => { setCost(event.target.value); setError(""); }} />
+          <span>{t("Uses spent")}</span>
+          <input aria-label={t("{0} legendary action cost", props.prompt.actorName)} type="number" inputMode="numeric" min={1} max={props.prompt.remainingUses} step={1} value={strike ? "1" : cost} disabled={!props.canSpend || pending || !!strike} onChange={(event) => { setCost(event.target.value); setError(""); }} />
         </label>
-        <button className="ghost-button" type="submit" disabled={!props.canSpend || pending || !selectedOption || !!invalidTarget} title={props.canSpend ? "Record this reviewed legendary-action use" : props.disabledReason}>
-          <Swords size={14} /> {pending ? "Recording…" : strike ? "Spend 1 and roll " + strike.name : "Record use"}
+        <button className="ghost-button" type="submit" disabled={!props.canSpend || pending || !selectedOption || !!invalidTarget} title={props.canSpend ? t("Record this reviewed legendary-action use") : props.disabledReason}>
+          <Swords size={14} /> {pending ? t("Recording…") : strike ? "Spend 1 and roll " + strike.name : t("Record use")}
         </button>
       </form>
-      {!strike && <small>Reviewed/manual: choose targets and resolve the option at the table. Record one use unless the table rules otherwise.</small>}
+      {!strike && <small>{t("Reviewed/manual: choose targets and resolve the option at the table. Record one use unless the table rules otherwise.")}</small>}
       {!props.canSpend && <p className="account-summary">{props.disabledReason}</p>}
-      {error && <p className="creator-error" role="alert">Legendary action failed: {error}</p>}
+      {error && <p className="creator-error" role="alert">{t("Legendary action failed: {0}", error)}</p>}
     </article>
   );
 }
@@ -577,16 +578,16 @@ export function CombatVitalsControls(props: {
   };
 
   return (
-    <div className="combat-vitals-controls" aria-label={`${props.actor.name} healing and temporary hit points`}>
+    <div className="combat-vitals-controls" aria-label={t("{0} healing and temporary hit points", props.actor.name)}>
       <form onSubmit={(event) => { event.preventDefault(); void submit("healing", healing); }}>
-        <label><span>Healing</span><input aria-label={`${props.actor.name} healing amount`} type="number" min={1} step={1} value={healing} disabled={!props.canAdjust || Boolean(pending)} onChange={(event) => setHealing(event.target.value)} /></label>
-        <button className="ghost-button small" type="submit" disabled={!props.canAdjust || Boolean(pending)} title={props.canAdjust ? "Apply server-authoritative healing" : props.disabledReason}><HeartPulse size={14} /> {pending === "healing" ? "Healing…" : "Heal"}</button>
+        <label><span>{t("Healing")}</span><input aria-label={t("{0} healing amount", props.actor.name)} type="number" min={1} step={1} value={healing} disabled={!props.canAdjust || Boolean(pending)} onChange={(event) => setHealing(event.target.value)} /></label>
+        <button className="ghost-button small" type="submit" disabled={!props.canAdjust || Boolean(pending)} title={props.canAdjust ? t("Apply server-authoritative healing") : props.disabledReason}><HeartPulse size={14} /> {pending === "healing" ? t("Healing…") : t("Heal")}</button>
       </form>
       <form onSubmit={(event) => { event.preventDefault(); void submit("temporaryHitPoints", temporaryHitPoints); }}>
-        <label><span>Temporary HP</span><input aria-label={`${props.actor.name} temporary hit points`} type="number" min={1} step={1} value={temporaryHitPoints} disabled={!props.canAdjust || Boolean(pending)} onChange={(event) => setTemporaryHitPoints(event.target.value)} /></label>
-        <button className="ghost-button small" type="submit" disabled={!props.canAdjust || Boolean(pending)} title={props.canAdjust ? "Set temporary HP using the higher-value rule" : props.disabledReason}><ShieldPlus size={14} /> {pending === "temporaryHitPoints" ? "Applying…" : "Set temp HP"}</button>
+        <label><span>{t("Temporary HP")}</span><input aria-label={t("{0} temporary hit points", props.actor.name)} type="number" min={1} step={1} value={temporaryHitPoints} disabled={!props.canAdjust || Boolean(pending)} onChange={(event) => setTemporaryHitPoints(event.target.value)} /></label>
+        <button className="ghost-button small" type="submit" disabled={!props.canAdjust || Boolean(pending)} title={props.canAdjust ? t("Set temporary HP using the higher-value rule") : props.disabledReason}><ShieldPlus size={14} /> {pending === "temporaryHitPoints" ? t("Applying…") : t("Set temp HP")}</button>
       </form>
-      {error && <p className="creator-error" role="alert">Vitals update failed: {error}</p>}
+      {error && <p className="creator-error" role="alert">{t("Vitals update failed: {0}", error)}</p>}
     </div>
   );
 }
@@ -626,15 +627,15 @@ export function CombatRosterControls(props: {
   };
 
   return (
-    <details className="create-drawer combat-roster-controls" aria-label="Combat roster controls">
-      <summary><Plus size={14} /> Add combatant <strong>{formatNumber(props.tokens.length)} available</strong></summary>
+    <details className="create-drawer combat-roster-controls" aria-label={t("Combat roster controls")}>
+      <summary><Plus size={14} /> {t("Add combatant")} <strong>{t("{0} available", formatNumber(props.tokens.length))}</strong></summary>
       <form className="rest-choice-grid" onSubmit={(event) => { event.preventDefault(); void add(); }}>
-        <label><span>Scene token</span><select aria-label="Token to add to combat" value={selectedToken?.id ?? ""} disabled={!props.canManage || pending || props.tokens.length === 0} onChange={(event) => setSelectedTokenId(event.target.value)}>{props.tokens.length === 0 ? <option value="">No eligible scene tokens</option> : props.tokens.map((token) => <option key={token.id} value={token.id}>{token.name}</option>)}</select></label>
-        <label><span>Initiative</span><input aria-label="New combatant initiative" type="number" value={initiative} disabled={!props.canManage || pending || !selectedToken} onChange={(event) => setInitiative(event.target.value)} /></label>
-        <button className="ghost-button" type="submit" disabled={!props.canManage || pending || !selectedToken} title={props.canManage ? "Add this token without changing the active turn" : props.disabledReason}><Plus size={14} /> {pending ? "Adding…" : "Add to combat"}</button>
+        <label><span>{t("Scene token")}</span><select aria-label={t("Token to add to combat")} value={selectedToken?.id ?? ""} disabled={!props.canManage || pending || props.tokens.length === 0} onChange={(event) => setSelectedTokenId(event.target.value)}>{props.tokens.length === 0 ? <option value="">{t("No eligible scene tokens")}</option> : props.tokens.map((token) => <option key={token.id} value={token.id}>{token.name}</option>)}</select></label>
+        <label><span>{t("Initiative")}</span><input aria-label={t("New combatant initiative")} type="number" value={initiative} disabled={!props.canManage || pending || !selectedToken} onChange={(event) => setInitiative(event.target.value)} /></label>
+        <button className="ghost-button" type="submit" disabled={!props.canManage || pending || !selectedToken} title={props.canManage ? t("Add this token without changing the active turn") : props.disabledReason}><Plus size={14} /> {pending ? t("Adding…") : t("Add to combat")}</button>
       </form>
       {!props.canManage && <p className="account-summary">{props.disabledReason}</p>}
-      {error && <p className="creator-error" role="alert">Roster update failed: {error}</p>}
+      {error && <p className="creator-error" role="alert">{t("Roster update failed: {0}", error)}</p>}
     </details>
   );
 }

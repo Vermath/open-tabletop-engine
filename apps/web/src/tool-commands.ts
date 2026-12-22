@@ -3,6 +3,7 @@ import type { Snapshot } from "./api.js";
 import { campaignRecordPaletteCommands, type PaletteCommand, type RollAudience } from "./command-palette.js";
 import { isInspectorTabAllowed, type InspectorTab } from "./workspace-ui-constants.js";
 import type { WorkspaceMode } from "./workspace-types.js";
+import { t } from "./i18n.js";
 
 interface ToolContext {
   mode: WorkspaceMode;
@@ -43,7 +44,7 @@ const panels = [
 export function toolCommands(context: ToolContext): PaletteCommand[] {
   const commands: PaletteCommand[] = [];
   function add(id: string, label: string, keywords: string, open?: () => void, hint?: string) {
-    if (open) commands.push({ id: "tool:" + id, label, keywords, section: "Tools", open, hint, navigates: true });
+    if (open) commands.push({ id: "tool:" + id, label: t(label), keywords: label + " " + keywords, section: "Tools", open, hint: hint && t(hint), navigates: true });
   }
   const { hasPermission: can, local } = context;
   add("dungeon", "Build dungeon", "generate map connected rooms seed private key", context.dungeon);

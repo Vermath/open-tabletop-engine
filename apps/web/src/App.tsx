@@ -97,6 +97,7 @@ import { roomKeyPermissions } from "@open-tabletop/core";
 import { useDungeonBuilder } from "./dungeon/control.js";
 import { sceneBackgroundChangePlan } from "./scene-background-calibration.js";
 import { ProfilePreferences } from "./profile-preferences.js";
+import { PushNotifications, usePushDevice } from "./push-notifications.js";
 import { TextSizePreference } from "./text-size.js";
 import { saveScenePin } from "./scene-pin-client.js";
 import type { ActionMapPick } from "./action-map-target.js";
@@ -176,6 +177,7 @@ import { baseUrl as apiBase } from "./api.js";
 import { createVaultDemoSnapshot } from "./ember-vault-demo.js";
 import { VaultGuide, useVaultAdventure } from "./vault-guide.js";
 import "./table-styles.css";
+import { t } from "./i18n.js";
 const aiAgentAuthRetryIntervalMs = 3_000;
 const aiAgentAuthRetryTimeoutMs = 10 * 60_000;
 
@@ -541,6 +543,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       tokens: snapshot.tokens, actors: snapshot.actors
     }
   });
+  const pushDevice = usePushDevice(blankCanvasDemoOpen ? undefined : profileUser?.id, sessionTransportEpoch);
   const currentTurnTokenIds = useMemo(() => currentTurnCombatant?.tokenId ? [currentTurnCombatant.tokenId] : [], [currentTurnCombatant?.tokenId]);
   const nextTurnTokenIds = useMemo(() => nextTurnCombatant?.tokenId && nextTurnCombatant.id !== currentTurnCombatant?.id ? [nextTurnCombatant.tokenId] : [], [nextTurnCombatant?.tokenId, nextTurnCombatant?.id, currentTurnCombatant?.id]);
   const recentEndedCombats = snapshot.combats.filter((combat) => !combat.active).sort((left, right) => right.updatedAt.localeCompare(left.updatedAt)).slice(0, 3);
@@ -627,7 +630,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
 
   function blockUnsavedSceneDraft(action: string): boolean {
     if (!hasUnsavedSceneDraft) return false;
-    setStatus(`Save or discard scene changes before ${action}`);
+    setStatus(t("Save or discard scene changes before {0}", action));
     return true;
   }
 
@@ -688,7 +691,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     abortController?.abort();
     setAiAgentBusy(false);
     setAiAgentCodexAuth(null);
-    setAiAgentStatus("Agent ready");
+    setAiAgentStatus(t("Agent ready"));
   }
 
   function cancelWorkspaceBoundRequestsForChange() {
@@ -825,7 +828,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     reconcileBoardSelection(next.tokens, ownedCharacter, firstLoadToken);
     if (restoring) setOpeningScope(undefined);
     setLoadPhase("ready");
-    if (options.syncStatus !== false) setStatus("Synced");
+    if (options.syncStatus !== false) setStatus(t("Synced"));
     return next;
   }
 
@@ -841,10 +844,10 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       try {
         await refresh(campaignId, sceneId);
         if (workspaceRequestIsCurrent(campaignId, currentUserId)) {
-          setStatus(`Could not load ${name}: ${errorMessage(error)}. Select the campaign again to retry.`);
+          setStatus(t("Could not load {0}: {1}. Select the campaign again to retry.", name, errorMessage(error)));
         }
       } catch {
-        if (workspaceRequestIsCurrent(campaignId, currentUserId)) setStatus("Could not reopen the previous campaign.");
+        if (workspaceRequestIsCurrent(campaignId, currentUserId)) setStatus(t("Could not reopen the previous campaign."));
       }
     });
   }
@@ -901,7 +904,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     setAuthMode("login");
     setAuthRequired(true);
     setLoadPhase("opening");
-    setStatus("Sign in required");
+    setStatus(t("Sign in required"));
     setAuthStatus(message);
   }
 
@@ -1001,8 +1004,8 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     if (event.type === "scene.doors.changed") return "vision";
     const payload = event.payload;
     if (event.type === "character.plan.updated" && deviceSeat) {
-      if (payload?.notice === "plan") setStatus("A player sent a plan. Search for Review character plans.");
-      if (payload?.notice === "feedback") setStatus("Your GM requested changes. Open Plan a character to read the note.");
+      if (payload?.notice === "plan") setStatus(t("A player sent a plan. Search for Review character plans."));
+      if (payload?.notice === "feedback") setStatus(t("Your GM requested changes. Open Plan a character to read the note."));
     }
     if (invalidatesEarlierHistory(event.type, payload?.refreshRequired === true)) chatCorrections.invalidate();
     if (payload?.refreshRequired === true) {
@@ -1239,7 +1242,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       }
       const message = errorMessage(error);
       if (launch.kind === "restore") setStatus(apiOfflineStatus(message));
-      else setStatus(`Campaign load failed: ${message}`);
+      else setStatus(t("Campaign load failed: {0}", message));
     });
     return () => { cancelled = true; };
   }, [launch]);
@@ -1279,7 +1282,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     setSceneId(canonicalPrepSceneId);
     void refresh(request.campaignId, canonicalPrepSceneId, { syncStatus: false }).catch((syncError) => {
       if (workspaceRequestIsCurrent(request.campaignId, request.userId)) {
-        setStatus(`Scene selection changed; refresh failed: ${errorMessage(syncError)}`);
+        setStatus(t("Scene selection changed; refresh failed: {0}", errorMessage(syncError)));
       }
     });
   }, [campaignId, canonicalPrepSceneId, currentUserId, sceneId, sceneSwitchTarget, workspaceReady, workspaceMode]);
@@ -1673,7 +1676,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       selectWorkspaceContext(requestedSelection.campaignId, requestedSelection.sceneId, login.user.id);
       setAuthRequired(false);
       setLoadPhase("switching");
-      setStatus("Switching session");
+      setStatus(t("Switching session"));
     });
     if (!committed) return;
     await refresh(requestedSelection.campaignId, requestedSelection.sceneId);
@@ -1719,7 +1722,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     setAuthRequired(false);
     setBootstrapRequired(false);
     setStatus(blankCanvasDemoNotice);
-    setAuthStatus(trial ? "Ember Vault demo" : "Blank canvas demo");
+    setAuthStatus(trial ? t("Ember Vault demo") : t("Blank canvas demo"));
   }
 
   function exitBlankCanvasDemo() {
@@ -1769,7 +1772,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
         selectSingleToken(claim.tokenId, claim.actorId);
         resetWorkspaceNavigation("live", "actors");
         setInspectorOpen(true);
-        setStatus(`Joined the table as ${option.name}`);
+        setStatus(t("Joined the table as {0}", option.name));
       } else if (!claim) setStatus(`${option.name} ${option.offered ? "withdrawn" : "offered to players"}`);
     });
   }
@@ -1823,25 +1826,25 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
         applyMapEdit(scene);
         if (realtimeSelectionRef.current.sceneId !== scene.id) return;
         setGridCalibrationOpen(false);
-        setStatus(`${scene.name} grid calibrated to ${formatNumber(scene.gridSize)} px at ${formatNumber(calibration.gridOrigin.x)}, ${formatNumber(calibration.gridOrigin.y)}`);
+        setStatus(t("{0} grid calibrated to {1} px at {2}, {3}", scene.name, formatNumber(scene.gridSize), formatNumber(calibration.gridOrigin.x), formatNumber(calibration.gridOrigin.y)));
       }
     );
   }
 
   function openSceneDeleteReview(targetScene: Scene) {
     if (accessibleScenes.length <= 1) {
-      setStatus("Keep at least one scene in the campaign");
+      setStatus(t("Keep at least one scene in the campaign"));
       return;
     }
     if (sceneEditDirty) {
-      setStatus("Save or discard scene changes before reviewing a deletion");
+      setStatus(t("Save or discard scene changes before reviewing a deletion"));
       return;
     }
     setSceneId(targetScene.id);
     clearSceneDeleteConfirm();
     setManageCategory("scenes");
     setWorkspaceMode("manage");
-    setStatus(`Review ${targetScene.name} before deleting it`);
+    setStatus(t("Review {0} before deleting it", targetScene.name));
   }
   async function createToken(options: Partial<TokenDropPayload> & { x?: number; y?: number; width?: number; height?: number; idempotencyKey?: string; targetSceneRevision?: Scene; onSceneRevision?(scene: Scene): void } = {}, existingRequest?: WorkspaceBoundRequest): Promise<Token | undefined> {
     if (!selectedScene && !options.targetSceneRevision) return;
@@ -1976,7 +1979,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     if (existingToken) {
       setActiveTokenLayer(tokenLayer(existingToken));
       selectSingleToken(existingToken.id);
-      setStatus(`${actor.name} is already on ${selectedScene.name}`);
+      setStatus(t("{0} is already on {1}", actor.name, selectedScene.name));
       return;
     }
     const partyTokenCount = snapshot.tokens.filter((token) => token.sceneId === selectedScene.id && token.disposition === "friendly" && tokenLayer(token) !== "map").length;
@@ -1999,7 +2002,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     const decision = boardCaptureRequestDecision(data, selectedScene?.id);
     const requestId = decision.requestId;
     if (!decision.handled || !requestId) return false;
-    captureAgentBoard({ ...decision, requestId }).catch((error) => setAiAgentStatus(`Board capture failed: ${errorMessage(error)}`));
+    captureAgentBoard({ ...decision, requestId }).catch((error) => setAiAgentStatus(t("Board capture failed: {0}", errorMessage(error))));
     return true;
   }
 
@@ -2010,7 +2013,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     if (payload.error) {
       await runWorkspaceBoundAction(
         (request) => apiPost(`/api/v1/agent/board-captures/${requestId}`, { error: payload.error, sceneId: targetSceneId }, { signal: request.controller.signal }),
-        () => setAiAgentStatus("Board capture unavailable")
+        () => setAiAgentStatus(t("Board capture unavailable"))
       );
       return;
     }
@@ -2018,13 +2021,13 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     if (!board) {
       await runWorkspaceBoundAction(
         (request) => apiPost(`/api/v1/agent/board-captures/${requestId}`, { error: "No board element is mounted in the current web client.", sceneId: targetSceneId }, { signal: request.controller.signal }),
-        () => setAiAgentStatus("Board capture unavailable")
+        () => setAiAgentStatus(t("Board capture unavailable"))
       );
       return;
     }
     await runWorkspaceBoundAction(
       async (request) => {
-        setAiAgentStatus("Capturing board view");
+        setAiAgentStatus(t("Capturing board view"));
         try {
           const { toPng } = await import("html-to-image");
           const pixelRatio = boundedBoardCapturePixelRatio(board.offsetWidth, board.offsetHeight, window.devicePixelRatio || 1);
@@ -2044,8 +2047,8 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
         }
       },
       (result) => {
-        if (result === "sent") setAiAgentStatus("Board capture sent");
-        if (result === "failed") setAiAgentStatus("Board capture failed");
+        if (result === "sent") setAiAgentStatus(t("Board capture sent"));
+        if (result === "failed") setAiAgentStatus(t("Board capture failed"));
       }
     );
   }
@@ -2084,7 +2087,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   async function uploadAiAgentReferenceAsset(file: File, input?: HTMLInputElement) {
     if (!selectedCampaign) return;
     if (!file.type.startsWith("image/")) {
-      setAiAgentReferenceUploadStatus("Reference upload failed: choose an image file.");
+      setAiAgentReferenceUploadStatus(t("Reference upload failed: choose an image file."));
       if (input) input.value = "";
       return;
     }
@@ -2092,7 +2095,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     const uploadScope = "asset-agent-reference";
     const uploadAttempt = beginAppendMutation(uploadScope, { campaignId, sceneId: targetSceneId, name: file.name, size: file.size, type: file.type, lastModified: file.lastModified });
     if (input) input.value = "";
-    setAiAgentReferenceUploadStatus(`Uploading ${file.name}...`);
+    setAiAgentReferenceUploadStatus(t("Uploading {0}...", file.name));
     try {
       await runWorkspaceBoundAction(
         (request) => apiUploadAsset({
@@ -2110,7 +2113,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
         }
       );
     } catch (error) {
-      setAiAgentReferenceUploadStatus(`Reference upload failed: ${errorMessage(error)}`);
+      setAiAgentReferenceUploadStatus(t("Reference upload failed: {0}", errorMessage(error)));
     }
   }
 
@@ -2123,7 +2126,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     setFogBrushMode(null);
     setAnnotationTool(null);
     setAnnotationPanelOpen(false);
-    setQuietStatus("Select tool active");
+    setQuietStatus(t("Select tool active"));
   }
 
   function selectTokenLayer(layer: TokenLayer) {
@@ -2131,7 +2134,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     setFogBrushMode(null);
     setAnnotationTool(null);
     setAnnotationPanelOpen(false);
-    setQuietStatus(`${tokenLayerLabel(layer)} active`);
+    setQuietStatus(t("{0} active", tokenLayerLabel(layer)));
   }
 
   async function runWorkspaceBoundAiRequest<T>(label: string, task: (request: WorkspaceBoundRequest) => Promise<T>, successMessage: (result: T) => string) {
@@ -2142,7 +2145,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       setStatus(successMessage(result));
       await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
     } catch (error) {
-      if (workspaceBoundRequestIsCurrent(request)) setStatus(`${label} failed: ${errorMessage(error)}`);
+      if (workspaceBoundRequestIsCurrent(request)) setStatus(t("{0} failed: {1}", label, errorMessage(error)));
     } finally {
       finishWorkspaceBoundRequest(request);
     }
@@ -2175,7 +2178,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       aiAgentPendingAuthRequestRef.current = null;
       clearAiAgentAuthRetry();
       const message = "ChatGPT sign-in timed out before the original agent request could resume.";
-      setAiAgentStatus("Codex sign-in timed out");
+      setAiAgentStatus(t("Codex sign-in timed out"));
       setAiAgentMessages((messages) => [...messages, { id: `agent-auth-timeout-${Date.now()}`, role: "system", content: message, createdAt: new Date().toISOString() }]);
       return;
     }
@@ -2186,7 +2189,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
         const message = errorMessage(error);
         aiAgentPendingAuthRequestRef.current = null;
         clearAiAgentAuthRetry();
-        setAiAgentStatus(`Agent failed: ${message}`);
+        setAiAgentStatus(t("Agent failed: {0}", message));
         setAiAgentMessages((messages) => [...messages, { id: `agent-auth-retry-error-${Date.now()}`, role: "system", content: message, createdAt: new Date().toISOString() }]);
       });
     }, aiAgentAuthRetryIntervalMs);
@@ -2216,7 +2219,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     setAiAgentMessages([]);
     persistAiAgentMessages(aiAgentHistoryKey, []);
     setAiAgentPrompt("");
-    setAiAgentStatus("New agent chat started");
+    setAiAgentStatus(t("New agent chat started"));
   }
 
   async function sendAiAgentMessage() {
@@ -2299,7 +2302,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     const requestUserId = currentUserId;
     aiAgentBusyRef.current = true;
     setAiAgentBusy(true);
-    setAiAgentStatus("Agent working locally");
+    setAiAgentStatus(t("Agent working locally"));
     setAiAgentCodexAuth(null);
     try {
       const proposal = createBlankCanvasDemoAiProposal(prompt);
@@ -2314,7 +2317,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       const sourceSnapshot = { ...snapshot, proposals: [...snapshot.proposals, proposal] };
       setSnapshot((current) => ({ ...current, proposals: [...current.proposals, proposal] }));
       setAiAgentMessages((messages) => [...messages, assistantMessage]);
-      setAiAgentStatus("Agent drafted 1 local proposal");
+      setAiAgentStatus(t("Agent drafted 1 local proposal"));
       if (aiAgentApprovalMode === "auto") await autoApplyAiAgentProposals([proposal.id], sourceSnapshot, { campaignId: requestCampaignId, userId: requestUserId, sourceId: proposal.sourceId! });
     } finally {
       if (workspaceRequestIsCurrent(requestCampaignId, requestUserId)) {
@@ -2334,7 +2337,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     const requestUserId = currentUserId;
     aiAgentBusyRef.current = true;
     setAiAgentBusy(true);
-    setAiAgentStatus(options.authRetry ? "Retrying agent request after sign-in" : "Agent working");
+    setAiAgentStatus(options.authRetry ? t("Retrying agent request after sign-in") : t("Agent working"));
     setAiAgentCodexAuth(null);
     aiAgentLiveThreadIdRef.current = null;
     const pendingAssistantId = `agent-live-${Date.now()}`;
@@ -2393,7 +2396,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
           ? `Agent auto-applied ${appliedProposalIds.length} proposal${appliedProposalIds.length === 1 ? "" : "s"}`
           : proposalIds.length > 0
             ? `Agent drafted ${proposalIds.length} proposal${proposalIds.length === 1 ? "" : "s"}`
-            : "Agent ready"
+            : t("Agent ready")
       );
       const refreshedSnapshot = await refresh(requestCampaignId, selectedScene?.id ?? "", { syncStatus: false });
       if (!workspaceRequestIsCurrent(requestCampaignId, requestUserId)) return;
@@ -2410,7 +2413,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
         clearAiAgentAuthRetry();
         clearPendingAiAgentAssistantMessage();
         setAiAgentMessages((messages) => [...messages, { id: `agent-stop-${Date.now()}`, role: "system", content: message, createdAt: new Date().toISOString() }]);
-        setAiAgentStatus("Agent stopped");
+        setAiAgentStatus(t("Agent stopped"));
         return;
       }
       const codexAuth = codexAuthPromptFromError(error);
@@ -2423,7 +2426,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
         setAiAgentCodexAuth({ ...codexAuth, opened, message: promptMessage });
         clearPendingAiAgentAssistantMessage();
         if (!options.authRetry) setAiAgentMessages((messages) => [...messages, { id: `agent-auth-${Date.now()}`, role: "system", content: promptMessage, createdAt: new Date().toISOString() }]);
-        setAiAgentStatus(opened || options.authRetry ? "Waiting for ChatGPT sign-in" : "Codex sign-in required");
+        setAiAgentStatus(opened || options.authRetry ? t("Waiting for ChatGPT sign-in") : t("Codex sign-in required"));
         if (opened || options.authRetry) scheduleAiAgentAuthRetry();
         return;
       }
@@ -2434,7 +2437,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
         requireInteractiveSignIn(`Sign in required. ${message}`);
         clearPendingAiAgentAssistantMessage();
         setAiAgentMessages((messages) => [...messages, { id: `agent-auth-session-${Date.now()}`, role: "system", content: message, createdAt: new Date().toISOString() }]);
-        setAiAgentStatus("Sign in required");
+        setAiAgentStatus(t("Sign in required"));
         return;
       }
       const message = errorMessage(error);
@@ -2442,7 +2445,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       clearAiAgentAuthRetry();
       clearPendingAiAgentAssistantMessage();
       setAiAgentMessages((messages) => [...messages, { id: `agent-error-${Date.now()}`, role: "system", content: message, createdAt: new Date().toISOString() }]);
-      setAiAgentStatus(`Agent failed: ${message}`);
+      setAiAgentStatus(t("Agent failed: {0}", message));
     } finally {
       if (aiAgentAbortRef.current === abortController) {
         aiAgentAbortRef.current = null;
@@ -2457,7 +2460,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     if (!aiAgentAbortRef.current && !aiAgentPendingAuthRequestRef.current) return;
     aiAgentPendingAuthRequestRef.current = null;
     clearAiAgentAuthRetry();
-    setAiAgentStatus("Stopping agent turn");
+    setAiAgentStatus(t("Stopping agent turn"));
     aiAgentLiveThreadIdRef.current = null;
     aiAgentBusyRef.current = false;
     clearPendingAiAgentAssistantMessage();
@@ -2467,7 +2470,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   function startAiAgentCodexAuth(auth: CodexAuthStart) {
     const opened = openCodexAuthPrompt(auth);
     setAiAgentCodexAuth((current) => (current ? { ...current, opened } : current));
-    setAiAgentStatus(opened ? "Waiting for ChatGPT sign-in" : "Codex sign-in blocked");
+    setAiAgentStatus(opened ? t("Waiting for ChatGPT sign-in") : t("Codex sign-in blocked"));
     if (opened) scheduleAiAgentAuthRetry();
   }
 
@@ -2481,7 +2484,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     try {
       await task(request);
     } catch (error) {
-      if (workspaceBoundRequestIsCurrent(request)) setStatus(`${job.label} failed: ${errorMessage(error)}`);
+      if (workspaceBoundRequestIsCurrent(request)) setStatus(t("{0} failed: {1}", job.label, errorMessage(error)));
     } finally {
       finishWorkspaceBoundRequest(request);
       if (aiGenerationControllersRef.current.get(job.id) !== request.controller) return;
@@ -2497,7 +2500,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     if (!prompt) return;
     const scene = selectedScene;
     await trackAiGenerationJob({ id: `map:${scene.id}`, kind: "map", label: "Map image generation", detail: scene.name }, async (request) => {
-      setStatus(`Generating map art for ${scene.name}...`);
+      setStatus(t("Generating map art for {0}...", scene.name));
       await apiPost(`/api/v1/campaigns/${request.campaignId}/ai/generate-map-asset`, {
         prompt,
         expectedUpdatedAt: request.campaignUpdatedAt,
@@ -2508,7 +2511,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
         outputFormat: "png"
       }, { signal: request.controller.signal, idempotencyKey: `ai-map-asset:${browserUuid()}` });
       if (!workspaceBoundRequestIsCurrent(request)) return;
-      setStatus("Map image proposal drafted");
+      setStatus(t("Map image proposal drafted"));
       await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
     });
   }
@@ -2519,7 +2522,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     if (!prompt) return;
     const token = selectedToken;
     await trackAiGenerationJob({ id: `token:${token.id}`, kind: "token", label: "Token image generation", detail: token.name }, async (request) => {
-      setStatus(`Generating token art for ${token.name}...`);
+      setStatus(t("Generating token art for {0}...", token.name));
       await apiPost(`/api/v1/campaigns/${request.campaignId}/ai/generate-token-asset`, {
         prompt,
         expectedUpdatedAt: request.campaignUpdatedAt,
@@ -2530,7 +2533,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
         outputFormat: "png"
       }, { signal: request.controller.signal, idempotencyKey: `ai-token-asset:${browserUuid()}` });
       if (!workspaceBoundRequestIsCurrent(request)) return;
-      setStatus("Token art proposal drafted");
+      setStatus(t("Token art proposal drafted"));
       await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
     });
   }
@@ -2541,7 +2544,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     if (!prompt) return;
     const tokens = selectedSceneTokensNeedingArt;
     if (tokens.length === 0) {
-      setStatus("All selected scene tokens already have token art or pending art proposals");
+      setStatus(t("All selected scene tokens already have token art or pending art proposals"));
       return;
     }
     const scene = selectedScene;
@@ -2625,11 +2628,11 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     const appliedSceneId = sceneIdToOpenAfterProposalApply(applied) ?? sceneIdToOpen;
     if (appliedSceneId) {
       setSceneId(appliedSceneId);
-      setStatus("Proposal applied; opened scene");
+      setStatus(t("Proposal applied; opened scene"));
       await refresh(campaignId, appliedSceneId);
       return { applied, openedSceneId: appliedSceneId };
     }
-    setStatus("Proposal applied");
+    setStatus(t("Proposal applied"));
     await refresh();
     return { applied };
   }
@@ -2667,7 +2670,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     setSnapshot((current) => applyProposalChangesToSnapshot(current, applied));
     const openedSceneId = sceneIdToOpenAfterProposalApply(applied);
     if (openedSceneId) setSceneId(openedSceneId);
-    setStatus(openedSceneId ? "Demo proposal applied; opened scene" : "Demo proposal applied locally");
+    setStatus(openedSceneId ? t("Demo proposal applied; opened scene") : t("Demo proposal applied locally"));
     return openedSceneId ? { applied, openedSceneId } : { applied };
   }
 
@@ -2675,7 +2678,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     if (!workspaceRequestIsCurrent(request.campaignId, request.userId)) return;
     if (!hasPermission("ai.applyChanges")) {
       const message = "Auto approve needs AI apply permission; proposals are waiting for review.";
-      setAiAgentStatus("Auto approve unavailable");
+      setAiAgentStatus(t("Auto approve unavailable"));
       setAiAgentMessages((messages) => [...messages, { id: `agent-auto-apply-permission-${Date.now()}`, role: "system", content: message, createdAt: new Date().toISOString() }]);
       return;
     }
@@ -2725,7 +2728,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
 
   async function applyAiAgentProposal(proposal: Proposal) {
     hideAiAgentProposal(proposal.id);
-    setAiAgentStatus(proposal.status === "pending" ? "Approving and applying proposal" : "Applying proposal");
+    setAiAgentStatus(proposal.status === "pending" ? t("Approving and applying proposal") : t("Applying proposal"));
     try {
       const result = await approveAndApply(proposal);
       if (!result) return;
@@ -2736,7 +2739,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       const message = errorMessage(error);
       if (isProposalNotFoundError(error)) {
         setSnapshot((current) => ({ ...current, proposals: current.proposals.filter((item) => item.id !== proposal.id) }));
-        setAiAgentStatus("Proposal no longer exists");
+        setAiAgentStatus(t("Proposal no longer exists"));
         setAiAgentMessages((messages) => [...messages, { id: `agent-apply-missing-${Date.now()}`, role: "system", content: `Proposal ${proposal.id} no longer exists.`, createdAt: new Date().toISOString() }]);
         refresh().catch(() => undefined);
         return;
@@ -2744,10 +2747,10 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       showAiAgentProposal(proposal.id);
       if (isSessionAuthError(error)) {
         requireInteractiveSignIn(`Sign in required. ${message}`);
-        setAiAgentStatus("Sign in required");
+        setAiAgentStatus(t("Sign in required"));
         return;
       }
-      setAiAgentStatus(`Apply failed: ${message}`);
+      setAiAgentStatus(t("Apply failed: {0}", message));
       setAiAgentMessages((messages) => [...messages, { id: `agent-apply-error-${Date.now()}`, role: "system", content: message, createdAt: new Date().toISOString() }]);
       refresh(proposal.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }).catch(() => undefined);
     }
@@ -2755,7 +2758,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
 
   async function rejectAiAgentProposal(proposal: Proposal) {
     hideAiAgentProposal(proposal.id);
-    setAiAgentStatus("Rejecting proposal");
+    setAiAgentStatus(t("Rejecting proposal"));
     try {
       await rejectProposalReview(proposal);
       const message = "Proposal rejected";
@@ -2765,7 +2768,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       const message = errorMessage(error);
       if (isProposalNotFoundError(error)) {
         setSnapshot((current) => ({ ...current, proposals: current.proposals.filter((item) => item.id !== proposal.id) }));
-        setAiAgentStatus("Proposal no longer exists");
+        setAiAgentStatus(t("Proposal no longer exists"));
         setAiAgentMessages((messages) => [...messages, { id: `agent-reject-missing-${Date.now()}`, role: "system", content: `Proposal ${proposal.id} no longer exists.`, createdAt: new Date().toISOString() }]);
         refresh().catch(() => undefined);
         return;
@@ -2773,10 +2776,10 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       showAiAgentProposal(proposal.id);
       if (isSessionAuthError(error)) {
         requireInteractiveSignIn(`Sign in required. ${message}`);
-        setAiAgentStatus("Sign in required");
+        setAiAgentStatus(t("Sign in required"));
         return;
       }
-      setAiAgentStatus(`Reject failed: ${message}`);
+      setAiAgentStatus(t("Reject failed: {0}", message));
       setAiAgentMessages((messages) => [...messages, { id: `agent-reject-error-${Date.now()}`, role: "system", content: message, createdAt: new Date().toISOString() }]);
       refresh(proposal.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }).catch(() => undefined);
     }
@@ -2812,24 +2815,24 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
         updatedAt: timestamp
       };
       setSnapshot((current) => ({ ...current, proposals: current.proposals.map((item) => (item.id === proposal.id ? rejected : item)) }));
-      setStatus("Demo proposal rejected locally");
+      setStatus(t("Demo proposal rejected locally"));
       return;
     }
     const rejectPayload = { expectedUpdatedAt: proposal.updatedAt };
     await apiPost(`/api/v1/proposals/${proposal.id}/reject`, rejectPayload, {
       idempotencyKey: sharedMutationIdempotencyKey(`proposal:reject:${proposal.id}`, proposal.updatedAt, rejectPayload)
     });
-    setStatus("Proposal rejected");
+    setStatus(t("Proposal rejected"));
     await refresh();
   }
 
   async function revertProposalReview(proposal: Proposal) {
     if (proposal.status !== "applied") {
-      setStatus(`Proposal is ${proposal.status} and cannot be reverted`);
+      setStatus(t("Proposal is {0} and cannot be reverted", proposal.status));
       return;
     }
     if (blankCanvasDemoOpen) {
-      setStatus("Proposal revert requires a persisted campaign");
+      setStatus(t("Proposal revert requires a persisted campaign"));
       return;
     }
     if (proposal.changesJson.some((change) => change.entity === "scene") && blockUnsavedSceneDraft("reverting a scene proposal")) return;
@@ -2843,30 +2846,30 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       });
     } catch (revertError) {
       await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }).catch(() => undefined);
-      if (workspaceRequestIsCurrent(request.campaignId, request.userId)) setStatus(`Revert blocked: ${errorMessage(revertError)}`);
+      if (workspaceRequestIsCurrent(request.campaignId, request.userId)) setStatus(t("Revert blocked: {0}", errorMessage(revertError)));
       return;
     }
     if (!workspaceRequestIsCurrent(request.campaignId, request.userId)) return;
     setSnapshot((current) => ({ ...current, proposals: current.proposals.map((item) => item.id === reverted.id ? reverted : item) }));
     if (proposalChangesExternalLore(reverted)) setLoreReloadVersion((version) => version + 1);
-    setStatus("Proposal changes reverted");
+    setStatus(t("Proposal changes reverted"));
     try {
       await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
     } catch (refreshError) {
-      if (workspaceRequestIsCurrent(request.campaignId, request.userId)) setStatus(`Proposal changes reverted; background refresh failed: ${errorMessage(refreshError)}. Reload to reconcile the workspace.`);
+      if (workspaceRequestIsCurrent(request.campaignId, request.userId)) setStatus(t("Proposal changes reverted; background refresh failed: {0}. Reload to reconcile the workspace.", errorMessage(refreshError)));
     }
   }
 
   async function approveMemory(fact: AiMemoryFact) {
     const payload = { expectedUpdatedAt: fact.updatedAt };
     await apiPost(`/api/v1/ai/memory/${fact.id}/approve`, payload, { idempotencyKey: sharedMutationIdempotencyKey(`ai-memory:approve:${fact.id}`, fact.updatedAt, payload) });
-    setStatus("Memory approved");
+    setStatus(t("Memory approved"));
     await refresh();
   }
 
   async function deleteMemory(fact: AiMemoryFact) {
     await apiDelete(`/api/v1/ai/memory/${fact.id}?expectedUpdatedAt=${encodeURIComponent(fact.updatedAt)}`, { idempotencyKey: sharedMutationIdempotencyKey(`ai-memory:delete:${fact.id}`, fact.updatedAt, {}) });
-    setStatus("Memory deleted");
+    setStatus(t("Memory deleted"));
     await refresh();
   }
 
@@ -2884,15 +2887,15 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
         ...current,
         campaignSessions: (current.campaignSessions ?? []).map((item) => item.id === updated.id ? updated : item)
       }));
-      setStatus(`${updated.title} completed`);
+      setStatus(t("{0} completed", updated.title));
     } catch (error) {
       if (!workspaceIdentityIsCurrent(request)) return;
       if (error instanceof ApiError && error.status === 409) {
         await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
-        setStatus("Session changed elsewhere. The latest revision is loaded; review it in Session Desk before retrying completion.");
+        setStatus(t("Session changed elsewhere. The latest revision is loaded; review it in Session Desk before retrying completion."));
         return;
       }
-      setStatus(`Session completion failed: ${errorMessage(error)}`);
+      setStatus(t("Session completion failed: {0}", errorMessage(error)));
     }
   }
 
@@ -2990,7 +2993,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     selectCanvasTokens(tokenIds);
     setEncounterBuilderOpen(false);
     openEncounterCombatSetup(encounterId);
-    setStatus(`Prepared ${formatNumber(tokenIds.length)} combatants (${formatNumber(partyTokens.length)} party, ${formatNumber(placedTokens.length)} hostile); review initiative to start.`);
+    setStatus(t("Prepared {0} combatants ({1} party, {2} hostile); review initiative to start.", formatNumber(tokenIds.length), formatNumber(partyTokens.length), formatNumber(placedTokens.length)));
   }
 
   const loreIsCurrent = () => sessionTransportEpoch === getSessionTransportEpoch() && workspaceRequestIsCurrent(campaignId, currentUserId);
@@ -3037,14 +3040,14 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   if (sessionEntry) return sessionEntry;
   if (loadPhase === "retry") return <WorkspaceLoading status={status} onRetry={() => {
     setLoadPhase("switching");
-    setStatus("Loading campaign");
-    void refresh().catch(() => setStatus("Could not reach the campaign. Check your connection and try again."));
+    setStatus(t("Loading campaign"));
+    void refresh().catch(() => setStatus(t("Could not reach the campaign. Check your connection and try again.")));
   }} />;
   if (loadPhase === "switching") return <WorkspaceLoading status="Opening the selected table" />;
   if (!workspaceReady) return <WorkspaceLoading status={status} />;
 
   const characterTransferPanel = workspaceMode === "manage" && deviceSeat?.permissions.includes("actor.read") && (
-    <DeferredPanel label="character transfers">
+    <DeferredPanel label={t("character transfers")}>
       <CharacterTransferPanel
         key={JSON.stringify([sessionTransportEpoch, campaignId, currentUserId, deviceSeat.id, deviceSeat.role, deviceSeat.createdAt, hasPermission("actor.update")])}
         campaignId={campaignId}
@@ -3060,23 +3063,23 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     </DeferredPanel>
   );
   const manageCategories = [
-    { id: "account", label: blankCanvasDemoOpen ? "Preferences" : "Account", description: blankCanvasDemoOpen ? "Name, theme, dice and sound in this tab" : "Profile, preferences, security, and character transfers", icon: <UserCog size={16} />, badge: characterTransferPendingCount > 0 ? `${formatNumber(characterTransferPendingCount)} transfer` : snapshot.organizations.length > 0 ? formatNumber(snapshot.organizations.length) : undefined },
-    { id: "campaign", label: "Campaign", description: blankCanvasDemoOpen ? "Edit and download your table" : "Create, edit, archive, and permissions", icon: <Shield size={16} />, visible: canManageCampaignSettings, badge: selectedCampaign?.archivedAt ? "archived" : "active" },
-    { id: "people", label: "People", description: "Members, invites, and table joining", icon: <UserPlus size={16} />, visible: canManagePeople && !blankCanvasDemoOpen, badge: formatNumber(campaignPeopleCount(snapshot.members)) },
-    { id: "scenes", label: "Scenes", description: "Scene creation, ordering, maps, and activation", icon: <MapPin size={16} />, visible: canManageScenes, badge: formatNumber(accessibleScenes.length) },
-    { id: "archives", label: "Archives", description: "Portable exports, imports, and recovery", icon: <Download size={16} />, visible: canManageArchives && !blankCanvasDemoOpen, badge: archiveReportReady ? "ready" : undefined },
-    { id: "serverAdmin", label: "Server Admin", description: "Operational admin tools", icon: <UserCog size={16} />, visible: Boolean(snapshot.session?.serverAdmin), badge: adminSynced ? "synced" : undefined }
+    { id: "account", label: blankCanvasDemoOpen ? t("Preferences") : t("Account"), description: blankCanvasDemoOpen ? t("Name, theme, dice and sound in this tab") : t("Profile, preferences, security, and character transfers"), icon: <UserCog size={16} />, badge: characterTransferPendingCount > 0 ? `${formatNumber(characterTransferPendingCount)} transfer` : snapshot.organizations.length > 0 ? formatNumber(snapshot.organizations.length) : undefined },
+    { id: "campaign", label: t("Campaign"), description: blankCanvasDemoOpen ? t("Edit and download your table") : t("Create, edit, archive, and permissions"), icon: <Shield size={16} />, visible: canManageCampaignSettings, badge: selectedCampaign?.archivedAt ? "archived" : "active" },
+    { id: "people", label: t("People"), description: t("Members, invites, and table joining"), icon: <UserPlus size={16} />, visible: canManagePeople && !blankCanvasDemoOpen, badge: formatNumber(campaignPeopleCount(snapshot.members)) },
+    { id: "scenes", label: t("Scenes"), description: t("Scene creation, ordering, maps, and activation"), icon: <MapPin size={16} />, visible: canManageScenes, badge: formatNumber(accessibleScenes.length) },
+    { id: "archives", label: t("Archives"), description: t("Portable exports, imports, and recovery"), icon: <Download size={16} />, visible: canManageArchives && !blankCanvasDemoOpen, badge: archiveReportReady ? "ready" : undefined },
+    { id: "serverAdmin", label: t("Server Admin"), description: t("Operational admin tools"), icon: <UserCog size={16} />, visible: Boolean(snapshot.session?.serverAdmin), badge: adminSynced ? "synced" : undefined }
   ] satisfies Array<{ id: ManageCategoryId; label: string; description: string; icon: React.ReactNode; badge?: string; visible?: boolean }>;
   const visibleManageCategories = manageCategories.filter((category) => category.visible !== false);
   const activeManageCategory = visibleManageCategories.some((category) => category.id === manageCategory) ? manageCategory : (visibleManageCategories[0]?.id ?? "account");
   const accountOnlyManageMode = visibleManageCategories.length === 1 && visibleManageCategories[0]?.id === "account";
-  const manageWorkspaceEyebrow = accountOnlyManageMode ? "Account" : "Manage";
-  const manageWorkspaceHeading = accountOnlyManageMode ? (snapshot.session?.user.displayName ?? "Account settings") : (selectedCampaign?.name ?? "Workspace settings");
+  const manageWorkspaceEyebrow = accountOnlyManageMode ? t("Account") : t("Manage");
+  const manageWorkspaceHeading = accountOnlyManageMode ? (snapshot.session?.user.displayName ?? t("Account settings")) : (selectedCampaign?.name ?? t("Workspace settings"));
   const workspaceModeOptions = [
-    { id: "live", label: "Live Table", icon: <Eye size={15} /> },
-    ...(canUsePrepWorkspace ? [{ id: "prep" as const, label: "Prep", icon: <MapPin size={15} /> }] : []),
-    ...(canUseAiStudioWorkspace ? [{ id: "ai" as const, label: "AI Studio", icon: <Bot size={15} /> }] : []),
-    { id: "manage", label: accountOnlyManageMode ? "Account" : "Manage", icon: accountOnlyManageMode ? <UserCog size={15} /> : <Boxes size={15} /> }
+    { id: "live", label: t("Live Table"), icon: <Eye size={15} /> },
+    ...(canUsePrepWorkspace ? [{ id: "prep" as const, label: t("Prep"), icon: <MapPin size={15} /> }] : []),
+    ...(canUseAiStudioWorkspace ? [{ id: "ai" as const, label: t("AI Studio"), icon: <Bot size={15} /> }] : []),
+    { id: "manage", label: accountOnlyManageMode ? t("Account") : t("Manage"), icon: accountOnlyManageMode ? <UserCog size={15} /> : <Boxes size={15} /> }
   ] satisfies Array<{ id: WorkspaceMode; label: string; icon: React.ReactNode }>;
   const sceneEditorNavigationBlocked = () => {
     return blockUnsavedSceneDraft("leaving Scene Manager");
@@ -3099,7 +3102,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     const pending = sceneSwitchRef.current;
     if (pending?.sceneId === nextSceneId && pending.worldId === worldId) return true;
     if (nextSceneId !== sceneId && sceneEditorNavigationBlocked()) {
-      setStatus("Save or discard scene changes before switching scenes");
+      setStatus(t("Save or discard scene changes before switching scenes"));
       return false;
     }
     if (blankCanvasDemoOpen || nextSceneId === sceneId) {
@@ -3123,20 +3126,20 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   function openSavedEncounter(id: string) {
     const encounter = snapshot.encounters.find((entry) => entry.id === id && entry.campaignId === selectedCampaign?.id);
     if (!encounter) {
-      setStatus("This encounter is no longer available. Refresh the campaign and choose a current encounter.");
+      setStatus(t("This encounter is no longer available. Refresh the campaign and choose a current encounter."));
       return;
     }
     setCampaignSearchFocus({ type: "encounter", title: encounter.name, target: { type: "encounter", id, systemId: encounter.systemId, sourceKind: "campaign" } });
     if (canUsePrepWorkspace) setWorkspaceMode("prep");
     setEncounterBuilderOpen(true);
-    setStatus(`Opening ${encounter.name} in Encounter Builder`);
+    setStatus(t("Opening {0} in Encounter Builder", encounter.name));
   }
 
   const openCampaignSearchResult = (result: CampaignSearchResult) => {
     if (blockCampaignSetupNavigation("opening a search result") || sceneEditorNavigationBlocked()) return;
     const item = result.type === "item" ? snapshot.items.find((candidate) => candidate.id === result.target.id) : undefined;
     if (result.type === "item" && !item) {
-      setStatus(`${result.title} is no longer available. Campaign search has refreshed; choose a current result.`);
+      setStatus(t("{0} is no longer available. Campaign search has refreshed; choose a current result.", result.title));
       return;
     }
     const itemActorId = item?.actorId ?? result.target.actorId;
@@ -3146,7 +3149,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     }
     const destination = campaignSearchDestination(result.type);
     if (destination.workspace === "prep" && !canUsePrepWorkspace && (result.type === "world" || result.type === "memory")) {
-      setStatus(`${result.title} is visible in search; its full workspace requires prep access`);
+      setStatus(t("{0} is visible in search; its full workspace requires prep access", result.title));
       return;
     }
     const workspace = destination.workspace === "prep" && !canUsePrepWorkspace ? "live" : destination.workspace;
@@ -3155,7 +3158,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     if (result.type === "world") {
       if (!worlds.some((world) => world.id === result.target.id)) {
         setCampaignSearchFocus(undefined);
-        setStatus(`${result.title} is no longer available. Refresh campaign search and try again.`);
+        setStatus(t("{0} is no longer available. Refresh campaign search and try again.", result.title));
         return;
       }
       setSelectedWorldId(result.id);
@@ -3163,14 +3166,14 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     } else if (result.type === "scene") {
       if (!accessibleScenes.some((scene) => scene.id === result.target.id)) {
         setCampaignSearchFocus(undefined);
-        setStatus(`${result.title} is no longer available to this seat. Campaign search has refreshed.`);
+        setStatus(t("{0} is no longer available to this seat. Campaign search has refreshed.", result.title));
         return;
       }
       if (!selectScene(result.id, result.worldId)) return;
     } else if (result.type === "actor") {
       if (!snapshot.actors.some((actor) => actor.id === result.target.id)) {
         setCampaignSearchFocus(undefined);
-        setStatus(`${result.title} is no longer available to this seat. Campaign search has refreshed.`);
+        setStatus(t("{0} is no longer available to this seat. Campaign search has refreshed.", result.title));
         return;
       }
       selectActor(result.id);
@@ -3178,14 +3181,14 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       const targetActor = itemActorId ? snapshot.actors.find((actor) => actor.id === itemActorId) : selectedActor ?? snapshot.actors[0];
       if (!targetActor) {
         setCampaignSearchFocus(undefined);
-        setStatus(`${result.title} is a loose campaign item, but no visible actor loadout is available for assignment.`);
+        setStatus(t("{0} is a loose campaign item, but no visible actor loadout is available for assignment.", result.title));
         return;
       }
       selectActor(targetActor.id);
     } else if (result.type === "handout") {
       if (!handouts.some((handout) => handout.id === result.id)) {
         setCampaignSearchFocus(undefined);
-        setStatus("This handout is no longer available to this seat.");
+        setStatus(t("This handout is no longer available to this seat."));
         return;
       }
       selectHandout(result.id);
@@ -3198,22 +3201,22 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     selectInspectorTab(destination.tab);
     if (campaignSearchTypeHasRenderedAnchor(result.type)) {
       const request = currentWorkspaceRequestIdentity();
-      setStatus(`Opening ${result.title} from campaign search`);
+      setStatus(t("Opening {0} from campaign search", result.title));
       window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
         if (!workspaceIdentityIsCurrent(request)) return;
         const anchor = document.getElementById(campaignSearchAnchorId(result.type, result.id));
         if (!anchor) {
-          setStatus(`Opened ${destination.tab} for ${result.title}; the record is hidden by the current panel filters`);
+          setStatus(t("Opened {0} for {1}; the record is hidden by the current panel filters", destination.tab, result.title));
           return;
         }
         if (result.type === "handout" && anchor instanceof HTMLButtonElement) anchor.click();
         anchor.focus({ preventScroll: true });
         anchor.scrollIntoView({ block: "nearest" });
-        setStatus(`Opened ${result.title} from campaign search`);
+        setStatus(t("Opened {0} from campaign search", result.title));
       }));
       return;
     }
-    setStatus(result.type === "item" && !itemActorId ? `Opened loose item ${result.title} in the loadout assignment control` : `Opened ${result.title} from campaign search`);
+    setStatus(result.type === "item" && !itemActorId ? t("Opened loose item {0} in the loadout assignment control", result.title) : t("Opened {0} from campaign search", result.title));
   };
   const rollAudience = hasPermission("dice.roll") && diceVisibility !== "whisper"
     ? diceVisibility === "public" ? "Public" : "GM only" : undefined;
@@ -3279,7 +3282,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
         setEncounterBuilderOpen(true);
       },
     });
-    if (canUseAiAgent) commands.push({ id: "action:ai-agent", label: aiAgentOpen ? "Close AI Agent" : "Open AI Agent", section: "Actions", keywords: "assistant bot help", open: () => setAiAgentOpen((open) => !open) });
+    if (canUseAiAgent) commands.push({ id: "action:ai-agent", label: aiAgentOpen ? t("Close AI Agent") : t("Open AI Agent"), section: "Actions", keywords: "assistant bot help", open: () => setAiAgentOpen((open) => !open) });
     return commands;
   }
   const paletteCommands = commandPaletteOpen ? buildPaletteCommands() : [];
@@ -3302,11 +3305,11 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const selectionStatus = selectedTokens.length > 1 && <MapSelectionStatus selectedCount={selectedTokens.length} onClear={clearTokenSelection} />;
   const inspectorTabId = "inspector-tab-" + tab;
   const prepOnMap = workspaceMode === "prep" && !sceneWorkspaceHidden && selectedScene;
-  const workspaceEyebrow = workspaceMode === "ai" ? "AI Studio" : workspaceMode === "manage" ? manageWorkspaceEyebrow
-    : workspaceMode === "prep" ? ["Prep", prepOnMap ? inspectorVisible && inspectorPanelNames[tab] : selectedScene?.name].filter(Boolean).join(" · ") : campaignSystemName;
+  const workspaceEyebrow = workspaceMode === "ai" ? t("AI Studio") : workspaceMode === "manage" ? manageWorkspaceEyebrow
+    : workspaceMode === "prep" ? [t("Prep"), prepOnMap ? inspectorVisible && t(inspectorPanelNames[tab]) : selectedScene?.name].filter(Boolean).join(" · ") : campaignSystemName;
   const workspaceHeading = workspaceMode === "manage" ? (visibleManageCategories.find((category) => category.id === activeManageCategory)?.label ?? manageWorkspaceHeading)
-    : workspaceMode === "ai" ? "AI Studio" : workspaceMode === "live" ? selectedScene?.name ?? "Your live table"
-    : prepOnMap ? prepOnMap.name : inspectorPanelNames[tab];
+    : workspaceMode === "ai" ? t("AI Studio") : workspaceMode === "live" ? selectedScene?.name ?? t("Your live table")
+    : prepOnMap ? prepOnMap.name : t(inspectorPanelNames[tab]);
   const rosterControls = {
     roster, inventory, selectActor, selectedId: selectedActor?.id, turnActorId: currentTurnCombatant?.actorId, viewerId: currentUserId,
     manageCombat: hasPermission("combat.manage"),
@@ -3337,11 +3340,11 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     members={snapshot.members} presences={snapshot.presences} scenes={snapshot.scenes}
     diceFormula={diceFormula} setDiceFormula={setDiceFormula} diceVisibility={diceVisibility} setDiceVisibility={setDiceVisibility}
     tables={blankCanvasDemoOpen || currentMember?.campaignId !== campaignId || snapshot.session?.user.id !== currentUserId ? undefined : snapshot.rollableTables}
-    canManageTables={hasPermission("campaign.update")} canWrite={hasPermission("chat.write")} canModerate={hasPermission("chat.moderate")} canRollDice={hasPermission("dice.roll")}
+    canManageTables={hasPermission("campaign.update")} canAuditDice={Boolean(liveMember) && canManagePartyRolls && hasPermission("actor.readPrivate")} canWrite={hasPermission("chat.write")} canModerate={hasPermission("chat.moderate")} canRollDice={hasPermission("dice.roll")}
     dice3dEnabled={dice3dEnabled} onToggleDice3d={toggleDice3d} notificationPreference={playPreferences.chatNotifications}
     connectionState={realtimeUiState} />
   const aiPanelElement = (
-    <DeferredPanel label="AI Studio"><LazyAiPanel
+    <DeferredPanel label={t("AI Studio")}><LazyAiPanel
       campaignId={selectedCampaign?.id}
       canManagePolicy={hasPermission("campaign.update")}
       prompt={aiPrompt}
@@ -3397,8 +3400,8 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const accountOpen = workspaceMode === "manage" && activeManageCategory === "account";
   const demoSessionPicker = import.meta.env.DEV && snapshot.members.some((member) => member.user.id.startsWith("usr_demo_")) && (
     <label className="session-switcher">
-      <span>Session user</span>
-      <select aria-label="Session user" value={currentUserId} disabled={blankCanvasDemoOpen} onChange={(event) => switchSession(event.target.value).catch(reportError)}>
+      <span>{t("Session user")}</span>
+      <select aria-label={t("Session user")} value={currentUserId} disabled={blankCanvasDemoOpen} onChange={(event) => switchSession(event.target.value).catch(reportError)}>
         {snapshot.members.map((member) => (
           <option key={member.id} value={member.user.id}>
             {member.user.displayName} - {member.role}
@@ -3409,13 +3412,13 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   );
   const quickActions = (
     <div className="rail-quick-actions">
-      {snapshot.session?.user && <button className="icon-button" type="button" aria-label={interfaceSounds.enabled ? "Mute interface sounds" : "Unmute interface sounds"} aria-pressed={interfaceSounds.enabled} onClick={toggleInterfaceSounds}><Music size={15} aria-hidden="true" /></button>}
-      <button className="icon-button" type="button" title={themeTitle} aria-label="Switch color theme" onClick={toggleTheme}>
+      {snapshot.session?.user && <button className="icon-button" type="button" aria-label={interfaceSounds.enabled ? t("Mute interface sounds") : t("Unmute interface sounds")} aria-pressed={interfaceSounds.enabled} onClick={toggleInterfaceSounds}><Music size={15} aria-hidden="true" /></button>}
+      <button className="icon-button" type="button" title={themeTitle} aria-label={t("Switch color theme")} onClick={toggleTheme}>
         {uiTheme === "midnight" ? <Moon size={15} /> : <Flame size={15} />}
       </button>
-      <button className="command-palette-trigger" type="button" title="Find tools and records (Ctrl+K)" aria-label="Open command palette · Find tools"
+      <button className="command-palette-trigger" type="button" title={t("Find tools and records (Ctrl+K)")} aria-label={t("Open command palette · Find tools")}
         aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k" onClick={() => setCommandPaletteOpen(true)}>
-        <Search size={15} aria-hidden="true" /><span>Find tools</span><kbd aria-hidden="true">Ctrl K</kbd>
+        <Search size={15} aria-hidden="true" /><span>{t("Find tools")}</span><kbd aria-hidden="true">{t("Ctrl K")}</kbd>
       </button>
     </div>
   );
@@ -3438,23 +3441,23 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       onDismiss={campaignAction.clearAction}
       className="global-action-failure"
     />
-    <main className="shell" aria-label="OpenTabletop workspace" aria-busy={realtimeUiState === "syncing"} inert={realtimeUiState === "syncing" ? true : undefined} data-table-focus={tableFocusMode ? "true" : undefined}
+    <main className="shell" aria-label={t("OpenTabletop workspace")} aria-busy={realtimeUiState === "syncing"} inert={realtimeUiState === "syncing" ? true : undefined} data-table-focus={tableFocusMode ? "true" : undefined}
       data-vault-guide={adventure ? adventure.collapsed ? "collapsed" : "expanded" : undefined}
       data-vault-hidden={adventure && sceneWorkspaceHidden ? "true" : undefined}>
-      {showTableWorkspace && inspectorVisible && <TableSkipLink targetId={inspectorTabId}>Skip to inspector</TableSkipLink>}
-      {canJumpToMap && <TableSkipLink targetId="table-battle-map">Skip to map</TableSkipLink>}
+      {showTableWorkspace && inspectorVisible && <TableSkipLink targetId={inspectorTabId}>{t("Skip to inspector")}</TableSkipLink>}
+      {canJumpToMap && <TableSkipLink targetId="table-battle-map">{t("Skip to map")}</TableSkipLink>}
       <aside className={`rail rail-${workspaceMode}${workspaceMode === "manage" ? "" : " rail-play"}`}>
         <div className="brand-block">
           <div>
-            <div className="brand">OpenTabletop</div>
+            <div className="brand">{t("OpenTabletop")}</div>
           </div>
           {quickActions}
         </div>
         {blankCanvasDemoOpen && (
-          <section className="demo-mode-banner" aria-label="Demo mode">
-            <span>{blankCanvasDemoNotice}</span>
+          <section className="demo-mode-banner" aria-label={t("Demo mode")}>
+            <span>{t(blankCanvasDemoNotice)}</span>
             <button className="ghost-button small" type="button" onClick={exitBlankCanvasDemo}>
-              Exit
+              {t("Exit")}
             </button>
           </section>
         )}
@@ -3468,13 +3471,13 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
           }}
         />
         {!accountOpen && demoSessionPicker}
-        <div className="rail-mode workspace-mode-switcher" role="group" aria-label="Workspace mode">
+        <div className="rail-mode workspace-mode-switcher" role="group" aria-label={t("Workspace mode")}>
           {workspaceModeOptions.map((mode) => (
             <button ref={(element) => { workspaceModeButtonRefs.current[mode.id] = element; }} className={workspaceMode === mode.id ? "ghost-button active" : "ghost-button"} key={mode.id} type="button" aria-label={mode.label} aria-pressed={workspaceMode === mode.id} title={mode.label} onClick={() => selectWorkspaceMode(mode.id)}>
               {mode.icon}
               {(mode.id === "live" || mode.id === "ai") ? <>
                 <span className="rail-utility-label-full">{mode.label}</span>
-                <span className="rail-utility-label-compact" aria-hidden="true">{mode.id === "live" ? "Live" : "AI"}</span>
+                <span className="rail-utility-label-compact" aria-hidden="true">{mode.id === "live" ? t("Live") : t("AI")}</span>
               </> : mode.label}
             </button>
           ))}
@@ -3483,17 +3486,17 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
               choose={(next, full) => { liveLayout.setFullPanel(full); selectInspectorTab(next); }} />
           )}
         </div>
-        <div className="rail-utilities-heading" aria-hidden="true">Utilities</div>
-        {!blankCanvasDemoOpen && <RailUtilityButton label={canUpdateScenes ? "Soundboard" : "Table audio"} compact="Audio" icon={<Music size={16} />} open={audioSoundboardOpen}
-          title={playback.muted ? "Audio muted on this device" : undefined} onClick={() => setAudioSoundboardOpen((open) => !open)} />}
+        <div className="rail-utilities-heading" aria-hidden="true">{t("Utilities")}</div>
+        {!blankCanvasDemoOpen && <RailUtilityButton label={canUpdateScenes ? t("Soundboard") : t("Table audio")} compact="Audio" icon={<Music size={16} />} open={audioSoundboardOpen}
+          title={playback.muted ? t("Audio muted on this device") : undefined} onClick={() => setAudioSoundboardOpen((open) => !open)} />}
         <RailTools quickActions={quickActions}>
           {window.otteDesktop && <DesktopHost desktop={window.otteDesktop} inviteToken={inviteToken} onStatus={setStatus} onError={reportError} />}
           {canUseAiAgent && (
-            <button ref={aiAgentToggleRef} className={aiAgentOpen ? "ai-agent-toggle active" : "ai-agent-toggle"} type="button" onClick={() => aiAgentOpen ? closeAiAgent() : openAiAgent()} aria-label="AI Agent" title="AI Agent" aria-expanded={aiAgentOpen}>
+            <button ref={aiAgentToggleRef} className={aiAgentOpen ? "ai-agent-toggle active" : "ai-agent-toggle"} type="button" onClick={() => aiAgentOpen ? closeAiAgent() : openAiAgent()} aria-label={t("AI Agent")} title={t("AI Agent")} aria-expanded={aiAgentOpen}>
               <Bot size={16} />
-              <span className="ai-agent-toggle-label ai-agent-toggle-label-full">AI Agent</span>
+              <span className="ai-agent-toggle-label ai-agent-toggle-label-full">{t("AI Agent")}</span>
               <span className="ai-agent-toggle-label ai-agent-toggle-label-compact" aria-hidden="true">
-                AI
+                {t("AI")}
               </span>
             </button>
           )}
@@ -3507,58 +3510,58 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
           )}
           {!tableFocusMode && lastDndRulesUndo && (
             <button className="ghost-button small" type="button" onClick={() => void undoLastDndRulesMutation()}>
-              <RotateCcw size={14} /> Undo last D&amp;D rules change
+              <RotateCcw size={14} /> {t("Undo last D&D rules change")}
             </button>
           )}
         </RailTools>
         {showTableWorkspace && <>
-        <section className="party-rail" aria-label="Party">
+        <section className="party-rail" aria-label={t("Party")}>
           <div className="operator-heading">
-            <div className="section-title">Party</div>
+            <div className="section-title">{t("Party")}</div>
             {planButton}
             {!blankCanvasDemoOpen && supportsCharacterFiles(activeSystemId) && hasPermission("actor.read") && (
-              <button className="icon-button" type="button" aria-label="Import character" title="Import character" onClick={() => setCharacterImportOpen(true)}><Upload size={14} /></button>
+              <button className="icon-button" type="button" aria-label={t("Import character")} title={t("Import character")} onClick={() => setCharacterImportOpen(true)}><Upload size={14} /></button>
             )}
             {hasPermission("actor.create") ? (
-              <button className="icon-button" type="button" aria-label="Open character creator" title="Create a character" onClick={() => void openCharacterCreator()}>
+              <button className="icon-button" type="button" aria-label={t("Open character creator")} title={t("Create a character")} onClick={() => void openCharacterCreator()}>
                 <UserPlus size={14} />
               </button>
             ) : !planButton && (
-              <span>{formatNumber(partyActors.length)} actors</span>
+              <span>{t("{0} actors", formatNumber(partyActors.length))}</span>
             )}
           </div>
           <ActorRailList {...rosterControls}>
             <div className="party-empty-state">
-              <p className="account-summary">No party actors yet.</p>
+              <p className="account-summary">{t("No party actors yet.")}</p>
               {hasPermission("actor.create") && (
-                <button className="ghost-button small" type="button" aria-label="Open character creator from party rail" onClick={() => void openCharacterCreator()}>
-                  <UserPlus size={14} /> Open character creator
+                <button className="ghost-button small" type="button" aria-label={t("Open character creator from party rail")} onClick={() => void openCharacterCreator()}>
+                  <UserPlus size={14} /> {t("Open character creator")}
                 </button>
               )}
             </div>
           </ActorRailList>
         </section>
-        <section className="party-rail adversary-rail" aria-label="Adversaries">
+        <section className="party-rail adversary-rail" aria-label={t("Adversaries")}>
           <div className="operator-heading">
-            <div className="section-title">Adversaries</div>
-            <span>{formatNumber(adversaryActors.length)} actors</span>
+            <div className="section-title">{t("Adversaries")}</div>
+            <span>{t("{0} actors", formatNumber(adversaryActors.length))}</span>
           </div>
           <ActorRailList {...rosterControls} adversaries>
             <EmptyState icon={<Swords size={17} />} text={hasPermission("actor.create") ? "No adversaries yet." : "No visible adversaries."} action={hasPermission("actor.create") ? { label: "Add from compendium", run: () => selectInspectorTab("compendium") } : undefined} />
           </ActorRailList>
         </section>
         </>}
-        <section className="rail-admin" hidden={workspaceMode !== "manage"} aria-label="Manage workspace panel">
+        <section className="rail-admin" hidden={workspaceMode !== "manage"} aria-label={t("Manage workspace panel")}>
           <div className="manage-drawer-heading">
             <div>
               <div className="section-title">{manageWorkspaceEyebrow}</div>
               <strong>{manageWorkspaceHeading}</strong>
             </div>
             <button className="ghost-button manage-drawer-close" type="button" onClick={() => selectWorkspaceMode("live")}>
-              <X size={16} /> Close
+              <X size={16} /> {t("Close")}
             </button>
           </div>
-          <nav className="manage-category-list" aria-label="Manage sections">
+          <nav className="manage-category-list" aria-label={t("Manage sections")}>
             {visibleManageCategories.map((category) => (
               <button
                 className={category.id === activeManageCategory ? "manage-category-button active" : "manage-category-button"}
@@ -3583,7 +3586,8 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
               <div className="manage-card-grid">
                 {accountOpen && demoSessionPicker}
                 {profileUser && <ProfilePreferences key={profileUser.id} user={profileUser} sync={syncPreferences} localDemo={blankCanvasDemoOpen} onSave={saveProfilePreferences} />}
-                {deviceSeat && <DeferredPanel label="device storage">
+                {profileUser && !blankCanvasDemoOpen && <PushNotifications key={"push:" + profileUser.id} push={pushDevice} />}
+                {deviceSeat && <DeferredPanel label={t("device storage")}>
                   <LazyDeviceStoragePanel key={JSON.stringify([campaignId, currentUserId, deviceSeat.id, deviceSeat.role, deviceSeat.createdAt])}
                     seat={deviceSeat} apiBase={apiBase} campaignName={selectedCampaign?.name ?? "this campaign"} />
                 </DeferredPanel>}
@@ -3593,14 +3597,14 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                   temporaryNotebook: personalNotes.temporaryNotebook,
                   onSso: ssoEnabled ? () => startSso().catch(reportError) : undefined
                 })}
-                {selectedCampaign && !canManageCampaignSettings && <DeferredPanel label="first session checklist"><LazyFirstSessionSetupChecklist actors={snapshot.actors} currentUserId={currentUserId} canManage={false} canCreateCharacter={hasPermission("actor.create")} memberCount={snapshot.members.length} pendingInviteCount={0} scenes={snapshot.scenes} tokens={snapshot.tokens} encounterCount={snapshot.encounters.length} onOpen={openFirstSessionSetupStep} /></DeferredPanel>}
+                {selectedCampaign && !canManageCampaignSettings && <DeferredPanel label={t("first session checklist")}><LazyFirstSessionSetupChecklist actors={snapshot.actors} currentUserId={currentUserId} canManage={false} canCreateCharacter={hasPermission("actor.create")} memberCount={snapshot.members.length} pendingInviteCount={0} scenes={snapshot.scenes} tokens={snapshot.tokens} encounterCount={snapshot.encounters.length} onOpen={openFirstSessionSetupStep} /></DeferredPanel>}
               </div>
             )}
             {activeManageCategory === "campaign" && (
               <div className="manage-card-grid manage-campaign-grid">
                 {!selectedCampaign && !blankCanvasDemoOpen && renderFirstArchiveImport()}
                 {!blankCanvasDemoOpen && renderCampaignSetup(selectedCampaign, reportError)}
-                {selectedCampaign && !blankCanvasDemoOpen && <DeferredPanel label="first session checklist"><LazyFirstSessionSetupChecklist actors={snapshot.actors} currentUserId={currentUserId} canManage canCreateCharacter={hasPermission("actor.create")} memberCount={snapshot.members.length} pendingInviteCount={pendingInviteCount} scenes={snapshot.scenes} tokens={snapshot.tokens} encounterCount={snapshot.encounters.length} onOpen={openFirstSessionSetupStep} /></DeferredPanel>}
+                {selectedCampaign && !blankCanvasDemoOpen && <DeferredPanel label={t("first session checklist")}><LazyFirstSessionSetupChecklist actors={snapshot.actors} currentUserId={currentUserId} canManage canCreateCharacter={hasPermission("actor.create")} memberCount={snapshot.members.length} pendingInviteCount={pendingInviteCount} scenes={snapshot.scenes} tokens={snapshot.tokens} encounterCount={snapshot.encounters.length} onOpen={openFirstSessionSetupStep} /></DeferredPanel>}
                 {renderCampaignSettings({ currentUserId, snapshot, hasPermission, campaignAction, reportError })}
               </div>
             )}
@@ -3621,7 +3625,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                 {hasPermission("scene.create") && renderSceneCreation(campaignMapAssets, reportError, dungeon.button)}
                 {renderSceneEditor({ snapshot, activeScene, selectedMapAsset, campaignMapAssets, annotationExpiryNow, reportError })}
                 {!blankCanvasDemoOpen && selectedScene && hasPermission("scene.update") && (
-                  <DeferredPanel label="scene access">
+                  <DeferredPanel label={t("scene access")}>
                     <LazySceneDelegationPanel
                       key={`scene-delegation:${selectedScene.id}:${currentUserId}`}
                       scene={selectedScene}
@@ -3647,10 +3651,10 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
             )}
           </div>
         </section>
-        {!tableFocusMode && <div className="status" role="status" aria-live="polite" aria-atomic="true">{status}</div>}
+        {!tableFocusMode && <div className="status" role="status" aria-live="polite" aria-atomic="true">{t(status)}</div>}
       </aside>
 
-      {tableFocusMode && <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{status}</div>}
+      {tableFocusMode && <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{t(status)}</div>}
 
       <section className="workspace">
         <header className="topbar">
@@ -3685,30 +3689,30 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
             onToggleInspector={toggleInspector}
           />}
           <div className="workspace-scene-tools" hidden={!showScenePrepControls}>
-            <div className="button-row prep-primary-actions" aria-label="Primary preparation actions" inert={Boolean(sceneSwitchTarget)}>
-              {showScenePrepControls && !blankCanvasDemoOpen && hasPermission("scene.create") && <button className="ghost-button" type="button" disabled={sceneEditDirty} onClick={() => setUniversalVttImportOpen(true)}><Upload size={14} aria-hidden="true" /> Import map</button>}
+            <div className="button-row prep-primary-actions" aria-label={t("Primary preparation actions")} inert={Boolean(sceneSwitchTarget)}>
+              {showScenePrepControls && !blankCanvasDemoOpen && hasPermission("scene.create") && <button className="ghost-button" type="button" disabled={sceneEditDirty} onClick={() => setUniversalVttImportOpen(true)}><Upload size={14} aria-hidden="true" /> {t("Import map")}</button>}
               {/* Photo and tracing controls also own palette actions and open editors. */}
               {!blankCanvasDemoOpen && !playerPreview.open && selectedCampaign && hasPermission("scene.create") &&
                 <PhotoMapLauncher key={`${campaignId}:${currentUserId}:${getSessionTransportEpoch()}`} disabled={sceneEditDirty} campaignId={campaignId}
                   campaignUpdatedAt={selectedCampaign.updatedAt} onImported={finishMapImport} refresh={async () => { await refresh(); }} />}
               {showScenePrepControls && hasPermission("combat.manage") && (
                 <button className="ghost-button" type="button" onClick={planSystemEncounter}>
-                  <Swords size={14} /> Encounters
+                  <Swords size={14} /> {t("Encounters")}
                 </button>
               )}
-              {showScenePrepControls && <ScenePartyPlacementControl scene={selectedScene} partyActors={partyActors} tokens={snapshot.tokens} canCreateToken={hasPermission("token.create")} busy={campaignAction.operation?.kind === "pending"} onPlaceMissingParty={(placementAttemptId) => { if (!selectedScene) return; showScene(); const current = snapshotRef.current; const targetScene = current.scenes.find((scene) => scene.id === selectedScene.id) ?? selectedScene; void campaignAction.runAction(`Place missing party on ${targetScene.name}`, () => runWorkspaceBoundAction((request) => placeMissingPartyTokens({ scene: targetScene, partyActors: campaignParty(current.actors, current.tokens), tokens: current.tokens, placementAttemptId, createToken: (options) => createToken(options, request) }), ({ placed, sceneName }) => setStatus(placed === 0 ? `Every party actor already has a token on ${sceneName}` : `Placed ${placed} missing party ${placed === 1 ? "token" : "tokens"} on ${sceneName}`))); }} />}
+              {showScenePrepControls && <ScenePartyPlacementControl scene={selectedScene} partyActors={partyActors} tokens={snapshot.tokens} canCreateToken={hasPermission("token.create")} busy={campaignAction.operation?.kind === "pending"} onPlaceMissingParty={(placementAttemptId) => { if (!selectedScene) return; showScene(); const current = snapshotRef.current; const targetScene = current.scenes.find((scene) => scene.id === selectedScene.id) ?? selectedScene; void campaignAction.runAction(`Place missing party on ${targetScene.name}`, () => runWorkspaceBoundAction((request) => placeMissingPartyTokens({ scene: targetScene, partyActors: campaignParty(current.actors, current.tokens), tokens: current.tokens, placementAttemptId, createToken: (options) => createToken(options, request) }), ({ placed, sceneName }) => setStatus(placed === 0 ? t("Every party actor already has a token on {0}", sceneName) : `Placed ${placed} missing party ${placed === 1 ? "token" : "tokens"} on ${sceneName}`))); }} />}
               {showScenePrepControls && selectedScene && selectedScene.gridType !== "gridless" && hasPermission("scene.update") && (
                 <button className={gridCalibrationOpen ? "ghost-button active" : "ghost-button"} type="button" aria-expanded={gridCalibrationOpen} onClick={() => { const next = !gridCalibrationOpen; setGridCalibrationOpen(next); if (next) { showScene(); setFogBrushMode(null); setAnnotationTool(null); setAnnotationPanelOpen(false); } }}>
-                  <Crosshair size={14} /> Calibrate grid
+                  <Crosshair size={14} /> {t("Calibrate grid")}
                 </button>
               )}
               {geometry.controls}
             </div>
             {showScenePrepControls && <details className="scene-management-disclosure" open={sceneManagementOpen} onToggle={(event) => setSceneManagementOpen(event.currentTarget.open)}>
               <summary aria-controls="scene-management-tools">
-                <Layers size={14} aria-hidden="true" /> Manage scenes
-                {selectedPrepScenes.length > 0 && <span>{formatNumber(selectedPrepScenes.length)} selected</span>}
-                {visibleScenes.length < accessibleScenes.length && <span>{formatNumber(visibleScenes.length)} shown</span>}
+                <Layers size={14} aria-hidden="true" /> {t("Manage scenes")}
+                {selectedPrepScenes.length > 0 && <span>{t("{0} selected", formatNumber(selectedPrepScenes.length))}</span>}
+                {visibleScenes.length < accessibleScenes.length && <span>{t("{0} shown", formatNumber(visibleScenes.length))}</span>}
                 <ChevronDown size={14} aria-hidden="true" />
               </summary>
               {dungeon.button}
@@ -3731,7 +3735,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
           />}
           {showQuickCreate && !quickCreateOpen && (
             <button className="ghost-button quick-create-toggle" type="button" aria-expanded={false} onClick={toggleQuickCreate}>
-              <Plus size={15} /> Token <ChevronDown size={14} aria-hidden="true" />
+              <Plus size={15} /> {t("Token")} <ChevronDown size={14} aria-hidden="true" />
             </button>
           )}
           {showQuickCreate && quickCreateOpen && <form
@@ -3741,48 +3745,48 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
               createToken().catch((error) => reportError(error));
             }}
           >
-            <input aria-label="Token name" value={newTokenName} placeholder="Token name" onChange={(event) => setNewTokenName(event.target.value)} />
-            <select aria-label="Token actor" value={newTokenActorId} onChange={(event) => setNewTokenActorId(event.target.value)}>
-              <option value="">No actor</option>
+            <input aria-label={t("Token name")} value={newTokenName} placeholder={t("Token name")} onChange={(event) => setNewTokenName(event.target.value)} />
+            <select aria-label={t("Token actor")} value={newTokenActorId} onChange={(event) => setNewTokenActorId(event.target.value)}>
+              <option value="">{t("No actor")}</option>
               {snapshot.actors.map((actor) => (
                 <option key={actor.id} value={actor.id}>
                   {actor.name}
                 </option>
               ))}
             </select>
-            <select aria-label="Token disposition" value={newTokenDisposition} onChange={(event) => setNewTokenDisposition(event.target.value as Token["disposition"])}>
-              <option value="friendly">Friendly</option>
-              <option value="neutral">Neutral</option>
-              <option value="hostile">Hostile</option>
+            <select aria-label={t("Token disposition")} value={newTokenDisposition} onChange={(event) => setNewTokenDisposition(event.target.value as Token["disposition"])}>
+              <option value="friendly">{t("Friendly")}</option>
+              <option value="neutral">{t("Neutral")}</option>
+              <option value="hostile">{t("Hostile")}</option>
             </select>
-            <select aria-label="Token footprint" value={newTokenFootprintCells} onChange={(event) => setNewTokenFootprintCells(Math.max(1, Number(event.target.value) || 1))}>
+            <select aria-label={t("Token footprint")} value={newTokenFootprintCells} onChange={(event) => setNewTokenFootprintCells(Math.max(1, Number(event.target.value) || 1))}>
               <option value={1}>1x1</option>
               <option value={2}>2x2</option>
               <option value={3}>3x3</option>
               <option value={4}>4x4</option>
             </select>
-            <button className="primary-button" type="submit" disabled={!hasPermission("token.create")} title={hasPermission("token.create") ? "Create token" : "Requires token.create"}>
-              <Plus size={16} /> Token
+            <button className="primary-button" type="submit" disabled={!hasPermission("token.create")} title={hasPermission("token.create") ? t("Create token") : t("Requires token.create")}>
+              <Plus size={16} /> {t("Token")}
             </button>
-            <button className="icon-button quick-create-close" type="button" aria-label="Collapse token creation" title="Collapse token creation" onClick={toggleQuickCreate}>
+            <button className="icon-button quick-create-close" type="button" aria-label={t("Collapse token creation")} title={t("Collapse token creation")} onClick={toggleQuickCreate}>
               <X size={15} />
             </button>
           </form>}
         </header>
 
         {liveCampaignSession && workspaceMode !== "manage" && (
-          <DeferredPanel label="live session">
+          <DeferredPanel label={t("live session")}>
             <LiveSessionBanner
               session={liveCampaignSession}
               sceneName={activeScene?.name}
               canComplete={hasPermission("campaign.update")}
               onOpen={() => { setWorkspaceMode("prep"); selectInspectorTab("sessions"); }}
-              onComplete={() => completeLiveCampaignSession(liveCampaignSession).catch((error) => setStatus(`Session completion failed: ${errorMessage(error)}`))}
+              onComplete={() => completeLiveCampaignSession(liveCampaignSession).catch((error) => setStatus(t("Session completion failed: {0}", errorMessage(error))))}
             />
           </DeferredPanel>
         )}
 
-        {playerPreview.open && <DeferredPanel label="player preview"><PlayerPreviewPanel preview={playerPreview} members={snapshot.members} /></DeferredPanel>}
+        {playerPreview.open && <DeferredPanel label={t("player preview")}><PlayerPreviewPanel preview={playerPreview} members={snapshot.members} /></DeferredPanel>}
 
         {showTableWorkspace ? (
         <div className={`table-grid workspace-${workspaceMode}`} data-phone-panel={phonePanel || undefined} data-short-phone={shortPhone ? "true" : undefined} data-content-workspace={contentWorkspace ? "true" : undefined} data-scene-preview={contentWorkspace && prepScenePreview ? "true" : undefined} data-inspector-open={inspectorVisible ? "true" : "false"} {...inspectorWidth.layoutProps}>
@@ -3790,16 +3794,16 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
             {showCharacterChoices && (
               <CharacterClaimPanel key={campaignId + currentUserId} campaignId={campaignId} snapshot={snapshot} onChoose={(option, key) => chooseCharacter(option, key, false)} onPlan={!planLauncher?.gm ? planLauncher?.open : undefined} />
             )}
-            {sceneSwitchTarget && <progress aria-label="Loading selected scene" className="scene-switch-progress" />}
+            {sceneSwitchTarget && <progress aria-label={t("Loading selected scene")} className="scene-switch-progress" />}
             {geometry.dialog}
             <Toolbar key={`${workspaceMode}-${tab}`} onSelectTool={selectCanvasTool} onCreateToken={async () => { await createToken(); }} onStartCombat={openCombatSetup} onRevealFog={revealFog} onHideFog={hideFog} onRevealFogPolygon={revealFogPolygon} onToggleFogBrush={toggleFogBrush} onToggleAnnotationTool={toggleAnnotationTool} onDeleteLatestAnnotation={deleteLatestAnnotation} onUndoScene={undoSceneEdit} onUndoFog={undoFog} onShowFogHistory={showFogHistory} onMapMemory={openMapMemory} onSampleVisionPoint={sampleVisionPoint} onFogPresets={openFogPresets} onCyclePlayerVisionPreview={playerPreview.show} onEditGeometry={geometry.open} onActionError={(error) => reportError(error)} canCreateToken={hasPermission("token.create")} canManageCombat={hasPermission("combat.manage")} canRevealFog={hasPermission("token.reveal")} canPreviewPlayerVision={Boolean(selectedScene && canPreviewPlayer && playerPreview.players.length > 0)} playerVisionPreviewLabel={playerPreview.open ? playerPreview.playerName : undefined} activeFogBrushMode={hasPermission("token.reveal") ? fogBrushMode : null} activeAnnotationTool={annotationTool} canUpdateScene={hasPermission("scene.update")} canAnnotate={hasPermission("scene.read")} canSketch={canSketch} />
             <div className="map-play-surface">
               {activeCombat && selectedScene && <InitiativeStrip combat={activeCombat} currentCombatantId={currentTurnCombatant?.id} nextCombatantId={nextTurnCombatant?.id} canAdvance={hasPermission("combat.manage")} onFocusCombatant={(combatant) => selectSingleToken(combatant.tokenId)} onNextTurn={(combat) => advanceCombatTurn(combat, 1)} onOpenTracker={() => selectInspectorTab("combat")} onError={reportError} />}
-              {canJumpToMap && inspectorVisible && <TableSkipLink targetId={inspectorTabId}>Back to inspector</TableSkipLink>}
+              {canJumpToMap && inspectorVisible && <TableSkipLink targetId={inspectorTabId}>{t("Back to inspector")}</TableSkipLink>}
               {waitingForSight ? (
                 <div className="empty-state empty-state-action">
-                  <span role="status">Waiting for your view of the map</span>
-                  <button className="ghost-button small" type="button" onClick={() => refreshLiveTable().catch(reportError)}>Reload map</button>
+                  <span role="status">{t("Waiting for your view of the map")}</span>
+                  <button className="ghost-button small" type="button" onClick={() => refreshLiveTable().catch(reportError)}>{t("Reload map")}</button>
                 </div>
               ) : selectedScene ? <LiveSceneCanvas
                 actionPick={actionPick}
@@ -3833,15 +3837,15 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                 visionStore={visionStore} scene={selectedScene} zoom={battleMapZoom} backgroundAsset={selectedMapAsset} selectedAssetId={selectedBoardAssetId} assets={snapshot.assets} tokens={snapshot.tokens} actors={snapshot.actors} boardCurrentUserId={currentUserId} canSeeAllVitals={hasPermission("combat.manage")} currentTurnTokenIds={currentTurnTokenIds} nextTurnTokenIds={nextTurnTokenIds} vision={snapshot.vision} selectedTokenId={selectedTokenId} selectedTokenIds={selectedTokenIds} activeTokenLayer={activeTokenLayer} fogBrushMode={hasPermission("token.reveal") ? fogBrushMode : null} annotationTool={annotationTool} calibration={gridAlignment} templateShape={templateShape} visibleAnnotationLayers={visibleAnnotationLayers} canDropToken={hasPermission("token.create")} canMoveToken={hasPermission("token.move")} canUpdateAnnotations={hasPermission("scene.update")} canResizeToken={hasPermission("token.update")} canUpdateTokenLayer={hasPermission("token.update")} onSelect={selectCanvasToken} onInspectToken={(tokenId) => { selectCanvasToken(tokenId); selectInspectorTab("actors"); }} onSelectMany={selectCanvasTokens} onSelectBackgroundAsset={selectBoardBackgroundAsset} onClearSelection={clearTokenSelection} onMoved={async () => undefined} onTokenMovePersist={persistSceneCanvasTokenMove} onTokenResizePersist={persistSceneCanvasTokenResize} onTokenResizeCommit={recordTokenResizeAction} onTokenLayerCycle={cycleTokenLayer} onTokenDrop={createTokenFromDrop} onBoardImages={boardImages.open} onFogStroke={paintFogStroke} onAnnotationCreate={createSceneAnnotation} onAnnotationMove={moveSceneAnnotation} onTogglePortal={toggleScenePortal} onSetLightAnimation={setSceneLightAnimation} selectedOverlay={selectedOverlay} onSelectOverlay={setSelectedOverlay} onZoomBy={zoomBattleMap} onTokenTarget={setTokenTarget} /> : (
                 <div className="empty-state empty-state-action">
                   {!selectedCampaign ? <>
-                    <h2>Start your first table</h2>
-                    <p>Create a campaign to prepare a map and invite your players.</p>
-                    {canManageCampaignSettings ? <button className="ghost-button" type="button" onClick={() => { setManageCategory("campaign"); setWorkspaceMode("manage"); }}><Plus size={16} /> Create campaign</button> : <button className="ghost-button" type="button" onClick={() => { setManageCategory("account"); setWorkspaceMode("manage"); }}>Create a workspace</button>}
-                    <p>Joining a game? Open the invitation link from your GM.</p>
+                    <h2>{t("Start your first table")}</h2>
+                    <p>{t("Create a campaign to prepare a map and invite your players.")}</p>
+                    {canManageCampaignSettings ? <button className="ghost-button" type="button" onClick={() => { setManageCategory("campaign"); setWorkspaceMode("manage"); }}><Plus size={16} /> {t("Create campaign")}</button> : <button className="ghost-button" type="button" onClick={() => { setManageCategory("account"); setWorkspaceMode("manage"); }}>{t("Create a workspace")}</button>}
+                    <p>{t("Joining a game? Open the invitation link from your GM.")}</p>
                   </> : <>
-                    <span>Create a scene to open the tabletop.</span>
+                    <span>{t("Create a scene to open the tabletop.")}</span>
                     {hasPermission("scene.create") && (
-                      <button className="ghost-button small" type="button" aria-label="Create scene from empty board" onClick={() => createScene().catch((error) => reportError(error))}>
-                        <Plus size={14} /> Create scene
+                      <button className="ghost-button small" type="button" aria-label={t("Create scene from empty board")} onClick={() => createScene().catch((error) => reportError(error))}>
+                        <Plus size={14} /> {t("Create scene")}
                       </button>
                     )}
                   </>}
@@ -3869,7 +3873,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                 onClose={() => setGridCalibrationOpen(false)}
               />
             )}
-            <div className="map-layer-dock" aria-label="Map controls and layers" data-collapsed={mapDockOpen ? undefined : "true"}>
+            <div className="map-layer-dock" aria-label={t("Map controls and layers")} data-collapsed={mapDockOpen ? undefined : "true"}>
               <div className="map-motion-controls">
                 {selectedScene && <SceneAtmosphere key={`${currentUserId}:${selectedScene.id}`} userId={currentUserId} scene={selectedScene} asset={selectedMapAsset}
                   switching={Boolean(sceneSwitchTarget)}
@@ -3889,19 +3893,19 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                 ref={tableFocusToggleRef}
                 className="ghost-button workspace-focus-toggle"
                 type="button"
-                aria-label={tableFocusMode ? "Exit map focus mode" : "Enter map focus mode"}
+                aria-label={tableFocusMode ? t("Exit map focus mode") : t("Enter map focus mode")}
                 aria-pressed={tableFocusMode}
                 title={`${tableFocusMode ? "Show navigation and inspector" : "Hide navigation and inspector"} (F)`}
                 onClick={toggleTableFocusMode}
               >
                 {tableFocusMode ? <Minimize2 size={15} aria-hidden="true" /> : <Maximize2 size={15} aria-hidden="true" />}
-                <span>{tableFocusMode ? "Show panels" : "Focus map"}</span>
+                <span>{tableFocusMode ? t("Show panels") : t("Focus map")}</span>
                 <kbd aria-hidden="true">F</kbd>
               </button>
               {(!compactMap || !mapDockOpen) && selectionStatus}
-              <button className="ghost-button map-layer-dock-toggle" type="button" aria-expanded={mapDockOpen} aria-label={mapDockOpen ? "Collapse layer panel" : "Expand layer panel"} onClick={toggleMapDock}>
+              <button className="ghost-button map-layer-dock-toggle" type="button" aria-expanded={mapDockOpen} aria-label={mapDockOpen ? t("Collapse layer panel") : t("Expand layer panel")} onClick={toggleMapDock}>
                 <Layers size={15} />
-                <span>Layers</span>
+                <span>{t("Layers")}</span>
                 {mapDockOpen ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
               </button>
               {mapDockOpen && <div className="map-layer-content">
@@ -3928,11 +3932,11 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
           </section>
 
           {inspectorVisible && <InspectorResizeHandle inspectorId="workspace-inspector" onResize={inspectorWidth.setWidth} />}
-          <aside id="workspace-inspector" className="inspector" aria-label="Inspector" hidden={!inspectorVisible} inert={Boolean(actionPick)} {...liveLayout.inspectorProps}>
-            {canJumpToMap && inspectorVisible && <TableSkipLink targetId="table-battle-map">Back to map</TableSkipLink>}
+          <aside id="workspace-inspector" className="inspector" aria-label={t("Inspector")} hidden={!inspectorVisible} inert={Boolean(actionPick)} {...liveLayout.inspectorProps}>
+            {canJumpToMap && inspectorVisible && <TableSkipLink targetId="table-battle-map">{t("Back to map")}</TableSkipLink>}
             <WorkspaceInspectorTabs inspectorTabs={liveLayout.docked ? inspectorTabs.filter((item) => item !== "chat") : inspectorTabs} tab={tab} chatUnreadCount={chatUnreadCount} onSelectTab={selectInspectorTab} />
             <InspectorPanelContent key={`${campaignId}:${currentUserId}:${sessionTransportEpoch}`} tab={tab}>
-            <DeferredPanel label={`${tab} panel`}>
+            <DeferredPanel label={t("{0} panel", tab)}>
             {tab === "actors" && <ActorPanel {...lampTools.props} onCharacterChange={refreshTable} onShowCharacter={selectActor}
               onPlanCharacter={!planLauncher?.gm ? planLauncher?.open : undefined}
               onCreateCharacter={deviceSeat && hasPermission("actor.create") && snapshot.characterTemplates.length ? () => void openCharacterCreator() : undefined}
@@ -4094,24 +4098,24 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
           </aside>
         </div>
         ) : workspaceMode === "ai" ? (
-          <section className="ai-studio-stage" aria-label="AI Studio workspace">
+          <section className="ai-studio-stage" aria-label={t("AI Studio workspace")}>
             {aiPanelElement}
           </section>
         ) : (
-          <section className="manage-workspace-stage" aria-label="Manage workspace">
+          <section className="manage-workspace-stage" aria-label={t("Manage workspace")}>
             <div className="operator-section manage-stage-card">
               <div className="operator-heading">
                 <div>
-                  <div className="section-title">Manage</div>
-                  <h2>{selectedCampaign?.name ?? "Workspace settings"}</h2>
+                  <div className="section-title">{t("Manage")}</div>
+                  <h2>{selectedCampaign?.name ?? t("Workspace settings")}</h2>
                 </div>
                 <UserCog size={18} />
               </div>
-              <p className="account-summary">Use the Manage drawer on the left for account, campaign, people, scenes, archives, and server-admin operations.</p>
+              <p className="account-summary">{t("Use the Manage drawer on the left for account, campaign, people, scenes, archives, and server-admin operations.")}</p>
               <div className="metric-grid">
-                <MetricTile label="Campaigns" value={formatNumber(snapshot.campaigns.length)} />
-                <MetricTile label="Scenes" value={formatNumber(accessibleScenes.length)} />
-                <MetricTile label="Invites" value={formatNumber(snapshot.organizationInvites.filter((invite) => invite.status === "pending").length)} />
+                <MetricTile label={t("Campaigns")} value={formatNumber(snapshot.campaigns.length)} />
+                <MetricTile label={t("Scenes")} value={formatNumber(accessibleScenes.length)} />
+                <MetricTile label={t("Invites")} value={formatNumber(snapshot.organizationInvites.filter((invite) => invite.status === "pending").length)} />
               </div>
             </div>
           </section>
@@ -4150,13 +4154,13 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       {!blankCanvasDemoOpen && snapshotReady && currentMember?.campaignId === campaignId && snapshot.session?.user.id === currentUserId && <>
         <AudioPlaybackLayer key={playback.keyScope} tracks={snapshot.audioTracks} {...playback} panelOpen={audioSoundboardOpen} onToggleMuted={soundboardControls.onToggleMuted} />
         <InterfaceSurface key={`audio:${campaignId}:${currentUserId}:${canUpdateScenes}`} open={audioSoundboardOpen} render={(closing) => (
-          <DeferredPanel label="table audio">
+          <DeferredPanel label={t("table audio")}>
             <LazyAudioSoundboard closing={closing} tracks={snapshot.audioTracks} scenes={accessibleScenes} canManage={canUpdateScenes} canActivate={hasPermission("scene.activate")} {...playback} {...soundboardControls} />
           </DeferredPanel>
         )} />
       </>}
       {encounterBuilderOpen && selectedCampaign && encounterBuilderSystem && (
-        <DeferredPanel label="encounter builder">
+        <DeferredPanel label={t("encounter builder")}>
           <EncounterBuilderDialog
             key={`encounter-builder:${selectedCampaign.id}:${currentUserId}:${encounterBuilderSystem.id}`}
             seat={deviceSeat}
@@ -4194,7 +4198,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       <CommandPalette open={commandPaletteOpen} rollAudience={rollAudience} pinKey={palettePinKey(campaignId, currentUserId)} commands={paletteCommands} onRun={runPaletteCommand} onClose={() => setCommandPaletteOpen(false)} />
       {renderAdvancementModal(canUpdateSelectedActor)}
       {combatSetupOpen && selectedScene && !activeCombat && (
-        <DeferredPanel label="combat setup">
+        <DeferredPanel label={t("combat setup")}>
           <LazyCombatSetupDialog
             key={`combat-setup:${campaignId}:${selectedScene.id}:${currentUserId}`}
             seat={deviceSeat}
@@ -4210,7 +4214,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       )}
       {renderCharacterDialogs()}
       {universalVttImportOpen && selectedCampaign && (
-        <DeferredPanel label="map import">
+        <DeferredPanel label={t("map import")}>
           <LazyUniversalVttImportPanel
             key={`universal-vtt:${campaignId}:${currentUserId}:${getSessionTransportEpoch()}`}
             campaignId={campaignId}
@@ -4310,52 +4314,52 @@ function AiAgentPanel(props: {
     }
   };
   return (
-    <aside className="ai-agent-popout movable-panel" aria-label="AI Agent" style={agentPanel.style} {...agentPanel.panelProps}>
-      <header className="ai-agent-header floating-panel-header" title="Drag panel" {...agentPanel.dragHandleProps}>
+    <aside className="ai-agent-popout movable-panel" aria-label={t("AI Agent")} style={agentPanel.style} {...agentPanel.panelProps}>
+      <header className="ai-agent-header floating-panel-header" title={t("Drag panel")} {...agentPanel.dragHandleProps}>
         <Hand className="floating-panel-drag-icon" size={14} aria-hidden="true" />
         <div className="ai-agent-title-block">
-          <span className="section-title">AI Agent</span>
+          <span className="section-title">{t("AI Agent")}</span>
           <strong>{readinessPresentation.headerStatus}</strong>
         </div>
         <span className="ai-agent-status-pill">{readinessPresentation.pillLabel}</span>
-        <button className="icon-button" type="button" aria-label="Close AI Agent" title="Close" onClick={props.onClose}>
+        <button className="icon-button" type="button" aria-label={t("Close AI Agent")} title={t("Close")} onClick={props.onClose}>
           <X size={17} />
         </button>
       </header>
       <div className="ai-agent-body">
         <div className="ai-agent-utility-bar ai-agent-controls">
           <label>
-            <span>Approval</span>
+            <span>{t("Approval")}</span>
             <select
-              aria-label="AI Agent approval mode"
+              aria-label={t("AI Agent approval mode")}
               value={props.approvalMode}
               onChange={(event) => props.onApprovalModeChange(event.target.value as AiAgentApprovalMode)}
               disabled={!props.canApply}
             >
-              <option value="manual">Ask before applying</option>
-              <option value="auto">Auto approve and apply</option>
+              <option value="manual">{t("Ask before applying")}</option>
+              <option value="auto">{t("Auto approve and apply")}</option>
             </select>
           </label>
-          <button className="ghost-button ai-agent-new-chat-button" type="button" onClick={props.onNewChat} disabled={props.busy} aria-label="Start new AI Agent chat" title="Start new chat">
-            <Plus size={14} /> New chat
+          <button className="ghost-button ai-agent-new-chat-button" type="button" onClick={props.onNewChat} disabled={props.busy} aria-label={t("Start new AI Agent chat")} title={t("Start new chat")}>
+            <Plus size={14} /> {t("New chat")}
           </button>
           {!readiness.providerBackedActionsAvailable && (
-            <div className={`ai-trust-note ai-agent-readiness ai-availability-${readiness.statusClass}`} role="status" aria-label="AI Agent availability">
+            <div className={`ai-trust-note ai-agent-readiness ai-availability-${readiness.statusClass}`} role="status" aria-label={t("AI Agent availability")}>
               <Shield size={15} />
               <span><strong>{readiness.label}.</strong> {readiness.detail}</span>
             </div>
           )}
         </div>
-        <section className="ai-agent-feed" aria-label="AI Agent messages" ref={feedRef}>
+        <section className="ai-agent-feed" aria-label={t("AI Agent messages")} ref={feedRef}>
           {props.messages.length === 0 ? (
-            <div className="empty-state compact">Ask for table prep, board edits, proposal review, or rules-supported actions.</div>
+            <div className="empty-state compact">{t("Ask for table prep, board edits, proposal review, or rules-supported actions.")}</div>
           ) : (
             props.messages.map((message) => (
               <article className={`ai-agent-message ${message.role}`} key={message.id}>
-                <span>{message.role === "assistant" ? "Agent" : message.role === "system" ? "System" : "You"}</span>
+                <span>{message.role === "assistant" ? t("Agent") : message.role === "system" ? t("System") : t("You")}</span>
                 {message.progress && message.streaming && <p className="ai-agent-progress">{message.progress}</p>}
                 {message.activity && message.activity.length > 0 && (
-                  <div className="ai-agent-activity" aria-label="Agent activity">
+                  <div className="ai-agent-activity" aria-label={t("Agent activity")}>
                     {message.activity.map((entry, index) => (
                       <p key={`${message.id}-activity-${index}`}>{entry}</p>
                     ))}
@@ -4363,8 +4367,8 @@ function AiAgentPanel(props: {
                 )}
                 {message.content.trim() && <p>{message.content}</p>}
                 {message.reasoning && message.reasoning.length > 0 && message.streaming && (
-                  <div className="ai-agent-reasoning live" aria-label="Reasoning summary">
-                    <span>Reasoning summary</span>
+                  <div className="ai-agent-reasoning live" aria-label={t("Reasoning summary")}>
+                    <span>{t("Reasoning summary")}</span>
                     {message.reasoning.map((trace, index) => (
                       <p key={`${message.id}-reasoning-${index}`}>{trace}</p>
                     ))}
@@ -4372,7 +4376,7 @@ function AiAgentPanel(props: {
                 )}
                 {message.reasoning && message.reasoning.length > 0 && !message.streaming && (
                   <details className="ai-agent-reasoning">
-                    <summary>Reasoning summary</summary>
+                    <summary>{t("Reasoning summary")}</summary>
                     {message.reasoning.map((trace, index) => (
                       <p key={`${message.id}-reasoning-${index}`}>{trace}</p>
                     ))}
@@ -4385,7 +4389,7 @@ function AiAgentPanel(props: {
             <article className="ai-agent-working" aria-live="polite">
               <Bot className="ai-agent-working-bot" size={24} />
               <div>
-                <span>Agent working</span>
+                <span>{t("Agent working")}</span>
                 <div className="ai-agent-working-dots" aria-hidden="true">
                   <i />
                   <i />
@@ -4396,22 +4400,22 @@ function AiAgentPanel(props: {
           )}
         </section>
         {props.codexAuth && (
-          <section className="ai-agent-auth-callout" aria-label="Codex app-server sign-in">
+          <section className="ai-agent-auth-callout" aria-label={t("Codex app-server sign-in")}>
             <div>
-              <strong>ChatGPT sign-in required</strong>
+              <strong>{t("ChatGPT sign-in required")}</strong>
               <p>{props.codexAuth.message}</p>
             </div>
             <div className="ai-agent-auth-actions">
               {codexAuthUrl ? (
                 <button className="primary-button ai-agent-auth-link" type="button" onClick={() => props.onStartCodexAuth(props.codexAuth!)}>
-                  <KeyRound size={16} /> Open sign-in
+                  <KeyRound size={16} /> {t("Open sign-in")}
                 </button>
               ) : (
-                <span className="ai-agent-auth-missing">Server admin sign-in needed</span>
+                <span className="ai-agent-auth-missing">{t("Server admin sign-in needed")}</span>
               )}
               {props.codexAuth.userCode && (
                 <div className="ai-agent-auth-code">
-                  <span>Device code</span>
+                  <span>{t("Device code")}</span>
                   <code>{props.codexAuth.userCode}</code>
                 </div>
               )}
@@ -4419,15 +4423,15 @@ function AiAgentPanel(props: {
           </section>
         )}
         {agentProposals.length > 0 && (
-          <section className="ai-agent-proposal-list ai-agent-proposals" aria-label="AI Agent proposals">
+          <section className="ai-agent-proposal-list ai-agent-proposals" aria-label={t("AI Agent proposals")}>
             {agentProposals.map((proposal) => (
               <div className="ai-agent-proposal-row" key={proposal.id}>
                 <span className={`status-pill ${proposal.status}`}>{proposal.status}</span>
                 <strong>{proposal.title}</strong>
-                <small>{formatNumber(proposal.changesJson.length)} changes</small>
+                <small>{t("{0} changes", formatNumber(proposal.changesJson.length))}</small>
                 <p>{proposal.summary}</p>
                 <details className="ai-agent-proposal-detail">
-                  <summary>Review proposed changes</summary>
+                  <summary>{t("Review proposed changes")}</summary>
                   <ul>
                     {proposal.changesJson.slice(0, 8).map((change, index) => (
                       <li key={`${change.entity}:${change.action}:${change.id ?? index}`}>
@@ -4436,7 +4440,7 @@ function AiAgentPanel(props: {
                       </li>
                     ))}
                   </ul>
-                  {proposal.changesJson.length > 8 && <small>+{formatNumber(proposal.changesJson.length - 8)} more changes</small>}
+                  {proposal.changesJson.length > 8 && <small>{t("+{0} more changes", formatNumber(proposal.changesJson.length - 8))}</small>}
                 </details>
                 {(proposal.status === "pending" || proposal.status === "approved") && (
                   <div>
@@ -4444,7 +4448,7 @@ function AiAgentPanel(props: {
                       <Check size={14} /> {proposalReviewActionLabel(proposal)}
                     </button>
                     <button className="ghost-button" type="button" disabled={!props.canApply} onClick={() => props.onReject(proposal)}>
-                      <X size={14} /> Reject
+                      <X size={14} /> {t("Reject")}
                     </button>
                   </div>
                 )}
@@ -4470,20 +4474,20 @@ function AiAgentPanel(props: {
               <img src={assetBlobUrl(props.referenceAsset)} alt="" />
             </span>
             <span className="ai-agent-reference-name">{props.referenceAsset.name}</span>
-            <button className="icon-button ai-agent-attachment-clear" type="button" aria-label="Clear attached image reference" onClick={props.onClearReference} disabled={props.busy}>
+            <button className="icon-button ai-agent-attachment-clear" type="button" aria-label={t("Clear attached image reference")} onClick={props.onClearReference} disabled={props.busy}>
               <X size={14} />
             </button>
           </div>
         )}
         {props.referenceUploadStatus && <span className="ai-agent-composer-status">{props.referenceUploadStatus}</span>}
-        <textarea ref={promptRef} aria-label="AI Agent prompt" value={props.prompt} placeholder={readiness.providerBackedActionsAvailable ? "Ask the agent..." : readiness.label} onChange={(event) => props.onPromptChange(event.target.value)} onKeyDown={handleAiAgentPromptKeyDown} disabled={readinessPresentation.composerDisabled} />
+        <textarea ref={promptRef} aria-label={t("AI Agent prompt")} value={props.prompt} placeholder={readiness.providerBackedActionsAvailable ? t("Ask the agent...") : readiness.label} onChange={(event) => props.onPromptChange(event.target.value)} onKeyDown={handleAiAgentPromptKeyDown} disabled={readinessPresentation.composerDisabled} />
         <div className="ai-agent-composer-actions">
-          <label className="icon-button ai-agent-attach-button" title="Attach image reference">
+          <label className="icon-button ai-agent-attach-button" title={t("Attach image reference")}>
             <input
               className="ai-agent-reference-input"
               type="file"
               accept="image/*"
-              aria-label="Attach image reference"
+              aria-label={t("Attach image reference")}
               disabled={readinessPresentation.composerDisabled}
               onChange={(event) => {
                 const file = event.currentTarget.files?.[0];
@@ -4494,16 +4498,16 @@ function AiAgentPanel(props: {
           </label>
           {props.busy ? (
             <button className="ghost-button ai-agent-stop-button" type="button" onClick={props.onStop}>
-              <X size={16} /> Stop
+              <X size={16} /> {t("Stop")}
             </button>
           ) : (
             <button className="primary-button" type="submit" disabled={readinessPresentation.composerDisabled || !props.prompt.trim()}>
-              <Send size={16} /> Send
+              <Send size={16} /> {t("Send")}
             </button>
           )}
         </div>
       </form>
-      <button className="floating-panel-resize-handle" type="button" aria-label="Resize AI Agent panel" title="Resize panel" {...agentPanel.resizeHandleProps}>
+      <button className="floating-panel-resize-handle" type="button" aria-label={t("Resize AI Agent panel")} title={t("Resize panel")} {...agentPanel.resizeHandleProps}>
         <Grip size={13} aria-hidden="true" />
       </button>
     </aside>

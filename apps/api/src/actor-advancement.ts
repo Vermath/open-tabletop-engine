@@ -110,8 +110,8 @@ export function planRestHitDice(actor: Actor, selections: Array<{ className?: st
   });
 }
 
-export function dnd5eSrdServerRestHitDice(actor: Actor, selections: Array<{ className?: string }>): NonNullable<SystemRestOptions["hitDice"]> {
-  return planRestHitDice(actor, selections).map(({ className, formula }) => ({ className, roll: rollFormula(formula).total }));
+export function dnd5eSrdServerRestHitDice(actor: Actor, selections: Array<{ className?: string }>, roll = (formula: string) => rollFormula(formula).total): NonNullable<SystemRestOptions["hitDice"]> {
+  return planRestHitDice(actor, selections).map(({ className, formula }) => ({ className, roll: roll(formula) }));
 }
 
 // Keep stale choices available for recovery or cancellation. Only commit needs the original sheet revision.

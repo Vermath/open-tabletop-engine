@@ -1,11 +1,11 @@
-import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { readUiSource } from "./source-text.js";
 
-const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8");
-const characterCreationSource = readFileSync(resolve(__dirname, "use-character-creation.tsx"), "utf8");
-const creatorSource = readFileSync(resolve(__dirname, "character-creator-dialog.tsx"), "utf8");
-const stylesSource = readFileSync(resolve(__dirname, "styles.css"), "utf8");
+const appSource = readUiSource(resolve(__dirname, "App.tsx"), "utf8");
+const characterCreationSource = readUiSource(resolve(__dirname, "use-character-creation.tsx"), "utf8");
+const creatorSource = readUiSource(resolve(__dirname, "character-creator-dialog.tsx"), "utf8");
+const stylesSource = readUiSource(resolve(__dirname, "styles.css"), "utf8");
 
 describe("character creator", () => {
   it("exposes a guided creator wizard driving the origins endpoint", () => {

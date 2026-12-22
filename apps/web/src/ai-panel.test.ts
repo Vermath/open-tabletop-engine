@@ -1,8 +1,8 @@
-import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { aiAgentReadinessPresentation } from "./ai-readiness.js";
 import { aiStudioProviderActionAvailable, aiStudioReadiness, type AiStudioReadinessPolicy } from "./ai-panel.js";
+import { readUiSource } from "./source-text.js";
 
 const configuredPolicy: AiStudioReadinessPolicy = {
   enabled: true,
@@ -19,7 +19,7 @@ const configuredPolicy: AiStudioReadinessPolicy = {
 
 describe("AI Studio availability", () => {
   it("exposes AI Studio through the permission-gated workspace navigation", () => {
-    const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8");
+    const appSource = readUiSource(resolve(__dirname, "App.tsx"), "utf8");
     expect(appSource).toContain('...(canUseAiStudioWorkspace ? [{ id: "ai" as const, label: "AI Studio"');
   });
 
@@ -48,7 +48,7 @@ describe("AI Studio availability", () => {
   });
 
   it("uses effective readiness for every provider-backed creation and replay control", () => {
-    const source = readFileSync(resolve(__dirname, "ai-panel.tsx"), "utf8");
+    const source = readUiSource(resolve(__dirname, "ai-panel.tsx"), "utf8");
     expect(source).toContain("disabled={!providerActionAvailable(props.canRecapSession)}");
     expect(source).toContain("disabled={!providerActionAvailable(props.canGenerateMap)}");
     expect(source).toContain("disabled={!providerActionAvailable(props.canGenerateToken)}");
@@ -89,7 +89,7 @@ describe("AI Agent availability", () => {
   });
 
   it("wires the floating panel labels, submit paths, and inputs to effective readiness without blocking proposal review", () => {
-    const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8");
+    const appSource = readUiSource(resolve(__dirname, "App.tsx"), "utf8");
     expect(appSource).toContain("useAiStudioReadiness(props.localDemo ? undefined : props.campaignId)");
     expect(appSource).toContain("<strong>{readinessPresentation.headerStatus}</strong>");
     expect(appSource).toContain('<span className="ai-agent-status-pill">{readinessPresentation.pillLabel}</span>');

@@ -83,6 +83,7 @@ export { tokenVisualScale, largeTokenVisualScale, tokenVisualScaleFor } from "./
 import { BoardAuras } from "./board-auras.js";
 import { auraLabel, displayAuras } from "./token-auras.js";
 import { safeLightCssColor } from "./light-color.js";
+import { t } from "./i18n.js";
 
 export { lightPolygonClassName, polygonPoints, visionPolygonClassName } from "./board-layers.js";
 
@@ -253,14 +254,14 @@ export function MapLayerStack(props: { scene?: Scene; showGeometry?: boolean; on
   const annotationCount = useMemo(() => activeSceneAnnotations(props.scene?.annotations, annotationExpiryNow).length, [annotationExpiryNow, props.scene?.annotations]);
   const visibleAnnotationCount = annotationLayers.filter((layer) => props.visibleAnnotationLayers[layer]).length;
   return (
-    <aside className="map-layer-stack" aria-label="Map layer stack">
+    <aside className="map-layer-stack" aria-label={t("Map layer stack")}>
       <div className="map-layer-stack-heading">
-        <span>Layers</span>
-        <strong>{props.scene?.name ?? "No scene"}</strong>
+        <span>{t("Layers")}</span>
+        <strong>{props.scene?.name ?? t("No scene")}</strong>
       </div>
       <div className="map-layer-row">
-        <span>Map</span>
-        <strong>{props.scene?.backgroundAssetId ? "background" : "empty"}</strong>
+        <span>{t("Map")}</span>
+        <strong>{props.scene?.backgroundAssetId ? t("background") : t("empty")}</strong>
       </div>
       {tokenLayers.map((layer) => (
         <button className={`map-layer-row map-layer-button ${props.activeTokenLayer === layer.id ? "active" : ""}`} type="button" aria-pressed={props.activeTokenLayer === layer.id} title={layer.description} key={layer.id} onClick={() => props.onSelectTokenLayer(layer.id)}>
@@ -268,19 +269,19 @@ export function MapLayerStack(props: { scene?: Scene; showGeometry?: boolean; on
           <strong>{formatNumber(layerCounts[layer.id])}</strong>
         </button>
       ))}
-      {Boolean(props.scene?.foregroundTiles?.length) && <div className="map-layer-row"><span>Foreground</span><strong>{props.scene?.foregroundTiles?.length}</strong></div>}
+      {Boolean(props.scene?.foregroundTiles?.length) && <div className="map-layer-row"><span>{t("Foreground")}</span><strong>{props.scene?.foregroundTiles?.length}</strong></div>}
       {props.onEditGeometry && <button className="map-layer-row map-layer-button" type="button" aria-haspopup="dialog"
-        onClick={props.onEditGeometry}><span>Walls &amp; lights</span><strong>Edit</strong></button>}
+        onClick={props.onEditGeometry}><span>{t("Walls & lights")}</span><strong>{t("Edit")}</strong></button>}
       {props.onToggleGeometry && props.scene && (props.scene.walls.length > 0 || props.scene.lights.length > 0) && (
-        <button className="map-layer-row map-layer-button" type="button" aria-label="Wall and light handles" aria-pressed={showGeometry}
-          title="Show or hide editing handles. Doors and windows remain usable." onClick={() => props.onToggleGeometry?.(!showGeometry)}>
-          <span>Wall &amp; light handles</span><strong>{showGeometry ? "Shown" : "Hidden"}</strong>
+        <button className="map-layer-row map-layer-button" type="button" aria-label={t("Wall and light handles")} aria-pressed={showGeometry}
+          title={t("Show or hide editing handles. Doors and windows remain usable.")} onClick={() => props.onToggleGeometry?.(!showGeometry)}>
+          <span>{t("Wall & light handles")}</span><strong>{showGeometry ? t("Shown") : t("Hidden")}</strong>
         </button>
       )}
       <details className="map-layer-row map-layer-details">
         <summary>
-          <span>Annotations</span>
-          <strong>{formatNumber(annotationCount)} / {formatNumber(visibleAnnotationCount)} shown</strong>
+          <span>{t("Annotations")}</span>
+          <strong>{t("{0} / {1} shown", formatNumber(annotationCount), formatNumber(visibleAnnotationCount))}</strong>
         </summary>
         <div className="map-layer-toggles">
           {annotationLayers.map((layer) => (
@@ -292,8 +293,8 @@ export function MapLayerStack(props: { scene?: Scene; showGeometry?: boolean; on
         </div>
       </details>
       <div className="map-layer-row">
-        <span>Fog</span>
-        <strong>{props.fogActive ? "active" : "off"}</strong>
+        <span>{t("Fog")}</span>
+        <strong>{props.fogActive ? t("active") : t("off")}</strong>
       </div>
     </aside>
   );
@@ -350,7 +351,7 @@ const TokenMoveDistances = memo(function TokenMoveDistances({ scene, orderedToke
         style={{ left: `${(centerX / scene.width) * 100}%`, top: `${(centerY / scene.height) * 100}%` }}
         aria-hidden="true"
       >
-        {scene.gridType === "gridless" ? "Manual distance" : formatGridDistance(moveDistance.distancePx, scene.gridSize)}
+        {scene.gridType === "gridless" ? t("Manual distance") : formatGridDistance(moveDistance.distancePx, scene.gridSize)}
       </span>
     );
   });
@@ -516,7 +517,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     setKeyboardCursor({ x: Math.round(props.scene.width / 2), y: Math.round(props.scene.height / 2) });
     setKeyboardGesture(null);
     setKeyboardCursorVisible(false);
-    setKeyboardStatus("Board ready");
+    setKeyboardStatus(t("Board ready"));
     setLocalPings([]);
     keyboardMovePendingRef.current = false;
   }, [props.scene.id, props.scene.height, props.scene.width]);
@@ -535,7 +536,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     if (area.radius <= 0) return;
     const targets = templateTargets(props.scene, { ...area, templateShape: props.templateShape }, tokens);
     const names = targets.slice(0, 4).map((token) => token.name).join(", ");
-    setKeyboardStatus(`${targets.length} in area. ${names} Enter places the template. Escape cancels.`);
+    setKeyboardStatus(t("{0} in area. {1} Enter places the template. Escape cancels.", targets.length, names));
   }, [keyboardGesture, props.scene, props.templateShape, props.templateBrush, props.readOnly, props.visionPreviewLabel, tokens]);
 
   useEffect(() => {
@@ -1042,7 +1043,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     const erase = props.onEraseDrawing;
     if (!erase || !props.canUpdateAnnotations || props.drawing?.temporary) return;
     const target = drawingUnderPoint(props.scene, renderedAnnotations, point, drawingPixel);
-    if (!target) { setKeyboardStatus("No saved drawing here"); return; }
+    if (!target) { setKeyboardStatus(t("No saved drawing here")); return; }
     void mutationAction.runAction("Erase drawing", () => erase(target));
   }
 
@@ -1135,7 +1136,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     event.stopPropagation();
     if (event.key === "Escape") {
       cancelSinglePointerGestures(keyboardHandle);
-      setKeyboardStatus("Annotation edit cancelled");
+      setKeyboardStatus(t("Annotation edit cancelled"));
       return;
     }
     if (!draft) startAnnotationMove(mark, handle.point, keyboardHandle, handle.mode, handle.pointIndex);
@@ -1145,7 +1146,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     }
     const cursor = movedKeyboardCursor(props.scene, draft?.current ?? handle.point, delta);
     moveAnnotationDraft(cursor, keyboardHandle);
-    setKeyboardStatus(`${handle.label} at ${Math.round(cursor.x)}, ${Math.round(cursor.y)}. Enter saves. Escape cancels.`);
+    setKeyboardStatus(t("{0} at {1}, {2}. Enter saves. Escape cancels.", handle.label, Math.round(cursor.x), Math.round(cursor.y)));
   }
 
   function showLocalPing(point: VisionPoint): void {
@@ -1168,7 +1169,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     setKeyboardCursorVisible(false);
     if (!keyboardGesture) return;
     setKeyboardGesture(null);
-    setKeyboardStatus("Keyboard board operation cancelled by pointer input");
+    setKeyboardStatus(t("Keyboard board operation cancelled by pointer input"));
   }
 
   function activeKeyboardGestureKind(): KeyboardBoardGesture["kind"] | null {
@@ -1185,16 +1186,16 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     event.preventDefault();
     event.stopPropagation();
     if (!props.canMoveToken) {
-      setKeyboardStatus("Token movement requires token.move permission");
+      setKeyboardStatus(t("Token movement requires token.move permission"));
       return;
     }
     if (!activeLayerTokenIds.has(token.id)) {
-      setKeyboardStatus(`Switch to the ${tokenLayerLabel(tokenLayer(token))} layer before moving ${token.name}`);
+      setKeyboardStatus(t("Switch to the {0} layer before moving {1}", tokenLayerLabel(tokenLayer(token)), token.name));
       return;
     }
     setKeyboardCursorVisible(true);
     if (keyboardMovePendingRef.current || mutationAction.operation?.kind === "pending") {
-      setKeyboardStatus("Finish the current board update before moving again");
+      setKeyboardStatus(t("Finish the current board update before moving again"));
       return;
     }
 
@@ -1231,7 +1232,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
       event.stopPropagation();
       setKeyboardGesture(null);
       setKeyboardCursorVisible(false);
-      setKeyboardStatus("Keyboard board operation cancelled");
+      setKeyboardStatus(t("Keyboard board operation cancelled"));
       return;
     }
 
@@ -1242,7 +1243,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
       setKeyboardCursor(nextCursor);
       setKeyboardCursorVisible(true);
       setKeyboardGesture((current) => current ? movedKeyboardGesture(current, nextCursor) : current);
-      setKeyboardStatus(`Board cursor ${nextCursor.x}, ${nextCursor.y}`);
+      setKeyboardStatus(t("Board cursor {0}, {1}", nextCursor.x, nextCursor.y));
       return;
     }
 
@@ -1253,7 +1254,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
 
     if (calibration && !gestureKind) {
       calibration.place(keyboardCursor);
-      setKeyboardStatus(`Calibration point placed at ${keyboardCursor.x}, ${keyboardCursor.y}`);
+      setKeyboardStatus(t("Calibration point placed at {0}, {1}", keyboardCursor.x, keyboardCursor.y));
       return;
     }
     if (!gestureKind) return;
@@ -1283,7 +1284,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     }
     const tapCircle = gestureKind === "template" && props.templateShape === "circle" && Number(props.templateBrush?.distance) > 0;
     if (current.points.length < 2 && !tapCircle) {
-      setKeyboardStatus("Move the board cursor with an arrow key before finishing");
+      setKeyboardStatus(t("Move the board cursor with an arrow key before finishing"));
       return;
     }
 
@@ -1301,7 +1302,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     if (isTransientMeasurementTool(current.kind)) {
       const measurement = draftAnnotation({ pointerId: -1, kind: current.kind, points: current.points }, props.templateShape, props.scene);
       setKeyboardGesture({ ...current, complete: true });
-      setKeyboardStatus(`${annotationLabel(measurement, props.scene)} measurement complete; Enter starts another, Escape closes it`);
+      setKeyboardStatus(t("{0} measurement complete; Enter starts another, Escape closes it", annotationLabel(measurement, props.scene)));
       return;
     }
 
@@ -1411,15 +1412,15 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
       onDismiss={resumeOnBoard(mutationAction.clearAction)}
       className="scene-action-failure"
     />
-    {props.actionPick && <div className="scene-canvas-tools action-map-pick" role="group" aria-label="Pick an action target">
-      <strong role="status" title={props.actionPick.label}>Pick a target · {props.actionPick.label}</strong>
-      <button autoFocus className="primary-button" type="button" onClick={() => props.actionPick?.finish()}>Cancel</button>
+    {props.actionPick && <div className="scene-canvas-tools action-map-pick" role="group" aria-label={t("Pick an action target")}>
+      <strong role="status" title={props.actionPick.label}>{t("Pick a target · {0}", props.actionPick.label)}</strong>
+      <button autoFocus className="primary-button" type="button" onClick={() => props.actionPick?.finish()}>{t("Cancel")}</button>
     </div>}
     <div
       ref={viewportRef}
       className={`scene-viewport ${mapPanning ? "panning" : ""}`}
       role="region"
-      aria-label={`${props.scene.name} battle map viewport`}
+      aria-label={t("{0} battle map viewport", props.scene.name)}
       onScroll={(event) => {
         const previous = previousBoardLayoutRef.current;
         const viewport = event.currentTarget;
@@ -1437,9 +1438,9 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     >
       {pinSelection && <ScenePinDialog key={props.scene.id} {...props} selection={pinSelection} onClose={() => selectPin(undefined)} />}
       <p id={keyboardInstructionsId} className="sr-only">
-        {picking ? "Choose a highlighted token or press Tab and Enter. Escape cancels." : props.readOnly ? "Read-only player map. Scroll to zoom and drag to pan." : "Scroll to zoom the map and right-drag to pan it. Focus a movable token and use arrow keys to move it by one cell. Use Page Up and Page Down for the other hex directions. Hold Shift for one-pixel movement and press Shift+F10 for token actions. For measurement, drawing, fog, and calibration tools, focus the board, use arrow keys to position the cursor, Enter or Space to start and finish, and Escape to cancel."}
-        {measuringRoute && " Shift Enter pins a ruler waypoint. Backspace removes the last one."}
-        {props.onBoardImages && " Drop or paste an image to preview it before placing it."}
+        {picking ? t("Choose a highlighted token or press Tab and Enter. Escape cancels.") : props.readOnly ? t("Read-only player map. Scroll to zoom and drag to pan.") : t("Scroll to zoom the map and right-drag to pan it. Focus a movable token and use arrow keys to move it by one cell. Use Page Up and Page Down for the other hex directions. Hold Shift for one-pixel movement and press Shift+F10 for token actions. For measurement, drawing, fog, and calibration tools, focus the board, use arrow keys to position the cursor, Enter or Space to start and finish, and Escape to cancel.")}
+        {measuringRoute && t(" Shift Enter pins a ruler waypoint. Backspace removes the last one.")}
+        {props.onBoardImages && t(" Drop or paste an image to preview it before placing it.")}
       </p>
       <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">{keyboardStatus}</span>
       <div
@@ -1528,7 +1529,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
       onPointerCancel={(event) => cancelSinglePointerGestures(event.pointerId)}
       onLostPointerCapture={(event) => cancelSinglePointerGestures(event.pointerId)}
     >
-      {props.visionPreviewLabel && <div className="player-vision-preview-badge" role="status">Player vision: {props.visionPreviewLabel}</div>}
+      {props.visionPreviewLabel && <div className="player-vision-preview-badge" role="status">{t("Player vision: {0}", props.visionPreviewLabel)}</div>}
       {props.backgroundAsset && (isMapVideoMimeType(props.backgroundAsset.mimeType)
         ? <span className="scene-map-media"><AnimatedMap key={props.backgroundAsset.id + (props.backgroundAsset.checksum ?? "")} asset={props.backgroundAsset} paused={motionPaused} /></span>
         : <img ref={mapImageRef} className="scene-map" key={imageKey} crossOrigin={mapCrossOrigin(mapUrl, baseUrl)} src={mapUrl} alt="" draggable={false} />)}
@@ -1552,9 +1553,9 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
         <button
           className={`scene-map-hitbox ${props.selectedAssetId === props.backgroundAsset.id ? "selected" : ""}`}
           type="button"
-          aria-label={`Select map background ${props.backgroundAsset.name}`}
+          aria-label={t("Select map background {0}", props.backgroundAsset.name)}
           aria-pressed={props.selectedAssetId === props.backgroundAsset.id}
-          title="Select map background"
+          title={t("Select map background")}
           onClick={(event) => {
             event.preventDefault();
             event.stopPropagation();
@@ -1600,7 +1601,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
       <BoardWallLayer width={props.scene.width} height={props.scene.height} walls={sceneWalls}
         showSightDirections={props.canUpdateAnnotations && !props.readOnly && !props.visionPreviewLabel} />
       {(renderedAnnotations.length > 0 || localPings.length > 0) && (
-        <svg className="annotation-layer" viewBox={`0 0 ${props.scene.width} ${props.scene.height}`} aria-label="Scene annotations">
+        <svg className="annotation-layer" viewBox={`0 0 ${props.scene.width} ${props.scene.height}`} aria-label={t("Scene annotations")}>
           {renderedAnnotations.map((annotation) => (
             <SceneAnnotationShape key={annotation.id} annotation={annotation} scene={props.scene} pixel={drawingPixel}
               preview={annotationMoveDraft?.annotationId === annotation.id && !props.visionPreviewLabel && !props.readOnly ? tokens : undefined} />
@@ -1626,7 +1627,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
       {props.tableSignals && !props.readOnly && <PartySketches key={"sketch:" + props.scene.id} scene={props.scene}
         table={props.tableSignals} pixel={drawingPixel} still={motionPaused} />}
       {!props.readOnly && !props.visionPreviewLabel && props.canUpdateAnnotations && !calibrationActive && !props.fogBrushMode && !props.annotationTool && renderedAnnotations.length > 0 && (
-        <div className="annotation-handles" aria-label="Annotation drag handles">
+        <div className="annotation-handles" aria-label={t("Annotation drag handles")}>
           {renderedAnnotations.flatMap((annotation) =>
             annotationEditHandles(annotation).map((handle) => (
               <button
@@ -1634,8 +1635,8 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
                 className={`annotation-drag-handle ${handle.mode === "point" ? "annotation-point-handle" : "annotation-move-handle"} ${props.selectedOverlay?.type === "annotation" && props.selectedOverlay.id === annotation.id ? "selected" : ""}`}
                 type="button"
                 style={{ left: `${(handle.point.x / props.scene.width) * 100}%`, top: `${(handle.point.y / props.scene.height) * 100}%` }}
-                aria-label={`${handle.label} ${annotationToolLabel(annotation.kind)} annotation in ${annotationGroupKey(annotation)}`}
-                title={`${handle.label} ${annotationToolLabel(annotation.kind)} annotation · Drag or use arrows, Enter saves, Escape cancels. Click to select, Delete to remove.`}
+                aria-label={t("{0} {1} annotation in {2}", handle.label, annotationToolLabel(annotation.kind), annotationGroupKey(annotation))}
+                title={t("{0} {1} annotation · Drag or use arrows, Enter saves, Escape cancels. Click to select, Delete to remove.", handle.label, annotationToolLabel(annotation.kind))}
                 aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Enter Escape"
                 onKeyDown={(event) => editHandleFromKeyboard(event, annotation, handle)}
                 onBlur={() => cancelSinglePointerGestures(keyboardHandle)}
@@ -1703,7 +1704,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
             aria-hidden="true"
           />
           <span className="keyboard-board-hint" aria-hidden="true">
-            {activeKeyboardGestureKind() || calibration ? "Arrows position - Enter starts/finishes - Esc cancels" : "Arrows move token - Shift moves 1 px"}
+            {activeKeyboardGestureKind() || calibration ? t("Arrows position - Enter starts/finishes - Esc cancels") : t("Arrows move token - Shift moves 1 px")}
           </span>
         </>
       )}
@@ -1809,7 +1810,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
       scene={props.scene} board={boardRef.current} pixel={drawingPixel} pointer={stroke}
       origin={keyboardCursor} announce={setKeyboardStatus}
       table={props.canShareRuler && !props.visionPreviewLabel && props.tableSignals?.userId === props.boardCurrentUserId ? props.tableSignals : undefined} />}
-    {plannerRole && plannerToken && boardRef.current && <DeferredPanel label="movement planner">
+    {plannerRole && plannerToken && boardRef.current && <DeferredPanel label={t("movement planner")}>
       <LazyMovementPlanner key={menuScope} board={boardRef.current} scene={props.scene}
         deviceSeat={props.deviceSeat}
         userId={props.boardCurrentUserId} actors={actorById} tokens={tokens}
@@ -1820,8 +1821,8 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     </DeferredPanel>}
     {!picking && !props.readOnly && Boolean(actionCount || hasBoardPrompt) && <BoardActions key={menuScope} crowded={actionCount > 2}>
       {doors.button}
-      {props.onSavePin && <button className="ghost-button scene-pin-tools" type="button" aria-label="Place map pin" title="Place map pin" onClick={() => selectPin({ kind: "add" })}>
-        <MapPin size={16} aria-hidden="true" /><span>Place map pin</span>
+      {props.onSavePin && <button className="ghost-button scene-pin-tools" type="button" aria-label={t("Place map pin")} title={t("Place map pin")} onClick={() => selectPin({ kind: "add" })}>
+        <MapPin size={16} aria-hidden="true" /><span>{t("Place map pin")}</span>
       </button>}
       {props.onSaveForeground && <ForegroundTools key={props.scene.id + props.boardCurrentUserId} scene={props.scene} boardRef={boardRef}
         deviceSeat={authorSeat} images={tokenImageAssets} onSave={props.onSaveForeground} />}
@@ -1843,17 +1844,17 @@ export function MapZoomControls(props: { zoom: number; onZoomOut(): void; onZoom
   const atMinimum = props.zoom <= battleMapZoomMin;
   const atMaximum = props.zoom >= battleMapZoomMax;
   return (
-    <div className="map-zoom-control" role="group" aria-label="Battle map zoom controls">
-      <button className="tool" type="button" title="Zoom battle map out" aria-label="Zoom battle map out" onClick={props.onZoomOut} disabled={atMinimum}>
+    <div className="map-zoom-control" role="group" aria-label={t("Battle map zoom controls")}>
+      <button className="tool" type="button" title={t("Zoom battle map out")} aria-label={t("Zoom battle map out")} onClick={props.onZoomOut} disabled={atMinimum}>
         <ZoomOut size={17} />
       </button>
       <span className="map-zoom-value" aria-live="polite">
         {formatBattleMapZoom(props.zoom)}
       </span>
-      <button className="tool" type="button" title="Reset battle map zoom" aria-label={`Reset battle map zoom from ${formatBattleMapZoom(props.zoom)}`} onClick={props.onReset}>
+      <button className="tool" type="button" title={t("Reset battle map zoom")} aria-label={t("Reset battle map zoom from {0}", formatBattleMapZoom(props.zoom))} onClick={props.onReset}>
         <RefreshCw size={16} />
       </button>
-      <button className="tool" type="button" title="Zoom battle map in" aria-label="Zoom battle map in" onClick={props.onZoomIn} disabled={atMaximum}>
+      <button className="tool" type="button" title={t("Zoom battle map in")} aria-label={t("Zoom battle map in")} onClick={props.onZoomIn} disabled={atMaximum}>
         <ZoomIn size={17} />
       </button>
     </div>
@@ -1863,9 +1864,9 @@ export function MapZoomControls(props: { zoom: number; onZoomOut(): void; onZoom
 
 export function MapSelectionStatus(props: { selectedCount: number; onClear(): void }) {
   return (
-    <div className="map-selection-status" role="status" aria-label="Selected tokens">
-      <span>{formatNumber(props.selectedCount)} selected</span>
-      <button className="tool" type="button" title="Clear token selection" aria-label="Clear token selection" onClick={props.onClear}>
+    <div className="map-selection-status" role="status" aria-label={t("Selected tokens")}>
+      <span>{t("{0} selected", formatNumber(props.selectedCount))}</span>
+      <button className="tool" type="button" title={t("Clear token selection")} aria-label={t("Clear token selection")} onClick={props.onClear}>
         <X size={16} />
       </button>
     </div>
@@ -1881,53 +1882,53 @@ export function Toolbar(props: { onSelectTool: ToolAction; onCreateToken: ToolAc
   };
 
   return (
-    <div className="toolbar" role="group" aria-label="Map tools">
-      <div className="toolbar-group" role="group" aria-label="Select and place">
-        <span className="tool-group-label" aria-hidden="true">Table</span>
-        <button className={`tool ${props.activeFogBrushMode || props.activeAnnotationTool ? "" : "active"}`} title="Select (V)" data-tooltip="Select · V" aria-label="Select" aria-pressed={!props.activeFogBrushMode && !props.activeAnnotationTool} onClick={() => runToolAction(props.onSelectTool)}>
+    <div className="toolbar" role="group" aria-label={t("Map tools")}>
+      <div className="toolbar-group" role="group" aria-label={t("Select and place")}>
+        <span className="tool-group-label" aria-hidden="true">{t("Table")}</span>
+        <button className={`tool ${props.activeFogBrushMode || props.activeAnnotationTool ? "" : "active"}`} title={t("Select (V)")} data-tooltip="Select · V" aria-label={t("Select")} aria-pressed={!props.activeFogBrushMode && !props.activeAnnotationTool} onClick={() => runToolAction(props.onSelectTool)}>
           <Hand size={17} />
         </button>
         {props.canCreateToken && (
-          <button className="tool" title="Add token" data-tooltip="Add token" aria-label="Add token" onClick={() => runToolAction(props.onCreateToken)}>
+          <button className="tool" title={t("Add token")} data-tooltip="Add token" aria-label={t("Add token")} onClick={() => runToolAction(props.onCreateToken)}>
             <Plus size={17} />
           </button>
         )}
       </div>
-      <div className="toolbar-group" role="group" aria-label="Measure and point">
-        <span className="tool-group-label" aria-hidden="true">Measure</span>
-        <button className={`tool ${props.activeAnnotationTool === "ruler" ? "active" : ""}`} title="Ruler (R) · Drag to measure or tap to pin turns" data-tooltip="Ruler · Tap turns or drag · R" aria-label="Ruler" aria-pressed={props.activeAnnotationTool === "ruler"} onClick={() => props.onToggleAnnotationTool("ruler")} disabled={!props.canAnnotate}>
+      <div className="toolbar-group" role="group" aria-label={t("Measure and point")}>
+        <span className="tool-group-label" aria-hidden="true">{t("Measure")}</span>
+        <button className={`tool ${props.activeAnnotationTool === "ruler" ? "active" : ""}`} title={t("Ruler (R) · Drag to measure or tap to pin turns")} data-tooltip="Ruler · Tap turns or drag · R" aria-label={t("Ruler")} aria-pressed={props.activeAnnotationTool === "ruler"} onClick={() => props.onToggleAnnotationTool("ruler")} disabled={!props.canAnnotate}>
           <Ruler size={17} />
         </button>
-        <button className={`tool tool-mobile-secondary ${props.activeAnnotationTool === "measure-circle" ? "active" : ""}`} title="Measure circle (C)" data-tooltip="Circle · C" aria-label="Measure circle" aria-pressed={props.activeAnnotationTool === "measure-circle"} onClick={() => props.onToggleAnnotationTool("measure-circle")} disabled={!props.canAnnotate}>
+        <button className={`tool tool-mobile-secondary ${props.activeAnnotationTool === "measure-circle" ? "active" : ""}`} title={t("Measure circle (C)")} data-tooltip="Circle · C" aria-label={t("Measure circle")} aria-pressed={props.activeAnnotationTool === "measure-circle"} onClick={() => props.onToggleAnnotationTool("measure-circle")} disabled={!props.canAnnotate}>
           <Circle size={17} />
         </button>
-        <button className={`tool tool-mobile-secondary ${props.activeAnnotationTool === "measure-cone" ? "active" : ""}`} title="Measure cone (O)" data-tooltip="Cone · O" aria-label="Measure cone" aria-pressed={props.activeAnnotationTool === "measure-cone"} onClick={() => props.onToggleAnnotationTool("measure-cone")} disabled={!props.canAnnotate}>
+        <button className={`tool tool-mobile-secondary ${props.activeAnnotationTool === "measure-cone" ? "active" : ""}`} title={t("Measure cone (O)")} data-tooltip="Cone · O" aria-label={t("Measure cone")} aria-pressed={props.activeAnnotationTool === "measure-cone"} onClick={() => props.onToggleAnnotationTool("measure-cone")} disabled={!props.canAnnotate}>
           <Triangle size={17} />
         </button>
-        <button className={`tool ${props.activeAnnotationTool === "ping" ? "active" : ""}`} title="Ping - point everyone here (P)" data-tooltip="Ping · P" aria-label="Ping" aria-pressed={props.activeAnnotationTool === "ping"} onClick={() => props.onToggleAnnotationTool("ping")} disabled={!props.canAnnotate}>
+        <button className={`tool ${props.activeAnnotationTool === "ping" ? "active" : ""}`} title={t("Ping - point everyone here (P)")} data-tooltip="Ping · P" aria-label={t("Ping")} aria-pressed={props.activeAnnotationTool === "ping"} onClick={() => props.onToggleAnnotationTool("ping")} disabled={!props.canAnnotate}>
           <MapPin size={17} />
         </button>
         {props.canSketch && !props.canUpdateScene && (
-          <button className={`tool ${props.activeAnnotationTool === "drawing" ? "active" : ""}`} title="Party sketch (D)" data-tooltip="Sketch · D" aria-label="Party sketch"
+          <button className={`tool ${props.activeAnnotationTool === "drawing" ? "active" : ""}`} title={t("Party sketch (D)")} data-tooltip="Sketch · D" aria-label={t("Party sketch")}
             aria-pressed={props.activeAnnotationTool === "drawing"} onClick={() => props.onToggleAnnotationTool("drawing")}>
             <PencilLine size={17} />
           </button>
         )}
       </div>
       {(props.canRevealFog || props.canUpdateScene) && (
-        <div className="toolbar-group" role="group" aria-label="Create and reveal">
-          <span className="tool-group-label" aria-hidden="true">Create</span>
+        <div className="toolbar-group" role="group" aria-label={t("Create and reveal")}>
+          <span className="tool-group-label" aria-hidden="true">{t("Create")}</span>
           {props.canRevealFog && (
-            <button className="tool" title="Reveal fog" data-tooltip="Reveal fog" aria-label="Reveal fog" onClick={() => runToolAction(props.onRevealFog)}>
+            <button className="tool" title={t("Reveal fog")} data-tooltip="Reveal fog" aria-label={t("Reveal fog")} onClick={() => runToolAction(props.onRevealFog)}>
               <Eye size={17} />
             </button>
           )}
           {props.canUpdateScene && (
             <>
-              <button className={`tool tool-mobile-secondary ${props.activeAnnotationTool === "drawing" ? "active" : ""}`} title="Drawing (D)" data-tooltip="Draw · D" aria-label="Drawing" aria-pressed={props.activeAnnotationTool === "drawing"} onClick={() => props.onToggleAnnotationTool("drawing")}>
+              <button className={`tool tool-mobile-secondary ${props.activeAnnotationTool === "drawing" ? "active" : ""}`} title={t("Drawing (D)")} data-tooltip="Draw · D" aria-label={t("Drawing")} aria-pressed={props.activeAnnotationTool === "drawing"} onClick={() => props.onToggleAnnotationTool("drawing")}>
                 <PencilLine size={17} />
               </button>
-              <button className={`tool tool-mobile-secondary ${props.activeAnnotationTool === "template" ? "active" : ""}`} title="Area template (A)" data-tooltip="Template · A" aria-label="Area template" aria-pressed={props.activeAnnotationTool === "template"} onClick={() => props.onToggleAnnotationTool("template")}>
+              <button className={`tool tool-mobile-secondary ${props.activeAnnotationTool === "template" ? "active" : ""}`} title={t("Area template (A)")} data-tooltip="Template · A" aria-label={t("Area template")} aria-pressed={props.activeAnnotationTool === "template"} onClick={() => props.onToggleAnnotationTool("template")}>
                 <Circle size={17} />
               </button>
             </>
@@ -1935,104 +1936,104 @@ export function Toolbar(props: { onSelectTool: ToolAction; onCreateToken: ToolAc
         </div>
       )}
       {props.canUpdateScene && (
-        <div className="toolbar-group toolbar-group-history" role="group" aria-label="Edit history">
-          <span className="tool-group-label" aria-hidden="true">History</span>
-          <button className="tool tool-mobile-secondary" title="Delete latest annotation" data-tooltip="Delete annotation" aria-label="Delete latest annotation" onClick={() => runToolAction(props.onDeleteLatestAnnotation)}>
+        <div className="toolbar-group toolbar-group-history" role="group" aria-label={t("Edit history")}>
+          <span className="tool-group-label" aria-hidden="true">{t("History")}</span>
+          <button className="tool tool-mobile-secondary" title={t("Delete latest annotation")} data-tooltip="Delete annotation" aria-label={t("Delete latest annotation")} onClick={() => runToolAction(props.onDeleteLatestAnnotation)}>
             <X size={17} />
           </button>
-          <button className="tool tool-mobile-secondary" title="Undo scene edit" data-tooltip="Undo scene edit" aria-label="Undo scene edit" onClick={() => runToolAction(props.onUndoScene)}>
+          <button className="tool tool-mobile-secondary" title={t("Undo scene edit")} data-tooltip="Undo scene edit" aria-label={t("Undo scene edit")} onClick={() => runToolAction(props.onUndoScene)}>
             <RotateCcw size={17} />
           </button>
         </div>
       )}
       {(props.canManageCombat || props.canRevealFog || props.canUpdateScene) && (
         <details ref={advancedToolsRef} className="tool-more">
-          <summary className="tool" title="Advanced tools" aria-label="Advanced tools">
-            <Boxes size={17} /><span className="tool-more-label">More</span>
+          <summary className="tool" title={t("Advanced tools")} aria-label={t("Advanced tools")}>
+            <Boxes size={17} /><span className="tool-more-label">{t("More")}</span>
           </summary>
-          <div className="tool-more-panel" aria-label="Advanced table tools">
+          <div className="tool-more-panel" aria-label={t("Advanced table tools")}>
             <div className="tool-more-mobile-only">
-              <div className="tool-more-heading">Measure and mark</div>
+              <div className="tool-more-heading">{t("Measure and mark")}</div>
               <button className={`ghost-button ${props.activeAnnotationTool === "measure-circle" ? "active" : ""}`} type="button" onClick={() => runToolAction(() => props.onToggleAnnotationTool("measure-circle"), { closeAdvanced: true })} disabled={!props.canAnnotate}>
-                <Circle size={15} /> Measure circle
+                <Circle size={15} /> {t("Measure circle")}
               </button>
               <button className={`ghost-button ${props.activeAnnotationTool === "measure-cone" ? "active" : ""}`} type="button" onClick={() => runToolAction(() => props.onToggleAnnotationTool("measure-cone"), { closeAdvanced: true })} disabled={!props.canAnnotate}>
-                <Triangle size={15} /> Measure cone
+                <Triangle size={15} /> {t("Measure cone")}
               </button>
               {props.canUpdateScene && (
                 <button className={`ghost-button ${props.activeAnnotationTool === "drawing" ? "active" : ""}`} type="button" onClick={() => runToolAction(() => props.onToggleAnnotationTool("drawing"), { closeAdvanced: true })}>
-                  <PencilLine size={15} /> Drawing
+                  <PencilLine size={15} /> {t("Drawing")}
                 </button>
               )}
               {props.canUpdateScene && (
                 <button className={`ghost-button ${props.activeAnnotationTool === "template" ? "active" : ""}`} type="button" onClick={() => runToolAction(() => props.onToggleAnnotationTool("template"), { closeAdvanced: true })}>
-                  <Circle size={15} /> Area template
+                  <Circle size={15} /> {t("Area template")}
                 </button>
               )}
               {props.canUpdateScene && (
                 <button className="ghost-button" type="button" onClick={() => runToolAction(props.onDeleteLatestAnnotation, { closeAdvanced: true })}>
-                  <X size={15} /> Delete annotation
+                  <X size={15} /> {t("Delete annotation")}
                 </button>
               )}
               {props.canUpdateScene && (
                 <button className="ghost-button" type="button" onClick={() => runToolAction(props.onUndoScene, { closeAdvanced: true })}>
-                  <RotateCcw size={15} /> Undo scene edit
+                  <RotateCcw size={15} /> {t("Undo scene edit")}
                 </button>
               )}
             </div>
-            {props.canManageCombat && <div className="tool-more-heading">Encounter</div>}
+            {props.canManageCombat && <div className="tool-more-heading">{t("Encounter")}</div>}
             {props.canManageCombat && (
               <button className="ghost-button" type="button" onClick={() => runToolAction(props.onStartCombat, { closeAdvanced: true })}>
-                <Swords size={15} /> Combat
+                <Swords size={15} /> {t("Combat")}
               </button>
             )}
             {props.canRevealFog && (
               <>
-                <div className="tool-more-heading">Fog and vision</div>
+                <div className="tool-more-heading">{t("Fog and vision")}</div>
                 {props.onMapMemory && <button className="ghost-button" type="button" aria-haspopup="dialog"
                   onClick={() => runToolAction(props.onMapMemory!, { closeAdvanced: true })}>
-                  <MapIcon size={15} /> Map memory
+                  <MapIcon size={15} /> {t("Map memory")}
                 </button>}
                 <button className="ghost-button" type="button" onClick={() => runToolAction(props.onHideFog, { closeAdvanced: true })}>
-                  <Eraser size={15} /> Hide fog
+                  <Eraser size={15} /> {t("Hide fog")}
                 </button>
                 <button className="ghost-button" type="button" onClick={() => runToolAction(props.onRevealFogPolygon, { closeAdvanced: true })}>
-                  <Pentagon size={15} /> Polygon fog
+                  <Pentagon size={15} /> {t("Polygon fog")}
                 </button>
                 <button className={`ghost-button ${props.activeFogBrushMode === "reveal" ? "active" : ""}`} type="button" onClick={() => runToolAction(() => props.onToggleFogBrush("reveal"), { closeAdvanced: true })}>
-                  <Paintbrush size={15} /> Reveal brush
+                  <Paintbrush size={15} /> {t("Reveal brush")}
                 </button>
                 <button className={`ghost-button ${props.activeFogBrushMode === "hide" ? "active" : ""}`} type="button" onClick={() => runToolAction(() => props.onToggleFogBrush("hide"), { closeAdvanced: true })}>
-                  <Eraser size={15} /> Hide brush
+                  <Eraser size={15} /> {t("Hide brush")}
                 </button>
                 <button className="ghost-button" type="button" onClick={() => runToolAction(props.onUndoFog, { closeAdvanced: true })}>
-                  <RotateCcw size={15} /> Undo fog
+                  <RotateCcw size={15} /> {t("Undo fog")}
                 </button>
                 <button className="ghost-button" type="button" onClick={() => runToolAction(props.onShowFogHistory, { closeAdvanced: true })}>
-                  <ScrollText size={15} /> Fog history
+                  <ScrollText size={15} /> {t("Fog history")}
                 </button>
                 <button className="ghost-button" type="button" onClick={() => runToolAction(props.onSampleVisionPoint, { closeAdvanced: true })}>
-                  <Crosshair size={15} /> Sample vision
+                  <Crosshair size={15} /> {t("Sample vision")}
                 </button>
                 {props.onFogPresets && <button className="ghost-button" type="button" aria-haspopup="dialog"
                   onClick={() => runToolAction(props.onFogPresets!, { closeAdvanced: true })}>
-                  <Layers size={15} /> Fog presets
+                  <Layers size={15} /> {t("Fog presets")}
                 </button>}
               </>
             )}
             {props.canPreviewPlayerVision && (
               <>
-                {!props.canRevealFog && <div className="tool-more-heading">Fog and vision</div>}
+                {!props.canRevealFog && <div className="tool-more-heading">{t("Fog and vision")}</div>}
                 <button className={`ghost-button ${props.playerVisionPreviewLabel ? "active" : ""}`} type="button" aria-pressed={Boolean(props.playerVisionPreviewLabel)} onClick={() => runToolAction(props.onCyclePlayerVisionPreview, { closeAdvanced: true })}>
-                  <Eye size={15} /> {props.playerVisionPreviewLabel ? `Preview: ${props.playerVisionPreviewLabel}` : "Preview player view"}
+                  <Eye size={15} /> {props.playerVisionPreviewLabel ? t("Preview: {0}", props.playerVisionPreviewLabel) : t("Preview player view")}
                 </button>
               </>
             )}
             {props.canUpdateScene && props.onEditGeometry && (
               <>
-                <div className="tool-more-heading">Scene building</div>
+                <div className="tool-more-heading">{t("Scene building")}</div>
                 <button className="ghost-button" type="button" aria-haspopup="dialog" onClick={() => runToolAction(props.onEditGeometry!, { closeAdvanced: true })}>
-                  <BrickWall size={15} /> Walls &amp; lights
+                  <BrickWall size={15} /> {t("Walls & lights")}
                 </button>
               </>
             )}

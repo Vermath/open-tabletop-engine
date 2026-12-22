@@ -3,6 +3,7 @@ import type { Actor } from "@open-tabletop/core";
 import { HeartPulse, Moon, Sunrise } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { errorMessage, formatNumber, numericValue, recordValue, stringValue } from "./sheet-format.js";
+import { t } from "./i18n.js";
 
 export interface HitDicePoolInfo {
   className: string;
@@ -252,27 +253,27 @@ export function HitDiceRestCard(props: {
   return (
     <details className="actor-rest-card">
       <summary>
-        <span><HeartPulse size={14} aria-hidden="true" /> Recovery</span>
-        <strong>{formatNumber(currentHitDice)}/{formatNumber(maxHitDice)} hit dice</strong>
+        <span><HeartPulse size={14} aria-hidden="true" /> {t("Recovery")}</span>
+        <strong>{t("{0}/{1} hit dice", formatNumber(currentHitDice), formatNumber(maxHitDice))}</strong>
       </summary>
       <div className="actor-rest-card-body">
         {pools.length > 0 ? (
-          <div className="hit-dice-pools" aria-label="Hit dice by class">
+          <div className="hit-dice-pools" aria-label={t("Hit dice by class")}>
             {pools.map((pool) => (
               <div className={pool.current > 0 ? "hit-die-pool" : "hit-die-pool empty"} key={pool.className}>
                 <span>{pool.className}</span>
                 <strong>{formatNumber(pool.current)}/{formatNumber(pool.max)}{pool.size}</strong>
-                <div className="hit-die-meter" role="meter" aria-label={`${pool.className} ${pool.size} hit dice`} aria-valuemin={0} aria-valuemax={pool.max} aria-valuenow={pool.current}>
+                <div className="hit-die-meter" role="meter" aria-label={t("{0} {1} hit dice", pool.className, pool.size)} aria-valuemin={0} aria-valuemax={pool.max} aria-valuenow={pool.current}>
                   <span style={{ width: `${pool.max > 0 ? Math.round((pool.current / pool.max) * 100) : 0}%` }} />
                 </div>
                 <label className="hit-die-spend-choice">
-                  <span>Next short-rest die</span>
-                  <select aria-label={`${pool.className} hit dice to spend`} value={poolSelections[pool.className] ?? 0} disabled={!props.canRest || busy || Boolean(restReview) || pool.current === 0} onChange={(event) => {
+                  <span>{t("Next short-rest die")}</span>
+                  <select aria-label={t("{0} hit dice to spend", pool.className)} value={poolSelections[pool.className] ?? 0} disabled={!props.canRest || busy || Boolean(restReview) || pool.current === 0} onChange={(event) => {
                     resetShortRestAttempt();
                     setPoolSelections(selectNextShortRestHitDie(pools, pool.className, event.target.value === "1"));
                   }}>
-                    <option value={0}>Do not roll</option>
-                    <option value={1}>Roll 1{pool.size}</option>
+                    <option value={0}>{t("Do not roll")}</option>
+                    <option value={1}>{t("Roll 1{0}", pool.size)}</option>
                   </select>
                 </label>
               </div>
@@ -280,44 +281,44 @@ export function HitDiceRestCard(props: {
           </div>
         ) : aggregate ? (
           <div className="hit-die-pool">
-            <span>Hit dice</span>
+            <span>{t("Hit dice")}</span>
             <strong>{formatNumber(aggregate.current)}/{formatNumber(aggregate.max)}{aggregate.size}</strong>
-            <div className="hit-die-meter" role="meter" aria-label={`${aggregate.size} hit dice`} aria-valuemin={0} aria-valuemax={aggregate.max} aria-valuenow={aggregate.current}>
+            <div className="hit-die-meter" role="meter" aria-label={t("{0} hit dice", aggregate.size)} aria-valuemin={0} aria-valuemax={aggregate.max} aria-valuenow={aggregate.current}>
               <span style={{ width: `${aggregate.max > 0 ? Math.round((aggregate.current / aggregate.max) * 100) : 0}%` }} />
             </div>
             <label className="hit-die-spend-choice">
-              <span>Next short-rest die</span>
-              <select aria-label="Hit dice to spend" value={aggregateSelection} disabled={!props.canRest || busy || Boolean(restReview) || aggregate.current === 0} onChange={(event) => {
+              <span>{t("Next short-rest die")}</span>
+              <select aria-label={t("Hit dice to spend")} value={aggregateSelection} disabled={!props.canRest || busy || Boolean(restReview) || aggregate.current === 0} onChange={(event) => {
                 resetShortRestAttempt();
                 setAggregateSelection(event.target.value === "1" ? 1 : 0);
               }}>
-                <option value={0}>Do not roll</option>
-                <option value={1}>Roll 1{aggregate.size}</option>
+                <option value={0}>{t("Do not roll")}</option>
+                <option value={1}>{t("Roll 1{0}", aggregate.size)}</option>
               </select>
             </label>
           </div>
         ) : null}
         <p className="account-summary">
           {selectedDice.length === 0
-            ? "Finish without another hit die; a zero-die short rest still restores eligible short-rest resources."
+            ? t("Finish without another hit die; a zero-die short rest still restores eligible short-rest resources.")
             : `Roll one ${pools.find((pool) => pool.className === selectedDice[0]?.className)?.size ?? aggregate?.size ?? "hit die"}, review the healing, then choose whether to roll again.`}
         </p>
         {restReview && (
-          <div className="advancement-review" role="region" aria-label={`Exact ${restReview.restType} rest review`}>
+          <div className="advancement-review" role="region" aria-label={t("Exact {0} rest review", restReview.restType)}>
             {preparedRestHitDieRolls(restReview.preview).map((selection, index) => (
               <div className="operator-row tool-call-row" key={`${selection.className ?? "hit-die"}:${index}`}>
                 <span>Server Hit Die roll{selection.className ? ` (${selection.className})` : ""}</span>
-                <strong>{selection.roll ?? "pending"}</strong>
+                <strong>{selection.roll ?? t("pending")}</strong>
               </div>
             ))}
             {restReview.preview.changes.length === 0 ? (
-              <p className="account-summary">The reviewed rest does not change any actor fields.</p>
+              <p className="account-summary">{t("The reviewed rest does not change any actor fields.")}</p>
             ) : (
-              <div className="advancement-preview-diff" aria-label="Proposed rest changes">
+              <div className="advancement-preview-diff" aria-label={t("Proposed rest changes")}>
                 {restReview.preview.changes.map((change) => (
                   <div className="operator-row tool-call-row" key={`${change.path}:${change.operation}`}>
                     <span>{restPreviewPath(change.path)}</span>
-                    <strong>{restPreviewValue(change.before)} to {restPreviewValue(change.after)}</strong>
+                    <strong>{t("{0} to {1}", restPreviewValue(change.before), restPreviewValue(change.after))}</strong>
                     <small>{change.source.rulesVersion} · {change.source.rule}</small>
                   </div>
                 ))}
@@ -330,10 +331,10 @@ export function HitDiceRestCard(props: {
               <p className="advancement-choice-status" key={`${blocker.path}:${blocker.code}`}>{blocker.message}</p>
             ))}
             <label className="inline-check">
-              <input aria-label="Confirm exact rest review" type="checkbox" checked={restConfirmed} disabled={restReview.preview.status !== "ready"} onChange={(event) => setRestConfirmed(event.target.checked)} />
-              <span>Reviewed the exact proposed rest changes</span>
+              <input aria-label={t("Confirm exact rest review")} type="checkbox" checked={restConfirmed} disabled={restReview.preview.status !== "ready"} onChange={(event) => setRestConfirmed(event.target.checked)} />
+              <span>{t("Reviewed the exact proposed rest changes")}</span>
             </label>
-            <div className="rest-choice-grid" role="group" aria-label={`Apply ${restReview.restType} rest`}>
+            <div className="rest-choice-grid" role="group" aria-label={t("Apply {0} rest", restReview.restType)}>
               <button className="ghost-button" type="button" disabled={busy} onClick={() => {
                 setRestReview(undefined);
                 setRestConfirmed(false);
@@ -345,18 +346,18 @@ export function HitDiceRestCard(props: {
                   longRestPreviewKeyRef.current = undefined;
                   longRestRetryKeyRef.current = undefined;
                 }
-              }}>Edit choice</button>
+              }}>{t("Edit choice")}</button>
               <button className="ghost-button" type="button" disabled={!props.canRest || busy || !restConfirmed || restReview.preview.status !== "ready" || !restReview.preview.preparation} onClick={() => void commitPreparedRest()}>
-                {restReview.restType === "short" ? <Sunrise size={14} /> : <Moon size={14} />} {resting ? "Applying..." : `Apply ${restReview.restType} rest`}
+                {restReview.restType === "short" ? <Sunrise size={14} /> : <Moon size={14} />} {resting ? t("Applying...") : t("Apply {0} rest", restReview.restType)}
               </button>
             </div>
           </div>
         )}
         {restError && <div className="lore-load-state error" role="alert">{restError}</div>}
         {!restReview && (
-          <div className="rest-choice-grid" role="group" aria-label={`Rest ${props.actor.name}`}>
-            <button className="ghost-button" type="button" disabled={!props.canRest || busy} onClick={() => beginRest("short")}><Sunrise size={14} /> {previewing === "short" ? "Preparing..." : resting === "short" ? "Resting..." : props.actor.systemId === "dnd-5e-srd" && props.onPreviewRest ? selectedDice.length === 0 ? "Review short rest" : "Review selected hit die" : selectedDice.length === 0 ? "Finish short rest" : "Roll selected hit die"}</button>
-            <button className="ghost-button" type="button" disabled={!props.canRest || busy} onClick={() => beginRest("long")}><Moon size={14} /> {previewing === "long" ? "Preparing..." : resting === "long" ? "Resting..." : props.actor.systemId === "dnd-5e-srd" && props.onPreviewRest ? "Review long rest" : "Long rest"}</button>
+          <div className="rest-choice-grid" role="group" aria-label={t("Rest {0}", props.actor.name)}>
+            <button className="ghost-button" type="button" disabled={!props.canRest || busy} onClick={() => beginRest("short")}><Sunrise size={14} /> {previewing === "short" ? t("Preparing...") : resting === "short" ? t("Resting...") : props.actor.systemId === "dnd-5e-srd" && props.onPreviewRest ? selectedDice.length === 0 ? t("Review short rest") : t("Review selected hit die") : selectedDice.length === 0 ? t("Finish short rest") : t("Roll selected hit die")}</button>
+            <button className="ghost-button" type="button" disabled={!props.canRest || busy} onClick={() => beginRest("long")}><Moon size={14} /> {previewing === "long" ? t("Preparing...") : resting === "long" ? t("Resting...") : props.actor.systemId === "dnd-5e-srd" && props.onPreviewRest ? t("Review long rest") : t("Long rest")}</button>
           </div>
         )}
       </div>

@@ -2,12 +2,13 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { mkdirSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { app, BrowserWindow, clipboard, dialog, ipcMain, shell, type IpcMainInvokeEvent } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, powerMonitor, shell, type IpcMainInvokeEvent } from "electron";
 import type { ApiRuntime } from "@open-tabletop/api/runtime";
 import type { WebStaticRuntime } from "@open-tabletop/web/static-runtime";
 import { desktopDataPaths, desktopRendererUrlAllowed, shutdownDesktopResources, type DesktopDataPaths } from "./desktop-runtime.js";
 import { startDesktopHost } from "./local-host.js";
 import { RelayTunnelSession } from "./tunnel-client.js";
+import { relayAddressStore, relayClientProof } from "./relay-address.js";
 import { restrictTableDisplayWindow, tableDisplayWindow } from "./table-display-window.js";
 import type { DesktopStatus, StartInternetShareInput } from "./desktop-api.js";
 
@@ -28,6 +29,7 @@ let mainWindow: BrowserWindow | undefined;
 let shareSession: RelayTunnelSession | undefined;
 let shareStartPromise: Promise<unknown> | undefined;
 let shutdownStarted = false;
+let relayClientSecret = "";
 
 async function main(): Promise<void> {
   await app.whenReady();
@@ -54,6 +56,9 @@ async function main(): Promise<void> {
   }
   webRuntime = host.web;
   apiRuntime = host.api;
+  relayClientSecret = host.relayClientSecret;
+  // A sleeping computer keeps a dead socket. Check as soon as it wakes.
+  powerMonitor.on("resume", () => shareSession?.checkConnection());
   registerIpcHandlers();
   mainWindow = createMainWindow();
   await mainWindow.loadURL(webRuntime.url);
@@ -102,17 +107,13 @@ function registerIpcHandlers(): void {
   ipcMain.handle("desktop:startInternetShare", async (event, input?: StartInternetShareInput) => {
     assertTrustedRenderer(event);
     if (!webRuntime) throw new Error("Desktop web runtime is not ready");
-    if (shareSession?.status().state === "connected") return desktopStatus();
+    const current = shareSession?.status().state;
+    if (current === "connected" || current === "reconnecting") return desktopStatus();
     if (shareStartPromise) {
       await shareStartPromise;
       return desktopStatus();
     }
-    const session = new RelayTunnelSession({
-      relayBaseUrl,
-      localWebBaseUrl: webRuntime.url,
-      inviteToken: input?.inviteToken,
-      log: (message) => console.warn(`[desktop-relay] ${message}`)
-    });
+    const session = createShareSession(webRuntime.url, input?.inviteToken);
     shareSession = session;
     const starting = session.start();
     shareStartPromise = starting;
@@ -133,6 +134,14 @@ function registerIpcHandlers(): void {
     if (shareStartPromise === starting) shareStartPromise = undefined;
     return desktopStatus();
   });
+  ipcMain.handle("desktop:retireShareAddress", async (event) => {
+    assertTrustedRenderer(event);
+    if (!webRuntime) throw new Error("Desktop web runtime is not ready");
+    const session = shareSession ?? createShareSession(webRuntime.url);
+    await session.retireAddress();
+    if (shareSession === session) shareSession = undefined;
+    return desktopStatus();
+  });
   ipcMain.handle("desktop:copyInviteLink", (event) => {
     assertTrustedRenderer(event);
     const link = shareSession?.status().inviteUrl ?? shareSession?.status().publicUrl ?? "";
@@ -150,6 +159,17 @@ function registerIpcHandlers(): void {
     await writeFile(exportPath, JSON.stringify({ exportedAt: new Date().toISOString(), status: desktopStatus() }, null, 2));
     shell.showItemInFolder(exportPath);
     return exportPath;
+  });
+}
+
+function createShareSession(localWebBaseUrl: string, inviteToken?: string): RelayTunnelSession {
+  return new RelayTunnelSession({
+    relayBaseUrl,
+    localWebBaseUrl,
+    inviteToken,
+    addressStore: relayAddressStore(paths.root, relayBaseUrl),
+    clientProof: relayClientProof(relayClientSecret),
+    log: (message) => console.warn(`[desktop-relay] ${message}`)
   });
 }
 

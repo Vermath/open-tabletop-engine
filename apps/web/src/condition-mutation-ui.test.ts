@@ -1,9 +1,9 @@
-import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { readUiSource } from "./source-text.js";
 
-const sheetSource = readFileSync(resolve(__dirname, "use-actor-sheet.ts"), "utf8");
-const actorPanelSource = readFileSync(resolve(__dirname, "actor-panel.tsx"), "utf8");
+const sheetSource = readUiSource(resolve(__dirname, "use-actor-sheet.ts"), "utf8");
+const actorPanelSource = readUiSource(resolve(__dirname, "actor-panel.tsx"), "utf8");
 
 describe("condition mutation UI safety", () => {
   it("queues authoritative system mutations with actor revisions and stable retry keys", () => {

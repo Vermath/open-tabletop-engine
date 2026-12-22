@@ -7,7 +7,7 @@ This page is the Markdown source for the public documentation site. `pnpm docs:s
 ## Start Here
 
 - [README](../../README.md): product scope, local development, release tracks, content safety, and licensing.
-- [Roadmap](../ROADMAP.md): release tracks from public alpha through v1.0.
+- [Roadmap](../ROADMAP.md): what works, what is next and what needs people or hosting.
 - [Changelog](../../CHANGELOG.md): versioned release history and upgrade notes.
 - [v1.0 Release Notes](../release/v1.0.md): v1.0 candidate highlights, compatibility guarantees, known limitations, and release gate.
 - [v1 Release Checklist](../release/v1-release-checklist.md): release-owner preflight, publication, evidence, and rollback plan.
@@ -33,6 +33,10 @@ This page is the Markdown source for the public documentation site. `pnpm docs:s
 - [Open nearby doors and ask the GM to unlock one](../dogfood/interactive-doors.md)
 - [Conceal a passage and reveal it during play](../dogfood/interactive-doors.md#hide-a-secret-passage)
 - [Place sounds that change with distance and doors](../dogfood/soundboard.md#place-a-sound-on-the-map)
+- [Cast spells from the sheet](../api/live-spells.md)
+- [Check the dice are fair](../api/dice-fairness.md)
+- [Hear about your turn](../api/push-notifications.md)
+- [Play Stellar Frontiers](../system-sdk/stellar-frontiers.md)
 - [Supported browsers](../dogfood/supported-browsers.md)
 - [Run your first session checklist](../dogfood/run-your-first-session-checklist.md)
 - [Troubleshooting](../dogfood/troubleshooting.md)
@@ -55,6 +59,7 @@ This page is the Markdown source for the public documentation site. `pnpm docs:s
 
 - [REST API](../api/rest.md)
 - [API Client](../api-client.md)
+- [Translations](../engineering/translations.md)
 - [Plugin SDK](../plugin-sdk/overview.md)
 - [System SDK](../system-sdk/overview.md)
 - [Extension package CI](../extension-ci.md)

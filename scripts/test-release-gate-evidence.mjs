@@ -133,7 +133,8 @@ match(releaseWorkflow, /fail-fast: false/);
 doesNotMatch(releaseWorkflow, /^\s*continue-on-error:/m);
 match(workflowStep("Install dependencies"), /run: pnpm install --frozen-lockfile/);
 const chromium = workflowStep("Install Playwright Chromium");
-match(chromium, /if: matrix\.stage == 'browser' \|\| matrix\.stage == 'local-play'/);
+// Desktop journeys open player browsers next to the Electron window.
+strictEqual(chromium.includes(`if: contains(fromJSON('["browser", "tables", "desktop", "local-play"]'), matrix.stage)`), true);
 match(chromium, /run: pnpm exec playwright install --with-deps chromium/);
 strictEqual(releaseWorkflow.match(/run: pnpm security:audit/g)?.length, 1);
 const failedBrowserSteps = [];
@@ -141,6 +142,9 @@ for (const [stage, name, command, traceId] of [
   ["checks", "Run tests and cold builds", "pnpm release:smoke:checks"],
   ["audit", "Audit production dependencies", "pnpm security:audit"],
   ["browser", "Run browser journeys", "pnpm e2e", "journeys"],
+  ["crossbrowser", "Run ${{ matrix.engine }} journeys", "pnpm e2e:crossbrowser", "engines"],
+  ["tables", "Run a full combat, reconnects and board measurements", "pnpm e2e:tables", "tables"],
+  ["desktop", "Run desktop journeys", `xvfb-run -a -s "-screen 0 1536x1080x24" pnpm e2e:desktop`, "desktop"],
   ["local-play", "Check the disposable sample", "pnpm sample:check", "sample"],
   ["local-play", "Check persistent table restarts", "pnpm table:check --trace retain-on-failure", "table"],
   ["runtime", "Run runtime and recovery checks", "pnpm release:smoke:runtime"],
@@ -171,8 +175,10 @@ match(uploadEvidence, /if-no-files-found: error/);
 
 const uploadTraces = workflowStep("Upload failed browser traces");
 strictEqual(uploadTraces.includes(`if: failure() && (${failedBrowserSteps.join(" || ")})`), true);
-match(uploadTraces, /name: failed-\$\{\{ matrix\.stage \}\}-traces/);
-match(uploadTraces, /path: test-results\/\*\*\/trace\.zip/);
+// Firefox and WebKit share a stage, so the engine keeps their artifact names apart.
+strictEqual(uploadTraces.includes("name: failed-${{ matrix.stage }}${{ matrix.engine && format('-{0}', matrix.engine) }}-traces\n"), true);
+for (const output of ["test-results", "output", "artifacts/e2e"])
+  strictEqual(uploadTraces.includes(`            ${output}/**/trace.zip\n`), true);
 strictEqual(uploadTraces.includes("retention-days: ${{ github.event_name == 'pull_request' && 1 || 7 }}"), true);
 
 const issueAudit = workflowStep("Audit open release issues");

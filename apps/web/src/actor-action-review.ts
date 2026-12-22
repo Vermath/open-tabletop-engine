@@ -85,6 +85,8 @@ export interface PreparedActorActionResponse {
   status: "ready";
   actor: Actor;
   controlledCreatureHandoff?: DndControlledCreatureActionHandoff;
+  /** Present when an earlier review already showed these dice. */
+  heldDice?: { reviews: number };
   rolls?: Array<{ label?: string; formula: string; total: number; targetActorId?: string }>;
   resolution: ActorActionResolutionPreview & Record<string, unknown>;
   preparation: {
@@ -239,7 +241,7 @@ export function additionalActionWarnings(resolution: ActorActionResolutionPrevie
 
 export function actorActionConsequenceReview(
   actorName: string,
-  prepared: Pick<PreparedActorActionResponse, "rolls" | "resolution">,
+  prepared: Pick<PreparedActorActionResponse, "rolls" | "resolution" | "heldDice">,
   options: { actorNames?: ReadonlyMap<string, string>; boundary?: RulesSupportBoundary; applyEffect?: boolean; supportsEffect?: boolean } = {}
 ): ConsequenceReviewRequest {
   const resolution = prepared.resolution;
@@ -270,6 +272,9 @@ export function actorActionConsequenceReview(
       : `${roll.formula} = ${formatNumber(roll.total)}`,
     detail: roll.targetActorId ? `Target: ${actorNameFor(roll.targetActorId)}` : undefined
   }));
+  if (prepared.heldDice && rollItems.length) rollItems.push({
+    label: "Same dice", value: "Kept from your earlier review", detail: "New dice are rolled after an action uses these."
+  });
   const savage = savageAttackerReceipt(resolution);
   if (savage) rollItems.push({ label: "Savage Attacker", value: savage, detail: "Adjusted damage before defenses" });
   const split = monsterDamageReview(resolution);

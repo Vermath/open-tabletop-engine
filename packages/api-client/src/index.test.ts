@@ -2738,6 +2738,12 @@ describe("OpenTabletopClient", () => {
         "2026-07-13T00:00:00.000Z",
         "encounter-delete-client",
       ),
+      client.pushSettings(),
+      client.subscribePush({ endpoint: "https://fcm.googleapis.com/device", keys: { p256dh: "key", auth: "auth" }, topics: { turns: true, rolls: true, sessions: true }, senderKey: "key" }),
+      client.unsubscribePush("push_client"),
+      client.testPush("push_client"),
+      client.diceFairness(campaignId),
+      client.releaseHeldDice(campaignId, "review_client", "2026-07-13T00:00:00.000Z", "release-dice"),
       client.proposals(campaignId),
       client.createProposal(
         campaignId,
@@ -3497,5 +3503,7 @@ function normalizeCall(call: string): string {
     .replace(worldRelationId, "{relationId}")
     .replace(calculationOverrideId, "{overrideId}")
     .replace(worldId, "{worldId}")
+    .replace("push_client", "{subscriptionId}")
+    .replace("review_client", "{reviewId}")
     .replace("preset_client", "{presetId}");
 }

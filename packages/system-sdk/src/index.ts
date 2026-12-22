@@ -20,7 +20,7 @@ import {
   DND_5E_SRD_CLASS_STARTING_EQUIPMENT,
   DND_5E_SRD_BACKGROUND_STARTING_EQUIPMENT,
 } from "./dnd-character-options.js";
-import type { Actor, ActorCalculationExplanation, CalculationSource, CalculationTerm, Combat, CompendiumCatalogEntry, CompendiumProvenance, DiceRollTerm, Item, PermissionName, SystemCapability, SystemManifestData } from "@open-tabletop/api-contracts";
+import type { Actor, ActorCalculationExplanation, CalculationSource, CalculationTerm, Combat, CompendiumCatalogEntry, DiceRollTerm, Item, PermissionName, SystemCapability, SystemManifestData } from "@open-tabletop/api-contracts";
 import type { Dnd5eSrdConcentrationCleanup, RulesResolutionActorUpdate } from "./dnd-resolution-types.js";
 import { ownsConcentrationEffect } from "./dnd-concentration-effects.js";
 import {
@@ -98,6 +98,8 @@ import * as dndRollIds from "./dnd-roll-identifiers.js";
 import { dnd5eSrdSpellEntries } from "./dnd-spell-catalog.js";
 import * as dndStaticContent from "./dnd-static-content.js";
 import { dnd5eSrdShieldActive, dnd5eSrdWithShield } from "./dnd-shield.js";
+import { aidMaximumIncrease, boostSpellId, spellAttackedModes, spellRollFormula, spellRollModes, spellRollTerms, withoutSpellHitPoints } from "./dnd-spell-boosts.js";
+import { dndSpellBoost, dndSpellBoostChoices, dndSpellEffect, dndSpellEffects } from "@open-tabletop/api-contracts/dnd-spell-effects";
 export * from "./dnd-shield.js";
 export { dnd5eSrdResolvedAttacks };
 import { activeRuleModifiers, dndRuleDamageTypes as DND_5E_SRD_DAMAGE_TYPE_IDS } from "@open-tabletop/api-contracts/table-rules";
@@ -120,6 +122,31 @@ export * from "./dnd-monster-variants.js";
 export * from "./dnd-inventory-commerce.js";
 import { companionDescriptor } from "./dnd-companion-forms.js";
 import { dndControlledCreatureActionHandoff as buildCreatureHandoff, type DndControlledCreatureActionHandoffInput } from "./dnd-controlled-creatures.js";
+import {
+  actionItemForRoll, appendFormulaBonus, appendFormulaTerm, booleanValue, buildEncounterPlan, bundledExampleCompendiumProvenance,
+  clampInteger, cloneJsonRecord, conditionsAfterRest, consumeResourcePool, formatSignedNumber, importSource, itemBelongsToActor,
+  itemQuantity, normalizeExactResourcePools, normalizeImportConditions, normalizeImportItems, normalizeNumberRecord,
+  normalizePool, normalizeResourcePools, normalizeStringArray, numericValue, recordValue, recoverResourcePools, slugId,
+  stringValue, titleCaseWords, uniqueStrings, withCompendiumProvenance,
+} from "./system-support.js";
+import type { StellarFrontiersCompendiumType } from "./stellar-frontiers.js";
+import type { MysticNoirCompendiumType } from "./mystic-noir.js";
+export {
+  applyMysticNoirAdvancement, applyMysticNoirCondition, applyMysticNoirRest, mysticNoirActionRolls, mysticNoirActorConditions,
+  mysticNoirAdvancementOptions, mysticNoirCharacterImport, mysticNoirCharacterTemplate, mysticNoirCharacterTemplates,
+  mysticNoirCompendium, mysticNoirCompendiumEntry, type MysticNoirCompendiumEntry, type MysticNoirCompendiumType,
+  mysticNoirEncounterPlan, mysticNoirEncounterThreats, mysticNoirQuickRolls, mysticNoirSheet, type MysticNoirSheet,
+  mysticNoirSkillCheck, removeMysticNoirCondition, useMysticNoirAction,
+} from "./mystic-noir.js";
+export {
+  applyStellarFrontiersAdvancement, applyStellarFrontiersCondition, applyStellarFrontiersRest, removeStellarFrontiersCondition,
+  stellarFrontiersActionRolls, stellarFrontiersActorConditions, stellarFrontiersAdvancementOptions, stellarFrontiersAptitudeCheck,
+  stellarFrontiersCharacterImport, stellarFrontiersCharacterTemplate, stellarFrontiersCharacterTemplates,
+  stellarFrontiersCompendium, stellarFrontiersCompendiumEntry, type StellarFrontiersCompendiumEntry,
+  type StellarFrontiersCompendiumType, stellarFrontiersEncounterPlan, stellarFrontiersEncounterThreats,
+  stellarFrontiersQuickRolls, stellarFrontiersSheet, type StellarFrontiersSheet, useStellarFrontiersAction,
+  stellarFrontiersAttackHits, stellarFrontiersDefense, type StellarFrontiersDefense,
+} from "./stellar-frontiers.js";
 export * from "./dnd-controlled-creatures.js";
 
 export function dndControlledCreatureActionHandoff(input: DndControlledCreatureActionHandoffInput) {
@@ -212,7 +239,6 @@ export class SystemManifestValidationError extends Error {
     this.name = "SystemManifestValidationError";
   }
 }
-
 
 export interface ActorSheetRegistration {
   systemId: string;
@@ -830,8 +856,6 @@ export interface EncounterPlan {
 }
 
 export type GenericFantasyCompendiumType = "item" | "spell" | "condition";
-export type StellarFrontiersCompendiumType = "gear" | "talent" | "condition";
-export type MysticNoirCompendiumType = "clue" | "ritual" | "condition";
 export type RulesCompendiumType = GenericFantasyCompendiumType | StellarFrontiersCompendiumType | MysticNoirCompendiumType;
 
 export interface RulesCompendiumEntry extends CompendiumCatalogEntry {
@@ -842,44 +866,7 @@ export interface GenericFantasyCompendiumEntry extends RulesCompendiumEntry {
   type: GenericFantasyCompendiumType;
 }
 
-export interface StellarFrontiersCompendiumEntry extends RulesCompendiumEntry {
-  type: StellarFrontiersCompendiumType;
-}
-
-export interface MysticNoirCompendiumEntry extends RulesCompendiumEntry {
-  type: MysticNoirCompendiumType;
-}
-
-function bundledExampleCompendiumProvenance(systemId: string, sourceName: string): CompendiumProvenance {
-  return {
-    sourceKind: "bundled",
-    sourceName,
-    sourceVersion: "0.1.0",
-    contentVersion: "0.1.0",
-    systemId,
-    systemVersion: "0.1.0",
-    rulesVersion: `${sourceName} 0.1.0`,
-    license: {
-      name: "MIT",
-      usage: "open",
-      attribution: "Open Tabletop Engine example system content."
-    }
-  };
-}
-
 const GENERIC_FANTASY_COMPENDIUM_PROVENANCE = bundledExampleCompendiumProvenance("generic-fantasy", "Generic Fantasy");
-const STELLAR_FRONTIERS_COMPENDIUM_PROVENANCE = bundledExampleCompendiumProvenance("stellar-frontiers", "Stellar Frontiers");
-const MYSTIC_NOIR_COMPENDIUM_PROVENANCE = bundledExampleCompendiumProvenance("mystic-noir", "Mystic Noir");
-
-function withCompendiumProvenance<T extends RulesCompendiumEntry>(
-  entries: Array<Omit<T, "provenance"> | T>,
-  provenance: CompendiumProvenance
-): T[] {
-  return entries.map((entry) => ({
-    ...entry,
-    provenance: { ...provenance, license: { ...provenance.license } }
-  } as T));
-}
 
 export interface AppliedCondition {
   id: string;
@@ -905,17 +892,6 @@ export interface GenericFantasySheet {
   inventory: Item[];
   spells: Item[];
   spellClasses?: Dnd5eSrdSpellClass[];
-}
-
-export interface StellarFrontiersSheet extends GenericFantasySheet {
-  strain?: { current?: number; max?: number };
-  talents: Item[];
-}
-
-export interface MysticNoirSheet extends GenericFantasySheet {
-  composure?: { current?: number; max?: number };
-  clues: Item[];
-  rituals: Item[];
 }
 
 export interface SystemRegistry {
@@ -1095,26 +1071,6 @@ export function summarizeItem(item: Item): string {
 
 export function abilityModifier(score: number): number {
   return Math.floor((score - 10) / 2);
-}
-
-function formatSignedNumber(value: number): string {
-  return value >= 0 ? `+${value}` : String(value);
-}
-
-function appendFormulaBonus(formula: string, bonus: number): string {
-  return `${formula}${formatSignedNumber(bonus)}`;
-}
-
-function appendFormulaTerm(formula: string, term: string): string {
-  return term.startsWith("-") ? `${formula}${term}` : `${formula}+${term}`;
-}
-
-function slugId(value: string): string {
-  return value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "action";
-}
-
-function itemBelongsToActor(actor: Actor, item: Item): boolean {
-  return item.actorId === actor.id;
 }
 
 export function genericFantasyAbilityCheck(actor: Actor, ability: string): QuickRoll {
@@ -2162,6 +2118,7 @@ function dnd5eSrdActionContext(actor: Actor, items: Item[]) {
     archery: dnd5eHasFightingStyle(actor.data, "archery"),
     criticalMinimum: dnd5eSrdChampionCriticalMinimumD20(actor),
     conditionRoll: dnd5eSrdD20Automation(actor, "attack-roll"),
+    spellFormula: spellRollFormula(actor, "attack-roll"),
     weaponProficiencies: () => (proficiencies ??= dnd5eSrdExplicitWeaponProficiencies(actor, items))
   };
 }
@@ -2192,7 +2149,7 @@ function dnd5eSrdItemActionRolls(actor: Actor, actionItems: Item[], sources = ac
     } else if (ability && stringValue(data.damage)) {
       attacks.push(dnd5eSrdWeaponAttackRoll(actor, item, data, context, monkWeapon, ability));
     }
-    if ((spell || item.type === "item") && (dnd5eSrdHasEffectRollData(data) || (spell && dnd5eSrdRitualSource(actor, item)))) {
+    if ((spell || item.type === "item") && (dnd5eSrdHasEffectRollData(data) || (spell && (dnd5eSrdRitualSource(actor, item) || castOnly(data))))) {
       effects.push(dnd5eSrdEffectRoll(actor, item, data));
     }
 
@@ -2278,6 +2235,10 @@ function applyDnd5eSrdActionMetadata(actor: Actor, item: Item, roll: QuickRoll):
     if (data.temporaryHitPoints !== undefined) metadata.temporaryHitPoints = data.temporaryHitPoints;
     if (data.temporaryHitPointsFormula !== undefined) metadata.temporaryHitPointsFormula = data.temporaryHitPointsFormula;
     hasResolutionMetadata = Boolean(healing || data.temporaryHitPoints !== undefined || data.temporaryHitPointsFormula !== undefined);
+  }
+  if (isHealing && boostSpellId(item) === "aid") {
+    metadata.boostSpellId = "aid";
+    hasResolutionMetadata = true;
   }
   if (isDamage || isHealing) {
     const action = stringValue(data.action);
@@ -2371,7 +2332,7 @@ function dnd5eSrdWeaponAttackRoll(actor: Actor, item: Item, data: Record<string,
   return {
     id: `item-${item.id}-attack`,
     label: `${item.name} Attack`,
-    formula: `${conditionRoll.d20}${formatSignedNumber(abilityBonus + proficiencyBonus + itemBonus + archery + conditionRoll.modifier)}`,
+    formula: `${conditionRoll.d20}${formatSignedNumber(abilityBonus + proficiencyBonus + itemBonus + archery + conditionRoll.modifier)}${context.spellFormula}`,
     metadata
   };
 }
@@ -2408,9 +2369,15 @@ function dnd5eSrdSpellAttackRoll(actor: Actor, item: Item, data: Record<string, 
   return {
     id: `spell-${item.id}-attack`,
     label: `${item.name} Attack`,
-    formula: `${conditionRoll.d20}${formatSignedNumber(abilityBonus + proficiencyBonus + itemBonus + conditionRoll.modifier)}`,
+    formula: `${conditionRoll.d20}${formatSignedNumber(abilityBonus + proficiencyBonus + itemBonus + conditionRoll.modifier)}${context.spellFormula}`,
     metadata
   };
+}
+
+/** Light or Alarm change nothing on a sheet, but casting them still spends an action and a slot. */
+function castOnly(data: Record<string, unknown>): boolean {
+  return Number.isFinite(numericValue(data.level, Number.NaN)) && !dnd5eSpellUsesAttack(data) &&
+    !["damage", "damageFormula", "healingFormula", "secondaryDamageFormula"].some((key) => stringValue(data[key]));
 }
 
 function dnd5eSrdHasEffectRollData(data: Record<string, unknown>): boolean {
@@ -2462,13 +2429,30 @@ function dnd5eSrdHasEffectRollData(data: Record<string, unknown>): boolean {
 function dnd5eSrdEffectRoll(actor: Actor, item: Item, data: Record<string, unknown>): QuickRoll {
   const prefix = item.type === "spell" ? "spell" : "item";
   const metadata = dnd5eSrdEffectMetadata(actor, data, item.type === "spell");
+  const boostId = boostSpellId(item);
+  if (boostId) {
+    metadata.boostSpellId = boostId;
+    metadata.effectType = "utility";
+    const options = dndSpellBoostChoices(boostId);
+    if (options.length) metadata.effectOptions = options.map((name) => ({ name }));
+  }
+  if (item.type === "spell" && data.compendiumId === "lesser-restoration") {
+    metadata.effectOptions = normalizeStringArray(data.conditionsEnded).map((name) => ({ name, endsCondition: name }));
+  }
+  if (item.type === "spell" && data.compendiumId === "blindnessdeafness") {
+    metadata.effectOptions = normalizeStringArray(data.conditionOptions).map((name) => ({ name, condition: name }));
+  }
+  if (item.type === "spell" && data.compendiumId === "hideous-laughter") metadata.additionalConditions = normalizeStringArray(data.conditions);
+  if (item.type === "spell" && data.compendiumId === "sleep") metadata.condition = data.firstFailedSaveCondition;
+  if (item.type === "spell" && data.compendiumId === "spare-the-dying") metadata.stabilizes = true;
   const potionId = dnd5eTimedPotionId(item);
   if (potionId) metadata.srdPotionId = potionId;
   const activation = stringValue(metadata.activation)?.toLowerCase();
   return {
     id: `${prefix}-${item.id}-effect`,
     label: `${item.name} Effect`,
-    formula: dnd5eSrdEffectFormula(data),
+    // The die of Bless or Bane belongs to each later roll, not to the casting.
+    formula: boostId ? "0" : dnd5eSrdEffectFormula(data),
     metadata: {
       ...metadata,
       effectKind: "effect",
@@ -2743,7 +2727,7 @@ export function dnd5eSrdMonsterActionRolls(actor: Actor): QuickRoll[] {
       rolls.push({
         id: `monster-${id}-attack`,
         label: `${name} Attack`,
-        formula: `${conditionRoll.d20}${formatSignedNumber(attackBonus + conditionRoll.modifier)}`,
+        formula: `${conditionRoll.d20}${formatSignedNumber(attackBonus + conditionRoll.modifier)}${spellRollFormula(actor, "attack-roll")}`,
         ...(Object.keys(metadata).length > 0 ? { metadata } : {})
       });
     }
@@ -2854,6 +2838,7 @@ function dnd5eSrdD20Automation(actor: Actor, context: Dnd5eSrdD20Context, abilit
       (modifier.kind === "advantage" ? conditionAdvantageSources : conditionDisadvantageSources).push("table-rule");
     }
   }
+  const spellModes = spellRollModes(actor, context, ability);
   const automaticFailureSources =
     context === "saving-throw" && ability
       ? effects.filter((effect) => normalizeStringArray(effect.data.savingThrowsFail).includes(ability)).map((effect) => effect.sourceId)
@@ -2865,8 +2850,8 @@ function dnd5eSrdD20Automation(actor: Actor, context: Dnd5eSrdD20Context, abilit
     conditionAdvantageSources: conditionAdvantageSources.map(dnd5eSrdD20SourceLabel),
     conditionDisadvantageSources: conditionDisadvantageSources.map(dnd5eSrdD20SourceLabel),
     featureAdvantageSources,
-    equipmentAdvantageSources: equipment?.advantage,
-    equipmentDisadvantageSources: equipment?.disadvantage,
+    equipmentAdvantageSources: [...(equipment?.advantage ?? []), ...spellModes.advantage],
+    equipmentDisadvantageSources: [...(equipment?.disadvantage ?? []), ...spellModes.disadvantage],
     automaticFailureSources,
     exhaustionLevel
   });
@@ -2921,7 +2906,7 @@ export function dnd5eSrdAbilityCheck(actor: Actor, ability: string): QuickRoll {
   return {
     id: `ability-${ability}`,
     label,
-    formula: `${conditionRoll.d20}${formatSignedNumber(modifier + conditionRoll.modifier)}`,
+    formula: `${conditionRoll.d20}${formatSignedNumber(modifier + conditionRoll.modifier)}${spellRollFormula(actor, "ability-check")}`,
     ...(conditionRoll.metadata ? { metadata: conditionRoll.metadata } : {})
   };
 }
@@ -2971,8 +2956,7 @@ function savingThrowInputs(actor: Actor, items: Item[]) {
   return {
     proficiency: dnd5eSrdProficiencyBonus(actor),
     saves: dnd5eSrdSaveProficiencies(actor),
-    itemBonus: dnd5eSrdEquippedItemNumericBonus(actor, items, "savingThrowBonus"),
-    blessed: dnd5eSrdActorConditions(actor).some((condition) => condition.id === "blessed")
+    itemBonus: dnd5eSrdEquippedItemNumericBonus(actor, items, "savingThrowBonus")
   };
 }
 
@@ -2982,7 +2966,7 @@ function savingThrowDetails(actor: Actor, ability: string, inputs: ReturnType<ty
   const statBlockBonus = dnd5eSrdExactMonsterSaveBonus(actor, ability);
   const baseBonus = statBlockBonus ?? abilityBonus + saveProficiency;
   const itemBonus = inputs.itemBonus.total;
-  const bonus = inputs.blessed ? "+1d4" : "";
+  const spellTerms = spellRollTerms(actor, "saving-throw", { ability });
   const label = `${ability.charAt(0).toUpperCase()}${ability.slice(1)} Save`;
   const conditionRoll = dnd5eSrdD20Automation(actor, "saving-throw", ability, dnd5eSrdSaveFeatureAdvantageSources(actor, ability));
   const dangerSense = conditionRoll.advantageSources.includes("Danger Sense");
@@ -2993,10 +2977,10 @@ function savingThrowDetails(actor: Actor, ability: string, inputs: ReturnType<ty
   const roll: QuickRoll = {
     id: `save-${ability}`,
     label,
-    formula: conditionRoll.automaticFailure ? "0" : `${conditionRoll.d20}${formatSignedNumber(baseBonus + itemBonus + conditionRoll.modifier)}${bonus}`,
+    formula: conditionRoll.automaticFailure ? "0" : `${conditionRoll.d20}${formatSignedNumber(baseBonus + itemBonus + conditionRoll.modifier)}${spellTerms.map((term) => term.formula).join("")}`,
     ...(metadata ? { metadata } : {})
   };
-  return { roll, automation: conditionRoll, abilityBonus, saveProficiency, statBlockBonus };
+  return { roll, automation: conditionRoll, abilityBonus, saveProficiency, statBlockBonus, spellTerms };
 }
 
 export function dnd5eSrdSkillCheck(actor: Actor, skillId: string, items: Item[] = []): QuickRoll {
@@ -3036,15 +3020,16 @@ function skillCheckDetails(actor: Actor, skill: Dnd5eSrdSkill, inputs: ReturnTyp
     ? { ...skillRoll.metadata, ...(jackOfAllTradesBonus > 0 ? { feature: "Jack of All Trades", bonus: jackOfAllTradesBonus } : {}), ...(statBlockBonus !== undefined ? { statBlockBonus, bonusSource: "monsterStatBlock" } : {}) }
     : undefined;
   const numericModifier = baseBonus + skillRoll.modifier;
+  const spellTerms = spellRollTerms(actor, "skill-check", { ability: skill.ability, skill: skill.id });
   const roll: QuickRoll = {
     id: `skill-${skill.id}`,
     label: `${skill.label} Check`,
-    formula: `${skillRoll.d20}${formatSignedNumber(numericModifier)}`,
+    formula: `${skillRoll.d20}${formatSignedNumber(numericModifier)}${spellTerms.map((term) => term.formula).join("")}`,
     ...(metadata ? { metadata } : {})
   };
   return {
     roll, abilityBonus, proficiencyMultiplier, proficiencyContribution, statBlockBonus, numericModifier,
-    automation: skillRoll, jackOfAllTrades: jackOfAllTradesBonus
+    automation: skillRoll, jackOfAllTrades: jackOfAllTradesBonus, spellTerms
   };
 }
 
@@ -3063,11 +3048,10 @@ export function dnd5eSrdToolCheck(actor: Actor, toolId: string): QuickRoll {
 
 export function dnd5eSrdDeathSavingThrow(actor: Actor): QuickRoll {
   const conditionRoll = dnd5eSrdD20Automation(actor, "saving-throw");
-  const blessed = dnd5eSrdActorConditions(actor).some((condition) => condition.id === "blessed") ? "+1d4" : "";
   return {
     id: DND_5E_SRD_DEATH_SAVE_ROLL_ID,
     label: "Death Saving Throw",
-    formula: `${conditionRoll.d20}${conditionRoll.modifier !== 0 ? formatSignedNumber(conditionRoll.modifier) : ""}${blessed}`,
+    formula: `${conditionRoll.d20}${conditionRoll.modifier !== 0 ? formatSignedNumber(conditionRoll.modifier) : ""}${spellRollFormula(actor, "saving-throw")}`,
     metadata: {
       ...conditionRoll.metadata,
       save: { dc: 10, success: "one success", failure: "one failure" },
@@ -3239,7 +3223,6 @@ function dnd5eSrdHitDicePoolsForClasses(actor: Actor, classes: Dnd5eSrdClassLeve
 export function dnd5eSrdHitDicePools(actor: Actor): Dnd5eSrdHitDicePool[] {
   return dnd5eSrdHitDicePoolsForClasses(actor, dnd5eSrdActorClassLevels(actor));
 }
-
 
 export interface Dnd5eSrdClassAdvancementProfile {
   id: string;
@@ -3461,7 +3444,6 @@ export function dnd5eSrdMulticlassCasterLevel(classes: Dnd5eSrdClassLevel[], act
   }, 0);
 }
 
-
 export function dnd5eSrdMulticlassSpellSlots(classes: Dnd5eSrdClassLevel[], actor?: Actor): Record<string, { current: number; max: number; recovery: "long" }> {
   const casterLevel = Math.min(20, dnd5eSrdMulticlassCasterLevel(classes, actor));
   if (casterLevel < 1) return {};
@@ -3488,7 +3470,6 @@ export function dnd5eSrdMulticlassSpellcasting(actor: Actor): {
       : {}
   };
 }
-
 
 /** Class-aware replacement for the legacy shared ASI-level list. */
 export function dnd5eSrdAdvancementFeatGrant(className: string, classLevel: number, actor?: Actor): "general" | "epic-boon" | undefined {
@@ -6718,8 +6699,6 @@ export function genericFantasyEncounterThreats(): EncounterThreat[] {
   ];
 }
 
-
-
 export function dnd5eSrdMonsterActorData(threatId: string): Record<string, unknown> | undefined {
   const threat = dnd5eSrdEncounterThreat(threatId);
   if (!threat) return undefined;
@@ -6768,7 +6747,6 @@ export function dnd5eSrdEncounterPlan(party: Actor[], selections: EncounterThrea
     budgetLabel: "XP"
   });
 }
-
 
 export function dnd5eSrdEncounterXpBudgets(party: Actor[]): { easy: number; standard: number; hard: number } {
   const levels = party.length > 0 ? party.map((actor) => numericValue(actor.data.level, 1)) : [1];
@@ -7042,7 +7020,7 @@ function dnd5eSrdApplyLongRestStateRecovery(actor: Actor, dataInput: Record<stri
   const remainingEffects = activeEffects.filter((effect) => effect.endsOnLongRest !== true && stringValue(effect.recovery)?.toLowerCase() !== "long rest");
   if (remainingEffects.length !== activeEffects.length) {
     rules.activeEffects = remainingEffects;
-    data = dnd5eSrdDataWithRulesEngineState(data, rules);
+    data = withoutSpellHitPoints(dnd5eSrdDataWithRulesEngineState(data, rules), activeEffects.filter((effect) => !remainingEffects.includes(effect)));
     recovered.effectsEnded = activeEffects.length - remainingEffects.length;
   }
 
@@ -7278,7 +7256,8 @@ export function dnd5eSrdCalculationExplanation(actor: Actor, items: Item[] = [])
         ? featureSource(armor.armorName)
         : systemSource;
   const shieldIds = [...armor.shieldItemIds].sort((left, right) => left.localeCompare(right));
-  const extraArmorContribution = armor.value - armor.base - armor.dexModifier - armor.shieldBonus - armorBonus - (armor.defenseStyleBonus ?? 0);
+  const extraArmorContribution = armor.value - armor.base - armor.dexModifier - armor.shieldBonus - armorBonus - (armor.defenseStyleBonus ?? 0) -
+    (armor.spellTerms ?? []).reduce((sum, term) => sum + term.signedValue, 0);
   const armorTerms: CalculationTerm[] = exactMonsterArmorClass !== undefined
     ? [{ label: "Monster stat-block Armor Class", signedValue: exactMonsterArmorClass, source: monsterStatBlockSource }]
     : [
@@ -7289,6 +7268,7 @@ export function dnd5eSrdCalculationExplanation(actor: Actor, items: Item[] = [])
         ...(armor.defenseStyleBonus ? [{ label: "Fighting Style: Defense", signedValue: armor.defenseStyleBonus, source: featureSource("Defense") }] : []),
         ...activeNumericItemTerms(armor.armorClassBonusItemIds ?? [], "armorClassBonus", "Armor class bonus")
       ];
+  for (const term of armor.spellTerms ?? []) armorTerms.push({ ...term, source: systemSource });
   if (shieldSpell) armorTerms.push({ label: "Shield spell", signedValue: 5, source: systemSource });
   const legacyReviewReason = storedArmorClass.kind === "requires-review"
     ? storedArmorClass.reason
@@ -7363,9 +7343,9 @@ export function dnd5eSrdCalculationExplanation(actor: Actor, items: Item[] = [])
   };
 
   const saves = savingThrowInputs(actor, actorItems);
-  const { itemBonus, blessed } = saves;
+  const { itemBonus } = saves;
   const savingThrows: Dnd5eSrdRollCalculationInput[] = dnd5eSrdAbilityKeys().map((ability) => {
-    const { roll, automation, abilityBonus, saveProficiency, statBlockBonus } = savingThrowDetails(actor, ability, saves);
+    const { roll, automation, abilityBonus, saveProficiency, statBlockBonus, spellTerms } = savingThrowDetails(actor, ability, saves);
     const terms: CalculationTerm[] = automation.automaticFailure
       ? [{ label: "Automatic failure", formula: "0", source: rollModeSource(automation) }]
       : [
@@ -7378,7 +7358,7 @@ export function dnd5eSrdCalculationExplanation(actor: Actor, items: Item[] = [])
               ]),
           ...activeNumericItemTerms(itemBonus.itemIds, "savingThrowBonus", "Saving throw bonus"),
           ...adjustmentTerm(automation),
-          ...(blessed ? [{ label: "Blessed", formula: "+1d4", source: conditionSource("blessed") }] : [])
+          ...spellTerms.map((term) => ({ ...term, source: term.label === "Blessed" ? conditionSource("blessed") : systemSource }))
         ];
     return {
       id: `saving-throw.${ability}`,
@@ -7391,7 +7371,7 @@ export function dnd5eSrdCalculationExplanation(actor: Actor, items: Item[] = [])
 
   const skills = skillCheckInputs(actor, actorItems);
   const skillCalculations = dnd5eSrdSkills().map((skill) => {
-    const { roll, automation, abilityBonus, proficiencyMultiplier, proficiencyContribution, statBlockBonus, jackOfAllTrades, numericModifier } =
+    const { roll, automation, abilityBonus, proficiencyMultiplier, proficiencyContribution, statBlockBonus, jackOfAllTrades, numericModifier, spellTerms } =
       skillCheckDetails(actor, skill, skills);
     const terms: CalculationTerm[] = [
       d20Term(automation),
@@ -7404,7 +7384,8 @@ export function dnd5eSrdCalculationExplanation(actor: Actor, items: Item[] = [])
             ...(proficiencyContribution ? [{ label: proficiencyMultiplier === 2 ? "Expertise" : "Skill proficiency", signedValue: proficiencyContribution, source: classSource }] : []),
             ...(jackOfAllTrades ? [{ label: "Jack of All Trades", signedValue: jackOfAllTrades, source: featureSource("Jack of All Trades") }] : [])
           ]),
-      ...adjustmentTerm(automation)
+      ...adjustmentTerm(automation),
+      ...spellTerms.map((term) => ({ ...term, source: systemSource }))
     ];
     return {
       skill,
@@ -7441,6 +7422,8 @@ export function dnd5eSrdCalculationExplanation(actor: Actor, items: Item[] = [])
     ...(speed.armorPenalty ? [{ label: "Armor strength penalty", signedValue: speed.armorPenalty, source: armor.armorItemId ? itemSource(armor.armorItemId) : systemSource }] : []),
     ...(speed.conditionPenalty ? [{ label: "Exhaustion penalty", signedValue: speed.conditionPenalty, source: conditionSource("exhaustion") }] : []),
     ...(speed.ruleModifier ? [{ label: "Table rule", signedValue: speed.ruleModifier, source: systemSource }] : []),
+    ...(speed.spellBonus ? [{ label: (speed.spellSources ?? []).join(" + "), signedValue: speed.spellBonus, source: systemSource }] : []),
+    ...(speed.spellMultiplier !== undefined && speed.spellMultiplier !== 1 ? [{ label: (speed.spellSources ?? []).join(" + "), formula: `× ${speed.spellMultiplier}`, source: systemSource }] : []),
     ...(speed.weaponMasteryPenalty ? [{ label: "Slow Weapon Mastery", signedValue: speed.weaponMasteryPenalty, source: featureSource("Weapon Mastery: Slow") }] : []),
     ...(speed.conditionMultiplier !== 1 ? [{ label: "Condition multiplier", formula: `× ${speed.conditionMultiplier}`, source: conditionSource(speed.conditionSources[0] ?? "condition") }] : []),
     ...(speed.conditionSetTo !== undefined ? [{ label: "Condition maximum", formula: `min(result, ${speed.conditionSetTo} ft)`, source: conditionSource(speed.conditionSources[0] ?? "condition") }] : [])
@@ -8016,6 +7999,12 @@ export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): Rul
   if (greatWeapon && !targetInputs.some((target) => target.rollTerms)) {
     warnings.push("Great Weapon Fighting counts each 1 or 2 on a weapon damage die as 3. The roll record keeps the original faces.");
   }
+  if (metadata.boostSpellId === "aid" && requestedItem) {
+    const { atWill, noSpellSlotRequired, level } = requestedItem.data;
+    const slot = booleanValue(atWill) || booleanValue(noSpellSlotRequired) ? undefined
+      : dnd5eSrdSpellActionSlotLevel(input.actor, items, input.roll.id, options);
+    metadata.hitPointMaximumIncrease = aidMaximumIncrease(requestedItem, slot ?? Math.floor(numericValue(level, 2)));
+  }
   if (options.applyEffect && !blocked) {
     for (const target of targetInputs) {
       const resolvedTarget = targetActorForResolution(target);
@@ -8388,8 +8377,14 @@ function dnd5eSrdTargetAwareRoll(actor: Actor, target: Actor | undefined, roll: 
     if (stringValue(effect.data.attackRolls) === "advantage" || stringValue(effect.data.attackRollsWhileSourceVisible) === "advantage") advantageSources.push(source);
     if (stringValue(effect.data.attackRolls) === "disadvantage" || stringValue(effect.data.attackRollsWhileSourceVisible) === "disadvantage") disadvantageSources.push(source);
   }
+  const own = spellRollModes(actor, "attack-roll");
+  advantageSources.push(...own.advantage);
+  disadvantageSources.push(...own.disadvantage);
   let prone = false;
   if (target) {
+    const against = spellAttackedModes(target);
+    advantageSources.push(...against.advantage.map((name) => `${target.name}: ${name}`));
+    disadvantageSources.push(...against.disadvantage.map((name) => `${target.name}: ${name}`));
     for (const effect of dnd5eSrdConditionEffects(normalizeConditionRecords(target.data.conditions))) {
       if (map?.sourceCanSeeTarget && effect.id === "invisible") continue;
       if (effect.id === "prone") prone = true;
@@ -8783,8 +8778,10 @@ function dnd5eSrdManualResolution(roll: QuickRoll, metadata: Record<string, unkn
   const complexKeys = ["summon", "behaviorTable", "commandOptions", "spellcastingAbilityCheck", "blockedBy", "counteredBy", "rayRollFormula"];
   const hasComplexMetadata = complexKeys.some((key) => key in metadata);
   const effectType = stringValue(metadata.effectType);
-  if (effectType === "utility" && dnd5eSrdUtilityTraits(metadata, options).hasTraits) return undefined;
-  if (hasComplexMetadata || (roll.formula === "0" && effectType === "utility" && Object.keys(metadata).length > 0)) {
+  if (effectType === "utility" && (dnd5eSrdUtilityTraits(metadata, options).hasTraits || metadata.stabilizes === true ||
+      normalizeStringArray(metadata.conditionsEnded).length > 0 || stringValue(dnd5eSrdSelectedEffectOption(metadata, options)?.endsCondition))) return undefined;
+  const describesScene = effectType === "condition" && !dnd5eSrdSupportedConditionNames(metadata, options).length;
+  if (hasComplexMetadata || describesScene || (roll.formula === "0" && effectType === "utility" && Object.keys(metadata).length > 0)) {
     return { reason: `${roll.label} has SRD metadata but still needs GM/manual resolution.`, metadata, supportStatus: "manual" };
   }
   return undefined;
@@ -8809,6 +8806,7 @@ function dnd5eSrdApplyTargetEffectResolution(
   const auditEvents: RulesResolutionAuditEvent[] = [];
   const concentrationCleanups: Dnd5eSrdConcentrationCleanup[] = [];
 
+  if (metadata.boostSpellId === "aid" && rollTotal && !dnd5eSrdActorIsDead(target)) data = withAid(target.id, data, sourceActorId, roll, metadata, combat, now);
   const poolEffect = dnd5eSrdApplyRollTotalEffectResolution({ ...target, data }, targetItems, roll, metadata, rollTotal, saveOutcome, options, now);
   if (poolEffect) {
     data = poolEffect.data;
@@ -8844,7 +8842,21 @@ function dnd5eSrdApplyTargetEffectResolution(
     auditEvents.push(...conditionResult.auditEvents);
   }
 
-  const utilityResult = dnd5eSrdApplyUtilityEffectResolution({ ...target, data }, sourceActorId, roll, metadata, options, combat, now);
+  const saveFailed = !stringValue(recordValue(metadata.save).ability) || saveOutcome === "failure";
+  const ended = endedConditions(data, metadata, options);
+  if (ended.ids.length) {
+    data = { ...data, conditions: ended.conditions };
+    conditions.push(...ended.ids.map((id) => ({
+      actorId: target.id, operation: "remove" as const, conditionId: id, conditionName: titleCaseWords(id), reason: `${roll.label} ended ${titleCaseWords(id)}`
+    })));
+  }
+  if (metadata.stabilizes === true && numericValue(recordValue(data.hp).current, 1) === 0 && !dnd5eSrdActorIsDead(target)) {
+    const kept = normalizeConditionRecords(data.conditions).filter(({ id }) => id !== "stable");
+    data = { ...data, conditions: [...kept, { id: "stable", appliedAt: now }], deathSaves: { successes: 0, failures: 0 }, lifeState: "stable" };
+    conditions.push({ actorId: target.id, operation: "apply", conditionId: "stable", conditionName: "Stable", reason: `${roll.label} stabilized ${target.name}` });
+  }
+
+  const utilityResult = saveFailed ? dnd5eSrdApplyUtilityEffectResolution({ ...target, data }, sourceActorId, roll, metadata, options, combat, now) : undefined;
   if (utilityResult) {
     data = utilityResult.data;
     effects.push(utilityResult.effect);
@@ -8855,17 +8867,60 @@ function dnd5eSrdApplyTargetEffectResolution(
   return { data, effects, conditions, pendingSaves, auditEvents, concentrationCleanups };
 }
 
-function dnd5eSrdUtilityTraits(metadata: Record<string, unknown>, options: RulesResolverOptions): { resistance: string[]; immunity: string[]; vulnerability: string[]; hasTraits: boolean } {
+/** Lesser Restoration ends the chosen condition. The other healing spells end every one they list. */
+function endedConditions(data: Record<string, unknown>, metadata: Record<string, unknown>, options: RulesResolverOptions) {
+  const chosen = stringValue(dnd5eSrdSelectedEffectOption(metadata, options)?.endsCondition);
+  const listed = Array.isArray(metadata.effectOptions) ? [] : normalizeStringArray(metadata.conditionsEnded);
+  const wanted = new Set((chosen ? [chosen] : listed).map(dnd5eSrdConditionId));
+  const current = normalizeConditionRecords(data.conditions);
+  const ids = uniqueStrings(current.map(({ id }) => id).filter((id) => wanted.has(id)));
+  return { ids, conditions: current.filter(({ id }) => !wanted.has(id)) };
+}
+
+function withAid(targetActorId: string, input: Record<string, unknown>, sourceActorId: string, roll: QuickRoll, metadata: Record<string, unknown>, combat: Combat | undefined, now: string) {
+  // A second casting replaces the first one's maximum. It never adds to it.
+  const rules = dnd5eSrdRulesEngineState(input);
+  const rows = Array.isArray(rules.activeEffects) ? rules.activeEffects : [];
+  const replaced = rows.filter((row) => dndSpellEffect(row)?.spellId === "aid");
+  const data = withoutSpellHitPoints(input, replaced);
+  const hp = recordValue(data.hp);
+  const max = numericValue(hp.max, Number.NaN);
+  const increase = numericValue(metadata.hitPointMaximumIncrease, 0);
+  if (!Number.isFinite(max) || increase <= 0) return input;
+  const effect = spellBoostEffect({ targetActorId, sourceActorId, roll, metadata, combat, now, extra: { hitPointMaximum: increase } });
+  rules.activeEffects = [...rows.filter((row) => !replaced.includes(row)), effect];
+  return dnd5eSrdDataWithRulesEngineState({ ...data, hp: { ...hp, max: max + increase } }, rules);
+}
+
+function spellBoostEffect({ targetActorId, sourceActorId, roll, metadata, combat, now, extra }: {
+  targetActorId: string; sourceActorId: string; roll: QuickRoll; metadata: Record<string, unknown>; combat?: Combat; now: string; extra: Record<string, unknown>;
+}) {
+  const duration = stringValue(metadata.duration);
+  const durationRounds = dnd5eSrdDurationRounds(duration);
+  return {
+    id: `${roll.id}:${targetActorId}:${now}`, rollId: roll.id, label: roll.label, sourceActorId, targetActorId, startedAt: now,
+    kind: "spellBoost", boostSpellId: metadata.boostSpellId, name: roll.label.replace(/ (?:Effect|Healing)$/, ""),
+    // A long rest takes 8 hours. Every spell here except those lasting days is over by then.
+    ...(duration && !/day|24 hours/.test(duration) ? { endsOnLongRest: true } : {}),
+    ...(metadata.concentration === true ? { concentration: true } : {}),
+    ...(duration ? { duration } : {}), ...(durationRounds ? { durationRounds } : {}),
+    ...(combat && durationRounds ? { startedAtRound: combat.round, expiresAtRound: combat.round + durationRounds } : {}),
+    ...extra
+  };
+}
+
+function dnd5eSrdUtilityTraits(metadata: Record<string, unknown>, options: RulesResolverOptions): { resistance: string[]; immunity: string[]; vulnerability: string[]; boosted: boolean; hasTraits: boolean } {
   const selected = dnd5eSrdResolvedChoice(metadata, options);
   const selectedEffectOption = dnd5eSrdSelectedEffectOption(metadata, options);
   const traitSource = selected?.kind === "effect" && Array.isArray(metadata.effectOptions) ? selectedEffectOption ?? {} : metadata;
+  const boosted = Boolean(dndSpellBoost(metadata.boostSpellId, selected?.value));
   const resistance = uniqueStrings([
-    ...normalizeStringArray(traitSource.resistance).map((value) => value.toLowerCase()),
+    ...normalizeStringArray(traitSource.resistance).flatMap((value) => value === "all damage" ? [...DND_5E_SRD_DAMAGE_TYPE_IDS] : [value.toLowerCase()]),
     ...(selected?.kind === "resistance" ? [selected.value.toLowerCase()] : [])
   ]);
   const immunity = uniqueStrings([...normalizeStringArray(traitSource.immunity), ...normalizeStringArray(traitSource.immunities)].map((value) => value.toLowerCase()));
   const vulnerability = uniqueStrings([...normalizeStringArray(traitSource.vulnerability), ...normalizeStringArray(traitSource.vulnerabilities)].map((value) => value.toLowerCase()));
-  return { resistance, immunity, vulnerability, hasTraits: resistance.length > 0 || immunity.length > 0 || vulnerability.length > 0 };
+  return { resistance, immunity, vulnerability, boosted, hasTraits: boosted || resistance.length > 0 || immunity.length > 0 || vulnerability.length > 0 };
 }
 
 function dnd5eSrdApplyUtilityEffectResolution(
@@ -8898,9 +8953,13 @@ function dnd5eSrdApplyUtilityEffectResolution(
     ...(traits.vulnerability.length > 0 ? { vulnerability: traits.vulnerability } : {}),
     ...(resolvedChoice ? { effectChoice: resolvedChoice.value, choiceKind: resolvedChoice.kind } : {})
   };
+  if (traits.boosted) Object.assign(nextEffect, spellBoostEffect({ targetActorId: target.id, sourceActorId, roll, metadata, combat, now, extra: {} }));
   const drink = dnd5ePotionEffect(nextEffect);
   if (drink && combat) Object.assign(nextEffect, { potionCombatId: combat.id, expiresAtRound: combat.round + drink.rounds });
-  rules.activeEffects = [...activeEffects.filter((effect) => stringValue(effect.id) !== nextEffect.id), nextEffect];
+  // The same spell again, or from another caster, replaces the earlier casting unless its choice differs.
+  const sameSpell = (effect: Record<string, unknown>) => traits.boosted && effect.kind === "spellBoost" &&
+    effect.boostSpellId === metadata.boostSpellId && effect.sourceActorId === sourceActorId;
+  rules.activeEffects = [...activeEffects.filter((effect) => stringValue(effect.id) !== nextEffect.id && !sameSpell(effect)), nextEffect];
   return {
     data: dnd5eSrdDataWithRulesEngineState(target.data, rules),
     effect: {
@@ -8923,7 +8982,6 @@ function dnd5eSrdApplyUtilityEffectResolution(
     }
   };
 }
-
 
 function dnd5eSrdDamageDefenseValues(data: Record<string, unknown>, keys: string[]): string[] {
   return uniqueStrings(keys.flatMap((key) => {
@@ -9291,7 +9349,8 @@ function dnd5eSrdApplyTargetConditionResolution(
   combat: Combat | undefined,
   now: string
 ): { data: Record<string, unknown>; conditions: RulesResolutionConditionChange[]; pendingSaves: RulesResolutionPendingSave[]; auditEvents: RulesResolutionAuditEvent[] } | undefined {
-  const conditionNames = dnd5eSrdConditionNamesFromMetadata(metadata, options);
+  // "Heavily Obscured" or "cannot speak a deliberate lie" describe the scene. The sheet has no such condition.
+  const conditionNames = dnd5eSrdSupportedConditionNames(metadata, options);
   if (conditionNames.length === 0) return undefined;
   const save = recordValue(metadata.save);
   const saveAbility = stringValue(save.ability) ?? stringValue(metadata.repeatSaveAbility);
@@ -9398,6 +9457,11 @@ function dnd5eSrdApplyTargetConditionResolution(
       }
     ]
   };
+}
+
+function dnd5eSrdSupportedConditionNames(metadata: Record<string, unknown>, options: RulesResolverOptions): string[] {
+  const { conditionIds } = srdIndex();
+  return dnd5eSrdConditionNamesFromMetadata(metadata, options).filter((name) => conditionIds.has(dnd5eSrdConditionId(name)));
 }
 
 function dnd5eSrdConditionNamesFromMetadata(metadata: Record<string, unknown>, options: RulesResolverOptions): string[] {
@@ -10479,863 +10543,6 @@ export function removeDnd5eSrdCondition(actor: Actor, conditionId: string): Reco
   return removeGenericFantasyCondition(actor, conditionId);
 }
 
-export function stellarFrontiersAptitudeCheck(actor: Actor, aptitude: string): QuickRoll {
-  const modifier = stellarFrontiersAptitudeModifier(actor, aptitude);
-  const label = `${aptitude.charAt(0).toUpperCase()}${aptitude.slice(1)} Check`;
-  const conditions = stellarFrontiersActorConditions(actor);
-  const d20 = conditions.some((condition) => condition.id === "jammed") ? "2d20kl1" : "1d20";
-  const bonus = conditions.some((condition) => condition.id === "locked-in") ? "+1d6" : "";
-  return {
-    id: `aptitude-${aptitude}`,
-    label,
-    formula: `${d20}${formatSignedNumber(modifier)}${bonus}`
-  };
-}
-
-function stellarFrontiersActionMetadata(data: Record<string, unknown>, actionType: string, aptitude?: string): Record<string, unknown> {
-  const metadata: Record<string, unknown> = { actionType };
-  if (aptitude) metadata.aptitude = aptitude;
-  const strainCost = Math.floor(numericValue(data.strainCost, 0));
-  if (strainCost > 0) metadata.strainCost = strainCost;
-  const resourceCost = recordValue(data.resourceCost);
-  const resource = stringValue(resourceCost.resource);
-  const amount = Math.floor(numericValue(resourceCost.amount, 0));
-  if (resource && amount > 0) metadata.resourceCost = { resource, amount };
-  const clearsCondition = stringValue(data.clearsCondition);
-  if (clearsCondition) metadata.clearsCondition = clearsCondition;
-  const appliesCondition = stringValue(data.appliesCondition);
-  if (appliesCondition) metadata.appliesCondition = appliesCondition;
-  if (stringValue(data.category) === "consumable") metadata.consumable = true;
-  const tags = normalizeStringArray(data.tags);
-  if (tags.length > 0) metadata.tags = tags;
-  return metadata;
-}
-
-export function stellarFrontiersActionRolls(actor: Actor, items: Item[] = []): QuickRoll[] {
-  return items.filter((item) => itemBelongsToActor(actor, item)).flatMap((item) => {
-    const data = recordValue(item.data);
-    const rolls: QuickRoll[] = [];
-    const prefix = item.type === "talent" ? "talent" : "gear";
-    const aptitude = stringValue(data.aptitude);
-    const damage = stringValue(data.damage);
-    if (damage) {
-      rolls.push({
-        id: `${prefix}-${item.id}-damage`,
-        label: `${item.name} Damage`,
-        formula: aptitude ? appendFormulaBonus(damage, stellarFrontiersAptitudeModifier(actor, aptitude)) : damage,
-        metadata: stellarFrontiersActionMetadata(data, "damage", aptitude)
-      });
-    }
-    const healingFormula = stringValue(data.healingFormula);
-    if (healingFormula) {
-      rolls.push({
-        id: `${prefix}-${item.id}-healing`,
-        label: `${item.name} Healing`,
-        formula: aptitude ? appendFormulaBonus(healingFormula, stellarFrontiersAptitudeModifier(actor, aptitude)) : healingFormula,
-        metadata: stellarFrontiersActionMetadata(data, "healing", aptitude)
-      });
-    }
-    const bonusFormula = stringValue(data.bonusFormula);
-    if (bonusFormula) {
-      rolls.push({
-        id: `${prefix}-${item.id}-boost`,
-        label: `${item.name} Boost`,
-        formula: aptitude ? appendFormulaBonus(bonusFormula, stellarFrontiersAptitudeModifier(actor, aptitude)) : bonusFormula,
-        metadata: stellarFrontiersActionMetadata(data, "boost", aptitude)
-      });
-    }
-    return rolls;
-  });
-}
-
-export function stellarFrontiersQuickRolls(actor: Actor, items: Item[] = []): QuickRoll[] {
-  const aptitudes = actor.data.aptitudes as Record<string, number> | undefined;
-  return [
-    ...Object.keys(aptitudes ?? { combat: 2, tech: 2, pilot: 1, science: 1, charm: 0 }).map((aptitude) => stellarFrontiersAptitudeCheck(actor, aptitude)),
-    ...stellarFrontiersActionRolls(actor, items)
-  ];
-}
-
-export function stellarFrontiersCompendium(): StellarFrontiersCompendiumEntry[] {
-  return withCompendiumProvenance<StellarFrontiersCompendiumEntry>([
-    {
-      id: "laser-carbine",
-      type: "gear",
-      name: "Laser Carbine",
-      summary: "Reliable medium-range energy weapon.",
-      data: { category: "weapon", damage: "1d8", aptitude: "combat", tags: ["energy", "rifle"] }
-    },
-    {
-      id: "med-patch",
-      type: "gear",
-      name: "Med Patch",
-      summary: "Single-use field treatment that restores minor harm.",
-      data: { category: "consumable", healingFormula: "1d6+2", quantity: 1 }
-    },
-    {
-      id: "overclock",
-      type: "talent",
-      name: "Overclock",
-      summary: "Spend strain to add speed to a tech action.",
-      data: { strainCost: 1, bonusFormula: "1d6", aptitude: "tech" }
-    },
-    {
-      id: "evasive-burst",
-      type: "talent",
-      name: "Evasive Burst",
-      summary: "Spend a short-rest maneuver charge to shake off a systems jam.",
-      data: { resourceCost: { resource: "evasiveBurst", label: "Evasive Burst", amount: 1 }, bonusFormula: "1d8", aptitude: "pilot", clearsCondition: "jammed", tags: ["maneuver", "pilot"] }
-    },
-    {
-      id: "hull-sealant",
-      type: "gear",
-      name: "Hull Sealant",
-      summary: "Single-use emergency sealant that stabilizes a vacuum breach.",
-      data: { category: "consumable", healingFormula: "1d4+1", quantity: 1, clearsCondition: "vacuum-exposed", tags: ["repair", "breach"] }
-    },
-    {
-      id: "field-repair",
-      type: "talent",
-      name: "Field Repair",
-      summary: "Spend a field-repair charge to patch critical strain during a mission.",
-      data: { resourceCost: { resource: "fieldRepair", label: "Field Repair", amount: 1 }, healingFormula: "1d6", aptitude: "tech", clearsCondition: "jammed", tags: ["repair", "tech"] }
-    },
-    {
-      id: "locked-in",
-      type: "condition",
-      name: "Locked In",
-      summary: "Adds 1d6 to Stellar Frontiers aptitude checks.",
-      data: { rollBonusFormula: "1d6", shortRestClears: true }
-    },
-    {
-      id: "jammed",
-      type: "condition",
-      name: "Jammed",
-      summary: "Rolls Stellar Frontiers aptitude checks with disadvantage.",
-      data: { rollMode: "disadvantage", shortRestClears: true }
-    },
-    {
-      id: "vacuum-exposed",
-      type: "condition",
-      name: "Vacuum Exposed",
-      summary: "Marks a character exposed to hard vacuum or suit breach.",
-      data: { hazard: "vacuum", longRestClears: true }
-    }
-  ], STELLAR_FRONTIERS_COMPENDIUM_PROVENANCE);
-}
-
-export function stellarFrontiersCompendiumEntry(entryId: string): StellarFrontiersCompendiumEntry | undefined {
-  return stellarFrontiersCompendium().find((entry) => entry.id === entryId);
-}
-
-export function stellarFrontiersCharacterTemplates(): CharacterTemplate[] {
-  return [
-    {
-      id: "freighter-pilot",
-      systemId: "stellar-frontiers",
-      name: "Freighter Pilot",
-      summary: "Fast ship handler with practical tech instincts.",
-      actorType: "character",
-      data: {
-        rank: 1,
-        background: "Freighter Pilot",
-        aptitudes: { combat: 1, tech: 2, pilot: 3, science: 1, charm: 1 },
-        strain: { current: 2, max: 5 },
-        resources: { evasiveBurst: { current: 1, max: 1, recovery: "short" } },
-        conditions: [],
-        milestones: ["Dockside Veteran"]
-      },
-      items: [{ entryId: "laser-carbine" }]
-    },
-    {
-      id: "ship-tech",
-      systemId: "stellar-frontiers",
-      name: "Ship Tech",
-      summary: "Engineer with overclocked repairs and field hardware.",
-      actorType: "character",
-      data: {
-        rank: 1,
-        background: "Ship Tech",
-        aptitudes: { combat: 1, tech: 3, pilot: 1, science: 2, charm: 0 },
-        strain: { current: 3, max: 6 },
-        resources: { fieldRepair: { current: 2, max: 2, recovery: "long" } },
-        conditions: [],
-        milestones: ["Patch Cable Genius"]
-      },
-      items: [{ entryId: "med-patch" }, { entryId: "overclock" }, { entryId: "field-repair" }]
-    }
-  ];
-}
-
-export function stellarFrontiersCharacterTemplate(templateId: string): CharacterTemplate | undefined {
-  return stellarFrontiersCharacterTemplates().find((template) => template.id === templateId);
-}
-
-export function stellarFrontiersCharacterImport(input: CharacterImportInput): CharacterImportResult {
-  const source = importSource(input);
-  const rank = clampInteger(source.rank, 1, 10, 1);
-  const aptitudes = normalizeNumberRecord(source.aptitudes, { combat: 1, tech: 1, pilot: 1, science: 1, charm: 0 });
-  const strain = normalizePool(source.strain, 4 + rank);
-  const warnings: string[] = [];
-  const conditions = normalizeImportConditions(source.conditions ?? input.conditions, stellarFrontiersCompendiumEntry, warnings);
-  const items = normalizeImportItems(source.items ?? input.items, stellarFrontiersCompendiumEntry, warnings, conditions);
-  return {
-    systemId: "stellar-frontiers",
-    actorType: "character",
-    name: stringValue(input.name) || stringValue(source.name) || "Imported Spacer",
-    data: {
-      rank,
-      background: stringValue(source.background) || "Independent Operator",
-      aptitudes,
-      strain,
-      resources: normalizeResourcePools(source.resources, {}),
-      conditions: conditions.map((id) => ({ id })),
-      milestones: normalizeStringArray(source.milestones)
-    },
-    items,
-    warnings
-  };
-}
-
-export function stellarFrontiersEncounterThreats(): EncounterThreat[] {
-  return [
-    {
-      id: "boarding-drone",
-      systemId: "stellar-frontiers",
-      name: "Boarding Drone",
-      summary: "Automated pressure unit with short-range suppression.",
-      role: "skirmisher",
-      budget: 45
-    },
-    {
-      id: "void-raider",
-      systemId: "stellar-frontiers",
-      name: "Void Raider",
-      summary: "Armed raider suited for corridors and cargo holds.",
-      role: "soldier",
-      budget: 70
-    },
-    {
-      id: "corsair-ace",
-      systemId: "stellar-frontiers",
-      name: "Corsair Ace",
-      summary: "Elite rival pilot or boarding captain.",
-      role: "elite",
-      budget: 180
-    }
-  ];
-}
-
-export function stellarFrontiersEncounterPlan(party: Actor[], selections: EncounterThreatSelection[]): EncounterPlan {
-  return buildEncounterPlan({
-    systemId: "stellar-frontiers",
-    partyRating: party.reduce((total, actor) => total + numericValue(actor.data.rank, 1) * 90, 0) || 90,
-    threats: stellarFrontiersEncounterThreats(),
-    selections
-  });
-}
-
-export function stellarFrontiersAdvancementOptions(actor: Actor): AdvancementOption[] {
-  const rank = numericValue(actor.data.rank, 1);
-  if (rank >= 10) return [];
-  return [
-    {
-      id: "rank-up",
-      systemId: "stellar-frontiers",
-      name: `Rank ${rank + 1}`,
-      summary: "Increase rank, strain capacity, and a core aptitude.",
-      nextValue: rank + 1
-    }
-  ];
-}
-
-export function applyStellarFrontiersAdvancement(actor: Actor, optionId: string): Record<string, unknown> {
-  const option = stellarFrontiersAdvancementOptions(actor).find((item) => item.id === optionId);
-  if (!option) throw new Error(`Unknown advancement: ${optionId}`);
-  const aptitudes = { ...((actor.data.aptitudes as Record<string, number> | undefined) ?? {}) };
-  const background = typeof actor.data.background === "string" ? actor.data.background : "";
-  const primaryAptitude = background === "Freighter Pilot" ? "pilot" : "tech";
-  aptitudes[primaryAptitude] = numericValue(aptitudes[primaryAptitude], 0) + 1;
-  const strain = actor.data.strain as { current?: number; max?: number } | undefined;
-  const milestones = normalizeStringArray(actor.data.milestones);
-  const milestone = `Rank ${option.nextValue} Field Promotion`;
-  if (!milestones.includes(milestone)) milestones.push(milestone);
-  const resources = normalizeResourcePools(actor.data.resources);
-  return {
-    ...actor.data,
-    rank: option.nextValue,
-    aptitudes,
-    strain: {
-      current: numericValue(strain?.current, numericValue(strain?.max, 5)) + 1,
-      max: numericValue(strain?.max, 5) + 1
-    },
-    resources,
-    milestones
-  };
-}
-
-export function applyStellarFrontiersRest(actor: Actor, restType: SystemRestType): SystemRestResult {
-  const strain = normalizePool(actor.data.strain, 5);
-  const recoverAmount = restType === "long" ? strain.max - strain.current : Math.min(2, strain.max - strain.current);
-  const nextStrain = { ...strain, current: strain.current + Math.max(0, recoverAmount) };
-  const resources = recoverResourcePools(actor.data.resources, restType);
-  const conditionUpdate = conditionsAfterRest(actor, stellarFrontiersCompendiumEntry, restType);
-  const data = {
-    ...actor.data,
-    strain: nextStrain,
-    resources: resources.value,
-    conditions: conditionUpdate.conditions
-  };
-  return {
-    systemId: "stellar-frontiers",
-    actorId: actor.id,
-    restType,
-    summary: `${actor.name} completed ${restType === "long" ? "downtime" : "a breather"}`,
-    recovered: { strain: Math.max(0, recoverAmount), resources: resources.recovered },
-    removedConditions: conditionUpdate.removed,
-    data
-  };
-}
-
-export function stellarFrontiersSheet(actor: Actor, items: Item[] = []): StellarFrontiersSheet {
-  const strain = actor.data.strain as { current?: number; max?: number } | undefined;
-  return {
-    actorId: actor.id,
-    summary: `${actor.name}${strain ? ` (${strain.current ?? "?"}/${strain.max ?? "?"} strain)` : ""}`,
-    data: actor.data,
-    quickRolls: stellarFrontiersQuickRolls(actor, items),
-    conditions: stellarFrontiersActorConditions(actor),
-    inventory: items.filter((item) => item.actorId === actor.id && item.type !== "talent" && item.type !== "spell"),
-    spells: [],
-    talents: items.filter((item) => item.actorId === actor.id && item.type === "talent")
-  };
-}
-
-export function useStellarFrontiersAction(actor: Actor, items: Item[] = [], rollId: string): SystemActionUseResult {
-  const item = actionItemForRoll(actor, items, rollId, ["gear", "talent"]);
-  const consumed: SystemActionConsumption[] = [];
-  let data = { ...actor.data };
-  const updatedItems: Item[] = [];
-  if (item) {
-    const itemData = recordValue(item.data);
-    const strainCost = Math.floor(numericValue(itemData.strainCost, 0));
-    if (strainCost > 0) {
-      const strain = normalizePool(data.strain, 5);
-      if (strain.current < strainCost) throw new Error(`Insufficient strain for ${item.name}`);
-      const remaining = strain.current - strainCost;
-      data = { ...data, strain: { ...strain, current: remaining } };
-      consumed.push({ type: "strain", key: "strain", label: "Strain", amount: strainCost, remaining });
-    }
-    const resourceCost = recordValue(itemData.resourceCost);
-    const resource = stringValue(resourceCost.resource);
-    const amount = Math.floor(numericValue(resourceCost.amount, 0));
-    if (resource && amount > 0) {
-      const label = stringValue(resourceCost.label) || titleCaseWords(resource);
-      const result = consumeResourcePool(data.resources, resource, amount, label, "resource");
-      data = { ...data, resources: result.pools };
-      consumed.push(result.consumed);
-    }
-    if (stringValue(itemData.category) === "consumable") {
-      const quantity = Math.floor(numericValue(itemData.quantity, 1));
-      if (quantity < 1) throw new Error(`${item.name} has no remaining uses`);
-      const remaining = quantity - 1;
-      updatedItems.push({ ...item, data: { ...itemData, quantity: remaining } });
-      consumed.push({ type: "itemQuantity", key: item.id, label: item.name, amount: 1, remaining });
-    }
-    data = applyStellarFrontiersActionSideEffects(data, itemData);
-  }
-  return { systemId: "stellar-frontiers", actorId: actor.id, rollId, consumed, data, items: updatedItems };
-}
-
-function applyStellarFrontiersActionSideEffects(data: Record<string, unknown>, itemData: Record<string, unknown>): Record<string, unknown> {
-  const conditions = normalizeConditionRecords(data.conditions);
-  const clearsCondition = stringValue(itemData.clearsCondition);
-  const keptConditions = clearsCondition ? conditions.filter((condition) => condition.id !== clearsCondition) : conditions;
-  const appliesCondition = stringValue(itemData.appliesCondition);
-  if (appliesCondition) {
-    const entry = stellarFrontiersCompendiumEntry(appliesCondition);
-    if (!entry || entry.type !== "condition") throw new Error(`Unknown Stellar Frontiers condition: ${appliesCondition}`);
-    if (!keptConditions.some((condition) => condition.id === appliesCondition)) keptConditions.push({ id: appliesCondition });
-  }
-  return { ...data, conditions: keptConditions };
-}
-
-export function stellarFrontiersActorConditions(actor: Actor): AppliedCondition[] {
-  const rawConditions = normalizeConditionRecords(actor.data.conditions);
-  return rawConditions.map((condition) => {
-    const entry = stellarFrontiersCompendiumEntry(condition.id);
-    return {
-      id: condition.id,
-      name: entry?.name ?? condition.id,
-      summary: entry?.summary ?? "",
-      appliedAt: condition.appliedAt
-    };
-  });
-}
-
-export function applyStellarFrontiersCondition(actor: Actor, conditionId: string, appliedAt?: string): Record<string, unknown> {
-  const entry = stellarFrontiersCompendiumEntry(conditionId);
-  if (!entry || entry.type !== "condition") throw new Error(`Unknown condition: ${conditionId}`);
-  const conditions = normalizeConditionRecords(actor.data.conditions);
-  if (!conditions.some((condition) => condition.id === conditionId)) conditions.push({ id: conditionId, appliedAt });
-  return { ...actor.data, conditions };
-}
-
-export function removeStellarFrontiersCondition(actor: Actor, conditionId: string): Record<string, unknown> {
-  const conditions = normalizeConditionRecords(actor.data.conditions).filter((condition) => condition.id !== conditionId);
-  return { ...actor.data, conditions };
-}
-
-function mysticNoirConditionRollEffects(actor: Actor, skill: string): { d20: string; bonus: string; metadata?: Record<string, unknown> } {
-  const conditions = mysticNoirActorConditions(actor);
-  const disadvantageSources: string[] = [];
-  const bonuses: string[] = [];
-  const bonusSources: string[] = [];
-  for (const condition of conditions) {
-    const entry = mysticNoirCompendiumEntry(condition.id);
-    const data = recordValue(entry?.data);
-    const affectedSkills = normalizeStringArray(data.affectedSkills);
-    const appliesToSkill = affectedSkills.length === 0 || affectedSkills.includes(skill);
-    if (!appliesToSkill) continue;
-    if (stringValue(data.rollMode) === "disadvantage") disadvantageSources.push(condition.id);
-    const rollBonusFormula = stringValue(data.rollBonusFormula);
-    if (rollBonusFormula) {
-      bonuses.push(`+${rollBonusFormula}`);
-      bonusSources.push(condition.id);
-    }
-  }
-  const metadata: Record<string, unknown> = {};
-  if (disadvantageSources.length > 0) metadata.conditionRollMode = "disadvantage";
-  const conditionSources = uniqueStrings([...disadvantageSources, ...bonusSources]);
-  if (conditionSources.length > 0) metadata.conditionSources = conditionSources;
-  if (bonusSources.length > 0) metadata.conditionBonusSources = bonusSources;
-  return {
-    d20: disadvantageSources.length > 0 ? "2d20kl1" : "1d20",
-    bonus: bonuses.join(""),
-    ...(Object.keys(metadata).length > 0 ? { metadata } : {})
-  };
-}
-
-function mysticNoirActionMetadata(data: Record<string, unknown>, actionType: string, skill?: string): Record<string, unknown> {
-  const metadata: Record<string, unknown> = { actionType };
-  if (skill) metadata.skill = skill;
-  const resourceCost = recordValue(data.resourceCost);
-  const resource = stringValue(resourceCost.resource);
-  const amount = Math.floor(numericValue(resourceCost.amount, 0));
-  if (resource && amount > 0) metadata.resourceCost = { resource, amount };
-  const pressureCondition = stringValue(data.pressureCondition);
-  if (pressureCondition) metadata.pressureCondition = pressureCondition;
-  const clearsCondition = stringValue(data.clearsCondition);
-  if (clearsCondition) metadata.clearsCondition = clearsCondition;
-  const composureCost = Math.floor(numericValue(data.composureCost, 0));
-  if (composureCost > 0) metadata.composureCost = composureCost;
-  const composureHeal = Math.floor(numericValue(data.composureHeal, 0));
-  if (composureHeal > 0) metadata.composureHeal = composureHeal;
-  const tags = normalizeStringArray(data.tags);
-  if (tags.length > 0) metadata.tags = tags;
-  return metadata;
-}
-
-export function mysticNoirSkillCheck(actor: Actor, skill: string): QuickRoll {
-  const modifier = mysticNoirSkillModifier(actor, skill);
-  const label = `${skill.charAt(0).toUpperCase()}${skill.slice(1)} Check`;
-  const rollEffects = mysticNoirConditionRollEffects(actor, skill);
-  return {
-    id: `skill-${skill}`,
-    label,
-    formula: `${rollEffects.d20}${formatSignedNumber(modifier)}${rollEffects.bonus}`,
-    ...(rollEffects.metadata ? { metadata: rollEffects.metadata } : {})
-  };
-}
-
-export function mysticNoirActionRolls(actor: Actor, items: Item[] = []): QuickRoll[] {
-  return items.filter((item) => itemBelongsToActor(actor, item)).flatMap((item) => {
-    const data = recordValue(item.data);
-    const rolls: QuickRoll[] = [];
-    const prefix = item.type === "ritual" ? "ritual" : "clue";
-    const skill = stringValue(data.skill);
-    const bonusFormula = stringValue(data.bonusFormula);
-    if (bonusFormula) {
-      rolls.push({
-        id: `${prefix}-${item.id}-insight`,
-        label: `${item.name} Insight`,
-        formula: skill ? appendFormulaBonus(bonusFormula, mysticNoirSkillModifier(actor, skill)) : bonusFormula,
-        metadata: mysticNoirActionMetadata(data, "insight", skill)
-      });
-    }
-    const protectionFormula = stringValue(data.protectionFormula);
-    if (protectionFormula) {
-      rolls.push({
-        id: `${prefix}-${item.id}-ward`,
-        label: `${item.name} Ward`,
-        formula: skill ? appendFormulaBonus(protectionFormula, mysticNoirSkillModifier(actor, skill)) : protectionFormula,
-        metadata: mysticNoirActionMetadata(data, "ward", skill)
-      });
-    }
-    const pressureFormula = stringValue(data.pressureFormula);
-    if (pressureFormula) {
-      rolls.push({
-        id: `${prefix}-${item.id}-pressure`,
-        label: `${item.name} Pressure`,
-        formula: skill ? appendFormulaBonus(pressureFormula, mysticNoirSkillModifier(actor, skill)) : pressureFormula,
-        metadata: mysticNoirActionMetadata(data, "pressure", skill)
-      });
-    }
-    return rolls;
-  });
-}
-
-export function mysticNoirQuickRolls(actor: Actor, items: Item[] = []): QuickRoll[] {
-  const skills = actor.data.skills as Record<string, number> | undefined;
-  return [
-    ...Object.keys(skills ?? { investigation: 1, resolve: 1, influence: 1, stealth: 1, occult: 1 }).map((skill) => mysticNoirSkillCheck(actor, skill)),
-    ...mysticNoirActionRolls(actor, items)
-  ];
-}
-
-export function mysticNoirCompendium(): MysticNoirCompendiumEntry[] {
-  return withCompendiumProvenance<MysticNoirCompendiumEntry>([
-    {
-      id: "case-notebook",
-      type: "clue",
-      name: "Case Notebook",
-      summary: "Organized leads that sharpen an investigation roll.",
-      data: { category: "casework", bonusFormula: "1d4", skill: "investigation", resourceCost: { resource: "lead", amount: 1 }, tags: ["notes", "lead"] }
-    },
-    {
-      id: "warding-rite",
-      type: "ritual",
-      name: "Warding Rite",
-      summary: "A protective ritual that reinforces resolve under pressure.",
-      data: { category: "protection", protectionFormula: "1d6", skill: "resolve", resourceCost: { resource: "ward", amount: 1 }, tags: ["ward", "ritual"] }
-    },
-    {
-      id: "informant-network",
-      type: "clue",
-      name: "Informant Network",
-      summary: "Street contacts that surface leverage at the cost of faction attention.",
-      data: { category: "contacts", bonusFormula: "1d6", skill: "influence", resourceCost: { resource: "lead", amount: 1 }, pressureCondition: "marked", tags: ["contact", "leverage"] }
-    },
-    {
-      id: "banishing-sigil",
-      type: "ritual",
-      name: "Banishing Sigil",
-      summary: "A prepared sign that forces supernatural pressure back into the dark.",
-      data: { category: "banishment", pressureFormula: "2d6", skill: "occult", resourceCost: { resource: "ward", amount: 1 }, clearsCondition: "exposed", tags: ["sigil", "ritual"] }
-    },
-    {
-      id: "midnight-stakeout",
-      type: "clue",
-      name: "Midnight Stakeout",
-      summary: "Patient surveillance that creates leverage but risks personal exposure.",
-      data: { category: "surveillance", bonusFormula: "1d4", skill: "stealth", resourceCost: { resource: "lead", amount: 1 }, composureCost: 1, pressureCondition: "exposed", tags: ["surveillance", "risk"] }
-    },
-    {
-      id: "grounding-mantra",
-      type: "ritual",
-      name: "Grounding Mantra",
-      summary: "A stabilizing rite that restores composure and clears Shaken.",
-      data: { category: "stabilization", protectionFormula: "1d4", skill: "resolve", resourceCost: { resource: "ward", amount: 1 }, composureHeal: 2, clearsCondition: "shaken", tags: ["recovery", "ritual"] }
-    },
-    {
-      id: "focused",
-      type: "condition",
-      name: "Focused",
-      summary: "Adds 1d4 to Mystic Noir skill checks.",
-      data: { rollBonusFormula: "1d4", shortRestClears: true }
-    },
-    {
-      id: "shaken",
-      type: "condition",
-      name: "Shaken",
-      summary: "Rolls Mystic Noir skill checks with disadvantage.",
-      data: { rollMode: "disadvantage", shortRestClears: true }
-    },
-    {
-      id: "marked",
-      type: "condition",
-      name: "Marked",
-      summary: "Marks a character as watched by a rival faction.",
-      data: { factionPressure: true, longRestClears: true }
-    },
-    {
-      id: "exposed",
-      type: "condition",
-      name: "Exposed",
-      summary: "Rolls Influence and Stealth checks with disadvantage until a short rest.",
-      data: { rollMode: "disadvantage", affectedSkills: ["influence", "stealth"], shortRestClears: true }
-    },
-    {
-      id: "bolstered",
-      type: "condition",
-      name: "Bolstered",
-      summary: "Adds 1d6 to Resolve and Occult checks until a short rest.",
-      data: { rollBonusFormula: "1d6", affectedSkills: ["resolve", "occult"], shortRestClears: true }
-    }
-  ], MYSTIC_NOIR_COMPENDIUM_PROVENANCE);
-}
-
-export function mysticNoirCompendiumEntry(entryId: string): MysticNoirCompendiumEntry | undefined {
-  return mysticNoirCompendium().find((entry) => entry.id === entryId);
-}
-
-export function mysticNoirCharacterTemplates(): CharacterTemplate[] {
-  return [
-    {
-      id: "field-investigator",
-      systemId: "mystic-noir",
-      name: "Field Investigator",
-      summary: "Case-first operator with strong leads and steady instincts.",
-      actorType: "character",
-      data: {
-        rank: 1,
-        archetype: "Field Investigator",
-        skills: { investigation: 3, resolve: 2, influence: 1, stealth: 2, occult: 1 },
-        composure: { current: 4, max: 6 },
-        resources: { lead: { current: 2, max: 2, recovery: "long" } },
-        conditions: [],
-        breakthroughs: ["First Lead"]
-      },
-      items: [{ entryId: "case-notebook" }]
-    },
-    {
-      id: "occult-scholar",
-      systemId: "mystic-noir",
-      name: "Occult Scholar",
-      summary: "Ritual specialist with careful research and defensive wards.",
-      actorType: "character",
-      data: {
-        rank: 1,
-        archetype: "Occult Scholar",
-        skills: { investigation: 2, resolve: 2, influence: 1, stealth: 1, occult: 3 },
-        composure: { current: 3, max: 5 },
-        resources: { ward: { current: 1, max: 1, recovery: "short" } },
-        conditions: [],
-        breakthroughs: ["Catalogued Omen"]
-      },
-      items: [{ entryId: "warding-rite" }]
-    }
-  ];
-}
-
-export function mysticNoirCharacterTemplate(templateId: string): CharacterTemplate | undefined {
-  return mysticNoirCharacterTemplates().find((template) => template.id === templateId);
-}
-
-export function mysticNoirCharacterImport(input: CharacterImportInput): CharacterImportResult {
-  const source = importSource(input);
-  const rank = clampInteger(source.rank, 1, 12, 1);
-  const skills = normalizeNumberRecord(source.skills, { investigation: 1, resolve: 1, influence: 1, stealth: 1, occult: 1 });
-  const composure = normalizePool(source.composure, 5 + rank);
-  const warnings: string[] = [];
-  const conditions = normalizeImportConditions(source.conditions ?? input.conditions, mysticNoirCompendiumEntry, warnings);
-  const items = normalizeImportItems(source.items ?? input.items, mysticNoirCompendiumEntry, warnings, conditions);
-  return {
-    systemId: "mystic-noir",
-    actorType: "character",
-    name: stringValue(input.name) || stringValue(source.name) || "Imported Investigator",
-    data: {
-      rank,
-      archetype: stringValue(source.archetype) || "Independent Investigator",
-      skills,
-      composure,
-      resources: normalizeResourcePools(source.resources, {}),
-      conditions: conditions.map((id) => ({ id })),
-      breakthroughs: normalizeStringArray(source.breakthroughs)
-    },
-    items,
-    warnings
-  };
-}
-
-export function mysticNoirEncounterThreats(): EncounterThreat[] {
-  return [
-    {
-      id: "arcane-ward",
-      systemId: "mystic-noir",
-      name: "Arcane Ward",
-      summary: "Static pressure that complicates movement and investigation.",
-      role: "hazard",
-      budget: 40
-    },
-    {
-      id: "masked-agent",
-      systemId: "mystic-noir",
-      name: "Masked Agent",
-      summary: "Skilled rival who pushes the crew into costly choices.",
-      role: "rival",
-      budget: 60
-    },
-    {
-      id: "rift-echo",
-      systemId: "mystic-noir",
-      name: "Rift Echo",
-      summary: "Major supernatural pressure for a climactic case scene.",
-      role: "elite",
-      budget: 150
-    }
-  ];
-}
-
-export function mysticNoirEncounterPlan(party: Actor[], selections: EncounterThreatSelection[]): EncounterPlan {
-  return buildEncounterPlan({
-    systemId: "mystic-noir",
-    partyRating: party.reduce((total, actor) => total + numericValue(actor.data.rank, 1) * 80, 0) || 80,
-    threats: mysticNoirEncounterThreats(),
-    selections
-  });
-}
-
-export function mysticNoirAdvancementOptions(actor: Actor): AdvancementOption[] {
-  const rank = numericValue(actor.data.rank, 1);
-  if (rank >= 12) return [];
-  return [
-    {
-      id: "case-breakthrough",
-      systemId: "mystic-noir",
-      name: `Case Breakthrough ${rank + 1}`,
-      summary: "Increase rank, composure capacity, and the character's core investigative skill.",
-      nextValue: rank + 1
-    }
-  ];
-}
-
-export function applyMysticNoirAdvancement(actor: Actor, optionId: string): Record<string, unknown> {
-  const option = mysticNoirAdvancementOptions(actor).find((item) => item.id === optionId);
-  if (!option) throw new Error(`Unknown advancement: ${optionId}`);
-  const skills = { ...((actor.data.skills as Record<string, number> | undefined) ?? {}) };
-  const archetype = typeof actor.data.archetype === "string" ? actor.data.archetype : "";
-  const primarySkill = archetype === "Occult Scholar" ? "occult" : "investigation";
-  skills[primarySkill] = numericValue(skills[primarySkill], 1) + 1;
-  const composure = actor.data.composure as { current?: number; max?: number } | undefined;
-  const breakthroughs = normalizeStringArray(actor.data.breakthroughs);
-  const breakthrough = `Case ${option.nextValue} Breakthrough`;
-  if (!breakthroughs.includes(breakthrough)) breakthroughs.push(breakthrough);
-  const resources = normalizeResourcePools(actor.data.resources);
-  return {
-    ...actor.data,
-    rank: option.nextValue,
-    skills,
-    composure: {
-      current: numericValue(composure?.current, numericValue(composure?.max, 5)) + 1,
-      max: numericValue(composure?.max, 5) + 1
-    },
-    resources,
-    breakthroughs
-  };
-}
-
-export function applyMysticNoirRest(actor: Actor, restType: SystemRestType): SystemRestResult {
-  const composure = normalizePool(actor.data.composure, 5);
-  const recoverAmount = restType === "long" ? composure.max - composure.current : Math.min(2, composure.max - composure.current);
-  const nextComposure = { ...composure, current: composure.current + Math.max(0, recoverAmount) };
-  const resources = recoverResourcePools(actor.data.resources, restType);
-  const conditionUpdate = conditionsAfterRest(actor, mysticNoirCompendiumEntry, restType);
-  const data = {
-    ...actor.data,
-    composure: nextComposure,
-    resources: resources.value,
-    conditions: conditionUpdate.conditions
-  };
-  return {
-    systemId: "mystic-noir",
-    actorId: actor.id,
-    restType,
-    summary: `${actor.name} completed ${restType === "long" ? "downtime" : "a breather"}`,
-    recovered: { composure: Math.max(0, recoverAmount), resources: resources.recovered },
-    removedConditions: conditionUpdate.removed,
-    data
-  };
-}
-
-export function mysticNoirSheet(actor: Actor, items: Item[] = []): MysticNoirSheet {
-  const composure = actor.data.composure as { current?: number; max?: number } | undefined;
-  return {
-    actorId: actor.id,
-    summary: `${actor.name}${composure ? ` (${composure.current ?? "?"}/${composure.max ?? "?"} composure)` : ""}`,
-    data: actor.data,
-    quickRolls: mysticNoirQuickRolls(actor, items),
-    conditions: mysticNoirActorConditions(actor),
-    inventory: items.filter((item) => item.actorId === actor.id && item.type !== "clue" && item.type !== "ritual" && item.type !== "spell" && item.type !== "talent"),
-    spells: [],
-    clues: items.filter((item) => item.actorId === actor.id && item.type === "clue"),
-    rituals: items.filter((item) => item.actorId === actor.id && item.type === "ritual")
-  };
-}
-
-export function useMysticNoirAction(actor: Actor, items: Item[] = [], rollId: string): SystemActionUseResult {
-  const item = actionItemForRoll(actor, items, rollId, ["clue", "ritual"]);
-  const consumed: SystemActionConsumption[] = [];
-  let data = { ...actor.data };
-  if (item) {
-    const itemData = recordValue(item.data);
-    const cost = recordValue(itemData.resourceCost);
-    const resource = stringValue(cost.resource);
-    const amount = Math.floor(numericValue(cost.amount, 0));
-    if (resource && amount > 0) {
-      const result = consumeResourcePool(data.resources, resource, amount, titleCaseWords(resource), "resource");
-      data = { ...data, resources: result.pools };
-      consumed.push(result.consumed);
-    }
-    const composureCost = Math.floor(numericValue(itemData.composureCost, 0));
-    if (composureCost > 0) {
-      const result = consumeComposure(data.composure, composureCost);
-      data = { ...data, composure: result.composure };
-      consumed.push(result.consumed);
-    }
-    data = applyMysticNoirActionSideEffects(data, itemData);
-  }
-  return { systemId: "mystic-noir", actorId: actor.id, rollId, consumed, data, items: [] };
-}
-
-function applyMysticNoirActionSideEffects(data: Record<string, unknown>, itemData: Record<string, unknown>): Record<string, unknown> {
-  const conditions = normalizeConditionRecords(data.conditions);
-  const clearsCondition = stringValue(itemData.clearsCondition);
-  const keptConditions = clearsCondition ? conditions.filter((condition) => condition.id !== clearsCondition) : conditions;
-  const pressureCondition = stringValue(itemData.pressureCondition);
-  if (pressureCondition) {
-    const entry = mysticNoirCompendiumEntry(pressureCondition);
-    if (!entry || entry.type !== "condition") throw new Error(`Unknown Mystic Noir pressure condition: ${pressureCondition}`);
-    if (!keptConditions.some((condition) => condition.id === pressureCondition)) keptConditions.push({ id: pressureCondition });
-  }
-  const composureHeal = Math.floor(numericValue(itemData.composureHeal, 0));
-  if (composureHeal > 0) {
-    const composure = normalizePool(data.composure, 5);
-    return {
-      ...data,
-      composure: { ...composure, current: Math.min(composure.max, composure.current + composureHeal) },
-      conditions: keptConditions
-    };
-  }
-  return { ...data, conditions: keptConditions };
-}
-
-export function mysticNoirActorConditions(actor: Actor): AppliedCondition[] {
-  const rawConditions = normalizeConditionRecords(actor.data.conditions);
-  return rawConditions.map((condition) => {
-    const entry = mysticNoirCompendiumEntry(condition.id);
-    return {
-      id: condition.id,
-      name: entry?.name ?? condition.id,
-      summary: entry?.summary ?? "",
-      appliedAt: condition.appliedAt
-    };
-  });
-}
-
-export function applyMysticNoirCondition(actor: Actor, conditionId: string, appliedAt?: string): Record<string, unknown> {
-  const entry = mysticNoirCompendiumEntry(conditionId);
-  if (!entry || entry.type !== "condition") throw new Error(`Unknown condition: ${conditionId}`);
-  const conditions = normalizeConditionRecords(actor.data.conditions);
-  if (!conditions.some((condition) => condition.id === conditionId)) conditions.push({ id: conditionId, appliedAt });
-  return { ...actor.data, conditions };
-}
-
-export function removeMysticNoirCondition(actor: Actor, conditionId: string): Record<string, unknown> {
-  const conditions = normalizeConditionRecords(actor.data.conditions).filter((condition) => condition.id !== conditionId);
-  return { ...actor.data, conditions };
-}
-
 function genericFantasyAttributeModifier(actor: Actor, ability: string): number {
   const attributes = actor.data.attributes as Record<string, number> | undefined;
   return abilityModifier(numericValue(attributes?.[ability], 10));
@@ -11809,16 +11016,6 @@ function dnd5eSrdCurrencyFromCopper(copper: number): Record<string, number> {
 function dnd5eSrdFormatGp(copper: number): string {
   const currency = dnd5eSrdCurrencyFromCopper(copper) as { gp: number; sp: number; cp: number };
   return `${currency.gp + currency.sp / 10 + currency.cp / 100} GP`;
-}
-
-function stellarFrontiersAptitudeModifier(actor: Actor, aptitude: string): number {
-  const aptitudes = actor.data.aptitudes as Record<string, number> | undefined;
-  return numericValue(aptitudes?.[aptitude], 0);
-}
-
-function mysticNoirSkillModifier(actor: Actor, skill: string): number {
-  const skills = actor.data.skills as Record<string, number> | undefined;
-  return numericValue(skills?.[skill], 1);
 }
 
 function resolveGenericFantasyFormulaTokens(formula: string, actor: Actor, data: Record<string, unknown>): string {
@@ -14401,144 +13598,6 @@ function scaleDiceFormula(formula: string, multiplier: number): string {
   return bonus === 0 ? dice : appendFormulaBonus(dice, bonus);
 }
 
-function itemQuantity(data: Record<string, unknown>): number {
-  return Math.max(0, numericValue(data.quantity, 1));
-}
-
-function numericValue(value: unknown, fallback: number): number {
-  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
-}
-
-function booleanValue(value: unknown): boolean {
-  return value === true;
-}
-
-function stringValue(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
-}
-
-function normalizeStringArray(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
-}
-
-function uniqueStrings(values: string[]): string[] {
-  return [...new Set(values)];
-}
-
-function recordValue(value: unknown): Record<string, unknown> {
-  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
-}
-
-// JSON round-trip, not structuredClone: canonicalizes (drops undefined members) so persisted actor data stays JSON-canonical for stableJson diffing.
-function cloneJsonRecord(value: Record<string, unknown>): Record<string, unknown> {
-  return JSON.parse(JSON.stringify(value)) as Record<string, unknown>;
-}
-
-function importSource(input: CharacterImportInput): Record<string, unknown> {
-  return { ...recordValue(input.data), ...recordValue(input) };
-}
-
-function clampInteger(value: unknown, min: number, max: number, fallback: number): number {
-  const numeric = numericValue(value, fallback);
-  return Math.max(min, Math.min(max, Math.floor(numeric)));
-}
-
-function normalizeNumberRecord(value: unknown, defaults: Record<string, number>): Record<string, number> {
-  const source = recordValue(value);
-  return Object.fromEntries(Object.entries(defaults).map(([key, fallback]) => [key, numericValue(source[key], fallback)]));
-}
-
-function normalizePool(value: unknown, defaultMax: number): { current: number; max: number } {
-  const source = recordValue(value);
-  const max = Math.max(1, numericValue(source.max, defaultMax));
-  const current = Math.max(0, Math.min(max, numericValue(source.current, max)));
-  return { current, max };
-}
-
-function normalizeResourcePools(
-  value: unknown,
-  defaults: Record<string, Record<string, unknown>> = {},
-  options: { raiseMaxToDefault?: boolean } = {}
-): Record<string, Record<string, unknown> & { current: number; max: number }> {
-  const source = recordValue(value);
-  const keys = new Set([...Object.keys(defaults), ...Object.keys(source)]);
-  return Object.fromEntries(
-    [...keys].map((key) => {
-      const fallback = recordValue(defaults[key]);
-      const currentSource = recordValue(source[key]);
-      const fallbackMax = numericValue(fallback.max, 0);
-      const sourceMax = numericValue(currentSource.max, fallbackMax);
-      const max = Math.max(0, options.raiseMaxToDefault ? Math.max(sourceMax, fallbackMax) : sourceMax);
-      const current = Math.max(0, Math.min(max, numericValue(currentSource.current, numericValue(fallback.current, max))));
-      return [key, { ...fallback, ...currentSource, current, max }];
-    })
-  );
-}
-
-/** Normalize only the declared pool keys, preventing one slot system from leaking into another. */
-function normalizeExactResourcePools(
-  value: unknown,
-  defaults: Record<string, Record<string, unknown>>,
-  options: { raiseMaxToDefault?: boolean } = {}
-): Record<string, Record<string, unknown> & { current: number; max: number }> {
-  const normalized = normalizeResourcePools(value, defaults, options);
-  return Object.fromEntries(Object.keys(defaults).map((key) => [key, normalized[key]!]));
-}
-
-function recoverResourcePools(value: unknown, restType: SystemRestType): { value: Record<string, Record<string, unknown> & { current: number; max: number }>; recovered: Record<string, number> } {
-  const pools = normalizeResourcePools(value);
-  const recovered: Record<string, number> = {};
-  for (const [key, pool] of Object.entries(pools)) {
-    const canRecover = restType === "long" || stringValue(pool.recovery) === "short";
-    if (!canRecover) continue;
-    const delta = pool.max - pool.current;
-    if (delta > 0) {
-      pool.current = pool.max;
-      recovered[key] = delta;
-    }
-  }
-  return { value: pools, recovered };
-}
-
-function consumeResourcePool(
-  value: unknown,
-  key: string,
-  amount: number,
-  label: string,
-  type: SystemActionConsumptionType
-): { pools: Record<string, Record<string, unknown> & { current: number; max: number }>; consumed: SystemActionConsumption } {
-  const pools = normalizeResourcePools(value);
-  const pool = pools[key];
-  if (!pool || pool.current < amount) throw new Error(`Insufficient ${label.toLowerCase()}`);
-  pool.current -= amount;
-  return {
-    pools,
-    consumed: {
-      type,
-      key,
-      label,
-      amount,
-      remaining: pool.current
-    }
-  };
-}
-
-function consumeComposure(value: unknown, amount: number): { composure: { current: number; max: number }; consumed: SystemActionConsumption } {
-  const composure = normalizePool(value, 5);
-  if (composure.current < amount) throw new Error("Insufficient composure");
-  const next = { ...composure, current: composure.current - amount };
-  return {
-    composure: next,
-    consumed: {
-      type: "composure",
-      key: "composure",
-      label: "Composure",
-      amount,
-      remaining: next.current
-    }
-  };
-}
-
 function defaultGenericFantasyResources(className: string): Record<string, Record<string, unknown>> {
   if (className === "Mender") return { fieldPrayer: { current: 1, max: 1, recovery: "long" } };
   if (className === "Guardian") return { secondWind: { current: 1, max: 1, recovery: "short" } };
@@ -14672,144 +13731,6 @@ function averageHitDie(hitDieSize: string): number {
   return Math.floor(sides / 2) + 1;
 }
 
-function conditionsAfterRest(
-  actor: Actor,
-  lookup: (entryId: string) => RulesCompendiumEntry | undefined,
-  restType: SystemRestType
-): { conditions: NormalizedConditionRecord[]; removed: AppliedCondition[] } {
-  const conditions = normalizeConditionRecords(actor.data.conditions);
-  const kept: NormalizedConditionRecord[] = [];
-  const removed: AppliedCondition[] = [];
-  for (const condition of conditions) {
-    const entry = lookup(condition.id);
-    if (entry && conditionClearsOnRest(entry, restType)) {
-      removed.push({ id: condition.id, name: entry.name, summary: entry.summary, appliedAt: condition.appliedAt });
-    } else {
-      kept.push(condition);
-    }
-  }
-  return { conditions: kept, removed };
-}
-
-function conditionClearsOnRest(entry: RulesCompendiumEntry, restType: SystemRestType): boolean {
-  const data = recordValue(entry.data);
-  if (restType === "long") return booleanValue(data.longRestClears) || booleanValue(data.shortRestClears);
-  return booleanValue(data.shortRestClears);
-}
-
 export function dnd5eSrdActionItem(actor: Actor, items: Item[], rollId: string): Item | undefined {
   return actionItemForRoll(actor, items, rollId, ["spell", "item"]);
-}
-
-function actionItemForRoll(actor: Actor, items: Item[], rollId: string, prefixes: string[]): Item | undefined {
-  // Imported identifiers can contain dashes. A shorter prefix must not spend a different stack.
-  let matched: Item | undefined;
-  for (const item of items) {
-    if (matched && item.id.length <= matched.id.length) continue;
-    if (!itemBelongsToActor(actor, item) || item.campaignId !== actor.campaignId || item.systemId !== actor.systemId) continue;
-    if (prefixes.some((prefix) => rollId.startsWith(`${prefix}-${item.id}-`))) matched = item;
-  }
-  return matched;
-}
-
-function titleCaseWords(value: string): string {
-  return value.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[-_]/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
-}
-
-function normalizeImportConditions(value: unknown, lookup: (entryId: string) => RulesCompendiumEntry | undefined, warnings: string[]): string[] {
-  const conditions: string[] = [];
-  for (const id of normalizeImportIds(value)) {
-    const entry = lookup(id);
-    if (!entry || entry.type !== "condition") {
-      warnings.push(`Unknown condition skipped: ${id}`);
-      continue;
-    }
-    if (!conditions.includes(id)) conditions.push(id);
-  }
-  return conditions;
-}
-
-function normalizeImportItems(value: unknown, lookup: (entryId: string) => RulesCompendiumEntry | undefined, warnings: string[], conditions: string[]): CharacterTemplateItem[] {
-  const items: CharacterTemplateItem[] = [];
-  for (const selection of normalizeImportSelections(value)) {
-    const entry = lookup(selection.entryId);
-    if (!entry) {
-      warnings.push(`Unknown compendium entry skipped: ${selection.entryId}`);
-      continue;
-    }
-    if (entry.type === "condition") {
-      if (!conditions.includes(entry.id)) conditions.push(entry.id);
-      continue;
-    }
-    items.push(selection);
-  }
-  return items;
-}
-
-function normalizeImportIds(value: unknown): string[] {
-  return normalizeImportSelections(value).map((selection) => selection.entryId);
-}
-
-function normalizeImportSelections(value: unknown): CharacterTemplateItem[] {
-  if (!Array.isArray(value)) return [];
-  return value.flatMap((item) => {
-    if (typeof item === "string" && item.trim().length > 0) return [{ entryId: item.trim() }];
-    const record = recordValue(item);
-    const entryId = stringValue(record.entryId) ?? stringValue(record.id);
-    if (!entryId) return [];
-    return [{ entryId, quantity: Math.max(1, Math.floor(numericValue(record.quantity, 1))) }];
-  });
-}
-
-function buildEncounterPlan(input: {
-  systemId: string;
-  partyRating: number;
-  threats: EncounterThreat[];
-  selections: EncounterThreatSelection[];
-  difficultyBudgets?: EncounterPlan["difficultyBudgets"];
-  difficultyForBudget?: (budget: number) => EncounterPlan["difficulty"];
-  budgetLabel?: string;
-}): EncounterPlan {
-  const requested = input.selections.length > 0 ? input.selections : [{ id: input.threats[0]?.id ?? "", count: 1 }];
-  const threats = requested.flatMap((selection) => {
-    const threat = input.threats.find((item) => item.id === selection.id);
-    if (!threat) return [];
-    const count = Math.max(1, Math.floor(numericValue(selection.count, 1)));
-    return [
-      {
-        id: threat.id,
-        name: threat.name,
-        role: threat.role,
-        count,
-        budgetEach: threat.budget,
-        budgetTotal: threat.budget * count,
-        challengeRating: threat.challengeRating,
-        data: threat.data
-      }
-    ];
-  });
-  const threatBudget = threats.reduce((total, threat) => total + threat.budgetTotal, 0);
-  const ratio = input.partyRating > 0 ? threatBudget / input.partyRating : 99;
-  const difficulty = input.difficultyForBudget?.(threatBudget) ?? encounterDifficulty(ratio);
-  const budgetLabel = input.budgetLabel ?? "budget";
-  const budgetSummary = input.difficultyBudgets
-    ? `${threatBudget}/${input.partyRating} ${budgetLabel}; easy ${input.difficultyBudgets.easy}, standard ${input.difficultyBudgets.standard}, hard ${input.difficultyBudgets.hard}`
-    : `${threatBudget}/${input.partyRating} ${budgetLabel}`;
-  return {
-    systemId: input.systemId,
-    partyRating: input.partyRating,
-    threatBudget,
-    difficulty,
-    difficultyBudgets: input.difficultyBudgets,
-    threats,
-    summary: `${difficulty} encounter: ${threats.map((threat) => `${threat.count}x ${threat.name}`).join(", ") || "no threats"} (${budgetSummary})`
-  };
-}
-
-function encounterDifficulty(ratio: number): EncounterPlan["difficulty"] {
-  if (ratio <= 0.25) return "trivial";
-  if (ratio <= 0.6) return "easy";
-  if (ratio <= 1.1) return "standard";
-  if (ratio <= 1.6) return "hard";
-  return "deadly";
 }

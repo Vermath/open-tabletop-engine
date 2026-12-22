@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Actor, Encounter, Scene } from "@open-tabletop/core";
 import { describe, expect, it } from "vitest";
@@ -9,19 +8,20 @@ import { campaignSessionSort } from "./session-desk-panel.js";
 import type { CampaignSessionInfo } from "./api.js";
 import { canonicalSceneIdForWorldFilter, sceneWorldId, selectedSceneForWorldFilter, worldFilterMatchesScene } from "./world-atlas-panel.js";
 import { encounterThreatCounts, encounterThreatFingerprint, savedEncountersForSystem } from "./encounter-builder.js";
+import { readUiSource } from "./source-text.js";
 
-const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8");
-const advancementHookSource = readFileSync(resolve(__dirname, "use-character-advancement.tsx"), "utf8");
-const combatSource = readFileSync(resolve(__dirname, "use-combat-session.ts"), "utf8");
-const sceneLibrarySource = readFileSync(resolve(__dirname, "use-scene-library.tsx"), "utf8");
-const archivesSource = readFileSync(resolve(__dirname, "use-campaign-archives.tsx"), "utf8");
-const actorPanelSource = readFileSync(resolve(__dirname, "actor-panel.tsx"), "utf8");
-const advancementSource = readFileSync(resolve(__dirname, "advancement-flow.tsx"), "utf8");
-const restSource = readFileSync(resolve(__dirname, "hit-dice-rest-card.tsx"), "utf8");
-const archiveWizardSource = readFileSync(resolve(__dirname, "archive-wizards.tsx"), "utf8");
-const chatSource = readFileSync(resolve(__dirname, "chat-rail.tsx"), "utf8");
-const tableChatSource = readFileSync(resolve(__dirname, "use-table-chat.ts"), "utf8");
-const stylesSource = readFileSync(resolve(__dirname, "styles.css"), "utf8");
+const appSource = readUiSource(resolve(__dirname, "App.tsx"), "utf8");
+const advancementHookSource = readUiSource(resolve(__dirname, "use-character-advancement.tsx"), "utf8");
+const combatSource = readUiSource(resolve(__dirname, "use-combat-session.ts"), "utf8");
+const sceneLibrarySource = readUiSource(resolve(__dirname, "use-scene-library.tsx"), "utf8");
+const archivesSource = readUiSource(resolve(__dirname, "use-campaign-archives.tsx"), "utf8");
+const actorPanelSource = readUiSource(resolve(__dirname, "actor-panel.tsx"), "utf8");
+const advancementSource = readUiSource(resolve(__dirname, "advancement-flow.tsx"), "utf8");
+const restSource = readUiSource(resolve(__dirname, "hit-dice-rest-card.tsx"), "utf8");
+const archiveWizardSource = readUiSource(resolve(__dirname, "archive-wizards.tsx"), "utf8");
+const chatSource = readUiSource(resolve(__dirname, "chat-rail.tsx"), "utf8");
+const tableChatSource = readUiSource(resolve(__dirname, "use-table-chat.ts"), "utf8");
+const stylesSource = readUiSource(resolve(__dirname, "styles.css"), "utf8");
 
 describe("world atlas surface", () => {
   it("filters scenes by persisted world assignment and preserves an unfiled view", () => {
@@ -117,7 +117,7 @@ describe("saved encounter builder lifecycle", () => {
   });
 
   it("uses authoritative snapshot callbacks and a permission-gated two-step delete", () => {
-    const builderSource = readFileSync(resolve(__dirname, "encounter-builder.tsx"), "utf8");
+    const builderSource = readUiSource(resolve(__dirname, "encounter-builder.tsx"), "utf8");
     expect(appSource).toContain("savedEncounters={snapshot.encounters}");
     expect(appSource).toContain("onEncounterDeleted={removeEncounterFromSnapshot}");
     expect(appSource.match(/encounter\.campaignId !== realtimeSelectionRef\.current\.campaignId/g)).toHaveLength(2);
@@ -214,7 +214,7 @@ describe("portable scoped exports", () => {
   });
 
   it("reuses one idempotency key and immutable options when retrying an archive import", () => {
-    const importer = readFileSync(resolve(__dirname, "use-archive-import.ts"), "utf8");
+    const importer = readUiSource(resolve(__dirname, "use-archive-import.ts"), "utf8");
     expect(importer).toContain("idempotencyKey: attempt.idempotencyKey");
     expect(importer).toContain("setFailure({ file, message, attempt })");
     expect(importer).toContain("run(failure.file, failure.attempt)");

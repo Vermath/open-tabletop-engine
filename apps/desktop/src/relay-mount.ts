@@ -11,13 +11,21 @@ export interface RelayMount {
 export function verifiedRelayMount(options: { relayBaseUrl: string; localWebBaseUrl: string }, table: { slug: string; publicUrl: string }): RelayMount {
   const remote = new URL(table.publicUrl);
   const local = new URL(options.localWebBaseUrl);
-  const path = "/t/" + table.slug;
+  const relay = new URL(options.relayBaseUrl);
+  // A relay with isolated origins gives each table its own host name under the relay's domain.
+  const label = table.slug.replace("_", "-") + ".";
+  const domain = remote.hostname.startsWith(label) ? remote.hostname.slice(label.length) : "";
+  const isolated = domain.includes(".") && (relay.hostname === domain || relay.hostname.endsWith("." + domain))
+    && remote.protocol === relay.protocol && remote.port === relay.port;
+  const path = isolated ? "" : "/t/" + table.slug;
   const secure = remote.protocol === "https:";
   const loopback = remote.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(remote.hostname);
-  if ((!secure && !loopback) || remote.origin !== new URL(options.relayBaseUrl).origin ||
-    remote.username || remote.password || remote.search || remote.hash || remote.pathname !== path ||
+  if ((!secure && !loopback) || (!isolated && remote.origin !== relay.origin) ||
+    remote.username || remote.password || remote.search || remote.hash || remote.pathname !== (path || "/") ||
     !/^tbl_[a-zA-Z0-9_-]{20,128}$/.test(table.slug)) throw new Error("Invalid relay table address");
-  return { path, origin: remote.origin, localOrigin: local.origin, cookiePrefix: (secure ? "__Secure-" : "") + table.slug + "-" };
+  return { path, origin: remote.origin, localOrigin: local.origin, 
+    // __Host- stops a neighboring table's origin from planting a cookie here.
+    cookiePrefix: (secure ? isolated ? "__Host-" : "__Secure-" : "") + table.slug + "-" };
 }
 
 const appCookie = /^(?:__Host-)?otte_(?:session|oidc_transaction)=/;
@@ -46,7 +54,7 @@ export function mountedRequestHeaders(mount: RelayMount, headers: TunnelHeaders)
 function scopedCookie(mount: RelayMount, cookie: string): string {
   // __Host- requires Path=/, so the public name uses __Secure- and a narrower path.
   const value = cookie.replace(/;\s*(?:domain|path)=[^;]*/gi, "");
-  return mount.cookiePrefix + value + "; Path=" + mount.path
+  return mount.cookiePrefix + value + "; Path=" + (mount.path || "/")
     + (/;\s*HttpOnly(?:;|$)/i.test(value) ? "" : "; HttpOnly")
     + (mount.origin.startsWith("https:") && !/;\s*Secure(?:;|$)/i.test(value) ? "; Secure" : "");
 }
@@ -77,6 +85,7 @@ export function isRelayAppShell(path: string, response: Response) {
 
 /** Only the static entry uses absolute paths. Chunks and fonts are relative to their importer. */
 export function mountedAppShell(mount: RelayMount, html: string) {
+  if (!mount.path) return html;
   return html.replace(/<link\b[^>]*\brel="manifest"[^>]*>/gi, "")
     .replace(/\b(href|src)="\/(?!\/)/g, (_match, attribute: string) => attribute + '="' + mount.path + "/");
 }

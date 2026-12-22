@@ -1,10 +1,12 @@
 import { shareUnavailable } from "./share-unavailable.js";
 import { InvalidWebSocketMessageError, isTableDocumentPath, normalizeWebSocketCloseCode, parseTunnelFrameText, serializeTunnelFrame, validateTunnelPath, type TunnelFrame, type TunnelHeaders } from "@open-tabletop/tunnel-protocol";
-import { createRelayTable, hostTokenHash, MemoryRateLimiter, relayLimits, relayTableStatus, requestIp, verifyHostTokenHash, type RelayTableRecord } from "./relay-core.js";
+import { createRelayTable, hostTokenHash, MemoryRateLimiter, relayClientId, relayLimits, relayTableStatus, requestIp, tablePublicUrl, tableSlugFromHost, verifyHostTokenHash, type RelayTableRecord } from "./relay-core.js";
 
 export interface RelayEnv {
   TABLE_TUNNEL: DurableObjectNamespace;
   PUBLIC_BASE_URL?: string;
+  /** Optional isolated origin per table, such as https://{table}.play.example. Needs wildcard DNS and TLS. */
+  PUBLIC_TABLE_ORIGIN?: string;
 }
 
 interface StoredTable {
@@ -12,6 +14,8 @@ interface StoredTable {
   hostTokenHash: string;
   publicUrl: string;
   expiresAt: string;
+  /** Set when a host first proves it owns the address. */
+  claimed?: boolean;
 }
 
 interface PendingHttpResponse {
@@ -40,25 +44,46 @@ const clientFileLimiter = limiter(relayLimits.maxClientFilesPerWindow);
 const clientFile = /^\/assets\/[A-Za-z0-9_.-]{1,128}-[A-Za-z0-9_-]{8,32}\.(?:js|mjs|css|woff2)$/;
 const campaignSync = /^\/api\/v1\/campaigns\/[A-Za-z0-9_-]{1,128}\/(?:snapshot|call|character-claims|character-transfers|worlds)$/;
 
-function requestLimiter(request: Request, table: RegExpExecArray | null) {
-  if (!table?.[2] || !/^tbl_[A-Za-z0-9_-]{20,128}$/.test(table[1]!) || request.headers.has("upgrade")
+interface TableAddress {
+  slug: string;
+  path: string;
+  isolated: boolean;
+}
+
+function tableAddress(url: URL, env: RelayEnv): TableAddress | undefined {
+  const isolated = tableSlugFromHost(url.host, env.PUBLIC_TABLE_ORIGIN);
+  if (isolated) return { slug: isolated, path: url.pathname, isolated: true };
+  const match = /^\/t\/([^/]+)(\/.*)?$/.exec(url.pathname);
+  return match ? { slug: match[1]!, path: match[2] ?? "/", isolated: false } : undefined;
+}
+
+function requestLimiter(request: Request, table: TableAddress | undefined) {
+  if (!table || !/^tbl_[A-Za-z0-9_-]{20,128}$/.test(table.slug) || request.headers.has("upgrade")
     || (request.method !== "GET" && request.method !== "HEAD")) return rateLimiter;
-  if (clientFile.test(table[2])) return clientFileLimiter;
-  return campaignSync.test(table[2]) ? syncReadLimiter : rateLimiter;
+  if (clientFile.test(table.path)) return clientFileLimiter;
+  return campaignSync.test(table.path) ? syncReadLimiter : rateLimiter;
 }
 
 export default {
   async fetch(request: Request, env: RelayEnv): Promise<Response> {
     const url = new URL(request.url);
-    const tableMatch = /^\/t\/([^/]+)(\/.*)?$/.exec(url.pathname);
-    const rateLimit = requestLimiter(request, tableMatch).check(requestIp(request));
+    const table = tableAddress(url, env);
+    const rateLimit = requestLimiter(request, table).check(requestIp(request));
     if (!rateLimit.allowed) {
       const seconds = Math.ceil(rateLimit.retryAfterMs / 1000);
-      if (tableMatch && wantsTableDocument(request, tableMatch[2] ?? "/")) return shareUnavailable("rate_limited", 429, seconds);
+      if (table && wantsTableDocument(request, table.path)) return shareUnavailable("rate_limited", 429, seconds);
       return json({ error: "rate_limited", message: `The relay is busy. Try again in ${seconds} ${seconds === 1 ? "second" : "seconds"}.` },
         429, { "retry-after": String(seconds) });
     }
+    // An isolated origin serves its own table and nothing else.
+    if (table?.isolated) return proxyTable(request, env, table.slug, `${table.path}${url.search}`);
     if (request.method === "POST" && url.pathname === "/v1/tables") return createTable(request, env);
+
+    const ownedMatch = /^\/v1\/tables\/([^/]+)$/.exec(url.pathname);
+    if (request.method === "DELETE" && ownedMatch) {
+      const stub = maybeTableStub(env, ownedMatch[1]!);
+      return stub ? stub.fetch(doRequest(request, "/release")) : json({ error: "bad_table_slug" }, 400);
+    }
 
     const hostMatch = /^\/v1\/hosts\/([^/]+)$/.exec(url.pathname);
     if (hostMatch) {
@@ -72,23 +97,35 @@ export default {
       return stub ? stub.fetch(new Request("https://table.internal/status")) : json({ error: "bad_table_slug" }, 400);
     }
 
-    if (tableMatch) {
-      const slug = tableMatch[1]!;
-      const stub = maybeTableStub(env, slug);
-      if (!stub) return wantsTableDocument(request, tableMatch[2] ?? "/")
-        ? shareUnavailable("unknown_table", 400) : json({ error: "bad_table_slug" }, 400);
-      const localPath = `${tableMatch[2] ?? "/"}${url.search}`;
-      const endpoint = request.headers.get("upgrade")?.toLowerCase() === "websocket" ? "/ws" : "/http";
-      const proxied = doRequest(request, `${endpoint}?path=${encodeURIComponent(localPath)}`);
-      return stub.fetch(proxied);
+    if (table) {
+      const { slug, path } = table;
+      if (env.PUBLIC_TABLE_ORIGIN && maybeTableStub(env, slug)) {
+        // Never run a table's scripts on the shared origin once isolation is on.
+        // Old links keep working because the page moves to the table's own origin.
+        if (!wantsTableDocument(request, path + url.search)) return json({ error: "table_moved" }, 421);
+        return new Response(null, { status: 307, headers: {
+          location: tablePublicUrl(slug, url.origin, env.PUBLIC_TABLE_ORIGIN) + path + url.search,
+          "cache-control": "no-store", "referrer-policy": "no-referrer"
+        } });
+      }
+      return proxyTable(request, env, slug, `${path}${url.search}`);
     }
 
     return json({ error: "not_found" }, 404);
   }
 };
 
+function proxyTable(request: Request, env: RelayEnv, slug: string, localPath: string): Response | Promise<Response> {
+  const stub = maybeTableStub(env, slug);
+  if (!stub) return wantsTableDocument(request, localPath) ? shareUnavailable("unknown_table", 400) : json({ error: "bad_table_slug" }, 400);
+  const endpoint = request.headers.get("upgrade")?.toLowerCase() === "websocket" ? "/ws" : "/http";
+  return stub.fetch(doRequest(request, `${endpoint}?path=${encodeURIComponent(localPath)}`));
+}
+
 export class TableTunnel {
   private hostSocket: WebSocket | undefined;
+  private hostHeardAt = 0;
+  private hostTimer: ReturnType<typeof setInterval> | undefined;
   private readonly pendingHttp = new Map<string, PendingHttpResponse>();
   private bufferedHttpRequestBytes = 0;
   private bufferedHttpResponseBytes = 0;
@@ -102,6 +139,7 @@ export class TableTunnel {
     if (request.method === "POST" && url.pathname === "/internal/create") return this.create(request);
     if (request.method === "GET" && url.pathname === "/status") return this.status();
     if (url.pathname === "/host") return this.acceptHost(request);
+    if (request.method === "DELETE" && url.pathname === "/release") return this.release(request);
     if (url.pathname === "/http") return this.proxyHttp(request, url.searchParams.get("path") ?? "/");
     if (url.pathname === "/ws") return this.proxyWebSocket(request, url.searchParams.get("path") ?? "/");
     return json({ error: "not_found" }, 404);
@@ -110,13 +148,37 @@ export class TableTunnel {
   private async create(request: Request): Promise<Response> {
     const table = (await request.json()) as StoredTable;
     await this.state.storage.put("table", table);
+    await this.state.storage.setAlarm(Date.parse(table.expiresAt));
     return json({ ok: true }, 201);
+  }
+
+  /** Remove abandoned addresses. A table with its host still connected is renewed instead. */
+  async alarm(): Promise<void> {
+    const table = await this.table();
+    if (!table) return;
+    if (this.hostConnected()) return this.renewTable(table, true);
+    const expiresAt = Date.parse(table.expiresAt);
+    if (expiresAt > Date.now()) return this.state.storage.setAlarm(expiresAt);
+    await this.state.storage.deleteAll();
+  }
+
+  /** Lets the host retire an address so an old link can never reach the table again. */
+  private async release(request: Request): Promise<Response> {
+    const table = await this.table();
+    if (!table) return json({ error: "unknown_table" }, 404);
+    const token = hostTokenFromRequest(request);
+    if (!token || !(await verifyHostTokenHash(token, table.hostTokenHash))) return json({ error: "bad_host_token" }, 401);
+    if (this.hostSocket) this.closeHost(this.hostSocket, 1000, "Table address retired");
+    await this.state.storage.deleteAlarm();
+    await this.state.storage.deleteAll();
+    return json({ ok: true });
   }
 
   private async status(): Promise<Response> {
     const table = await this.table();
     if (!table) return json({ error: "unknown_table" }, 404);
-    return json(relayTableStatus({ slug: table.slug, expiresAt: table.expiresAt, hostConnected: this.hostConnected() }));
+    const status = relayTableStatus({ slug: table.slug, expiresAt: table.expiresAt, hostConnected: this.hostConnected() });
+    return json({ ...status, expired: status.expired && !status.hostConnected });
   }
 
   private async acceptHost(request: Request): Promise<Response> {
@@ -131,20 +193,39 @@ export class TableTunnel {
     const [client, server] = Object.values(pair) as [WebSocket, WebSocket];
     server.accept();
     this.replaceHostSocket(server);
-    await this.renewTable(table);
+    this.watchHost(server);
+    // An address can move when the operator turns on isolated origins.
+    if (this.env.PUBLIC_TABLE_ORIGIN) table.publicUrl = tablePublicUrl(table.slug, this.env.PUBLIC_BASE_URL ?? "", this.env.PUBLIC_TABLE_ORIGIN);
+    table.claimed = true;
+    await this.renewTable(table, true);
     server.addEventListener("message", (event) => {
       if (this.hostSocket !== server) return;
+      this.hostHeardAt = Date.now();
       this.handleHostMessage(String(event.data)).catch((error) => this.closeHost(server, 1011, error.message));
     });
     server.addEventListener("close", () => this.closeHost(server, 1000, "Host disconnected"));
     server.addEventListener("error", () => this.closeHost(server, 1011, "Host socket error"));
-    return new Response(null, { status: 101, webSocket: client });
+    return new Response(null, { status: 101, webSocket: client, headers: {
+      // The host trusts x-otte-relay-client only from a relay that overwrites it.
+      "x-otte-relay-client-id": "1", "x-otte-public-url": table.publicUrl
+    } });
+  }
+
+  /** Quiet connections stay open, and a host that vanished without closing is noticed. */
+  private watchHost(socket: WebSocket): void {
+    clearInterval(this.hostTimer);
+    this.hostHeardAt = Date.now();
+    this.hostTimer = setInterval(() => {
+      if (this.hostSocket !== socket) return;
+      if (Date.now() - this.hostHeardAt >= relayLimits.hostSilenceMs) return this.closeHost(socket, 1011, "Host stopped responding");
+      this.trySendHost({ type: "control.ping", sentAt: new Date().toISOString() });
+    }, relayLimits.hostPingIntervalMs);
   }
 
   private async proxyHttp(request: Request, path: string): Promise<Response> {
     const table = await this.table();
     if (!table) return missingShare(request, path, "unknown_table", 404);
-    if (isExpired(table)) return missingShare(request, path, "table_expired", 410);
+    if (isExpired(table) && !this.hostConnected()) return missingShare(request, path, "table_expired", 410);
     if (!this.hostConnected()) return missingShare(request, path, "host_offline", 503);
     let tunnelPath: string;
     try {
@@ -170,10 +251,11 @@ export class TableTunnel {
           });
       if (body.tooLarge) return json({ error: "request_too_large" }, 413);
       if (body.capacityExceeded) return json({ error: "request_buffer_full" }, 429);
+      const headers = await tunnelRequestHeaders(request, table);
       const requestId = crypto.randomUUID();
       const responsePromise = this.waitForHttpResponse(requestId, request.method);
       try {
-        this.sendHost({ type: "http.request", requestId, method: request.method, path: tunnelPath, headers: requestHeaders(request.headers) });
+        this.sendHost({ type: "http.request", requestId, method: request.method, path: tunnelPath, headers });
         for (const chunk of body.chunks) this.sendHost({ type: "http.body", requestId, bodyBase64: bytesToBase64(chunk) });
         this.sendHost({ type: "http.end", requestId });
       } catch {
@@ -196,7 +278,7 @@ export class TableTunnel {
   private async proxyWebSocket(request: Request, path: string): Promise<Response> {
     const table = await this.table();
     if (!table) return json({ error: "unknown_table" }, 404);
-    if (isExpired(table)) return json({ error: "table_expired" }, 410);
+    if (isExpired(table) && !this.hostConnected()) return json({ error: "table_expired" }, 410);
     if (!this.hostConnected()) return json({ error: "host_offline" }, 503);
     let tunnelPath: string;
     try {
@@ -204,9 +286,12 @@ export class TableTunnel {
     } catch {
       return json({ error: "bad_tunnel_path" }, 400);
     }
-    if (this.playerSockets.size >= relayLimits.maxClientWebSocketsPerTable) return json({ error: "too_many_websockets" }, 429);
     if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") return json({ error: "websocket_required" }, 426);
     const selectedProtocol = selectRelayWebSocketProtocol(request.headers.get("sec-websocket-protocol"));
+    const headers = await tunnelRequestHeaders(request, table);
+    // Nothing may wait between these checks and the new socket, or players who join together pass the limit.
+    if (!this.hostConnected()) return json({ error: "host_offline" }, 503);
+    if (this.playerSockets.size >= relayLimits.maxClientWebSocketsPerTable) return json({ error: "too_many_websockets" }, 429);
 
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair) as [WebSocket, WebSocket];
@@ -214,13 +299,17 @@ export class TableTunnel {
     server.binaryType = "arraybuffer";
     server.accept();
     try {
-      this.sendHost({ type: "ws.open", socketId, path: tunnelPath, headers: requestHeaders(request.headers) });
+      this.sendHost({ type: "ws.open", socketId, path: tunnelPath, headers });
     } catch {
       server.close(1011, "Desktop host is not connected");
       return json({ error: "host_offline" }, 503);
     }
     this.playerSockets.set(socketId, server);
+    const allowance = { startedAt: Date.now(), messages: 0 };
     server.addEventListener("message", (event) => {
+      const now = Date.now();
+      if (now - allowance.startedAt >= relayLimits.clientMessageWindowMs) Object.assign(allowance, { startedAt: now, messages: 0 });
+      if (++allowance.messages > relayLimits.maxClientMessagesPerWindow) return this.closePlayer(socketId, 1008, "Too many messages");
       this.handlePlayerWebSocketMessage(socketId, server, event.data as string | ArrayBuffer);
     });
     server.addEventListener("close", (event) => {
@@ -443,14 +532,19 @@ export class TableTunnel {
     return this.state.storage.get<StoredTable>("table");
   }
 
-  private async renewTable(table: StoredTable): Promise<void> {
-    table.expiresAt = new Date(Date.now() + relayLimits.tableTtlMs).toISOString();
+  private async renewTable(table: StoredTable, force = false): Promise<void> {
+    const lifetime = table.claimed ? relayLimits.claimedTableTtlMs : relayLimits.tableTtlMs;
+    const expiresAt = Date.now() + lifetime;
+    if (!force && expiresAt - Date.parse(table.expiresAt) < relayLimits.renewIntervalMs) return;
+    table.expiresAt = new Date(expiresAt).toISOString();
     await this.state.storage.put("table", table);
+    await this.state.storage.setAlarm(expiresAt);
   }
 
   private closeHost(socket: WebSocket, code: number, reason: string): void {
     if (this.hostSocket !== socket) return;
     this.hostSocket = undefined;
+    clearInterval(this.hostTimer);
     for (const pending of this.pendingHttp.values()) {
       clearTimeout(pending.timer);
       this.releaseBufferedHttpResponseBytes(pending.bytes);
@@ -492,7 +586,7 @@ function boundedWebSocketCloseReason(reason: string): string {
 
 async function createTable(request: Request, env: RelayEnv): Promise<Response> {
   const publicBaseUrl = env.PUBLIC_BASE_URL ?? new URL(request.url).origin;
-  const table: RelayTableRecord = createRelayTable({ publicBaseUrl });
+  const table: RelayTableRecord = createRelayTable({ publicBaseUrl, originTemplate: env.PUBLIC_TABLE_ORIGIN });
   await tableStub(env, table.slug).fetch(
     new Request("https://table.internal/internal/create", {
       method: "POST",
@@ -524,6 +618,11 @@ function hostTokenFromRequest(request: Request): string | undefined {
   const auth = request.headers.get("authorization");
   if (auth?.toLowerCase().startsWith("bearer ")) return auth.slice("bearer ".length).trim();
   return undefined;
+}
+
+/** Overwrite any value a player supplies, so a host can rely on the relay's own. */
+async function tunnelRequestHeaders(request: Request, table: StoredTable): Promise<TunnelHeaders> {
+  return { ...requestHeaders(request.headers), "x-otte-relay-client": await relayClientId(requestIp(request), table.hostTokenHash) };
 }
 
 function requestHeaders(headers: Headers): TunnelHeaders {

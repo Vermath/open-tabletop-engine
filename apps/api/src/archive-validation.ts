@@ -344,6 +344,12 @@ export function validateCampaignArchiveShape(
     if (collection === "detectionChecks" && records.length > 0) {
       return { ok: false, error: "Private detection checks belong to the original table" };
     }
+    if (collection === "diceReviews" && records.length > 0) {
+      return { ok: false, error: "Held dice belong to the original table" };
+    }
+    if ((collection === "pushSubscriptions" || collection === "pushKeys") && records.length > 0) {
+      return { ok: false, error: "Browser notification addresses belong to the original server" };
+    }
     if (collection === "partyRollRequests" && records.length > 0) {
       return { ok: false, error: "Live party roll requests belong to the original table" };
     }

@@ -14,6 +14,7 @@ import { HotbarItemCard, hotbarItemRolls } from "./personal-hotbar-item.js";
 import { privateMacro, type MacroControls } from "./dice-macro-state.js";
 import type { ActorActionCommitOptions } from "./workspace-types.js";
 import "./personal-hotbar.css";
+import { t } from "./i18n.js";
 
 const HotbarEditor = lazy(() => import("./personal-hotbar-editor.js"));
 type ItemPin = Extract<HotbarPin, { kind: "item" }>;
@@ -203,7 +204,7 @@ export function PersonalHotbar(props: Props) {
     if (targetRequest && (!targetPin || !targetAction)) setTargetRequest(undefined);
   }, [itemRequest, !!card, targetRequest, !!targetPin, !!targetAction]);
   return <>
-    <div className="personal-hotbar" role="group" aria-label="Personal action hotbar" data-mobile-mode={slotsOpen ? "slots" : "map"}
+    <div className="personal-hotbar" role="group" aria-label={t("Personal action hotbar")} data-mobile-mode={slotsOpen ? "slots" : "map"}
       onKeyDown={(event) => {
         if (event.key !== "Escape" || !slotsOpen || !toggle.current?.getClientRects().length || event.target instanceof HTMLSelectElement) return;
         event.stopPropagation();
@@ -212,16 +213,16 @@ export function PersonalHotbar(props: Props) {
       }}>
       <button type="button" className="hotbar-switch" ref={toggle} aria-expanded={slotsOpen} disabled={busy}
         aria-keyshortcuts={slotsOpen ? "Escape" : "Shift+1 Shift+2 Shift+3"}
-        title={slotsOpen ? "Return to map tools" : `Show ${page} hotbar`}
-        aria-label={slotsOpen ? "Show map tools" : "Show hotbar slots"} onClick={() => setSlotsOpen(!slotsOpen)}>
+        title={slotsOpen ? t("Return to map tools") : t("Show {0} hotbar", page)}
+        aria-label={slotsOpen ? t("Show map tools") : t("Show hotbar slots")} onClick={() => setSlotsOpen(!slotsOpen)}>
         {slotsOpen ? <Map size={16} aria-hidden="true" /> : <Columns3 size={16} aria-hidden="true" />}
-        {slotsOpen ? "Map" : "Slots"}
+        {slotsOpen ? t("Map") : t("Slots")}
       </button>
-      <select aria-label="Hotbar page" aria-keyshortcuts="Shift+1 Shift+2 Shift+3" value={page} disabled={busy}
-        title="Shift+1 Play · Shift+2 Combat · Shift+3 Social" onChange={(event) => changePage(event.target.value as HotbarPage)}>
+      <select aria-label={t("Hotbar page")} aria-keyshortcuts="Shift+1 Shift+2 Shift+3" value={page} disabled={busy}
+        title={t("Shift+1 Play · Shift+2 Combat · Shift+3 Social")} onChange={(event) => changePage(event.target.value as HotbarPage)}>
         {hotbarPages.map((name) => <option key={name}>{name}</option>)}
       </select>
-      <span className="sr-only" role="status">{page} hotbar. Use keys 1 through 6 for this page.</span>
+      <span className="sr-only" role="status">{t("{0} hotbar. Use keys 1 through 6 for this page.", page)}</span>
       <div className="hotbar-slots">
         {pins.map((pin, index) => {
           const action = pin && resolve(pin);
@@ -235,7 +236,7 @@ export function PersonalHotbar(props: Props) {
           </button>;
         })}
       </div>
-      <button className="icon-button" type="button" aria-label="Edit hotbar" title="Edit hotbar" disabled={busy} onClick={() => setEditIndex(0)}><Pencil size={15} /></button>
+      <button className="icon-button" type="button" aria-label={t("Edit hotbar")} title={t("Edit hotbar")} disabled={busy} onClick={() => setEditIndex(0)}><Pencil size={15} /></button>
     </div>
     {card && <HotbarItemCard {...card} rolls={hotbarItemRolls(card.actor, card.item, cardResult?.sheet)}
       loading={canRoll && !cardResult} retry={cardResult?.error ? sheets.retry : undefined}
@@ -251,7 +252,7 @@ export function PersonalHotbar(props: Props) {
         const action = actorAction(targetPin, id);
         if (action) void activate(action.run);
       }} />}
-    {editIndex !== undefined && <Suspense fallback={<span className="sr-only" role="status">Loading shortcuts…</span>}>
+    {editIndex !== undefined && <Suspense fallback={<span className="sr-only" role="status">{t("Loading shortcuts…")}</span>}>
       <HotbarEditor page={page} index={editIndex} pins={pins} actors={actors} items={props.items} selectedActorId={props.selectedActorId}
         tokens={tokens} selectedTokenId={props.selectedTokenId} savedFormulas={props.savedFormulas} tables={tables}
         macros={props.macroTools?.entries ?? []} canManage={canManage} canRoll={canRoll} canDraft={canDraft} canWriteChat={canWriteChat}
@@ -267,13 +268,13 @@ function HotbarTargetChoice(props: { actorId: string; action: string; sceneId: s
   const { actors, labels, byId } = actorActionTargets({
     actors: props.actors, tokens: props.tokens, sourceActorId: props.actorId, sceneId: props.sceneId
   });
-  return <div className="modal-backdrop"><div className="modal-dialog hotbar-editor" role="dialog" aria-modal="true" aria-label={`Target for ${props.action}`} ref={dialog}>
+  return <div className="modal-backdrop"><div className="modal-dialog hotbar-editor" role="dialog" aria-modal="true" aria-label={t("Target for {0}", props.action)} ref={dialog}>
     <h2>{props.action}</h2>
-    <label>Target<select value={target} onChange={(event) => setTarget(event.target.value)}>
-      <option value="">Roll without a target</option>
+    <label>{t("Target")}<select value={target} onChange={(event) => setTarget(event.target.value)}>
+      <option value="">{t("Roll without a target")}</option>
       {actors.map((actor) => <option key={actor.id} value={actor.id}>{labels[actor.id]}</option>)}
     </select></label>
-    <div className="button-row"><button className="primary-button" type="button" disabled={Boolean(target && !byId.has(target))} onClick={() => props.onChoose(target)}>Use action</button>
-      <button className="ghost-button" type="button" onClick={props.onCancel}>Cancel</button></div>
+    <div className="button-row"><button className="primary-button" type="button" disabled={Boolean(target && !byId.has(target))} onClick={() => props.onChoose(target)}>{t("Use action")}</button>
+      <button className="ghost-button" type="button" onClick={props.onCancel}>{t("Cancel")}</button></div>
   </div></div>;
 }

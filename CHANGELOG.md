@@ -4,6 +4,13 @@ All notable OpenTabletop Engine release-track changes are recorded here. Release
 
 ## Unreleased
 
+- Shared desktop tables reconnect on their own and keep their address. Expired tables are deleted, sign-in limits apply to each player, and a relay can give every table [its own origin](docs/deployment/desktop-hosting.md).
+- A reviewed roll is held until someone uses it. The GM can see [reviews that were never used](docs/api/dice-fairness.md).
+- [Cast more spells from the sheet](docs/api/live-spells.md), including healing, automatic damage and conditions.
+- Turn on [notifications](docs/api/push-notifications.md) for turns, checks and sessions.
+- Player screens are available in Spanish. [Add a language](docs/engineering/translations.md).
+- [Stellar Frontiers](docs/system-sdk/stellar-frontiers.md) adds ships, defense, attacks and recovery.
+- Long fights stay fast. Undo and history keep recent turns, not every full copy.
 - Run `pnpm table` to [keep a campaign on this computer](docs/deployment/self-hosting.md#run-a-persistent-local-table). It reuses one local address for browser notes and stores shared records and uploads in your own profile.
 - Try the two-seat [Ember Vault adventure](docs/dogfood/ember-vault-tour.md) with `pnpm sample`. The GM and player can use separate browser profiles on the same computer. The sample resets on restart.
 - [My notes and unfinished edits](docs/api/device-storage.md) save as you type in this browser. Export a notebook, open it offline on a trusted device, compare competing drafts and review storage before clearing a category.

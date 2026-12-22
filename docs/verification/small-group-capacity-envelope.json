@@ -22,7 +22,8 @@
     "cycles": 3,
     "parallelReadsPerCycle": 3,
     "sequentialMutationsPerCycle": 2,
-    "reconnectsPerCycle": 1
+    "reconnectsPerCycle": 1,
+    "combatTurnsPerCycle": 20
   },
   "thresholdsMs": {
     "initialConnectP95": 5000,
@@ -30,6 +31,10 @@
     "mutationP95": 4000,
     "eventFanoutP95": 6000,
     "reconnectP95": 5000,
+    "combatP95": 4000,
     "workloadTotal": 30000
+  },
+  "limitsBytes": {
+    "combatPerTurn": 48000
   }
 }

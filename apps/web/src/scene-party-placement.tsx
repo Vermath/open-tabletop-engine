@@ -5,6 +5,7 @@ import { useMemo } from "react";
 import { useStructurallyStable } from "./board-render-stability.js";
 import { dungeonRoomNumber } from "./dungeon/format.js";
 import { opaqueMutationKey } from "./shared-mutation.js";
+import { t } from "./i18n.js";
 
 type StagingMap = Pick<Scene, "width" | "height" | "gridSize" | "gridType" | "gridOrigin" | "mapPins"> & Partial<Pick<Scene, "metadata">>;
 
@@ -147,10 +148,10 @@ export function ScenePartyPlacementControl({
   const lacksSpace = blockedCount > 0;
   const disabled = busy || !scene || !canCreateToken || missingCount === 0 || lacksSpace;
   const label = busy
-    ? "Placing party..."
+    ? t("Placing party...")
     : missingCount === 0
-      ? "Party already placed"
-      : `Place missing party (${missingCount})`;
+      ? t("Party already placed")
+      : t("Place missing party ({0})", missingCount);
   const title = !scene
     ? "Select a scene before placing the party"
     : !canCreateToken
@@ -167,7 +168,7 @@ export function ScenePartyPlacementControl({
       type="button"
       disabled={disabled}
       title={title}
-      aria-label={scene ? `${label} on ${scene.name}` : label}
+      aria-label={scene ? t("{0} on {1}", label, scene.name) : label}
       data-missing-party-count={missingCount}
       onClick={() => onPlaceMissingParty(browserUuid())}
     >

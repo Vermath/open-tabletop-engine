@@ -11,6 +11,8 @@ import { TemporaryNotebookWarning, temporaryNotebookWarningId } from "./notebook
 import { useSessionCredentials } from "./use-session-credentials.js";
 import { useAppendMutations } from "./use-append-mutations.js";
 import { defaultCampaignSetupDraft } from "./campaign-setup-state.js";
+import { t } from "./i18n.js";
+import { LanguagePicker } from "./language-picker.js";
 
 export function apiOfflineStatus(detail?: unknown): string {
   if (import.meta.env.PROD) {
@@ -93,8 +95,8 @@ export function useSessionEntry() {
         setBootstrapRequired(bootstrap.required);
         setPublicRegistration(bootstrap.publicRegistration);
         if (bootstrap.required) {
-          setStatus("Owner setup required");
-          setBootstrapStatus("Create the first owner account");
+          setStatus(t("Owner setup required"));
+          setBootstrapStatus(t("Create the first owner account"));
           return;
         }
         loadOidcConfig()
@@ -105,8 +107,8 @@ export function useSessionEntry() {
         if (ssoUserId) syncSessionTransportState();
         if (!ssoUserId && !getSessionToken()) {
           setAuthRequired(true);
-          setStatus("Sign in required");
-          setAuthStatus(bootstrap.publicRegistration ? "" : "Sign in or use an invite link to join the beta");
+          setStatus(t("Sign in required"));
+          setAuthStatus(bootstrap.publicRegistration ? "" : t("Sign in or use an invite link to join the beta"));
           return;
         }
         setLaunch({ kind: "restore" });
@@ -136,8 +138,8 @@ export function useSessionEntry() {
       setAuthRequired(false);
       setLoginPassword("");
       setLoginMfaCode("");
-      setAuthStatus("Signed in");
-      setStatus("Signed in");
+      setAuthStatus(t("Signed in"));
+      setStatus(t("Signed in"));
     });
   }
 
@@ -153,8 +155,8 @@ export function useSessionEntry() {
       setLaunch({ kind: "register" });
       setAuthRequired(false);
       setRegisterPassword("");
-      setAuthStatus("Account created");
-      setStatus("Account created");
+      setAuthStatus(t("Account created"));
+      setStatus(t("Account created"));
     });
   }
 
@@ -165,12 +167,12 @@ export function useSessionEntry() {
 
   async function submitResetRequest() {
     await requestPasswordReset(resetEmail.trim());
-    setResetStatus("Reset email queued");
+    setResetStatus(t("Reset email queued"));
   }
 
   async function submitResetConfirm() {
     if (resetPassword !== resetPasswordConfirm) {
-      setResetStatus("Passwords do not match");
+      setResetStatus(t("Passwords do not match"));
       return;
     }
     const credentialTicket = sessionCredentialCommitQueueRef.current.begin();
@@ -186,7 +188,7 @@ export function useSessionEntry() {
       setResetMode(false);
       setAuthRequired(false);
       clearResetUrl();
-      setStatus("Password reset complete");
+      setStatus(t("Password reset complete"));
     });
   }
 
@@ -204,8 +206,8 @@ export function useSessionEntry() {
       setBootstrapPassword("");
       setBootstrapRequired(false);
       setAuthRequired(false);
-      setBootstrapStatus("Owner account ready");
-      setStatus("Owner setup complete");
+      setBootstrapStatus(t("Owner account ready"));
+      setStatus(t("Owner setup complete"));
     });
   }
 
@@ -243,8 +245,8 @@ export function useSessionEntry() {
         const body = error instanceof ApiError && typeof error.body === "object" && error.body !== null ? error.body as { mfaRequired?: unknown } : undefined;
         if (body?.mfaRequired === true) {
           setJoinMfaRequired(true);
-          setAuthStatus("Enter your MFA or recovery code to accept this invite");
-          setStatus("Enter your MFA or recovery code to accept this invite");
+          setAuthStatus(t("Enter your MFA or recovery code to accept this invite"));
+          setStatus(t("Enter your MFA or recovery code to accept this invite"));
           return;
         }
         throw error;
@@ -261,7 +263,7 @@ export function useSessionEntry() {
         setJoinMfaCode("");
         setJoinMfaRequired(false);
         clearJoinUrl();
-        setStatus("Invite accepted");
+        setStatus(t("Invite accepted"));
       });
     } finally {
       if (inviteAcceptAbortRef.current === controller) inviteAcceptAbortRef.current = null;
@@ -278,8 +280,8 @@ export function useSessionEntry() {
     const login = await loginSession(seat === "gm" ? "usr_demo_gm" : "usr_demo_player", { persist: false });
     await commitDeferredCredential(login, credentialTicket, () => true, () => {
       setAuthRequired(false);
-      setAuthStatus("Seeded demo signed in");
-      setStatus("Seeded demo signed in");
+      setAuthStatus(t("Seeded demo signed in"));
+      setStatus(t("Seeded demo signed in"));
       setLaunch({ kind: "demo", campaignId: "camp_demo", sceneId: "scn_vault_entry" });
     });
   }
@@ -297,15 +299,15 @@ export function useSessionEntry() {
     syncSessionTransportState();
     setLaunch(undefined);
     setAuthRequired(true);
-    setStatus("Sign in required");
-    setAuthStatus(publicRegistration ? "" : "Sign in or use an invite link to join the beta");
+    setStatus(t("Sign in required"));
+    setAuthStatus(publicRegistration ? "" : t("Sign in or use an invite link to join the beta"));
   }
 
   function renderSessionEntry() {
     if (import.meta.env.MODE === "table-sample" && authRequired && !joinFormOpen && !resetMode) {
-      const busy = authStatus === "Opening the table…";
+      const busy = authStatus === t("Opening the table…");
       function enter(seat: "gm" | "player") {
-        setAuthStatus("Opening the table…");
+        setAuthStatus(t("Opening the table…"));
         void startDemoSession(seat).catch(error => setAuthStatus(seededDemoLoginErrorMessage(error)));
       }
       return <main className="auth-shell entry-shell">
@@ -314,22 +316,22 @@ export function useSessionEntry() {
           <div className="reset-heading">
             <div className="reset-mark" aria-hidden="true"><Users size={22} /></div>
             <div>
-              <div className="eyebrow">Shared demo</div>
-              <h1 id="sample-title">Choose a seat</h1>
+              <div className="eyebrow">{t("Shared demo")}</div>
+              <h1 id="sample-title">{t("Choose a seat")}</h1>
             </div>
           </div>
           <div className="account-summary">
-            <strong>Explore the Ember Vault together.</strong>
-            <span>Run the encounter as the GM or play as Valen. Open another browser profile to see both sides at once.</span>
+            <strong>{t("Explore the Ember Vault together.")}</strong>
+            <span>{t("Run the encounter as the GM or play as Valen. Open another browser profile to see both sides at once.")}</span>
           </div>
           <button type="button" className="primary-button wide" disabled={busy} onClick={() => enter("gm")}>
-            Run as GM <ChevronRight size={17} aria-hidden="true" />
+            {t("Run as GM")} <ChevronRight size={17} aria-hidden="true" />
           </button>
           <button type="button" className="ghost-button wide" disabled={busy} onClick={() => enter("player")}>
-            Join as player
+            {t("Join as player")}
           </button>
           <div className="account-summary">
-            <span>Use fictional details. This game resets when the server restarts. Export your personal notes before then to keep them.</span>
+            <span>{t("Use fictional details. This game resets when the server restarts. Export your personal notes before then to keep them.")}</span>
           </div>
           {authStatus && <div className="status reset-status" role="status">{authStatus}</div>}
         </section>
@@ -342,8 +344,8 @@ export function useSessionEntry() {
             <div className="reset-heading">
               <div className="reset-mark" aria-hidden="true"><LockKeyhole size={22} /></div>
               <div>
-                <div className="eyebrow">Account</div>
-                <h1 id="reset-title">Reset Password</h1>
+                <div className="eyebrow">{t("Account")}</div>
+                <h1 id="reset-title">{t("Reset Password")}</h1>
               </div>
             </div>
             <form
@@ -354,11 +356,11 @@ export function useSessionEntry() {
               }}
             >
               <label>
-                <span>Email</span>
-                <input aria-label="Reset email" type="email" autoComplete="email" required value={resetEmail} placeholder="player@example.com" onChange={(event) => setResetEmail(event.target.value)} />
+                <span>{t("Email")}</span>
+                <input aria-label={t("Reset email")} type="email" autoComplete="email" required value={resetEmail} placeholder={t("player@example.com")} onChange={(event) => setResetEmail(event.target.value)} />
               </label>
               <button className="ghost-button wide" type="submit" disabled={!resetEmail.trim()}>
-                <Send size={16} /> Send
+                <Send size={16} /> {t("Send")}
               </button>
             </form>
             <form
@@ -369,19 +371,19 @@ export function useSessionEntry() {
               }}
             >
               <label>
-                <span>Token</span>
-                <input aria-label="Reset token" autoComplete="one-time-code" required value={resetToken} placeholder="opr_..." onChange={(event) => setResetToken(event.target.value)} />
+                <span>{t("Token")}</span>
+                <input aria-label={t("Reset token")} autoComplete="one-time-code" required value={resetToken} placeholder={t("opr_...")} onChange={(event) => setResetToken(event.target.value)} />
               </label>
               <label>
-                <span>New Password</span>
-                <input aria-label="New password" type="password" autoComplete="new-password" minLength={8} required value={resetPassword} onChange={(event) => setResetPassword(event.target.value)} />
+                <span>{t("New Password")}</span>
+                <input aria-label={t("New password")} type="password" autoComplete="new-password" minLength={8} required value={resetPassword} onChange={(event) => setResetPassword(event.target.value)} />
               </label>
               <label>
-                <span>Confirm Password</span>
-                <input aria-label="Confirm password" type="password" autoComplete="new-password" minLength={8} required value={resetPasswordConfirm} onChange={(event) => setResetPasswordConfirm(event.target.value)} />
+                <span>{t("Confirm Password")}</span>
+                <input aria-label={t("Confirm password")} type="password" autoComplete="new-password" minLength={8} required value={resetPasswordConfirm} onChange={(event) => setResetPasswordConfirm(event.target.value)} />
               </label>
               <button className="primary-button wide" type="submit" disabled={!resetToken.trim() || resetPassword.length < 8 || !resetPasswordConfirm}>
-                <Check size={16} /> Reset
+                <Check size={16} /> {t("Reset")}
               </button>
             </form>
             <div className="status reset-status" role="status">{resetStatus}</div>
@@ -390,11 +392,11 @@ export function useSessionEntry() {
               type="button"
               onClick={() => {
                 setResetMode(false);
-                setResetStatus("Ready");
+                setResetStatus(t("Ready"));
                 clearResetUrl();
               }}
             >
-              <ChevronLeft size={16} /> Back to sign in
+              <ChevronLeft size={16} /> {t("Back to sign in")}
             </button>
           </section>
         </main>
@@ -408,8 +410,8 @@ export function useSessionEntry() {
             <div className="reset-heading">
               <div className="reset-mark" aria-hidden="true"><Shield size={22} /></div>
               <div>
-                <div className="eyebrow">First Run</div>
-                <h1 id="bootstrap-title">Create Owner</h1>
+                <div className="eyebrow">{t("First Run")}</div>
+                <h1 id="bootstrap-title">{t("Create Owner")}</h1>
               </div>
             </div>
             <form
@@ -420,23 +422,23 @@ export function useSessionEntry() {
               }}
             >
               <label>
-                <span>Email</span>
-                <input aria-label="Owner email" type="email" autoComplete="email" required value={bootstrapEmail} placeholder="gm@example.com" onChange={(event) => setBootstrapEmail(event.target.value)} />
+                <span>{t("Email")}</span>
+                <input aria-label={t("Owner email")} type="email" autoComplete="email" required value={bootstrapEmail} placeholder={t("gm@example.com")} onChange={(event) => setBootstrapEmail(event.target.value)} />
               </label>
               <label>
-                <span>Name</span>
-                <input aria-label="Owner display name" autoComplete="name" required value={bootstrapName} placeholder="Game Master" onChange={(event) => setBootstrapName(event.target.value)} />
+                <span>{t("Name")}</span>
+                <input aria-label={t("Owner display name")} autoComplete="name" required value={bootstrapName} placeholder={t("Game Master")} onChange={(event) => setBootstrapName(event.target.value)} />
               </label>
               <label>
-                <span>Password</span>
-                <input aria-label="Owner password" type="password" autoComplete="new-password" minLength={8} required value={bootstrapPassword} onChange={(event) => setBootstrapPassword(event.target.value)} />
+                <span>{t("Password")}</span>
+                <input aria-label={t("Owner password")} type="password" autoComplete="new-password" minLength={8} required value={bootstrapPassword} onChange={(event) => setBootstrapPassword(event.target.value)} />
               </label>
               <label>
-                <span>Campaign</span>
-                <input aria-label="Initial campaign name" required value={bootstrapCampaignName} onChange={(event) => setBootstrapCampaignName(event.target.value)} />
+                <span>{t("Campaign")}</span>
+                <input aria-label={t("Initial campaign name")} required value={bootstrapCampaignName} onChange={(event) => setBootstrapCampaignName(event.target.value)} />
               </label>
               <button className="primary-button wide" type="submit" disabled={!bootstrapEmail.trim() || !bootstrapName.trim() || bootstrapPassword.length < 8 || !bootstrapCampaignName.trim()}>
-                <Check size={16} /> Create
+                <Check size={16} /> {t("Create")}
               </button>
             </form>
             <div className="status reset-status" role="status">{bootstrapStatus}</div>
@@ -453,13 +455,13 @@ export function useSessionEntry() {
             <div className="reset-heading">
               <div className="reset-mark" aria-hidden="true"><KeyRound size={22} /></div>
               <div>
-                <div className="eyebrow">Account</div>
-                <h1 id="auth-title">{joinFormOpen ? "Accept Invite" : authMode === "login" || !publicRegistration ? "Sign In" : "Register"}</h1>
+                <div className="eyebrow">{t("Account")}</div>
+                <h1 id="auth-title">{joinFormOpen ? t("Accept Invite") : authMode === "login" || !publicRegistration ? t("Sign In") : t("Register")}</h1>
               </div>
             </div>
             {!joinFormOpen && (
               <button className="ghost-button wide invite-entry-toggle" type="button" onClick={() => setJoinFormOpen(true)}>
-                <UserPlus size={16} /> Have an invite token?
+                <UserPlus size={16} /> {t("Have an invite token?")}
               </button>
             )}
             {joinFormOpen && (
@@ -473,44 +475,44 @@ export function useSessionEntry() {
               >
                 {joinToken.trim() && <InvitePreview current={invitation.current} />}
                 <label>
-                  <span>Invite Token</span>
-                  <input aria-label="Public invite token" value={joinToken} placeholder="oti_..." disabled={isAcceptingInvite} onChange={(event) => setJoinToken(event.target.value)} />
+                  <span>{t("Invite Token")}</span>
+                  <input aria-label={t("Public invite token")} value={joinToken} placeholder={t("oti_...")} disabled={isAcceptingInvite} onChange={(event) => setJoinToken(event.target.value)} />
                 </label>
                 <label>
-                  <span>Email</span>
-                  <input aria-label="Join email" type="email" autoComplete="email" required value={joinEmail} placeholder="player@example.com" disabled={isAcceptingInvite} onChange={(event) => setJoinEmail(event.target.value)} />
+                  <span>{t("Email")}</span>
+                  <input aria-label={t("Join email")} type="email" autoComplete="email" required value={joinEmail} placeholder={t("player@example.com")} disabled={isAcceptingInvite} onChange={(event) => setJoinEmail(event.target.value)} />
                 </label>
                 <label>
-                  <span>Name <small>(new accounts)</small></span>
-                  <input aria-label="Display name" autoComplete="name" value={joinName} placeholder="Defaults to your email name" disabled={isAcceptingInvite} onChange={(event) => setJoinName(event.target.value)} />
+                  <span>{t("Name")} <small>{t("(new accounts)")}</small></span>
+                  <input aria-label={t("Display name")} autoComplete="name" value={joinName} placeholder={t("Defaults to your email name")} disabled={isAcceptingInvite} onChange={(event) => setJoinName(event.target.value)} />
                 </label>
                 <label>
-                  <span>Password</span>
-                  <input aria-label="Join password" type="password" autoComplete="current-password" minLength={8} required value={joinPassword} placeholder="Existing or new password" disabled={isAcceptingInvite} onChange={(event) => setJoinPassword(event.target.value)} />
+                  <span>{t("Password")}</span>
+                  <input aria-label={t("Join password")} type="password" autoComplete="current-password" minLength={8} required value={joinPassword} placeholder={t("Existing or new password")} disabled={isAcceptingInvite} onChange={(event) => setJoinPassword(event.target.value)} />
                 </label>
                 {(joinMfaRequired || joinMfaCode) && (
                   <label>
-                    <span>MFA or Recovery Code</span>
-                    <input aria-label="Invite MFA code or recovery code" autoComplete="one-time-code" value={joinMfaCode} placeholder="6-digit code or recovery code" disabled={isAcceptingInvite} onChange={(event) => setJoinMfaCode(event.target.value)} />
+                    <span>{t("MFA or Recovery Code")}</span>
+                    <input aria-label={t("Invite MFA code or recovery code")} autoComplete="one-time-code" value={joinMfaCode} placeholder={t("6-digit code or recovery code")} disabled={isAcceptingInvite} onChange={(event) => setJoinMfaCode(event.target.value)} />
                   </label>
                 )}
                 <button className="primary-button wide" type="submit" disabled={isAcceptingInvite || !joinToken.trim() || !joinEmail.trim() || joinPassword.length < 8 || (joinMfaRequired && !joinMfaCode.trim())}>
-                  <UserPlus size={16} /> {isAcceptingInvite ? "Accepting Invite..." : "Accept Invite"}
+                  <UserPlus size={16} /> {isAcceptingInvite ? t("Accepting Invite...") : t("Accept Invite")}
                 </button>
                 <button className="ghost-button wide" type="button" onClick={() => { cancelInviteAcceptance(); setJoinFormOpen(false); setJoinMfaRequired(false); setJoinMfaCode(""); }}>
-                  <ChevronLeft size={16} /> Use sign in instead
+                  <ChevronLeft size={16} /> {t("Use sign in instead")}
                 </button>
               </form>
             )}
             {!joinFormOpen && (
               <>
-            <div className="auth-mode-tabs" role="group" aria-label="Account mode">
+            <div className="auth-mode-tabs" role="group" aria-label={t("Account mode")}>
               <button className={authMode === "login" ? "tab active" : "tab"} type="button" aria-pressed={authMode === "login"} onClick={() => setAuthMode("login")}>
-                <KeyRound size={15} /> Login
+                <KeyRound size={15} /> {t("Login")}
               </button>
               {publicRegistration && (
                 <button className={authMode === "register" ? "tab active" : "tab"} type="button" aria-pressed={authMode === "register"} onClick={() => setAuthMode("register")}>
-                  <UserPlus size={15} /> Register
+                  <UserPlus size={15} /> {t("Register")}
                 </button>
               )}
             </div>
@@ -523,21 +525,21 @@ export function useSessionEntry() {
                 }}
               >
                 <label>
-                  <span>Email</span>
-                  <input aria-label="Login email" type="email" autoComplete="email" required value={loginEmail} placeholder="player@example.com" onChange={(event) => setLoginEmail(event.target.value)} />
+                  <span>{t("Email")}</span>
+                  <input aria-label={t("Login email")} type="email" autoComplete="email" required value={loginEmail} placeholder={t("player@example.com")} onChange={(event) => setLoginEmail(event.target.value)} />
                 </label>
                 <label>
-                  <span>Password</span>
-                  <input aria-label="Login password" type="password" autoComplete="current-password" required value={loginPassword} onChange={(event) => setLoginPassword(event.target.value)} />
+                  <span>{t("Password")}</span>
+                  <input aria-label={t("Login password")} type="password" autoComplete="current-password" required value={loginPassword} onChange={(event) => setLoginPassword(event.target.value)} />
                 </label>
                 {(Boolean(loginMfaCode) || /mfa/i.test(authStatus)) && (
                   <label>
-                    <span>MFA or Recovery Code</span>
-                    <input aria-label="Login MFA code or recovery code" autoComplete="one-time-code" value={loginMfaCode} placeholder="6-digit code or recovery code" onChange={(event) => setLoginMfaCode(event.target.value)} />
+                    <span>{t("MFA or Recovery Code")}</span>
+                    <input aria-label={t("Login MFA code or recovery code")} autoComplete="one-time-code" value={loginMfaCode} placeholder={t("6-digit code or recovery code")} onChange={(event) => setLoginMfaCode(event.target.value)} />
                   </label>
                 )}
                 <button className="primary-button wide" type="submit" disabled={!loginEmail.trim() || !loginPassword}>
-                  <KeyRound size={16} /> Login
+                  <KeyRound size={16} /> {t("Login")}
                 </button>
               </form>
             ) : (
@@ -549,36 +551,37 @@ export function useSessionEntry() {
                 }}
               >
                 <label>
-                  <span>Email</span>
-                  <input aria-label="Register email" type="email" autoComplete="email" required value={registerEmail} placeholder="player@example.com" onChange={(event) => setRegisterEmail(event.target.value)} />
+                  <span>{t("Email")}</span>
+                  <input aria-label={t("Register email")} type="email" autoComplete="email" required value={registerEmail} placeholder={t("player@example.com")} onChange={(event) => setRegisterEmail(event.target.value)} />
                 </label>
                 <label>
-                  <span>Name</span>
-                  <input aria-label="Register display name" autoComplete="name" required value={registerName} placeholder="Display name" onChange={(event) => setRegisterName(event.target.value)} />
+                  <span>{t("Name")}</span>
+                  <input aria-label={t("Register display name")} autoComplete="name" required value={registerName} placeholder={t("Display name")} onChange={(event) => setRegisterName(event.target.value)} />
                 </label>
                 <label>
-                  <span>Password</span>
-                  <input aria-label="Register password" type="password" autoComplete="new-password" minLength={8} required value={registerPassword} onChange={(event) => setRegisterPassword(event.target.value)} />
+                  <span>{t("Password")}</span>
+                  <input aria-label={t("Register password")} type="password" autoComplete="new-password" minLength={8} required value={registerPassword} onChange={(event) => setRegisterPassword(event.target.value)} />
                 </label>
                 <button className="primary-button wide" type="submit" disabled={!registerEmail.trim() || !registerName.trim() || registerPassword.length < 8}>
-                  <UserPlus size={16} /> Register
+                  <UserPlus size={16} /> {t("Register")}
                 </button>
               </form>
             )}
+            <LanguagePicker />
             <div className="auth-actions">
-              <div className="auth-actions-heading">Explore without setup</div>
+              <div className="auth-actions-heading">{t("Explore without setup")}</div>
               {import.meta.env.DEV && (
                 <button className="ghost-button wide" type="button" hidden={authStatus === seededDemoUnavailableMessage} onClick={() => startDemoSession().catch((error) => setAuthStatus(seededDemoLoginErrorMessage(error)))}>
-                  <Users size={16} /> Explore demo
+                  <Users size={16} /> {t("Explore demo")}
                 </button>
               )}
               <button className="ghost-button wide" type="button" onClick={() => startLocalDemo("blank")}>
-                <MapIcon size={16} /> Try Blank Canvas
+                <MapIcon size={16} /> {t("Try Blank Canvas")}
               </button>
-              <div className="auth-actions-heading">Account help</div>
+              <div className="auth-actions-heading">{t("Account help")}</div>
               {ssoEnabled && (
                 <button className="ghost-button wide" type="button" onClick={() => startSso().catch((error) => setAuthStatus(error instanceof Error ? error.message : String(error)))}>
-                  <Shield size={16} /> SSO
+                  <Shield size={16} /> {t("SSO")}
                 </button>
               )}
               <button
@@ -586,10 +589,10 @@ export function useSessionEntry() {
                 type="button"
                 onClick={() => {
                   setResetMode(true);
-                  setResetStatus("Ready");
+                  setResetStatus(t("Ready"));
                 }}
               >
-                <Mail size={16} /> Forgot password?
+                <Mail size={16} /> {t("Forgot password?")}
               </button>
             </div>
               </>
@@ -606,7 +609,7 @@ export function useSessionEntry() {
   function renderJoinDrawer(reportError: (error: unknown) => void, temporaryNotebook: boolean) {
     return (
         <details className="account-box create-drawer">
-          <summary><UserPlus size={15} /> Join with an invite token</summary>
+          <summary><UserPlus size={15} /> {t("Join with an invite token")}</summary>
         <form
           className="create-drawer-form"
           aria-busy={isAcceptingInvite}
@@ -615,18 +618,18 @@ export function useSessionEntry() {
             acceptInvite().catch((error) => reportError(error));
           }}
         >
-          <div className="section-title">Join</div>
+          <div className="section-title">{t("Join")}</div>
           {temporaryNotebook && <TemporaryNotebookWarning action="Accepting an invitation" />}
-          <input aria-label="Invite token" value={joinToken} placeholder="oti_..." disabled={isAcceptingInvite} onChange={(event) => setJoinToken(event.target.value)} />
-          <input aria-label="Join email" type="email" autoComplete="email" value={joinEmail} placeholder="player@example.com" disabled={isAcceptingInvite} onChange={(event) => setJoinEmail(event.target.value)} />
-          <input aria-label="Display name" autoComplete="name" value={joinName} placeholder="Name for new accounts (optional)" disabled={isAcceptingInvite} onChange={(event) => setJoinName(event.target.value)} />
-          <input aria-label="Password" type="password" autoComplete="current-password" minLength={8} value={joinPassword} placeholder="Existing or new password" disabled={isAcceptingInvite} onChange={(event) => setJoinPassword(event.target.value)} />
+          <input aria-label={t("Invite token")} value={joinToken} placeholder={t("oti_...")} disabled={isAcceptingInvite} onChange={(event) => setJoinToken(event.target.value)} />
+          <input aria-label={t("Join email")} type="email" autoComplete="email" value={joinEmail} placeholder={t("player@example.com")} disabled={isAcceptingInvite} onChange={(event) => setJoinEmail(event.target.value)} />
+          <input aria-label={t("Display name")} autoComplete="name" value={joinName} placeholder={t("Name for new accounts (optional)")} disabled={isAcceptingInvite} onChange={(event) => setJoinName(event.target.value)} />
+          <input aria-label={t("Password")} type="password" autoComplete="current-password" minLength={8} value={joinPassword} placeholder={t("Existing or new password")} disabled={isAcceptingInvite} onChange={(event) => setJoinPassword(event.target.value)} />
           {(joinMfaRequired || joinMfaCode) && (
-            <input aria-label="Invite MFA code or recovery code" autoComplete="one-time-code" value={joinMfaCode} placeholder="6-digit code or recovery code" disabled={isAcceptingInvite} onChange={(event) => setJoinMfaCode(event.target.value)} />
+            <input aria-label={t("Invite MFA code or recovery code")} autoComplete="one-time-code" value={joinMfaCode} placeholder={t("6-digit code or recovery code")} disabled={isAcceptingInvite} onChange={(event) => setJoinMfaCode(event.target.value)} />
           )}
           <button className="ghost-button wide" type="submit" aria-describedby={temporaryNotebook ? temporaryNotebookWarningId : undefined}
             disabled={isAcceptingInvite || !joinToken.trim() || !joinEmail.trim() || joinPassword.length < 8 || (joinMfaRequired && !joinMfaCode.trim())}>
-            <ChevronRight size={16} /> {isAcceptingInvite ? "Joining..." : "Join"}
+            <ChevronRight size={16} /> {isAcceptingInvite ? t("Joining...") : t("Join")}
           </button>
         </form>
         </details>

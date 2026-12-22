@@ -51,4 +51,25 @@ describe("published desktop table", () => {
     const html = '<link rel="manifest" href="/tabletop.webmanifest"><link href="/assets/style.css"><script src="/assets/app.js"></script>';
     expect(mountedAppShell(mount, html)).toBe('<link href="' + mount.path + '/assets/style.css"><script src="' + mount.path + '/assets/app.js"></script>');
   });
+
+  it("accepts an isolated origin only for this table and this relay", () => {
+    const slug = "tbl_" + "0123456789ab".repeat(3);
+    const label = slug.replace("_", "-");
+    const relay = { ...options, relayBaseUrl: "https://share.example.test" };
+    for (const host of [label + ".share.example.test", label + ".example.test"]) {
+      const isolated = verifiedRelayMount(relay, { slug, publicUrl: "https://" + host });
+      expect(isolated).toMatchObject({ path: "", origin: "https://" + host, cookiePrefix: "__Host-" + slug + "-" });
+      const response = new Response("", { headers: { "set-cookie": "__Host-otte_session=example; Path=/; HttpOnly; Secure" } });
+      const cookie = mountedResponseHeaders(isolated, response)["set-cookie"]!;
+      expect(cookie).toBe("__Host-" + slug + "-__Host-otte_session=example; HttpOnly; Secure; Path=/");
+      expect(mountedRequestHeaders(isolated, { cookie: cookie.split(";")[0]!, origin: "https://" + host }))
+        .toEqual({ cookie: "__Host-otte_session=example", origin: options.localWebBaseUrl });
+      const html = '<link rel="manifest" href="/tabletop.webmanifest"><script src="/assets/app.js"></script>';
+      expect(mountedAppShell(isolated, html)).toBe(html);
+    }
+    for (const publicUrl of ["https://" + label + ".other.test", "https://" + label + ".test", "https://share.example.test",
+      "https://" + label + ".example.test/t/" + slug, "https://tbl-" + "f".repeat(36) + ".example.test", "http://" + label + ".example.test"]) {
+      expect(() => verifiedRelayMount(relay, { slug, publicUrl })).toThrow("Invalid relay");
+    }
+  });
 });

@@ -1,4 +1,4 @@
-import { Boxes, Download, RefreshCw, UserPlus, Users, X } from "lucide-react";
+import { Boxes, Download, Link2Off, RefreshCw, UserPlus, Users, X } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { DesktopPreloadApi, DesktopStatus } from "./desktop-api.js";
 import { titleCaseLabel } from "./sheet-format.js";
@@ -51,8 +51,21 @@ export function useDesktopHost({ desktop, inviteToken, onStatus, onError }: Prop
     }
   }
 
+  async function retire() {
+    if (!desktop.retireShareAddress) return;
+    setBusy(true);
+    try {
+      update(await desktop.retireShareAddress());
+      onStatus("The old link no longer works. Share to create a new one.");
+    } catch (error) {
+      onError(error);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return {
-    status, busy, onShare: share,
+    status, busy, onShare: share, onRetire: desktop.retireShareAddress && retire,
     onCopy: () => desktop.copyInviteLink().then(link => onStatus(link ? "Invite link copied" : "Start sharing before copying an invite link")).catch(onError),
     onOpenFolder: () => desktop.openDataFolder().catch(onError),
     onExport: () => desktop.exportLogs().then(path => onStatus(`Logs exported to ${path}`)).catch(onError),
@@ -60,13 +73,22 @@ export function useDesktopHost({ desktop, inviteToken, onStatus, onError }: Prop
   };
 }
 
-type PanelProps = ReturnType<typeof useDesktopHost>;
+type PanelProps = Omit<ReturnType<typeof useDesktopHost>, "onRetire"> & Partial<Pick<ReturnType<typeof useDesktopHost>, "onRetire">>;
 
-export function DesktopHostPanel({ status, busy, onShare, onCopy, onOpenFolder, onExport, onRefresh }: PanelProps) {
+/** A plain description of whether players can reach the table right now. */
+function shareMessage(state: string, addressChanged?: boolean) {
+  if (state === "reconnecting") return "The connection dropped. Reconnecting with the same link. Players can keep the table open.";
+  if (state === "connected" && addressChanged) return "The previous link is no longer available. Send players this new link.";
+  return "";
+}
+
+export function DesktopHostPanel({ status, busy, onShare, onRetire, onCopy, onOpenFolder, onExport, onRefresh }: PanelProps) {
   const state = status?.relay.state ?? "stopped";
   const connected = state === "connected";
-  const sharing = connected || state === "starting";
+  const sharing = connected || state === "starting" || state === "reconnecting";
+  const message = shareMessage(state, status?.relay.addressChanged);
   const link = status?.relay.inviteUrl ?? status?.relay.publicUrl;
+  const [confirming, setConfirming] = useState(false);
   const reminder = useId();
   const progress = useRef<HTMLSpanElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
@@ -97,8 +119,18 @@ export function DesktopHostPanel({ status, busy, onShare, onCopy, onOpenFolder, 
         <UserPlus size={14} aria-hidden="true" /> Copy
       </button>
     </div>
-    {connected && <p id={reminder}>Before stopping, ask remote players to export their notes in <strong>My notes → Files</strong>.</p>}
+    {message && <p className="desktop-host-notice" role="status">{message}</p>}
+    {connected && <p id={reminder}>Before stopping, ask remote players to export their notes in <strong>My notes → Files</strong>. The same link works next time you share.</p>}
     <p className="desktop-host-url">{link || status?.webUrl || "Local server starting"}</p>
+    {onRetire && (confirming
+      ? <div className="desktop-host-retire" role="group" aria-label="Replace the share link">
+        <p>This stops sharing and permanently disables the current link. Players will need a new one, and notes saved under the old link stay in their browser.</p>
+        <button className="danger-button" type="button" disabled={busy} onClick={() => { setConfirming(false); void onRetire(); }}>Disable old link</button>
+        <button className="ghost-button" type="button" onClick={() => setConfirming(false)}>Keep link</button>
+      </div>
+      : <button className="ghost-button" type="button" disabled={busy} onClick={() => setConfirming(true)}>
+        <Link2Off size={14} aria-hidden="true" /> Replace link
+      </button>)}
     <div className="desktop-host-tools">
       <button className="icon-button" type="button" title="Open data folder" aria-label="Open data folder" onClick={onOpenFolder}>
         <Boxes size={15} aria-hidden="true" />
@@ -110,6 +142,6 @@ export function DesktopHostPanel({ status, busy, onShare, onCopy, onOpenFolder, 
         <RefreshCw size={15} aria-hidden="true" />
       </button>
     </div>
-    {status?.relay.lastError && <p role="alert">{status.relay.lastError}</p>}
+    {state !== "connected" && status?.relay.lastError && <p role="alert">{status.relay.lastError}</p>}
   </section>;
 }

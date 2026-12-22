@@ -14,6 +14,19 @@ For a Life Domain Cleric, **Disciple of Life** adds 2 plus the slot level to a s
 
 A spell can be recorded without an automatic action. The GM handles those effects and costs manually.
 
+## Spells that change the sheet
+
+Apply one of these spells to a target and its later rolls, Armor Class or speed change by themselves:
+
+- **Rolls:** Bane, Beacon of Hope, Bless, Enhance Ability, Enlarge/Reduce, Foresight, Guidance and Holy Aura
+- **Armor Class or attacks against the target:** Barkskin, Blur, Faerie Fire, Mage Armor and Shield of Faith
+- **Speed:** Haste, Longstrider and Slow. Haste and Slow also change Armor Class and Dexterity saves.
+- **More than one:** Aid raises maximum HP. Warding Bond adds 1 to Armor Class and saves.
+
+Guidance, Enhance Ability and Enlarge/Reduce ask for the skill, ability or size first. Two castings of one spell don't add together. Spells with a save only apply after a failed save.
+
+The target's **Loadout** lists each effect. Concentration spells end with the caster's concentration. The sheet's owner or a GM can end the others there. In combat, an effect ends after its last round. Parts of these spells that the sheet can't judge, such as Haste's extra action or Warding Bond's shared damage and resistance, stay with the table.
+
 ## When two sources grant the same spell
 
 Check the source next to the spell and the casting ability in its details. A Wizard might learn Ray of Sickness with Intelligence and also receive it from a Tiefling legacy with Charisma. The new character builder keeps separate entries when abilities or free uses differ. Choose the entry you want before picking a slot or a free use. A future lineage spell unlocks at its listed level. A spell you already know through Magic Initiate remains available in the meantime.

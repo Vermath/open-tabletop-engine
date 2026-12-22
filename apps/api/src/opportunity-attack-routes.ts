@@ -8,6 +8,7 @@ import { liveOpportunity, opportunitiesForUser, opportunitySeat, ownsOpportunity
 import { commitOpportunity } from "./opportunity-commit.js";
 import { changedOpportunity, opportunityContext, OpportunityError, type OpportunityChecks } from "./opportunity-context.js";
 import { resolveOpportunity } from "./opportunity-resolution.js";
+import { holdWithdrawnDice, spendActorDice } from "./held-dice.js";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
 import { badRequest, conflict, forbidden, notFound } from "./route-errors.js";
 import { opaqueHeaderText } from "./route-input.js";
@@ -78,6 +79,8 @@ export function registerOpportunityAttackRoutes(app: FastifyInstance, runtime: D
           campaignId, action: "combat.opportunity.dismissed", targetType: "token", targetId: entry.moverTokenId,
           after: { id: entry.id, reason: input.reason },
         });
+        const attacker = store.state.actors.find(row => row.id === entry.rolledActorId && row.campaignId === campaignId);
+        if (attacker) holdWithdrawnDice(store, { actor: attacker, purpose: "opportunity" }, entry.dice, userId, entry.id, "Opportunity attack");
         return finish(entry, "closed");
       }
 
@@ -108,8 +111,10 @@ export function registerOpportunityAttackRoutes(app: FastifyInstance, runtime: D
       if (input.action === "roll") {
         entry.review.result = resolution.result;
         entry.dice = resolution.dice;
+        entry.rolledActorId = resolution.actor.id;
         return finish(entry, "rolled");
       }
+      spendActorDice(store, { actor: resolution.actor, purpose: "opportunity" }, userId);
       const undo = commitOpportunity(runtime, userId, entry, context, resolution);
       // Applying one reaction never moves the token or commits the rest.
       // A later step passes earlier exits. Re-evaluate simultaneous choices

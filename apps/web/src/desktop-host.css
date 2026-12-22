@@ -22,7 +22,10 @@
 .desktop-host-panel p { margin: 0; font-size: var(--type-small); line-height: 1.4; }
 .desktop-host-url { color: var(--muted); user-select: text; }
 .desktop-host-panel [role="alert"] { color: color-mix(in srgb, var(--red) 70%, var(--paper)); }
-.desktop-host-actions, .desktop-host-tools {
+.desktop-host-notice { color: var(--brass); }
+.desktop-host-retire { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.desktop-host-retire p { grid-column: 1 / -1; }
+.desktop-host-actions, .desktop-host-tools, .desktop-host-retire {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;

@@ -6,6 +6,8 @@ import { TemporaryNotebookWarning, temporaryNotebookWarningId } from "./notebook
 import { mfaCredential } from "./startup-state.js";
 import type { SessionCredentials } from "./use-session-credentials.js";
 import type { RefreshWorkspace, SelectWorkspace, WorkspaceRequests } from "./use-workspace-requests.js";
+import { t } from "./i18n.js";
+import { LanguagePicker } from "./language-picker.js";
 
 interface AccountSettingsOptions {
   credentials: Pick<SessionCredentials, "sessionToken" | "sessionTransportEpoch" | "sessionCredentialCommitQueueRef" | "commitDeferredCredential">;
@@ -64,7 +66,7 @@ export function useAccountSettings(options: AccountSettingsOptions) {
     setMfaCode("");
     setMfaSecret("");
     setMfaRecoveryCodes([]);
-    setAccountStatus("Account ready");
+    setAccountStatus(t("Account ready"));
   }
 
   function readMfaStatus() {
@@ -96,13 +98,13 @@ export function useAccountSettings(options: AccountSettingsOptions) {
     if (blockUnsavedSceneDraft("switching workspaces")) return;
     cancelInviteAcceptance();
     const organization = snapshot.organizations.find((item) => item.id === organizationId);
-    setStatus(`Switching to ${organization?.name ?? organizationId}`);
-    setAccountStatus(`Switching workspace to ${organization?.name ?? organizationId}`);
+    setStatus(t("Switching to {0}", organization?.name ?? organizationId));
+    setAccountStatus(t("Switching workspace to {0}", organization?.name ?? organizationId));
     await switchOrganization(organizationId);
     selectWorkspaceContext("", "");
     await refresh("", "", { syncStatus: false });
-    setStatus(`Workspace switched to ${organization?.name ?? organizationId}`);
-    setAccountStatus(`Workspace switched to ${organization?.name ?? organizationId}`);
+    setStatus(t("Workspace switched to {0}", organization?.name ?? organizationId));
+    setAccountStatus(t("Workspace switched to {0}", organization?.name ?? organizationId));
   }
 
   async function createWorkspace() {
@@ -110,8 +112,8 @@ export function useAccountSettings(options: AccountSettingsOptions) {
     if (blockUnsavedSceneDraft("creating a workspace")) return;
     cancelInviteAcceptance();
     const name = newWorkspaceName.trim();
-    setStatus(`Creating workspace ${name}`);
-    setAccountStatus(`Creating workspace ${name}`);
+    setStatus(t("Creating workspace {0}", name));
+    setAccountStatus(t("Creating workspace {0}", name));
     const scope = "organization:create";
     const attempt = beginAppendMutation(scope, { name });
     const result = await createOrganizationWorkspace({ name }, { idempotencyKey: attempt.idempotencyKey });
@@ -119,8 +121,8 @@ export function useAccountSettings(options: AccountSettingsOptions) {
     setNewWorkspaceName("");
     selectWorkspaceContext("", "");
     await refresh("", "", { syncStatus: false });
-    setStatus(`Workspace created: ${result.organization.name}`);
-    setAccountStatus(`Workspace created: ${result.organization.name}`);
+    setStatus(t("Workspace created: {0}", result.organization.name));
+    setAccountStatus(t("Workspace created: {0}", result.organization.name));
   }
 
   async function submitPasswordChange() {
@@ -136,7 +138,7 @@ export function useAccountSettings(options: AccountSettingsOptions) {
         const committed = await commitDeferredCredential(login, credentialTicket, () => workspaceBoundRequestIsCurrent(request), () => {
           setPasswordCurrent("");
           setPasswordNext("");
-          setAccountStatus("Password changed");
+          setAccountStatus(t("Password changed"));
         });
         if (!committed) return;
         await refresh(request.campaignId, sceneId);
@@ -151,7 +153,7 @@ export function useAccountSettings(options: AccountSettingsOptions) {
         setMfaInfo(result.mfa);
         setMfaSecret(result.secret);
         setMfaRecoveryCodes([]);
-        setAccountStatus("Scan or enter the TOTP secret, then confirm");
+        setAccountStatus(t("Scan or enter the TOTP secret, then confirm"));
       }
     );
   }
@@ -165,7 +167,7 @@ export function useAccountSettings(options: AccountSettingsOptions) {
         setMfaPassword("");
         setMfaCode("");
         setMfaSecret("");
-        setAccountStatus("MFA enabled");
+        setAccountStatus(t("MFA enabled"));
       }
     );
   }
@@ -182,7 +184,7 @@ export function useAccountSettings(options: AccountSettingsOptions) {
         setMfaCode("");
         setMfaSecret("");
         setMfaRecoveryCodes([]);
-        setAccountStatus("MFA disabled");
+        setAccountStatus(t("MFA disabled"));
       }
     );
   }
@@ -197,23 +199,24 @@ export function useAccountSettings(options: AccountSettingsOptions) {
     const notebookWarningId = temporaryNotebook ? temporaryNotebookWarningId : undefined;
     return (
         <section className="account-box">
-          <div className="section-title">Account</div>
+          <div className="section-title">{t("Account")}</div>
           <div className="account-summary">
             <strong>{snapshot.session?.user.displayName ?? currentUserId}</strong>
             <span>{snapshot.session?.user.email ?? currentUserId}</span>
-            {snapshot.session?.serverAdmin && <span>Server admin</span>}
+            {snapshot.session?.serverAdmin && <span>{t("Server admin")}</span>}
           </div>
+          <LanguagePicker />
           {snapshot.organizations.length > 0 && (
             <label className="mini-form">
-              <span>Workspace</span>
-              <select aria-label="Active organization workspace" value={activeOrganizationId} onChange={(event) => switchActiveOrganization(event.target.value).catch(reportAccountError)}>
+              <span>{t("Workspace")}</span>
+              <select aria-label={t("Active organization workspace")} value={activeOrganizationId} onChange={(event) => switchActiveOrganization(event.target.value).catch(reportAccountError)}>
                 {snapshot.organizations.map((organization) => (
                   <option key={organization.id} value={organization.id}>
                     {organization.name}
                   </option>
                 ))}
               </select>
-              {activeOrganization && <small className="mini-form-meta">{titleCaseLabel(activeOrganization.role)} - {formatNumber(activeOrganization.campaignCount)} campaigns</small>}
+              {activeOrganization && <small className="mini-form-meta">{t("{0} - {1} campaigns", titleCaseLabel(activeOrganization.role), formatNumber(activeOrganization.campaignCount))}</small>}
             </label>
           )}
           <form
@@ -223,9 +226,9 @@ export function useAccountSettings(options: AccountSettingsOptions) {
               createWorkspace().catch(reportAccountError);
             }}
           >
-            <input aria-label="New workspace name" value={newWorkspaceName} placeholder="New workspace" onChange={(event) => setNewWorkspaceName(event.target.value)} />
+            <input aria-label={t("New workspace name")} value={newWorkspaceName} placeholder={t("New workspace")} onChange={(event) => setNewWorkspaceName(event.target.value)} />
             <button className="ghost-button wide" type="submit" disabled={!newWorkspaceName.trim()}>
-              <Plus size={16} /> Workspace
+              <Plus size={16} /> {t("Workspace")}
             </button>
           </form>
           {temporaryNotebook && <TemporaryNotebookWarning action={onSso
@@ -233,11 +236,11 @@ export function useAccountSettings(options: AccountSettingsOptions) {
             : "Signing out or changing your password"} />}
           {onSso && (
             <button className="ghost-button wide" type="button" onClick={onSso} aria-describedby={notebookWarningId}>
-              <Shield size={16} /> SSO
+              <Shield size={16} /> {t("SSO")}
             </button>
           )}
           <button className="ghost-button wide" type="button" aria-describedby={notebookWarningId} onClick={() => submitLogout().catch(reportAccountError)}>
-            <UserX size={16} /> Logout
+            <UserX size={16} /> {t("Logout")}
           </button>
           <form
             className="mini-form"
@@ -246,18 +249,18 @@ export function useAccountSettings(options: AccountSettingsOptions) {
               submitPasswordChange().catch(reportAccountError);
             }}
           >
-            <input aria-label="Current password" type="password" autoComplete="current-password" value={passwordCurrent} placeholder="Current password" onChange={(event) => setPasswordCurrent(event.target.value)} />
-            <input aria-label="New password" type="password" autoComplete="new-password" minLength={8} value={passwordNext} placeholder="New password" onChange={(event) => setPasswordNext(event.target.value)} />
+            <input aria-label={t("Current password")} type="password" autoComplete="current-password" value={passwordCurrent} placeholder={t("Current password")} onChange={(event) => setPasswordCurrent(event.target.value)} />
+            <input aria-label={t("New password")} type="password" autoComplete="new-password" minLength={8} value={passwordNext} placeholder={t("New password")} onChange={(event) => setPasswordNext(event.target.value)} />
             <button className="ghost-button wide" type="submit" aria-describedby={notebookWarningId} disabled={!passwordCurrent || passwordNext.length < 8}>
-              <KeyRound size={16} /> Password
+              <KeyRound size={16} /> {t("Password")}
             </button>
           </form>
           {mfaInfo === undefined ? (
-            <p className="account-summary" role="status">Checking MFA status…</p>
+            <p className="account-summary" role="status">{t("Checking MFA status…")}</p>
           ) : mfaInfo === null ? (
             <div className="account-summary" role="alert">
-              <span>MFA status unavailable</span>
-              <button type="button" className="ghost-button" onClick={readMfaStatus}>Retry MFA status</button>
+              <span>{t("MFA status unavailable")}</span>
+              <button type="button" className="ghost-button" onClick={readMfaStatus}>{t("Retry MFA status")}</button>
             </div>
           ) : <form
             className="mini-form"
@@ -273,16 +276,16 @@ export function useAccountSettings(options: AccountSettingsOptions) {
             }}
           >
             <div className="account-summary">
-              <span>MFA {mfaInfo.totpEnabled ? "enabled" : mfaPending ? "pending" : "off"}</span>
-              {mfaInfo.recoveryCodeCount ? <span>{mfaInfo.recoveryCodeCount} recovery codes</span> : null}
+              <span>MFA {mfaInfo.totpEnabled ? t("enabled") : mfaPending ? t("pending") : t("off")}</span>
+              {mfaInfo.recoveryCodeCount ? <span>{t("{0} recovery codes", mfaInfo.recoveryCodeCount)}</span> : null}
             </div>
-            <input aria-label="MFA password" type="password" autoComplete="current-password" value={mfaPassword} placeholder="Current password" onChange={(event) => setMfaPassword(event.target.value)} />
-            {mfaCodeRequired && <input aria-label={mfaInfo?.totpEnabled ? "MFA code or recovery code" : "MFA code"} inputMode={mfaInfo?.totpEnabled ? undefined : "numeric"} autoComplete="one-time-code" value={mfaCode} placeholder={mfaInfo?.totpEnabled ? "6-digit code or recovery code" : "6-digit MFA code"} onChange={(event) => setMfaCode(event.target.value)} />}
-            {mfaPending && mfaSecret && <input aria-label="MFA secret" readOnly value={mfaSecret} onFocus={(event) => event.currentTarget.select()} />}
+            <input aria-label={t("MFA password")} type="password" autoComplete="current-password" value={mfaPassword} placeholder={t("Current password")} onChange={(event) => setMfaPassword(event.target.value)} />
+            {mfaCodeRequired && <input aria-label={mfaInfo?.totpEnabled ? t("MFA code or recovery code") : t("MFA code")} inputMode={mfaInfo?.totpEnabled ? undefined : "numeric"} autoComplete="one-time-code" value={mfaCode} placeholder={mfaInfo?.totpEnabled ? t("6-digit code or recovery code") : t("6-digit MFA code")} onChange={(event) => setMfaCode(event.target.value)} />}
+            {mfaPending && mfaSecret && <input aria-label={t("MFA secret")} readOnly value={mfaSecret} onFocus={(event) => event.currentTarget.select()} />}
             <button className="ghost-button wide" type="submit" disabled={!mfaPassword || (mfaCodeRequired && !mfaCode.trim())}>
-              <Shield size={16} /> {mfaInfo?.totpEnabled ? "Disable MFA" : mfaPending ? "Confirm MFA" : "Enable MFA"}
+              <Shield size={16} /> {mfaInfo?.totpEnabled ? t("Disable MFA") : mfaPending ? t("Confirm MFA") : t("Enable MFA")}
             </button>
-            {mfaInfo.totpEnabled && mfaRecoveryCodes.length > 0 && <textarea aria-label="MFA recovery codes" readOnly value={mfaRecoveryCodes.join("\n")} onFocus={(event) => event.currentTarget.select()} />}
+            {mfaInfo.totpEnabled && mfaRecoveryCodes.length > 0 && <textarea aria-label={t("MFA recovery codes")} readOnly value={mfaRecoveryCodes.join("\n")} onFocus={(event) => event.currentTarget.select()} />}
           </form>}
           <div className="status">{accountStatus}</div>
         </section>

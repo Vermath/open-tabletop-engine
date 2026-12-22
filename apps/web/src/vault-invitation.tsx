@@ -4,6 +4,7 @@ import mira from "../../api/demo-art/previews/mira-thumbnail.webp?url";
 import valen from "../../api/demo-art/previews/valen-thumbnail.webp?url";
 import sentry from "../../api/demo-art/previews/sentry-thumbnail.webp?url";
 import "./vault-invitation.css";
+import { t } from "./i18n.js";
 
 export function VaultStage({ lazy }: { lazy?: boolean }) {
   const loading = lazy ? "lazy" : undefined;
@@ -22,21 +23,21 @@ export function VaultStage({ lazy }: { lazy?: boolean }) {
 export function VaultInvitation({ onPlay }: { onPlay?: () => void }) {
   return (
     <div className="entry-brand">
-      <div className="entry-eyebrow"><Dices size={26} aria-hidden="true" /> OpenTabletop</div>
+      <div className="entry-eyebrow"><Dices size={26} aria-hidden="true" /> {t("OpenTabletop")}</div>
       {onPlay ? (
         <section className="vault-invitation" aria-labelledby="vault-title">
           <VaultStage />
           <div className="vault-invite-copy">
-            <div className="vault-kicker">Solo adventure</div>
-            <h2 id="vault-title">The Ember Vault</h2>
-            <p>Get past the sentry and steal the ember key. Two missed rolls seal the vault.</p>
+            <div className="vault-kicker">{t("Solo adventure")}</div>
+            <h2 id="vault-title">{t("The Ember Vault")}</h2>
+            <p>{t("Get past the sentry and steal the ember key. Two missed rolls seal the vault.")}</p>
             <button type="button" onClick={onPlay} className="primary-button">
-              Play the adventure <ChevronRight size={18} aria-hidden="true" />
+              {t("Play the adventure")} <ChevronRight size={18} aria-hidden="true" />
             </button>
-            <small>Play in this tab. <span>No account or saved changes.</span></small>
+            <small>{t("Play in this tab.")} <span>{t("No account or saved changes.")}</span></small>
           </div>
         </section>
-      ) : <h2>Join your party.</h2>}
+      ) : <h2>{t("Join your party.")}</h2>}
     </div>
   );
 }

@@ -1,9 +1,9 @@
-import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { readUiSource } from "./source-text.js";
 
-const inventorySource = readFileSync(resolve(__dirname, "use-inventory-actions.ts"), "utf8");
-const loadoutSource = readFileSync(resolve(__dirname, "actor-loadout-panel.tsx"), "utf8");
+const inventorySource = readUiSource(resolve(__dirname, "use-inventory-actions.ts"), "utf8");
+const loadoutSource = readUiSource(resolve(__dirname, "actor-loadout-panel.tsx"), "utf8");
 
 describe("D&D attunement inventory controls", () => {
   it("uses the explicit optimistic and idempotent attunement transaction", () => {

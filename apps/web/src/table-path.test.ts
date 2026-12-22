@@ -38,6 +38,13 @@ describe("table-specific browser addresses", () => {
     expect(recordShareUrl(local, link, { ...current, publicUrl: origin + second })).toBe(local + link);
     expect(recordShareUrl(local, link, { ...current, publicUrl: "https://other.test" + first })).toBe(local + link);
     expect(recordShareUrl(local, link, { ...current, publicUrl: publicUrl + "?extra=secret" })).toBe(publicUrl + link);
+    const isolated = "https://" + tableSlug.replace("_", "-") + ".relay.test";
+    const share = { ...current, relayBaseUrl: "https://share.relay.test" };
+    expect(recordShareUrl(local, link, { ...share, publicUrl: isolated.toLowerCase() })).toBe(local + link);
+    const slug = "tbl_" + "0123456789ab".repeat(3);
+    const own = "https://" + slug.replace("_", "-") + ".relay.test";
+    expect(recordShareUrl(local, link, { ...share, tableSlug: slug, publicUrl: own })).toBe(own + link);
+    expect(recordShareUrl(local, link, { ...share, tableSlug: slug, publicUrl: own.replace("relay.test", "other.test") })).toBe(local + link);
   });
 
   it("explains a stopped share without losing status, response details or server advice", async () => {

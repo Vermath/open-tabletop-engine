@@ -8,7 +8,7 @@ import type { StateStore } from "./store.js";
 export const CORE_COMPATIBILITY_VERSION = "0.3.0";
 type PluginReviewPolicyMode = "allow_unreviewed" | "require_approved";
 
-interface AdminPluginReviewInfo {
+export interface AdminPluginReviewInfo {
   review: PluginReview;
   plugin: { id: string; name: string; version: string; permissions: PermissionName[]; chatCommands?: LoadedPlugin["chatCommands"] };
   source: LoadedPlugin["source"];

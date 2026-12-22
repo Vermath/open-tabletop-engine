@@ -16,6 +16,7 @@ NODE_ENV=production
 Data layout under Electron `userData`:
 
 - `desktop-web-port` (this profile’s loopback web port)
+- `desktop-relay-address.json` (this table’s public link and the private token that publishes it)
 - `desktop-table` (marks a profile that has started successfully)
 - `data/opentabletop.sqlite` (shared game state)
 - `data/backups/` (SQLite recovery points, their manifests and paired asset snapshots)
@@ -43,11 +44,21 @@ For a separate data directory, pass an absolute path when starting the executabl
 
 The selected directory contains both campaign data and Electron browser state. Relative or empty paths are rejected. Omitting the flag preserves the normal OS userData location.
 
+### One link for the whole campaign
+
+The first share creates a public address and saves it in the profile. Later shares, app restarts and dropped connections use the same address, so players keep one link and one personal notebook. If the connection drops, the desktop shows **Reconnecting** and retries with growing pauses of up to 30 seconds. It also checks the connection when the computer wakes. Players who keep the table open rejoin when the host returns.
+
+Choose **Replace link** to stop sharing and permanently disable the address, for example after a link was posted publicly. The next share creates a new one. If the relay no longer has the saved address, the desktop creates a new one and tells the host to send it out.
+
+The relay checks the host every 30 seconds and closes a connection that has been silent for 90. It keeps an unused address for 90 days after the host was last connected, and one that no host ever connected to for 12 hours, then deletes the record.
+
+Treat `desktop-relay-address.json` like a password. Anyone holding it can publish a table at your address.
+
 The relay stores table slug metadata and host-token hashes only. Campaign state, assets, plugins, and backups remain on the host computer. The host desktop keeps an outbound WebSocket tunnel to the relay, and players join through `https://share.open-tabletop.org/t/{slug}/join?invite=oti_...`.
 
-While Internet Sharing is connected, **Copy scene link**, **Copy character link** and **Copy journal link** use the current public table address. These links omit the invitation token. Recipients still need their own account and access to the requested record. After starting a new share, send the new address. A previous publication may have expired.
+While Internet Sharing is connected, **Copy scene link**, **Copy character link** and **Copy journal link** use the current public table address. These links omit the invitation token. Recipients still need their own account and access to the requested record. Send players the new address after replacing a link.
 
-Each shared link opens a separate notebook for a remote player. Before a planned stop, let players [save a backup and any unfinished text](../api/device-storage.md#before-joining-a-new-link-or-changing-roles). Players can review a backup on the next link. **Stop** remains immediate and leaves device copies alone. A player with the live table still open can try **My notes → Files** in that tab before reloading. An unavailable invite page explains what to do without echoing the invitation.
+Each address has a separate notebook for a remote player. Before replacing a link, let players [save a backup and any unfinished text](../api/device-storage.md#before-joining-a-new-link-or-changing-roles). Players can review a backup on the next link. **Stop** remains immediate and leaves device copies alone. A player with the live table still open can try **My notes → Files** in that tab before reloading. An unavailable invite page explains what to do without echoing the invitation.
 
 When several players share an internet connection, they also share per-IP limits. Each one-minute window has three independent allowances.
 
@@ -57,11 +68,26 @@ When several players share an internet connection, they also share per-IP limits
 | Campaign snapshot, call state, character claims, transfers and worlds (GET or HEAD only) | 120 |
 | All other traffic, including sign-in, invites, WebSocket connections, chat and table actions | 120 |
 
+A WebSocket that sends more than 600 messages in ten seconds is closed.
+
+Sign-in limits apply to each player separately. The relay gives the desktop an anonymous identifier for each network, derived with a key unique to the table, and never the address itself. The desktop accepts it only from a relay that replaces any value the browser sent, then signs it for its own API. Without this support, as with an older relay, all remote players share the desktop’s sign-in allowance.
+
 Ordinary campaign refreshes leave room for the group’s next chat message or token move. Limits on simultaneous transfers, bytes, sockets and the host API still apply. Update a self-hosted Worker along with the desktop app to get these limits and preserve text WebSocket frames. The web client also reads events from older relays.
 
 The desktop validates the assigned public address against the configured relay origin and table slug. Browser requests for the page, assets, API and WebSocket stay under `/t/{slug}/`. The tunnel checks a supplied browser origin before translating it for the local web server. It scopes session cookies to the publication path and preserves HttpOnly and Secure protections on HTTPS. A public deployment requires HTTPS.
 
-Each publication has separate session, selection, draft and pending message keys. The offline worker and install manifest are disabled on relay paths. These measures prevent accidental collisions between tables. All paths on a relay domain still share a browser origin. Operate a relay only with trusted host software, and use separate origins when tenants need isolation from one another’s scripts.
+Each publication has separate session, selection, draft and pending message keys. The offline worker and install manifest are disabled on relay paths. These measures prevent accidental collisions between tables. 
+
+### Give each table its own origin
+
+By default, all tables on a relay share one browser origin, so a modified host could run scripts that read what a player saved from another table. If people you do not know can host on your relay, turn on isolated origins:
+
+1. Create a wildcard DNS record and TLS certificate for the table host names, for example `*.play.example.org`. Cloudflare’s free certificate covers one level below the zone, so `*.example.org` needs no extra certificate and `*.share.example.org` does.
+2. Add a Worker route for the same wildcard.
+3. Set `PUBLIC_TABLE_ORIGIN` to `https://{table}.play.example.org`. It must be the relay’s own host name or a parent domain, with `{table}` as the first label.
+4. Update desktop hosts first. Older versions refuse an address outside `/t/`.
+
+Each table then has its own storage, cookies and offline support, and the shared origin no longer serves table pages. Links from before the change redirect to the new address. Players sign in again there, and notes saved under the shared origin stay in that browser’s storage, so ask players to export them first.
 
 To package the desktop app locally, run these commands from the repository root. The `dist` script builds the app and its workspace dependencies before packaging.
 

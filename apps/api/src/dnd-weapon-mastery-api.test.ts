@@ -95,6 +95,7 @@ function route(actor: Actor): string {
 }
 
 async function prepareUntil(
+  store: MemoryStateStore,
   app: Awaited<ReturnType<typeof buildApp>>,
   actor: Actor,
   prefix: string,
@@ -103,6 +104,8 @@ async function prepareUntil(
   headers: Record<string, string> = gm,
 ): Promise<ReturnType<typeof app.inject> extends Promise<infer T> ? T : never> {
   for (let attempt = 0; attempt < 60; attempt += 1) {
+    // The table keeps reviewed dice, so another review alone can't change a miss.
+    store.state.diceReviews = [];
     const response = await app.inject({ method: "POST", url: route(actor), headers: { ...headers, "idempotency-key": `${prefix}:prepare:${attempt}` }, payload: { ...payload, expectedUpdatedAt: actor.updatedAt, prepare: true, commit: false } });
     expect(response.statusCode, response.body).toBe(200);
     if (response.json().resolution?.weaponMastery?.status === status) return response as never;
@@ -166,7 +169,7 @@ describe("Weapon Mastery prepared-action API", () => {
     const { source, target, weapons, combat } = fixtures(store, ["vex", "sap"]);
     const app = await buildApp({ store });
     try {
-      const preparedResponse = await prepareUntil(app, source, "mastery:vex", { rollId: `item-${weapons.get("vex")!.id}-attack`, targetActorId: target.id, weaponMastery: { use: true, damageDealt: true } }, "applied");
+      const preparedResponse = await prepareUntil(store, app, source, "mastery:vex", { rollId: `item-${weapons.get("vex")!.id}-attack`, targetActorId: target.id, weaponMastery: { use: true, damageDealt: true } }, "applied");
       const prepared = preparedResponse.json() as PreparedAction;
       expect(preparedResponse.json().resolution).toMatchObject({ weaponMastery: { property: "vex", capability: "automatic", status: "applied", targetActorId: target.id }, auditEvents: expect.arrayContaining([expect.objectContaining({ code: "weapon-mastery.vex.applied" })]) });
       const committed = await commit(app, source, "mastery:vex", prepared);
@@ -199,7 +202,7 @@ describe("Weapon Mastery prepared-action API", () => {
     const { source, target, weapons, targetWeapon, combat } = fixtures(store, ["sap", "slow"]);
     const app = await buildApp({ store });
     try {
-      const sapPrepared = await prepareUntil(app, source, "mastery:sap", { rollId: `item-${weapons.get("sap")!.id}-attack`, targetActorId: target.id, weaponMastery: { use: true } }, "applied");
+      const sapPrepared = await prepareUntil(store, app, source, "mastery:sap", { rollId: `item-${weapons.get("sap")!.id}-attack`, targetActorId: target.id, weaponMastery: { use: true } }, "applied");
       expect((await commit(app, source, "mastery:sap", sapPrepared.json() as PreparedAction)).statusCode).toBe(200);
       const targetWithSap = store.state.actors.find((candidate) => candidate.id === target.id)!;
       combat.turnIndex = 1;
@@ -213,7 +216,7 @@ describe("Weapon Mastery prepared-action API", () => {
       combat.turnIndex = 0;
       combat.updatedAt = nextRevision(combat.updatedAt);
       const currentSource = store.state.actors.find((candidate) => candidate.id === source.id)!;
-      const slowPrepared = await prepareUntil(app, currentSource, "mastery:slow", { rollId: `item-${weapons.get("slow")!.id}-attack`, targetActorId: target.id, weaponMastery: { use: true, damageDealt: true } }, "applied");
+      const slowPrepared = await prepareUntil(store, app, currentSource, "mastery:slow", { rollId: `item-${weapons.get("slow")!.id}-attack`, targetActorId: target.id, weaponMastery: { use: true, damageDealt: true } }, "applied");
       expect((await commit(app, currentSource, "mastery:slow", slowPrepared.json() as PreparedAction)).statusCode).toBe(200);
       const slowedSheet = await app.inject({ method: "GET", url: `/api/v1/campaigns/${source.campaignId}/systems/${source.systemId}/actors/${target.id}/sheet`, headers: gm });
       expect(slowedSheet.json().data).toMatchObject({ effectiveSpeed: 20, speedDetails: { weaponMasteryPenalty: -10 } });
@@ -237,7 +240,7 @@ describe("Weapon Mastery prepared-action API", () => {
       expect(unresolved.statusCode, unresolved.body).toBe(200);
       expect(unresolved.json().resolution).toMatchObject({ weaponMastery: { status: "choice-required", save: { ability: "constitution", dc: 14 } }, pendingSaves: [expect.objectContaining({ actorId: target.id, requiredForCommit: true })] });
 
-      const preparedResponse = await prepareUntil(app, source, "mastery:topple", { rollId: `item-${weapons.get("topple")!.id}-attack`, targetActorId: target.id, weaponMastery: { use: true }, saveOutcomes: { [target.id]: "failure" } }, "applied");
+      const preparedResponse = await prepareUntil(store, app, source, "mastery:topple", { rollId: `item-${weapons.get("topple")!.id}-attack`, targetActorId: target.id, weaponMastery: { use: true }, saveOutcomes: { [target.id]: "failure" } }, "applied");
       expect(preparedResponse.json().resolution.conditions).toContainEqual(expect.objectContaining({ actorId: target.id, conditionId: "prone" }));
       const committed = await commit(app, source, "mastery:topple", preparedResponse.json() as PreparedAction);
       expect(committed.statusCode, committed.body).toBe(200);
@@ -262,7 +265,7 @@ describe("Weapon Mastery prepared-action API", () => {
       expect(first.statusCode, first.body).toBe(200);
       expect((await commit(app, nickFixture.source, "mastery:nick:first", first.json() as PreparedAction)).statusCode).toBe(200);
       const currentSource = nickStore.state.actors.find((candidate) => candidate.id === nickFixture.source.id)!;
-      const nick = await prepareUntil(app, currentSource, "mastery:nick", { rollId: `item-${nickFixture.weapons.get("nick")!.id}-attack`, targetActorId: nickFixture.target.id, weaponMastery: { use: true, nickExtraAttack: true } }, "applied");
+      const nick = await prepareUntil(nickStore, app, currentSource, "mastery:nick", { rollId: `item-${nickFixture.weapons.get("nick")!.id}-attack`, targetActorId: nickFixture.target.id, weaponMastery: { use: true, nickExtraAttack: true } }, "applied");
       expect(nick.json().resolution).toMatchObject({ action: { kind: "action", ledger: { actionsUsed: 1 } }, weaponMastery: { property: "nick", status: "applied" } });
       expect((await commit(app, currentSource, "mastery:nick", nick.json() as PreparedAction)).statusCode).toBe(200);
       const duplicate = await app.inject({ method: "POST", url: route(nickStore.state.actors.find((candidate) => candidate.id === currentSource.id)!), headers: { ...gm, "idempotency-key": "mastery:nick:duplicate" }, payload: { rollId: `item-${nickFixture.weapons.get("nick")!.id}-attack`, targetActorId: nickFixture.target.id, weaponMastery: { use: true, nickExtraAttack: true }, expectedUpdatedAt: nickStore.state.actors.find((candidate) => candidate.id === currentSource.id)!.updatedAt, prepare: true, commit: false } });
@@ -279,7 +282,7 @@ describe("Weapon Mastery prepared-action API", () => {
       const missingGeometry = await app.inject({ method: "POST", url: route(spatial.source), headers: gm, payload: { rollId: `item-${spatial.weapons.get("cleave")!.id}-attack`, targetActorId: spatial.target.id, weaponMastery: { use: true, secondaryTargetActorId: spatial.secondary.id }, commit: false } });
       expect(missingGeometry.statusCode).toBe(200);
       expect(missingGeometry.json().resolution.weaponMastery).toMatchObject({ status: "choice-required", geometry: { inferred: false, confirmedByUser: false } });
-      const cleave = await prepareUntil(app, spatial.source, "mastery:cleave", { rollId: `item-${spatial.weapons.get("cleave")!.id}-attack`, targetActorId: spatial.target.id, weaponMastery: { use: true, secondaryTargetActorId: spatial.secondary.id, geometryConfirmed: true } }, "applied");
+      const cleave = await prepareUntil(spatialStore, app, spatial.source, "mastery:cleave", { rollId: `item-${spatial.weapons.get("cleave")!.id}-attack`, targetActorId: spatial.target.id, weaponMastery: { use: true, secondaryTargetActorId: spatial.secondary.id, geometryConfirmed: true } }, "applied");
       expect(cleave.json().rolls).toEqual(expect.arrayContaining([expect.objectContaining({ targetActorId: spatial.target.id }), expect.objectContaining({ targetActorId: spatial.secondary.id })]));
       expect(cleave.json().resolution.weaponMastery).toMatchObject({ secondaryTargetActorId: spatial.secondary.id, secondaryAttack: { targetActorId: spatial.secondary.id, geometryConfirmed: true }, geometry: { inferred: false, confirmedByUser: true } });
       expect((await commit(app, spatial.source, "mastery:cleave", cleave.json() as PreparedAction)).statusCode).toBe(200);
@@ -287,7 +290,7 @@ describe("Weapon Mastery prepared-action API", () => {
       spatial.combat.round = 2;
       spatial.combat.updatedAt = nextRevision(spatial.combat.updatedAt);
       const currentSource = spatialStore.state.actors.find((candidate) => candidate.id === spatial.source.id)!;
-      const push = await prepareUntil(app, currentSource, "mastery:push", { rollId: `item-${spatial.weapons.get("push")!.id}-attack`, targetActorId: spatial.target.id, weaponMastery: { use: true, geometryConfirmed: true, pushDistanceFeet: 10 } }, "manual-step");
+      const push = await prepareUntil(spatialStore, app, currentSource, "mastery:push", { rollId: `item-${spatial.weapons.get("push")!.id}-attack`, targetActorId: spatial.target.id, weaponMastery: { use: true, geometryConfirmed: true, pushDistanceFeet: 10 } }, "manual-step");
       expect(push.json().resolution).toMatchObject({ weaponMastery: { capability: "manual", status: "manual-step", geometry: { inferred: false, distanceFeet: 10 } }, auditEvents: expect.arrayContaining([expect.objectContaining({ code: "weapon-mastery.push.declared" })]) });
       expect(push.json().resolution.actorUpdates).not.toContainEqual(expect.objectContaining({ actorId: spatial.target.id }));
     } finally {
@@ -302,7 +305,7 @@ describe("Weapon Mastery prepared-action API", () => {
     const targetBefore = structuredClone(target.data);
     const app = await buildApp({ store });
     try {
-      const prepared = await prepareUntil(app, source, "mastery:sap:player", { rollId: `item-${weapons.get("sap")!.id}-attack`, targetActorId: target.id, weaponMastery: { use: true } }, "applied", player);
+      const prepared = await prepareUntil(store, app, source, "mastery:sap:player", { rollId: `item-${weapons.get("sap")!.id}-attack`, targetActorId: target.id, weaponMastery: { use: true } }, "applied", player);
       const committed = await commit(app, source, "mastery:sap:player", prepared.json() as PreparedAction, player);
 
       expect(committed.statusCode, committed.body).toBe(200);

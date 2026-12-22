@@ -1,26 +1,26 @@
-import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { closeWorkspaceDialogState } from "./workspace-ui-constants.js";
+import { readUiSource } from "./source-text.js";
 
-const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8").replace(/\r\n/g, "\n");
-const pluginSource = readFileSync(resolve(__dirname, "campaign-plugin-actions.ts"), "utf8").replace(/\r\n/g, "\n");
-const actorActionsSource = readFileSync(resolve(__dirname, "use-actor-actions.ts"), "utf8").replace(/\r\n/g, "\n");
-const soundboardSource = readFileSync(resolve(__dirname, "use-soundboard.ts"), "utf8").replace(/\r\n/g, "\n");
-const tokenSource = readFileSync(resolve(__dirname, "use-token-mutations.ts"), "utf8").replace(/\r\n/g, "\n");
-const compendiumSource = readFileSync(resolve(__dirname, "use-actor-compendium.ts"), "utf8").replace(/\r\n/g, "\n");
-const characterCreationSource = readFileSync(resolve(__dirname, "use-character-creation.tsx"), "utf8").replace(/\r\n/g, "\n");
-const inventorySource = readFileSync(resolve(__dirname, "use-inventory-actions.ts"), "utf8").replace(/\r\n/g, "\n");
-const sceneFieldsSource = readFileSync(resolve(__dirname, "scene-manager-fields.tsx"), "utf8").replace(/\r\n/g, "\n");
-const accountSource = readFileSync(resolve(__dirname, "use-account-settings.tsx"), "utf8").replace(/\r\n/g, "\n");
-const sessionEntrySource = readFileSync(resolve(__dirname, "use-session-entry.tsx"), "utf8").replace(/\r\n/g, "\n");
-const credentialsSource = readFileSync(resolve(__dirname, "use-session-credentials.ts"), "utf8").replace(/\r\n/g, "\n");
-const workspaceAdminSource = readFileSync(resolve(__dirname, "use-workspace-admin.tsx"), "utf8").replace(/\r\n/g, "\n");
-const requestsSource = readFileSync(resolve(__dirname, "use-workspace-requests.ts"), "utf8").replace(/\r\n/g, "\n");
-const apiSource = readFileSync(resolve(__dirname, "api.ts"), "utf8").replace(/\r\n/g, "\n");
-const adminSource = readFileSync(resolve(__dirname, "admin-panel.tsx"), "utf8").replace(/\r\n/g, "\n");
-const adminPluginClientSource = readFileSync(resolve(__dirname, "admin-plugin-client.ts"), "utf8").replace(/\r\n/g, "\n");
-const workspaceBoundActionSource = readFileSync(resolve(__dirname, "workspace-bound-action.ts"), "utf8").replace(/\r\n/g, "\n");
+const appSource = readUiSource(resolve(__dirname, "App.tsx"), "utf8").replace(/\r\n/g, "\n");
+const pluginSource = readUiSource(resolve(__dirname, "campaign-plugin-actions.ts"), "utf8").replace(/\r\n/g, "\n");
+const actorActionsSource = readUiSource(resolve(__dirname, "use-actor-actions.ts"), "utf8").replace(/\r\n/g, "\n");
+const soundboardSource = readUiSource(resolve(__dirname, "use-soundboard.ts"), "utf8").replace(/\r\n/g, "\n");
+const tokenSource = readUiSource(resolve(__dirname, "use-token-mutations.ts"), "utf8").replace(/\r\n/g, "\n");
+const compendiumSource = readUiSource(resolve(__dirname, "use-actor-compendium.ts"), "utf8").replace(/\r\n/g, "\n");
+const characterCreationSource = readUiSource(resolve(__dirname, "use-character-creation.tsx"), "utf8").replace(/\r\n/g, "\n");
+const inventorySource = readUiSource(resolve(__dirname, "use-inventory-actions.ts"), "utf8").replace(/\r\n/g, "\n");
+const sceneFieldsSource = readUiSource(resolve(__dirname, "scene-manager-fields.tsx"), "utf8").replace(/\r\n/g, "\n");
+const accountSource = readUiSource(resolve(__dirname, "use-account-settings.tsx"), "utf8").replace(/\r\n/g, "\n");
+const sessionEntrySource = readUiSource(resolve(__dirname, "use-session-entry.tsx"), "utf8").replace(/\r\n/g, "\n");
+const credentialsSource = readUiSource(resolve(__dirname, "use-session-credentials.ts"), "utf8").replace(/\r\n/g, "\n");
+const workspaceAdminSource = readUiSource(resolve(__dirname, "use-workspace-admin.tsx"), "utf8").replace(/\r\n/g, "\n");
+const requestsSource = readUiSource(resolve(__dirname, "use-workspace-requests.ts"), "utf8").replace(/\r\n/g, "\n");
+const apiSource = readUiSource(resolve(__dirname, "api.ts"), "utf8").replace(/\r\n/g, "\n");
+const adminSource = readUiSource(resolve(__dirname, "admin-panel.tsx"), "utf8").replace(/\r\n/g, "\n");
+const adminPluginClientSource = readUiSource(resolve(__dirname, "admin-plugin-client.ts"), "utf8").replace(/\r\n/g, "\n");
+const workspaceBoundActionSource = readUiSource(resolve(__dirname, "workspace-bound-action.ts"), "utf8").replace(/\r\n/g, "\n");
 
 describe("workspace-bound async operations", () => {
   it("aborts registered work and drops results from an old campaign or user", () => {
@@ -39,7 +39,7 @@ describe("workspace-bound async operations", () => {
     expect(workspaceAdminSource).toContain('setAdminStatus("Admin idle");');
     expect(workspaceAdminSource).toContain("setAdminSnapshot(undefined);");
     expect(appSource).toContain("tableAssets.reset();");
-    const assets = readFileSync(resolve(__dirname, "use-table-assets.ts"), "utf8");
+    const assets = readUiSource(resolve(__dirname, "use-table-assets.ts"), "utf8");
     const reset = assets.slice(assets.indexOf("function reset()"), assets.indexOf("async function uploadMap"));
     expect(reset).toContain("setFailedAssetUpload(undefined);");
     expect(reset).toContain('setAssetStatus("No asset action this session");');

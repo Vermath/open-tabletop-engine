@@ -1,15 +1,15 @@
-import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { readUiSource } from "./source-text.js";
 
-const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8");
-const sceneFieldsSource = readFileSync(resolve(__dirname, "scene-manager-fields.tsx"), "utf8");
-const setupFlowSource = readFileSync(resolve(__dirname, "use-campaign-setup.tsx"), "utf8");
-const peopleSource = readFileSync(resolve(__dirname, "use-campaign-people.tsx"), "utf8");
-const setupSource = readFileSync(resolve(__dirname, "campaign-setup-steps.tsx"), "utf8");
-const backgroundCalibrationSource = readFileSync(resolve(__dirname, "scene-background-calibration.ts"), "utf8");
-const journalPanelSource = readFileSync(resolve(__dirname, "journal-panel.tsx"), "utf8");
-const stylesSource = readFileSync(resolve(__dirname, "styles.css"), "utf8");
+const appSource = readUiSource(resolve(__dirname, "App.tsx"), "utf8");
+const sceneFieldsSource = readUiSource(resolve(__dirname, "scene-manager-fields.tsx"), "utf8");
+const setupFlowSource = readUiSource(resolve(__dirname, "use-campaign-setup.tsx"), "utf8");
+const peopleSource = readUiSource(resolve(__dirname, "use-campaign-people.tsx"), "utf8");
+const setupSource = readUiSource(resolve(__dirname, "campaign-setup-steps.tsx"), "utf8");
+const backgroundCalibrationSource = readUiSource(resolve(__dirname, "scene-background-calibration.ts"), "utf8");
+const journalPanelSource = readUiSource(resolve(__dirname, "journal-panel.tsx"), "utf8");
+const stylesSource = readUiSource(resolve(__dirname, "styles.css"), "utf8");
 
 describe("first-session onboarding", () => {
   it("opts the setup wizard into API starter content by default", () => {
@@ -78,7 +78,7 @@ describe("first-session onboarding", () => {
   });
 
   it("makes map upload a recoverable background-to-calibration workflow", () => {
-    const assets = readFileSync(resolve(__dirname, "use-table-assets.ts"), "utf8");
+    const assets = readUiSource(resolve(__dirname, "use-table-assets.ts"), "utf8");
     expect(assets).toContain('throw new Error("Select a scene before uploading a map.")');
     expect(assets).toContain("await uploadAssetToLibrary(file, true");
     expect(assets).toContain("uploadPreparedSceneMap({ scene: currentSceneForMutation(backgroundScene)");

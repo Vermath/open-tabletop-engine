@@ -5,7 +5,7 @@ import {
   dnd5eGreatWeaponBonus, dnd5eSrdNaturalD20FromRollTerms, resolveDnd5eSrdAction,
 } from "@open-tabletop/system-sdk";
 import { resolveDamageBatch } from "./dnd-damage-batch.js";
-import { rollFormulaWithFairness } from "./fair-dice.js";
+import { heldDice } from "./held-dice.js";
 import { OpportunityError, changedOpportunity, type OpportunityContext } from "./opportunity-context.js";
 import { isRecord } from "./route-input.js";
 import { hashStableJson } from "./stable-json.js";
@@ -25,6 +25,7 @@ export function resolveOpportunity(
   if (!selected) throw new OpportunityError("Choose an available melee attack.");
   const { actor, strike } = selected;
   const dice: DiceRoll[] = [];
+  const held = heldDice(store, { actor, purpose: "opportunity" });
   function roll(formula: string, label: string) {
     if (review.result) {
       const prior = entry.dice[dice.length];
@@ -32,7 +33,7 @@ export function resolveOpportunity(
       dice.push(prior);
       return prior;
     }
-    const { rolled, fairness } = rollFormulaWithFairness(formula);
+    const { rolled, fairness } = held.roll(formula);
     const value = createTimestamped("roll", {
       userId, campaignId, formula, label, terms: rolled.terms, total: rolled.total, fairness, visibility: "whisper" as const,
     });

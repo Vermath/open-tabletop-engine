@@ -1,15 +1,15 @@
-import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { readUiSource } from "./source-text.js";
 
-const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8");
-const actorPanelSource = readFileSync(resolve(__dirname, "actor-panel.tsx"), "utf8");
-const actorPlacementTraySource = readFileSync(resolve(__dirname, "actor-placement-tray.tsx"), "utf8");
-const sceneCanvasSource = readFileSync(resolve(__dirname, "scene-canvas.tsx"), "utf8");
-const tokenMotionSource = readFileSync(resolve(__dirname, "board-token-motion.ts"), "utf8");
-const tokenGeometrySource = readFileSync(resolve(__dirname, "board-token-geometry.ts"), "utf8");
-const boardTokenSource = readFileSync(resolve(__dirname, "board-token.tsx"), "utf8");
-const stylesSource = readFileSync(resolve(__dirname, "styles.css"), "utf8");
+const appSource = readUiSource(resolve(__dirname, "App.tsx"), "utf8");
+const actorPanelSource = readUiSource(resolve(__dirname, "actor-panel.tsx"), "utf8");
+const actorPlacementTraySource = readUiSource(resolve(__dirname, "actor-placement-tray.tsx"), "utf8");
+const sceneCanvasSource = readUiSource(resolve(__dirname, "scene-canvas.tsx"), "utf8");
+const tokenMotionSource = readUiSource(resolve(__dirname, "board-token-motion.ts"), "utf8");
+const tokenGeometrySource = readUiSource(resolve(__dirname, "board-token-geometry.ts"), "utf8");
+const boardTokenSource = readUiSource(resolve(__dirname, "board-token.tsx"), "utf8");
+const stylesSource = readUiSource(resolve(__dirname, "styles.css"), "utf8");
 
 describe("actor panel layout", () => {
   it("keeps dense actor and token details collapsed in the inspector and exposes a wide sheet surface", () => {

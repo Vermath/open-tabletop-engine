@@ -13,6 +13,7 @@ import { ConsumableControls, type DoseControls } from "./consumable-controls.js"
 import { DndSpellPreparationPanel, type SpellPreparationOptions } from "./dnd-spell-preparation-panel.js";
 
 import { loadoutFilters, type ActorLoadoutFilter } from "./actor-sheet-preferences.js";
+import { t } from "./i18n.js";
 
 export type { ActorLoadoutFilter } from "./actor-sheet-preferences.js";
 export interface ActorAttunementChangeOptions { breakCurse?: boolean; overrideReason?: string }
@@ -79,7 +80,7 @@ export function ActorLoadoutPanel(props: ActorLoadoutPanelProps) {
     .map((item) => [item.id, item.updatedAt])) : "", [actor.id, actor.systemId, items, Boolean(commerce)]);
   if (!commerce) return <LoadoutItems {...props} />;
   // The inspector and its Spellbook trigger stay mounted while the inventory loads.
-  return <DeferredPanel label="Loadout">
+  return <DeferredPanel label={t("Loadout")}>
     <LazyDndInventoryCommercePanel
       {...commerce}
       campaignId={actor.campaignId}
@@ -244,7 +245,7 @@ function LoadoutItems({
   return (
     <section
       className={`operator-section ${itemDropActive ? "drop-active" : ""}`}
-      aria-label="Actor loadout sheet"
+      aria-label={t("Actor loadout sheet")}
       aria-busy={mutationPending}
       onDragEnter={(event) => {
         if (!canUpdateActor || mutationPending || !hasItemDropData(event.dataTransfer)) return;
@@ -263,25 +264,25 @@ function LoadoutItems({
       onDrop={handleDrop}
     >
       <div className="operator-heading">
-        <div className="section-title">Loadout</div>
-        <strong>{formatNumber(actorItems.length)} items</strong>
+        <div className="section-title">{t("Loadout")}</div>
+        <strong>{t("{0} items", formatNumber(actorItems.length))}</strong>
       </div>
       {gear && <GearSummary gear={gear} />}
       {operation && (
         <div className="import-status" role={operation.kind === "error" ? "alert" : "status"} aria-live={operation.kind === "error" ? "assertive" : "polite"}>
-          <strong>{operation.kind === "error" ? "Loadout update failed" : "Loadout update"}</strong>
+          <strong>{operation.kind === "error" ? t("Loadout update failed") : t("Loadout update")}</strong>
           <span>{operation.message}</span>
           {operation.retry && (
             <button className="ghost-button small" type="button" onClick={retryOperation}>
-              Retry
+              {t("Retry")}
             </button>
           )}
         </div>
       )}
       {unassignedItems.length > 0 && (
-        <div className="operator-row tool-call-row" aria-label="Assign item to actor">
-          <select ref={assignItemRef} aria-label="Unassigned item" value={selectedAssignableItem?.id ?? ""} onChange={(event) => setAssignItemId(event.target.value)}>
-            <option value="">Select loose item</option>
+        <div className="operator-row tool-call-row" aria-label={t("Assign item to actor")}>
+          <select ref={assignItemRef} aria-label={t("Unassigned item")} value={selectedAssignableItem?.id ?? ""} onChange={(event) => setAssignItemId(event.target.value)}>
+            <option value="">{t("Select loose item")}</option>
             {unassignedItems.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.name}
@@ -300,20 +301,20 @@ function LoadoutItems({
               });
             }}
           >
-            <Plus size={14} /> Assign selected item
+            <Plus size={14} /> {t("Assign selected item")}
           </button>
         </div>
       )}
       {unassignedItems.length > 0 && (
-        <div className="loose-item-tray" aria-label="Loose item drag tray">
+        <div className="loose-item-tray" aria-label={t("Loose item drag tray")}>
           {unassignedItems.map((item) => (
             <button
               className="loose-item-chip"
               key={item.id}
               type="button"
               draggable={allowLoose && !mutationPending}
-              aria-label={`Drag ${item.name} to actor loadout`}
-              title={allowLoose ? "Drag item onto the loadout sheet" : "Requires actor.update"}
+              aria-label={t("Drag {0} to actor loadout", item.name)}
+              title={allowLoose ? t("Drag item onto the loadout sheet") : t("Requires actor.update")}
               disabled={!allowLoose || mutationPending}
               onDragStart={(event) => writeItemDropData(event.dataTransfer, item)}
             >
@@ -323,35 +324,35 @@ function LoadoutItems({
           ))}
         </div>
       )}
-      <div className="asset-pressure-list" role="region" aria-label="Inventory management">
+      <div className="asset-pressure-list" role="region" aria-label={t("Inventory management")}>
         <div className="admin-form-grid">
           <label>
-            <span>Search</span>
-            <input aria-label="Inventory search" value={search} placeholder="Item, type, category" onChange={(event) => onSearchChange(event.target.value)} />
+            <span>{t("Search")}</span>
+            <input aria-label={t("Inventory search")} value={search} placeholder={t("Item, type, category")} onChange={(event) => onSearchChange(event.target.value)} />
           </label>
           <label>
-            <span>Filter</span>
-            <select aria-label="Inventory filter" value={filter} onChange={(event) => onFilterChange(event.target.value as ActorLoadoutFilter)}>
+            <span>{t("Filter")}</span>
+            <select aria-label={t("Inventory filter")} value={filter} onChange={(event) => onFilterChange(event.target.value as ActorLoadoutFilter)}>
               {Object.entries(loadoutFilters).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </label>
         </div>
         <div className="admin-meta">
-          <span>{formatNumber(filteredActorItems.length)} shown</span>
-          <span>{formatNumber(inventory.length)} gear</span>
+          <span>{t("{0} shown", formatNumber(filteredActorItems.length))}</span>
+          <span>{t("{0} gear", formatNumber(inventory.length))}</span>
           <span>{formatNumber(actorItems.filter((item) => recordValue(item.data).quantity !== undefined).length)} consumables</span>
-          <span>{formatNumber(magic.length)} magic</span>
+          <span>{t("{0} magic", formatNumber(magic.length))}</span>
         </div>
-        {actorItems.length > 0 && filteredActorItems.length === 0 && <div className="empty-state compact">No loadout items match the current search and filter.</div>}
+        {actorItems.length > 0 && filteredActorItems.length === 0 && <div className="empty-state compact">{t("No loadout items match the current search and filter.")}</div>}
         <div className="button-row">
           <button
             className="ghost-button"
             type="button"
             disabled={!canUpdateActor || mutationPending || readyableGear.length === 0}
-            title={actor.systemId === "dnd-5e-srd" ? "Equip weapons individually using their Equipped checkboxes." : undefined}
+            title={actor.systemId === "dnd-5e-srd" ? t("Equip weapons individually using their Equipped checkboxes.") : undefined}
             onClick={() => void runOperation("Ready carried gear", () => Promise.all(readyableGear.map((item) => updateItemData(item, { equipped: true }))).then(() => undefined))}
           >
-            <Check size={14} /> Ready carried gear
+            <Check size={14} /> {t("Ready carried gear")}
           </button>
           {actor.systemId !== "dnd-5e-srd" && (
             <button
@@ -360,7 +361,7 @@ function LoadoutItems({
               disabled={!canUpdateActor || mutationPending || preparableMagic.length === 0}
               onClick={() => void runOperation("Prepare magic", () => Promise.all(preparableMagic.map((item) => updateItemData(item, { prepared: true }))).then(() => undefined))}
             >
-              <WandSparkles size={14} /> Prepare magic
+              <WandSparkles size={14} /> {t("Prepare magic")}
             </button>
           )}
         </div>
@@ -377,10 +378,10 @@ function LoadoutItems({
       )}
       {gear && canUpdateActor && (
         <div className={`gear-drop-root ${dragging && gearDrop(layout, dragging) ? "gear-drop-target" : ""}`}
-          onDrop={(event) => handleDrop(event)}>Drop a packed item here to carry it directly</div>
+          onDrop={(event) => handleDrop(event)}>{t("Drop a packed item here to carry it directly")}</div>
       )}
       {actorItems.length === 0 ? (
-        <div className="empty-state compact">No inventory, spells, talents, clues, or rituals on this actor.</div>
+        <div className="empty-state compact">{t("No inventory, spells, talents, clues, or rituals on this actor.")}</div>
       ) : filteredActorItems.length === 0 ? null : (
         filteredActorItems.map((item) => {
           const data = recordValue(item.data);
@@ -403,7 +404,7 @@ function LoadoutItems({
             restrictions.get(item.id) ?? (attunedItemIds.size >= attunement.limit ? "All attunement slots are full." : "") : "";
           const curseBreakReason = curseBreakReasons[item.id] ?? "";
           return (
-            <article id={actorLoadoutItemAnchorId(item.id)} tabIndex={-1} aria-label={`${item.name} loadout item`}
+            <article id={actorLoadoutItemAnchorId(item.id)} tabIndex={-1} aria-label={t("{0} loadout item", item.name)}
               className={`operator-item admin-item ${depth ? "gear-nested" : ""} ${target ? "gear-drop-target" : ""}`}
               style={depth ? { "--gear-depth": depth } as CSSProperties : undefined}
               key={item.id}
@@ -417,20 +418,20 @@ function LoadoutItems({
                 <strong>{itemDisplayLabel(item)}</strong>
               </div>
               <div className="admin-meta">
-                {data.level !== undefined && <span>level {String(data.level)}</span>}
+                {data.level !== undefined && <span>{t("level {0}", String(data.level))}</span>}
                 {data.category !== undefined && <span>{String(data.category)}</span>}
-                {!physicalItem && data.quantity !== undefined && <span>quantity {String(data.quantity)}</span>}
+                {!physicalItem && data.quantity !== undefined && <span>{t("quantity {0}", String(data.quantity))}</span>}
                 <span>{itemPreparedLabel(item)}</span>
                 <span>{itemEquippedLabel(item)}</span>
-                {requiresAttunement && <span>{isAttuned ? "Attuned" : "Attunement required"}</span>}
-                {inactive && <span className="status-warn">Inactive above the limit</span>}
+                {requiresAttunement && <span>{isAttuned ? t("Attuned") : t("Attunement required")}</span>}
+                {inactive && <span className="status-warn">{t("Inactive above the limit")}</span>}
                 {requiresAttunement && typeof data.attunementRequirement === "string" && <span>{data.attunementRequirement}</span>}
               </div>
               <div className="button-row">
                 {isSpellLike && (actor.systemId !== "dnd-5e-srd" || item.type !== "spell") && (
                   <label className="inline-check">
                     <input
-                      aria-label={`${item.name} prepared`}
+                      aria-label={t("{0} prepared", item.name)}
                       type="checkbox"
                       checked={data.prepared !== false}
                       disabled={!canUpdateActor || mutationPending || data.alwaysPrepared === true}
@@ -439,35 +440,35 @@ function LoadoutItems({
                         void runOperation(`${checked ? "Prepare" : "Unprepare"} ${item.name}`, () => updateItemData(item, { prepared: checked }));
                       }}
                     />
-                    <span>{data.alwaysPrepared === true ? "Always prepared" : "Prepared"}</span>
+                    <span>{data.alwaysPrepared === true ? t("Always prepared") : t("Prepared")}</span>
                   </label>
                 )}
                 {isGearLike && (
                   <label className="inline-check">
                     <input
-                      aria-label={`${item.name} equipped`}
+                      aria-label={t("{0} equipped", item.name)}
                       aria-describedby={choiceHintId}
                       type="checkbox"
                       checked={isItemEquipped(item) && !emptyGear}
                       disabled={!canUpdateActor || mutationPending || emptyGear}
                       onChange={(event) => void setEquipped(event.currentTarget.checked)}
                     />
-                    <span>Equipped</span>
+                    <span>{t("Equipped")}</span>
                   </label>
                 )}
                 {choiceHintId && (
                   <>
-                    <button className="ghost-button" type="button" aria-label={`Stow ${item.name}`} aria-describedby={choiceHintId}
-                      disabled={!canUpdateActor || mutationPending} onClick={() => void setEquipped(false)}>Stow</button>
-                    <small id={choiceHintId}>Passive bonuses may still apply. Stow to turn them off.</small>
+                    <button className="ghost-button" type="button" aria-label={t("Stow {0}", item.name)} aria-describedby={choiceHintId}
+                      disabled={!canUpdateActor || mutationPending} onClick={() => void setEquipped(false)}>{t("Stow")}</button>
+                    <small id={choiceHintId}>{t("Passive bonuses may still apply. Stow to turn them off.")}</small>
                   </>
                 )}
                 {!commerce && data.quantity !== undefined && (
                   <label>
-                    <span>Qty</span>
+                    <span>{t("Qty")}</span>
                     <input
                       key={`${item.id}:${item.updatedAt}:${String(data.quantity)}`}
-                      aria-label={`${item.name} quantity`}
+                      aria-label={t("{0} quantity", item.name)}
                       type="number"
                       min={0}
                       defaultValue={numericValue(data.quantity, 1)}
@@ -490,7 +491,7 @@ function LoadoutItems({
                       disabled={!canUpdateActor || mutationPending || numericValue(data.quantity, 1) <= 0}
                       onClick={() => void runOperation(`Spend one ${item.name}`, () => updateItemData(item, { quantity: Math.max(0, Math.floor(numericValue(data.quantity, 1) - 1)) }))}
                     >
-                      <Eraser size={14} /> Spend one
+                      <Eraser size={14} /> {t("Spend one")}
                     </button>
                     <button
                       className="ghost-button"
@@ -498,7 +499,7 @@ function LoadoutItems({
                       disabled={!canUpdateActor || mutationPending}
                       onClick={() => void runOperation(`Add one ${item.name}`, () => updateItemData(item, { quantity: Math.max(0, Math.floor(numericValue(data.quantity, 1) + 1)) }))}
                     >
-                      <Plus size={14} /> Add one
+                      <Plus size={14} /> {t("Add one")}
                     </button>
                   </>
                 )}
@@ -506,22 +507,22 @@ function LoadoutItems({
                   <>
                     {restriction && <span className="status-warn">{restriction}</span>}
                     {restriction && canManageActorRules && (
-                      <label>GM attunement ruling
-                        <input aria-label={`${item.name} attunement override reason`} type="text" maxLength={500} required
-                          value={curseBreakReason} disabled={mutationPending} placeholder="Reason for this exception"
+                      <label>{t("GM attunement ruling")}
+                        <input aria-label={t("{0} attunement override reason", item.name)} type="text" maxLength={500} required
+                          value={curseBreakReason} disabled={mutationPending} placeholder={t("Reason for this exception")}
                           onChange={(event) => setCurseBreakReasons((current) => ({ ...current, [item.id]: event.currentTarget.value }))} />
                       </label>
                     )}
                     {isAttuned && isCursedAttunement && (
                       <label>
-                        <span>Curse-break ruling</span>
+                        <span>{t("Curse-break ruling")}</span>
                         <input
-                          aria-label={`${item.name} curse-break reason`}
+                          aria-label={t("{0} curse-break reason", item.name)}
                           type="text"
                           maxLength={500}
                           value={curseBreakReason}
                           disabled={!canManageActorRules || mutationPending}
-                          placeholder="Remove Curse, equivalent effect, or documented table ruling"
+                          placeholder={t("Remove Curse, equivalent effect, or documented table ruling")}
                           onChange={(event) => setCurseBreakReasons((current) => ({ ...current, [item.id]: event.currentTarget.value }))}
                         />
                       </label>
@@ -538,15 +539,15 @@ function LoadoutItems({
                           : restriction ? { overrideReason: curseBreakReason.trim() } : undefined)
                       )}
                     >
-                      <KeyRound size={14} /> {isAttuned ? isCursedAttunement ? "Break curse & unattune" : "Unattune" : "Attune"}
+                      <KeyRound size={14} /> {isAttuned ? isCursedAttunement ? t("Break curse & unattune") : t("Unattune") : t("Attune")}
                     </button>
                   </>
                 )}
                 {!physicalItem && canUpdateActor && (!commerce || canManageActorRules) && recipients.length > 0 && (
                   <label>
-                    <span>Give to</span>
+                    <span>{t("Give to")}</span>
                     <select
-                      aria-label={`Give ${item.name} to actor`}
+                      aria-label={t("Give {0} to actor", item.name)}
                       defaultValue=""
                       disabled={mutationPending}
                       onChange={(event) => {
@@ -555,7 +556,7 @@ function LoadoutItems({
                         if (nextActor) void runOperation(`Give ${item.name} to ${nextActor.name}`, () => assignItemToActor(item, nextActor));
                       }}
                     >
-                      <option value="">Actor</option>
+                      <option value="">{t("Actor")}</option>
                       {recipients.map((candidate) => (
                         <option key={candidate.id} value={candidate.id}>{candidate.name}</option>
                       ))}

@@ -22,6 +22,7 @@ import { characterDraftStore, type CharacterDraftStore } from "./character-draft
 import type { DraftWriteStatus } from "./local-draft-storage.js";
 import { useModalAccessibility } from "./modal-accessibility.js";
 import { errorMessage, prettyOriginId } from "./sheet-format.js";
+import { t } from "./i18n.js";
 
 
 export type CharacterOriginsInfo = {
@@ -144,7 +145,7 @@ export function CharacterCreatorSpellOptions(props: {
   onSelectionChange(spellId: string, checked: boolean): void;
 }) {
   return (
-    <div className="creator-skill-options" role="group" aria-label={`${props.groupLabel} choices`}>
+    <div className="creator-skill-options" role="group" aria-label={t("{0} choices", props.groupLabel)}>
       {props.spells.map((spell) => {
         const checked = props.selectedSpellIds.includes(spell.id);
         return (
@@ -615,24 +616,24 @@ export function CharacterCreatorDialog(props: CharacterCreatorDialogProps) {
         >
           <header className="creator-header">
             <div>
-              <h2 id="character-draft-recovery-title">Recover character draft?</h2>
+              <h2 id="character-draft-recovery-title">{t("Recover character draft?")}</h2>
               <p id="character-draft-recovery-description">
-                {recoverableDraft?.pending ? "This character may already be in the party. Resume to check the original submission."
+                {recoverableDraft?.pending ? t("This character may already be in the party. Resume to check the original submission.")
                   : recoverableDraft?.planSendUnconfirmed ? unconfirmedPlanNotice
                   : needsCatalog ? originRecoveryNotice
-                  : recoverableDraft ? "A saved character is waiting in this browser. Resume it or discard it and start over."
-                  : storedDraftState.status === "invalid" ? "This saved character did not pass safety validation. It remains stored unchanged until you explicitly discard it."
-                    : storedDraftState.status === "unsupported" ? "This character draft was saved by an unsupported app version. It remains stored unchanged until you open it with a compatible version or explicitly discard it."
-                      : storedDraftState.status === "corrupt" ? "This character draft cannot be parsed. Its original browser value remains stored unchanged until you explicitly discard it."
-                        : "This draft uses a class template that is no longer available. It remains stored unchanged until you explicitly discard it."}
+                  : recoverableDraft ? t("A saved character is waiting in this browser. Resume it or discard it and start over.")
+                  : storedDraftState.status === "invalid" ? t("This saved character did not pass safety validation. It remains stored unchanged until you explicitly discard it.")
+                    : storedDraftState.status === "unsupported" ? t("This character draft was saved by an unsupported app version. It remains stored unchanged until you open it with a compatible version or explicitly discard it.")
+                      : storedDraftState.status === "corrupt" ? t("This character draft cannot be parsed. Its original browser value remains stored unchanged until you explicitly discard it.")
+                        : t("This draft uses a class template that is no longer available. It remains stored unchanged until you explicitly discard it.")}
               </p>
             </div>
-            <button className="icon-button" type="button" aria-label="Close and keep saved character draft" onClick={props.onClose}><X size={16} /></button>
+            <button className="icon-button" type="button" aria-label={t("Close and keep saved character draft")} onClick={props.onClose}><X size={16} /></button>
           </header>
           <div className="creator-body">
             {recoveryError && <p role="alert">{recoveryError}</p>}
-            {editor?.original && <p className="creator-note">Your shared plan is separate. Discarding this local draft takes you back to the shared choices.</p>}
-            {store.legacy && !needsCatalog && <p className="creator-note">This older draft belongs to your account and campaign. Resume to move it to your current seat.</p>}
+            {editor?.original && <p className="creator-note">{t("Your shared plan is separate. Discarding this local draft takes you back to the shared choices.")}</p>}
+            {store.legacy && !needsCatalog && <p className="creator-note">{t("This older draft belongs to your account and campaign. Resume to move it to your current seat.")}</p>}
             {recoverableDraft && !store.legacy && (
               <p className="creator-note">
                 {props.templates.find((template) => template.id === recoverableDraft.templateId)?.name ?? recoverableDraft.templateId}
@@ -649,15 +650,15 @@ export function CharacterCreatorDialog(props: CharacterCreatorDialogProps) {
                 else setRecoveryError("Could not remove this copy. Reopen the creator to review the latest draft.");
               }}
             >
-              Discard draft
+              {t("Discard draft")}
             </button>
-            {needsCatalog && <button type="button" className="ghost-button wide" onClick={props.onClose}>Keep and close</button>}
+            {needsCatalog && <button type="button" className="ghost-button wide" onClick={props.onClose}>{t("Keep and close")}</button>}
             {recoverableDraft && !needsCatalog && (
               <button className="ghost-button wide" type="button" onClick={() => {
                 if (store.resume(recoverableDraft)) setRecoveryDecision("resume");
                 else setRecoveryError("This copy changed or device storage is unavailable. Close and reopen the creator to try again.");
               }}>
-                Resume saved draft
+                {t("Resume saved draft")}
               </button>
             )}
           </footer>
@@ -690,22 +691,22 @@ function CheckCharacterCreation({ name, busy, saved, error, close, check, edit, 
   const ref = useModalAccessibility<HTMLDivElement>(close, { closeOnEscape: !busy && saved });
   return <div className="modal-backdrop" role="presentation">
     <div ref={ref} className="modal-dialog character-creator" role="dialog" aria-modal="true"
-      aria-label="Check character creation" tabIndex={-1}>
-      <header className="creator-header"><h2>Did {name || "your character"} join the party?</h2></header>
+      aria-label={t("Check character creation")} tabIndex={-1}>
+      <header className="creator-header"><h2>Did {name || t("your character")} join the party?</h2></header>
       <div className="creator-body">
-        <p>Check the original submission without creating another character or adding gear twice.</p>
+        <p>{t("Check the original submission without creating another character or adding gear twice.")}</p>
         {error && <p className="creator-error" role="alert">{error}</p>}
-        {!saved && <p role="alert">{reviewing ? "Edits to a player’s plan stay in this tab." : "This browser couldn’t save the submission."} Keep this tab open until you’ve checked the party.</p>}
+        {!saved && <p role="alert">{reviewing ? t("Edits to a player’s plan stay in this tab.") : t("This browser couldn’t save the submission.")} Keep this tab open until you’ve checked the party.</p>}
         <button type="button" className="primary-button wide" disabled={busy} onClick={check}>
-          {busy ? "Checking…" : "Check original submission"}
+          {busy ? t("Checking…") : t("Check original submission")}
         </button>
         <p className="creator-note">{!edit ? originRecoveryNotice
-          : reviewing ? "You can approve this plan only if it’s still waiting for review."
-          : "If the character is missing, choose Edit as new to review the draft before creating a separate character."}</p>
+          : reviewing ? t("You can approve this plan only if it’s still waiting for review.")
+          : t("If the character is missing, choose Edit as new to review the draft before creating a separate character.")}</p>
       </div>
       <footer className="creator-footer">
-        <button type="button" className="ghost-button" disabled={busy} onClick={close}>{saved ? "Keep and close" : "Close without saving"}</button>
-        {edit && <button type="button" className="ghost-button" disabled={busy} onClick={edit}>{reviewing ? "Return to review" : "Edit as new"}</button>}
+        <button type="button" className="ghost-button" disabled={busy} onClick={close}>{saved ? t("Keep and close") : t("Close without saving")}</button>
+        {edit && <button type="button" className="ghost-button" disabled={busy} onClick={edit}>{reviewing ? t("Return to review") : t("Edit as new")}</button>}
       </footer>
     </div>
   </div>;
@@ -732,21 +733,21 @@ function CharacterDraftClosePrompt(props: {
         aria-describedby="character-draft-close-description"
         tabIndex={-1}
       >
-        <h2 id="character-draft-close-title">{props.step === "review" ? "Discard your edits?" : "Keep this character draft?"}</h2>
+        <h2 id="character-draft-close-title">{props.step === "review" ? t("Discard your edits?") : t("Keep this character draft?")}</h2>
         <p id="character-draft-close-description" role={props.step === "choose" ? undefined : "alert"}>
-          {props.step === "review" ? "The player’s shared plan will stay unchanged. Your edits and unsent feedback will be lost."
-            : props.step === "failed" ? "Couldn’t delete the device draft. Check browser storage and retry. Closing now loses any unsaved edits."
-            : props.step === "conflict" ? "Another tab changed the draft. Its copy is safe. Closing now loses your edits in this tab."
-              : "Choose what happens before the creator closes."}
+          {props.step === "review" ? t("The player’s shared plan will stay unchanged. Your edits and unsent feedback will be lost.")
+            : props.step === "failed" ? t("Couldn’t delete the device draft. Check browser storage and retry. Closing now loses any unsaved edits.")
+            : props.step === "conflict" ? t("Another tab changed the draft. Its copy is safe. Closing now loses your edits in this tab.")
+              : t("Choose what happens before the creator closes.")}
         </p>
         <div className="inline-actions">
-          <button className="ghost-button" type="button" onClick={props.onContinue}>Continue editing</button>
+          <button className="ghost-button" type="button" onClick={props.onContinue}>{t("Continue editing")}</button>
           {props.step !== "conflict" && <button className="ghost-button" type="button" onClick={props.onDiscard}>
-            {props.step === "failed" ? "Retry discard" : "Discard and close"}
+            {props.step === "failed" ? t("Retry discard") : t("Discard and close")}
           </button>}
           {props.step !== "review" && (props.step === "choose"
-            ? <button className="ghost-button wide" type="button" onClick={props.onKeep}>Keep draft and close</button>
-            : <button className="ghost-button wide" type="button" onClick={props.onLeave}>Close without saving or deleting</button>)}
+            ? <button className="ghost-button wide" type="button" onClick={props.onKeep}>{t("Keep draft and close")}</button>
+            : <button className="ghost-button wide" type="button" onClick={props.onLeave}>{t("Close without saving or deleting")}</button>)}
         </div>
       </div>
     </div>
@@ -1317,7 +1318,7 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
         aria-hidden={closePromptOpen ? "true" : undefined}
         inert={closePromptOpen ? true : undefined}
         aria-busy={creating || undefined}
-        aria-label={planning ? "Plan a character" : reviewing ? "Review character plan" : "Character creator"}
+        aria-label={planning ? t("Plan a character") : reviewing ? t("Review character plan") : t("Character creator")}
         tabIndex={-1}
         // Run after the field handler. Updating this controlled form during
         // input capture can restore the old value before the first change.
@@ -1328,54 +1329,54 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
       >
         <header className="creator-header">
           <div>
-            <h2>{planning ? "Plan a character" : reviewing ? "Review character plan" : "Create a character"}</h2>
-            <p>{stepName === "Class" && origins ? "Level 1 · D&D SRD 5.2.1" : buildSummary || template?.name || "Choose a class to begin"}</p>
-            {reviewing ? <small>Edits stay here until approval.</small>
-              : (!draftTouched || draftSaveStatus === "idle") && origins && <small>{editor?.original ? "Edits stay private until you send." : "Only this browser keeps your draft."}</small>}
-            {rolling && <small role="status">Waiting for ability scores…</small>}
-            {!creating && !rolling && draftTouched && draftSaveStatus === "saved" && <small role="status">Draft saved in this browser.</small>}
-            {draftTouched && draftSaveStatus === "conflict" && <small role="alert">Another tab changed the draft. This version is only in this editor.</small>}
-            {(creating || draftTouched) && draftSaveStatus === "failed" && <small role="alert">Draft could not be saved in this browser.{creating && " Keep this tab open until the table confirms."}</small>}
+            <h2>{planning ? t("Plan a character") : reviewing ? t("Review character plan") : t("Create a character")}</h2>
+            <p>{stepName === "Class" && origins ? t("Level 1 · D&D SRD 5.2.1") : buildSummary || template?.name || t("Choose a class to begin")}</p>
+            {reviewing ? <small>{t("Edits stay here until approval.")}</small>
+              : (!draftTouched || draftSaveStatus === "idle") && origins && <small>{editor?.original ? t("Edits stay private until you send.") : t("Only this browser keeps your draft.")}</small>}
+            {rolling && <small role="status">{t("Waiting for ability scores…")}</small>}
+            {!creating && !rolling && draftTouched && draftSaveStatus === "saved" && <small role="status">{t("Draft saved in this browser.")}</small>}
+            {draftTouched && draftSaveStatus === "conflict" && <small role="alert">{t("Another tab changed the draft. This version is only in this editor.")}</small>}
+            {(creating || draftTouched) && draftSaveStatus === "failed" && <small role="alert">Draft could not be saved in this browser.{creating && t(" Keep this tab open until the table confirms.")}</small>}
           </div>
           <div className="inline-actions" inert={creating || undefined}>
-            {draftTouched && !reviewing && <button className="ghost-button" type="button" disabled={rolling} onClick={requestClose} aria-label="Discard draft" title="Discard draft">
-              <Trash2 aria-hidden="true" size={16} /><span>Discard draft</span>
+            {draftTouched && !reviewing && <button className="ghost-button" type="button" disabled={rolling} onClick={requestClose} aria-label={t("Discard draft")} title={t("Discard draft")}>
+              <Trash2 aria-hidden="true" size={16} /><span>{t("Discard draft")}</span>
             </button>}
-            <button className="icon-button" type="button" aria-label="Close character creator" disabled={rolling} onClick={requestClose}><X size={16} /></button>
+            <button className="icon-button" type="button" aria-label={t("Close character creator")} disabled={rolling} onClick={requestClose}><X size={16} /></button>
           </div>
         </header>
-        <nav className="creator-steps" aria-label="Creator steps" inert={creating || undefined}>
+        <nav className="creator-steps" aria-label={t("Creator steps")} inert={creating || undefined}>
           {steps.map((step, index) => (
             <button key={step} type="button" aria-current={index === stepIndex ? "step" : undefined} className={index === stepIndex ? "creator-step active" : index < stepIndex ? "creator-step done" : "creator-step"} onClick={() => setStepIndex(Math.min(index, stepIndex))} disabled={rolling || index > stepIndex}>
-              {index < stepIndex ? <Check size={12} /> : <span className="creator-step-number">{index + 1}</span>} {step}
+              {index < stepIndex ? <Check size={12} /> : <span className="creator-step-number">{index + 1}</span>} {t(step)}
             </button>
           ))}
         </nav>
         <div ref={bodyRef} className="creator-body" role="group" aria-label={stepName + " choices"} tabIndex={-1} inert={creating || undefined}>
-          {quickBuild && <section className="creator-starter" aria-label="Suggested level one character">
+          {quickBuild && <section className="creator-starter" aria-label={t("Suggested level one character")}>
             <div>
               <strong>{template?.name} · {prettyOriginId(suggestion.species)} · {prettyOriginId(suggestion.background)}</strong>
-              <p>Quick build suggests a complete character with the standard array. Choose Next to make your own picks.</p>
-              {planning && <p>Send your plan to the GMs when it’s ready. They can edit and create it for you.</p>}
+              <p>{t("Quick build suggests a complete character with the standard array. Choose Next to make your own picks.")}</p>
+              {planning && <p>{t("Send your plan to the GMs when it’s ready. They can edit and create it for you.")}</p>}
             </div>
             {!draftTouched && !editor?.original && <LoadPlan onRead={loadPlan} />}
           </section>}
           {origins && suggestion && (stepName === "Origin" || stepName === "Background") &&
-            <section className="creator-starter" aria-label="Complete character choices">
+            <section className="creator-starter" aria-label={t("Complete character choices")}>
               <div>
-                <strong>{stepName === "Origin" ? "Pick a species and languages" : "Choose your background, scores and gear"}</strong>
-                <p>{activeScoreError ? activeScoreError.message : "Fill gaps and replace conflicting choices, then review everything."}</p>
+                <strong>{stepName === "Origin" ? t("Pick a species and languages") : t("Choose your background, scores and gear")}</strong>
+                <p>{activeScoreError ? activeScoreError.message : t("Fill gaps and replace conflicting choices, then review everything.")}</p>
               </div>
-              <button type="button" className="ghost-button" disabled={rolling || !!activeScoreError} onClick={applySuggestions}>Fill choices</button>
+              <button type="button" className="ghost-button" disabled={rolling || !!activeScoreError} onClick={applySuggestions}>{t("Fill choices")}</button>
             </section>}
           {previous && stepName === "Finish" && <div className="creator-starter">
-            <div><strong>Review your {template?.name}</strong><p>Change any choice above. {planning ? "A GM must approve your plan." : reviewing ? "Approval creates this character for the player." : "Only Create character adds this hero to the party."}</p></div>
+            <div><strong>{t("Review your {0}", template?.name)}</strong><p>Change any choice above. {planning ? t("A GM must approve your plan.") : reviewing ? t("Approval creates this character for the player.") : t("Only Create character adds this hero to the party.")}</p></div>
             <button className="ghost-button" type="button" onClick={() => props.onReview({
               ...previous, input: { ...previous.input, name: initialInput?.name === name ? previous.input.name : name, ownerUserId }
-            })}>Undo suggestions</button>
+            })}>{t("Undo suggestions")}</button>
           </div>}
           {stepName === "Class" && (
-            <div className="creator-grid" role="radiogroup" aria-label="Class" onKeyDown={navigateCards}>
+            <div className="creator-grid" role="radiogroup" aria-label={t("Class")} onKeyDown={navigateCards}>
               {props.templates.map((item) => {
                 const Icon = origins && classIcons[item.id];
                 return (
@@ -1389,7 +1390,7 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
           )}
           {stepName === "Origin" && origins && (
             <>
-              <div className="creator-grid compact" role="radiogroup" aria-label="Species" onKeyDown={navigateCards}>
+              <div className="creator-grid compact" role="radiogroup" aria-label={t("Species")} onKeyDown={navigateCards}>
                 {origins.species.map((item) => (
                   <button key={item.id} type="button" role="radio" aria-checked={item.id === speciesId} tabIndex={item.id === speciesId ? 0 : -1} className={item.id === speciesId ? "creator-card selected" : "creator-card"} onClick={() => setSpeciesId(item.id)}>
                     <strong>{item.name}</strong>
@@ -1401,40 +1402,40 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
                 {speciesId === "dragonborn" && (
                   <>
                     <label>
-                      <span>Draconic ancestry</span>
-                      <select aria-label="Draconic ancestry" aria-describedby={draconicAncestryHelpId} value={draconicAncestry} onChange={(event) => setDraconicAncestry(event.target.value)}>
+                      <span>{t("Draconic ancestry")}</span>
+                      <select aria-label={t("Draconic ancestry")} aria-describedby={draconicAncestryHelpId} value={draconicAncestry} onChange={(event) => setDraconicAncestry(event.target.value)}>
                         {origins.draconicAncestors.map((ancestor) => <option key={ancestor.id} value={ancestor.id}>{ancestor.name} · {prettyOriginId(ancestor.damageType)}</option>)}
                       </select>
                     </label>
-                    <p id={draconicAncestryHelpId} className="creator-note">{selectedDraconicAncestor ? `${selectedDraconicAncestor.name} sets Breath Weapon damage and ${prettyOriginId(selectedDraconicAncestor.damageType)} resistance.` : "Choose the dragon ancestor that sets Breath Weapon damage and resistance."}</p>
+                    <p id={draconicAncestryHelpId} className="creator-note">{selectedDraconicAncestor ? t("{0} sets Breath Weapon damage and {1} resistance.", selectedDraconicAncestor.name, prettyOriginId(selectedDraconicAncestor.damageType)) : t("Choose the dragon ancestor that sets Breath Weapon damage and resistance.")}</p>
                   </>
                 )}
                 {speciesId === "goliath" && (
                   <>
                     <label>
-                      <span>Giant ancestry</span>
-                      <select aria-label="Giant ancestry" aria-describedby={giantAncestryHelpId} value={giantAncestry} onChange={(event) => setGiantAncestry(event.target.value)}>
+                      <span>{t("Giant ancestry")}</span>
+                      <select aria-label={t("Giant ancestry")} aria-describedby={giantAncestryHelpId} value={giantAncestry} onChange={(event) => setGiantAncestry(event.target.value)}>
                         {origins.giantAncestries.map((ancestry) => <option key={ancestry.id} value={ancestry.id}>{ancestry.name} ({ancestry.giantType})</option>)}
                       </select>
                     </label>
-                    <p id={giantAncestryHelpId} className="creator-note">{selectedGiantAncestry?.summary ?? "Choose one Giant Ancestry benefit."} The sheet tracks its uses; movement, conditions, and target effects remain manual.</p>
+                    <p id={giantAncestryHelpId} className="creator-note">{selectedGiantAncestry?.summary ?? t("Choose one Giant Ancestry benefit.")} The sheet tracks its uses; movement, conditions, and target effects remain manual.</p>
                   </>
                 )}
                 {speciesId === "human" && (
                   <>
                     <label>
-                      <span>Skillful proficiency</span>
-                      <select aria-label="Human skill proficiency" value={skillProficiency} onChange={(event) => setSkillProficiency(event.target.value)}>
-                        <option value="">Choose a skill</option>
+                      <span>{t("Skillful proficiency")}</span>
+                      <select aria-label={t("Human skill proficiency")} value={skillProficiency} onChange={(event) => setSkillProficiency(event.target.value)}>
+                        <option value="">{t("Choose a skill")}</option>
                         {skillProficiency && !humanSkillOptions.some((skill) => skill.id === skillProficiency) &&
-                          <option disabled value={skillProficiency}>{prettyOriginId(skillProficiency)} · choose a different skill</option>}
-                        {humanSkillOptions.map((skill) => <option key={skill.id} value={skill.id}>{skill.label}</option>)}
+                          <option disabled value={skillProficiency}>{t("{0} · choose a different skill", prettyOriginId(skillProficiency))}</option>}
+                        {humanSkillOptions.map((skill) => <option key={skill.id} value={skill.id}>{t(skill.label)}</option>)}
                       </select>
                     </label>
                     <label>
-                      <span>Versatile origin feat</span>
-                      <select aria-label="Human origin feat" value={originFeat} onChange={(event) => { setOriginFeat(event.target.value); setSkilledProficiencyChoices([]); setOriginFeatMagicInitiateCantrips([]); setOriginFeatMagicInitiateSpell(""); }}>
-                        {originFeat === background?.feat && <option disabled value={originFeat}>{originFeat} · already granted</option>}
+                      <span>{t("Versatile origin feat")}</span>
+                      <select aria-label={t("Human origin feat")} value={originFeat} onChange={(event) => { setOriginFeat(event.target.value); setSkilledProficiencyChoices([]); setOriginFeatMagicInitiateCantrips([]); setOriginFeatMagicInitiateSpell(""); }}>
+                        {originFeat === background?.feat && <option disabled value={originFeat}>{t("{0} · already granted", originFeat)}</option>}
                         {origins.originFeats.filter((feat) => feat !== background?.feat).map((feat) => <option key={feat} value={feat}>{feat}</option>)}
                       </select>
                     </label>
@@ -1442,8 +1443,8 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
                 )}
                 {speciesId === "human" && originFeat === "Skilled" && (
                   <fieldset className="creator-skill-choices">
-                    <legend>Skilled proficiencies ({skilledProficiencyChoices.length}/3)</legend>
-                    <p className="creator-note">Choose any three different skills or tools you do not already have.</p>
+                    <legend>{t("Skilled proficiencies ({0}/3)", skilledProficiencyChoices.length)}</legend>
+                    <p className="creator-note">{t("Choose any three different skills or tools you do not already have.")}</p>
                     <div className="creator-skill-options">
                       {origins.skilledProficiencyOptions.map((option) => {
                         const checked = skilledProficiencyChoices.includes(option.id);
@@ -1462,7 +1463,7 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
                 {humanMagicInitiate && (
                   <fieldset className="creator-skill-choices" aria-describedby={magicInitiateHelpId}>
                     <legend>{humanMagicInitiate.name}</legend>
-                    <p id={magicInitiateHelpId} className="creator-note">Choose two cantrips, one level 1 spell, and its casting ability. The level 1 spell gets one free cast per Long Rest.</p>
+                    <p id={magicInitiateHelpId} className="creator-note">{t("Choose two cantrips, one level 1 spell, and its casting ability. The level 1 spell gets one free cast per Long Rest.")}</p>
                     <CharacterCreatorSpellOptions
                       groupLabel="Human Magic Initiate cantrip"
                       spells={magicInitiateOptions(humanMagicInitiate, 0)}
@@ -1470,22 +1471,22 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
                       capacity={2}
                       onSelectionChange={(spellId, checked) => setOriginFeatMagicInitiateCantrips((current) => updateCreatorPicks(current, spellId, checked, 2))}
                     />
-                    <label><span>Level 1 spell</span><select aria-label="Human Magic Initiate level 1 spell" value={originFeatMagicInitiateSpell} onChange={(event) => setOriginFeatMagicInitiateSpell(event.target.value)}><option value="">Choose a spell</option>{magicInitiateOptions(humanMagicInitiate, 1).map((spell) => <option key={spell.id} value={spell.id}>{spell.name}</option>)}</select></label>
-                    <label><span>Spellcasting ability</span><select aria-label="Human Magic Initiate spellcasting ability" value={originFeatMagicInitiateAbility} onChange={(event) => setOriginFeatMagicInitiateAbility(event.target.value)}>{origins.spellcastingAbilities.map((ability) => <option key={ability} value={ability}>{prettyOriginId(ability)}</option>)}</select></label>
+                    <label><span>{t("Level 1 spell")}</span><select aria-label={t("Human Magic Initiate level 1 spell")} value={originFeatMagicInitiateSpell} onChange={(event) => setOriginFeatMagicInitiateSpell(event.target.value)}><option value="">{t("Choose a spell")}</option>{magicInitiateOptions(humanMagicInitiate, 1).map((spell) => <option key={spell.id} value={spell.id}>{spell.name}</option>)}</select></label>
+                    <label><span>{t("Spellcasting ability")}</span><select aria-label={t("Human Magic Initiate spellcasting ability")} value={originFeatMagicInitiateAbility} onChange={(event) => setOriginFeatMagicInitiateAbility(event.target.value)}>{origins.spellcastingAbilities.map((ability) => <option key={ability} value={ability}>{prettyOriginId(ability)}</option>)}</select></label>
                   </fieldset>
                 )}
                 {speciesId === "elf" && (
                   <>
                     <label>
-                      <span>Elven lineage</span>
-                      <select aria-label="Elven lineage" value={elfLineage} onChange={(event) => setElfLineage(event.target.value)}>
+                      <span>{t("Elven lineage")}</span>
+                      <select aria-label={t("Elven lineage")} value={elfLineage} onChange={(event) => setElfLineage(event.target.value)}>
                         {origins.elfLineages.map((lineage) => <option key={lineage.id} value={lineage.id}>{lineage.name}</option>)}
                       </select>
                     </label>
                     {elfLineage === "high-elf" && (
                       <label>
-                        <span>High Elf cantrip</span>
-                        <select aria-label="High Elf cantrip" value={elfCantrip} onChange={(event) => setElfCantrip(event.target.value)}>
+                        <span>{t("High Elf cantrip")}</span>
+                        <select aria-label={t("High Elf cantrip")} value={elfCantrip} onChange={(event) => setElfCantrip(event.target.value)}>
                           {origins.highElfCantrips.map((cantrip) => <option key={cantrip} value={cantrip}>{prettyOriginId(cantrip)}</option>)}
                         </select>
                       </label>
@@ -1494,38 +1495,38 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
                 )}
                 {speciesId === "gnome" && (
                   <label>
-                    <span>Gnomish lineage</span>
-                    <select aria-label="Gnomish lineage" value={gnomeLineage} onChange={(event) => setGnomeLineage(event.target.value)}>
+                    <span>{t("Gnomish lineage")}</span>
+                    <select aria-label={t("Gnomish lineage")} value={gnomeLineage} onChange={(event) => setGnomeLineage(event.target.value)}>
                       {origins.gnomeLineages.map((lineage) => <option key={lineage.id} value={lineage.id}>{lineage.name}</option>)}
                     </select>
                   </label>
                 )}
                 {speciesId === "tiefling" && (
                   <label>
-                    <span>Fiendish legacy</span>
-                    <select aria-label="Fiendish legacy" value={tieflingLegacy} onChange={(event) => setTieflingLegacy(event.target.value)}>
-                      {origins.tieflingLegacies.map((legacy) => <option key={legacy.id} value={legacy.id}>{legacy.name} · resists {legacy.resistance}</option>)}
+                    <span>{t("Fiendish legacy")}</span>
+                    <select aria-label={t("Fiendish legacy")} value={tieflingLegacy} onChange={(event) => setTieflingLegacy(event.target.value)}>
+                      {origins.tieflingLegacies.map((legacy) => <option key={legacy.id} value={legacy.id}>{t("{0} · resists {1}", legacy.name, legacy.resistance)}</option>)}
                     </select>
                   </label>
                 )}
                 {speciesNeedsSpellAbility && (
                   <label>
-                    <span>Spellcasting ability for species spells</span>
-                    <select aria-label="Species spellcasting ability" value={spellAbility} onChange={(event) => setSpellAbility(event.target.value)}>
+                    <span>{t("Spellcasting ability for species spells")}</span>
+                    <select aria-label={t("Species spellcasting ability")} value={spellAbility} onChange={(event) => setSpellAbility(event.target.value)}>
                       {origins.spellcastingAbilities.map((ability) => <option key={ability} value={ability}>{prettyOriginId(ability)}</option>)}
                     </select>
                   </label>
                 )}
                 <fieldset className="creator-skill-choices" aria-describedby={originLanguageHelpId}>
-                  <legend>Origin languages ({originLanguageChoices.length}/{origins.originLanguageChoice.count})</legend>
-                  <p id={originLanguageHelpId} className="creator-note">Common is included automatically. Choose {origins.originLanguageChoice.count} different languages from the Standard Languages list.</p>
+                  <legend>{t("Origin languages ({0}/{1})", originLanguageChoices.length, origins.originLanguageChoice.count)}</legend>
+                  <p id={originLanguageHelpId} className="creator-note">{t("Common is included automatically. Choose {0} different languages from the Standard Languages list.", origins.originLanguageChoice.count)}</p>
                   <div className="creator-skill-options">
                     {originLanguageOptions.map((language) => {
                       const checked = originLanguageChoices.includes(language.id);
                       return (
                         <label key={language.id}>
                           <input
-                            aria-label={`Origin language ${language.label}`}
+                            aria-label={t("Origin language {0}", language.label)}
                             type="checkbox"
                             checked={checked}
                             disabled={!checked && originLanguageChoices.length >= origins.originLanguageChoice.count}
@@ -1542,15 +1543,15 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
                 )}
                 {classLanguageChoice && classLanguageChoice.count > 0 && (
                   <fieldset className="creator-skill-choices" aria-describedby={classLanguageHelpId}>
-                    <legend>{classLanguageChoice.className} class language ({classLanguageChoices.length}/{classLanguageChoice.count})</legend>
-                    <p id={classLanguageHelpId} className="creator-note">Choose a language from the Standard or Rare tables that the character does not already know.</p>
+                    <legend>{t("{0} class language ({1}/{2})", classLanguageChoice.className, classLanguageChoices.length, classLanguageChoice.count)}</legend>
+                    <p id={classLanguageHelpId} className="creator-note">{t("Choose a language from the Standard or Rare tables that the character does not already know.")}</p>
                     <div className="creator-skill-options">
                       {classLanguageOptions.map((language) => {
                         const checked = classLanguageChoices.includes(language.id);
                         return (
                           <label key={language.id}>
                             <input
-                              aria-label={`${classLanguageChoice.className} class language ${language.label}`}
+                              aria-label={t("{0} class language {1}", classLanguageChoice.className, language.label)}
                               type="checkbox"
                               checked={checked}
                               disabled={!checked && classLanguageChoices.length >= classLanguageChoice.count}
@@ -1568,7 +1569,7 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
           )}
           {stepName === "Background" && origins && (
             <>
-              <div className="creator-grid compact" role="radiogroup" aria-label="Background" onKeyDown={navigateCards}>
+              <div className="creator-grid compact" role="radiogroup" aria-label={t("Background")} onKeyDown={navigateCards}>
                 {origins.backgrounds.map((item) => (
                   <button key={item.id} type="button" role="radio" aria-checked={item.id === backgroundId} tabIndex={item.id === backgroundId ? 0 : -1} className={item.id === backgroundId ? "creator-card selected" : "creator-card"} onClick={() => { if (item.id === backgroundId) return; setBackgroundId(item.id); setRogueExpertiseChoices([]); setClassSkillProficiencies([]); setBackgroundEquipmentPackageChoice(""); setBackgroundEquipmentChoiceValues({}); setBackgroundToolProficiencyChoice(""); setBackgroundMagicInitiateCantrips([]); setBackgroundMagicInitiateSpell(""); }}>
                     <strong>{item.name}</strong>
@@ -1587,22 +1588,22 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
                     setRollError(undefined);
                   }}
                 />
-                <strong className="creator-note">Background increases · {background?.name}</strong>
-                <div className="segmented-control" role="group" aria-label="Ability score spread">
+                <strong className="creator-note">{t("Background increases · {0}", background?.name)}</strong>
+                <div className="segmented-control" role="group" aria-label={t("Ability score spread")}>
                   <button aria-pressed={spreadMode === "2-1"} className={spreadMode === "2-1" ? "active" : ""} type="button" onClick={() => setSpreadMode("2-1")}>+2 / +1</button>
                   <button aria-pressed={spreadMode === "1-1-1"} className={spreadMode === "1-1-1" ? "active" : ""} type="button" onClick={() => setSpreadMode("1-1-1")}>+1 / +1 / +1</button>
                 </div>
                 {spreadMode === "2-1" ? (
                   <>
                     <label>
-                      <span>+2 to</span>
-                      <select aria-label="Plus two ability" value={plusTwo} onChange={(event) => setPlusTwoChoice(event.target.value)}>
+                      <span>{t("+2 to")}</span>
+                      <select aria-label={t("Plus two ability")} value={plusTwo} onChange={(event) => setPlusTwoChoice(event.target.value)}>
                         {spreadAbilities.map((ability) => <option key={ability} value={ability}>{prettyOriginId(ability)}</option>)}
                       </select>
                     </label>
                     <label>
-                      <span>+1 to</span>
-                      <select aria-label="Plus one ability" value={plusOne} onChange={(event) => setPlusOneChoice(event.target.value)}>
+                      <span>{t("+1 to")}</span>
+                      <select aria-label={t("Plus one ability")} value={plusOne} onChange={(event) => setPlusOneChoice(event.target.value)}>
                         {spreadAbilities.filter((ability) => ability !== plusTwo).map((ability) => <option key={ability} value={ability}>{prettyOriginId(ability)}</option>)}
                       </select>
                     </label>
@@ -1612,26 +1613,26 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
                 )}
                 {onPreview && <button type="button" className="ghost-button creator-preview-switch"
                   aria-expanded={showPreview} onClick={() => setShowPreview(!showPreview)}>
-                  {showPreview ? "Hide live sheet" : "Preview stats and actions"}
+                  {showPreview ? t("Hide live sheet") : t("Preview stats and actions")}
                 </button>}
-                {showPreview && (preview || <p className="creator-note" role="status">{activeScoreError?.message ?? "Complete the remaining choices below for a live sheet preview."}</p>)}
+                {showPreview && (preview || <p className="creator-note" role="status">{activeScoreError?.message ?? t("Complete the remaining choices below for a live sheet preview.")}</p>)}
                 {classSkillChoice && (
                   <fieldset className="creator-skill-choices">
-                    <legend>{classSkillChoice.className} class skills ({classSkillProficiencies.length}/{classSkillChoice.count})</legend>
-                    <p className="creator-note">Choose {classSkillChoice.count}. Skills from {background?.name ?? "the background"} are already included.</p>
+                    <legend>{t("{0} class skills ({1}/{2})", classSkillChoice.className, classSkillProficiencies.length, classSkillChoice.count)}</legend>
+                    <p className="creator-note">Choose {classSkillChoice.count}. Skills from {background?.name ?? t("the background")} are already included.</p>
                     <div className="creator-skill-options">
                       {classSkillOptions.map((skill) => {
                         const checked = classSkillProficiencies.includes(skill.id);
                         return (
                           <label key={skill.id}>
                             <input
-                              aria-label={`${classSkillChoice.className} class skill ${skill.label}`}
+                              aria-label={t("{0} class skill {1}", classSkillChoice.className, skill.label)}
                               type="checkbox"
                               checked={checked}
                               disabled={!checked && classSkillProficiencies.length >= classSkillChoice.count}
                               onChange={(event) => toggleClassSkill(skill.id, event.target.checked)}
                             />
-                            <span>{skill.label}</span>
+                            <span>{t(skill.label)}</span>
                           </label>
                         );
                       })}
@@ -1640,15 +1641,15 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
                 )}
                 {templateId === "rogue" && (
                   <fieldset className="creator-skill-choices">
-                    <legend>Rogue Expertise ({rogueExpertiseChoices.length}/2)</legend>
-                    <p className="creator-note">Choose two current skill proficiencies.</p>
+                    <legend>{t("Rogue Expertise ({0}/2)", rogueExpertiseChoices.length)}</legend>
+                    <p className="creator-note">{t("Choose two current skill proficiencies.")}</p>
                     <div className="creator-skill-options">
                       {rogueExpertiseOptions.map((skill) => {
                         const checked = rogueExpertiseChoices.includes(skill.id);
                         return <label key={skill.id}>
                           <input type="checkbox" checked={checked} disabled={!checked && rogueExpertiseChoices.length >= 2}
                             onChange={(event) => setRogueExpertiseChoices(updateCreatorPicks(rogueExpertiseChoices, skill.id, event.target.checked, 2))} />
-                          <span>{skill.label}</span>
+                          <span>{t(skill.label)}</span>
                         </label>;
                       })}
                     </div>
@@ -1656,8 +1657,8 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
                 )}
                 {backgroundMagicInitiate && (
                   <fieldset className="creator-skill-choices">
-                    <legend>{backgroundMagicInitiate.name} from {background?.name}</legend>
-                    <p className="creator-note">Choose two cantrips, one level 1 spell, and its casting ability. The level 1 spell gets one free cast per Long Rest.</p>
+                    <legend>{t("{0} from {1}", backgroundMagicInitiate.name, background?.name)}</legend>
+                    <p className="creator-note">{t("Choose two cantrips, one level 1 spell, and its casting ability. The level 1 spell gets one free cast per Long Rest.")}</p>
                     <CharacterCreatorSpellOptions
                       groupLabel={`${background?.name ?? "Background"} Magic Initiate cantrip`}
                       spells={magicInitiateOptions(backgroundMagicInitiate, 0)}
@@ -1665,45 +1666,45 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
                       capacity={2}
                       onSelectionChange={(spellId, checked) => setBackgroundMagicInitiateCantrips((current) => updateCreatorPicks(current, spellId, checked, 2))}
                     />
-                    <label><span>Level 1 spell</span><select aria-label={`${background?.name ?? "Background"} Magic Initiate level 1 spell`} value={backgroundMagicInitiateSpell} onChange={(event) => setBackgroundMagicInitiateSpell(event.target.value)}><option value="">Choose a spell</option>{magicInitiateOptions(backgroundMagicInitiate, 1).map((spell) => <option key={spell.id} value={spell.id}>{spell.name}</option>)}</select></label>
-                    <label><span>Spellcasting ability</span><select aria-label={`${background?.name ?? "Background"} Magic Initiate spellcasting ability`} value={backgroundMagicInitiateAbility} onChange={(event) => setBackgroundMagicInitiateAbility(event.target.value)}>{origins.spellcastingAbilities.map((ability) => <option key={ability} value={ability}>{prettyOriginId(ability)}</option>)}</select></label>
+                    <label><span>{t("Level 1 spell")}</span><select aria-label={`${background?.name ?? "Background"} Magic Initiate level 1 spell`} value={backgroundMagicInitiateSpell} onChange={(event) => setBackgroundMagicInitiateSpell(event.target.value)}><option value="">{t("Choose a spell")}</option>{magicInitiateOptions(backgroundMagicInitiate, 1).map((spell) => <option key={spell.id} value={spell.id}>{spell.name}</option>)}</select></label>
+                    <label><span>{t("Spellcasting ability")}</span><select aria-label={`${background?.name ?? "Background"} Magic Initiate spellcasting ability`} value={backgroundMagicInitiateAbility} onChange={(event) => setBackgroundMagicInitiateAbility(event.target.value)}>{origins.spellcastingAbilities.map((ability) => <option key={ability} value={ability}>{prettyOriginId(ability)}</option>)}</select></label>
                   </fieldset>
                 )}
                 {templateId === "fighter" && (
-                  <label><span>Fighting Style</span><select value={fightingStyle} onChange={(event) => setFightingStyle(event.target.value)}>{origins.fightingStyles.map((option) => <option key={option.id} value={option.id}>{option.name} — {option.summary}</option>)}</select></label>
+                  <label><span>{t("Fighting Style")}</span><select value={fightingStyle} onChange={(event) => setFightingStyle(event.target.value)}>{origins.fightingStyles.map((option) => <option key={option.id} value={option.id}>{option.name} — {option.summary}</option>)}</select></label>
                 )}
                 {templateId === "cleric" && (
-                  <label><span>Divine Order</span><select value={divineOrder} onChange={(event) => { setDivineOrder(event.target.value); setClassCantripChoices([]); }}>{origins.divineOrders.map((option) => <option key={option.id} value={option.id}>{option.name} — {option.summary}</option>)}</select></label>
+                  <label><span>{t("Divine Order")}</span><select value={divineOrder} onChange={(event) => { setDivineOrder(event.target.value); setClassCantripChoices([]); }}>{origins.divineOrders.map((option) => <option key={option.id} value={option.id}>{option.name} — {option.summary}</option>)}</select></label>
                 )}
                 {templateId === "druid" && (
-                  <label><span>Primal Order</span><select value={primalOrder} onChange={(event) => { setPrimalOrder(event.target.value); setClassCantripChoices([]); }}>{origins.primalOrders.map((option) => <option key={option.id} value={option.id}>{option.name} — {option.summary}</option>)}</select></label>
+                  <label><span>{t("Primal Order")}</span><select value={primalOrder} onChange={(event) => { setPrimalOrder(event.target.value); setClassCantripChoices([]); }}>{origins.primalOrders.map((option) => <option key={option.id} value={option.id}>{option.name} — {option.summary}</option>)}</select></label>
                 )}
                 {templateId === "warlock" && (
-                  <label><span>Eldritch Invocation</span><select value={eldritchInvocation} onChange={(event) => { setEldritchInvocation(event.target.value); setPactTomeCantripChoices([]); setPactTomeRitualChoices([]); }}>{origins.eldritchInvocations.map((option) => <option key={option.id} value={option.id}>{option.name} — {option.summary}</option>)}</select></label>
+                  <label><span>{t("Eldritch Invocation")}</span><select value={eldritchInvocation} onChange={(event) => { setEldritchInvocation(event.target.value); setPactTomeCantripChoices([]); setPactTomeRitualChoices([]); }}>{origins.eldritchInvocations.map((option) => <option key={option.id} value={option.id}>{option.name} — {option.summary}</option>)}</select></label>
                 )}
                 {eldritchInvocation === "pact-of-the-tome" && templateId === "warlock" && (
                   <>
-                    <fieldset className="creator-skill-choices"><legend>Pact Tome cantrips ({pactTomeCantripChoices.length}/3)</legend><CharacterCreatorSpellOptions groupLabel="Pact Tome cantrip" spells={pactTomeCantripOptions} selectedSpellIds={pactTomeCantripChoices} capacity={3} onSelectionChange={(spellId, checked) => setPactTomeCantripChoices((current) => updateCreatorPicks(current, spellId, checked, 3))} /></fieldset>
-                    <fieldset className="creator-skill-choices"><legend>Pact Tome rituals ({pactTomeRitualChoices.length}/2)</legend><CharacterCreatorSpellOptions groupLabel="Pact Tome ritual" spells={pactTomeRitualOptions} selectedSpellIds={pactTomeRitualChoices} capacity={2} onSelectionChange={(spellId, checked) => setPactTomeRitualChoices((current) => updateCreatorPicks(current, spellId, checked, 2))} /></fieldset>
+                    <fieldset className="creator-skill-choices"><legend>{t("Pact Tome cantrips ({0}/3)", pactTomeCantripChoices.length)}</legend><CharacterCreatorSpellOptions groupLabel="Pact Tome cantrip" spells={pactTomeCantripOptions} selectedSpellIds={pactTomeCantripChoices} capacity={3} onSelectionChange={(spellId, checked) => setPactTomeCantripChoices((current) => updateCreatorPicks(current, spellId, checked, 3))} /></fieldset>
+                    <fieldset className="creator-skill-choices"><legend>{t("Pact Tome rituals ({0}/2)", pactTomeRitualChoices.length)}</legend><CharacterCreatorSpellOptions groupLabel="Pact Tome ritual" spells={pactTomeRitualOptions} selectedSpellIds={pactTomeRitualChoices} capacity={2} onSelectionChange={(spellId, checked) => setPactTomeRitualChoices((current) => updateCreatorPicks(current, spellId, checked, 2))} /></fieldset>
                   </>
                 )}
                 {classSpellChoice && expectedClassCantripCount > 0 && (
                   <fieldset className="creator-skill-choices" aria-describedby={classSpellHelpId}>
-                    <legend>{classSpellChoice.className} cantrips ({classCantripChoices.length}/{expectedClassCantripCount})</legend>
-                    <p id={classSpellHelpId} className="creator-note">Choose from the published SRD class list.</p>
+                    <legend>{t("{0} cantrips ({1}/{2})", classSpellChoice.className, classCantripChoices.length, expectedClassCantripCount)}</legend>
+                    <p id={classSpellHelpId} className="creator-note">{t("Choose from the published SRD class list.")}</p>
                     <CharacterCreatorSpellOptions groupLabel={`${classSpellChoice.className} cantrip`} spells={classCantripOptions} selectedSpellIds={classCantripChoices} capacity={expectedClassCantripCount} onSelectionChange={(spellId, checked) => setClassCantripChoices((current) => updateCreatorPicks(current, spellId, checked, expectedClassCantripCount))} />
                   </fieldset>
                 )}
                 {classSpellChoice && classSpellChoice.spellbookSpellCount > 0 && (
-                  <fieldset className="creator-skill-choices"><legend>Wizard spellbook ({wizardSpellbookChoices.length}/{classSpellChoice.spellbookSpellCount})</legend><p className="creator-note">These six spells are in the spellbook; preparation is selected separately below.</p><CharacterCreatorSpellOptions groupLabel="Wizard spellbook" spells={classLevelOneSpellOptions} selectedSpellIds={wizardSpellbookChoices} capacity={classSpellChoice.spellbookSpellCount} onSelectionChange={(spellId, checked) => { setWizardSpellbookChoices((current) => updateCreatorPicks(current, spellId, checked, classSpellChoice.spellbookSpellCount)); if (!checked) setClassPreparedSpellChoices((current) => current.filter((id) => id !== spellId)); }} /></fieldset>
+                  <fieldset className="creator-skill-choices"><legend>{t("Wizard spellbook ({0}/{1})", wizardSpellbookChoices.length, classSpellChoice.spellbookSpellCount)}</legend><p className="creator-note">{t("These six spells are in the spellbook; preparation is selected separately below.")}</p><CharacterCreatorSpellOptions groupLabel="Wizard spellbook" spells={classLevelOneSpellOptions} selectedSpellIds={wizardSpellbookChoices} capacity={classSpellChoice.spellbookSpellCount} onSelectionChange={(spellId, checked) => { setWizardSpellbookChoices((current) => updateCreatorPicks(current, spellId, checked, classSpellChoice.spellbookSpellCount)); if (!checked) setClassPreparedSpellChoices((current) => current.filter((id) => id !== spellId)); }} /></fieldset>
                 )}
                 {classSpellChoice && classSpellChoice.preparedSpellCount > 0 && (
-                  <fieldset className="creator-skill-choices"><legend>{classSpellChoice.className} prepared spells ({classPreparedSpellChoices.length}/{classSpellChoice.preparedSpellCount})</legend>{classSpellChoice.alwaysPreparedSpellIds.length > 0 && <p className="creator-note">Always prepared automatically: {classSpellChoice.alwaysPreparedSpellIds.map(prettyOriginId).join(", ")}.</p>}<CharacterCreatorSpellOptions groupLabel={`${classSpellChoice.className} prepared spell`} spells={classLevelOneSpellOptions.filter((spell) => templateId !== "wizard" || wizardSpellbookChoices.includes(spell.id))} selectedSpellIds={classPreparedSpellChoices} capacity={classSpellChoice.preparedSpellCount} onSelectionChange={(spellId, checked) => setClassPreparedSpellChoices((current) => updateCreatorPicks(current, spellId, checked, classSpellChoice.preparedSpellCount))} /></fieldset>
+                  <fieldset className="creator-skill-choices"><legend>{t("{0} prepared spells ({1}/{2})", classSpellChoice.className, classPreparedSpellChoices.length, classSpellChoice.preparedSpellCount)}</legend>{classSpellChoice.alwaysPreparedSpellIds.length > 0 && <p className="creator-note">Always prepared automatically: {classSpellChoice.alwaysPreparedSpellIds.map(prettyOriginId).join(", ")}.</p>}<CharacterCreatorSpellOptions groupLabel={`${classSpellChoice.className} prepared spell`} spells={classLevelOneSpellOptions.filter((spell) => templateId !== "wizard" || wizardSpellbookChoices.includes(spell.id))} selectedSpellIds={classPreparedSpellChoices} capacity={classSpellChoice.preparedSpellCount} onSelectionChange={(spellId, checked) => setClassPreparedSpellChoices((current) => updateCreatorPicks(current, spellId, checked, classSpellChoice.preparedSpellCount))} /></fieldset>
                 )}
                 {classStartingEquipment && (
                   <fieldset className="creator-skill-choices" aria-describedby={classEquipmentHelpId}>
-                    <legend>{classStartingEquipment.className} starting equipment</legend>
-                    <p id={classEquipmentHelpId} className="creator-note">Choose one SRD package. Currency shown here combines with the background package.</p>
+                    <legend>{t("{0} starting equipment", classStartingEquipment.className)}</legend>
+                    <p id={classEquipmentHelpId} className="creator-note">{t("Choose one SRD package. Currency shown here combines with the background package.")}</p>
                     <div className="creator-skill-options">
                       {classStartingEquipment.packages.map((pkg) => (
                         <label key={pkg.id}>
@@ -1721,7 +1722,7 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
                       <label key={choice.id}>
                         <span>{choice.label}</span>
                         <select
-                          aria-label={`Class equipment ${choice.label}`}
+                          aria-label={t("Class equipment {0}", choice.label)}
                           value={resolvedClassEquipmentChoices[choice.id] ?? ""}
                           onChange={(event) => setClassEquipmentChoiceValues((current) => ({ ...current, [choice.id]: event.target.value }))}
                         >
@@ -1733,8 +1734,8 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
                 )}
                 {classStartingEquipment && classStartingEquipment.toolProficiencyChoice.count > 0 && (
                   <fieldset className="creator-skill-choices" aria-describedby={classToolHelpId}>
-                    <legend>{classStartingEquipment.className} tools ({classToolProficiencyChoices.length}/{classStartingEquipment.toolProficiencyChoice.count})</legend>
-                    <p id={classToolHelpId} className="creator-note">These are proficiency choices. A linked Monk equipment package uses the same selected tool.</p>
+                    <legend>{t("{0} tools ({1}/{2})", classStartingEquipment.className, classToolProficiencyChoices.length, classStartingEquipment.toolProficiencyChoice.count)}</legend>
+                    <p id={classToolHelpId} className="creator-note">{t("These are proficiency choices. A linked Monk equipment package uses the same selected tool.")}</p>
                     <div className="creator-skill-options">
                       {classStartingEquipment.toolProficiencyChoice.optionIds.map((toolId) => {
                         const checked = classToolProficiencyChoices.includes(toolId);
@@ -1750,8 +1751,8 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
                 )}
                 {backgroundStartingEquipment && (
                   <fieldset className="creator-skill-choices" aria-describedby={backgroundEquipmentHelpId}>
-                    <legend>{backgroundStartingEquipment.backgroundName} starting equipment</legend>
-                    <p id={backgroundEquipmentHelpId} className="creator-note">Choose the listed equipment or its 50 GP alternative.</p>
+                    <legend>{t("{0} starting equipment", backgroundStartingEquipment.backgroundName)}</legend>
+                    <p id={backgroundEquipmentHelpId} className="creator-note">{t("Choose the listed equipment or its 50 GP alternative.")}</p>
                     <div className="creator-skill-options">
                       {backgroundStartingEquipment.packages.map((pkg) => (
                         <label key={pkg.id}>
@@ -1769,7 +1770,7 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
                       <label key={choice.id}>
                         <span>{choice.label}</span>
                         <select
-                          aria-label={`Background equipment ${choice.label}`}
+                          aria-label={t("Background equipment {0}", choice.label)}
                           value={resolvedBackgroundEquipmentChoices[choice.id] ?? ""}
                           onChange={(event) => setBackgroundEquipmentChoiceValues((current) => ({ ...current, [choice.id]: event.target.value }))}
                         >
@@ -1779,9 +1780,9 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
                     ))}
                     {backgroundStartingEquipment.toolProficiencyChoice.count === 1 && (
                       <label>
-                        <span>{backgroundStartingEquipment.backgroundName} tool proficiency</span>
-                        <select aria-label="Background tool proficiency" value={resolvedBackgroundToolProficiencyChoice} onChange={(event) => setBackgroundToolProficiencyChoice(event.target.value)}>
-                          <option value="">Choose a tool</option>
+                        <span>{t("{0} tool proficiency", backgroundStartingEquipment.backgroundName)}</span>
+                        <select aria-label={t("Background tool proficiency")} value={resolvedBackgroundToolProficiencyChoice} onChange={(event) => setBackgroundToolProficiencyChoice(event.target.value)}>
+                          <option value="">{t("Choose a tool")}</option>
                           {backgroundStartingEquipment.toolProficiencyChoice.optionIds.map((toolId) => <option key={toolId} value={toolId}>{prettyOriginId(toolId)}</option>)}
                         </select>
                       </label>
@@ -1790,8 +1791,8 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
                 )}
                 {classWeaponMasteryChoice && classWeaponMasteryChoice.count > 0 && (
                   <fieldset className="creator-skill-choices" aria-describedby={masteryHelpId}>
-                    <legend>Weapon Mastery ({weaponMasteryChoices.length}/{classWeaponMasteryChoice.count})</legend>
-                    <p id={masteryHelpId} className="creator-note">Choose proficient weapon kinds. You do not need to start with or equip the weapon; later Long Rest swaps remain manual.</p>
+                    <legend>{t("Weapon Mastery ({0}/{1})", weaponMasteryChoices.length, classWeaponMasteryChoice.count)}</legend>
+                    <p id={masteryHelpId} className="creator-note">{t("Choose proficient weapon kinds. You do not need to start with or equip the weapon; later Long Rest swaps remain manual.")}</p>
                     <div className="creator-skill-options">
                       {weaponMasteryOptions.map((weapon) => {
                         const checked = weaponMasteryChoices.includes(weapon.id);
@@ -1812,24 +1813,24 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
             <div className="creator-choices creator-review">
               <div className="creator-name">
                 <label>
-                  <span>Character name</span>
-                  <input aria-label="Character name" type="text" placeholder={template?.name ?? "Name"} value={name} onChange={(event) => setName(event.target.value)} />
+                  <span>{t("Character name")}</span>
+                  <input aria-label={t("Character name")} type="text" placeholder={template?.name ?? t("Name")} value={name} onChange={(event) => setName(event.target.value)} />
                 </label>
-                {origins && <button type="button" className="icon-button" title="Suggest a name" aria-label="Suggest a name" onClick={() => {
+                {origins && <button type="button" className="icon-button" title={t("Suggest a name")} aria-label={t("Suggest a name")} onClick={() => {
                   setName(suggestCharacterName(name)); setDraftTouched(true);
                 }}><Shuffle size={16} /></button>}
               </div>
               {editor ? <div className="creator-plan-owner">
-                <strong>Played by {owners.find((member) => member.user.id === ownerUserId)?.user.displayName ?? "an unavailable player"}</strong>
-                <p>{planning ? "Only you and this table’s GMs can read a shared plan. A GM can edit it before approval."
-                  : "Approval creates a new character for this player. You can edit these choices first."}</p>
+                <strong>Played by {owners.find((member) => member.user.id === ownerUserId)?.user.displayName ?? t("an unavailable player")}</strong>
+                <p>{planning ? t("Only you and this table’s GMs can read a shared plan. A GM can edit it before approval.")
+                  : t("Approval creates a new character for this player. You can edit these choices first.")}</p>
                 {planSendUnconfirmed && !creating && <p role="alert">{unconfirmedPlanNotice}</p>}
-                {planning && editor.original && <p>Sending replaces your previous plan, {editor.original.choices.name}.</p>}
-                {editor.original?.feedback && <p className="creator-feedback">GM · {editor.original.feedback}</p>}
+                {planning && editor.original && <p>{t("Sending replaces your previous plan, {0}.", editor.original.choices.name)}</p>}
+                {editor.original?.feedback && <p className="creator-feedback">{t("GM · {0}", editor.original.feedback)}</p>}
               </div> : <label>
-                <span>Played by</span>
-                <select aria-label="Character owner" value={missingOwner ? "" : ownerUserId} onChange={(event) => setOwnerUserId(event.target.value)}>
-                  {missingOwner && <option value="" disabled>Choose a current player</option>}
+                <span>{t("Played by")}</span>
+                <select aria-label={t("Character owner")} value={missingOwner ? "" : ownerUserId} onChange={(event) => setOwnerUserId(event.target.value)}>
+                  {missingOwner && <option value="" disabled>{t("Choose a current player")}</option>}
                   {owners.map((member) => <option key={member.user.id} value={member.user.id}>{member.user.displayName} · {member.role}</option>)}
                 </select>
               </label>}
@@ -1840,9 +1841,9 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
                 </p>
               )}
               {origins && finalAbilityPreview && (
-                <section className="creator-note standard-array-preview" aria-label="Final ability score preview">
-                  <strong>Final ability scores after background boosts · {scoreLabels[scoreMethod]}</strong>
-                  {pointsLeft > 0 && <p>{pointsLeft} unspent {pointsLeft === 1 ? "point" : "points"}. Return to Background to allocate them.</p>}
+                <section className="creator-note standard-array-preview" aria-label={t("Final ability score preview")}>
+                  <strong>{t("Final ability scores after background boosts · {0}", t(scoreLabels[scoreMethod]))}</strong>
+                  {pointsLeft > 0 && <p>{pointsLeft} unspent {pointsLeft === 1 ? t("point") : t("points")}. Return to Background to allocate them.</p>}
                   <dl>
                     {standardArrayAbilities.map((ability) => {
                       const { score, modifier } = finalAbilityPreview[ability];
@@ -1858,7 +1859,7 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
               )}
               {preview}
               {origins && background && choices.length > 0 && (
-                <dl className="creator-note creator-build-choices" aria-label="Character choices">
+                <dl className="creator-note creator-build-choices" aria-label={t("Character choices")}>
                   {choices.map(([label, values]) => <div key={label}><dt>{label}</dt><dd>{values}</dd></div>)}
                 </dl>
               )}
@@ -1867,7 +1868,7 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
           )}
           {visibleValidationIssues.length > 0 && (
             <div className="creator-validation" aria-live="polite" tabIndex={-1}>
-              <strong>{stepName === "Finish" ? (planning ? "Before sending" : "Before creating") : "Complete this step"}</strong>
+              <strong>{stepName === "Finish" ? (planning ? t("Before sending") : t("Before creating")) : t("Complete this step")}</strong>
               <ul>{visibleValidationIssues.map((issue) => <li key={`${issue.step}:${issue.message}`}>{issue.step !== stepName && <button type="button" className="ghost-button small" onClick={() => setStepIndex(steps.indexOf(issue.step))}>{issue.step}</button>} {issue.message}</li>)}</ul>
             </div>
           )}
@@ -1876,25 +1877,25 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
         <footer className="creator-footer">
           {quickBuild ? (
             <button type="button" className="primary-button" onClick={applySuggestions}>
-              <WandSparkles aria-hidden="true" size={16} /> Quick build
+              <WandSparkles aria-hidden="true" size={16} /> {t("Quick build")}
             </button>
           ) : (
             <button className="ghost-button" type="button" disabled={creating || rolling || stepIndex === 0} onClick={() => setStepIndex((index) => Math.max(0, index - 1))}>
-              <ChevronLeft size={14} /> Back
+              <ChevronLeft size={14} /> {t("Back")}
             </button>
           )}
           {visibleValidationIssues.length > 0 && <button type="button" className="ghost-button small creator-fix"
             onClick={() => bodyRef.current?.querySelector<HTMLElement>(".creator-validation")?.focus()}>
-            {visibleValidationIssues.length} to review
+            {t("{0} to review", visibleValidationIssues.length)}
           </button>}
           {stepIndex < steps.length - 1 ? (
             <button className={quickBuild ? "ghost-button" : "primary-button"} type="button" disabled={nextDisabled} onClick={() => setStepIndex((index) => Math.min(steps.length - 1, index + 1))}>
-              Next <ChevronRight size={14} />
+              {t("Next")} <ChevronRight size={14} />
             </button>
           ) : (
             <button className="primary-button wide" type="button" disabled={!template || creating || validationIssues.length > 0} onClick={() => void submit()}>
-              <UserPlus size={15} /> {creating ? (planning || feedback.trim() ? "Sending…" : "Creating…")
-                : planning ? (editor?.original ? "Resend to GM" : "Send to GM") : reviewing ? "Approve and create" : "Create character"}
+              <UserPlus size={15} /> {creating ? (planning || feedback.trim() ? t("Sending…") : t("Creating…"))
+                : planning ? (editor?.original ? t("Resend to GM") : t("Send to GM")) : reviewing ? t("Approve and create") : t("Create character")}
             </button>
           )}
         </footer>

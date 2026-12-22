@@ -22,23 +22,23 @@
   },
   "dependencies": {
     "@3d-dice/dice-box-threejs": "^0.0.12",
-    "@fontsource-variable/alegreya": "^5.3.0",
-    "@fontsource-variable/figtree": "^5.3.0",
+    "@fontsource-variable/alegreya": "^5.3.1",
+    "@fontsource-variable/figtree": "^5.3.1",
     "@open-tabletop/api-contracts": "workspace:*",
     "@open-tabletop/core": "workspace:*",
     "@open-tabletop/dice-engine": "workspace:*",
     "html-to-image": "^1.11.13",
-    "lucide-react": "^1.50.0",
-    "pdfjs-dist": "6.3.289",
-    "react": "^19.3.0",
-    "react-dom": "^19.3.0"
+    "lucide-react": "^1.94.0",
+    "pdfjs-dist": "6.5.438",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@types/react": "^19.3.0",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.1.1",
-    "typescript": "^7.0.2",
-    "vite": "^8.3.2",
-    "vitest": "^5.0.3"
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
   }
 }

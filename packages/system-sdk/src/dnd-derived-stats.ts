@@ -1,4 +1,5 @@
 import { dnd5eDefenseStyleBonus } from "@open-tabletop/api-contracts/dnd-gear";
+import { dndSpellEffects } from "@open-tabletop/api-contracts/dnd-spell-effects";
 import { tableRuleSpeedDelta } from "@open-tabletop/api-contracts/table-rules";
 import type { Actor, Item } from "@open-tabletop/api-contracts";
 
@@ -15,6 +16,7 @@ export interface Dnd5eSrdArmorClassDetails {
   armorClassBonus?: number;
   defenseStyleBonus?: number;
   armorClassBonusItemIds?: string[];
+  spellTerms?: Array<{ label: string; signedValue: number }>;
   stealthDisadvantage: boolean;
   strengthRequirement?: number;
   speedPenalty: number;
@@ -32,6 +34,9 @@ export interface Dnd5eSrdSpeedDetails {
   conditionMultiplier: number;
   conditionSetTo?: number;
   conditionSources: string[];
+  spellBonus?: number;
+  spellMultiplier?: number;
+  spellSources?: string[];
 }
 
 export interface Dnd5eSrdDerivedStatsDependencies {
@@ -137,6 +142,10 @@ export function createDnd5eSrdDerivedStats(dependencies: Dnd5eSrdDerivedStatsDep
     if (dependencies.hasDraconicResilience(actor) && !hasEquippedArmor) {
       armorCandidates.push({ value: 10 + dexModifier + attributeModifier(actor, "charisma"), base: 10, dexModifier, armorName: "Draconic Resilience", shieldBonus: 0, shieldItemIds: [], stealthDisadvantage: false, speedPenalty: 0 });
     }
+    const spells = dndSpellEffects(actor.data);
+    if (!hasEquippedArmor) for (const { name, boost } of spells) {
+      if (boost.unarmoredBase) armorCandidates.push({ value: boost.unarmoredBase + dexModifier, base: boost.unarmoredBase, dexModifier, armorName: name, shieldBonus: 0, shieldItemIds: [], stealthDisadvantage: false, speedPenalty: 0 });
+    }
     for (const item of actorItems) {
       const data = record(item.data);
       if (data.equipped === false) continue;
@@ -164,9 +173,17 @@ export function createDnd5eSrdDerivedStats(dependencies: Dnd5eSrdDerivedStatsDep
     const shieldItems = actorItems.filter((item) => record(item.data).equipped !== false && isShieldData(record(item.data)));
     const shieldBonus = shieldItems.reduce((max, item) => Math.max(max, numberValue(record(item.data).armorBonus, 0)), 0);
     const armorClassItemBonus = equippedItemNumericBonus(actor, actorItems, "armorClassBonus", { hasEquippedArmorOrShield: hasEquippedArmor || hasEquippedShield });
+    let value = armor.value + shieldBonus + armorClassItemBonus.total;
+    const spellTerms = spells.flatMap(({ name, boost }) => boost.armorClass ? [{ label: name, signedValue: boost.armorClass }] : []);
+    for (const term of spellTerms) value += term.signedValue;
+    for (const { name, boost } of spells) if (boost.armorClassFloor && value < boost.armorClassFloor) {
+      spellTerms.push({ label: name, signedValue: boost.armorClassFloor - value });
+      value = boost.armorClassFloor;
+    }
     return {
       ...armor,
-      value: armor.value + shieldBonus + armorClassItemBonus.total,
+      value,
+      ...(spellTerms.length ? { spellTerms } : {}),
       shieldBonus,
       shieldItemIds: shieldBonus > 0 ? shieldItems.filter((item) => numberValue(record(item.data).armorBonus, 0) === shieldBonus).map((item) => item.id) : [],
       ...(armorClassItemBonus.total > 0 ? { armorClassBonus: armorClassItemBonus.total, armorClassBonusItemIds: armorClassItemBonus.itemIds } : {})
@@ -204,8 +221,11 @@ export function createDnd5eSrdDerivedStats(dependencies: Dnd5eSrdDerivedStatsDep
     if (exhaustionLevel > 0) conditionSources.push("exhaustion");
     if (weaponMasteryPenalty) conditionSources.push("weapon-mastery-slow");
     const ruleModifier = tableRuleSpeedDelta(actor.data);
-    const penalizedSpeed = Math.max(0, base + classBonus + armorPenalty + exhaustionPenalty + weaponMasteryPenalty + ruleModifier);
-    const multipliedSpeed = Math.floor(penalizedSpeed * conditionMultiplier);
+    const spells = dndSpellEffects(actor.data).filter(({ boost }) => boost.speed || boost.speedMultiplier);
+    const spellBonus = spells.reduce((sum, { boost }) => sum + (boost.speed ?? 0), 0);
+    const spellMultiplier = spells.reduce((product, { boost }) => product * (boost.speedMultiplier ?? 1), 1);
+    const penalizedSpeed = Math.max(0, base + classBonus + armorPenalty + exhaustionPenalty + weaponMasteryPenalty + ruleModifier + spellBonus);
+    const multipliedSpeed = Math.floor(penalizedSpeed * conditionMultiplier * spellMultiplier);
     const value = Math.max(0, conditionSetTo === undefined ? multipliedSpeed : Math.min(conditionSetTo, multipliedSpeed));
     return {
       value,
@@ -218,7 +238,8 @@ export function createDnd5eSrdDerivedStats(dependencies: Dnd5eSrdDerivedStatsDep
       ...(ruleModifier ? { ruleModifier } : {}),
       conditionMultiplier,
       ...(conditionSetTo !== undefined ? { conditionSetTo } : {}),
-      conditionSources: [...new Set(conditionSources)]
+      conditionSources: [...new Set(conditionSources)],
+      ...(spells.length ? { spellBonus, spellMultiplier, spellSources: spells.map(({ name }) => name) } : {})
     };
   };
 

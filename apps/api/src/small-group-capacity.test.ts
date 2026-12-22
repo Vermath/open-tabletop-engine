@@ -35,7 +35,11 @@ describe("small-group capacity gate", () => {
       reconnects:
         result.envelope.workload.cycles *
         result.envelope.workload.reconnectsPerCycle,
+      combatRequests: expect.any(Number),
     });
+    // Every turn is reviewed, submitted and passed. Hits also need the GM.
+    expect(result.measurements.samples.combatRequests).toBeGreaterThan(result.envelope.workload.cycles * result.envelope.workload.combatTurnsPerCycle * 3);
+    expect(result.measurements.combatBytesPerTurn).toBeLessThanOrEqual(result.envelope.limitsBytes.combatPerTurn);
     expect(result.measurements.sqliteBytes).toBeGreaterThan(0);
     expect(result.verification.persistedAfterReopen).toBe(true);
     expect(result.caveat).toContain("not a production load observation");

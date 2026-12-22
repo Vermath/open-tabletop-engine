@@ -12,6 +12,7 @@ import { canReadActorPrivateData, canUpdateActorForUser } from "./campaign-recor
 import type { CampaignRouteDependencies, CurrentUserId } from "./campaign-route-types.js";
 import type { CreatureSight } from "./creature-sight.js";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
+import { holdWithdrawnDice, spendActorDice } from "./held-dice.js";
 import { badRequest, conflict, forbidden, notFound } from "./route-errors.js";
 import { opaqueHeaderText } from "./route-input.js";
 import { suspended } from "./table-rules.js";
@@ -90,6 +91,8 @@ export function registerAreaSpellRoutes(app: FastifyInstance, dependencies: Depe
       if (entry.updatedAt !== input.expectedUpdatedAt) return conflict(reply, "The review changed. Check the latest replies and try again.");
       if (input.action === "cancel") {
         if (player && !ownsSpell(seat, entry)) return forbidden(reply, "Only the caster or a GM can cancel.");
+        const actor = store.state.actors.find(row => row.id === entry.review.casterId && row.campaignId === campaignId);
+        if (actor) holdWithdrawnDice(store, { actor, purpose: "area-spell" }, entry.dice.map(row => row.roll), userId, entry.id, entry.spellName);
         return finish(entry, { id: entry.id, status: "cancelled" });
       }
       const context = currentSpellContext(store, entry, visible, sight, now);
@@ -138,6 +141,7 @@ export function registerAreaSpellRoutes(app: FastifyInstance, dependencies: Depe
         entry.dice = resolution.dice;
         return finish(entry);
       }
+      spendActorDice(store, { actor: context.caster, purpose: "area-spell" }, userId);
       return finish(entry, commitAreaSpell(dependencies, userId, entry, context, resolution, visible));
     } catch (error) {
       if (!(error instanceof AreaSpellError)) throw error;

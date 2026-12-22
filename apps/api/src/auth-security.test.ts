@@ -55,6 +55,23 @@ describe("authentication security helpers", () => {
     expect(verifier.status()).toMatchObject({ active: 0, queued: 0, completedHashes: 1, completedVerifications: 1, saturationCount: 1 });
   });
 
+  it("limits each relayed player separately, and only with the desktop's signature", () => {
+    // The desktop tunnel test produces this exact proof.
+    const relay = { clientId: "abcdefghijklmnopqrstuv", proof: "e1f6b0b10998d0d10d525326148178baab5827c4034ae848207e5642b75a668c", secret: "s".repeat(64) };
+    const local = { remoteAddress: "127.0.0.1" };
+    expect(proxyClientIdentity({ ...local, relay })).toEqual({ ip: "relay:abcdefghijklmnopqrstuv", source: "relay", forwardedChainValid: true });
+    for (const untrusted of [{ ...relay, secret: undefined }, { ...relay, clientId: "abcdefghijklmnopqrstuw" }, { ...relay, proof: undefined },
+      { ...relay, proof: "0".repeat(64) }, { ...relay, proof: "short" }, { ...relay, clientId: [relay.clientId] }]) {
+      expect(proxyClientIdentity({ ...local, relay: untrusted })).toMatchObject({ ip: "127.0.0.1", source: "socket" });
+    }
+    const throttle = new LoginAttemptThrottle({ windowMs: 60_000, accountMaxAttempts: 100, networkMaxAttempts: 2, accountNetworkMaxAttempts: 100, maxBuckets: 100 });
+    const attempt = (network: string, account: string) => throttle.consume({ network, account }, 0).allowed;
+    const noisy = proxyClientIdentity({ ...local, relay }).ip;
+    expect([attempt(noisy, "a"), attempt(noisy, "b"), attempt(noisy, "c")]).toEqual([true, true, false]);
+    expect(attempt("127.0.0.1", "gm")).toBe(true);
+    expect(attempt("relay:vutsrqponmlkjihgfedcba", "player")).toBe(true);
+  });
+
   it("uses only explicitly trusted right-most proxy hops", () => {
     expect(proxyClientIdentity({ remoteAddress: "10.0.0.5", forwardedFor: "198.51.100.4", trustedProxyHops: 0 })).toEqual({
       ip: "10.0.0.5", source: "socket", forwardedChainValid: true,

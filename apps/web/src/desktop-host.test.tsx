@@ -47,6 +47,12 @@ it("keeps sharing controls available in Tools, with a reminder linked to Stop on
   expect(active).toContain(`id="${hint}">Before stopping, ask remote players`);
   expect(active).toContain("My notes → Files");
   expect(panel(status("connected", { publicUrl }))).toContain(publicUrl);
+  const waiting = panel(status("reconnecting", { publicUrl, inviteUrl, lastError: "Relay unavailable" }));
+  expect(waiting).toContain("Reconnecting with the same link");
+  expect(waiting).toContain(inviteUrl);
+  expect(waiting).toContain('title="Stop internet sharing"');
+  expect(waiting).not.toContain("Before stopping");
+  expect(panel(status("connected", { publicUrl, addressChanged: true }))).toContain("Send players this new link");
 });
 
 it("uses only the preload bridge for host operations and passes the live invite to Share", async () => {

@@ -5,6 +5,7 @@ import { pointBuyCost, pointBuyBudget, pointBuyCosts, rolledScore } from "@open-
 import { classPriorities, suggestScores } from "./character-recommendations.js";
 import { manualScore, scoreLabels, swapCreatorScore, type ScoreChoices } from "./character-score-state.js";
 import { prettyOriginId } from "./sheet-format.js";
+import { t } from "./i18n.js";
 
 export type ScoreRollError = { message: string; conflict?: boolean };
 
@@ -70,37 +71,37 @@ export function CharacterCreatorScores(props: ScoreEditorProps) {
         {values.map((score) => <option key={score} value={score}>{score}</option>)}
       </select>;
     }
-    return <select aria-label={`${label} standard array score`} value={standard[ability]}
+    return <select aria-label={t("{0} standard array score", label)} value={standard[ability]}
       onChange={(event) => onChange({ ...choices, "standard-array": swapCreatorScore(standard, ability, Number(event.target.value)) })}>
       {dnd5eStandardArray.map((score) => <option key={score} value={score}>{score}</option>)}
     </select>;
   }
 
   return <fieldset className="creator-skill-choices creator-scores">
-    <legend>Ability scores</legend>
-    <div className="creator-score-methods" role="group" aria-label="Ability score method">
+    <legend>{t("Ability scores")}</legend>
+    <div className="creator-score-methods" role="group" aria-label={t("Ability score method")}>
       {methods.map((id) => <button type="button" key={id} className="ghost-button" aria-pressed={id === method}
         disabled={rolling} onClick={() => onMethod(id)}>{scoreLabels[id]}</button>)}
     </div>
     <p className="creator-note" id={helpId}>
-      {method === "standard-array" && "Use each score once. Choosing a used score swaps the two abilities."}
-      {method === "manual" && "Enter six whole numbers from 3 to 18 before background increases. Use this for dice rolled at your table."}
-      {method === "point-buy" && "Start at 8. Each increase costs 1 point up to 13, then 2 points up to 15. Lower another score to free points."}
-      {method === "rolled" && "Roll 4d6 six times and drop the lowest die in each group. Each set posts one private roll to Chat, visible to you and chat moderators."}
+      {method === "standard-array" && t("Use each score once. Choosing a used score swaps the two abilities.")}
+      {method === "manual" && t("Enter six whole numbers from 3 to 18 before background increases. Use this for dice rolled at your table.")}
+      {method === "point-buy" && t("Start at 8. Each increase costs 1 point up to 13, then 2 points up to 15. Lower another score to free points.")}
+      {method === "rolled" && t("Roll 4d6 six times and drop the lowest die in each group. Each set posts one private roll to Chat, visible to you and chat moderators.")}
     </p>
     {method === "rolled" && <>
       <div className="creator-score-commands">
-        {!onRoll && <p className="creator-note">Your seat cannot roll dice. Choose another method.</p>}
+        {!onRoll && <p className="creator-note">{t("Your seat cannot roll dice. Choose another method.")}</p>}
         {onRoll && !conflict && <button className="ghost-button" type="button" disabled={rolling} onClick={onRoll}>
-          <Dice5 aria-hidden="true" size={16} /> {rolling ? "Rolling…" : choices.pendingRollKey ? "Retry score roll" : rolled ? "Roll again" : "Roll six scores"}
+          <Dice5 aria-hidden="true" size={16} /> {rolling ? t("Rolling…") : choices.pendingRollKey ? t("Retry score roll") : rolled ? t("Roll again") : t("Roll six scores")}
         </button>}
         {choices.pendingRollKey && !rolling && (rolled || conflict) &&
           <button className="ghost-button" type="button" onClick={props.onClearPending}>
-            {rolled ? "Keep previous scores" : "Clear pending roll"}
+            {rolled ? t("Keep previous scores") : t("Clear pending roll")}
           </button>}
         {rolled && <details>
-          <summary tabIndex={0}>Show the dice</summary>
-          <ol aria-label="Ability score dice">
+          <summary tabIndex={0}>{t("Show the dice")}</summary>
+          <ol aria-label={t("Ability score dice")}>
             {rolled.scoreRoll.dice.map((group, index) => {
               const dropped = group.indexOf(Math.min(...group));
               return <li key={index}>{group.map((face, i) =>
@@ -111,13 +112,13 @@ export function CharacterCreatorScores(props: ScoreEditorProps) {
         </details>}
       </div>
       {!rolling && !conflict && choices.pendingRollKey && onRoll &&
-        <p className="creator-note" role="status">Retry to recover the same request. If it never reached the table, this rolls once.</p>}
+        <p className="creator-note" role="status">{t("Retry to recover the same request. If it never reached the table, this rolls once.")}</p>}
       {props.rollError && <p className="creator-error" role="alert">{props.rollError.message}</p>}
-      {rolled && <p className="creator-note" role="status">{choices.pendingRollKey ? "Previous scores" : "Kept scores"} {rolled.scoreRoll.dice.map(rolledScore).join(", ")}. Reassigning swaps two scores.</p>}
+      {rolled && <p className="creator-note" role="status">{choices.pendingRollKey ? t("Previous scores") : t("Kept scores")} {rolled.scoreRoll.dice.map(rolledScore).join(", ")}. Reassigning swaps two scores.</p>}
     </>}
     {method === "point-buy" && <div className="creator-budget">
-      <meter min="0" max={pointBuyBudget} value={spent} aria-label="Points spent" />
-      <strong role="status">{pointBuyBudget - spent} of {pointBuyBudget} points left</strong>
+      <meter min="0" max={pointBuyBudget} value={spent} aria-label={t("Points spent")} />
+      <strong role="status">{t("{0} of {1} points left", pointBuyBudget - spent, pointBuyBudget)}</strong>
     </div>}
     {(method !== "rolled" || rolled) && <>
       <div className="creator-score-grid">
@@ -129,16 +130,16 @@ export function CharacterCreatorScores(props: ScoreEditorProps) {
           return <div key={ability} className="creator-score-cell">
             <strong>{prettyOriginId(ability)}</strong>
             {scoreControl(ability)}
-            <span className="creator-score-total">{final === undefined ? "Enter 3–18" : <>{boost ? "+" + boost + " → " : ""}<b>{final}</b> ({formatModifier(final)})</>}</span>
+            <span className="creator-score-total">{final === undefined ? t("Enter 3–18") : <>{boost ? "+" + boost + " → " : ""}<b>{final}</b> ({formatModifier(final)})</>}</span>
           </div>;
         })}
       </div>
       <div className="creator-score-commands">
-        <p className="creator-note">Totals include background increases. {prettyOriginId(priority)} is a strong fit for this class.</p>
+        <p className="creator-note">{t("Totals include background increases. {0} is a strong fit for this class.", prettyOriginId(priority))}</p>
         {method !== "manual" && <button type="button" className="ghost-button small" disabled={rolling} onClick={() => {
           if (method === "rolled" && rolled) onChange({ ...choices, rolled: { ...rolled, abilityScores: suggestScores(templateId, rolled.scoreRoll.dice.map(rolledScore)) } });
           else onChange({ ...choices, [method]: suggestScores(templateId) });
-        }}>Use suggested scores</button>}
+        }}>{t("Use suggested scores")}</button>}
       </div>
     </>}
   </fieldset>;

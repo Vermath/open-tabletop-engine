@@ -6,6 +6,7 @@ import { UnsupportedSystemCapabilityError, advancementOptionsForActor, applySyst
 import { canReadActorPrivateData, canUpdateActorForUser } from "./campaign-record-access.js";
 import { isStringRecord, isRecord, normalizeNonEmptyString, opaqueHeaderText } from "./route-input.js";
 import { hashStableJson } from "./stable-json.js";
+import { heldDiceConflict, spendHeldDice } from "./held-dice.js";
 import { badRequest, forbidden, notFound, conflict } from "./route-errors.js";
 import { ownedItemRevisionMismatch } from "./resource-revision.js";
 import { appendServerAuditLog } from "./server-audit.js";
@@ -213,6 +214,8 @@ export function registerActorProgressionRoutes(app: FastifyInstance, dependencie
     ) {
       return { response: conflict(reply, `Prepared ${operation} is not ready to commit; preview the ${operation} again`) };
     }
+    const spent = heldDiceConflict(store, actor.campaignId, userId, preparedPreviewKey);
+    if (spent) return { response: conflict(reply, spent) };
     const preparation = stored.preparation;
     const { actorUpdatedAt, request: reviewedRequest } = preparation;
     if (
@@ -311,6 +314,7 @@ export function registerActorProgressionRoutes(app: FastifyInstance, dependencie
       if (isSrd) store.state.pendingAdvancements = store.state.pendingAdvancements.filter((candidate) => candidate.actorId !== actor.id);
       const entry = recordAdvancement(store, prior, actor, changedSpellItems, option.name, prepared);
       const advancementRoll = prepared?.roll;
+      if (result.review) spendHeldDice(store, actor.campaignId, userId, result.review.key);
       saveActorChange(dependencies, editor, {
         action: "system.actor.advance",
         after: {
@@ -383,6 +387,7 @@ export function registerActorProgressionRoutes(app: FastifyInstance, dependencie
         return conflict(reply, editor.privateDataVisible ? message : "System rest recovery is unavailable");
       }
       const publishTracker = clearPotionMarkers(dependencies, editor.userId, [{ actor, data: rest.data }]);
+      if (result.review) spendHeldDice(store, actor.campaignId, editor.userId, result.review.key);
       actor.data = rest.data;
       actor.updatedAt = nextRevisionTimestamp(actor.updatedAt);
 

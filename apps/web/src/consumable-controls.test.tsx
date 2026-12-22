@@ -104,6 +104,18 @@ it("shows only supported active drinks, their own combat's expiry and authorized
   expect(render([{ ...ward, concentration: true }, { ...ward, srdPotionId: undefined }])).toBe("");
 });
 
+it("lists spells on their recipient and leaves concentration to the caster", () => {
+  const spell = (boostSpellId: string, name: string, concentration: boolean) => ({ id: boostSpellId, kind: "spellBoost", boostSpellId, name, concentration, duration: "8 hours" });
+  const render = (activeEffects: unknown[]) => renderToStaticMarkup(
+    <ActivePotions actor={{ ...actor, data: { rulesEngine: { activeEffects } } }} userId="user" canUpdate onUpdated={() => {}} />);
+  const html = render([spell("mage-armor", "Mage Armor", false), spell("bless", "Bless", true)]);
+  expect(html).toContain("Active spells");
+  expect(html).toContain("+1d4 on attacks · +1d4 on saves · Concentration");
+  expect(html).toContain("Ends when the caster stops concentrating.");
+  expect(html.match(/End effect of/g)).toHaveLength(1);
+  expect(html).toContain("End effect of Mage Armor");
+});
+
 it("checks the host's item, sheet, turn, price and effect before taking a dose", () => {
   const input: ConsumableCheck = {
     actorId: actor.id, targetActorId: actor.id, actorUpdatedAt: updatedAt, combatUpdatedAt: updatedAt,

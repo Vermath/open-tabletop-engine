@@ -1,13 +1,13 @@
-import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { lamp } from "./map-geometry/edit.js";
 import { seedState, type Token } from "@open-tabletop/core";
 import { applySightPatch, sheetSightRanges, sightDraft, sightPatch, tokenBrightVisionPatch, tokenDimVisionPatch } from "./token-sight.js";
+import { readUiSource } from "./source-text.js";
 
-const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8").replace(/\r\n/g, "\n");
-const sceneCanvasSource = readFileSync(resolve(__dirname, "scene-canvas.tsx"), "utf8").replace(/\r\n/g, "\n");
-const boardLayersSource = readFileSync(resolve(__dirname, "board-layers.tsx"), "utf8").replace(/\r\n/g, "\n");
+const appSource = readUiSource(resolve(__dirname, "App.tsx"), "utf8").replace(/\r\n/g, "\n");
+const sceneCanvasSource = readUiSource(resolve(__dirname, "scene-canvas.tsx"), "utf8").replace(/\r\n/g, "\n");
+const boardLayersSource = readUiSource(resolve(__dirname, "board-layers.tsx"), "utf8").replace(/\r\n/g, "\n");
 
 describe("token vision editing", () => {
   it("parses valid dim radii without sending invalid or half-entered values", () => {

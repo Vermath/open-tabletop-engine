@@ -3,6 +3,7 @@ import { Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import { formatNumber } from "./sheet-format.js";
 import { startActorDrag } from "./token-drag.js";
+import { t } from "./i18n.js";
 
 export function filterActorPlacementActors(actors: Actor[], search: string): Actor[] {
   const normalizedSearch = search.trim().toLocaleLowerCase();
@@ -28,27 +29,27 @@ export function ActorPlacementTray({
   }, [search]);
   const placeableActors = filterActorPlacementActors(actors, search);
   return (
-    <details className="operator-section placement-tray placement-tray-disclosure" aria-label="Actor placement tray" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <details className="operator-section placement-tray placement-tray-disclosure" aria-label={t("Actor placement tray")} open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>
-        <span><Users size={14} aria-hidden="true" /> Place actors</span>
+        <span><Users size={14} aria-hidden="true" /> {t("Place actors")}</span>
         <span className="placement-tray-count">{formatNumber(actors.length)}</span>
       </summary>
       <div className="placement-tray-body">
       <label>
-        <span>Search actors</span>
-        <input aria-label="Search actors to place" value={search} placeholder="Character or NPC" onChange={(event) => onSearchChange(event.target.value)} />
+        <span>{t("Search actors")}</span>
+        <input aria-label={t("Search actors to place")} value={search} placeholder={t("Character or NPC")} onChange={(event) => onSearchChange(event.target.value)} />
       </label>
-      <p className="admin-status" role="status">Showing {formatNumber(placeableActors.length)} of {formatNumber(actors.length)} actors.</p>
+      <p className="admin-status" role="status">{t("Showing {0} of {1} actors.", formatNumber(placeableActors.length), formatNumber(actors.length))}</p>
       <div className="placement-list">
-        {placeableActors.length === 0 && <span className="empty-state compact">No actors match this search.</span>}
+        {placeableActors.length === 0 && <span className="empty-state compact">{t("No actors match this search.")}</span>}
         {placeableActors.map((actor) => (
           <button
             className="placement-chip"
             key={actor.id}
             type="button"
             draggable={canCreateToken}
-            aria-label={`Place ${actor.name} actor on scene`}
-            title={canCreateToken ? "Click to place in the party staging area, or drag to an exact board position" : "Requires token.create"}
+            aria-label={t("Place {0} actor on scene", actor.name)}
+            title={canCreateToken ? t("Click to place in the party staging area, or drag to an exact board position") : t("Requires token.create")}
             disabled={!canCreateToken}
             onClick={() => onPlaceActor(actor)}
             onDragStart={(event) => startActorDrag(event.dataTransfer, actor)}

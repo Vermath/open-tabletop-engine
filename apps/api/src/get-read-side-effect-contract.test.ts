@@ -1,5 +1,8 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { appSource, nonAiRoutes, routeSources } from "./fixtures/route-inventory.js";
+
+const accountAuthSource = readFileSync(new URL("./account-auth.ts", import.meta.url), "utf8");
 
 const oidcCallbackPath = "/api/v1/auth/oidc/callback";
 
@@ -57,7 +60,7 @@ describe("GET read-side-effect contract", () => {
   const byPath = new Map(getRoutes.map((route) => [route.path, route]));
 
   it("locks the audited GET inventory, including the delegated read audits", () => {
-    expect(getRoutes).toHaveLength(138);
+    expect(getRoutes).toHaveLength(140);
     expect(byPath.size).toBe(getRoutes.length);
     for (const { name, reads } of routeSources) {
       expect(getRoutes.filter((route) => route.sourceName === name), name).toHaveLength(reads);
@@ -89,9 +92,9 @@ describe("GET read-side-effect contract", () => {
     expect(callback).toBeDefined();
     expect(callback!.handlerSource).toContain("completeOidcCallback");
     expect(callback!.handlerSource).not.toContain("appendSerializedReadAudit");
-    const callbackHelperStart = appSource.indexOf("async function completeOidcCallback");
+    const callbackHelperStart = accountAuthSource.indexOf("async function completeOidcCallback");
     expect(callbackHelperStart).toBeGreaterThanOrEqual(0);
-    const callbackHelperSource = appSource.slice(callbackHelperStart, callbackHelperStart + 5_000);
+    const callbackHelperSource = accountAuthSource.slice(callbackHelperStart, callbackHelperStart + 5_000);
     expect(callbackHelperSource).toContain("upsertOidcUser");
     expect(callbackHelperSource).toContain("createUserSession");
     expect(callbackHelperSource).toContain("store.save()");
