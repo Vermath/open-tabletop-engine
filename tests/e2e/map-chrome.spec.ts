@@ -7,11 +7,11 @@ test.use({ hasTouch: true, viewport: foldable });
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 
-/** Buttons that run past the edge of their own bar, or that something else sits on. */
+/** Buttons that run past the edge of their own bar, or that something else sits on. Scene tabs scroll, so they may. */
 async function misplacedControls(page: Page) {
   return page.evaluate(() => [...document.querySelectorAll<HTMLElement>(".topbar button, .toolbar .tool, .vault-guide button, .map-layer-dock button")].flatMap((control) => {
     const box = control.getBoundingClientRect();
-    if (!box.width || getComputedStyle(control).visibility === "hidden" || control.closest(".tool-more-panel")) return [];
+    if (!box.width || getComputedStyle(control).visibility === "hidden" || control.closest(".tool-more-panel, .scene-tabs")) return [];
     const name = (control.getAttribute("aria-label") ?? control.textContent ?? "").trim();
     const bar = control.closest(".topbar, .toolbar, .vault-guide, .map-layer-dock")!.getBoundingClientRect();
     const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);

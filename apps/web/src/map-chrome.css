@@ -210,3 +210,15 @@
   .map-layer-dock[data-collapsed] > .map-layer-dock-toggle { width: 44px; padding: 0; justify-content: center; }
   .map-layer-dock[data-collapsed] > .map-layer-dock-toggle > :is(span, svg:last-child) { display: none; }
 }
+
+/* The narrowest phones: the banner button goes under the inspector's, so the
+   scene keeps its name. */
+@media (max-width: 400px) {
+  .rail-live + .workspace > .topbar:has(> .live-table-actions):has(> .quick-create-toggle):not([data-minimized], :has(.party-roll-control > .primary-button)) {
+    grid-template-areas: "title rolls rolls actions" "scenes create create actions";
+  }
+  .rail-live + .workspace > .topbar:has(> .live-table-actions):has(> .quick-create-toggle):not([data-minimized], :has(.party-roll-control > .primary-button)) > .workspace-view-actions:has(> .banner-toggle) {
+    flex-direction: column;
+    align-self: start;
+  }
+}
