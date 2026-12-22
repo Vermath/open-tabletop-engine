@@ -19543,6 +19543,11 @@ function authenticationClientIp(request: FastifyRequest): string {
     remoteAddress: request.socket.remoteAddress,
     forwardedFor: request.headers["x-forwarded-for"],
     trustedProxyHops: trustedProxyHopsFromEnv(),
+    relay: {
+      clientId: request.headers["x-otte-relay-client"],
+      proof: request.headers["x-otte-relay-client-proof"],
+      secret: process.env.OTTE_RELAY_CLIENT_SECRET,
+    },
   }).ip;
 }
 

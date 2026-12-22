@@ -1,4 +1,5 @@
 import { Buffer } from "node:buffer";
+import type { IncomingMessage } from "node:http";
 import WebSocket, { type ClientOptions } from "ws";
 import { isRelayAppShell, mountedAppShell, mountedRequestHeaders, mountedResponseHeaders, verifiedRelayMount, type RelayMount } from "./relay-mount.js";
 import { InvalidWebSocketMessageError, normalizeWebSocketCloseCode, parseTunnelFrameText, serializeTunnelFrame, tunnelFrameSchemaVersion, type TunnelFrame, type TunnelHeaders } from "@open-tabletop/tunnel-protocol";
@@ -7,24 +8,38 @@ export interface RelayTunnelSessionOptions {
   relayBaseUrl: string;
   localWebBaseUrl: string;
   inviteToken?: string;
+  /** Keeps the public address between shares and restarts. Without it, every share gets a new address. */
+  addressStore?: RelayAddressStore;
+  /** Vouches for the relay's player identity on the loopback hop. */
+  clientProof?: (clientId: string) => string;
   log?: (message: string) => void;
   relayWebSocketFactory?: (url: URL, options: ClientOptions) => WebSocket;
 }
 
 export interface RelayTunnelSessionStatus {
-  state: "starting" | "connected" | "error" | "stopped";
+  state: "starting" | "connected" | "reconnecting" | "error" | "stopped";
   relayBaseUrl: string;
+  /** When the current connection opened, or when it was lost while reconnecting. */
+  since?: string;
+  /** The saved address was no longer available, so earlier links stopped working. */
+  addressChanged?: boolean;
   tableSlug?: string;
   publicUrl?: string;
   inviteUrl?: string;
   lastError?: string;
 }
 
-interface RelayTableResponse {
+export interface RelayTableResponse {
   slug: string;
   hostToken: string;
   publicUrl: string;
   expiresAt: string;
+}
+
+export interface RelayAddressStore {
+  load(): Promise<RelayTableResponse | undefined>;
+  save(table: RelayTableResponse): Promise<void>;
+  clear(): Promise<void>;
 }
 
 interface PendingHttpRequest {
@@ -49,11 +64,39 @@ export const relayWebSocketMessageMaxBytes = 1024 * 1024;
 export const relayHostFrameMaxBytes = 12 * 1024 * 1024;
 const relayPendingHttpRequestMax = 64;
 const relayStartTimeoutMs = 15_000;
+export const relayHeartbeatMs = 25_000;
+export const relaySilenceMs = 70_000;
+export const relayReconnectDelaysMs = [1_000, 2_000, 5_000, 10_000, 20_000, 30_000] as const;
 const localWebSocketOpenQueueMaxMessages = 64;
 const localWebSocketOpenQueueMaxBytes = 1024 * 1024;
 const webSocketText = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
+const rejectedAddress = new Set(["unknown_table", "table_expired", "bad_host_token", "bad_table_slug"]);
+
+async function refusalCode(response: IncomingMessage): Promise<string> {
+  let body = "";
+  try {
+    for await (const chunk of response) {
+      body += String(chunk);
+      if (body.length > 4_096) break;
+    }
+    const { error } = JSON.parse(body) as { error?: unknown };
+    return typeof error === "string" ? error : "";
+  } catch {
+    return "";
+  }
+}
+
+/** The relay answered, and will keep refusing this address. */
+class RelayAddressRejected extends Error {}
+
 export class RelayTunnelSession {
+  private table: RelayTableResponse | undefined;
+  private heartbeat: ReturnType<typeof setInterval> | undefined;
+  private relayHeardAt = 0;
+  private reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+  private reconnectAttempt = 0;
+  private relaySendsClientId = false;
   private relaySocket: WebSocket | null = null;
   private mount?: RelayMount;
   private readonly pendingHttpRequests = new Map<string, PendingHttpRequest>();
@@ -98,19 +141,8 @@ export class RelayTunnelSession {
     this.startAbortController = abortController;
     const timeout = setTimeout(() => abortController.abort(), relayStartTimeoutMs);
     try {
-      const table = await this.createTable(abortController.signal);
-      if (this.stopRequested) throw new Error("Desktop sharing was stopped before the relay connected");
-      this.mount = verifiedRelayMount(this.options, table);
-      this.statusValue = {
-        state: "starting",
-        relayBaseUrl: normalizeBaseUrl(this.options.relayBaseUrl),
-        tableSlug: table.slug,
-        publicUrl: table.publicUrl,
-        inviteUrl: withInviteToken(table.publicUrl, this.options.inviteToken)
-      };
-      await this.connectHostSocket(table, abortController.signal);
-      if (this.stopRequested) throw new Error("Desktop sharing was stopped before the relay connected");
-      this.statusValue = { ...this.statusValue, state: "connected" };
+      const saved = await this.options.addressStore?.load().catch(() => undefined);
+      await this.connect(saved, abortController.signal);
       return this.status();
     } catch (error) {
       const lastError = errorMessage(error);
@@ -124,10 +156,150 @@ export class RelayTunnelSession {
     }
   }
 
+  /** Reuse the saved address. Replace it only when the relay says it is gone. */
+  private async connect(saved: RelayTableResponse | undefined, signal: AbortSignal): Promise<void> {
+    const stopped = () => {
+      if (this.stopRequested) throw new Error("Desktop sharing was stopped before the relay connected");
+    };
+    if (saved) {
+      try {
+        this.publish(saved);
+        await this.connectHostSocket(saved, signal);
+        stopped();
+        return await this.connected(saved);
+      } catch (error) {
+        stopped();
+        if (!(error instanceof RelayAddressRejected)) throw error;
+        await this.options.addressStore?.clear();
+      }
+    }
+    const table = await this.createTable(signal);
+    stopped();
+    this.publish(table);
+    await this.connectHostSocket(table, signal);
+    stopped();
+    await this.connected(table, Boolean(saved));
+  }
+
+  private publish(table: RelayTableResponse): void {
+    this.mount = verifiedRelayMount(this.options, table);
+    this.table = table;
+    this.statusValue = {
+      ...this.statusValue,
+      state: this.statusValue.state === "reconnecting" ? "reconnecting" : "starting",
+      relayBaseUrl: normalizeBaseUrl(this.options.relayBaseUrl),
+      tableSlug: table.slug,
+      publicUrl: table.publicUrl,
+      inviteUrl: withInviteToken(table.publicUrl, this.options.inviteToken)
+    };
+  }
+
+  private async connected(table: RelayTableResponse, addressChanged = false): Promise<void> {
+    // The relay may have moved the table to its own origin since it was saved.
+    const current = this.table?.slug === table.slug ? this.table : table;
+    this.reconnectAttempt = 0;
+    const { lastError: _lastError, ...status } = this.statusValue;
+    addressChanged ||= status.addressChanged === true;
+    this.statusValue = { ...status, state: "connected", since: new Date().toISOString(), ...(addressChanged && { addressChanged }) };
+    this.watchRelay();
+    await this.options.addressStore?.save(current).catch((error) => {
+      this.options.log?.(`The table address could not be saved: ${errorMessage(error)}`);
+    });
+  }
+
+  /** Protocol pings also detect a relay that disappeared without closing, for example after sleep. */
+  private watchRelay(): void {
+    clearInterval(this.heartbeat);
+    this.relayHeardAt = Date.now();
+    this.heartbeat = setInterval(() => this.checkConnection(), relayHeartbeatMs);
+  }
+
+  /** Call after the computer wakes so players do not wait for the next heartbeat. */
+  checkConnection(): void {
+    if (this.stopRequested) return;
+    if (this.statusValue.state === "reconnecting") {
+      if (this.reconnectTimer) this.scheduleReconnect(0);
+      return;
+    }
+    const socket = this.relaySocket;
+    if (!socket || socket.readyState !== WebSocket.OPEN) return;
+    if (Date.now() - this.relayHeardAt >= relaySilenceMs) {
+      socket.terminate();
+      return;
+    }
+    socket.ping?.();
+    // Older relays renew the address only when they hear from the host.
+    this.sendFrame({ type: "control.ping", sentAt: new Date().toISOString() });
+  }
+
+  private scheduleReconnect(delay: number = relayReconnectDelaysMs[Math.min(this.reconnectAttempt, relayReconnectDelaysMs.length - 1)]!): void {
+    clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = undefined;
+      void this.reconnect();
+    }, delay);
+  }
+
+  private async reconnect(): Promise<void> {
+    if (this.stopRequested || this.statusValue.state !== "reconnecting") return;
+    this.reconnectAttempt += 1;
+    const abortController = new AbortController();
+    this.startAbortController = abortController;
+    const timeout = setTimeout(() => abortController.abort(), relayStartTimeoutMs);
+    try {
+      await this.connect(this.table, abortController.signal);
+    } catch (error) {
+      if (this.stopRequested) return;
+      this.options.log?.(`Reconnecting to the relay failed: ${errorMessage(error)}`);
+      this.dropRelaySocket();
+      this.statusValue = { ...this.statusValue, state: "reconnecting", lastError: errorMessage(error) };
+      this.scheduleReconnect();
+    } finally {
+      clearTimeout(timeout);
+      if (this.startAbortController === abortController) this.startAbortController = undefined;
+    }
+  }
+
+  private dropRelaySocket(): void {
+    const socket = this.relaySocket;
+    this.relaySocket = null;
+    if (socket && socket.readyState !== WebSocket.CLOSED) socket.terminate();
+  }
+
+  private connectionLost(reason: string): void {
+    clearInterval(this.heartbeat);
+    this.abortActiveHttpForwards(reason);
+    this.clearPendingHttpRequests();
+    for (const local of this.localSockets.values()) local.socket.close(1011, reason);
+    this.localSockets.clear();
+    if (this.stopRequested || this.statusValue.state !== "connected") return;
+    this.statusValue = { ...this.statusValue, state: "reconnecting", since: new Date().toISOString() };
+    this.scheduleReconnect();
+  }
+
+  /** Permanently retire the current address. The next share creates a new one. */
+  async retireAddress(): Promise<void> {
+    const table = this.table ?? await this.options.addressStore?.load().catch(() => undefined);
+    await this.stop();
+    if (table) {
+      const response = await fetch(`${normalizeBaseUrl(this.options.relayBaseUrl)}/v1/tables/${table.slug}`, {
+        method: "DELETE", headers: { authorization: `Bearer ${table.hostToken}` }, signal: AbortSignal.timeout(relayStartTimeoutMs)
+      });
+      // An unknown or expired address is already gone.
+      if (!response.ok && ![401, 404, 410].includes(response.status)) throw new Error(`The relay could not retire this address (${response.status}). Try again.`);
+    }
+    await this.options.addressStore?.clear();
+    this.table = undefined;
+    this.statusValue = { state: "stopped", relayBaseUrl: normalizeBaseUrl(this.options.relayBaseUrl) };
+  }
+
   async stop(): Promise<void> {
     this.stopRequested = true;
     this.startAbortController?.abort();
-    this.statusValue = { ...this.statusValue, state: "stopped" };
+    clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = undefined;
+    clearInterval(this.heartbeat);
+    this.statusValue = { ...this.statusValue, state: "stopped", addressChanged: undefined, since: undefined };
     const existing = this.stopOperation;
     if (existing) return existing;
     const operation = this.performStop();
@@ -184,27 +356,41 @@ export class RelayTunnelSession {
     const socketOptions = relayHostWebSocketOptions(table.hostToken);
     const socket = this.options.relayWebSocketFactory?.(socketUrl, socketOptions) ?? new WebSocket(socketUrl, socketOptions);
     this.relaySocket = socket;
+    const heard = () => { if (this.relaySocket === socket) this.relayHeardAt = Date.now(); };
+    socket.on("pong", heard);
+    socket.on("ping", heard);
+    socket.on("upgrade", (response: { headers: Record<string, string | string[] | undefined> }) => {
+      if (this.relaySocket !== socket) return;
+      this.relaySendsClientId = response.headers["x-otte-relay-client-id"] === "1";
+      const publicUrl = response.headers["x-otte-public-url"];
+      if (typeof publicUrl === "string" && publicUrl !== table.publicUrl) {
+        try {
+          this.publish({ ...table, publicUrl });
+        } catch (error) {
+          this.options.log?.(`Ignored a relay address: ${errorMessage(error)}`);
+        }
+      }
+    });
     socket.on("message", (data) => {
       if (this.relaySocket !== socket || this.stopRequested) return;
+      heard();
       this.handleRelayMessage(data).catch((error) => this.fail(`Tunnel frame failed: ${errorMessage(error)}`));
     });
     socket.on("error", (error) => {
       if (this.relaySocket !== socket || this.stopRequested) return;
-      this.fail(`Relay socket failed: ${errorMessage(error)}`);
+      // A close event always follows and decides whether to reconnect.
+      this.options.log?.(`Relay socket failed: ${errorMessage(error)}`);
     });
     socket.on("close", () => {
       if (this.relaySocket !== socket) return;
       this.relaySocket = null;
-      if (this.statusValue.state === "connected") this.statusValue = { ...this.statusValue, state: "stopped" };
-      this.abortActiveHttpForwards("Relay disconnected");
-      this.clearPendingHttpRequests();
-      for (const local of this.localSockets.values()) local.socket.close(1011, "Relay disconnected");
-      this.localSockets.clear();
+      this.connectionLost("Relay disconnected");
     });
     await new Promise<void>((resolve, reject) => {
       const cleanup = () => {
         socket.off("open", onOpen);
         socket.off("error", onError);
+        socket.off("unexpected-response", onRefused);
         socket.off("close", onClose);
         signal.removeEventListener("abort", onAbort);
       };
@@ -214,10 +400,22 @@ export class RelayTunnelSession {
       };
       const onOpen = () => settle(resolve);
       const onError = (error: Error) => settle(() => reject(error));
+      const onRefused = (_request: unknown, response: IncomingMessage) => {
+        void refusalCode(response).then((code) => {
+          const status = response.statusCode ?? 0;
+          // A proxy or a deploy can also answer 404. Give up the address only
+          // when the relay itself says that this table is gone.
+          settle(() => reject(rejectedAddress.has(code)
+            ? new RelayAddressRejected(`The relay no longer has this table address (${code})`)
+            : new Error(`The relay refused the connection (${status})`)));
+          socket.terminate();
+        });
+      };
       const onClose = () => settle(() => reject(new Error("Relay socket closed before the host connection opened")));
       const onAbort = () => settle(() => reject(new Error("Relay connection attempt timed out or was stopped")));
       socket.once("open", onOpen);
       socket.once("error", onError);
+      socket.once("unexpected-response", onRefused);
       socket.once("close", onClose);
       signal.addEventListener("abort", onAbort, { once: true });
       if (signal.aborted) onAbort();
@@ -301,7 +499,7 @@ export class RelayTunnelSession {
     this.activeHttpForwards.set(requestId, abortController);
     try {
       const mount = this.mount;
-      const incoming = mount && mountedRequestHeaders(mount, request.headers);
+      const incoming = mount && this.identified(mountedRequestHeaders(mount, request.headers));
       if (!mount || !incoming) {
         this.sendHttpError(requestId, 403, "origin_rejected", "Request origin is unavailable for this table");
         return;
@@ -343,6 +541,14 @@ export class RelayTunnelSession {
     }
   }
 
+  /** Players share this computer's loopback address, so sign-in limits need the relay's identity instead. */
+  private identified(headers: TunnelHeaders | undefined): TunnelHeaders | undefined {
+    if (!headers) return;
+    const { [relayClientHeader]: clientId, [relayClientProofHeader]: _untrusted, ...rest } = headers;
+    const proof = this.relaySendsClientId && clientId && /^[A-Za-z0-9_-]{16,64}$/.test(clientId) ? this.options.clientProof?.(clientId) : undefined;
+    return proof ? { ...rest, [relayClientHeader]: clientId!, [relayClientProofHeader]: proof } : rest;
+  }
+
   private openLocalWebSocket(frame: Extract<TunnelFrame, { type: "ws.open" }>): void {
     if (this.localSockets.has(frame.socketId)) {
       this.sendFrame({ type: "ws.close", socketId: frame.socketId, code: 1008, reason: "Duplicate tunnel socket id" });
@@ -351,7 +557,7 @@ export class RelayTunnelSession {
     const target = new URL(frame.path, this.options.localWebBaseUrl);
     target.protocol = target.protocol === "https:" ? "wss:" : "ws:";
     const protocols = localWebSocketProtocols(frame.headers);
-    const incoming = this.mount && mountedRequestHeaders(this.mount, frame.headers);
+    const incoming = this.mount && this.identified(mountedRequestHeaders(this.mount, frame.headers));
     if (!incoming) {
       this.sendFrame({ type: "ws.close", socketId: frame.socketId, code: 1008, reason: "Origin unavailable for this table" });
       return;
@@ -482,9 +688,14 @@ export class RelayTunnelSession {
 
   private fail(message: string): void {
     this.options.log?.(message);
-    this.statusValue = { ...this.statusValue, state: "error", lastError: message };
+    this.statusValue = { ...this.statusValue, lastError: message };
+    // The stream can no longer be trusted. Start a clean connection.
+    this.relaySocket?.terminate();
   }
 }
+
+export const relayClientHeader = "x-otte-relay-client";
+export const relayClientProofHeader = "x-otte-relay-client-proof";
 
 export function relayHostWebSocketOptions(hostToken: string): ClientOptions {
   return { headers: { authorization: `Bearer ${hostToken}` }, maxPayload: relayHostFrameMaxBytes };

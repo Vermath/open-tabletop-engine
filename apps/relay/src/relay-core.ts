@@ -1,5 +1,15 @@
 export const relayLimits = {
+  // A new address must be claimed by its host within this window.
   tableTtlMs: 12 * 60 * 60 * 1000,
+  // A claimed address belongs to its host until it goes unused this long.
+  claimedTableTtlMs: 90 * 24 * 60 * 60 * 1000,
+  // Rewrite the stored expiry at most this often while a host stays connected.
+  renewIntervalMs: 60 * 60 * 1000,
+  hostPingIntervalMs: 30_000,
+  // Three missed answers mean the host is gone, even if TCP has not noticed.
+  hostSilenceMs: 90_000,
+  clientMessageWindowMs: 10_000,
+  maxClientMessagesPerWindow: 600,
   maxRequestBodyBytes: 8 * 1024 * 1024,
   maxBufferedHttpRequestBytesPerTable: 64 * 1024 * 1024,
   maxHttpResponseBodyBytes: 64 * 1024 * 1024,
@@ -31,13 +41,59 @@ export interface RelayTableStatus {
   expiresAt: string;
 }
 
-export function createRelayTable(input: { nowMs?: number; publicBaseUrl: string }): RelayTableRecord {
+/** A table label is a DNS name, so the slug's underscore becomes a hyphen. */
+export function tableOriginLabel(slug: string): string {
+  return slug.replace("_", "-");
+}
+
+/**
+ * An isolated deployment gives every table its own browser origin, for example
+ * `https://{table}.play.example`. Without a template, tables share one origin
+ * and are told apart by path.
+ */
+export function tablePublicUrl(slug: string, publicBaseUrl: string, originTemplate?: string): string {
+  if (!originTemplate) return `${publicBaseUrl.replace(/\/+$/, "")}/t/${slug}`;
+  if (originTemplate.split("{table}").length !== 2) throw new Error("PUBLIC_TABLE_ORIGIN must contain {table} once");
+  const url = new URL(originTemplate.replace("{table}", tableOriginLabel(slug)));
+  if (url.pathname !== "/" || url.search || url.hash || url.username || url.password || !url.hostname.startsWith(tableOriginLabel(slug) + ".")) {
+    throw new Error("PUBLIC_TABLE_ORIGIN must be an origin whose first label is {table}");
+  }
+  return url.origin;
+}
+
+/** The table named by an isolated host name, or undefined when the request is for the relay itself. */
+export function tableSlugFromHost(host: string, originTemplate?: string): string | undefined {
+  const suffix = originTemplate?.split("{table}")[1]?.replace(/\/+$/, "");
+  if (!suffix || !host.toLowerCase().endsWith(suffix.toLowerCase())) return undefined;
+  const label = host.slice(0, host.length - suffix.length).toLowerCase();
+  return /^tbl-[a-f0-9]{36}$/.test(label) ? label.replace("-", "_") : undefined;
+}
+
+/**
+ * Lets a host tell players apart for sign-in limits without learning their
+ * addresses. The table's own secret keeps the value useless anywhere else.
+ */
+export async function relayClientId(ip: string, tableSecret: string): Promise<string> {
+  // One IPv6 household or phone normally controls a whole /64.
+  const network = ip.includes(":") ? ipv6Network(ip) : ip;
+  return (await hostTokenHash(`relay-client:${tableSecret}:${network}`)).slice(0, 22);
+}
+
+function ipv6Network(ip: string): string {
+  const [head = "", tail] = ip.toLowerCase().split("%")[0]!.split("::");
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  const groups = tail === undefined ? left : [...left, ...Array<string>(Math.max(0, 8 - left.length - right.length)).fill("0"), ...right];
+  return groups.slice(0, 4).map((group) => group.replace(/^0+(?=.)/, "")).join(":");
+}
+
+export function createRelayTable(input: { nowMs?: number; publicBaseUrl: string; originTemplate?: string }): RelayTableRecord {
   const nowMs = input.nowMs ?? Date.now();
   const slug = `tbl_${randomUrlToken(18)}`;
   return {
     slug,
     hostToken: `ott_host_${randomUrlToken(32)}`,
-    publicUrl: `${input.publicBaseUrl.replace(/\/+$/, "")}/t/${slug}`,
+    publicUrl: tablePublicUrl(slug, input.publicBaseUrl, input.originTemplate),
     expiresAt: new Date(nowMs + relayLimits.tableTtlMs).toISOString()
   };
 }

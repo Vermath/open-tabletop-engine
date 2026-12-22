@@ -1,4 +1,4 @@
-import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
 import { promisify } from "node:util";
 
@@ -160,22 +160,37 @@ export interface ProxyClientIdentityInput {
   remoteAddress?: string;
   forwardedFor?: string | string[];
   trustedProxyHops?: number;
+  /** Set only by the desktop host for players who arrive through its relay. */
+  relay?: { clientId?: string | string[]; proof?: string | string[]; secret?: string };
 }
 
 export interface ProxyClientIdentity {
   ip: string;
-  source: "socket" | "forwarded";
+  source: "socket" | "forwarded" | "relay";
   forwardedChainValid: boolean;
 }
 
 /** Uses only the right-most explicitly trusted proxy hops; attacker prefixes are ignored. */
 export function proxyClientIdentity(input: ProxyClientIdentityInput): ProxyClientIdentity {
   const remote = normalizedIp(input.remoteAddress) ?? "unknown";
+  const relayClient = verifiedRelayClient(input.relay);
+  if (relayClient) return { ip: relayClient, source: "relay", forwardedChainValid: true };
   const trustedHops = boundedInteger(input.trustedProxyHops, 0, 0, 8);
   if (trustedHops === 0) return { ip: remote, source: "socket", forwardedChainValid: true };
   const forwardedClient = forwardedClientIp(input.forwardedFor, trustedHops);
   if (!forwardedClient || remote === "unknown") return { ip: remote, source: "socket", forwardedChainValid: false };
   return { ip: forwardedClient, source: "forwarded", forwardedChainValid: true };
+}
+
+const relayClientKey = /^relay:[A-Za-z0-9_-]{16,64}$/;
+
+/** The desktop host signs each identity with a secret that never leaves its process and this API. */
+function verifiedRelayClient(relay: ProxyClientIdentityInput["relay"]): string | undefined {
+  const { clientId, proof, secret } = relay ?? {};
+  if (!secret || typeof clientId !== "string" || typeof proof !== "string" || !/^[a-f0-9]{64}$/.test(proof)) return undefined;
+  const expected = createHmac("sha256", secret).update(clientId, "utf8").digest();
+  const key = "relay:" + clientId;
+  return relayClientKey.test(key) && timingSafeEqual(Buffer.from(proof, "hex"), expected) ? key : undefined;
 }
 
 export interface LoginThrottleConfig {
@@ -344,7 +359,7 @@ function accountThrottleKey(value: string | undefined): string | undefined {
 }
 
 function networkThrottleKey(value: string): string {
-  return normalizedIp(value) ?? "unknown";
+  return relayClientKey.test(value) ? value : normalizedIp(value) ?? "unknown";
 }
 
 function numberEnv(value: string | undefined): number | undefined {

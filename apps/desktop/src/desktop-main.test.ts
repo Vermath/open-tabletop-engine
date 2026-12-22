@@ -44,6 +44,7 @@ vi.mock("electron", () => ({
     loadURL = startup.loadURL;
   },
   ipcMain: { handle: vi.fn() },
+  powerMonitor: { on: vi.fn() },
   clipboard: { writeText: vi.fn() },
   shell: { openExternal: vi.fn(), openPath: vi.fn(), showItemInFolder: vi.fn() },
 }));

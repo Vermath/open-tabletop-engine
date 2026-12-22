@@ -7,6 +7,8 @@
   "observability": {
     "enabled": true
   },
+  // For a browser origin per table, add wildcard DNS and a route, then set
+  // "PUBLIC_TABLE_ORIGIN": "https://{table}.example.org". See docs/deployment/desktop-hosting.md.
   "vars": {
     "PUBLIC_BASE_URL": "https://share.open-tabletop.org"
   },

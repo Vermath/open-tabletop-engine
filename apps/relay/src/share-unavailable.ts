@@ -5,11 +5,11 @@ const messages = {
   },
   table_expired: {
     title: "This table link has expired",
-    action: "Ask your host to share the table again and send a fresh invite. A new share opens a separate notebook.",
+    action: "Ask your host to share the table again and send a fresh invite. A new link opens a separate notebook.",
   },
   host_offline: {
     title: "The host is offline",
-    action: "Ask your host when to try again. If they’ve started sharing with a new link, ask for a fresh invite.",
+    action: "This link starts working again when your host reconnects. If they’ve replaced it, ask for a fresh invite.",
   },
   rate_limited: {
     title: "Too many requests",
