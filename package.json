@@ -21,6 +21,7 @@
     "e2e": "playwright test && playwright test -c playwright.bootstrap.config.ts && playwright test -c playwright.demo.config.ts && pnpm e2e:web-build && pnpm e2e:calls",
     "e2e:reverse": "node scripts/reverse-e2e.mjs",
     "e2e:desktop": "pnpm --filter @open-tabletop/desktop... build && playwright test -c playwright.desktop.config.ts",
+    "e2e:desktop:packaged": "playwright test -c playwright.desktop-packaged.config.ts",
     "e2e:crossbrowser": "node scripts/crossbrowser-e2e.mjs",
     "e2e:tables": "pnpm e2e:multiplayer && pnpm e2e:full-combat && pnpm perf:board",
     "e2e:multiplayer": "playwright test -c playwright.multiplayer.config.ts",

@@ -79,6 +79,8 @@ jobs:
           AZURE_TRUSTED_SIGNING_ENDPOINT: ${{ secrets.AZURE_TRUSTED_SIGNING_ENDPOINT }}
           AZURE_TRUSTED_SIGNING_ACCOUNT_NAME: ${{ secrets.AZURE_TRUSTED_SIGNING_ACCOUNT_NAME }}
           AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE_NAME: ${{ secrets.AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE_NAME }}
+      - name: Open the packaged app
+        run: pnpm e2e:desktop:packaged
       - name: Inspect Authenticode signature
         shell: pwsh
         run: |
@@ -146,12 +148,18 @@ jobs:
 
   mac:
     name: macOS DMG
-    runs-on: macos-latest
+    # Native modules are installed for the runner's own processor.
+    runs-on: ${{ matrix.runner }}
     needs: verify
     timeout-minutes: 60
     strategy:
+      fail-fast: false
       matrix:
-        arch: [x64, arm64]
+        include:
+          - arch: x64
+            runner: macos-15-intel
+          - arch: arm64
+            runner: macos-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -172,6 +180,8 @@ jobs:
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+      - name: Open the packaged app
+        run: pnpm e2e:desktop:packaged
       - name: Inspect signature and notarization assessment
         run: |
           DMG_PATH="$(find apps/desktop/release -name '*.dmg' -print | head -n 1)"

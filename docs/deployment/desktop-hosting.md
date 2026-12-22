@@ -104,7 +104,7 @@ Run `pnpm e2e:desktop` with Electron and Playwright Chromium installed. On a hea
 - A local Wrangler instance handles an invitation and a phone-sized browser joins. The player reloads into chat with the browser HTTP cache disabled and sends a message. The host stops sharing at 200% zoom before the player returns to the notebook. The player checks the old link and exports a note and draft from the still-open table tab. No public relay is needed.
 - Five players share a single relay address with a desktop GM. They listen for the GM’s message, send chat together, save private drafts and reload all five profiles. They resume chat and check all 14 public lines on the host. The test checks for private writing in network requests, WebSocket frames and SQLite.
 
-These checks cover the development build. Verify signed installers and a real public relay separately.
+These checks cover the development build. After packaging, run `pnpm e2e:desktop:packaged` to open the packaged app, create a campaign and find it again after a restart. CI does this on Linux for every change, and on Windows and both kinds of Mac when it builds installers. Verify signatures and a real public relay separately.
 
 For an unpacked application directory without an installer, use `pnpm --filter @open-tabletop/desktop dist --dir --publish never`. Pass build flags directly after `dist`; an extra `--` separator reaches electron-builder as an end-of-options marker.
 
