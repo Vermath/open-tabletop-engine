@@ -344,6 +344,8 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const [tableFocusMode, setTableFocusMode] = useState(false);
   const [actionPick, setActionPick] = useState<ActionMapPick>();
   const compactMap = useMedia("(max-width: 900px)");
+  const smallMap = useMedia("(max-width: 1040px)");
+  const layersShown = mapDockOpen && !(tableFocusMode && smallMap);
   const inspectorVisible = inspectorOpen && !tableFocusMode && !(actionPick && compactMap);
   const liveLayout = useLiveLayout(workspaceMode === "live", tab);
   const chatPanelVisible = workspaceMode === "live" && (tab === "chat" || liveLayout.docked) && inspectorVisible;
@@ -3820,7 +3822,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                 onClose={() => setGridCalibrationOpen(false)}
               />
             )}
-            <div className="map-layer-dock" aria-label={t("Map controls and layers")} data-collapsed={mapDockOpen ? undefined : "true"}>
+            <div className="map-layer-dock" aria-label={t("Map controls and layers")} data-collapsed={layersShown ? undefined : "true"}>
               <div className="map-motion-controls">
                 {selectedScene && <SceneAtmosphere key={`${currentUserId}:${selectedScene.id}`} userId={currentUserId} scene={selectedScene} asset={selectedMapAsset}
                   switching={Boolean(sceneSwitchTarget)}
@@ -3849,13 +3851,13 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                 <span>{tableFocusMode ? t("Show panels") : t("Focus map")}</span>
                 <kbd aria-hidden="true">F</kbd>
               </button>
-              {(!compactMap || !mapDockOpen) && selectionStatus}
-              <button className="ghost-button map-layer-dock-toggle" type="button" aria-expanded={mapDockOpen} aria-label={mapDockOpen ? t("Collapse layer panel") : t("Expand layer panel")} onClick={toggleMapDock}>
+              {(!compactMap || !layersShown) && selectionStatus}
+              <button className="ghost-button map-layer-dock-toggle" type="button" aria-expanded={layersShown} aria-label={layersShown ? t("Collapse layer panel") : t("Expand layer panel")} onClick={toggleMapDock}>
                 <Layers size={15} />
                 <span>{t("Layers")}</span>
-                {mapDockOpen ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
+                {layersShown ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
               </button>
-              {mapDockOpen && <div className="map-layer-content">
+              {layersShown && <div className="map-layer-content">
                 {compactMap && selectionStatus}
                 <LiveMapLayerStack visionStore={visionStore} vision={snapshot.vision} userId={currentUserId} scene={selectedScene} tokens={snapshot.tokens} activeTokenLayer={activeTokenLayer} visibleAnnotationLayers={visibleAnnotationLayers} onSelectTokenLayer={selectTokenLayer} onToggleAnnotationLayer={setAnnotationLayerVisible}
                   showGeometry={geometry.shown} onToggleGeometry={geometry.toggle} onEditGeometry={geometry.open} />

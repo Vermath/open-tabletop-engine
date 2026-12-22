@@ -75,3 +75,18 @@ test("focus mode clears everything but the map on touch, and one button brings i
   await expect(page.locator(".rail").first()).toBeVisible();
   await expect.poll(() => misplacedControls(page)).toEqual([]);
 });
+
+test("focus mode opened with Layers showing still has its way back", async ({ page }) => {
+  await tableSeat(page, "gm");
+  await button(page, "Expand layer panel").tap();
+  await expect(button(page, "Collapse layer panel")).toBeVisible();
+  await page.keyboard.press("Control+k");
+  const search = page.getByRole("combobox", { name: "Command palette search" });
+  await search.fill("Focus the map");
+  await search.press("Enter");
+  const exit = button(page, "Exit map focus mode");
+  await expect(exit).toBeInViewport({ ratio: 1 });
+  await expect(page.locator(".map-layer-content")).toHaveCount(0);
+  await exit.tap();
+  await expect(button(page, "Collapse layer panel")).toBeVisible();
+});

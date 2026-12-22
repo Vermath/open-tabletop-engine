@@ -4796,6 +4796,11 @@ export class OpenTabletopClient {
     );
   }
 
+  /** Whether the server's AI provider account is signed in. Checking never starts a sign-in. */
+  async aiSignIn(campaignId: string): Promise<{ signedIn: boolean }> {
+    return this.get(routes.aiSignIn(campaignId));
+  }
+
   async aiMemory(campaignId: string): Promise<AiMemoryFact[]> {
     return this.get(routes.aiMemory(campaignId));
   }
