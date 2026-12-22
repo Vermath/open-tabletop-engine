@@ -1,20 +1,21 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { workspaceInspectorTabs } from "./workspace-ui-constants.js";
+import { readUiSource } from "./source-text.js";
 
-const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8");
-const advancementSource = readFileSync(resolve(__dirname, "use-character-advancement.tsx"), "utf8");
-const inventorySource = readFileSync(resolve(__dirname, "use-inventory-actions.ts"), "utf8");
-const sdkPanelSource = readFileSync(resolve(__dirname, "sdk-panel.tsx"), "utf8");
+const appSource = readUiSource(resolve(__dirname, "App.tsx"), "utf8");
+const advancementSource = readUiSource(resolve(__dirname, "use-character-advancement.tsx"), "utf8");
+const inventorySource = readUiSource(resolve(__dirname, "use-inventory-actions.ts"), "utf8");
+const sdkPanelSource = readUiSource(resolve(__dirname, "sdk-panel.tsx"), "utf8");
 const advancementFlowPath = resolve(__dirname, "advancement-flow.tsx");
-const advancementFlowSource = existsSync(advancementFlowPath) ? readFileSync(advancementFlowPath, "utf8") : "";
-const journalPanelSource = readFileSync(resolve(__dirname, "journal-panel.tsx"), "utf8");
-const stylesSource = readFileSync(resolve(__dirname, "styles.css"), "utf8");
-const sceneCanvasSource = readFileSync(resolve(__dirname, "scene-canvas.tsx"), "utf8");
-const boardTokenSource = readFileSync(resolve(__dirname, "board-token.tsx"), "utf8");
-const actorPanelSource = readFileSync(resolve(__dirname, "actor-panel.tsx"), "utf8");
+const advancementFlowSource = existsSync(advancementFlowPath) ? readUiSource(advancementFlowPath, "utf8") : "";
+const journalPanelSource = readUiSource(resolve(__dirname, "journal-panel.tsx"), "utf8");
+const stylesSource = readUiSource(resolve(__dirname, "styles.css"), "utf8");
+const sceneCanvasSource = readUiSource(resolve(__dirname, "scene-canvas.tsx"), "utf8");
+const boardTokenSource = readUiSource(resolve(__dirname, "board-token.tsx"), "utf8");
+const actorPanelSource = readUiSource(resolve(__dirname, "actor-panel.tsx"), "utf8");
 
 describe("player seat polish", () => {
   it("shares the advancement flow between SDK panel and the actor sheet modal", () => {

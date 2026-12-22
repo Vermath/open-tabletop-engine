@@ -5,6 +5,7 @@ import type { Snapshot } from "./api.js";
 import { isVaultDemoActor, vaultDemoChecks } from "./ember-vault-actors.js";
 import { vaultCrossing, vaultFrame, vaultObjective, vaultProgress, type VaultCheck } from "./vault-challenge.js";
 import "./vault-guide.css";
+import { t } from "./i18n.js";
 
 const markers = { gate: LockKeyhole, sentry: Swords, key: KeyRound, move: Footprints, sealed: LockKeyhole, recovered: Check };
 
@@ -59,7 +60,7 @@ export function VaultGuide({ adventure, snapshot, select, roll, move, openDoor, 
   const { collapsed, setCollapsed } = adventure;
   const [confirm, setConfirm] = useState(false);
   const { scene, title, choices, misses, receipts, last, finished, door, party, hero, crossing } = adventure;
-  const label = last ? `${last.hero.name} rolled ${last.total} · ${last.hit ? "Success" : "Miss"}` : "Two misses seal the vault";
+  const label = last ? last.hit ? t("{0} rolled {1} · Success", last.hero.name, last.total) : t("{0} rolled {1} · Miss", last.hero.name, last.total) : t("Two misses seal the vault");
   const actions = choices.flatMap(choice => {
     const token = party.find(item => item.id === choice.hero.id);
     const actor = snapshot.actors.find(item => item.id === token?.actorId);
@@ -76,46 +77,46 @@ export function VaultGuide({ adventure, snapshot, select, roll, move, openDoor, 
     if (wall && !wall.open && !wall.locked) await openDoor(wall);
   }
 
-  const ending = misses === 2 ? "The alarm wakes the vault. The party retreats." : "The blue ward fades. Your party escapes with the key.";
-  const heading = confirm ? "Clear all local edits and start over?" : crossing ? "Cross the " + (receipts.length === 1 ? "south gate" : "upper hall") : title;
-  const hint = confirm ? "This only resets the demo in this tab."
+  const ending = misses === 2 ? t("The alarm wakes the vault. The party retreats.") : t("The blue ward fades. Your party escapes with the key.");
+  const heading = confirm ? t("Clear all local edits and start over?") : crossing ? receipts.length === 1 ? t("Cross the south gate") : t("Cross the upper hall") : t(title);
+  const hint = confirm ? t("This only resets the demo in this tab.")
     : finished ? ending
-    : crossing ? `Drag ${last!.hero.name} through or use Move.`
-    : last ? "Switch heroes to lower the target by 3." : "Pick a hero to roll.";
+    : crossing ? t("Drag {0} through or use Move.", last!.hero.name)
+    : last ? t("Switch heroes to lower the target by 3.") : t("Pick a hero to roll.");
   return (
-    <section className="vault-guide" aria-label="Ember key adventure" data-collapsed={collapsed}>
+    <section className="vault-guide" aria-label={t("Ember key adventure")} data-collapsed={collapsed}>
       <div className="vault-guide-message" aria-live="polite" aria-atomic="true">
         <div className="vault-guide-eyebrow">
           {finished && misses < 2 ? <KeyRound size={14} /> : <Shield size={14} />}
-          {collapsed ? "The Ember Key" : label}
-          {!collapsed && last && <span>Misses {misses}/2</span>}
+          {collapsed ? t("The Ember Key") : label}
+          {!collapsed && last && <span>{t("Misses {0}/2", misses)}</span>}
         </div>
         {!collapsed && <><strong>{heading}</strong><span>{hint}</span></>}
       </div>
       {!collapsed && <div className="vault-guide-actions">
         {confirm ? <>
-          <button className="ghost-button" type="button" onClick={() => setConfirm(false)}>Keep playing</button>
-          <button className="primary-button" type="button" onClick={() => { setConfirm(false); reset(); }}>Reset demo</button>
+          <button className="ghost-button" type="button" onClick={() => setConfirm(false)}>{t("Keep playing")}</button>
+          <button className="primary-button" type="button" onClick={() => { setConfirm(false); reset(); }}>{t("Reset demo")}</button>
         </> : finished ? <>
-          <button type="button" className="ghost-button" onClick={showLog}>See rolls</button>
-          <button type="button" className="primary-button" onClick={() => setConfirm(true)}>Play again</button>
+          <button type="button" className="ghost-button" onClick={showLog}>{t("See rolls")}</button>
+          <button type="button" className="primary-button" onClick={() => setConfirm(true)}>{t("Play again")}</button>
         </> : crossing && hero ? (
           <button className="primary-button" type="button" disabled={hero.locked} onClick={() => move([{ token: hero, position: crossing }]).catch(reportError)}>
-            {hero.locked ? "Unlock token to move" : "Move " + last!.hero.name}
+            {hero.locked ? t("Unlock token to move") : t("Move {0}", last!.hero.name)}
           </button>
         ) : actions.length ? actions.map(({ choice, formula, portrait }) => (
           <button className="ghost-button vault-hero" type="button" key={choice.hero.id}
             onClick={() => attempt(choice, formula).catch(reportError)}>
             {portrait && <img alt="" src={portrait} draggable={false} />}
-            <span>{choice.hero.name} · {choice.action}</span>
-            <small><Dices size={14} /> {formula} vs {choice.dc}</small>
+            <span>{choice.hero.name} · {t(choice.action)}</span>
+            <small><Dices size={14} /> {t("{0} vs {1}", formula, choice.dc)}</small>
           </button>
-        )) : <button type="button" className="ghost-button" onClick={() => setConfirm(true)}>Restore heroes</button>}
+        )) : <button type="button" className="ghost-button" onClick={() => setConfirm(true)}>{t("Restore heroes")}</button>}
       </div>}
       <button type="button" className="ghost-button vault-guide-toggle" onClick={() => setCollapsed(value => !value)}
-        aria-expanded={!collapsed} aria-label={collapsed ? "Show adventure" : "Hide adventure · Map tools"}>
+        aria-expanded={!collapsed} aria-label={collapsed ? t("Show adventure") : t("Hide adventure · Map tools")}>
         {collapsed ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-        <span>{collapsed ? "Adventure" : "Map tools"}</span>
+        <span>{collapsed ? t("Adventure") : t("Map tools")}</span>
       </button>
     </section>
   );

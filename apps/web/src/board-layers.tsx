@@ -5,6 +5,7 @@ import { boardRenderCounts } from "./board-render-counts.js";
 import { safeLightCssColor } from "./light-color.js";
 import { TerrainArtwork } from "./terrain/art.js";
 import { WallSightArrow } from "./wall-sight-arrow.js";
+import { t } from "./i18n.js";
 
 /**
  * The board's static layers as memoised components. Each draws only from its
@@ -136,7 +137,7 @@ export const BoardDifficultTerrainLayer = memo(function BoardDifficultTerrainLay
   boardRenderCounts.difficultTerrain += 1;
   if (props.regions.length === 0) return null;
   return (
-    <svg className="difficult-terrain-layer" viewBox={`0 0 ${props.width} ${props.height}`} aria-label="Authored difficult terrain">
+    <svg className="difficult-terrain-layer" viewBox={`0 0 ${props.width} ${props.height}`} aria-label={t("Authored difficult terrain")}>
       <TerrainArtwork cell={props.cell} origin={{ x: props.originX ?? 0, y: props.originY ?? 0 }} regions={props.regions} />
     </svg>
   );
@@ -184,7 +185,7 @@ export const BoardStructureHandles = memo(function BoardStructureHandles(props: 
   const walls = props.compact ? props.walls.filter(({ id, kind }) => kind === "door" || kind === "window" || id === props.selectedWallId) : props.walls;
   const lights = props.compact ? props.lights.filter(({ id }) => id === props.selectedLightId) : props.lights;
   return (
-    <div className="annotation-handles structure-handles" aria-label="Wall and light handles">
+    <div className="annotation-handles structure-handles" aria-label={t("Wall and light handles")}>
       {walls.map((wall) => (
         <button
           key={`wall-${wall.id}`}
@@ -192,7 +193,7 @@ export const BoardStructureHandles = memo(function BoardStructureHandles(props: 
           type="button"
           style={{ left: `${((wall.x1 + wall.x2) / 2 / props.width) * 100}%`, top: `${((wall.y1 + wall.y2) / 2 / props.height) * 100}%` }}
           aria-label={`Select ${wall.concealed ? "secret door" : wall.kind === "terrain" ? "terrain wall" : wall.kind ?? "wall"}`}
-          title={wall.concealed ? "Secret door. Select to reveal it to the table." :
+          title={wall.concealed ? t("Secret door. Select to reveal it to the table.") :
             `${titleCaseWallKind(wall.kind)}${wall.locked ? " (locked)" : wall.kind === "door" || wall.kind === "window" ? ` (${wall.open ? "open" : "closed"}) - double-click to ${wall.open ? "close" : "open"}` : ""} - click to select, Delete to remove`}
           onPointerDown={(event) => {
             event.preventDefault();
@@ -226,8 +227,8 @@ export const BoardStructureHandles = memo(function BoardStructureHandles(props: 
           className={`structure-handle light-handle ${props.selectedLightId === light.id ? "selected" : ""}`}
           type="button"
           style={{ left: `${(light.x / props.width) * 100}%`, top: `${(light.y / props.height) * 100}%` }}
-          aria-label="Select light"
-          title="Light - click to select, Delete to remove"
+          aria-label={t("Select light")}
+          title={t("Light - click to select, Delete to remove")}
           onPointerDown={(event) => {
             event.preventDefault();
             event.stopPropagation();
@@ -242,11 +243,11 @@ export const BoardStructureHandles = memo(function BoardStructureHandles(props: 
         style={{ left: `${light.x / props.width * 100}%`, top: `${light.y / props.height * 100}%` }}
         onPointerDown={(event) => event.stopPropagation()}
         onClick={(event) => event.stopPropagation()}>
-        Light animation
+        {t("Light animation")}
         <select value={light.animation ?? "none"} onChange={(event) => props.handlers.setLightAnimation(light.id, event.target.value as NonNullable<Light["animation"]>)}>
-          <option value="none">Steady</option>
-          <option value="flicker">Flicker</option>
-          <option value="pulse">Pulse</option>
+          <option value="none">{t("Steady")}</option>
+          <option value="flicker">{t("Flicker")}</option>
+          <option value="pulse">{t("Pulse")}</option>
         </select>
       </label>}
     </div>

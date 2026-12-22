@@ -1,6 +1,7 @@
 import type { PartyRollRequest } from "@open-tabletop/api-contracts";
 import { useState } from "react";
 import { partyOutcome, partyRules } from "./party-roll-state.js";
+import { t } from "./i18n.js";
 
 interface Props {
   entry: PartyRollRequest;
@@ -20,17 +21,17 @@ export function PartyRollRoster({ entry, canManage, busy, onAnswer, onClose }: P
   return <section className="party-roll-roster" aria-label={entry.label} data-request={entry.id} tabIndex={-1}>
     <div className="party-roll-actions">
       <h3>{entry.label}</h3>
-      {entry.closedAt && <small>{canManage && !hasRolls ? "Withdrawn" : "Closed"}</small>}
+      {entry.closedAt && <small>{canManage && !hasRolls ? t("Withdrawn") : t("Closed")}</small>}
     </div>
     {entry.instruction && <p>{entry.instruction}</p>}
     {challenge && <small>
       DC {challenge.dc} · {partyRules[challenge.rule]}
-      {canManage && (challenge.audience === "gm_only" ? " · GMs only" : " · Shown to selected players")}
+      {canManage && (challenge.audience === "gm_only" ? t(" · GMs only") : t(" · Shown to selected players"))}
     </small>}
     {group && <div className="party-roll-progress" role="status">
       <strong>{group.outcome}</strong>
-      <span>{group.successes} passed · {group.required} needed from {entry.recipients.length}</span>
-      <progress aria-label="Successful rolls" value={group.successes} max={entry.recipients.length} />
+      <span>{t("{0} passed · {1} needed from {2}", group.successes, group.required, entry.recipients.length)}</span>
+      <progress aria-label={t("Successful rolls")} value={group.successes} max={entry.recipients.length} />
       <small>{[
         group.failures && group.failures + " below DC", group.pending && group.pending + " pending",
         group.unavailable && group.unavailable + " unavailable", group.unanswered && group.unanswered + " unanswered",
@@ -39,16 +40,16 @@ export function PartyRollRoster({ entry, canManage, busy, onAnswer, onClose }: P
     <ul>{entry.recipients.map((row) => <li key={row.actorId}>
       <span>{row.actorName}</span>
       {row.result ? <strong>{row.result.formula} = {row.result.total}
-        {challenge && (row.result.total >= challenge.dc ? " · Passed" : " · Below DC")}</strong>
-        : entry.closedAt ? <span>{row.unavailable ? "Unavailable" : "Not rolled"}</span>
-        : canManage ? <span>{row.unavailable ? "Unavailable" : "Pending"}</span>
+        {challenge && (row.result.total >= challenge.dc ? t(" · Passed") : t(" · Below DC"))}</strong>
+        : entry.closedAt ? <span>{row.unavailable ? t("Unavailable") : t("Not rolled")}</span>
+        : canManage ? <span>{row.unavailable ? t("Unavailable") : t("Pending")}</span>
         : <button type="button" className="ghost-button" disabled={busy}
-          onClick={() => onAnswer(entry.id, row.actorId)}>Roll {entry.label}</button>}
+          onClick={() => onAnswer(entry.id, row.actorId)}>{t("Roll {0}", entry.label)}</button>}
     </li>)}</ul>
     {canClose && (reviewed === entry.updatedAt ? <div className="party-roll-actions">
-      <small>Stop unanswered rolls? Any results stay private.</small>
-      <button type="button" className="ghost-button small" disabled={busy} onClick={() => setReviewed("")}>Keep open</button>
-      <button type="button" className="primary-button small" disabled={busy} onClick={() => onClose(entry)}>Confirm {hasRolls ? "close" : "withdrawal"}</button>
+      <small>{t("Stop unanswered rolls? Any results stay private.")}</small>
+      <button type="button" className="ghost-button small" disabled={busy} onClick={() => setReviewed("")}>{t("Keep open")}</button>
+      <button type="button" className="primary-button small" disabled={busy} onClick={() => onClose(entry)}>{hasRolls ? t("Confirm close") : t("Confirm withdrawal")}</button>
     </div> : <button type="button" className="ghost-button small" disabled={busy} onClick={() => setReviewed(entry.updatedAt)}>{action}</button>)}
   </section>;
 }

@@ -2,6 +2,7 @@ import type { StrikeDefense, StrikeDefenseChoice, StrikeDefenseInput } from "@op
 import { useId, useState } from "react";
 import { slotLabel } from "./sheet-format.js";
 import "./strike-defense.css";
+import { t } from "./i18n.js";
 
 type Answer = Pick<StrikeDefenseInput, "choice" | "slot">;
 
@@ -24,7 +25,7 @@ export function StrikeDefenseCard({ defense, decideForPlayer, busy, stale, reply
   const label = "Defense for " + name;
   if (stale) return <section aria-label={label} className="strike-defense">
     <strong>{label}</strong>
-    <p role="status">Combat changed. The GM must reject this strike and review a new attack.</p>
+    <p role="status">{t("Combat changed. The GM must reject this strike and review a new attack.")}</p>
   </section>;
   const choices: Array<[StrikeDefenseChoice, string]> = [];
   const feature = defense.shieldSlots.includes("feature");
@@ -40,7 +41,7 @@ export function StrikeDefenseCard({ defense, decideForPlayer, busy, stale, reply
     event.preventDefault();
     if (ready && choice && !answered) reply(choice === "shield" ? { choice, slot } : { choice });
   }}>
-    <p>Choose once. Only GM confirmation spends a Reaction.</p>
+    <p>{t("Choose once. Only GM confirmation spends a Reaction.")}</p>
     {choices.map(([key, explanation]) => <div key={key}>
       <label>
         <input type="radio" name={id} checked={choice === key} disabled={busy}
@@ -48,16 +49,16 @@ export function StrikeDefenseCard({ defense, decideForPlayer, busy, stale, reply
         <span><strong>{choiceLabels[key]}</strong><small id={id + key}>{explanation}</small></span>
       </label>
       {key === "shield" && choice === key && <label className="strike-defense-slot">
-        {feature ? "Cast Shield with" : "Shield spell slot"}
+        {feature ? t("Cast Shield with") : t("Shield spell slot")}
         <select value={slot} disabled={busy}
           onChange={event => setSlot(defense.shieldSlots.find(s => String(s) === event.target.value))}>
           {defense.shieldSlots.map(value => <option key={value} value={value}>{slotLabel(value)}</option>)}
         </select>
       </label>}
     </div>)}
-    <button className="primary-button" type="submit" disabled={!ready}>{busy ? "Sending…" :
-      choice === "dodge" ? (decideForPlayer ? "Defender sees attacker · Dodge" : "I see the attacker · Dodge") :
-        decideForPlayer ? "Record GM ruling" : "Send defense"}</button>
+    <button className="primary-button" type="submit" disabled={!ready}>{busy ? t("Sending…") :
+      choice === "dodge" ? (decideForPlayer ? t("Defender sees attacker · Dodge") : t("I see the attacker · Dodge")) :
+        decideForPlayer ? t("Record GM ruling") : t("Send defense")}</button>
   </form>;
 
   return <section aria-label={label} className="strike-defense">
@@ -66,11 +67,11 @@ export function StrikeDefenseCard({ defense, decideForPlayer, busy, stale, reply
     {answered ? <p role="status">
       <strong>{choiceLabels[answered]}{answered === "shield" && defense.slot ? " · " + slotLabel(defense.slot) : ""}</strong>
       {answered === "deflect" && defense.reduction !== undefined && " · Reduction " + defense.reduction}
-      {answered !== "pass" && " · Uses a Reaction"}
-      {" · Awaiting GM confirmation."}
+      {answered !== "pass" && t(" · Uses a Reaction")}
+      {t(" · Awaiting GM confirmation.")}
     </p> : decideForPlayer ? <details>
-      <summary>Rule for the defender</summary>
-      <p>Ask the player first. Your ruling replaces their chance to answer.</p>
+      <summary>{t("Rule for the defender")}</summary>
+      <p>{t("Ask the player first. Your ruling replaces their chance to answer.")}</p>
       {controls}
     </details> : controls}
   </section>;

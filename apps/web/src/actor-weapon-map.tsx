@@ -7,6 +7,7 @@ import {
 import type { CampaignMemberInfo } from "./api.js";
 import type { ActorSheetQuickRoll } from "./actor-sheet-data.js";
 import { rulesReviewSeat } from "./rules-review-seat.js";
+import { t } from "./i18n.js";
 
 interface Attack {
   seat?: CampaignMemberInfo;
@@ -68,9 +69,9 @@ export function weaponPath(
   const range = ranges.find(row => row.mode === active?.mode);
   if (!active && (!attackers.length || !targets.length)) return empty;
   const toggle = <label className="inline-check">
-    <input aria-label="Check range and cover" type="checkbox" checked={Boolean(active)}
+    <input aria-label={t("Check range and cover")} type="checkbox" checked={Boolean(active)}
       onChange={event => select(event.target.checked ? initial : undefined)} />
-    <span><strong>Check range and cover</strong><small>Use the pieces on this map</small></span>
+    <span><strong>{t("Check range and cover")}</strong><small>{t("Use the pieces on this map")}</small></span>
   </label>;
   if (!active) return { ...empty, control: toggle };
 
@@ -78,7 +79,7 @@ export function weaponPath(
     return (rows.length > 1 || !selected) && <label className="actor-target-field">
       <span>{label}</span>
       <select value={selected?.id ?? ""} onChange={event => select({ ...active!, [key]: event.target.value, ruling: undefined })}>
-        <option value="" disabled>Choose a piece</option>
+        <option value="" disabled>{t("Choose a piece")}</option>
         {rows.map(token => <option key={token.id} value={token.id}>
           {token.name} · x {Math.round(token.x)}, y {Math.round(token.y)}
         </option>)}
@@ -103,27 +104,27 @@ export function weaponPath(
   return { input, control: <>
     {toggle}{pair}
     {ranges.length > 1 && <label className="actor-target-field">
-      <span>Weapon attack type</span>
+      <span>{t("Weapon attack type")}</span>
       <select value={range.mode} onChange={event => select({ ...active, mode: ranges.find(r => r.mode === event.target.value)?.mode, ruling: undefined })}>
         {ranges.map(row => <option key={row.mode} value={row.mode}>
-          {row.mode === "melee" ? "Melee" : row.mode === "ranged" ? "Ranged" : "Thrown"}
+          {row.mode === "melee" ? t("Melee") : row.mode === "ranged" ? t("Ranged") : t("Thrown")}
         </option>)}
       </select>
     </label>}
     <small className="actor-effect-mode">{describeWeaponPath(range, weaponDistance(scene, source, target), weaponCover(scene, source, target))}</small>
     {manager && <label className="actor-target-field">
-      <span>GM ruling for this attack</span>
+      <span>{t("GM ruling for this attack")}</span>
       <select value={ruling ?? ""} onChange={event => {
         const value = event.target.value;
         select({ ...active, ruling: value === "normal" || value === "advantage" || value === "disadvantage" ? { revision, value } : undefined });
       }}>
-        <option value="">Use map checks</option>
-        <option value="normal">Override · Normal</option>
-        <option value="advantage">Override · Advantage</option>
-        <option value="disadvantage">Override · Disadvantage</option>
+        <option value="">{t("Use map checks")}</option>
+        <option value="normal">{t("Override · Normal")}</option>
+        <option value="advantage">{t("Override · Advantage")}</option>
+        <option value="disadvantage">{t("Override · Disadvantage")}</option>
       </select>
     </label>}
-    {ruling && <small className="actor-effect-mode">Use the chosen roll regardless of range, cover or other sources of Advantage or Disadvantage. Shield still protects the target.</small>}
+    {ruling && <small className="actor-effect-mode">{t("Use the chosen roll regardless of range, cover or other sources of Advantage or Disadvantage. Shield still protects the target.")}</small>}
   </> };
 }
 

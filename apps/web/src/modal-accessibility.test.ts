@@ -1,16 +1,16 @@
-import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { modalFocusableElements } from "./modal-accessibility.js";
+import { readUiSource } from "./source-text.js";
 
-const hookSource = readFileSync(resolve(__dirname, "modal-accessibility.ts"), "utf8").replace(/\r\n/g, "\n");
-const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8").replace(/\r\n/g, "\n");
-const advancementSource = readFileSync(resolve(__dirname, "use-character-advancement.tsx"), "utf8").replace(/\r\n/g, "\n");
-const actorPanelSource = readFileSync(resolve(__dirname, "actor-panel.tsx"), "utf8").replace(/\r\n/g, "\n");
-const tabletopOverlaysSource = readFileSync(resolve(__dirname, "tabletop-overlays.tsx"), "utf8").replace(/\r\n/g, "\n");
+const hookSource = readUiSource(resolve(__dirname, "modal-accessibility.ts"), "utf8").replace(/\r\n/g, "\n");
+const appSource = readUiSource(resolve(__dirname, "App.tsx"), "utf8").replace(/\r\n/g, "\n");
+const advancementSource = readUiSource(resolve(__dirname, "use-character-advancement.tsx"), "utf8").replace(/\r\n/g, "\n");
+const actorPanelSource = readUiSource(resolve(__dirname, "actor-panel.tsx"), "utf8").replace(/\r\n/g, "\n");
+const tabletopOverlaysSource = readUiSource(resolve(__dirname, "tabletop-overlays.tsx"), "utf8").replace(/\r\n/g, "\n");
 const appModalSources = `${appSource}\n${advancementSource}\n${actorPanelSource}\n${tabletopOverlaysSource}`;
-const creatorSource = readFileSync(resolve(__dirname, "character-creator-dialog.tsx"), "utf8").replace(/\r\n/g, "\n");
-const encounterSource = readFileSync(resolve(__dirname, "encounter-builder.tsx"), "utf8").replace(/\r\n/g, "\n");
+const creatorSource = readUiSource(resolve(__dirname, "character-creator-dialog.tsx"), "utf8").replace(/\r\n/g, "\n");
+const encounterSource = readUiSource(resolve(__dirname, "encounter-builder.tsx"), "utf8").replace(/\r\n/g, "\n");
 
 describe("modal accessibility", () => {
   it("filters hidden and programmatically unfocusable descendants", () => {

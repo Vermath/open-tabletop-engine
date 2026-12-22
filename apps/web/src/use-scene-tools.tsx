@@ -22,6 +22,7 @@ import type { Reviewer } from "./line-of-fire/control.js";
 import { sketchPath, textOnlyDrawing } from "./sketch/stroke.js";
 import type { TableSignals } from "./table-signals.js";
 import type { WorkspaceRequests, WorkspaceSelection } from "./use-workspace-requests.js";
+import { t } from "./i18n.js";
 
 const FogPresets = lazy(deferredPanelImporters.fogPresets);
 const AnnotationSettings = lazy(deferredPanelImporters.annotationSettings);
@@ -123,7 +124,7 @@ export function useSceneTools(options: SceneToolOptions) {
       hidden: false
     }, "scene:fog:" + mode);
     if (!applySceneToSnapshot(scene)) return;
-    setQuietStatus(mode === "reveal" ? "Fog updated" : "Fog hidden");
+    setQuietStatus(mode === "reveal" ? t("Fog updated") : t("Fog hidden"));
     await refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
   }
 
@@ -142,7 +143,7 @@ export function useSceneTools(options: SceneToolOptions) {
       ]
     }, "scene:fog:polygon");
     if (!applySceneToSnapshot(scene)) return;
-    setQuietStatus("Fog polygon revealed");
+    setQuietStatus(t("Fog polygon revealed"));
     await refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
   }
 
@@ -152,7 +153,7 @@ export function useSceneTools(options: SceneToolOptions) {
     setAnnotationPanelOpen(false);
     setFogBrushMode((current) => {
       const next = current === mode ? null : mode;
-      setQuietStatus(next ? `${next === "hide" ? "Hide" : "Reveal"} smooth fog brush active` : "Fog brush inactive");
+      setQuietStatus(next ? `${next === "hide" ? "Hide" : "Reveal"} smooth fog brush active` : t("Fog brush inactive"));
       return next;
     });
   }
@@ -182,7 +183,7 @@ export function useSceneTools(options: SceneToolOptions) {
     if (annotationTool !== "drawing" || next !== "drawing") terrain.close();
     setAnnotationTool(next);
     setAnnotationPanelOpen(Boolean(next && annotationToolShowsSettings(next)));
-    setQuietStatus(next ? `${annotationToolLabel(next)} tool active` : "Annotation tool inactive");
+    setQuietStatus(next ? t("{0} tool active", annotationToolLabel(next)) : t("Annotation tool inactive"));
   }
 
   async function createSceneAnnotation(kind: SceneAnnotationKind, points: VisionPoint[], radius?: number) {
@@ -192,12 +193,12 @@ export function useSceneTools(options: SceneToolOptions) {
       if (drawing.shape === "eraser") return;
       if (drawing.shape === "label" && !drawing.label.trim()) {
         setAnnotationPanelOpen(true);
-        setStatus("Type a map label before placing it.");
+        setStatus(t("Type a map label before placing it."));
         return;
       }
       points = sketchPath(selectedScene, points, drawing);
       if (drawing.shape !== "label" && textOnlyDrawing(points)) {
-        setStatus("Drag across the map to draw a mark.");
+        setStatus(t("Drag across the map to draw a mark."));
         return;
       }
       if (drawing.temporary) {
@@ -210,7 +211,7 @@ export function useSceneTools(options: SceneToolOptions) {
     }
     const area = kind === "template" ? aimArea(selectedScene, templateBrush, points) : undefined;
     if (area && area.radius <= 0) {
-      setStatus("Drag farther to set the template size and direction.");
+      setStatus(t("Drag farther to set the template size and direction."));
       return;
     }
     const payload = {
@@ -231,7 +232,7 @@ export function useSceneTools(options: SceneToolOptions) {
       const mark: SceneAnnotation = createTimestamped("anno", { ...payload, sceneId: selectedScene.id, createdByUserId: currentUserId });
       if (area) mark.affectedTokenIds = templateTargets(selectedScene, mark, snapshot.tokens).map(({ id }) => id);
       options.localGeometry.commit(selectedScene, { annotations: [...(selectedScene.annotations ?? []), mark] });
-      setQuietStatus(`${annotationToolLabel(kind)} added`);
+      setQuietStatus(t("{0} added", annotationToolLabel(kind)));
       return;
     }
     const publish = () => postSceneMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/annotations`, payload, `scene:annotation:create:${kind}`);
@@ -239,11 +240,11 @@ export function useSceneTools(options: SceneToolOptions) {
     if (!scene || !currentMapResult(options, scene)) return;
     // Pings render locally the instant they are placed.
     if (kind === "ping") {
-      setQuietStatus("Ping sent");
+      setQuietStatus(t("Ping sent"));
       return;
     }
     options.applySceneToSnapshot(scene);
-    setQuietStatus(`${annotationToolLabel(kind)} added`);
+    setQuietStatus(t("{0} added", annotationToolLabel(kind)));
   }
 
   async function deleteLatestAnnotation() {
@@ -251,7 +252,7 @@ export function useSceneTools(options: SceneToolOptions) {
     const annotations = selectedCurrentAnnotations;
     const annotation = annotations.at(-1);
     if (!annotation) {
-      setStatus("No annotation to delete");
+      setStatus(t("No annotation to delete"));
       return;
     }
     await deleteSceneAnnotation(annotation);
@@ -301,7 +302,7 @@ export function useSceneTools(options: SceneToolOptions) {
   async function deleteSceneAnnotation(annotation: SceneAnnotation) {
     if (!selectedScene) return;
     if (!await editMark(annotation, "delete")) return;
-    setQuietStatus(`${annotationToolLabel(annotation.kind)} deleted`);
+    setQuietStatus(t("{0} deleted", annotationToolLabel(annotation.kind)));
   }
 
   async function moveSceneAnnotation(annotation: SceneAnnotation, points: VisionPoint[]) {
@@ -311,7 +312,7 @@ export function useSceneTools(options: SceneToolOptions) {
       patch.radius = normalizeAnnotationRadius(undefined, selectedScene, points, annotation.templateShape);
     }
     if (!await editMark(annotation, "move", patch)) return;
-    setQuietStatus(`Moved ${annotationToolLabel(annotation.kind)} annotation`);
+    setQuietStatus(t("Moved {0} annotation", annotationToolLabel(annotation.kind)));
   }
 
   async function paintFogStroke(mode: FogMode, points: VisionPoint[]) {
@@ -331,7 +332,7 @@ export function useSceneTools(options: SceneToolOptions) {
     if (!selectedScene) return;
     const updated = await postSceneMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/fog/undo`, {}, "scene:fog:undo");
     if (!applySceneToSnapshot(updated)) return;
-    setStatus("Fog change undone");
+    setStatus(t("Fog change undone"));
     void refresh(campaignId, selectedScene.id, { syncStatus: false });
   }
 
@@ -340,7 +341,7 @@ export function useSceneTools(options: SceneToolOptions) {
     if (options.localGeometry) { options.localGeometry.undo(selectedScene); return; }
     const updated = await postSceneMutation(selectedScene, `/api/v1/scenes/${selectedScene.id}/undo`, {}, "scene:undo");
     if (!applySceneToSnapshot(updated)) return;
-    setStatus("Scene edit undone");
+    setStatus(t("Scene edit undone"));
     void refresh(campaignId, selectedScene.id, { syncStatus: false });
   }
 
@@ -348,7 +349,7 @@ export function useSceneTools(options: SceneToolOptions) {
     setToolReport("");
     setToolReportTitle("Fog and vision");
     setFogBrushMode(null);
-    setQuietStatus("Fog tools closed");
+    setQuietStatus(t("Fog tools closed"));
   }
 
   async function showFogHistory() {
@@ -360,7 +361,7 @@ export function useSceneTools(options: SceneToolOptions) {
     const recent = history.slice(-8).reverse();
     setToolReportTitle("Fog history");
     setToolReport(recent.length ? recent.map(formatFogHistoryEntry).join("\n") : "No fog history for this scene.");
-    setStatus("Fog history loaded");
+    setStatus(t("Fog history loaded"));
   }
 
   async function sampleVisionPoint() {
@@ -381,35 +382,35 @@ export function useSceneTools(options: SceneToolOptions) {
     if (!currentMapResult(options, selectedScene, "token.reveal")) return;
     setToolReportTitle("Vision sample");
     setToolReport(formatVisionPointSample(sample));
-    setStatus("Vision sample loaded");
+    setStatus(t("Vision sample loaded"));
   }
 
   function renderFogPanel() {
     return <>
       {mapMemory.dialog}
-      {presetScope && presetScope === presetDialog && selectedScene && <DeferredPanel label="fog presets">
+      {presetScope && presetScope === presetDialog && selectedScene && <DeferredPanel label={t("fog presets")}>
         <FogPresets key={presetScope} scene={selectedScene} presets={snapshot.fogPresets} requests={requests} refresh={refresh}
           realtimeSelectionRef={realtimeSelectionRef} applySceneToSnapshot={applySceneToSnapshot} setStatus={setStatus}
           isCurrent={() => currentMapSeat(options, selectedScene, "token.reveal")} close={() => setPresetDialog(undefined)} />
       </DeferredPanel>}
       <InterfaceSurface key={"fog:" + toolScope} open={activeScope === toolScope && Boolean(fogBrushMode || toolReport)} render={(closing) => (
-        <section className="table-tool-panel movable-panel" data-interface-exit={closing || undefined} inert={closing} aria-label="Fog and vision tools" style={fogToolPanel.style} {...fogToolPanel.panelProps}>
-          <header className="floating-panel-header table-tool-panel-header" title="Drag panel" {...fogToolPanel.dragHandleProps}>
+        <section className="table-tool-panel movable-panel" data-interface-exit={closing || undefined} inert={closing} aria-label={t("Fog and vision tools")} style={fogToolPanel.style} {...fogToolPanel.panelProps}>
+          <header className="floating-panel-header table-tool-panel-header" title={t("Drag panel")} {...fogToolPanel.dragHandleProps}>
             <Hand className="floating-panel-drag-icon" size={14} aria-hidden="true" />
             <div>
-              <strong>{toolReport ? toolReportTitle : "Fog tools"}</strong>
-              <span>{toolReport ? "Report output" : fogBrushMode ? `${titleCaseLabel(fogBrushMode)} brush active` : "Presets and vision samples"}</span>
+              <strong>{toolReport ? toolReportTitle : t("Fog tools")}</strong>
+              <span>{toolReport ? t("Report output") : fogBrushMode ? t("{0} brush active", titleCaseLabel(fogBrushMode)) : t("Presets and vision samples")}</span>
             </div>
-            <button className="icon-button" type="button" aria-label="Close fog and vision panel" title="Close" onClick={closeFogToolPanel}>
+            <button className="icon-button" type="button" aria-label={t("Close fog and vision panel")} title={t("Close")} onClick={closeFogToolPanel}>
               <X size={15} />
             </button>
           </header>
-          {mapMemory.open && <button type="button" className="ghost-button" aria-haspopup="dialog" onClick={mapMemory.open}>Map memory</button>}
-          {openFogPresets && <button type="button" className="ghost-button" aria-haspopup="dialog" onClick={openFogPresets}>Fog presets</button>}
-          <input aria-label="Vision sample x" value={visionSampleX} placeholder="X" onChange={(event) => setVisionSampleX(event.target.value)} />
-          <input aria-label="Vision sample y" value={visionSampleY} placeholder="Y" onChange={(event) => setVisionSampleY(event.target.value)} />
+          {mapMemory.open && <button type="button" className="ghost-button" aria-haspopup="dialog" onClick={mapMemory.open}>{t("Map memory")}</button>}
+          {openFogPresets && <button type="button" className="ghost-button" aria-haspopup="dialog" onClick={openFogPresets}>{t("Fog presets")}</button>}
+          <input aria-label={t("Vision sample x")} value={visionSampleX} placeholder="X" onChange={(event) => setVisionSampleX(event.target.value)} />
+          <input aria-label={t("Vision sample y")} value={visionSampleY} placeholder="Y" onChange={(event) => setVisionSampleY(event.target.value)} />
           {toolReport && <pre>{toolReport}</pre>}
-          <button className="floating-panel-resize-handle" type="button" aria-label="Resize fog and vision panel" title="Resize panel" {...fogToolPanel.resizeHandleProps}>
+          <button className="floating-panel-resize-handle" type="button" aria-label={t("Resize fog and vision panel")} title={t("Resize panel")} {...fogToolPanel.resizeHandleProps}>
             <Grip size={13} aria-hidden="true" />
           </button>
         </section>
@@ -420,25 +421,25 @@ export function useSceneTools(options: SceneToolOptions) {
   function renderAnnotationPanel(actions: AnnotationPanelActions) {
     return (
       <InterfaceSurface key={toolScope} open={activeScope === toolScope && Boolean(annotationPanelOpen && !fogBrushMode && annotationTool && annotationToolShowsSettings(annotationTool))} render={(closing) => (
-        <section className="table-tool-panel annotation-panel movable-panel" data-interface-exit={closing || undefined} inert={closing} aria-label="Annotation layers and history" style={annotationToolPanel.style} {...annotationToolPanel.panelProps}>
-          <header className="annotation-panel-header floating-panel-header" title="Drag panel" {...annotationToolPanel.dragHandleProps}>
+        <section className="table-tool-panel annotation-panel movable-panel" data-interface-exit={closing || undefined} inert={closing} aria-label={t("Annotation layers and history")} style={annotationToolPanel.style} {...annotationToolPanel.panelProps}>
+          <header className="annotation-panel-header floating-panel-header" title={t("Drag panel")} {...annotationToolPanel.dragHandleProps}>
             <Hand className="floating-panel-drag-icon" size={14} aria-hidden="true" />
             <div>
-              <strong>{painting ? "Paint terrain" : temporary ? "Party sketch" : "Annotations"}</strong>
-              <span>{painting ? "Difficult ground" : temporary ? "Live only" : annotationTool ? annotationToolLabel(annotationTool) + " settings" : ""}</span>
+              <strong>{painting ? t("Paint terrain") : temporary ? t("Party sketch") : t("Annotations")}</strong>
+              <span>{painting ? t("Difficult ground") : temporary ? t("Live only") : annotationTool ? annotationToolLabel(annotationTool) + " settings" : ""}</span>
             </div>
-            <button className="icon-button" type="button" aria-label="Close annotation settings" onClick={() => setAnnotationPanelOpen(false)}>
+            <button className="icon-button" type="button" aria-label={t("Close annotation settings")} onClick={() => setAnnotationPanelOpen(false)}>
               <X size={15} />
             </button>
           </header>
-          <DeferredPanel label="annotation settings">
+          <DeferredPanel label={t("annotation settings")}>
             <AnnotationSettings options={options} actions={actions} tool={annotationTool} preferences={preferences}
               ink={ink} terrain={terrain} copy={copy} templateBrush={templateBrush} showDetails={!temporary && !painting}
               groupLabel={annotationGroupLabel} groupColor={annotationGroupColor} setGroupLabel={setAnnotationGroupLabel}
               setLayerVisible={setAnnotationLayerVisible} setVisibility={setSceneAnnotationVisibility} editMark={editMark}
               write={patchSceneChildMutation} undo={undoSceneEdit} toggleTool={toggleAnnotationTool} />
           </DeferredPanel>
-          <button className="floating-panel-resize-handle" type="button" aria-label="Resize annotation panel" title="Resize panel" {...annotationToolPanel.resizeHandleProps}>
+          <button className="floating-panel-resize-handle" type="button" aria-label={t("Resize annotation panel")} title={t("Resize panel")} {...annotationToolPanel.resizeHandleProps}>
             <Grip size={13} aria-hidden="true" />
           </button>
         </section>

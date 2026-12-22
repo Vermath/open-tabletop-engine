@@ -5,6 +5,7 @@ import { readOfflineNotebook } from "./offline-notebook.js";
 import { readOfflineSheet } from "./offline-sheet.js";
 import { tableMount } from "./table-path.js";
 import "./workspace-states.css";
+import { t } from "./i18n.js";
 
 export function EmptyState({ icon, text, action }: {
   icon: ReactNode;
@@ -13,8 +14,8 @@ export function EmptyState({ icon, text, action }: {
 }) {
   return <div className="table-empty-state">
     <span className="table-empty-icon" aria-hidden="true">{icon}</span>
-    <p>{text}</p>
-    {action && <button className="primary-button small" type="button" disabled={action.disabled} onClick={action.run}>{action.label}</button>}
+    <p>{t(text)}</p>
+    {action && <button className="primary-button small" type="button" disabled={action.disabled} onClick={action.run}>{t(action.label)}</button>}
   </div>;
 }
 
@@ -29,11 +30,11 @@ export function WorkspaceLoading({ status, onRetry }: { status: string; onRetry?
     <main className="auth-shell">
       <section className="reset-panel auth-panel" aria-labelledby="snapshot-loading-title">
         <div className="reset-mark"><RefreshCw size={22} /></div>
-        <div><div className="eyebrow">Connection</div><h1 id="snapshot-loading-title">{unavailable ? "Can’t reach the table" : offline ? "API connection required" : "Campaign load failed"}</h1></div>
+        <div><div className="eyebrow">{t("Connection")}</div><h1 id="snapshot-loading-title">{unavailable ? t("Can’t reach the table") : offline ? t("API connection required") : t("Campaign load failed")}</h1></div>
         <div className="status reset-status connection-status" role="status" aria-live="polite">{status}</div>
-        <button className="ghost-button wide" type="button" onClick={onRetry ?? (() => window.location.reload())}><RefreshCw size={16} /> Retry campaign load</button>
+        <button className="ghost-button wide" type="button" onClick={onRetry ?? (() => window.location.reload())}><RefreshCw size={16} /> {t("Retry campaign load")}</button>
         {(canReadNotes || canReadSheet) && <a className="primary-button wide" href="/offline.html">
-          {canReadNotes ? canReadSheet ? "Open saved sheet and notes" : "Open offline notes" : "Open saved sheet"}
+          {canReadNotes ? canReadSheet ? t("Open saved sheet and notes") : t("Open offline notes") : t("Open saved sheet")}
         </a>}
       </section>
     </main>
@@ -41,9 +42,9 @@ export function WorkspaceLoading({ status, onRetry }: { status: string; onRetry?
 
   return (
     <main className="shell workspace-loading" aria-busy="true" aria-labelledby="snapshot-loading-title">
-      <aside className="rail" aria-hidden="true"><div className="brand">OpenTabletop</div><span /><span /><span /></aside>
+      <aside className="rail" aria-hidden="true"><div className="brand">{t("OpenTabletop")}</div><span /><span /><span /></aside>
       <section className="workspace">
-        <header className="topbar"><h1 id="snapshot-loading-title">Loading campaign</h1></header>
+        <header className="topbar"><h1 id="snapshot-loading-title">{t("Loading campaign")}</h1></header>
         <p className="workspace-loading-status" role="status">{status}</p>
         <div className="workspace-loading-table" aria-hidden="true"><div className="workspace-loading-map" /><div className="workspace-loading-inspector"><span /><span /><span /></div></div>
       </section>

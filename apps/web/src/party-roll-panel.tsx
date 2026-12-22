@@ -8,6 +8,7 @@ import { PartyRollRoster } from "./party-roll-roster.js";
 import { pendingPartyRows } from "./party-roll-state.js";
 import { errorMessage } from "./sheet-format.js";
 import "./party-roll-panel.css";
+import { t } from "./i18n.js";
 
 export interface PartyRollHandle {
   openRequest(id: string): void;
@@ -104,22 +105,22 @@ export function PartyRollPanel({ campaignId, draftKey, canManage, requests, trun
   const needsReview = first && (first.entry.instruction || first.entry.challenge);
   return <div className="party-roll-control">
     {!canManage && first && <button type="button" className="primary-button" disabled={busy}
-      onClick={() => needsReview ? review(first.entry.id) : answer(first.entry.id, first.row.actorId)}>{needsReview ? "Review" : "Roll"} {first.entry.label} · {first.row.actorName}</button>}
-    <button type="button" className="ghost-button" aria-haspopup="dialog" title={canManage ? "Party rolls" : "My rolls"} onClick={() => { setError(""); setOpen(true); }}>
-      <Dices size={16} aria-hidden="true" /> <span className="party-roll-label">{canManage ? "Party rolls" : "My rolls"}</span>
-      {pending.length > 0 && <span aria-label={`${pending.length} pending`}>{pending.length}</span>}
+      onClick={() => needsReview ? review(first.entry.id) : answer(first.entry.id, first.row.actorId)}>{needsReview ? t("Review") : t("Roll")} {first.entry.label} · {first.row.actorName}</button>}
+    <button type="button" className="ghost-button" aria-haspopup="dialog" title={canManage ? t("Party rolls") : t("My rolls")} onClick={() => { setError(""); setOpen(true); }}>
+      <Dices size={16} aria-hidden="true" /> <span className="party-roll-label">{canManage ? t("Party rolls") : t("My rolls")}</span>
+      {pending.length > 0 && <span aria-label={t("{0} pending", pending.length)}>{pending.length}</span>}
     </button>
     {!open && error && <span role="alert">{error}</span>}
-    {open && <dialog ref={dialog} className="party-roll-dialog" aria-label={canManage ? "Party rolls" : "My rolls"}
+    {open && <dialog ref={dialog} className="party-roll-dialog" aria-label={canManage ? t("Party rolls") : t("My rolls")}
       onCancel={() => setOpen(false)} onKeyDown={(event) => event.stopPropagation()}>
-      <header><h2>{canManage ? "Party rolls" : "My rolls"}</h2><button type="button" className="icon-button" aria-label="Close party rolls" onClick={() => setOpen(false)}><X size={18} /></button></header>
+      <header><h2>{canManage ? t("Party rolls") : t("My rolls")}</h2><button type="button" className="icon-button" aria-label={t("Close party rolls")} onClick={() => setOpen(false)}><X size={18} /></button></header>
       {canManage ? <PartyRollComposer draftKey={draftKey} path={requestPath} busy={busy}
         onSend={(input, key, onAccepted) => void mutate(requestPath, input, key, onAccepted)} />
-        : <p>Each check uses your current sheet. Your roll is private to you, the GMs and chat moderators.</p>}
+        : <p>{t("Each check uses your current sheet. Your roll is private to you, the GMs and chat moderators.")}</p>}
       {error && <p role="alert">{error}</p>}
       <div aria-live="polite">{ordered.map((entry) => <PartyRollRoster key={entry.id}
         entry={entry} canManage={canManage} busy={busy} onAnswer={answer} onClose={close} />)}</div>
-      {truncated && <small>Showing recent checks, with pending requests first. Earlier checks may be missing.</small>}
+      {truncated && <small>{t("Showing recent checks, with pending requests first. Earlier checks may be missing.")}</small>}
     </dialog>}
   </div>;
 }

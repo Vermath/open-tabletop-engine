@@ -5,6 +5,7 @@ import { apiDelete, apiGet, apiPost } from "./api.js";
 import { devicePreferenceKey, useDevicePreference } from "./device-preference.js";
 import { errorMessage } from "./sheet-format.js";
 import { useOfflineShell } from "./use-offline-shell.js";
+import { t } from "./i18n.js";
 
 const path = "/api/v1/notifications/push";
 const topics = [
@@ -95,28 +96,28 @@ export function PushNotifications({ userId }: { userId: string }) {
     return "Notifications are off for this device.";
   });
 
-  return <section className="account-box push-notifications" aria-label="Notifications" aria-busy={busy}>
+  return <section className="account-box push-notifications" aria-label={t("Notifications")} aria-busy={busy}>
     <div className="operator-heading">
-      <div><div className="section-title">Notifications</div><h2>When you’re away from the table</h2></div>
+      <div><div className="section-title">{t("Notifications")}</div><h2>{t("When you’re away from the table")}</h2></div>
       <Bell size={17} aria-hidden="true" />
     </div>
-    {!supported ? <p className="account-summary">This device can’t receive notifications from this address. Use a current browser over HTTPS. On iPhone and iPad, add the table to the Home Screen first.</p> : !device ? <>
-      <p className="account-summary">Get a notification for your turn, a requested check or an upcoming session. Only this device is affected.</p>
-      <button type="button" disabled={busy} onClick={() => void turnOn()}>Turn on notifications</button>
+    {!supported ? <p className="account-summary">{t("This device can’t receive notifications from this address. Use a current browser over HTTPS. On iPhone and iPad, add the table to the Home Screen first.")}</p> : !device ? <>
+      <p className="account-summary">{t("Get a notification for your turn, a requested check or an upcoming session. Only this device is affected.")}</p>
+      <button type="button" disabled={busy} onClick={() => void turnOn()}>{t("Turn on notifications")}</button>
     </> : <>
       <fieldset disabled={busy}>
-        <legend>Notify this device about</legend>
+        <legend>{t("Notify this device about")}</legend>
         {topics.map(({ id, label }) => <label key={id} className="inline-check">
           <input type="checkbox" checked={device.topics[id]} onChange={(event) => void change({ ...device.topics, [id]: event.target.checked })} />
-          <span>{label}</span>
+          <span>{t(label)}</span>
         </label>)}
       </fieldset>
       <div className="button-row">
         <button type="button" disabled={busy} onClick={() => void run(async () => {
           await apiPost(`${path}/${encodeURIComponent(device.id)}/test`, {});
           return "Test sent.";
-        })}>Send a test</button>
-        <button type="button" disabled={busy} onClick={() => void turnOff()}>Turn off</button>
+        })}>{t("Send a test")}</button>
+        <button type="button" disabled={busy} onClick={() => void turnOff()}>{t("Turn off")}</button>
       </div>
     </>}
     {status && <p role="status">{status}</p>}

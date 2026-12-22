@@ -1,10 +1,10 @@
-import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Combat } from "@open-tabletop/core";
 import { describe, expect, it } from "vitest";
 import { combatRewardRemainderLabel, combatRewardSummary } from "./combat-panel.js";
+import { readUiSource } from "./source-text.js";
 
-const panelSource = readFileSync(resolve(__dirname, "combat-panel.tsx"), "utf8");
+const panelSource = readUiSource(resolve(__dirname, "combat-panel.tsx"), "utf8");
 
 const reward: NonNullable<Combat["rewards"]>[number] = {
   id: "rwrd_test",

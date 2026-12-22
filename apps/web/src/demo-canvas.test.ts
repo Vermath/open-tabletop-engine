@@ -1,10 +1,10 @@
-import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { blankCanvasDemoCampaignId, blankCanvasDemoNotice, blankCanvasDemoSceneId, blankCanvasDemoUserId, createBlankCanvasDemoAsset, createBlankCanvasDemoSnapshot } from "./blank-canvas-demo.js";
+import { readUiSource } from "./source-text.js";
 
-const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8").replace(/\r\n/g, "\n");
-const sessionEntrySource = readFileSync(resolve(__dirname, "use-session-entry.tsx"), "utf8").replace(/\r\n/g, "\n");
+const appSource = readUiSource(resolve(__dirname, "App.tsx"), "utf8").replace(/\r\n/g, "\n");
+const sessionEntrySource = readUiSource(resolve(__dirname, "use-session-entry.tsx"), "utf8").replace(/\r\n/g, "\n");
 
 describe("blank canvas demo", () => {
   it("builds a blank campaign snapshot for the normal tabletop shell", () => {
@@ -105,12 +105,12 @@ describe("blank canvas demo", () => {
     expect(appSource).toContain("applyBlankCanvasDemoProposal");
     expect(appSource).toContain("setStatelessDemoApiMode(true)");
     expect(appSource).toContain('resetWorkspaceNavigation("prep", "content")');
-    const assets = readFileSync(resolve(__dirname, "use-table-assets.ts"), "utf8");
+    const assets = readUiSource(resolve(__dirname, "use-table-assets.ts"), "utf8");
     expect(assets).toContain("createBlankCanvasDemoAsset({");
     expect(assets).toContain("if (blankCanvasDemoOpen) return { asset: await prepareLocalAsset(");
     expect(assets).toContain("if (setAsBackground && selected) await setSceneBackgroundFromAsset(asset)");
     expect(appSource).toContain("suppressedStatus: blankCanvasDemoNotice })");
-    expect(readFileSync(resolve(__dirname, "status-toasts.ts"), "utf8")).toContain("if (text === suppressedStatus) return;");
+    expect(readUiSource(resolve(__dirname, "status-toasts.ts"), "utf8")).toContain("if (text === suppressedStatus) return;");
     expect(appSource).not.toContain("!blankCanvasDemoOpen && aiAgentOpen");
     expect(appSource).not.toContain("{!blankCanvasDemoOpen && (");
     expect(appSource).not.toContain("<DemoCanvas");

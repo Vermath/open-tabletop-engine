@@ -1,5 +1,6 @@
 import { Dices } from "lucide-react";
 import { actorActionDiceFormula, actorCoreStatisticRoll, type ActorActionOption, type ActorCoreStatisticRoll, type ActorSheetQuickRoll } from "./actor-sheet-data.js";
+import { t } from "./i18n.js";
 
 interface SourcedD20Roll extends Partial<Omit<ActorCoreStatisticRoll, "d20Mode">> {
   d20Mode?: string;
@@ -72,8 +73,8 @@ export function ActionRollPreview({ roll, sheet }: { roll: SourcedD20Roll; sheet
   const note = roll.formula ? sourcedD20Description(roll) : "Target-specific roll hidden";
   return <>
     {formula && <div className="actor-preview-roll">
-      <span>{roll.formula ? "Roll preview" : "Sheet formula"}</span>
-      <strong>{formula === "0" ? "No dice" : formula}</strong>
+      <span>{roll.formula ? t("Roll preview") : t("Sheet formula")}</span>
+      <strong>{formula === "0" ? t("No dice") : formula}</strong>
     </div>}
     {note && <small>{note}</small>}
   </>;

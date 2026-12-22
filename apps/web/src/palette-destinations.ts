@@ -6,6 +6,7 @@ import { canTraceImage } from "./map-trace/frame.js";
 import type { PaletteTarget } from "./palette-launch.js";
 import { partyRollsForSeat } from "./party-roll-access.js";
 import type { WorkspaceMode } from "./workspace-types.js";
+import { t } from "./i18n.js";
 
 type Location = "Live" | "Prep" | "Map" | "Character" | "Journal" | "Chat" | "Account";
 type Destination = { mode: "live" | "prep" | "manage"; tab?: "actors" | "journal" | "chat" };
@@ -45,7 +46,7 @@ export function paletteDestinations(input: Discovery): PaletteCommand[] {
   const can = (name: PermissionName) => permissions.includes(name);
   const commands: PaletteCommand[] = [];
   function add(target: PaletteTarget, label: string, hint: Location, keywords: string) {
-    commands.push({ id: "tool:" + target, label, hint, keywords, section: "Tools", navigates: true,
+    commands.push({ id: "tool:" + target, label: t(label), hint: t(hint), keywords: label + " " + keywords, section: "Tools", navigates: true,
       open: () => input.open(target, destination(hint, input.mode)) });
   }
 

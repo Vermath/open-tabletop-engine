@@ -1,14 +1,14 @@
-import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { HpBar, resolveHitPointEdit } from "./hp-bar.js";
+import { readUiSource } from "./source-text.js";
 
-const actorPanelSource = readFileSync(resolve(__dirname, "actor-panel.tsx"), "utf8").replace(/\r\n/g, "\n");
-const actionsSource = readFileSync(resolve(__dirname, "use-actor-actions.ts"), "utf8").replace(/\r\n/g, "\n");
-const sheetSource = readFileSync(resolve(__dirname, "use-actor-sheet.ts"), "utf8").replace(/\r\n/g, "\n");
+const actorPanelSource = readUiSource(resolve(__dirname, "actor-panel.tsx"), "utf8").replace(/\r\n/g, "\n");
+const actionsSource = readUiSource(resolve(__dirname, "use-actor-actions.ts"), "utf8").replace(/\r\n/g, "\n");
+const sheetSource = readUiSource(resolve(__dirname, "use-actor-sheet.ts"), "utf8").replace(/\r\n/g, "\n");
 
 describe("authoritative Hit Point controls", () => {
   it("routes D&D damage to reviewed typed damage instead of rendering unsafe generic damage steppers", () => {

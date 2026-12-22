@@ -1,15 +1,15 @@
-import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { readUiSource } from "./source-text.js";
 
-const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8");
-const advancementSource = readFileSync(resolve(__dirname, "use-character-advancement.tsx"), "utf8");
-const combatSource = readFileSync(resolve(__dirname, "use-combat-session.ts"), "utf8");
-const sheetSource = readFileSync(resolve(__dirname, "use-actor-sheet.ts"), "utf8");
-const actorPanelSource = readFileSync(resolve(__dirname, "actor-panel.tsx"), "utf8");
-const boardTokenSource = readFileSync(resolve(__dirname, "board-token.tsx"), "utf8");
-const stylesSource = readFileSync(resolve(__dirname, "styles.css"), "utf8");
-const advancementCatalogSource = readFileSync(resolve(__dirname, "advancement-catalog.ts"), "utf8");
+const appSource = readUiSource(resolve(__dirname, "App.tsx"), "utf8");
+const advancementSource = readUiSource(resolve(__dirname, "use-character-advancement.tsx"), "utf8");
+const combatSource = readUiSource(resolve(__dirname, "use-combat-session.ts"), "utf8");
+const sheetSource = readUiSource(resolve(__dirname, "use-actor-sheet.ts"), "utf8");
+const actorPanelSource = readUiSource(resolve(__dirname, "actor-panel.tsx"), "utf8");
+const boardTokenSource = readUiSource(resolve(__dirname, "board-token.tsx"), "utf8");
+const stylesSource = readUiSource(resolve(__dirname, "styles.css"), "utf8");
+const advancementCatalogSource = readUiSource(resolve(__dirname, "advancement-catalog.ts"), "utf8");
 
 describe("xp progression", () => {
   it("surfaces xp progress from the advancement endpoint", () => {

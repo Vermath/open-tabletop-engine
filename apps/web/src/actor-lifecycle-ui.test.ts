@@ -1,11 +1,11 @@
-import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { readUiSource } from "./source-text.js";
 
-const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8").replace(/\r\n/g, "\n");
-const sheetSource = readFileSync(resolve(__dirname, "use-actor-sheet.ts"), "utf8").replace(/\r\n/g, "\n");
-const panelSource = readFileSync(resolve(__dirname, "actor-panel.tsx"), "utf8").replace(/\r\n/g, "\n");
-const clientSource = readFileSync(resolve(__dirname, "actor-lifecycle-client.ts"), "utf8").replace(/\r\n/g, "\n");
+const appSource = readUiSource(resolve(__dirname, "App.tsx"), "utf8").replace(/\r\n/g, "\n");
+const sheetSource = readUiSource(resolve(__dirname, "use-actor-sheet.ts"), "utf8").replace(/\r\n/g, "\n");
+const panelSource = readUiSource(resolve(__dirname, "actor-panel.tsx"), "utf8").replace(/\r\n/g, "\n");
+const clientSource = readUiSource(resolve(__dirname, "actor-lifecycle-client.ts"), "utf8").replace(/\r\n/g, "\n");
 
 describe("actor lifecycle UI", () => {
   it("exposes actor deletion only through the explicit actor.delete permission", () => {

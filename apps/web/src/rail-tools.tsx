@@ -1,5 +1,6 @@
 import { Ellipsis } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { t } from "./i18n.js";
 
 /** Keep launchers mounted when the menu closes or a tablet rotates. They own
  * their panels, active calls and external display connections. */
@@ -40,7 +41,7 @@ export function RailTools({ quickActions, children }: { quickActions: ReactNode;
   }}>
     <button ref={trigger} className="ghost-button rail-tools-toggle" type="button"
       aria-expanded={open} aria-controls={id} onClick={() => setOpen(value => !value)}>
-      <Ellipsis size={17} aria-hidden="true" /> Tools
+      <Ellipsis size={17} aria-hidden="true" /> {t("Tools")}
     </button>
     <div id={id} className="rail-tool-items" data-open={open} ref={items} onClickCapture={event => {
       // Clicks from a panel portaled to the document also bubble through React.

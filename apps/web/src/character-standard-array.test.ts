@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -12,8 +11,9 @@ import {
   swapCreatorStandardArrayScore,
   validCreatorStandardArrayAssignment
 } from "./character-creator-dialog.js";
+import { readUiSource } from "./source-text.js";
 
-const source = readFileSync(resolve(__dirname, "character-creator-dialog.tsx"), "utf8");
+const source = readUiSource(resolve(__dirname, "character-creator-dialog.tsx"), "utf8");
 
 describe("character creator standard array", () => {
   it("accepts all 720 one-to-one assignments and rejects duplicates", () => {

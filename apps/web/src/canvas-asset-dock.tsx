@@ -7,6 +7,7 @@ import { isMapBackground } from "./map-media.js";
 import { isUsableImageAsset } from "./scene-canvas.js";
 import { formatStorageBytes } from "./sheet-format.js";
 import { setTokenDropPreview, writeTokenDropData } from "./token-drag.js";
+import { t } from "./i18n.js";
 
 export function useAssetPicker(assets: MapAsset[]) {
   const [canvasAssetId, setCanvasAssetId] = useState("");
@@ -46,35 +47,35 @@ export function CanvasAssetDock({ picker, selectedScene, hasPermission, runActio
     canvasAssetPlacementCount, setCanvasAssetPlacementCount
   } = picker;
   return (
-    <section className="table-tool-panel canvas-asset-dock" aria-label="Canvas asset picker">
+    <section className="table-tool-panel canvas-asset-dock" aria-label={t("Canvas asset picker")}>
       <details>
         <summary>
-          <Upload size={15} /> Assets
+          <Upload size={15} /> {t("Assets")}
         </summary>
         <div className="canvas-asset-dock-body">
           {onBoardImages && <button type="button" className="ghost-button" onClick={() => onBoardImages()}>
-            <Upload aria-hidden="true" size={15} /> Add or paste an image
+            <Upload aria-hidden="true" size={15} /> {t("Add or paste an image")}
           </button>}
-          <select aria-label="Canvas asset folder" value={canvasAssetFolder} onChange={(event) => { setCanvasAssetFolder(event.target.value); setCanvasAssetId(""); }}>
-            <option value="all">All asset folders</option>
+          <select aria-label={t("Canvas asset folder")} value={canvasAssetFolder} onChange={(event) => { setCanvasAssetFolder(event.target.value); setCanvasAssetId(""); }}>
+            <option value="all">{t("All asset folders")}</option>
             {canvasAssetFolderOptions.map((folder) => (
               <option key={folder} value={folder}>
                 {folder}
               </option>
             ))}
           </select>
-          <select aria-label="Canvas asset picker" value={selectedCanvasAsset?.id ?? ""} onChange={(event) => setCanvasAssetId(event.target.value)}>
-            <option value="">Select image asset</option>
+          <select aria-label={t("Canvas asset picker")} value={selectedCanvasAsset?.id ?? ""} onChange={(event) => setCanvasAssetId(event.target.value)}>
+            <option value="">{t("Select image asset")}</option>
             {visibleCanvasImageAssets.map((asset) => (
               <option key={asset.id} value={asset.id}>
                 {asset.name}
               </option>
             ))}
           </select>
-          <input aria-label="Canvas image search" value={canvasAssetSearch} placeholder="Search assets" onChange={(event) => { setCanvasAssetSearch(event.target.value); setCanvasAssetId(""); }} />
-          <div className="canvas-asset-grid" role="region" aria-label="Canvas asset thumbnail grid">
+          <input aria-label={t("Canvas image search")} value={canvasAssetSearch} placeholder={t("Search assets")} onChange={(event) => { setCanvasAssetSearch(event.target.value); setCanvasAssetId(""); }} />
+          <div className="canvas-asset-grid" role="region" aria-label={t("Canvas asset thumbnail grid")}>
             {visibleCanvasImageAssets.length === 0 ? (
-              <span>No image assets in this folder</span>
+              <span>{t("No image assets in this folder")}</span>
             ) : (
               visibleCanvasImageAssets.map((asset) => (
                 <button
@@ -83,8 +84,8 @@ export function CanvasAssetDock({ picker, selectedScene, hasPermission, runActio
                   type="button"
                   draggable={hasPermission("token.create")}
                   aria-pressed={asset.id === selectedCanvasAsset?.id}
-                  aria-label={`Select canvas asset ${asset.name}`}
-                  title={hasPermission("token.create") ? "Drag asset to the scene" : "Requires token.create"}
+                  aria-label={t("Select canvas asset {0}", asset.name)}
+                  title={hasPermission("token.create") ? t("Drag asset to the scene") : t("Requires token.create")}
                   onClick={() => setCanvasAssetId(asset.id)}
                   onDragStart={(event) => {
                     const imageUrl = assetThumbnailUrl(asset);
@@ -105,26 +106,26 @@ export function CanvasAssetDock({ picker, selectedScene, hasPermission, runActio
             )}
           </div>
           {selectedCanvasAsset && (
-            <article className="asset-card" aria-label="Selected canvas asset preview">
+            <article className="asset-card" aria-label={t("Selected canvas asset preview")}>
               <div className="asset-thumb">
                 <img src={assetBlobUrl(selectedCanvasAsset)} alt="" />
               </div>
               <div className="asset-detail">
                 <strong>{selectedCanvasAsset.name}</strong>
-                <span>{selectedCanvasAsset.folder ?? "No folder"} - {formatStorageBytes(selectedCanvasAsset.sizeBytes)}</span>
-                <span>{selectedCanvasAsset.tags?.join(", ") || "No tags"}</span>
+                <span>{selectedCanvasAsset.folder ?? t("No folder")} - {formatStorageBytes(selectedCanvasAsset.sizeBytes)}</span>
+                <span>{selectedCanvasAsset.tags?.join(", ") || t("No tags")}</span>
               </div>
             </article>
           )}
           <label className="compact-field">
-            <span>Count</span>
-            <input aria-label="Canvas asset placement count" type="number" min={1} max={6} value={canvasAssetPlacementCount} onChange={(event) => setCanvasAssetPlacementCount(Math.max(1, Math.min(6, Math.round(Number(event.target.value)) || 1)))} />
+            <span>{t("Count")}</span>
+            <input aria-label={t("Canvas asset placement count")} type="number" min={1} max={6} value={canvasAssetPlacementCount} onChange={(event) => setCanvasAssetPlacementCount(Math.max(1, Math.min(6, Math.round(Number(event.target.value)) || 1)))} />
           </label>
           <button className="ghost-button" type="button" disabled={!selectedCanvasAsset || !selectedScene || !hasPermission("token.create")} onClick={() => selectedCanvasAsset && void runAction(`Place ${selectedCanvasAsset.name}`, () => onPlace(selectedCanvasAsset, canvasAssetPlacementCount))}>
-            <MapPin size={16} /> Place selected canvas asset
+            <MapPin size={16} /> {t("Place selected canvas asset")}
           </button>
           <button className="ghost-button" type="button" disabled={!selectedCanvasAsset || !selectedScene || !hasPermission("scene.update")} onClick={() => selectedCanvasAsset && void runAction(`Set ${selectedCanvasAsset.name} as the scene background`, () => onBackground(selectedCanvasAsset))}>
-            <Eye size={16} /> Set selected canvas background
+            <Eye size={16} /> {t("Set selected canvas background")}
           </button>
         </div>
       </details>

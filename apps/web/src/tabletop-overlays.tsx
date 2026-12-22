@@ -13,6 +13,7 @@ import { useModalAccessibility } from "./modal-accessibility.js";
 import { useInterfacePresence, useLeavingInterfaceItems } from "./interface-presence.js";
 import { formatNumber } from "./sheet-format.js";
 import { keyboardShortcutRows } from "./workspace-ui-constants.js";
+import { t } from "./i18n.js";
 
 interface CommandPaletteProps {
   commands: PaletteCommand[];
@@ -94,36 +95,36 @@ function CommandPaletteContents(props: CommandPaletteProps & { closing: boolean 
       role="presentation"
       onMouseDown={(event) => { if (event.target === event.currentTarget) props.onClose(); }}
     >
-      <div ref={dialogRef} className="command-palette" role="dialog" aria-modal={props.closing ? undefined : true} aria-label="Command palette" tabIndex={-1}>
+      <div ref={dialogRef} className="command-palette" role="dialog" aria-modal={props.closing ? undefined : true} aria-label={t("Command palette")} tabIndex={-1}>
         <div className="command-palette-input-row">
           <Search size={18} aria-hidden="true" />
           <input
             ref={inputRef} role="combobox" autoComplete="off" spellCheck={false} aria-autocomplete="list"
-            aria-label="Command palette search" aria-controls={listId} aria-expanded="true"
+            aria-label={t("Command palette search")} aria-controls={listId} aria-expanded="true"
             aria-activedescendant={results.length ? optionId(active) : undefined}
-            placeholder={pinMode ? "Choose tools to pin…" : props.rollAudience ? "Find a tool, name or roll…" : "Find a tool or name…"}
+            placeholder={pinMode ? t("Choose tools to pin…") : props.rollAudience ? t("Find a tool, name or roll…") : t("Find a tool or name…")}
             value={query} onChange={(event) => reset(event.target.value)} onKeyDown={onKeyDown}
           />
-          <button type="button" className="icon-button" onClick={props.onClose} aria-label="Close command palette" title="Close (Esc)"><X size={16} /></button>
+          <button type="button" className="icon-button" onClick={props.onClose} aria-label={t("Close command palette")} title={t("Close (Esc)")}><X size={16} /></button>
         </div>
         <div className="command-palette-filters">
-          {pinMode ? <span>Pin tools for this campaign</span> :
-            <select aria-label="Filter commands" value={section} onChange={(event) => {
+          {pinMode ? <span>{t("Pin tools for this campaign")}</span> :
+            <select aria-label={t("Filter commands")} value={section} onChange={(event) => {
               setSection(event.target.value);
               reset(query);
               inputRef.current?.focus();
             }}>
-              <option value="">All commands</option>
-              {[...new Set(props.commands.map((item) => item.section))].sort().map((name) => <option key={name}>{name}</option>)}
+              <option value="">{t("All commands")}</option>
+              {[...new Set(props.commands.map((item) => item.section))].sort().map((name) => <option key={name} value={name}>{t(name)}</option>)}
             </select>}
           <button type="button" className="ghost-button small" aria-pressed={pinMode} onClick={() => {
             setSection("");
             reset();
             setPinMode(!pinMode);
             inputRef.current?.focus();
-          }}><Pin size={14} aria-hidden="true" />{pinMode ? "Done" : "Pin tools"}</button>
+          }}><Pin size={14} aria-hidden="true" />{pinMode ? t("Done") : t("Pin tools")}</button>
         </div>
-        <div className="command-palette-list" id={listId} ref={listRef} role="listbox" aria-label="Command results"
+        <div className="command-palette-list" id={listId} ref={listRef} role="listbox" aria-label={t("Command results")}
           onScroll={({ currentTarget: list }) => {
             if (count < results.length && list.scrollTop + list.clientHeight > list.scrollHeight - 120) setLimit(count + pageSize);
           }}>
@@ -144,23 +145,23 @@ function CommandPaletteContents(props: CommandPaletteProps & { closing: boolean 
                 <Icon size={16} aria-hidden="true" className={pinMode && pinned ? "palette-pinned" : undefined} />
                 <span className="command-palette-item-label">{command.label}</span>
                 {command.hint && <small>{command.hint}</small>}
-                {!pinMode && pinned && <Pin size={13} aria-label="Pinned" className="palette-pinned" />}
-                {!pinMode && !section && command.section !== "Tools" && <span className="command-palette-item-section">{command.section}</span>}
+                {!pinMode && pinned && <Pin size={13} aria-label={t("Pinned")} className="palette-pinned" />}
+                {!pinMode && !section && command.section !== "Tools" && <span className="command-palette-item-section">{t(command.section)}</span>}
               </button>
             );
           })}
         </div>
         <footer className="command-palette-footer">
-          <span role="status">{results.length ? `${active + 1} of ${results.length}` : "No matching commands"}</span>
+          <span role="status">{results.length ? t("{0} of {1}", active + 1, results.length) : t("No matching commands")}</span>
           {results.length ? <>
-            <span><kbd>↑</kbd><kbd>↓</kbd> navigate</span>
-            <span><kbd>Enter</kbd> {pinMode ? pins.includes(results[active]?.id ?? "") ? "unpin" : "pin"
-              : results[active]?.formula ? "roll" : results[active]?.section === "Tools" ? "open" : "run"}</span>
+            <span><kbd>↑</kbd><kbd>↓</kbd> {t("navigate")}</span>
+            <span><kbd>{t("Enter")}</kbd> {pinMode ? pins.includes(results[active]?.id ?? "") ? t("unpin") : t("pin")
+              : results[active]?.formula ? t("roll") : results[active]?.section === "Tools" ? t("open") : t("run")}</span>
           </> : <button className="ghost-button small" type="button" onClick={() => {
             if (section) setSection("");
             else reset();
             inputRef.current?.focus();
-          }}>{section ? "Clear filter" : "Clear search"}</button>}
+          }}>{section ? t("Clear filter") : t("Clear search")}</button>}
         </footer>
       </div>
     </div>
@@ -216,10 +217,10 @@ export function KeyboardShortcutDialog({ open, onClose }: { open: boolean; onClo
     <div className={closing ? "modal-backdrop interface-exiting" : "modal-backdrop"} inert={closing} role="presentation" onMouseDown={(event) => {
       if (event.target === event.currentTarget) onClose();
     }}>
-      <div ref={dialogRef} className="modal-dialog shortcut-overlay" role="dialog" aria-modal={closing ? undefined : true} aria-label="Keyboard shortcuts" tabIndex={-1}>
+      <div ref={dialogRef} className="modal-dialog shortcut-overlay" role="dialog" aria-modal={closing ? undefined : true} aria-label={t("Keyboard shortcuts")} tabIndex={-1}>
         <div className="operator-heading">
-          <div className="section-title">Keyboard Shortcuts</div>
-          <button className="icon-button" type="button" aria-label="Close keyboard shortcuts" onClick={onClose}>
+          <div className="section-title">{t("Keyboard Shortcuts")}</div>
+          <button className="icon-button" type="button" aria-label={t("Close keyboard shortcuts")} onClick={onClose}>
             <X size={15} />
           </button>
         </div>
@@ -227,7 +228,7 @@ export function KeyboardShortcutDialog({ open, onClose }: { open: boolean; onClo
           {keyboardShortcutRows.map((row) => (
             <div className="shortcut-row" key={row.keys}>
               <kbd>{row.keys}</kbd>
-              <span>{row.label}</span>
+              <span>{t(row.label)}</span>
             </div>
           ))}
         </div>
@@ -249,7 +250,7 @@ export function ToastStack(props: { toasts: ReadonlyArray<{ id: number; text: st
               {toast.action.label}
             </button>
           )}
-          <button className="icon-button" type="button" aria-label="Dismiss notification" onClick={() => props.onDismiss(toast.id)}>
+          <button className="icon-button" type="button" aria-label={t("Dismiss notification")} onClick={() => props.onDismiss(toast.id)}>
             <X size={13} />
           </button>
         </div>
@@ -260,11 +261,11 @@ export function ToastStack(props: { toasts: ReadonlyArray<{ id: number; text: st
 
 export function RealtimeSyncGuard() {
   return (
-    <div className="realtime-sync-guard" role="status" aria-live="assertive" aria-label="Refreshing shared table state">
+    <div className="realtime-sync-guard" role="status" aria-live="assertive" aria-label={t("Refreshing shared table state")}>
       <RefreshCw size={18} aria-hidden="true" />
       <div>
-        <strong>Syncing the table</strong>
-        <span>Refreshing authoritative campaign state before play resumes.</span>
+        <strong>{t("Syncing the table")}</strong>
+        <span>{t("Refreshing authoritative campaign state before play resumes.")}</span>
       </div>
     </div>
   );

@@ -1,12 +1,12 @@
-import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { changesRealtimeRecord } from "./realtime-snapshot-delta.js";
+import { readUiSource } from "./source-text.js";
 
-const actorPanelSource = readFileSync(resolve(__dirname, "actor-panel.tsx"), "utf8");
-const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8");
-const actorActionsSource = readFileSync(resolve(__dirname, "use-actor-actions.ts"), "utf8");
-const recordsSource = readFileSync(resolve(__dirname, "use-actor-records.ts"), "utf8");
+const actorPanelSource = readUiSource(resolve(__dirname, "actor-panel.tsx"), "utf8");
+const appSource = readUiSource(resolve(__dirname, "App.tsx"), "utf8");
+const actorActionsSource = readUiSource(resolve(__dirname, "use-actor-actions.ts"), "utf8");
+const recordsSource = readUiSource(resolve(__dirname, "use-actor-records.ts"), "utf8");
 
 describe("actor action preview wiring", () => {
   it("invalidates every action-selection control before a replacement preview starts", () => {
@@ -70,7 +70,7 @@ describe("actor action preview wiring", () => {
     expect(actorPanelSource).toContain("Bound to exact server ticket");
     expect(actorPanelSource).toContain("Retry preview");
     expect(actorActionsSource).toContain("actorActionRequest(rollId, actor.updatedAt, { ...options, consumeResources }, diceVisibility)");
-    expect(readFileSync(resolve(__dirname, "actor-action-review.ts"), "utf8")).toContain("continuationId: options.continuationId");
+    expect(readUiSource(resolve(__dirname, "actor-action-review.ts"), "utf8")).toContain("continuationId: options.continuationId");
   });
 
   it("includes the Cleave secondary actor and owned items in preview identity", () => {

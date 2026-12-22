@@ -70,6 +70,7 @@ import { ActorPlacementTray } from "./actor-placement-tray.js";
 import { combatTurnCombatant } from "./combat-panel.js";
 import { DeclarativeActorSheet } from "./declarative-actor-sheet.js";
 import type { ActorActionCommitOptions } from "./workspace-types.js";
+import { t } from "./i18n.js";
 
 type ActorSheetResponse = DeclarativeSheet | { kind?: undefined; actorUpdatedAt?: string; quickRolls?: ActorSheetQuickRoll[]; spells?: Item[]; spellClasses?: Dnd5eSrdSpellClass[]; data?: Record<string, unknown> };
 const bundledActorSheetSystems = new Set(["dnd-5e-srd", "generic-fantasy", "stellar-frontiers", "mystic-noir"]);
@@ -121,9 +122,9 @@ function AbilityName({ label, score, pending }: { label: string; score?: number;
 function PendingDndStatistics() {
   return (
     <div className="actor-core-statistics actor-statistics-pending" role="status">
-      <div className="actor-sheet-subheading">Loading core statistics...</div>
+      <div className="actor-sheet-subheading">{t("Loading core statistics...")}</div>
       <div aria-hidden="true">
-        <div className="metric-row initiative-row"><span>Initiative</span><span className="pending-roll" /></div>
+        <div className="metric-row initiative-row"><span>{t("Initiative")}</span><span className="pending-roll" /></div>
         {dnd5eAbilities.map((name) => (
           <div className="metric-row ability-row" key={name}>
             <AbilityName label={titleCaseLabel(name)} pending />
@@ -133,7 +134,7 @@ function PendingDndStatistics() {
         {passiveSkillIds.map(({ id, label }) => (
           <div className="metric-row passive-row" key={id}><span>{label}</span><span>…</span></div>
         ))}
-        <div className="metric-row pending-skills">Skill checks</div>
+        <div className="metric-row pending-skills">{t("Skill checks")}</div>
       </div>
     </div>
   );
@@ -143,46 +144,46 @@ export function CoreStatisticsSection(props: { stats: ActorCoreStatistics; canRo
   const { stats } = props;
   if (stats.abilities.length === 0) return null;
   return (
-    <div className="actor-core-statistics" role="group" aria-label="Core statistics and rolls">
+    <div className="actor-core-statistics" role="group" aria-label={t("Core statistics and rolls")}>
       <div className="actor-sheet-subheading">
-        <span>{stats.abilities.some((ability) => ability.save) ? "Abilities & saves" : "Checks"}</span>
-        {stats.speed !== undefined && <strong title="Speed">Speed {formatNumber(stats.speed)} ft</strong>}
+        <span>{stats.abilities.some((ability) => ability.save) ? t("Abilities & saves") : t("Checks")}</span>
+        {stats.speed !== undefined && <strong title={t("Speed")}>{t("Speed {0} ft", formatNumber(stats.speed))}</strong>}
       </div>
       {stats.deathSave && (
         <div className="metric-row actor-death-save-row">
-          <span aria-label={`Death saves ${stats.deathSave.successes} of 3 successes, ${stats.deathSave.failures} of 3 failures`}>
-            Death saves {formatNumber(stats.deathSave.successes)}/3 - {formatNumber(stats.deathSave.failures)}/3
+          <span aria-label={t("Death saves {0} of 3 successes, {1} of 3 failures", stats.deathSave.successes, stats.deathSave.failures)}>
+            {t("Death saves {0}/3 - {1}/3", formatNumber(stats.deathSave.successes), formatNumber(stats.deathSave.failures))}
           </span>
           {stats.deathSave.state ? (
-            <strong>{stats.deathSave.state === "stable" ? "Stable" : "Dead"}</strong>
+            <strong>{stats.deathSave.state === "stable" ? t("Stable") : t("Dead")}</strong>
           ) : (
             <button
               className="ghost-button small"
               type="button"
-              title={`Roll Death Saving Throw: ${stats.deathSave.formula}`}
-              aria-label={`Roll Death Saving Throw ${stats.deathSave.formula}`}
+              title={t("Roll Death Saving Throw: {0}", stats.deathSave.formula)}
+              aria-label={t("Roll Death Saving Throw {0}", stats.deathSave.formula)}
               disabled={!props.canRoll}
               onClick={() => props.onRoll(stats.deathSave!.rollId)}
             >
-              <Dices size={14} /> Death Saving Throw
+              <Dices size={14} /> {t("Death Saving Throw")}
             </button>
           )}
         </div>
       )}
       {stats.initiative && (
         <div className="metric-row initiative-row">
-          <span>Initiative</span>
-          <StatisticRollButton roll={stats.initiative} label="initiative" canRoll={props.canRoll} onRoll={props.onRoll} />
+          <span>{t("Initiative")}</span>
+          <StatisticRollButton roll={stats.initiative} label={t("initiative")} canRoll={props.canRoll} onRoll={props.onRoll} />
           <StatisticRollReason rolls={[stats.initiative]} />
         </div>
       )}
       {stats.abilities.map((ability) => (
         <div className="metric-row ability-row" key={`core-ability-${ability.key}`}>
-          <AbilityName label={ability.label} score={ability.score} />
-          <span className="ability-roll-actions" role="group" aria-label={ability.label + " rolls"}>
-            {ability.check && <StatisticRollButton roll={ability.check} short="Check" label={ability.label + " check"}
+          <AbilityName label={t(ability.label)} score={ability.score} />
+          <span className="ability-roll-actions" role="group" aria-label={t("{0} rolls", t(ability.label))}>
+            {ability.check && <StatisticRollButton roll={ability.check} short={t("Check")} label={t("{0} check", t(ability.label))}
               canRoll={props.canRoll} onRoll={props.onRoll} />}
-            {ability.save && <StatisticRollButton roll={ability.save} short="Save" label={ability.label + " saving throw"}
+            {ability.save && <StatisticRollButton roll={ability.save} short={t("Save##roll")} label={t("{0} saving throw", t(ability.label))}
               canRoll={props.canRoll} onRoll={props.onRoll} />}
           </span>
           <StatisticRollReason rolls={[ability.check, ability.save]} />
@@ -190,16 +191,16 @@ export function CoreStatisticsSection(props: { stats: ActorCoreStatistics; canRo
       ))}
       {stats.passives.map((passive) => (
         <div className="metric-row passive-row" key={`core-${passive.id}`}>
-          <span>{passive.label}</span>
+          <span>{t(passive.label)}</span>
           <strong>{formatNumber(passive.value)}</strong>
         </div>
       ))}
       {stats.skills.length > 0 && (
         <details className="actor-rules-trace-disclosure">
-          <summary>Skill checks ({formatNumber(stats.skills.length)})</summary>
+          <summary>{t("Skill checks ({0})", formatNumber(stats.skills.length))}</summary>
           {stats.skills.map((skill) => (
             <div className="metric-row" key={`core-${skill.rollId}`}>
-              <span>{skill.label}</span>
+              <span>{t(skill.label)}</span>
               <StatisticRollButton roll={skill} label={skill.label + " check"} canRoll={props.canRoll} onRoll={props.onRoll} />
               <StatisticRollReason rolls={[skill]} />
             </div>
@@ -225,9 +226,9 @@ export function ActionContinuationTicketPicker(props: {
   };
   return (
     <label className="sheet-row">
-      <span>Committed attack</span>
-      <select aria-label="Attack continuation ticket" value={props.selectedContinuationId ?? ""} disabled={props.disabled} onChange={(event) => props.onSelect(event.target.value)}>
-        {!props.selectedContinuationId && <option value="">Choose the exact committed attack</option>}
+      <span>{t("Committed attack")}</span>
+      <select aria-label={t("Attack continuation ticket")} value={props.selectedContinuationId ?? ""} disabled={props.disabled} onChange={(event) => props.onSelect(event.target.value)}>
+        {!props.selectedContinuationId && <option value="">{t("Choose the exact committed attack")}</option>}
         {props.tickets.map((ticket, index) => (
           <option key={ticket.continuationId} value={ticket.continuationId} title={ticket.continuationId}>
             {ticketLabel(ticket, index)}
@@ -680,11 +681,11 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
   const lassoTargetTokenIds = lassoTargetTokens.map((token) => token.id);
   const tokenEditor = (
     <details key={props.token?.id ?? "none"} className="operator-section actor-detail-disclosure actor-token-editor" open={!props.actor}>
-        <summary>Token settings</summary>
+        <summary>{t("Token settings")}</summary>
       <div className="actor-detail-body actor-token-editor-body">
       <div className="metric-row">
-        <span>Token</span>
-        <strong>{props.token?.name ?? "Unlinked"}</strong>
+        <span>{t("Token")}</span>
+        <strong>{props.token?.name ?? t("Unlinked")}</strong>
       </div>
       {props.token && (
         <>
@@ -695,17 +696,17 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
             tokens={sceneTargetTokens} assets={props.assets} viewer={viewer}
             canEdit={props.canUpdateToken} save={props.updateTokenVision} />
           <div className="metric-row">
-            <span>Token State</span>
-            <strong>{[tokenLayerLabel(tokenLayer(props.token)), ...(props.token.conditions?.map((condition) => condition.name) ?? []), ...(props.token.auras?.map((aura) => `${aura.name} ${aura.radius}`) ?? []), ...(props.token.ownerUserIds?.length ? [`Owners ${props.token.ownerUserIds.length}`] : []), ...(props.token.targetedByUserIds?.length ? [`Targeted ${props.token.targetedByUserIds.length}`] : [])].join(", ") || "Ready"}</strong>
+            <span>{t("Token State")}</span>
+            <strong>{[tokenLayerLabel(tokenLayer(props.token)), ...(props.token.conditions?.map((condition) => condition.name) ?? []), ...(props.token.auras?.map((aura) => `${aura.name} ${aura.radius}`) ?? []), ...(props.token.ownerUserIds?.length ? [`Owners ${props.token.ownerUserIds.length}`] : []), ...(props.token.targetedByUserIds?.length ? [`Targeted ${props.token.targetedByUserIds.length}`] : [])].join(", ") || t("Ready")}</strong>
           </div>
           <TokenStatusEditor key={props.token.id} scene={props.scene} token={props.token} tokens={sceneTargetTokens}
             currentUserId={props.currentUserId} canEdit={props.canUpdateToken} update={props.updateToken} target={props.targetTokens} />
           <div className="inspector-grid" key={`${props.currentUserId}:${props.canUpdateToken}`}>
             <TokenInspectorField field="name" token={props.token} canEdit={props.canUpdateToken} update={props.updateToken} />
             <label>
-              <span>Actor</span>
-              <select aria-label="Token inspector actor" value={props.token.actorId ?? ""} disabled={!props.canUpdateToken} onChange={(event) => props.updateToken({ actorId: event.target.value || null })}>
-                <option value="">Unlinked</option>
+              <span>{t("Actor")}</span>
+              <select aria-label={t("Token inspector actor")} value={props.token.actorId ?? ""} disabled={!props.canUpdateToken} onChange={(event) => props.updateToken({ actorId: event.target.value || null })}>
+                <option value="">{t("Unlinked")}</option>
                 {props.actors.map((actor) => (
                   <option key={actor.id} value={actor.id}>
                     {actor.name}
@@ -714,8 +715,8 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
               </select>
             </label>
             <div className="sheet-row">
-              <span>Owners</span>
-              <div className="inline-options" aria-label="Token owners">
+              <span>{t("Owners")}</span>
+              <div className="inline-options" aria-label={t("Token owners")}>
                 {props.members.map((member) => (
                   <label className="inline-check" key={member.userId}>
                     <input type="checkbox" checked={tokenOwnerIds.includes(member.userId)} disabled={!props.canUpdateToken} onChange={(event) => setTokenOwner(member.userId, event.target.checked)} />
@@ -724,36 +725,36 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
                 ))}
               </div>
             </div>
-            <div className="sheet-row token-permission-presets" aria-label="Token permission presets">
-              <span>Permission Presets</span>
+            <div className="sheet-row token-permission-presets" aria-label={t("Token permission presets")}>
+              <span>{t("Permission Presets")}</span>
               <strong>{tokenPermissionPresetLabel(props.token, playerOwnerIds)}</strong>
               <div className="button-row">
                 <button className="ghost-button" type="button" disabled={!props.canUpdateToken} onClick={() => props.updateToken({ ownerUserIds: [], locked: true, hidden: false })}>
-                  <LockKeyhole size={14} /> GM locked
+                  <LockKeyhole size={14} /> {t("GM locked")}
                 </button>
                 <button className="ghost-button" type="button" disabled={!props.canUpdateToken || playerOwnerIds.length === 0} onClick={() => props.updateToken({ ownerUserIds: playerOwnerIds, locked: false, hidden: false })}>
-                  <Users size={14} /> Party controlled
+                  <Users size={14} /> {t("Party controlled")}
                 </button>
                 <button className="ghost-button" type="button" disabled={!props.canUpdateToken} onClick={() => props.updateToken({ ownerUserIds: [], locked: false, hidden: false })}>
-                  <Eye size={14} /> Target only
+                  <Eye size={14} /> {t("Target only")}
                 </button>
                 <button className="ghost-button" type="button" disabled={!props.canUpdateToken} onClick={() => props.updateToken({ ownerUserIds: [], locked: true, hidden: true })}>
-                  <Shield size={14} /> Hidden hold
+                  <Shield size={14} /> {t("Hidden hold")}
                 </button>
               </div>
             </div>
             <label>
-              <span>Disposition</span>
-              <select aria-label="Token inspector disposition" value={props.token.disposition} disabled={!props.canUpdateToken} onChange={(event) => props.updateToken({ disposition: event.target.value as Token["disposition"] })}>
-                <option value="friendly">Friendly</option>
-                <option value="neutral">Neutral</option>
-                <option value="hostile">Hostile</option>
+              <span>{t("Disposition")}</span>
+              <select aria-label={t("Token inspector disposition")} value={props.token.disposition} disabled={!props.canUpdateToken} onChange={(event) => props.updateToken({ disposition: event.target.value as Token["disposition"] })}>
+                <option value="friendly">{t("Friendly")}</option>
+                <option value="neutral">{t("Neutral")}</option>
+                <option value="hostile">{t("Hostile")}</option>
               </select>
             </label>
             <label>
-              <span>Image</span>
-              <select aria-label="Token image asset" value={props.token.imageAssetId ?? ""} disabled={!props.canUpdateToken} onChange={(event) => props.updateToken({ imageAssetId: event.target.value || null })}>
-                <option value="">Default marker</option>
+              <span>{t("Image")}</span>
+              <select aria-label={t("Token image asset")} value={props.token.imageAssetId ?? ""} disabled={!props.canUpdateToken} onChange={(event) => props.updateToken({ imageAssetId: event.target.value || null })}>
+                <option value="">{t("Default marker")}</option>
                 {tokenImageAssets.map((asset) => (
                   <option key={asset.id} value={asset.id}>
                     {asset.name}
@@ -762,22 +763,22 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
               </select>
             </label>
             <label>
-              <span>Layer</span>
-              <select aria-label="Token layer" value={tokenLayer(props.token)} disabled={!props.canUpdateToken} onChange={(event) => props.updateToken({ layer: event.target.value as TokenLayer })}>
+              <span>{t("Layer")}</span>
+              <select aria-label={t("Token layer")} value={tokenLayer(props.token)} disabled={!props.canUpdateToken} onChange={(event) => props.updateToken({ layer: event.target.value as TokenLayer })}>
                 {tokenLayers.map((layer) => (
                   <option key={layer.id} value={layer.id}>
-                    {layer.label}
+                    {t(layer.label)}
                   </option>
                 ))}
               </select>
             </label>
             <div className="token-image-actions">
               <button className="ghost-button" type="button" disabled={!props.canUpdateToken} onClick={() => tokenImageInputRef.current?.click()}>
-                <Upload size={14} /> Upload image
+                <Upload size={14} /> {t("Upload image")}
               </button>
               <input
                 ref={tokenImageInputRef}
-                aria-label="Upload token image"
+                aria-label={t("Upload token image")}
                 type="file"
                 accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
                 hidden
@@ -788,9 +789,9 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
                 }}
               />
             </div>
-            <div className="sheet-row token-size-presets" aria-label="Token footprint presets">
-              <span>Footprint</span>
-              <strong>{tokenFootprintLabel} grid</strong>
+            <div className="sheet-row token-size-presets" aria-label={t("Token footprint presets")}>
+              <span>{t("Footprint")}</span>
+              <strong>{t("{0} grid", tokenFootprintLabel)}</strong>
               <div className="button-row">
                 {[1, 2, 3, 4].map((cells) => (
                   <button className="ghost-button" type="button" key={cells} disabled={!props.canUpdateToken || !props.scene} onClick={() => setTokenFootprint(cells)}>
@@ -803,86 +804,86 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
               scene={props.scene} canEdit={props.canUpdateToken} update={props.updateToken} />)}
             <label className="inline-check">
               <input type="checkbox" checked={props.token.hidden} disabled={!props.canUpdateToken} onChange={(event) => props.updateToken({ hidden: event.target.checked })} />
-              <span>Hidden</span>
+              <span>{t("Hidden")}</span>
             </label>
             <label className="inline-check">
               <input type="checkbox" checked={props.token.locked} disabled={!props.canUpdateToken} onChange={(event) => props.updateToken({ locked: event.target.checked })} />
-              <span>Locked</span>
+              <span>{t("Locked")}</span>
             </label>
             <label className="inline-check">
               <input type="checkbox" checked={props.token.targetedByUserIds?.includes(props.currentUserId) ?? false} onChange={(event) => props.targetToken(props.token!.id, event.target.checked)} />
-              <span>Targeted</span>
+              <span>{t("Targeted")}</span>
             </label>
           </div>
-          <section className="operator-section" aria-label="Canvas target manager">
+          <section className="operator-section" aria-label={t("Canvas target manager")}>
             <div className="operator-heading">
               <div>
-                <div className="section-title">Canvas Targets</div>
-                <p>My targets {formatNumber(targetedSceneTokens.length)} / {formatNumber(sceneTargetTokens.length)}</p>
+                <div className="section-title">{t("Canvas Targets")}</div>
+                <p>{t("My targets {0} / {1}", formatNumber(targetedSceneTokens.length), formatNumber(sceneTargetTokens.length))}</p>
                 {currentCombatant && <p>Initiative: {currentCombatant.name}{nextCombatant ? ` -> ${nextCombatant.name}` : ""}</p>}
               </div>
             </div>
             <div className="button-row">
               <button className="ghost-button" type="button" disabled={sceneTargetTokens.length === 0} onClick={() => props.targetTokens(sceneTargetTokens.map((token) => token.id), true)}>
-                <Crosshair size={14} /> Target visible
+                <Crosshair size={14} /> {t("Target visible")}
               </button>
               <button className="ghost-button" type="button" disabled={hostileSceneTokens.length === 0} onClick={() => props.targetTokens(hostileSceneTokens.map((token) => token.id), true)}>
-                <Swords size={14} /> Target hostiles
+                <Swords size={14} /> {t("Target hostiles")}
               </button>
               <button className="ghost-button" type="button" disabled={targetedSceneTokens.length === 0} onClick={() => props.targetTokens(targetedSceneTokens.map((token) => token.id), false)}>
-                <X size={14} /> Clear my targets
+                <X size={14} /> {t("Clear my targets")}
               </button>
               <button className="ghost-button" type="button" disabled={currentTurnTokenIds.length === 0} onClick={() => props.targetTokens(currentTurnTokenIds, true)}>
-                <Timer size={14} /> Target current turn
+                <Timer size={14} /> {t("Target current turn")}
               </button>
               <button className="ghost-button" type="button" disabled={nextTurnTokenIds.length === 0} onClick={() => props.targetTokens(nextTurnTokenIds, true)}>
-                <ChevronRight size={14} /> Target next turn
+                <ChevronRight size={14} /> {t("Target next turn")}
               </button>
             </div>
-            <div className="admin-form-grid" role="group" aria-label="Canvas target area">
+            <div className="admin-form-grid" role="group" aria-label={t("Canvas target area")}>
               <label>
                 <span>X</span>
-                <input aria-label="Target area x" type="number" value={targetAreaX} onChange={(event) => setTargetAreaX(event.target.value)} />
+                <input aria-label={t("Target area x")} type="number" value={targetAreaX} onChange={(event) => setTargetAreaX(event.target.value)} />
               </label>
               <label>
                 <span>Y</span>
-                <input aria-label="Target area y" type="number" value={targetAreaY} onChange={(event) => setTargetAreaY(event.target.value)} />
+                <input aria-label={t("Target area y")} type="number" value={targetAreaY} onChange={(event) => setTargetAreaY(event.target.value)} />
               </label>
               <label>
-                <span>Width</span>
-                <input aria-label="Target area width" type="number" min={1} value={targetAreaWidth} onChange={(event) => setTargetAreaWidth(event.target.value)} />
+                <span>{t("Width")}</span>
+                <input aria-label={t("Target area width")} type="number" min={1} value={targetAreaWidth} onChange={(event) => setTargetAreaWidth(event.target.value)} />
               </label>
               <label>
-                <span>Height</span>
-                <input aria-label="Target area height" type="number" min={1} value={targetAreaHeight} onChange={(event) => setTargetAreaHeight(event.target.value)} />
+                <span>{t("Height")}</span>
+                <input aria-label={t("Target area height")} type="number" min={1} value={targetAreaHeight} onChange={(event) => setTargetAreaHeight(event.target.value)} />
               </label>
-              <div className="admin-meta target-preview" role="status" aria-live="polite" aria-label="Target area preview">
-                <span>{formatNumber(areaTargetTokens.length)} tokens in area</span>
+              <div className="admin-meta target-preview" role="status" aria-live="polite" aria-label={t("Target area preview")}>
+                <span>{t("{0} tokens in area", formatNumber(areaTargetTokens.length))}</span>
                 {areaTargetTokens.slice(0, 6).map((token) => (
                   <span key={`area-preview-${token.id}`}>{token.name}</span>
                 ))}
-                {areaTargetTokens.length > 6 && <span>+{formatNumber(areaTargetTokens.length - 6)} more</span>}
+                {areaTargetTokens.length > 6 && <span>{t("+{0} more", formatNumber(areaTargetTokens.length - 6))}</span>}
               </div>
               <button className="ghost-button" type="button" disabled={areaTargetTokenIds.length === 0} onClick={() => props.targetTokens(areaTargetTokenIds, true)}>
-                <Pentagon size={14} /> Target area
+                <Pentagon size={14} /> {t("Target area")}
               </button>
               <button className="ghost-button" type="button" disabled={areaTargetTokenIds.length === 0} onClick={() => props.targetTokens(areaTargetTokenIds, false)}>
-                <Eraser size={14} /> Clear area targets
+                <Eraser size={14} /> {t("Clear area targets")}
               </button>
             </div>
-            <div className="admin-meta target-preview" role="status" aria-live="polite" aria-label="Latest drawing lasso preview">
-              <span>{latestLasso ? `${formatNumber(lassoTargetTokens.length)} tokens in lasso` : "Draw a lasso on the canvas"}</span>
+            <div className="admin-meta target-preview" role="status" aria-live="polite" aria-label={t("Latest drawing lasso preview")}>
+              <span>{latestLasso ? t("{0} tokens in lasso", formatNumber(lassoTargetTokens.length)) : t("Draw a lasso on the canvas")}</span>
               {lassoTargetTokens.slice(0, 6).map((token) => (
                 <span key={`lasso-preview-${token.id}`}>{token.name}</span>
               ))}
-              {lassoTargetTokens.length > 6 && <span>+{formatNumber(lassoTargetTokens.length - 6)} more</span>}
+              {lassoTargetTokens.length > 6 && <span>{t("+{0} more", formatNumber(lassoTargetTokens.length - 6))}</span>}
             </div>
             <div className="button-row">
               <button className="ghost-button" type="button" disabled={lassoTargetTokenIds.length === 0} onClick={() => props.targetTokens(lassoTargetTokenIds, true)}>
-                <PencilLine size={14} /> Target lasso
+                <PencilLine size={14} /> {t("Target lasso")}
               </button>
               <button className="ghost-button" type="button" disabled={lassoTargetTokenIds.length === 0} onClick={() => props.targetTokens(lassoTargetTokenIds, false)}>
-                <Eraser size={14} /> Clear lasso targets
+                <Eraser size={14} /> {t("Clear lasso targets")}
               </button>
             </div>
             <div className="placement-list">
@@ -893,7 +894,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
                   <button className={targeted ? "placement-chip active" : "placement-chip"} key={`target-${token.id}`} type="button" onClick={() => props.targetToken(token.id, !targeted)}>
                     <Crosshair size={14} />
                     <span>{token.name}{actor && actor.name !== token.name ? ` / ${actor.name}` : ""}</span>
-                    {targeted ? <strong>marked</strong> : null}
+                    {targeted ? <strong>{t("marked")}</strong> : null}
                   </button>
                 );
               })}
@@ -902,28 +903,28 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
           <TokenNotesEditor key={props.currentUserId} token={props.token} canEdit={props.canUpdateToken}
             seat={deviceSeat} drafts={props.tokenNoteDrafts} demo={!!props.onDemoCheck} update={props.updateToken} />
           {lampAccess(props, props.token, props.currentUserId, props.actors) && <div className="sheet-row">
-            <span>Carried light</span>
+            <span>{t("Carried light")}</span>
             <button className="ghost-button" aria-haspopup="dialog" type="button" onClick={() => props.onOpenLamp?.(props.token!)}>
-              {props.token.lamp ? props.token.lamp.lit ? "On · Adjust" : "Off · Adjust" : "Attach light"}
+              {props.token.lamp ? props.token.lamp.lit ? t("On · Adjust") : t("Off · Adjust") : t("Attach light")}
             </button>
           </div>}
           <button className="ghost-button wide" onClick={() => setDeleteDialogOpen(true)} disabled={!props.canDeleteToken}>
-            <X size={16} /> Delete Token
+            <X size={16} /> {t("Delete Token")}
           </button>
           {deleteDialogOpen && props.token && (
             <div className="modal-backdrop" role="presentation">
               <div ref={deleteDialogRef} className="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="token-delete-dialog-title" aria-describedby="token-delete-dialog-description" tabIndex={-1}>
-                <div className="section-title" id="token-delete-dialog-title">Confirm token deletion</div>
-                <p id="token-delete-dialog-description">Delete {props.token.name} from {props.scene?.name ?? "the current scene"}. This removes the token from the scene{props.token.actorId ? " and keeps the actor sheet" : ""}.</p>
+                <div className="section-title" id="token-delete-dialog-title">{t("Confirm token deletion")}</div>
+                <p id="token-delete-dialog-description">Delete {props.token.name} from {props.scene?.name ?? t("the current scene")}. This removes the token from the scene{props.token.actorId ? t(" and keeps the actor sheet") : ""}.</p>
                 <div className="admin-actions">
                   <button className="ghost-button danger-button" type="button" ref={deleteConfirmRef} onClick={() => {
                     setDeleteDialogOpen(false);
                     props.deleteToken();
                   }}>
-                    <X size={16} /> Confirm Delete Token
+                    <X size={16} /> {t("Confirm Delete Token")}
                   </button>
                   <button className="ghost-button" type="button" onClick={() => setDeleteDialogOpen(false)}>
-                    Cancel
+                    {t("Cancel")}
                   </button>
                 </div>
               </div>
@@ -940,9 +941,9 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
       <div className="panel-stack actor-sidebar-summary actor-token-summary">
         <header className={`panel-hero actor-hero actor-identity actor-tone-${props.token.disposition}`}>
           <div className="actor-identity-copy">
-            <div className="section-title">Token</div>
+            <div className="section-title">{t("Token")}</div>
             <h2>{props.token.name}</h2>
-            <p>{props.token.actorId ? "Linked actor unavailable." : "No actor linked."}</p>
+            <p>{props.token.actorId ? t("Linked actor unavailable.") : t("No actor linked.")}</p>
           </div>
         </header>
         <RetryableActionNotice
@@ -1060,8 +1061,8 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
   const actionControls = showActionControls && (
     <div className="actor-action-controls">
       <label className="actor-target-field">
-        <span>Target actor</span>
-        <select aria-label="Action target actor" value={actionTargetActorId} disabled={!props.canUseAction} onChange={(event) => selectActionTarget(event.target.value)}>
+        <span>{t("Target actor")}</span>
+        <select aria-label={t("Action target actor")} value={actionTargetActorId} disabled={!props.canUseAction} onChange={(event) => selectActionTarget(event.target.value)}>
           {actionTargetActors.map((actor) => (
             <option key={actor.id} value={actor.id}>
               {actionTargetDisplayLabel(actor)}
@@ -1074,18 +1075,18 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
           sceneId={props.scene.id} tokens={props.tokens} actors={targets.byId} label={previewAction.label}
           select={selectActionTarget} publish={props.setActionPick} />
       )}
-      {selectedActionCover && <div className="sheet-row" aria-label="Manual cover action review">
-        <span>Cover Ruling</span>
+      {selectedActionCover && <div className="sheet-row" aria-label={t("Manual cover action review")}>
+        <span>{t("Cover Ruling")}</span>
         <strong title={selectedActionCover?.note}>{selectedActionCoverLabel}</strong>
       </div>}
       {tokenActionTargetOptions.length > 0 && (sheetView !== "actions" || targetedSceneTokens.length > 0) && (
-        <div className="sheet-row" aria-label="Token action target shortcuts">
-          <span>Token Targets</span>
+        <div className="sheet-row" aria-label={t("Token action target shortcuts")}>
+          <span>{t("Token Targets")}</span>
           <div className="button-row">
             {tokenActionTargetOptions.map(({ token, actor }) => (
               <button className={actionTargetActorId === actor.id ? "ghost-button active" : "ghost-button"} key={actor.id} type="button" disabled={!props.canUseAction} onClick={() => selectActionTarget(actor.id)}>
                 <MapPin size={14} /> Target {actionTargetDisplayLabel(actor)}
-                {token.targetedByUserIds?.includes(props.currentUserId) ? " (marked)" : ""}
+                {token.targetedByUserIds?.includes(props.currentUserId) ? t(" (marked)") : ""}
               </button>
             ))}
           </div>
@@ -1093,18 +1094,18 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
       )}
       <div className="actor-action-toggles">
         {strike ? <label className="inline-check">
-          <input aria-label="Roll damage on a hit" type="checkbox" checked={strikeActive} onChange={(event) => {
+          <input aria-label={t("Roll damage on a hit")} type="checkbox" checked={strikeActive} onChange={(event) => {
             invalidateActionPreview();
             setStrikeScope(event.target.checked ? strikeKey : undefined);
           }} />
-          <span><strong>On-hit damage</strong><small>{strikeLabel}</small></span>
+          <span><strong>{t("On-hit damage")}</strong><small>{strikeLabel}</small></span>
         </label> : <label className="inline-check">
-          <input aria-label="Apply action effect" type="checkbox" checked={actionApplyEffect} disabled={!props.canUseAction} onChange={(event) => selectActionApplyEffect(event.target.checked)} />
-          <span><strong>Effect mode</strong><small>Apply to target</small></span>
+          <input aria-label={t("Apply action effect")} type="checkbox" checked={actionApplyEffect} disabled={!props.canUseAction} onChange={(event) => selectActionApplyEffect(event.target.checked)} />
+          <span><strong>{t("Effect mode")}</strong><small>{t("Apply to target")}</small></span>
         </label>}
         <label className="inline-check">
-          <input aria-label="Consume action resources" type="checkbox" checked={actionConsumeResources} disabled={!props.canUseAction} onChange={(event) => selectActionConsumeResources(event.target.checked)} />
-          <span><strong>Resources</strong><small>Spend on use</small></span>
+          <input aria-label={t("Consume action resources")} type="checkbox" checked={actionConsumeResources} disabled={!props.canUseAction} onChange={(event) => selectActionConsumeResources(event.target.checked)} />
+          <span><strong>{t("Resources")}</strong><small>{t("Spend on use")}</small></span>
         </label>
       </div>
       {weaponPath.control}
@@ -1117,16 +1118,16 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
         actorName={actionSaveActorName}
         onSelect={selectActionContinuation}
       />
-      {actionContinuationSelectionRequired && <p className="admin-status">Choose the exact committed attack before previewing this follow-up.</p>}
+      {actionContinuationSelectionRequired && <p className="admin-status">{t("Choose the exact committed attack before previewing this follow-up.")}</p>}
       {savage.control}
       {recharge.control}
       {props.canUseAction && previewAction && <HitFeatures actor={props.actor} combat={props.combat}
         actions={actionOptions} targetId={actionTargetActorId} selected={previewAction.rollId} select={selectActionPreview} />}
-      <small className="actor-effect-mode">{strikeActive ? "Roll damage only on a hit. Other owners’ sheets require GM approval." :
-        strike ? "Attack only. Turn on damage to resolve both together." : "Effect support · " + (previewActionSupportsEffect ? "Damage, healing or effects" : "Roll only")}</small>
+      <small className="actor-effect-mode">{strikeActive ? t("Roll damage only on a hit. Other owners’ sheets require GM approval.") :
+        strike ? t("Attack only. Turn on damage to resolve both together.") : "Effect support · " + (previewActionSupportsEffect ? "Damage, healing or effects" : "Roll only")}</small>
       {familiar && <label className="inline-check">
         <input type="checkbox" checked={spellOnlyScope !== resourceScope} onChange={(event) => setSpellOnlyScope(event.target.checked ? undefined : resourceScope)} />
-        Review familiar placement · uncheck to cast the spell alone
+        {t("Review familiar placement · uncheck to cast the spell alone")}
       </label>}
       {!actionContinuationSelectionRequired && <ActorActionCost plan={resourcePlan}
         consume={actionConsumeResources} disabled={!props.canUseAction} onChange={selectActionResource} />}
@@ -1137,7 +1138,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
     </div>
   );
   const armorClass = (coreStatistics?.actorId === props.actor.id ? coreStatistics.stats.armorClass : undefined) ?? actorArmorClass(props.actor, actorItems);
-  const armorName = armorClass?.name ?? "Armor class";
+  const armorName = t(armorClass?.name ?? "Armor class");
   const adversary = isAdversaryActor(props.actor, props.tokens);
   const characterTools = deviceSeat && readableActor && !adversary && !demoActor && <CharacterTools
     key={`tools:${actorSheetScope}`} actor={readableActor} seat={deviceSeat} systemLabel={props.systemLabel} items={actorItems}
@@ -1163,7 +1164,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
           {action.resolutionNote && <span className="admin-status">{action.resolutionNote}</span>}
         </div>
         <button className="ghost-button small" type="button" disabled={!props.canUseAction} onClick={() => { selectActionPreview(action.rollId); setFullSheetOpen(false); setSheetView("actions"); }}>
-          {formula ? <Dices size={14} /> : <WandSparkles size={14} />} {formula ? `Review ${formula}` : "Review"}
+          {formula ? <Dices size={14} /> : <WandSparkles size={14} />} {formula ? t("Review {0}", formula) : t("Review")}
         </button>
       </div>
     );
@@ -1177,7 +1178,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
     ? <CoreStatisticsSection stats={coreStatistics.stats} canRoll={props.canUseAction} onRoll={rollStatistic} />
     : sheetError ? null
     : sheetActor.systemId === "dnd-5e-srd" ? <PendingDndStatistics />
-    : <div className="empty-state compact" role="status">Loading core statistics...</div>;
+    : <div className="empty-state compact" role="status">{t("Loading core statistics...")}</div>;
   return (
     <div className="panel-stack actor-sidebar-summary">
       <header className={`panel-hero actor-hero actor-identity actor-tone-${sheetTone}`}>
@@ -1186,15 +1187,15 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
           <div className="section-title">{actorIdentityLabel(sheetActor, adversary)}</div>
           <h2>{props.actor.name}</h2>
           <div className="admin-meta">
-            <span title="Rules system">{props.systemLabel ?? props.actor.systemId}</span>
-            {props.token && props.token.name !== props.actor.name && <span title="Linked token">{props.token.name}</span>}
-            {!props.token && props.scene && <span>{linkedTokens.length === 0 ? "No token on this map"
-              : linkedTokens.length === 1 ? "1 token on this map" : `${linkedTokens.length} tokens on this map`}</span>}
+            <span title={t("Rules system")}>{props.systemLabel ?? props.actor.systemId}</span>
+            {props.token && props.token.name !== props.actor.name && <span title={t("Linked token")}>{props.token.name}</span>}
+            {!props.token && props.scene && <span>{linkedTokens.length === 0 ? t("No token on this map")
+              : linkedTokens.length === 1 ? t("1 token on this map") : t("{0} tokens on this map", linkedTokens.length)}</span>}
           </div>
         </div>
-        <WorkspaceLinkButton campaignId={props.actor.campaignId} kind="actor" id={props.actor.id} label={adversary ? "Copy NPC link" : "Copy character link"} />
+        <WorkspaceLinkButton campaignId={props.actor.campaignId} kind="actor" id={props.actor.id} label={adversary ? t("Copy NPC link") : t("Copy character link")} />
         {standardSheet && <button className="ghost-button actor-sheet-open" type="button" onClick={() => setFullSheetOpen(true)}>
-          <FileText size={16} /> Sheet
+          <FileText size={16} /> {t("Sheet")}
         </button>}
       </header>
       <RetryableActionNotice
@@ -1205,12 +1206,12 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
       {!readableActor && <ActorEntry {...props} />}
       {!standardSheet && currentSheet?.kind === "declarative-v1" && characterTools}
       {!standardSheet && currentSheet?.kind === "declarative-v1" && <DeclarativeActorSheet key={actorSheetScope} campaignId={props.campaignId} currentUserId={props.currentUserId} actor={props.actor} sheet={currentSheet} canEdit={props.canUpdateActor} canRoll={props.canUseAction} onUpdated={(actor, sheet) => { props.onActorUpdated?.(actor); if (sheet) setRuntimeSheet({ scope: actorSheetScope, sheet }); setSheetRefresh((value) => value + 1); }} onRefresh={() => setSheetRefresh((value) => value + 1)} />}
-      {readableActor && !standardSheet && (currentSheet?.kind !== "declarative-v1" || sheetError) && <section className="operator-section" aria-label="Character sheet status"><p role={sheetError ? "alert" : "status"}>{sheetError || (currentSheet ? "This system did not return a supported character sheet." : "Loading character sheet...")}</p>{sheetError && <button className="ghost-button" type="button" onClick={() => setSheetRefresh((value) => value + 1)}>Retry sheet</button>}</section>}
-      {standardSheet && <section className="operator-section actor-at-a-glance" aria-label="Actor at a glance">
+      {readableActor && !standardSheet && (currentSheet?.kind !== "declarative-v1" || sheetError) && <section className="operator-section" aria-label={t("Character sheet status")}><p role={sheetError ? "alert" : "status"}>{sheetError || (currentSheet ? t("This system did not return a supported character sheet.") : t("Loading character sheet..."))}</p>{sheetError && <button className="ghost-button" type="button" onClick={() => setSheetRefresh((value) => value + 1)}>{t("Retry sheet")}</button>}</section>}
+      {standardSheet && <section className="operator-section actor-at-a-glance" aria-label={t("Actor at a glance")}>
         <HpBar current={hp?.current} max={hp?.max} canEdit={props.canUpdateActor} damageRequiresReview={damageRequiresReview} onAdjust={(delta) => props.adjustActorHp(props.actor!, delta)} onReviewDamage={openReviewedDamage} />
         <div className="actor-vitals-row">
           <span className="actor-vital actor-armor" title={[armorName, armorClass?.label].filter(Boolean).join(" - ")}>
-            <Shield size={13} aria-hidden="true" /> {armorClass?.name ?? "AC"} {armorClass ? armorClass.value : "?"}
+            <Shield size={13} aria-hidden="true" /> {t(armorClass?.name ?? "AC")} {armorClass ? armorClass.value : "?"}
           </span>
           {resources.map((resource) => (
             <span className="actor-vital" key={resource}>{resource}</span>
@@ -1219,11 +1220,11 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
             <span className="actor-vital actor-vital-condition" key={condition}>{condition}</span>
           ))}
           {concentration && <span className="actor-concentration">
-            <span className="actor-vital actor-vital-condition" aria-label="Active concentration">Concentrating: {concentration}</span>
+            <span className="actor-vital actor-vital-condition" aria-label={t("Active concentration")}>{t("Concentrating: {0}", concentration)}</span>
             {props.canUpdateActor && props.onEndConcentration && <button type="button" className="ghost-button"
-              aria-label="Review ending concentration" onClick={() => void props.onEndConcentration?.(sheetActor)}>End…</button>}
+              aria-label={t("Review ending concentration")} onClick={() => void props.onEndConcentration?.(sheetActor)}>{t("End…")}</button>}
           </span>}
-          {rage && <span className="actor-vital actor-vital-condition" aria-label="Active Rage">{rage.label}</span>}
+          {rage && <span className="actor-vital actor-vital-condition" aria-label={t("Active Rage")}>{rage.label}</span>}
           {combatState.map((state) => (
             <span className="actor-vital actor-vital-muted" key={state}>{state}</span>
           ))}
@@ -1244,7 +1245,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
       {standardSheet && readableActor && <DndHomebrewRules key={actorSheetScope} actor={readableActor} items={actorItems} />}
       {standardSheet && <InterfaceSurface key={sheetActor.id} open={fullSheetOpen} render={(closing) => (
         <aside className={`actor-sheet-popout movable-panel actor-tone-${sheetTone}`} data-interface-exit={closing || undefined} inert={closing} role="dialog" aria-labelledby={`actor-full-sheet-title-${sheetActor.id}`} style={sheetPanel.style} {...sheetPanel.panelProps}>
-          <header className="actor-sheet-header floating-panel-header" title="Drag panel" {...sheetPanel.dragHandleProps}>
+          <header className="actor-sheet-header floating-panel-header" title={t("Drag panel")} {...sheetPanel.dragHandleProps}>
             <Hand className="floating-panel-drag-icon" size={14} aria-hidden="true" />
             <ActorPortrait actor={sheetActor} token={portraitToken} assets={props.assets} />
             <div className="actor-sheet-title">
@@ -1254,12 +1255,12 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
             <span className="actor-sheet-ac" title={[armorName, armorClass?.label].filter(Boolean).join(" - ")}>
               <Shield size={13} aria-hidden="true" /> {armorClass ? armorClass.value : "?"}
             </span>
-            <button className="icon-button" type="button" aria-label="Close full character sheet" onClick={() => setFullSheetOpen(false)}>
+            <button className="icon-button" type="button" aria-label={t("Close full character sheet")} onClick={() => setFullSheetOpen(false)}>
               <X size={15} />
             </button>
           </header>
           <div className="actor-sheet-body">
-            <section className="actor-sheet-section" aria-label="Full sheet stats">
+            <section className="actor-sheet-section" aria-label={t("Full sheet stats")}>
               <HpBar current={hp?.current} max={hp?.max} canEdit={props.canUpdateActor} damageRequiresReview={damageRequiresReview} onAdjust={(delta) => props.adjustActorHp(props.actor!, delta)} onReviewDamage={openReviewedDamage} />
               {statisticRows}
               {fullSheetOpen && characterTools}
@@ -1271,8 +1272,8 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
                   {conditions.map((condition) => (
                     <span className="actor-vital actor-vital-condition" key={`sheet-condition-${condition}`}>{condition}</span>
                   ))}
-                  {concentration && <span className="actor-vital actor-vital-condition" aria-label="Active concentration">Concentrating: {concentration}</span>}
-                  {rage && <span className="actor-vital actor-vital-condition" aria-label="Active Rage">{rage.label}</span>}
+                  {concentration && <span className="actor-vital actor-vital-condition" aria-label={t("Active concentration")}>{t("Concentrating: {0}", concentration)}</span>}
+                  {rage && <span className="actor-vital actor-vital-condition" aria-label={t("Active Rage")}>{rage.label}</span>}
                   {combatState.map((state) => (
                     <span className="actor-vital actor-vital-muted" key={`sheet-state-${state}`}>{state}</span>
                   ))}
@@ -1280,9 +1281,9 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
               )}
             </section>
             {actorItems.length > 0 && (
-              <section className="actor-sheet-section" aria-label="Full sheet loadout">
+              <section className="actor-sheet-section" aria-label={t("Full sheet loadout")}>
                 <div className="actor-sheet-subheading">
-                  <span>Loadout</span>
+                  <span>{t("Loadout")}</span>
                   <strong>{formatNumber(actorItems.length)}</strong>
                 </div>
                 <div className="placement-list">
@@ -1295,13 +1296,13 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
                 </div>
               </section>
             )}
-            <section className="actor-sheet-section" aria-label="Full sheet actions">
+            <section className="actor-sheet-section" aria-label={t("Full sheet actions")}>
               {readableActor && <ActorTurnActions actor={readableActor} combat={props.combat} />}
-              {actionOptions.length === 0 && <div className="empty-state compact">No actions available.</div>}
+              {actionOptions.length === 0 && <div className="empty-state compact">{t("No actions available.")}</div>}
               {rollActions.length > 0 && (
                 <>
                   <div className="actor-sheet-subheading">
-                    <span>Rolls</span>
+                    <span>{t("Rolls")}</span>
                     <strong>{formatNumber(rollActions.length)}</strong>
                   </div>
                   {rollActions.map(renderSheetAction)}
@@ -1310,24 +1311,24 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
               {featureActions.length > 0 && (
                 <>
                   <div className="actor-sheet-subheading">
-                    <span>Features</span>
+                    <span>{t("Features")}</span>
                     <strong>{formatNumber(featureActions.length)}</strong>
                   </div>
                   {featureActions.map(renderSheetAction)}
                 </>
               )}
             </section>
-            <section className="actor-sheet-section" aria-label="Full sheet targeting">
+            <section className="actor-sheet-section" aria-label={t("Full sheet targeting")}>
               <div className="actor-sheet-subheading">
-                <span>Targeting</span>
-                <strong>{formatNumber(targetedSceneTokens.length)} marked</strong>
+                <span>{t("Targeting")}</span>
+                <strong>{t("{0} marked", formatNumber(targetedSceneTokens.length))}</strong>
               </div>
               <div className="metric-row">
-                <span>Action target</span>
+                <span>{t("Action target")}</span>
                 <strong>{actionTargetDisplayLabel(selectedActionTarget)}</strong>
               </div>
               <div className="metric-row">
-                <span>Cover ruling</span>
+                <span>{t("Cover ruling")}</span>
                 <strong title={selectedActionCover?.note}>{selectedActionCoverLabel}</strong>
               </div>
               {tokenActionTargetOptions.length > 0 && (
@@ -1335,14 +1336,14 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
                   {tokenActionTargetOptions.map(({ token, actor }) => (
                     <button className={actionTargetActorId === actor.id ? "ghost-button small active" : "ghost-button small"} key={`full-sheet-target-${actor.id}`} type="button" disabled={!props.canUseAction} onClick={() => selectActionTarget(actor.id)}>
                       <MapPin size={14} /> {actionTargetDisplayLabel(actor)}
-                      {token.targetedByUserIds?.includes(props.currentUserId) ? " (marked)" : ""}
+                      {token.targetedByUserIds?.includes(props.currentUserId) ? t(" (marked)") : ""}
                     </button>
                   ))}
                 </div>
               )}
             </section>
           </div>
-          <button className="floating-panel-resize-handle" type="button" aria-label="Resize character sheet" title="Resize panel" {...sheetPanel.resizeHandleProps}>
+          <button className="floating-panel-resize-handle" type="button" aria-label={t("Resize character sheet")} title={t("Resize panel")} {...sheetPanel.resizeHandleProps}>
             <Grip size={13} aria-hidden="true" />
           </button>
         </aside>
@@ -1359,16 +1360,16 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
         }}
       />
       )}
-      {standardSheet && <div className="tabs" role="tablist" aria-label="Actor sheet views">
+      {standardSheet && <div className="tabs" role="tablist" aria-label={t("Actor sheet views")}>
         {sheetViews.map((view) => (
           <TabButton key={view} icon={null} tabId={sheetPanelId + "-" + view} panelId={sheetPanelId}
-            active={sheetView === view} label={titleCaseLabel(view)} onClick={() => setSheetView(view)} />
+            active={sheetView === view} label={t(titleCaseLabel(view))} onClick={() => setSheetView(view)} />
         ))}
       </div>}
       {standardSheet && <div id={sheetPanelId} role="tabpanel" aria-labelledby={sheetPanelId + "-" + sheetView} className="actor-sheet-content">
         {sheetView === "stats" && (
-          <section className="operator-section" aria-label="Actor stats sheet">
-            {sheetError && <div className="admin-status" role="alert">{sheetError} <button className="ghost-button small" type="button" onClick={() => setSheetRefresh((value) => value + 1)}>Retry sheet</button></div>}
+          <section className="operator-section" aria-label={t("Actor stats sheet")}>
+            {sheetError && <div className="admin-status" role="alert">{sheetError} <button className="ghost-button small" type="button" onClick={() => setSheetRefresh((value) => value + 1)}>{t("Retry sheet")}</button></div>}
             {statisticRows}
             {!fullSheetOpen && characterTools}
             {!demoActor && !adversary && <CharacterExportControl key={`export:${actorSheetScope}`} actor={props.actor} userId={props.currentUserId} members={props.members} />}
@@ -1381,10 +1382,10 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
               <HeroicInspirationCard campaignId={props.campaignId} actor={props.actor} actors={props.actors} canManage={canManageActorRules} canReroll={props.canUseAction} />
             )}
             <div className="sheet-row">
-              <label htmlFor="actor-hp-tab">{damageRequiresReview ? "Target HP" : "Set HP"}</label>
-              <ActorEditInput key={editScope} id="actor-hp-tab" aria-label={damageRequiresReview ? "Actor sheet target HP" : "Actor sheet current HP"} aria-describedby={damageRequiresReview ? "actor-hp-tab-guidance" : undefined} type="number" min={0} max={hp?.max} value={hp?.current ?? 0} disabled={!props.canUpdateActor || damagePending} onBlur={(event) => commitHitPointInput(event.currentTarget)} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
+              <label htmlFor="actor-hp-tab">{damageRequiresReview ? t("Target HP") : t("Set HP")}</label>
+              <ActorEditInput key={editScope} id="actor-hp-tab" aria-label={damageRequiresReview ? t("Actor sheet target HP") : t("Actor sheet current HP")} aria-describedby={damageRequiresReview ? "actor-hp-tab-guidance" : undefined} type="number" min={0} max={hp?.max} value={hp?.current ?? 0} disabled={!props.canUpdateActor || damagePending} onBlur={(event) => commitHitPointInput(event.currentTarget)} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
             </div>
-            {damageRequiresReview && <p id="actor-hp-tab-guidance" className="admin-status">Higher HP heals immediately. Lower HP opens a damage review for the difference before defenses.</p>}
+            {damageRequiresReview && <p id="actor-hp-tab-guidance" className="admin-status">{t("Higher HP heals immediately. Lower HP opens a damage review for the difference before defenses.")}</p>}
             {!demoActor && props.xpProgress && (
               <div className="xp-row">
                 <div className="xp-bar" role="meter" aria-label={`Experience ${props.xpProgress.xp}${props.xpProgress.nextLevelXp ? ` of ${props.xpProgress.nextLevelXp}` : ""}`} aria-valuemin={props.xpProgress.previousLevelXp} aria-valuemax={props.xpProgress.nextLevelXp ?? props.xpProgress.xp} aria-valuenow={props.xpProgress.xp}>
@@ -1393,28 +1394,28 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
                 </div>
                 {props.advancementReady && (
                   <button className="ghost-button level-up-button" type="button" onClick={() => props.onLevelUp()}>
-                    <ChevronUp size={14} /> Level Up
+                    <ChevronUp size={14} /> {t("Level Up")}
                   </button>
                 )}
                 {props.canAwardActorXp && (
                   <form className="xp-award" onSubmit={(event) => { event.preventDefault(); const input = event.currentTarget.elements.namedItem("xp-award-amount") as HTMLInputElement; const amount = Number(input.value); if (Number.isFinite(amount) && amount !== 0) void tokenAction.runAction(`Award ${props.actor!.name} XP`, async () => { await props.awardActorXp(props.actor!, amount); input.value = ""; }); }}>
-                    <input name="xp-award-amount" aria-label="Award XP amount" type="number" placeholder="XP" />
-                    <button className="ghost-button small" type="submit">Award</button>
+                    <input name="xp-award-amount" aria-label={t("Award XP amount")} type="number" placeholder={t("XP")} />
+                    <button className="ghost-button small" type="submit">{t("Award")}</button>
                   </form>
                 )}
               </div>
             )}
             {deviceSeat && props.canUpdateActor && props.actor.type === "character" && props.actor.systemId === "dnd-5e-srd" && props.xpProgress && (
-              <button type="button" className="ghost-button small" onClick={() => props.onLevelUp("plan")}>Plan levels</button>
+              <button type="button" className="ghost-button small" onClick={() => props.onLevelUp("plan")}>{t("Plan levels")}</button>
             )}
             {!demoActor && <details className="actor-maintenance-disclosure actor-rest-disclosure">
-              <summary>Rest &amp; recovery</summary>
+              <summary>{t("Rest & recovery")}</summary>
               <HitDiceRestCard actor={props.actor} canRest={props.canRestActor} onPreviewRest={props.onPreviewRestActor} onRest={props.onRestActor} />
             </details>}
             {props.actor.systemId === "dnd-5e-srd" && (
               <details className="actor-maintenance-disclosure actor-damage-disclosure" open={damageReviewOpen} onToggle={(event) => setDamageReviewOpen(event.currentTarget.open)}>
-                <summary>Damage &amp; defenses</summary>
-                <section id={typedDamageSectionId} tabIndex={-1} aria-label="Reviewed typed damage">
+                <summary>{t("Damage & defenses")}</summary>
+                <section id={typedDamageSectionId} tabIndex={-1} aria-label={t("Reviewed typed damage")}>
                   <TypedDamageCard campaignId={props.campaignId} actor={props.actor} actors={props.actors}
                     scope={{ viewerId: props.currentUserId, sceneId: props.scene?.id, tokens: sceneTargetTokens, manageAll: canManageActorRules }}
                     prefill={hpReduction?.viewerId === props.currentUserId ? hpReduction : undefined}
@@ -1429,29 +1430,29 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
             <ActorConditionPicker entries={props.compendiumEntries} active={activeConditionIds}
               canUpdate={props.canUpdateActor} toggle={toggleCondition} />
             <details className="actor-maintenance-disclosure actor-condition-editor">
-              <summary>Custom conditions &amp; rulings{conditionOverrideReason.trim() && <span className="actor-override-active">Override active</span>}</summary>
+              <summary>Custom conditions &amp; rulings{conditionOverrideReason.trim() && <span className="actor-override-active">{t("Override active")}</span>}</summary>
               <div className="actor-maintenance-body">
             {props.actor.systemId === "dnd-5e-srd" && canManageActorRules && (
               <label>
-                <span>Optional condition-immunity override</span>
+                <span>{t("Optional condition-immunity override")}</span>
                 <input
-                  aria-label="Condition immunity override reason"
+                  aria-label={t("Condition immunity override reason")}
                   type="text"
                   maxLength={500}
                   value={conditionOverrideReason}
-                  placeholder="Document the specific effect or table ruling"
+                  placeholder={t("Document the specific effect or table ruling")}
                   onChange={(event) => setConditionOverrideReason(event.currentTarget.value)}
                 />
               </label>
             )}
             <div className="sheet-row">
-              <label htmlFor="actor-conditions-tab">Custom conditions</label>
-              <ActorEditInput key={editScope} id="actor-conditions-tab" aria-label="Actor sheet conditions" value={formatActorConditions(props.actor)} disabled={!props.canUpdateActor} onBlur={(event) => props.updateActorData(props.actor!, { conditions: parseActorConditions(event.currentTarget.value) })} />
+              <label htmlFor="actor-conditions-tab">{t("Custom conditions")}</label>
+              <ActorEditInput key={editScope} id="actor-conditions-tab" aria-label={t("Actor sheet conditions")} value={formatActorConditions(props.actor)} disabled={!props.canUpdateActor} onBlur={(event) => props.updateActorData(props.actor!, { conditions: parseActorConditions(event.currentTarget.value) })} />
             </div>
               </div>
             </details>
             <details className="actor-rules-trace-disclosure" onToggle={(event) => setRulesTraceOpen(event.currentTarget.open)}>
-              <summary>Rules trace &amp; calculation sources</summary>
+              <summary>{t("Rules trace & calculation sources")}</summary>
               {rulesTraceOpen && <CalculationExplanationPanel campaignId={props.campaignId} actor={props.actor} canManageOverrides={props.canUpdateActor} />}
             </details>
           </section>
@@ -1495,49 +1496,49 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
             />
         )}
         {sheetView === "actions" && (
-          <section className="operator-section actor-actions" aria-label="Actor action sheet" ref={actionRegion} tabIndex={-1}>
+          <section className="operator-section actor-actions" aria-label={t("Actor action sheet")} ref={actionRegion} tabIndex={-1}>
             <ActorTurnActions actor={props.actor} combat={props.combat} />
             {props.canUseAction && currentSheet?.kind === undefined && currentSheet?.data?.monsterMultiattack != null && (
               <ActorMultiattack actor={props.actor} combat={props.combat} profile={currentSheet.data.monsterMultiattack}
                 actions={actionOptions} current={previewAction?.rollId} targetId={actionTargetActorId} select={selectActionPreview} />
             )}
             {actionOptions.length === 0 ? (
-              <div className="empty-state compact">No system actions are currently available.</div>
+              <div className="empty-state compact">{t("No system actions are currently available.")}</div>
             ) : (
               <>
                 {actionOptions.length > 1 && <div className="actor-action-setup">
                   <label className="actor-action-selector">
-                    <span>Choose an action <small>{formatNumber(actionOptions.length)} available</small></span>
-                    <select ref={actionSetupRef} aria-label="Choose an action" value={previewAction?.rollId ?? ""} disabled={!props.canUseAction}
+                    <span>{t("Choose an action")} <small>{t("{0} available", formatNumber(actionOptions.length))}</small></span>
+                    <select ref={actionSetupRef} aria-label={t("Choose an action")} value={previewAction?.rollId ?? ""} disabled={!props.canUseAction}
                       onChange={(event) => selectActionPreview(event.currentTarget.value, false)}>
                       {actionOptions.map((action) => <option key={action.rollId} value={action.rollId}>{action.label}</option>)}
                     </select>
                   </label>
                 </div>}
-                <div className="asset-pressure-list actor-action-setup" role="region" aria-label="Action resolution preview">
+                <div className="asset-pressure-list actor-action-setup" role="region" aria-label={t("Action resolution preview")}>
                   {actionControls}
                   <div className="operator-row actor-preview-result">
                     <div>
-                      <span>Previewed action</span>
-                      <strong>{previewAction?.label ?? "No action"}</strong>
+                      <span>{t("Previewed action")}</span>
+                      <strong>{previewAction?.label ?? t("No action")}</strong>
                     </div>
                     {previewRoll && <ActionRollPreview roll={previewRoll} sheet={sheetRolls.get(previewRoll.rollId)} />}
                   </div>
                   {actionPreview?.action?.ledger && !actionPreview.blocked && (
                     <div className="operator-row tool-call-row">
-                      <span>After this action</span>
+                      <span>{t("After this action")}</span>
                       <strong>{turnAllowance(actionPreview.action.ledger).after}</strong>
                     </div>
                   )}
                   {previewContinuation.continuationId && (
                     <div className="operator-row tool-call-row">
-                      <span>Attack continuation</span>
-                      <strong title={previewContinuation.continuationId}>Bound to exact server ticket</strong>
+                      <span>{t("Attack continuation")}</span>
+                      <strong title={previewContinuation.continuationId}>{t("Bound to exact server ticket")}</strong>
                     </div>
                   )}
                   {previewContinuation.criticalOutcomes.length > 0 && (
                     <div className="operator-row tool-call-row">
-                      <span>Critical outcome</span>
+                      <span>{t("Critical outcome")}</span>
                       <strong>{previewContinuation.criticalOutcomes.map((outcome) => `${actionSaveActorName(outcome.targetActorId)}: ${outcome.finalCritical ? "critical hit" : outcome.criticalNegated ? "critical negated" : outcome.outcome} (d20 ${outcome.naturalD20 ?? "?"}, threshold ${outcome.criticalMinimum})`).join(", ")}</strong>
                     </div>
                   )}
@@ -1551,37 +1552,37 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
                     onChange={selectWeaponMasteryDraft}
                   />
                   {actionPreview?.weaponMastery && (
-                    <div className="operator-row tool-call-row" role="status" aria-label="Weapon Mastery resolution">
-                      <span>{titleCaseLabel(actionPreview.weaponMastery.property)} Weapon Mastery</span>
+                    <div className="operator-row tool-call-row" role="status" aria-label={t("Weapon Mastery resolution")}>
+                      <span>{t("{0} Weapon Mastery", titleCaseLabel(actionPreview.weaponMastery.property))}</span>
                       <strong>{titleCaseLabel(actionPreview.weaponMastery.capability)} / {titleCaseLabel(actionPreview.weaponMastery.status)}</strong>
                       <small>{actionPreview.weaponMastery.message}</small>
-                      {actionPreview.weaponMastery.geometry && <small>Geometry inferred: no; reviewed: {actionPreview.weaponMastery.geometry.confirmedByUser ? "yes" : "no"}. {actionPreview.weaponMastery.geometry.instruction}</small>}
-                      <small><a href={actionPreview.weaponMastery.sourceUrl} target="_blank" rel="noreferrer">{actionPreview.weaponMastery.source}, page {formatNumber(actionPreview.weaponMastery.sourcePage)}</a></small>
+                      {actionPreview.weaponMastery.geometry && <small>Geometry inferred: no; reviewed: {actionPreview.weaponMastery.geometry.confirmedByUser ? t("yes") : t("no")}. {actionPreview.weaponMastery.geometry.instruction}</small>}
+                      <small><a href={actionPreview.weaponMastery.sourceUrl} target="_blank" rel="noreferrer">{t("{0}, page {1}", actionPreview.weaponMastery.source, formatNumber(actionPreview.weaponMastery.sourcePage))}</a></small>
                     </div>
                   )}
                   {actionPreview && <RulesSupportBoundaryNotice boundary={previewRulesBoundary} blocked={!!actionPreview.blocked} />}
                   {actionPreview?.resourceConsumption && actionPreview.resourceConsumption.length > 0 && (
                     <div className="operator-row tool-call-row">
-                      <span>Spend</span>
+                      <span>{t("Spend")}</span>
                       <strong>{actionPreview.resourceConsumption.map((resource) => `${resource.label} ${resource.amount} (${resource.remaining} left)`).join(", ")}</strong>
                     </div>
                   )}
                   {actionPreview?.conditions && actionPreview.conditions.length > 0 && (
                     <div className="operator-row tool-call-row">
-                      <span>Conditions</span>
+                      <span>{t("Conditions")}</span>
                       <strong>{actionPreview.conditions.map((condition) => condition.conditionName ?? condition.operation).join(", ")}</strong>
                     </div>
                   )}
                   {actionPreview?.pendingSaves?.map((save) => (
                     <div className="operator-row tool-call-row" key={`action-save-${save.actorId}-${save.ability}-${save.reason}`}>
-                      <span>{actionSaveActorName(save.actorId)} {titleCaseLabel(save.ability)} save{save.dc ? ` DC ${save.dc}` : ""}</span>
+                      <span>{actionSaveActorName(save.actorId)} {titleCaseLabel(save.ability)} save{save.dc ? t(" DC {0}", save.dc) : ""}</span>
                       {save.requiredForCommit === true ? (
-                        <div className="button-row" role="group" aria-label={`${actionSaveActorName(save.actorId)} ${save.ability} save outcome`}>
+                        <div className="button-row" role="group" aria-label={t("{0} {1} save outcome", actionSaveActorName(save.actorId), save.ability)}>
                           <button className={actionSaveOutcomes[save.actorId] === "success" ? "ghost-button active" : "ghost-button"} type="button" aria-pressed={actionSaveOutcomes[save.actorId] === "success"} onClick={() => updateActionSaveOutcome(save.actorId, "success")}>
-                            <Check size={14} /> Success
+                            <Check size={14} /> {t("Success")}
                           </button>
                           <button className={actionSaveOutcomes[save.actorId] === "failure" ? "ghost-button active" : "ghost-button"} type="button" aria-pressed={actionSaveOutcomes[save.actorId] === "failure"} onClick={() => updateActionSaveOutcome(save.actorId, "failure")}>
-                            <X size={14} /> Failure
+                            <X size={14} /> {t("Failure")}
                           </button>
                         </div>
                       ) : (
@@ -1591,26 +1592,26 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
                   ))}
                   {actionPreview?.pendingReactions && actionPreview.pendingReactions.length > 0 && (
                     <div className="operator-row tool-call-row">
-                      <span>Reactions</span>
+                      <span>{t("Reactions")}</span>
                       <strong>{actionPreview.pendingReactions.map((reaction) => reaction.reason).join(", ")}</strong>
                     </div>
                   )}
                   {actionPreview?.attunement && actionPreview.attunement.overLimitBy > 0 && (
                     <div className="operator-row tool-call-row">
-                      <span>Attunement</span>
+                      <span>{t("Attunement")}</span>
                       <strong>{actionPreview.attunement.attunedItemIds.length}/{actionPreview.attunement.limit}</strong>
                     </div>
                   )}
                   {previewAction && previewRoll?.formula !== "" && previewAction.description !== previewAction.label + ": " + previewRoll?.formula &&
                     previewAction.description !== previewAction.label && <p className="actor-preview-description">{previewAction.description}</p>}
-                  {previewAction && actionApplyEffect && !previewActionSupportsEffect && <p className="admin-status">Effect unsupported: clear Apply action effect to roll this action.</p>}
+                  {previewAction && actionApplyEffect && !previewActionSupportsEffect && <p className="admin-status">{t("Effect unsupported: clear Apply action effect to roll this action.")}</p>}
                   {actionPreview?.blocked && !previewRulesBoundary.explanation.includes(actionPreview.blocked.reason) &&
                     <p className="admin-status">{actionPreview.blocked.reason}</p>}
                   {actionPreview?.pendingChoice && (
                     <div className="operator-row tool-call-row">
                       <span>{actionPreview.pendingChoice.reason}</span>
-                      <select aria-label="Action effect choice" value={actionEffectChoice} onChange={(event) => selectActionEffectChoice(event.target.value)}>
-                        <option value="">Choose option</option>
+                      <select aria-label={t("Action effect choice")} value={actionEffectChoice} onChange={(event) => selectActionEffectChoice(event.target.value)}>
+                        <option value="">{t("Choose option")}</option>
                         {actionPreview.pendingChoice.options.map((option) => (
                           <option key={`action-choice-${option}`} value={option}>
                             {option}
@@ -1620,24 +1621,24 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
                     </div>
                   )}
                   {actionPreview && additionalActionWarnings(actionPreview).map((warning) => <p className="admin-status" key={`action-preview-warning-${warning}`}>{warning}</p>)}
-                  <div className="operator-row actor-preview-status" role="status" aria-label="Action review progress"
+                  <div className="operator-row actor-preview-status" role="status" aria-label={t("Action review progress")}
                     data-ready={actionPreviewReady && canCommitPreview || undefined}>
-                    <span>Resolver</span>
-                    <strong>{!props.canUseAction ? "View only" : actionPreview?.blocked ? "Blocked - nothing committed"
-                      : actionPreviewReady && !canCommitPreview ? "Check your choices above"
-                      : actionPreviewReady ? "Preview ready - nothing committed"
-                      : resourcePlan.problem || weaponPath.problem || actionContinuationSelectionRequired ? "Choose an input to preview" : actionPreviewStatus || "Preparing preview"}</strong>
+                    <span>{t("Resolver")}</span>
+                    <strong>{!props.canUseAction ? t("View only") : actionPreview?.blocked ? t("Blocked - nothing committed")
+                      : actionPreviewReady && !canCommitPreview ? t("Check your choices above")
+                      : actionPreviewReady ? t("Preview ready - nothing committed")
+                      : resourcePlan.problem || weaponPath.problem || actionContinuationSelectionRequired ? t("Choose an input to preview") : actionPreviewStatus || t("Preparing preview")}</strong>
                     {actionPreviewState.phase === "error" && actionPreviewState.fingerprint === actionPreviewFingerprint && (
-                      <button className="ghost-button small" type="button" onClick={invalidateActionPreview}>Retry preview</button>
+                      <button className="ghost-button small" type="button" onClick={invalidateActionPreview}>{t("Retry preview")}</button>
                     )}
                   </div>
                   <div className="actor-preview-decisions">
                     <ActionPreviewUseButton state={actionPreviewState} fingerprint={actionPreviewFingerprint} canCommit={canCommitPreview} onUse={useCurrentActionPreviewNow} />
                     <ActionPreviewCommitButton state={actionPreviewState} fingerprint={actionPreviewFingerprint} canCommit={canCommitPreview} onCommit={commitCurrentActionPreview} />
                   </div>
-                  {actionPreviewReady && canCommitPreview && <p className="account-summary">Use action applies a resolved result or sends it to the GM. Continue to final review shows the exact outcome first. Rulings always open review.</p>}
+                  {actionPreviewReady && canCommitPreview && <p className="account-summary">{t("Use action applies a resolved result or sends it to the GM. Continue to final review shows the exact outcome first. Rulings always open review.")}</p>}
                 </div>
-                <div className="actor-sheet-subheading"><span>All actions</span><strong>{formatNumber(actionOptions.length)}</strong></div>
+                <div className="actor-sheet-subheading"><span>{t("All actions")}</span><strong>{formatNumber(actionOptions.length)}</strong></div>
                 {actionOptions.map((action) => {
                   const supportsEffect = strikeActive && action.rollId === previewAction?.rollId || actorActionSupportsEffect(action);
                   const unsupportedEffect = actionApplyEffect && !supportsEffect;
@@ -1650,20 +1651,20 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
                       <p>{action.description}</p>
                       {action.resolutionNote && <p className="admin-status">{action.resolutionNote}</p>}
                       <div className="admin-meta">
-                        <span>{supportsEffect ? "effect supported" : "roll only action"}</span>
+                        <span>{supportsEffect ? t("effect supported") : t("roll only action")}</span>
                       </div>
-                      {unsupportedEffect && <p className="admin-status">Effect unsupported: clear Apply action effect to roll this action.</p>}
+                      {unsupportedEffect && <p className="admin-status">{t("Effect unsupported: clear Apply action effect to roll this action.")}</p>}
                       {previewBlocked && <p className="admin-status">{previewBlocked.reason}</p>}
-                      {previewRequiresInput && <p className="admin-status">Resolve pending inputs before committing.</p>}
+                      {previewRequiresInput && <p className="admin-status">{t("Resolve pending inputs before committing.")}</p>}
                       <div className="button-row">
                         <button className={isPreviewed ? "ghost-button active" : "ghost-button"} type="button" aria-pressed={isPreviewed} disabled={!props.canUseAction} onClick={() => selectActionPreview(action.rollId)}>
-                          <Eye size={14} /> Preview
+                          <Eye size={14} /> {t("Preview")}
                         </button>
-                        <button className="primary-button" type="button" aria-label={`Use ${action.label} now`} title="Commit at once when fully resolved; you can undo it" disabled={!props.canUseAction || !isPreviewed || !actionPreviewReady || unsupportedEffect || Boolean(previewBlocked) || previewRequiresInput} onClick={useCurrentActionPreviewNow}>
-                          <Zap size={14} /> Use
+                        <button className="primary-button" type="button" aria-label={t("Use {0} now", action.label)} title={t("Commit at once when fully resolved; you can undo it")} disabled={!props.canUseAction || !isPreviewed || !actionPreviewReady || unsupportedEffect || Boolean(previewBlocked) || previewRequiresInput} onClick={useCurrentActionPreviewNow}>
+                          <Zap size={14} /> {t("Use")}
                         </button>
-                        <button className="ghost-button" type="button" aria-label="Continue to final review" aria-haspopup="dialog" disabled={!props.canUseAction || !isPreviewed || !actionPreviewReady || unsupportedEffect || Boolean(previewBlocked) || previewRequiresInput} onClick={commitCurrentActionPreview}>
-                          <WandSparkles size={14} /> Review
+                        <button className="ghost-button" type="button" aria-label={t("Continue to final review")} aria-haspopup="dialog" disabled={!props.canUseAction || !isPreviewed || !actionPreviewReady || unsupportedEffect || Boolean(previewBlocked) || previewRequiresInput} onClick={commitCurrentActionPreview}>
+                          <WandSparkles size={14} /> {t("Review")}
                         </button>
                       </div>
                     </article>
@@ -1680,100 +1681,100 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
       </div>}
       {tokenEditor}
       {(readableActor || props.canDeleteActor) && <details className="operator-section actor-detail-disclosure actor-advanced-details" onToggle={(event) => setActorDetailsOpen(event.currentTarget.open)}>
-        <summary>Actor details</summary>
+        <summary>{t("Actor details")}</summary>
       <div className="actor-detail-body">
       {standardSheet && <>
       <div className="metric-row">
-        <span>HP</span>
+        <span>{t("HP")}</span>
         <strong>
           {hp?.current ?? "?"}/{hp?.max ?? "?"}
         </strong>
       </div>
       {armorClass && (
         <div className="metric-row">
-          <span>{armorClass.name ?? "AC"}</span>
+          <span>{t(armorClass.name ?? "AC")}</span>
           <strong>{armorClass.label ? `${armorClass.value} (${armorClass.label})` : armorClass.value}</strong>
         </div>
       )}
       {conditions.length > 0 && (
         <div className="metric-row">
-          <span>Conditions</span>
+          <span>{t("Conditions")}</span>
           <strong>{conditions.join(", ")}</strong>
         </div>
       )}
       {combatState.length > 0 && (
         <div className="metric-row">
-          <span>Combat State</span>
+          <span>{t("Combat State")}</span>
           <strong>{combatState.join(" - ")}</strong>
         </div>
       )}
       {resources.length > 0 && (
         <div className="metric-row">
-          <span>Resources</span>
+          <span>{t("Resources")}</span>
           <strong>{resources.join(", ")}</strong>
         </div>
       )}
       {inventory.length > 0 && (
         <div className="metric-row">
-          <span>Inventory</span>
+          <span>{t("Inventory")}</span>
           <strong>{inventory.map((item) => itemDisplayLabel(item)).join(", ")}</strong>
         </div>
       )}
       {spells.length > 0 && (
         <div className="metric-row">
-          <span>Spells</span>
+          <span>{t("Spells")}</span>
           <strong>{spells.map((item) => itemDisplayLabel(item)).join(", ")}</strong>
         </div>
       )}
       {talents.length > 0 && (
         <div className="metric-row">
-          <span>Talents</span>
+          <span>{t("Talents")}</span>
           <strong>{talents.map((item) => itemDisplayLabel(item)).join(", ")}</strong>
         </div>
       )}
       {clues.length > 0 && (
         <div className="metric-row">
-          <span>Clues</span>
+          <span>{t("Clues")}</span>
           <strong>{clues.map((item) => itemDisplayLabel(item)).join(", ")}</strong>
         </div>
       )}
       {rituals.length > 0 && (
         <div className="metric-row">
-          <span>Rituals</span>
+          <span>{t("Rituals")}</span>
           <strong>{rituals.map((item) => itemDisplayLabel(item)).join(", ")}</strong>
         </div>
       )}
       {actionLabels.length > 0 && (
         <div className="metric-row">
-          <span>Actions</span>
+          <span>{t("Actions")}</span>
           <strong>{actionLabels.join(", ")}</strong>
         </div>
       )}
       {firstAction && sheetView !== "actions" && (
         <>
           <div className="actor-action-setup">{actionControls}</div>
-          <button className="primary-button wide" aria-label={`Use ${previewAction?.label ?? firstAction.label} now`} title="Commit at once when fully resolved; you can undo it" onClick={useCurrentActionPreviewNow} disabled={!props.canUseAction || !actionPreviewReady || !previewAction || Boolean(actionPreview?.blocked) || actionPreviewRequiresInput}>
-            <Zap size={16} /> Use action
+          <button className="primary-button wide" aria-label={t("Use {0} now", previewAction?.label ?? firstAction.label)} title={t("Commit at once when fully resolved; you can undo it")} onClick={useCurrentActionPreviewNow} disabled={!props.canUseAction || !actionPreviewReady || !previewAction || Boolean(actionPreview?.blocked) || actionPreviewRequiresInput}>
+            <Zap size={16} /> {t("Use action")}
           </button>
-          <button className="ghost-button wide" aria-label={`Continue to final review for ${previewAction?.label ?? firstAction.label}`} aria-haspopup="dialog" onClick={commitCurrentActionPreview} disabled={!props.canUseAction || !actionPreviewReady || !previewAction || Boolean(actionPreview?.blocked) || actionPreviewRequiresInput}>
-            <WandSparkles size={16} /> Continue to final review
+          <button className="ghost-button wide" aria-label={t("Continue to final review for {0}", previewAction?.label ?? firstAction.label)} aria-haspopup="dialog" onClick={commitCurrentActionPreview} disabled={!props.canUseAction || !actionPreviewReady || !previewAction || Boolean(actionPreview?.blocked) || actionPreviewRequiresInput}>
+            <WandSparkles size={16} /> {t("Continue to final review")}
           </button>
         </>
       )}
       <div className="sheet-row">
-        <label htmlFor="actor-hp">{damageRequiresReview ? "Target HP" : "Current HP"}</label>
+        <label htmlFor="actor-hp">{damageRequiresReview ? t("Target HP") : t("Current HP")}</label>
         <ActorEditInput key={editScope} id="actor-hp" aria-describedby={damageRequiresReview ? "actor-hp-guidance" : undefined} type="number" min={0} max={hp?.max} value={hp?.current ?? 0} disabled={!props.canUpdateActor || damagePending} onBlur={(event) => commitHitPointInput(event.currentTarget)} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
       </div>
-      {damageRequiresReview && <p id="actor-hp-guidance" className="admin-status">Higher HP heals immediately. Lower HP opens a damage review for the difference before defenses.</p>}
+      {damageRequiresReview && <p id="actor-hp-guidance" className="admin-status">{t("Higher HP heals immediately. Lower HP opens a damage review for the difference before defenses.")}</p>}
       <div className="sheet-row">
-        <label htmlFor="actor-conditions">Actor conditions</label>
-        <ActorEditInput key={editScope} id="actor-conditions" aria-label="Actor conditions" value={formatActorConditions(props.actor)} disabled={!props.canUpdateActor} onBlur={(event) => props.updateActorData(props.actor!, { conditions: parseActorConditions(event.currentTarget.value) })} />
+        <label htmlFor="actor-conditions">{t("Actor conditions")}</label>
+        <ActorEditInput key={editScope} id="actor-conditions" aria-label={t("Actor conditions")} value={formatActorConditions(props.actor)} disabled={!props.canUpdateActor} onBlur={(event) => props.updateActorData(props.actor!, { conditions: parseActorConditions(event.currentTarget.value) })} />
       </div>
       {resourceControls.map((resource) => (
         <div className="sheet-row" key={resource.key}>
           <label htmlFor={`actor-resource-${resource.key}`}>{resource.label}</label>
           <ActorEditInput key={editScope + ":" + resource.current} id={`actor-resource-${resource.key}`}
-            aria-label={`${resource.label} resource current`} type="number" min={0} value={resource.current} disabled={!props.canUpdateActor}
+            aria-label={t("{0} resource current", resource.label)} type="number" min={0} value={resource.current} disabled={!props.canUpdateActor}
             onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
             onBlur={({ currentTarget }) => {
               if (!currentTarget.validity.valid || !Number.isFinite(currentTarget.valueAsNumber)) return;
@@ -1784,34 +1785,34 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
       </>}
         </div>
       {readableActor && <details className="operator-section raw-data-details">
-        <summary>Raw actor data</summary>
+        <summary>{t("Raw actor data")}</summary>
         <pre>{JSON.stringify(readableActor.data, null, 2)}</pre>
       </details>}
       {props.canDeleteActor && (
-        <section className="operator-section" aria-label="Actor lifecycle">
+        <section className="operator-section" aria-label={t("Actor lifecycle")}>
           <div className="operator-heading">
             <div>
-              <div className="section-title">Actor lifecycle</div>
-              <p>Remove this actor from the campaign roster.</p>
+              <div className="section-title">{t("Actor lifecycle")}</div>
+              <p>{t("Remove this actor from the campaign roster.")}</p>
             </div>
           </div>
           <button className="ghost-button danger-button wide" type="button" aria-haspopup="dialog" onClick={() => setActorDeleteDialogOpen(true)}>
-            <X size={16} /> Delete actor
+            <X size={16} /> {t("Delete actor")}
           </button>
           {actorDeleteDialogOpen && (
             <div className="modal-backdrop" role="presentation">
               <div ref={actorDeleteDialogRef} className="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="actor-delete-dialog-title" aria-describedby="actor-delete-dialog-description" tabIndex={-1}>
-                <div className="section-title" id="actor-delete-dialog-title">Permanently delete {props.actor.name}?</div>
-                <p id="actor-delete-dialog-description">The actor sheet will be deleted. Linked tokens and items remain but become unlinked; campaign, encounter, combat, journal, and handout references are cleaned up. This cannot be undone.</p>
+                <div className="section-title" id="actor-delete-dialog-title">{t("Permanently delete {0}?", props.actor.name)}</div>
+                <p id="actor-delete-dialog-description">{t("The actor sheet will be deleted. Linked tokens and items remain but become unlinked; campaign, encounter, combat, journal, and handout references are cleaned up. This cannot be undone.")}</p>
                 <div className="admin-actions">
                   <button className="ghost-button danger-button" type="button" ref={actorDeleteConfirmRef} onClick={() => {
                     setActorDeleteDialogOpen(false);
                     void props.deleteActor(props.actor!);
                   }}>
-                    <X size={16} /> Confirm delete actor
+                    <X size={16} /> {t("Confirm delete actor")}
                   </button>
                   <button className="ghost-button" type="button" onClick={() => setActorDeleteDialogOpen(false)}>
-                    Cancel
+                    {t("Cancel")}
                   </button>
                 </div>
               </div>

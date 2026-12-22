@@ -1,11 +1,11 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { boardArrowDelta, keyboardTokenPositions, movedKeyboardCursor, movedKeyboardGesture, runAnnouncedSceneCanvasMutation } from "./scene-canvas.js";
+import { readUiSource } from "./source-text.js";
 
-const canvasSource = readFileSync(new URL("./scene-canvas.tsx", import.meta.url), "utf8");
-const boardTokenSource = readFileSync(new URL("./board-token.tsx", import.meta.url), "utf8");
-const appSource = readFileSync(new URL("./App.tsx", import.meta.url), "utf8");
-const stylesSource = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+const canvasSource = readUiSource(new URL("./scene-canvas.tsx", import.meta.url), "utf8");
+const boardTokenSource = readUiSource(new URL("./board-token.tsx", import.meta.url), "utf8");
+const appSource = readUiSource(new URL("./App.tsx", import.meta.url), "utf8");
+const stylesSource = readUiSource(new URL("./styles.css", import.meta.url), "utf8");
 
 describe("keyboard-complete scene canvas", () => {
   it("uses grid-sized movement with a fine one-pixel modifier and a useful gridless step", () => {

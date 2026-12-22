@@ -6,6 +6,7 @@ import { campaignSetupSteps, moveCampaignSetupRoute, type CampaignSetupDraftInpu
 import { gridLabels, SceneGridFields, sceneGridFormSummary } from "./scene-grid-fields.js";
 import { VaultStage } from "./vault-invitation.js";
 import "./campaign-setup.css";
+import { t } from "./i18n.js";
 
 const stepLabels: Record<CampaignSetupStepId, string> = {
   campaign: "Campaign",
@@ -73,57 +74,57 @@ export function CampaignSetupSteps(props: CampaignSetupStepsProps) {
       }}
     >
       <div className="setup-progress">
-        <span className="section-title">Campaign Setup</span>
-        <span>Step {activeIndex + 1} of {campaignSetupSteps.length}</span>
+        <span className="section-title">{t("Campaign Setup")}</span>
+        <span>{t("Step {0} of {1}", activeIndex + 1, campaignSetupSteps.length)}</span>
       </div>
       {props.draftNotice && (
         <div className="campaign-setup-draft-notice" role="status">
           <span>{props.draftNotice}</span>
-          <button className="ghost-button" type="button" onClick={props.onDiscardDraft}>Start fresh</button>
+          <button className="ghost-button" type="button" onClick={props.onDiscardDraft}>{t("Start fresh")}</button>
         </div>
       )}
-      <ol className="campaign-setup-step-nav" aria-label="Campaign setup steps">
+      <ol className="campaign-setup-step-nav" aria-label={t("Campaign setup steps")}>
         {campaignSetupSteps.map((step, index) => (
           <li key={step}>
             <button
               type="button"
               disabled={props.busy || props.recoveryPending}
               aria-current={step === draft.route.step ? "step" : undefined}
-              aria-label={`${index + 1}. ${stepLabels[step]}${draft.route.skipped.includes(step) ? " (skipped)" : ""}`}
+              aria-label={`${index + 1}. ${t(stepLabels[step])}${draft.route.skipped.includes(step) ? t(" (skipped)") : ""}`}
               onClick={() => move(step)}
             >
-              <span>{index + 1}</span> {stepLabels[step]}
-              {draft.route.skipped.includes(step) && <small>Skipped</small>}
+              <span>{index + 1}</span> {t(stepLabels[step])}
+              {draft.route.skipped.includes(step) && <small>{t("Skipped")}</small>}
             </button>
           </li>
         ))}
       </ol>
       <fieldset className="campaign-setup-fieldset" disabled={props.busy || props.recoveryPending}>
-        <legend className="sr-only">{stepLabels[step]}</legend>
+        <legend className="sr-only">{t(stepLabels[step])}</legend>
         <section className="campaign-setup-step" aria-labelledby="campaign-setup-heading">
-          <h3 ref={heading} tabIndex={-1} id="campaign-setup-heading">{stepHeadings[step]}</h3>
+          <h3 ref={heading} tabIndex={-1} id="campaign-setup-heading">{t(stepHeadings[step])}</h3>
           {step === "campaign" && <CampaignBasics draft={draft} systems={props.systems} update={update} />}
           {step === "scene" && <CampaignOpening draft={draft} update={update} />}
           {step === "invitation" && (
             <>
-              <p className="account-summary">You can also create an invite later in People.</p>
+              <p className="account-summary">{t("You can also create an invite later in People.")}</p>
               <label className="inline-check">
-                <input aria-label="Create starter invite" type="checkbox" checked={draft.inviteEnabled}
+                <input aria-label={t("Create starter invite")} type="checkbox" checked={draft.inviteEnabled}
                   onChange={(event) => update({ inviteEnabled: event.target.checked })} />
-                <span>Create starter invite</span>
+                <span>{t("Create starter invite")}</span>
               </label>
               {draft.inviteEnabled && <div className="setup-pair">
-                <label><span>Invite email <small>Optional</small></span>
-                  <input aria-label="Setup invite email" type="email" autoComplete="email" value={draft.inviteEmail}
-                    placeholder="player@example.com" onChange={(event) => update({ inviteEmail: event.target.value })} />
+                <label><span>{t("Invite email")} <small>{t("Optional")}</small></span>
+                  <input aria-label={t("Setup invite email")} type="email" autoComplete="email" value={draft.inviteEmail}
+                    placeholder={t("player@example.com")} onChange={(event) => update({ inviteEmail: event.target.value })} />
                 </label>
-                <label><span>Invited role</span>
-                  <select aria-label="Setup default player permission preset" value={draft.inviteRole}
+                <label><span>{t("Invited role")}</span>
+                  <select aria-label={t("Setup default player permission preset")} value={draft.inviteRole}
                     onChange={(event) => update({ inviteRole: event.target.value as UserRole })}>
-                    <option value="player">Player - owns characters and plays live</option>
-                    <option value="observer">Observer - read-only table access</option>
-                    <option value="assistant_gm">Assistant GM - prep and moderation</option>
-                    <option value="gm">GM - full campaign management</option>
+                    <option value="player">{t("Player - owns characters and plays live")}</option>
+                    <option value="observer">{t("Observer - read-only table access")}</option>
+                    <option value="assistant_gm">{t("Assistant GM - prep and moderation")}</option>
+                    <option value="gm">{t("GM - full campaign management")}</option>
                   </select>
                 </label>
               </div>}
@@ -132,45 +133,45 @@ export function CampaignSetupSteps(props: CampaignSetupStepsProps) {
                 {inviteAccess(draft)}
               </p>}
               <details className="campaign-setup-advanced">
-                <summary>Advanced permission settings</summary>
+                <summary>{t("Advanced permission settings")}</summary>
                 <div className="campaign-setup-advanced-fields">
-                  <label><span>Campaign permission template</span>
-                    <select aria-label="Setup campaign permission template" value={draft.permissionTemplate}
+                  <label><span>{t("Campaign permission template")}</span>
+                    <select aria-label={t("Setup campaign permission template")} value={draft.permissionTemplate}
                       onChange={(event) => update({ permissionTemplate: event.target.value as CampaignPermissionTemplateId })}>
-                      {campaignPermissionTemplates.map((template) => <option key={template.id} value={template.id}>{template.label}</option>)}
+                      {campaignPermissionTemplates.map((template) => <option key={template.id} value={template.id}>{t(template.label)}</option>)}
                     </select>
                   </label>
-                  <p className="account-summary">{permissionTemplate.description}</p>
+                  <p className="account-summary">{t(permissionTemplate.description)}</p>
                 </div>
               </details>
             </>
           )}
           {step === "review" && <>
             {!draft.name.trim() && <p className="account-summary" role="alert">
-              Add a campaign name in step one before creating the table.
-              <button className="ghost-button" type="button" onClick={() => move("campaign")}>Name the campaign</button>
+              {t("Add a campaign name in step one before creating the table.")}
+              <button className="ghost-button" type="button" onClick={() => move("campaign")}>{t("Name the campaign")}</button>
             </p>}
-            {emberVault && <p className="account-summary">Valen Ash and Mira Vale start at the vault entrance. The Vault Watch encounter is ready to run.</p>}
+            {emberVault && <p className="account-summary">{t("Valen Ash and Mira Vale start at the vault entrance. The Vault Watch encounter is ready to run.")}</p>}
             <SetupImpact draft={draft} systems={props.systems} permissionLabel={permissionTemplate.label} />
           </>}
         </section>
       </fieldset>
-      {props.recoveryPending && <p className="account-summary campaign-setup-recovery" role="status">The campaign already exists. Retry to finish the remaining setup without creating a duplicate.</p>}
+      {props.recoveryPending && <p className="account-summary campaign-setup-recovery" role="status">{t("The campaign already exists. Retry to finish the remaining setup without creating a duplicate.")}</p>}
       <div className="campaign-setup-actions">
         {activeIndex > 0 && !props.recoveryPending && !props.busy &&
-          <button className="ghost-button" type="button" onClick={() => move("back")}><ArrowLeft size={15} aria-hidden="true" /> Back</button>}
+          <button className="ghost-button" type="button" onClick={() => move("back")}><ArrowLeft size={15} aria-hidden="true" /> {t("Back")}</button>}
         {(step === "scene" || step === "invitation") && !props.recoveryPending &&
-          <button className="ghost-button" type="button" onClick={() => move("skip")}>Skip for now</button>}
-        {props.busy && <button className="ghost-button" type="button" onClick={props.onCancel}>Cancel setup</button>}
-        {props.recoveryPending && <button className="ghost-button" type="button" onClick={() => void props.onKeep()}>Keep campaign as-is</button>}
+          <button className="ghost-button" type="button" onClick={() => move("skip")}>{t("Skip for now")}</button>}
+        {props.busy && <button className="ghost-button" type="button" onClick={props.onCancel}>{t("Cancel setup")}</button>}
+        {props.recoveryPending && <button className="ghost-button" type="button" onClick={() => void props.onKeep()}>{t("Keep campaign as-is")}</button>}
         {step === "review" || props.recoveryPending ? (
           <button ref={props.submitButtonRef} className="primary-button" type="submit" disabled={!draft.name.trim() || props.busy}>
             <Check size={16} aria-hidden="true" />
-            {props.busy ? "Creating campaign..." : props.recoveryPending ? "Retry Campaign Setup" : "Create Campaign Setup"}
+            {props.busy ? t("Creating campaign...") : props.recoveryPending ? t("Retry Campaign Setup") : t("Create Campaign Setup")}
           </button>
         ) : (
           <button className="primary-button" type="submit" disabled={step === "campaign" && !draft.name.trim()}>
-            Next: {stepLabels[campaignSetupSteps[activeIndex + 1]!]} <ArrowRight size={15} aria-hidden="true" />
+            {t("Next: {0}", t(stepLabels[campaignSetupSteps[activeIndex + 1]!]))} <ArrowRight size={15} aria-hidden="true" />
           </button>
         )}
       </div>
@@ -188,42 +189,42 @@ function CampaignBasics({ draft, update, systems }: SetupFields & Pick<CampaignS
   const hasVault = systems.length === 0 || systems.some((system) => system.id === "dnd-5e-srd");
   return (
     <div className="setup-basics">
-      <label><span>Campaign name</span>
-        <input autoFocus aria-label="Campaign name" value={draft.name} required placeholder="The Silver Coast"
+      <label><span>{t("Campaign name")}</span>
+        <input autoFocus aria-label={t("Campaign name")} value={draft.name} required placeholder={t("The Silver Coast")}
           onChange={(event) => update({ name: event.target.value })} />
       </label>
-      <label><span>Description <small>Optional</small></span>
-        <textarea aria-label="Campaign description" value={draft.description} rows={2} placeholder="What brings the party together?"
+      <label><span>{t("Description")} <small>{t("Optional")}</small></span>
+        <textarea aria-label={t("Campaign description")} value={draft.description} rows={2} placeholder={t("What brings the party together?")}
           onChange={(event) => update({ description: event.target.value })} />
       </label>
       <div className="setup-adventure" data-selected={emberVault || undefined}>
         {hasVault && <VaultStage lazy />}
-        <label><span>Starting adventure</span>
-          <select aria-label="Starting adventure" aria-describedby="setup-adventure-note" value={draft.starterAdventure ?? "blank"}
+        <label><span>{t("Starting adventure")}</span>
+          <select aria-label={t("Starting adventure")} aria-describedby="setup-adventure-note" value={draft.starterAdventure ?? "blank"}
             onChange={(event) => update(event.target.value === "ember-vault"
               ? { starterAdventure: "ember-vault", systemId: "dnd-5e-srd", starterContent: true, name: draft.name.trim() ? draft.name : "The Ember Vault" }
               : { starterAdventure: undefined })}>
-            <option value="blank">Blank campaign</option>
-            <option value="ember-vault" disabled={!hasVault}>Play Ember Vault</option>
+            <option value="blank">{t("Blank campaign")}</option>
+            <option value="ember-vault" disabled={!hasVault}>{t("Play Ember Vault")}</option>
           </select>
         </label>
         <p className="account-summary" id="setup-adventure-note">
-          {emberVault ? "Includes the illustrated vault, two equipped heroes and the Vault Watch encounter. Uses D&D 5.5e SRD."
-            : hasVault ? "Choose Play Ember Vault for the illustrated map, two heroes and a ready encounter."
-            : "The Ember Vault needs D&D 5.5e SRD, which is unavailable here."}
+          {emberVault ? t("Includes the illustrated vault, two equipped heroes and the Vault Watch encounter. Uses D&D 5.5e SRD.")
+            : hasVault ? t("Choose Play Ember Vault for the illustrated map, two heroes and a ready encounter.")
+            : t("The Ember Vault needs D&D 5.5e SRD, which is unavailable here.")}
         </p>
       </div>
       <div className="setup-pair">
-        <label><span>Rules system</span>
-          <select aria-label="Campaign rules system" disabled={emberVault} value={draft.systemId} onChange={(event) => update({ systemId: event.target.value })}>
-            {systems.length === 0 ? <option value="dnd-5e-srd">D&amp;D 5.5e SRD</option> : systems.map((system) => <option key={system.id} value={system.id}>{system.name}</option>)}
+        <label><span>{t("Rules system")}</span>
+          <select aria-label={t("Campaign rules system")} disabled={emberVault} value={draft.systemId} onChange={(event) => update({ systemId: event.target.value })}>
+            {systems.length === 0 ? <option value="dnd-5e-srd">{t("D&D 5.5e SRD")}</option> : systems.map((system) => <option key={system.id} value={system.id}>{system.name}</option>)}
           </select>
         </label>
-        <label><span>Who can find it</span>
-          <select aria-label="Campaign visibility" value={draft.visibility} onChange={(event) => update({ visibility: event.target.value as Campaign["visibility"] })}>
-            <option value="private">Private</option>
-            <option value="invite_only">Invite only</option>
-            <option value="public">Public</option>
+        <label><span>{t("Who can find it")}</span>
+          <select aria-label={t("Campaign visibility")} value={draft.visibility} onChange={(event) => update({ visibility: event.target.value as Campaign["visibility"] })}>
+            <option value="private">{t("Private")}</option>
+            <option value="invite_only">{t("Invite only")}</option>
+            <option value="public">{t("Public")}</option>
           </select>
         </label>
       </div>
@@ -236,8 +237,8 @@ function CampaignOpening({ draft, update }: SetupFields) {
     <div className="setup-vault-scene">
       <VaultStage lazy />
       <div>
-        <strong>Vault Entry</strong>
-        <p>Vault Entry includes a calibrated map, Valen Ash and Mira Vale, and three adversaries. The Ember Key handout introduces the party’s objective.</p>
+        <strong>{t("Vault Entry")}</strong>
+        <p>{t("Vault Entry includes a calibrated map, Valen Ash and Mira Vale, and three adversaries. The Ember Key handout introduces the party’s objective.")}</p>
         <small>{sceneGridFormSummary("square", emberVaultLayout.width, emberVaultLayout.height, emberVaultLayout.gridSize)} · D&amp;D 5.5e SRD</small>
       </div>
     </div>
@@ -246,52 +247,52 @@ function CampaignOpening({ draft, update }: SetupFields) {
   return (
     <>
       <label className="inline-check">
-        <input aria-label="Include starter content" type="checkbox" checked={starterContent}
+        <input aria-label={t("Include starter content")} type="checkbox" checked={starterContent}
           onChange={(event) => update({ starterContent: event.target.checked })} />
-        <span>Include starter content</span>
+        <span>{t("Include starter content")}</span>
       </label>
       <p className="account-summary">
-        {starterContent ? "First Session includes a blank board, a welcome journal and private GM notes. Turn off starter content to customize the scene."
-          : "Set up a blank board now. You can add a map and tokens in Prep."}
+        {starterContent ? t("First Session includes a blank board, a welcome journal and private GM notes. Turn off starter content to customize the scene.")
+          : t("Set up a blank board now. You can add a map and tokens in Prep.")}
       </p>
-      <label><span>Custom scene name</span>
-        <input aria-label="Setup initial scene name" disabled={starterContent} value={draft.sceneName} placeholder="Opening Scene"
+      <label><span>{t("Custom scene name")}</span>
+        <input aria-label={t("Setup initial scene name")} disabled={starterContent} value={draft.sceneName} placeholder={t("Opening Scene")}
           onChange={(event) => update({ sceneName: event.target.value })} />
       </label>
       <details className="campaign-setup-advanced">
-        <summary>Advanced scene and onboarding settings</summary>
+        <summary>{t("Advanced scene and onboarding settings")}</summary>
         <div className="campaign-setup-advanced-fields">
-          <label><span>Scene folder <small>Optional</small></span>
-            <input aria-label="Setup initial scene folder" disabled={starterContent} value={draft.sceneFolder} placeholder="session-0"
+          <label><span>{t("Scene folder")} <small>{t("Optional")}</small></span>
+            <input aria-label={t("Setup initial scene folder")} disabled={starterContent} value={draft.sceneFolder} placeholder={t("session-0")}
               onChange={(event) => update({ sceneFolder: event.target.value })} />
           </label>
           <div className="setup-pair">
-            <label><span>Width (px)</span>
-              <input aria-label="Setup scene width" type="number" min={200} disabled={starterContent} value={draft.sceneWidth}
+            <label><span>{t("Width (px)")}</span>
+              <input aria-label={t("Setup scene width")} type="number" min={200} disabled={starterContent} value={draft.sceneWidth}
                 onChange={(event) => update({ sceneWidth: Number(event.target.value) })} />
             </label>
-            <label><span>Height (px)</span>
-              <input aria-label="Setup scene height" type="number" min={200} disabled={starterContent} value={draft.sceneHeight}
+            <label><span>{t("Height (px)")}</span>
+              <input aria-label={t("Setup scene height")} type="number" min={200} disabled={starterContent} value={draft.sceneHeight}
                 onChange={(event) => update({ sceneHeight: Number(event.target.value) })} />
             </label>
           </div>
           <fieldset className="campaign-setup-grid-fields setup-pair" disabled={starterContent}>
-            <legend className="sr-only">Scene grid</legend>
+            <legend className="sr-only">{t("Scene grid")}</legend>
             <SceneGridFields mode="setup" gridType={draft.sceneGridType} gridSize={draft.sceneGridSize}
               onGridTypeChange={(sceneGridType) => update({ sceneGridType })} onGridSizeChange={(sceneGridSize) => update({ sceneGridSize })} />
           </fieldset>
           {!starterContent && <p className="account-summary">
             {sceneGridFormSummary(draft.sceneGridType, Math.max(200, draft.sceneWidth), Math.max(200, draft.sceneHeight), Math.max(10, draft.sceneGridSize))}
           </p>}
-          <label><span>Welcome handout title</span>
-            <input aria-label="Setup onboarding title" disabled={starterContent} value={draft.onboardingTitle} placeholder="Welcome to the Table"
+          <label><span>{t("Welcome handout title")}</span>
+            <input aria-label={t("Setup onboarding title")} disabled={starterContent} value={draft.onboardingTitle} placeholder={t("Welcome to the Table")}
               onChange={(event) => update({ onboardingTitle: event.target.value })} />
           </label>
-          <label><span>Public handout text <small>Optional</small></span>
-            <textarea aria-label="Setup onboarding copy" disabled={starterContent} value={draft.onboardingBody} placeholder="Table rules and first-session goals"
+          <label><span>{t("Public handout text")} <small>{t("Optional")}</small></span>
+            <textarea aria-label={t("Setup onboarding copy")} disabled={starterContent} value={draft.onboardingBody} placeholder={t("Table rules and first-session goals")}
               onChange={(event) => update({ onboardingBody: event.target.value })} />
           </label>
-          <p className="account-summary">Leave the text blank to skip the public handout.</p>
+          <p className="account-summary">{t("Leave the text blank to skip the public handout.")}</p>
         </div>
       </details>
     </>
@@ -331,13 +332,13 @@ function SetupImpact({ draft, systems, permissionLabel }: Pick<CampaignSetupStep
     : draft.starterContent ? "Starter content: First Session and welcome notes"
     : draft.onboardingBody.trim() ? "Public handout: " + (draft.onboardingTitle.trim() || "Welcome to the Table") : "No onboarding handout";
   return (
-    <dl className="campaign-setup-impact" aria-label="Campaign setup impact">
-      <div><dt>Campaign</dt><dd>{draft.name.trim() || "Name required"}</dd></div>
-      <div><dt>Rules system</dt><dd>{systemName}</dd></div>
-      <div><dt>Scene</dt><dd>{setupSceneSummary(draft)}</dd></div>
-      <div><dt>Onboarding</dt><dd>{onboarding}</dd></div>
-      <div><dt>Access</dt><dd>{visibility} - {invite}{draft.inviteEnabled && <small>{inviteAccess(draft)}</small>}</dd></div>
-      <div><dt>Permissions</dt><dd>{permissionLabel}</dd></div>
+    <dl className="campaign-setup-impact" aria-label={t("Campaign setup impact")}>
+      <div><dt>{t("Campaign")}</dt><dd>{draft.name.trim() || t("Name required")}</dd></div>
+      <div><dt>{t("Rules system")}</dt><dd>{systemName}</dd></div>
+      <div><dt>{t("Scene")}</dt><dd>{setupSceneSummary(draft)}</dd></div>
+      <div><dt>{t("Onboarding")}</dt><dd>{onboarding}</dd></div>
+      <div><dt>{t("Access")}</dt><dd>{visibility} - {invite}{draft.inviteEnabled && <small>{inviteAccess(draft)}</small>}</dd></div>
+      <div><dt>{t("Permissions")}</dt><dd>{permissionLabel}</dd></div>
     </dl>
   );
 }
@@ -399,13 +400,13 @@ export function FirstSessionSetupChecklist(props: FirstSessionSetupInput & { onO
   const next = steps.find((step) => !step.complete);
   return (
     <section className="account-box first-session-setup" aria-labelledby="first-session-setup-heading">
-      <div className="section-title">First-session steps</div>
-      <h2 id="first-session-setup-heading">{next ? `Next: ${next.label}` : "Ready to play"}</h2>
+      <div className="section-title">{t("First-session steps")}</div>
+      <h2 id="first-session-setup-heading">{next ? t("Next: {0}", next.label) : t("Ready to play")}</h2>
       <ol>{steps.map((step, index) => (
         <li key={step.id} className={step.complete ? "complete" : step.id === next?.id ? "next" : "pending"}>
           <button type="button" onClick={() => props.onOpen(step.id)}>
-            <span className="setup-step-state" aria-hidden="true">{step.complete ? "Done" : step.id === next?.id ? "Next" : `${index + 1}`}</span>
-            <span><strong>{step.label}</strong><small>{step.detail}</small></span>
+            <span className="setup-step-state" aria-hidden="true">{step.complete ? t("Done") : step.id === next?.id ? t("Next") : `${index + 1}`}</span>
+            <span><strong>{t(step.label)}</strong><small>{t(step.detail)}</small></span>
           </button>
         </li>
       ))}</ol>

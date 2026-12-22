@@ -2,6 +2,7 @@ import type { Actor, MapAsset, Token } from "@open-tabletop/core";
 import type { CSSProperties } from "react";
 import { assetThumbnailUrl } from "./api.js";
 import { stringValue } from "./sheet-format.js";
+import { t } from "./i18n.js";
 
 type PortraitToken = Pick<Token, "actorId" | "imageAssetId">;
 type Portraits = readonly MapAsset[] | ReadonlyMap<string, MapAsset>;
@@ -53,7 +54,7 @@ export function Portrait({ name, src, compact, adversary, health }: {
 export function actorIdentityLabel(actor: Actor, adversary: boolean) {
   const characterClass = stringValue(actor.data.class);
   const level = typeof actor.data.level === "number" && Number.isSafeInteger(actor.data.level) && actor.data.level > 0
-    ? "Level " + actor.data.level : "";
-  const type = adversary ? "NPC" : "Character";
+    ? t("Level {0}", String(actor.data.level)) : "";
+  const type = adversary ? t("NPC") : t("Character");
   return [adversary || !characterClass ? type : "", level, characterClass].filter(Boolean).join(" · ");
 }

@@ -5,6 +5,7 @@ import type { DoorCommand, DoorProps } from "./door-client.js";
 import { errorMessage } from "./sheet-format.js";
 import { compassBearing, compassLabel } from "./token-lamp-presets.js";
 import "./door-tools.css";
+import { t } from "./i18n.js";
 
 type Submit = NonNullable<DoorProps["onDoorInteraction"]>;
 type Choice = { key: string; offer: DoorOffer; label: string };
@@ -65,7 +66,7 @@ function NearbyDoor({ scene, choices, selected, select, now, submit }: {
   const { label, status, interaction } = doorChoice(offer, now);
   return <div className="nearby-door" aria-live="polite" onKeyDown={(event) => event.stopPropagation()}>
     {error && <p role="alert">{error}</p>}
-    {choices.length > 1 && <select aria-label="Token and opening" value={selected.key} disabled={busy}
+    {choices.length > 1 && <select aria-label={t("Token and opening")} value={selected.key} disabled={busy}
       onChange={(event) => { select(event.currentTarget.value); setError(""); }}>
       {choices.map((choice) => <option key={choice.key} value={choice.key}>{choice.label}</option>)}
     </select>}
@@ -73,7 +74,7 @@ function NearbyDoor({ scene, choices, selected, select, now, submit }: {
       aria-describedby={hint} onClick={() => interaction && void run({
         sceneId: scene.id, wallId: offer.wallId, expectedUpdatedAt: scene.updatedAt, interaction,
       })}>
-      <DoorIcon {...offer} />{busy ? "Working…" : label}
+      <DoorIcon {...offer} />{busy ? t("Working…") : label}
     </button>
     <small id={hint}>{status ?? selected.label}</small>
   </div>;
@@ -92,25 +93,25 @@ function DoorRequests({ prompts, submit }: { prompts: DoorPrompt[]; submit: Subm
   const { run, busy, error, setError } = useInteraction(submit);
   return <>
     <button type="button" className="ghost-button review-doors" aria-haspopup="dialog"
-      aria-label={"Door requests (" + prompts.length + ")"} title="Door requests"
+      aria-label={"Door requests (" + prompts.length + ")"} title={t("Door requests")}
       onClick={() => { setError(""); dialog.current?.showModal(); }}>
-      <Bell size={16} aria-hidden="true" /><span>Door requests</span><b>{prompts.length}</b>
+      <Bell size={16} aria-hidden="true" /><span>{t("Door requests")}</span><b>{prompts.length}</b>
     </button>
-    <dialog className="door-requests" ref={dialog} aria-label="Door requests"
+    <dialog className="door-requests" ref={dialog} aria-label={t("Door requests")}
       onKeyDown={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()}>
-      <header><Bell size={18} aria-hidden="true" /><h2>Door requests</h2>
-        <button type="button" className="icon-button" aria-label="Close requests" onClick={() => dialog.current?.close()}><X size={16} /></button>
+      <header><Bell size={18} aria-hidden="true" /><h2>{t("Door requests")}</h2>
+        <button type="button" className="icon-button" aria-label={t("Close requests")} onClick={() => dialog.current?.close()}><X size={16} /></button>
       </header>
-      <p>Requests expire after two minutes or when the token or scene changes.</p>
+      <p>{t("Requests expire after two minutes or when the token or scene changes.")}</p>
       {error && <p role="alert">{error}</p>}
       {prompts.map((prompt) => <article key={prompt.id}>
         <strong>{prompt.playerName} · {prompt.tokenName}</strong>
-        <small>{prompt.sceneName} · {prompt.kind} at {Math.round(prompt.x)}, {Math.round(prompt.y)}</small>
+        <small>{t("{0} · {1} at {2}, {3}", prompt.sceneName, prompt.kind, Math.round(prompt.x), Math.round(prompt.y))}</small>
         <div>
           <button type="button" className="primary-button" disabled={busy} onClick={() => void run(reviewCommand(prompt, true))}>
-            <DoorIcon {...prompt} />{prompt.locked ? "Unlock & open door" : verb(prompt.open, prompt.kind)}
+            <DoorIcon {...prompt} />{prompt.locked ? t("Unlock & open door") : verb(prompt.open, prompt.kind)}
           </button>
-          <button type="button" className="ghost-button" disabled={busy} onClick={() => void run(reviewCommand(prompt, false))}>Decline</button>
+          <button type="button" className="ghost-button" disabled={busy} onClick={() => void run(reviewCommand(prompt, false))}>{t("Decline")}</button>
         </div>
       </article>)}
     </dialog>

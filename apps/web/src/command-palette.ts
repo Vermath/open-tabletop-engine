@@ -1,4 +1,5 @@
 import { parseFormula } from "@open-tabletop/dice-engine";
+import { t } from "./i18n.js";
 
 export interface PaletteCommand {
   id: string;
@@ -20,8 +21,8 @@ export function campaignRecordPaletteCommands(input: {
   openJournal?(id: string): void;
 }): PaletteCommand[] {
   return [
-    ...input.actors.map((actor) => ({ id: `actor:${actor.id}`, label: `Select actor: ${actor.name}`, section: "Actors", keywords: "character npc token sheet select focus", navigates: true, open: () => input.openActor?.(actor.id) })),
-    ...(input.includeJournals ? input.journals.map((journal) => ({ id: `journal:${journal.id}`, label: `Open journal: ${journal.title}`, section: "Journal", hint: journal.tags[0], keywords: "note entry log lore", navigates: true, open: () => input.openJournal?.(journal.id) })) : [])
+    ...input.actors.map((actor) => ({ id: `actor:${actor.id}`, label: t("Select actor: {0}", actor.name), section: "Actors", keywords: "character npc token sheet select focus", navigates: true, open: () => input.openActor?.(actor.id) })),
+    ...(input.includeJournals ? input.journals.map((journal) => ({ id: `journal:${journal.id}`, label: t("Open journal: {0}", journal.title), section: "Journal", hint: journal.tags[0], keywords: "note entry log lore", navigates: true, open: () => input.openJournal?.(journal.id) })) : [])
   ];
 }
 

@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { WorkspaceLoading } from "./workspace-states.js";
@@ -8,39 +7,40 @@ import { pingAnnotationTtlSeconds } from "./annotation-expiry.js";
 import { Toolbar } from "./scene-canvas.js";
 import { BoardActions } from "./board-actions.js";
 import { workspaceInspectorTabs } from "./workspace-ui-constants.js";
+import { readUiSource } from "./source-text.js";
 
-const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8").replace(/\r\n/g, "\n");
-const sceneToolsSource = readFileSync(resolve(__dirname, "use-scene-tools.tsx"), "utf8").replace(/\r\n/g, "\n");
-const characterCreationSource = readFileSync(resolve(__dirname, "use-character-creation.tsx"), "utf8").replace(/\r\n/g, "\n");
-const campaignSettingsSource = readFileSync(resolve(__dirname, "use-campaign-settings.tsx"), "utf8").replace(/\r\n/g, "\n");
-const sceneCreationSource = readFileSync(resolve(__dirname, "use-scene-creation.tsx"), "utf8").replace(/\r\n/g, "\n");
-const accountSource = readFileSync(resolve(__dirname, "use-account-settings.tsx"), "utf8").replace(/\r\n/g, "\n");
-const sessionEntrySource = readFileSync(resolve(__dirname, "use-session-entry.tsx"), "utf8").replace(/\r\n/g, "\n");
-const requestsSource = readFileSync(resolve(__dirname, "use-workspace-requests.ts"), "utf8").replace(/\r\n/g, "\n");
-const navigationSource = readFileSync(resolve(__dirname, "workspace-navigation.tsx"), "utf8").replace(/\r\n/g, "\n");
-const stylesSource = readFileSync(resolve(__dirname, "styles.css"), "utf8").replace(/\r\n/g, "\n");
-const sceneCanvasSource = readFileSync(resolve(__dirname, "scene-canvas.tsx"), "utf8").replace(/\r\n/g, "\n");
-const boardShortcutSource = readFileSync(resolve(__dirname, "board-keyboard.ts"), "utf8");
-const boardTokenSource = readFileSync(resolve(__dirname, "board-token.tsx"), "utf8").replace(/\r\n/g, "\n");
-const sceneGridFieldsSource = readFileSync(resolve(__dirname, "scene-grid-fields.tsx"), "utf8").replace(/\r\n/g, "\n");
-const campaignSetupStepsSource = readFileSync(resolve(__dirname, "campaign-setup-steps.tsx"), "utf8").replace(/\r\n/g, "\n");
-const movablePanelSource = readFileSync(resolve(__dirname, "movable-panel.ts"), "utf8").replace(/\r\n/g, "\n");
+const appSource = readUiSource(resolve(__dirname, "App.tsx"), "utf8").replace(/\r\n/g, "\n");
+const sceneToolsSource = readUiSource(resolve(__dirname, "use-scene-tools.tsx"), "utf8").replace(/\r\n/g, "\n");
+const characterCreationSource = readUiSource(resolve(__dirname, "use-character-creation.tsx"), "utf8").replace(/\r\n/g, "\n");
+const campaignSettingsSource = readUiSource(resolve(__dirname, "use-campaign-settings.tsx"), "utf8").replace(/\r\n/g, "\n");
+const sceneCreationSource = readUiSource(resolve(__dirname, "use-scene-creation.tsx"), "utf8").replace(/\r\n/g, "\n");
+const accountSource = readUiSource(resolve(__dirname, "use-account-settings.tsx"), "utf8").replace(/\r\n/g, "\n");
+const sessionEntrySource = readUiSource(resolve(__dirname, "use-session-entry.tsx"), "utf8").replace(/\r\n/g, "\n");
+const requestsSource = readUiSource(resolve(__dirname, "use-workspace-requests.ts"), "utf8").replace(/\r\n/g, "\n");
+const navigationSource = readUiSource(resolve(__dirname, "workspace-navigation.tsx"), "utf8").replace(/\r\n/g, "\n");
+const stylesSource = readUiSource(resolve(__dirname, "styles.css"), "utf8").replace(/\r\n/g, "\n");
+const sceneCanvasSource = readUiSource(resolve(__dirname, "scene-canvas.tsx"), "utf8").replace(/\r\n/g, "\n");
+const boardShortcutSource = readUiSource(resolve(__dirname, "board-keyboard.ts"), "utf8");
+const boardTokenSource = readUiSource(resolve(__dirname, "board-token.tsx"), "utf8").replace(/\r\n/g, "\n");
+const sceneGridFieldsSource = readUiSource(resolve(__dirname, "scene-grid-fields.tsx"), "utf8").replace(/\r\n/g, "\n");
+const campaignSetupStepsSource = readUiSource(resolve(__dirname, "campaign-setup-steps.tsx"), "utf8").replace(/\r\n/g, "\n");
+const movablePanelSource = readUiSource(resolve(__dirname, "movable-panel.ts"), "utf8").replace(/\r\n/g, "\n");
 const toolbarSource = sceneCanvasSource.slice(sceneCanvasSource.indexOf("function Toolbar("), sceneCanvasSource.indexOf("function TabButton("));
-const actorPanelSource = readFileSync(resolve(__dirname, "actor-panel.tsx"), "utf8").replace(/\r\n/g, "\n");
-const actorEditInputSource = readFileSync(resolve(__dirname, "actor-edit-input.tsx"), "utf8");
-const combatPanelSource = readFileSync(resolve(__dirname, "combat-panel.tsx"), "utf8").replace(/\r\n/g, "\n");
-const chatRailSource = readFileSync(resolve(__dirname, "chat-rail.tsx"), "utf8").replace(/\r\n/g, "\n");
-const tableChatSource = readFileSync(resolve(__dirname, "use-table-chat.ts"), "utf8");
-const aiPanelSource = readFileSync(resolve(__dirname, "ai-panel.tsx"), "utf8").replace(/\r\n/g, "\n");
-const aiAgentEventUtilsSource = readFileSync(resolve(__dirname, "ai-agent-event-utils.ts"), "utf8").replace(/\r\n/g, "\n");
+const actorPanelSource = readUiSource(resolve(__dirname, "actor-panel.tsx"), "utf8").replace(/\r\n/g, "\n");
+const actorEditInputSource = readUiSource(resolve(__dirname, "actor-edit-input.tsx"), "utf8");
+const combatPanelSource = readUiSource(resolve(__dirname, "combat-panel.tsx"), "utf8").replace(/\r\n/g, "\n");
+const chatRailSource = readUiSource(resolve(__dirname, "chat-rail.tsx"), "utf8").replace(/\r\n/g, "\n");
+const tableChatSource = readUiSource(resolve(__dirname, "use-table-chat.ts"), "utf8");
+const aiPanelSource = readUiSource(resolve(__dirname, "ai-panel.tsx"), "utf8").replace(/\r\n/g, "\n");
+const aiAgentEventUtilsSource = readUiSource(resolve(__dirname, "ai-agent-event-utils.ts"), "utf8").replace(/\r\n/g, "\n");
 const countOccurrences = (source: string, needle: string) => source.split(needle).length - 1;
 
 describe("desktop layout regressions", () => {
   it("keeps the Electron-only host panel in the responsive Tools menu at the minimum desktop width", () => {
     const rail = appSource.slice(appSource.indexOf("<RailTools "), appSource.indexOf("</RailTools>"));
     expect(rail).toContain("window.otteDesktop && <DesktopHost desktop={window.otteDesktop} inviteToken={inviteToken}");
-    const hostStyles = readFileSync(resolve(__dirname, "desktop-host.css"), "utf8");
-    const railStyles = readFileSync(resolve(__dirname, "rail-tools.css"), "utf8");
+    const hostStyles = readUiSource(resolve(__dirname, "desktop-host.css"), "utf8");
+    const railStyles = readUiSource(resolve(__dirname, "rail-tools.css"), "utf8");
     expect(stylesSource + hostStyles + railStyles).not.toMatch(/\.desktop-host-panel\s*\{[^}]*display:\s*none/);
     expect(railStyles).toMatch(/@media \(max-width: 1040px\)[\s\S]*?\.rail-tool-items\[data-open="true"\]\s*\{\s*display: grid;/);
     expect(hostStyles).toMatch(/\.desktop-host-panel\s*\{[^}]*overflow-wrap: anywhere/);
@@ -257,11 +257,11 @@ describe("desktop layout regressions", () => {
   });
 
   it("keeps all Prep destinations reachable and makes inspector tabs keyboard-operable", () => {
-    expect(readFileSync(resolve(__dirname, "inspector-tabs.css"), "utf8")).toContain("flex-wrap: nowrap");
+    expect(readUiSource(resolve(__dirname, "inspector-tabs.css"), "utf8")).toContain("flex-wrap: nowrap");
     expect(navigationSource).toContain('label="More inspector panels"');
     expect(sceneCanvasSource).toContain('role="tab" aria-controls={props.panelId} aria-selected={props.active} tabIndex={props.active ? 0 : -1}');
     expect(appSource).toContain("<InspectorPanelContent ");
-    const panelSource = readFileSync(resolve(__dirname, "interface-surfaces.tsx"), "utf8");
+    const panelSource = readUiSource(resolve(__dirname, "interface-surfaces.tsx"), "utf8");
     expect(panelSource).toContain('role={closing ? undefined : "tabpanel"} id={closing ? undefined : "inspector-panel-" + view.tab}');
     expect(panelSource).toContain('aria-labelledby={closing ? undefined : "inspector-tab-" + view.tab}');
     expect(sceneCanvasSource).toContain('["ArrowLeft", "ArrowRight", "Home", "End"]');
@@ -517,7 +517,7 @@ describe("desktop layout regressions", () => {
     expect(sceneCreationSource).toContain('device.reset({ ...input, name: "", backgroundAssetId: "" });');
     // The restored flag survives a failed discard even when status is "failed".
     expect(sceneCreationSource).toContain('options.source === "prep" && !device.restored && device.status !== "conflict"');
-    expect(readFileSync(resolve(__dirname, "fog-presets.tsx"), "utf8")).toContain('setFogPresetName((current) => current === submittedName ? "" : current);');
+    expect(readUiSource(resolve(__dirname, "fog-presets.tsx"), "utf8")).toContain('setFogPresetName((current) => current === submittedName ? "" : current);');
     const importBody = characterCreationSource.slice(characterCreationSource.indexOf("async function importSystemCharacter"), characterCreationSource.indexOf("async function createSystemMonster"));
     expect(importBody).toContain("const request = beginWorkspaceBoundRequest();");
     expect(importBody).toContain("if (!workspaceBoundRequestIsCurrent(request)) return outcome;");
@@ -639,7 +639,7 @@ describe("desktop layout regressions", () => {
     expect(appSource).toContain("setStatus(apiOfflineStatus(message));");
     expect(sessionEntrySource).toContain("setStatus(apiOfflineStatus(error));");
     expect(appSource).toContain("<WorkspaceLoading status={status} />");
-    expect(readFileSync(resolve(__dirname, "session.css"), "utf8")).toContain(".reset-panel .connection-status {\n  line-height: 1.45;\n  text-transform: none;");
+    expect(readUiSource(resolve(__dirname, "session.css"), "utf8")).toContain(".reset-panel .connection-status {\n  line-height: 1.45;\n  text-transform: none;");
   });
 
   it("distinguishes a temporary load, an offline host and a failed destination after a write", () => {
