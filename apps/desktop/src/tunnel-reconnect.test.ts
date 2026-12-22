@@ -126,8 +126,11 @@ describe("a lasting table address", () => {
     relay.connections.at(-1)!.socket.terminate();
     await vi.waitFor(() => expect(current.status()).toMatchObject({ state: "connected", addressChanged: true }), { timeout: 5_000 });
     expect(current.status().publicUrl).not.toBe(publicUrl);
-    const saved = JSON.parse(await readFile(join(root, "desktop-relay-address.json"), "utf8")) as { table: { publicUrl: string } };
-    expect(saved.table.publicUrl).toBe(current.status().publicUrl);
+    // A background reconnect reports the connection first, then saves the new address.
+    await vi.waitFor(async () => {
+      const saved = JSON.parse(await readFile(join(root, "desktop-relay-address.json"), "utf8")) as { table: { publicUrl: string } };
+      expect(saved.table.publicUrl).toBe(current.status().publicUrl);
+    }, { timeout: 5_000 });
   }, 15_000);
 
   it("stops trying as soon as the host stops sharing", async () => {
