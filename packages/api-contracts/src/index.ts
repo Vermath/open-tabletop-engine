@@ -12813,6 +12813,13 @@ const componentSchemas = {
     additionalProperties: true,
     required: ["actor", "sheet"],
     properties: {
+      attack: {
+        ...arrayOf({
+          type: "object", additionalProperties: false, required: ["targetActorId", "hit"],
+          properties: { targetActorId: idSchema, hit: { type: "boolean" } },
+        }),
+        description: "Present when a Stellar Frontiers attack or contest was compared with a target's Defense",
+      },
       roll: schemaRef("DiceRoll"),
       rolls: arrayOf({
         anyOf: [

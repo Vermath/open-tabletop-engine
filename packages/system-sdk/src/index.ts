@@ -145,6 +145,7 @@ export {
   stellarFrontiersCompendium, stellarFrontiersCompendiumEntry, type StellarFrontiersCompendiumEntry,
   type StellarFrontiersCompendiumType, stellarFrontiersEncounterPlan, stellarFrontiersEncounterThreats,
   stellarFrontiersQuickRolls, stellarFrontiersSheet, type StellarFrontiersSheet, useStellarFrontiersAction,
+  stellarFrontiersAttackHits, stellarFrontiersDefense, type StellarFrontiersDefense,
 } from "./stellar-frontiers.js";
 export * from "./dnd-controlled-creatures.js";
 

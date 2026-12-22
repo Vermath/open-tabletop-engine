@@ -145,7 +145,7 @@ export function CoreStatisticsSection(props: { stats: ActorCoreStatistics; canRo
   return (
     <div className="actor-core-statistics" role="group" aria-label="Core statistics and rolls">
       <div className="actor-sheet-subheading">
-        <span>Abilities &amp; saves</span>
+        <span>{stats.abilities.some((ability) => ability.save) ? "Abilities & saves" : "Checks"}</span>
         {stats.speed !== undefined && <strong title="Speed">Speed {formatNumber(stats.speed)} ft</strong>}
       </div>
       {stats.deathSave && (
@@ -1137,6 +1137,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
     </div>
   );
   const armorClass = (coreStatistics?.actorId === props.actor.id ? coreStatistics.stats.armorClass : undefined) ?? actorArmorClass(props.actor, actorItems);
+  const armorName = armorClass?.name ?? "Armor class";
   const adversary = isAdversaryActor(props.actor, props.tokens);
   const characterTools = deviceSeat && readableActor && !adversary && !demoActor && <CharacterTools
     key={`tools:${actorSheetScope}`} actor={readableActor} seat={deviceSeat} systemLabel={props.systemLabel} items={actorItems}
@@ -1208,8 +1209,8 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
       {standardSheet && <section className="operator-section actor-at-a-glance" aria-label="Actor at a glance">
         <HpBar current={hp?.current} max={hp?.max} canEdit={props.canUpdateActor} damageRequiresReview={damageRequiresReview} onAdjust={(delta) => props.adjustActorHp(props.actor!, delta)} onReviewDamage={openReviewedDamage} />
         <div className="actor-vitals-row">
-          <span className="actor-vital actor-armor" title={armorClass?.label ? `Armor class - ${armorClass.label}` : "Armor class"}>
-            <Shield size={13} aria-hidden="true" /> AC {armorClass ? armorClass.value : "?"}
+          <span className="actor-vital actor-armor" title={[armorName, armorClass?.label].filter(Boolean).join(" - ")}>
+            <Shield size={13} aria-hidden="true" /> {armorClass?.name ?? "AC"} {armorClass ? armorClass.value : "?"}
           </span>
           {resources.map((resource) => (
             <span className="actor-vital" key={resource}>{resource}</span>
@@ -1250,7 +1251,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
               <div className="section-title">{actorIdentityLabel(sheetActor, adversary)}</div>
               <h2 id={`actor-full-sheet-title-${sheetActor.id}`}>{sheetActor.name}</h2>
             </div>
-            <span className="actor-sheet-ac" title={armorClass?.label ? `Armor class - ${armorClass.label}` : "Armor class"}>
+            <span className="actor-sheet-ac" title={[armorName, armorClass?.label].filter(Boolean).join(" - ")}>
               <Shield size={13} aria-hidden="true" /> {armorClass ? armorClass.value : "?"}
             </span>
             <button className="icon-button" type="button" aria-label="Close full character sheet" onClick={() => setFullSheetOpen(false)}>
@@ -1690,7 +1691,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
       </div>
       {armorClass && (
         <div className="metric-row">
-          <span>AC</span>
+          <span>{armorClass.name ?? "AC"}</span>
           <strong>{armorClass.label ? `${armorClass.value} (${armorClass.label})` : armorClass.value}</strong>
         </div>
       )}

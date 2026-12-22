@@ -67,7 +67,7 @@ export function SdkPanel(props: CampaignPluginMarketplaceProps & { systems: Syst
       </button>
       {props.characterTemplates.map((template) => (
         <article className="proposal" key={template.id}>
-          <span>character template</span>
+          <span>{template.actorType === "character" ? "character template" : template.actorType === "ship" ? "ship" : "opponent"}</span>
           <h3>{template.name}</h3>
           <p>{template.summary}</p>
           <button className="ghost-button" onClick={() => props.onCreateCharacter(template)} disabled={!props.canCreateActor}>

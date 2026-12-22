@@ -2154,6 +2154,8 @@ export interface Dnd5eSrdPreparedActionInfo {
 
 export interface SystemActorRollResult {
   status?: "ready";
+  /** Whether a Stellar Frontiers attack or contest met each target's Defense. */
+  attack?: Array<{ targetActorId: string; hit: boolean }>;
   roll?: DiceRoll;
   rolls?: DiceRoll[] | Array<Record<string, unknown>>;
   chat?: ChatMessage;

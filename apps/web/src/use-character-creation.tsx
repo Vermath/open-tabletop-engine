@@ -261,7 +261,8 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
               planning={plannerKey && seat ? { gm, seat, plans, update: updateCharacterPlan } : undefined}
               deviceSeat={options.deviceSeat}
               campaignId={campaignId}
-              templates={snapshot.characterTemplates}
+              // Opponents and ships are GM quick-creates, not characters to play.
+              templates={snapshot.characterTemplates.filter((template) => template.actorType === "character")}
               origins={characterOrigins}
               members={snapshot.members}
               currentUserId={currentUserId}

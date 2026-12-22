@@ -174,6 +174,7 @@ import { type ServerAuditLogInput, appendServerAuditLog } from "./server-audit.j
 import { campaignCharacterClaimRoster, characterClaimOption } from "./character-claims.js";
 import { createTemplateItems } from "./character-portability.js";
 import { registerDiceFairnessRoutes } from "./dice-fairness-routes.js";
+import { attackSummary, mayTargetActor, systemAttackOutcomes } from "./system-attack.js";
 import { maintenanceSchedule } from "./maintenance-schedule.js";
 import { registerPushNotificationRoutes } from "./push-notification-routes.js";
 import { createPushNotifier } from "./push-notifier.js";
@@ -9919,6 +9920,11 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       return { roll: rolls[0], rolls, chat: chatMessages[0], chatMessages, quickRoll: { ...rollDefinition, formula: resolution.rolls[0]?.formula ?? resolvedRollDefinition.formula }, usage: resolution.usage, effect: responseEffects[0], effects: responseEffects, resolution: responseResolution, actor: responseActor, updatedActors: updatedActors.map((updatedActor) => actorPayloadForUser(store, userId, updatedActor)), ...(rulesMutation ? { rulesMutationId: rulesMutation.id, undo: dndRulesMutationUndoDescriptor(rulesMutation) } : {}), sheet: systemSheetForStore(store, responseActor, actorItems(store, responseActor)) };
     }
     const resolvedFormula = baseResolvedFormula;
+    const contested = rollDefinition.metadata?.against === "defense" ? targetActorsForResolution.filter((target) => target.systemId === actor.systemId && target.id !== actor.id) : [];
+    if (contested.length > 0) {
+      const { visible } = sightForRequest();
+      if (!contested.every((target) => mayTargetActor(store, userId, target, visible))) return notFound(reply, "Target actor not found");
+    }
     let usage: SystemActionUseResult | undefined;
     const actorDataUpdates = new Map<string, Record<string, unknown>>();
     let itemUpdates: Item[] = [];
@@ -9935,6 +9941,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     }
     const fairRoll = rollFormulaWithFairness(resolvedFormula);
     const rolled = fairRoll.rolled;
+    const attack = systemAttackOutcomes(store, contested, rolled);
     let effect: SystemRollEffectResult | undefined;
     const effects: SystemRollEffectResult[] = [];
     let combatUpdated = false;
@@ -9944,6 +9951,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         const targetActor = store.state.actors.find((item) => item.id === targetActorId && item.campaignId === request.params.campaignId);
         if (!targetActor) return notFound(reply, "Target actor not found");
         if (!canUpdateActorForUser(store, userId, targetActor)) return forbidden(reply, "Missing permission: actor.update");
+        if (attack.some((outcome) => outcome.targetActorId === targetActor.id && !outcome.hit)) continue;
         const saveOutcome = actionBody.saveOutcomes?.[targetActor.id];
         const adjustedTotal = systemRollEffectTotalForSave(resolvedRollDefinition, rolled.total, saveOutcome);
         if (adjustedTotal === undefined) continue;
@@ -9984,7 +9992,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       }
     }
     const roll = createTimestamped("roll", { campaignId: request.params.campaignId, userId, actorId: actor.id, formula: resolvedFormula, label: rollDefinition.label, visibility: actionBody.visibility ?? "public", terms: rolled.terms, total: rolled.total, fairness: fairRoll.fairness }) satisfies DiceRoll;
-    const message = createTimestamped("msg", { campaignId: request.params.campaignId, userId, type: "roll" as const, body: `${actor.name} ${rollDefinition.label}: ${resolvedFormula} = ${roll.total}`, visibility: roll.visibility, recipientUserIds: [], rollId: roll.id }) satisfies ChatMessage;
+    const message = createTimestamped("msg", { campaignId: request.params.campaignId, userId, type: "roll" as const, body: `${actor.name} ${rollDefinition.label}: ${resolvedFormula} = ${roll.total}${attackSummary(store, attack)}`, visibility: roll.visibility, recipientUserIds: [], rollId: roll.id }) satisfies ChatMessage;
     store.state.rolls.push(roll);
     store.state.chat.push(message);
     store.state.auditLogs.push(createTimestamped("audit", { campaignId: request.params.campaignId, actorUserId: userId, actorType: "user" as const, action: "system.actor.roll", targetType: "actor", targetId: actor.id, after: { systemId: actor.systemId, actorId: actor.id, rollId: rollDefinition.id, label: rollDefinition.label, actorType: actor.type, consumeResources: Boolean(actionBody.consumeResources), applyEffect: Boolean(actionBody.applyEffect), hasUsage: Boolean(usage), hasEffect: Boolean(effect), hasResolution: false, targetActorIds: actionBody.targetActorIds } }));
@@ -10006,7 +10014,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const responseActor = store.state.actors.find((item) => item.id === actor.id && item.campaignId === request.params.campaignId) ?? actor;
     const updatedActors = campaignActorsInOrder(store.state.actors, request.params.campaignId, actorsToBroadcast);
     const responseEffects = systemRollEffectsPayloadForUser(store, userId, request.params.campaignId, effects);
-    return { roll, chat: message, quickRoll: { ...rollDefinition, formula: resolvedFormula }, usage, effect: responseEffects[0], effects: responseEffects, actor: responseActor, updatedActors: updatedActors.map((updatedActor) => actorPayloadForUser(store, userId, updatedActor)), sheet: systemSheetForStore(store, responseActor, actorItems(store, responseActor)) };
+    return { roll, chat: message, quickRoll: { ...rollDefinition, formula: resolvedFormula }, ...(attack.length > 0 && { attack }), usage, effect: responseEffects[0], effects: responseEffects, actor: responseActor, updatedActors: updatedActors.map((updatedActor) => actorPayloadForUser(store, userId, updatedActor)), sheet: systemSheetForStore(store, responseActor, actorItems(store, responseActor)) };
   });
 
   registerSystemInstallRoutes(app, { store, requireCampaignPermission, requireServerAdmin: adminRoutes.requireServerAdmin });

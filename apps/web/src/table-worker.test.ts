@@ -12,6 +12,10 @@ type FetchEvent = {
 function worker() {
   const shell = new Response("<main>Offline table</main>");
   const match = vi.fn<(path: string, options: { cacheName: string }) => Promise<Response | undefined>>().mockResolvedValue(shell);
+  const showNotification = vi.fn(async (_title: string, _options: { data: { path: string } }) => {});
+  const openWindow = vi.fn(async (_url: string) => {});
+  const windows: Array<{ url: string; focused: boolean; focus(): Promise<void> }> = [];
+  const listeners = new Map<string, (event: object) => void>();
   const fetch = vi.fn<(request: FetchEvent["request"]) => Promise<Response>>();
   let handle!: (event: FetchEvent) => void;
   runInNewContext(source, {
@@ -20,7 +24,10 @@ function worker() {
       location: { origin },
       addEventListener(name: string, callback: typeof handle) {
         if (name === "fetch") handle = callback;
+        else listeners.set(name, callback as (event: object) => void);
       },
+      registration: { showNotification },
+      clients: { matchAll: async () => windows, openWindow },
     },
   });
   function request(path: string, mode = "navigate", method = "GET") {
@@ -28,7 +35,12 @@ function worker() {
     handle({ request: { method, url: new URL(path, origin).href, mode }, respondWith(promise) { result = promise; } });
     return result;
   }
-  return { request, match, fetch, shell };
+  async function dispatch(name: "push" | "notificationclick", event: object) {
+    let work: Promise<void> | undefined;
+    listeners.get(name)!({ ...event, waitUntil(promise: Promise<void>) { work = promise; } });
+    await work;
+  }
+  return { request, match, fetch, shell, dispatch, windows, showNotification, openWindow };
 }
 
 describe("installed table navigation", () => {
@@ -71,5 +83,36 @@ describe("installed table navigation", () => {
     expect(request("/", "navigate", "POST")).toBeUndefined();
     expect(fetch).not.toHaveBeenCalled();
     expect(match).not.toHaveBeenCalled();
+  });
+});
+
+describe("table notifications", () => {
+  const notice = { title: "Your turn", body: "Echo is up", tag: "turn:fight", path: "/#/c/camp/live" };
+  const push = (value: unknown) => ({ data: { json: () => typeof value === "string" ? JSON.parse(value) : value } });
+
+  it("shows a notice unless someone is already looking at the table", async () => {
+    const { dispatch, windows, showNotification } = worker();
+    await dispatch("push", push(notice));
+    expect(showNotification).toHaveBeenCalledWith("Your turn", expect.objectContaining({ body: "Echo is up", tag: "turn:fight", data: { path: notice.path } }));
+    windows.push({ url: origin + "/", focused: true, focus: async () => {} });
+    await dispatch("push", push(notice));
+    await dispatch("push", push("not json"));
+    expect(showNotification).toHaveBeenCalledTimes(1);
+    await dispatch("push", push({ ...notice, tag: "test" }));
+    expect(showNotification).toHaveBeenCalledTimes(2);
+  });
+
+  it("returns to the open campaign, or opens it, and never leaves the site", async () => {
+    const { dispatch, windows, openWindow } = worker();
+    const click = (path: string) => dispatch("notificationclick", { notification: { close() {}, data: { path } } });
+    const focus = vi.fn(async () => {});
+    windows.push({ url: origin + "/#/c/other/live", focused: false, focus });
+    await click(notice.path);
+    expect(openWindow).toHaveBeenCalledWith(origin + notice.path);
+    windows.push({ url: origin + "/#/c/camp/prep", focused: false, focus });
+    await click(notice.path);
+    expect(focus).toHaveBeenCalledTimes(1);
+    await click("https://elsewhere.example/");
+    expect(openWindow).toHaveBeenCalledTimes(1);
   });
 });

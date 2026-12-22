@@ -6,6 +6,7 @@ import type {
   EncounterThreat, EncounterThreatSelection, GenericFantasySheet, QuickRoll, RulesCompendiumEntry, SystemActionConsumption,
   SystemActionUseResult, SystemRestResult, SystemRestType,
 } from "./index.js";
+import { STELLAR_FRONTIERS_ENTRIES, STELLAR_FRONTIERS_TEMPLATES, STELLAR_FRONTIERS_THREATS } from "./stellar-frontiers-content.js";
 import {
   actionItemForRoll, appendFormulaBonus, buildEncounterPlan, bundledExampleCompendiumProvenance, clampInteger,
   conditionsAfterRest, consumeResourcePool, formatSignedNumber, importSource, itemBelongsToActor, normalizeImportConditions,
@@ -21,22 +22,56 @@ export interface StellarFrontiersCompendiumEntry extends RulesCompendiumEntry {
 
 const STELLAR_FRONTIERS_COMPENDIUM_PROVENANCE = bundledExampleCompendiumProvenance("stellar-frontiers", "Stellar Frontiers");
 
+const COMPENDIUM = withCompendiumProvenance<StellarFrontiersCompendiumEntry>([...STELLAR_FRONTIERS_ENTRIES], STELLAR_FRONTIERS_COMPENDIUM_PROVENANCE);
+
+export interface StellarFrontiersDefense {
+  value: number;
+  parts: Array<{ label: string; value: number }>;
+}
+
 export interface StellarFrontiersSheet extends GenericFantasySheet {
   strain?: { current?: number; max?: number };
   talents: Item[];
+  defense: StellarFrontiersDefense;
 }
 
-export function stellarFrontiersAptitudeCheck(actor: Actor, aptitude: string): QuickRoll {
-  const modifier = stellarFrontiersAptitudeModifier(actor, aptitude);
-  const label = `${aptitude.charAt(0).toUpperCase()}${aptitude.slice(1)} Check`;
-  const conditions = stellarFrontiersActorConditions(actor);
-  const d20 = conditions.some((condition) => condition.id === "jammed") ? "2d20kl1" : "1d20";
-  const bonus = conditions.some((condition) => condition.id === "locked-in") ? "+1d6" : "";
-  return {
-    id: `aptitude-${aptitude}`,
-    label,
-    formula: `${d20}${formatSignedNumber(modifier)}${bonus}`
-  };
+/** Every check, attack and contest shares one d20 expression. */
+function aptitudeFormula(actor: Actor, aptitude: string, items: Item[] = [], bonus = 0): string {
+  const conditions = stellarFrontiersActorConditions(actor).map((condition) => recordValue(stellarFrontiersCompendiumEntry(condition.id)?.data));
+  const hindered = conditions.some((data) => data.rollMode === "disadvantage" && (!Array.isArray(data.aptitudes) || data.aptitudes.includes(aptitude)));
+  const armor = wornArmor(actor, items);
+  const penalty = aptitude === "pilot" ? numericValue(armor?.data.pilotPenalty, 0) : 0;
+  const boosts = conditions.map((data) => stringValue(data.rollBonusFormula)).filter((formula) => formula !== undefined).map((formula) => `+${formula}`);
+  const losses = conditions.map((data) => stringValue(data.rollPenaltyFormula)).filter((formula) => formula !== undefined).map((formula) => `-${formula}`);
+  return `${hindered ? "2d20kl1" : "1d20"}${formatSignedNumber(stellarFrontiersAptitudeModifier(actor, aptitude) + bonus - penalty)}${[...boosts, ...losses].join("")}`;
+}
+
+export function stellarFrontiersAptitudeCheck(actor: Actor, aptitude: string, items: Item[] = []): QuickRoll {
+  return { id: `aptitude-${aptitude}`, label: `${aptitude.charAt(0).toUpperCase()}${aptitude.slice(1)} Check`, formula: aptitudeFormula(actor, aptitude, items) };
+}
+
+/** The best suit counts unless it was taken off. Armor doesn't stack. */
+function wornArmor(actor: Actor, items: Item[]): Item | undefined {
+  return items.filter((item) => itemBelongsToActor(actor, item) && item.data.category === "armor" && item.data.equipped !== false)
+    .sort((left, right) => numericValue(right.data.defenseBonus, 0) - numericValue(left.data.defenseBonus, 0))[0];
+}
+
+/** Defense is 10 + Pilot, plus one suit of armor and any conditions. */
+export function stellarFrontiersDefense(actor: Actor, items: Item[] = []): StellarFrontiersDefense {
+  const armor = wornArmor(actor, items);
+  const parts = [
+    { label: "Base", value: numericValue(actor.data.baseDefense, 10) },
+    { label: "Pilot", value: stellarFrontiersAptitudeModifier(actor, "pilot") - numericValue(armor?.data.pilotPenalty, 0) },
+    ...(armor ? [{ label: armor.name, value: numericValue(armor.data.defenseBonus, 0) }] : []),
+    ...stellarFrontiersActorConditions(actor).map((condition) => ({ label: condition.name, value: numericValue(recordValue(stellarFrontiersCompendiumEntry(condition.id)?.data).defenseBonus, 0) })),
+  ].filter(({ label, value }) => value !== 0 || label === "Base");
+  return { value: parts.reduce((total, part) => total + part.value, 0), parts };
+}
+
+/** A natural 20 always lands and a natural 1 never does. Any other total must meet Defense. */
+export function stellarFrontiersAttackHits(target: Actor, targetItems: Item[], total: number, naturalD20?: number): boolean {
+  if (naturalD20 === 20 || naturalD20 === 1) return naturalD20 === 20;
+  return total >= stellarFrontiersDefense(target, targetItems).value;
 }
 
 function stellarFrontiersActionMetadata(data: Record<string, unknown>, actionType: string, aptitude?: string): Record<string, unknown> {
@@ -65,6 +100,25 @@ export function stellarFrontiersActionRolls(actor: Actor, items: Item[] = []): Q
     const prefix = item.type === "talent" ? "talent" : "gear";
     const aptitude = stringValue(data.aptitude);
     const damage = stringValue(data.damage);
+    const targetCondition = stringValue(data.targetCondition);
+    const against = { against: "defense", ...(targetCondition && { condition: targetCondition }) };
+    if (damage && aptitude) {
+      rolls.push({
+        id: `${prefix}-${item.id}-attack`,
+        label: `${item.name} Attack`,
+        formula: aptitudeFormula(actor, aptitude, items, numericValue(data.attackBonus, 0)),
+        // The damage roll spends a grenade or torpedo, so one throw costs one.
+        metadata: { actionType: "attack", aptitude, ...against }
+      });
+    }
+    if (data.contest === true && aptitude && targetCondition) {
+      rolls.push({
+        id: `${prefix}-${item.id}-effect`,
+        label: `${item.name} Effect`,
+        formula: aptitudeFormula(actor, aptitude, items),
+        metadata: { ...stellarFrontiersActionMetadata(data, "effect", aptitude), against: "defense", condition: targetCondition }
+      });
+    }
     if (damage) {
       rolls.push({
         id: `${prefix}-${item.id}-damage`,
@@ -98,120 +152,23 @@ export function stellarFrontiersActionRolls(actor: Actor, items: Item[] = []): Q
 export function stellarFrontiersQuickRolls(actor: Actor, items: Item[] = []): QuickRoll[] {
   const aptitudes = actor.data.aptitudes as Record<string, number> | undefined;
   return [
-    ...Object.keys(aptitudes ?? { combat: 2, tech: 2, pilot: 1, science: 1, charm: 0 }).map((aptitude) => stellarFrontiersAptitudeCheck(actor, aptitude)),
+    ...Object.keys(aptitudes ?? { combat: 2, tech: 2, pilot: 1, science: 1, charm: 0 }).map((aptitude) => stellarFrontiersAptitudeCheck(actor, aptitude, items)),
+    { ...stellarFrontiersAptitudeCheck(actor, "pilot", items), id: "initiative", label: "Initiative" },
     ...stellarFrontiersActionRolls(actor, items)
   ];
 }
 
 export function stellarFrontiersCompendium(): StellarFrontiersCompendiumEntry[] {
-  return withCompendiumProvenance<StellarFrontiersCompendiumEntry>([
-    {
-      id: "laser-carbine",
-      type: "gear",
-      name: "Laser Carbine",
-      summary: "Reliable medium-range energy weapon.",
-      data: { category: "weapon", damage: "1d8", aptitude: "combat", tags: ["energy", "rifle"] }
-    },
-    {
-      id: "med-patch",
-      type: "gear",
-      name: "Med Patch",
-      summary: "Single-use field treatment that restores minor harm.",
-      data: { category: "consumable", healingFormula: "1d6+2", quantity: 1 }
-    },
-    {
-      id: "overclock",
-      type: "talent",
-      name: "Overclock",
-      summary: "Spend strain to add speed to a tech action.",
-      data: { strainCost: 1, bonusFormula: "1d6", aptitude: "tech" }
-    },
-    {
-      id: "evasive-burst",
-      type: "talent",
-      name: "Evasive Burst",
-      summary: "Spend a short-rest maneuver charge to shake off a systems jam.",
-      data: { resourceCost: { resource: "evasiveBurst", label: "Evasive Burst", amount: 1 }, bonusFormula: "1d8", aptitude: "pilot", clearsCondition: "jammed", tags: ["maneuver", "pilot"] }
-    },
-    {
-      id: "hull-sealant",
-      type: "gear",
-      name: "Hull Sealant",
-      summary: "Single-use emergency sealant that stabilizes a vacuum breach.",
-      data: { category: "consumable", healingFormula: "1d4+1", quantity: 1, clearsCondition: "vacuum-exposed", tags: ["repair", "breach"] }
-    },
-    {
-      id: "field-repair",
-      type: "talent",
-      name: "Field Repair",
-      summary: "Spend a field-repair charge to patch critical strain during a mission.",
-      data: { resourceCost: { resource: "fieldRepair", label: "Field Repair", amount: 1 }, healingFormula: "1d6", aptitude: "tech", clearsCondition: "jammed", tags: ["repair", "tech"] }
-    },
-    {
-      id: "locked-in",
-      type: "condition",
-      name: "Locked In",
-      summary: "Adds 1d6 to Stellar Frontiers aptitude checks.",
-      data: { rollBonusFormula: "1d6", shortRestClears: true }
-    },
-    {
-      id: "jammed",
-      type: "condition",
-      name: "Jammed",
-      summary: "Rolls Stellar Frontiers aptitude checks with disadvantage.",
-      data: { rollMode: "disadvantage", shortRestClears: true }
-    },
-    {
-      id: "vacuum-exposed",
-      type: "condition",
-      name: "Vacuum Exposed",
-      summary: "Marks a character exposed to hard vacuum or suit breach.",
-      data: { hazard: "vacuum", longRestClears: true }
-    }
-  ], STELLAR_FRONTIERS_COMPENDIUM_PROVENANCE);
+  return structuredClone(COMPENDIUM);
 }
 
 export function stellarFrontiersCompendiumEntry(entryId: string): StellarFrontiersCompendiumEntry | undefined {
-  return stellarFrontiersCompendium().find((entry) => entry.id === entryId);
+  const entry = COMPENDIUM.find((candidate) => candidate.id === entryId);
+  return entry && structuredClone(entry);
 }
 
 export function stellarFrontiersCharacterTemplates(): CharacterTemplate[] {
-  return [
-    {
-      id: "freighter-pilot",
-      systemId: "stellar-frontiers",
-      name: "Freighter Pilot",
-      summary: "Fast ship handler with practical tech instincts.",
-      actorType: "character",
-      data: {
-        rank: 1,
-        background: "Freighter Pilot",
-        aptitudes: { combat: 1, tech: 2, pilot: 3, science: 1, charm: 1 },
-        strain: { current: 2, max: 5 },
-        resources: { evasiveBurst: { current: 1, max: 1, recovery: "short" } },
-        conditions: [],
-        milestones: ["Dockside Veteran"]
-      },
-      items: [{ entryId: "laser-carbine" }]
-    },
-    {
-      id: "ship-tech",
-      systemId: "stellar-frontiers",
-      name: "Ship Tech",
-      summary: "Engineer with overclocked repairs and field hardware.",
-      actorType: "character",
-      data: {
-        rank: 1,
-        background: "Ship Tech",
-        aptitudes: { combat: 1, tech: 3, pilot: 1, science: 2, charm: 0 },
-        strain: { current: 3, max: 6 },
-        resources: { fieldRepair: { current: 2, max: 2, recovery: "long" } },
-        conditions: [],
-        milestones: ["Patch Cable Genius"]
-      },
-      items: [{ entryId: "med-patch" }, { entryId: "overclock" }, { entryId: "field-repair" }]
-    }
-  ];
+  return structuredClone([...STELLAR_FRONTIERS_TEMPLATES]);
 }
 
 export function stellarFrontiersCharacterTemplate(templateId: string): CharacterTemplate | undefined {
@@ -235,6 +192,7 @@ export function stellarFrontiersCharacterImport(input: CharacterImportInput): Ch
       background: stringValue(source.background) || "Independent Operator",
       aptitudes,
       strain,
+      ...(Object.keys(recordValue(source.hp)).length > 0 && { hp: normalizePool(source.hp, 10 + 4 * rank) }),
       resources: normalizeResourcePools(source.resources, {}),
       conditions: conditions.map((id) => ({ id })),
       milestones: normalizeStringArray(source.milestones)
@@ -245,32 +203,7 @@ export function stellarFrontiersCharacterImport(input: CharacterImportInput): Ch
 }
 
 export function stellarFrontiersEncounterThreats(): EncounterThreat[] {
-  return [
-    {
-      id: "boarding-drone",
-      systemId: "stellar-frontiers",
-      name: "Boarding Drone",
-      summary: "Automated pressure unit with short-range suppression.",
-      role: "skirmisher",
-      budget: 45
-    },
-    {
-      id: "void-raider",
-      systemId: "stellar-frontiers",
-      name: "Void Raider",
-      summary: "Armed raider suited for corridors and cargo holds.",
-      role: "soldier",
-      budget: 70
-    },
-    {
-      id: "corsair-ace",
-      systemId: "stellar-frontiers",
-      name: "Corsair Ace",
-      summary: "Elite rival pilot or boarding captain.",
-      role: "elite",
-      budget: 180
-    }
-  ];
+  return structuredClone([...STELLAR_FRONTIERS_THREATS]);
 }
 
 export function stellarFrontiersEncounterPlan(party: Actor[], selections: EncounterThreatSelection[]): EncounterPlan {
@@ -282,54 +215,75 @@ export function stellarFrontiersEncounterPlan(party: Actor[], selections: Encoun
   });
 }
 
+const aptitudeNames = ["combat", "tech", "pilot", "science", "charm"] as const;
+const maxAptitude = 6;
+/** The aptitude each background improves when the player doesn't choose one. */
+const backgroundAptitudes: Record<string, string> = { "Freighter Pilot": "pilot", "Ship Tech": "tech", "Breach Marine": "combat", "Field Medic": "science", Envoy: "charm" };
+
 export function stellarFrontiersAdvancementOptions(actor: Actor): AdvancementOption[] {
   const rank = numericValue(actor.data.rank, 1);
   if (rank >= 10) return [];
+  const nextValue = rank + 1;
+  const talent = nextValue % 2 === 1 ? " Then choose a talent from the compendium." : "";
   return [
     {
       id: "rank-up",
       systemId: "stellar-frontiers",
-      name: `Rank ${rank + 1}`,
-      summary: "Increase rank, strain capacity, and a core aptitude.",
-      nextValue: rank + 1
-    }
+      name: `Rank ${nextValue}`,
+      summary: `Increase rank, strain capacity, and a core aptitude.${talent}`,
+      nextValue
+    },
+    ...aptitudeNames.filter((aptitude) => stellarFrontiersAptitudeModifier(actor, aptitude) < maxAptitude).map((aptitude) => ({
+      id: `rank-up-${aptitude}`,
+      systemId: "stellar-frontiers",
+      name: `Rank ${nextValue}: ${titleCaseWords(aptitude)}`,
+      summary: `Increase rank, strain capacity, and ${titleCaseWords(aptitude)}.${talent}`,
+      nextValue
+    }))
   ];
 }
 
 export function applyStellarFrontiersAdvancement(actor: Actor, optionId: string): Record<string, unknown> {
   const option = stellarFrontiersAdvancementOptions(actor).find((item) => item.id === optionId);
   if (!option) throw new Error(`Unknown advancement: ${optionId}`);
-  const aptitudes = { ...((actor.data.aptitudes as Record<string, number> | undefined) ?? {}) };
-  const background = typeof actor.data.background === "string" ? actor.data.background : "";
-  const primaryAptitude = background === "Freighter Pilot" ? "pilot" : "tech";
-  aptitudes[primaryAptitude] = numericValue(aptitudes[primaryAptitude], 0) + 1;
-  const strain = actor.data.strain as { current?: number; max?: number } | undefined;
+  const chosen = aptitudeNames.find((aptitude) => optionId === `rank-up-${aptitude}`) ?? backgroundAptitudes[stringValue(actor.data.background) ?? ""] ?? "tech";
+  const aptitudes = { ...recordValue(actor.data.aptitudes), [chosen]: Math.max(stellarFrontiersAptitudeModifier(actor, chosen), Math.min(maxAptitude, stellarFrontiersAptitudeModifier(actor, chosen) + 1)) };
+  const strain = recordValue(actor.data.strain);
   const milestones = normalizeStringArray(actor.data.milestones);
   const milestone = `Rank ${option.nextValue} Field Promotion`;
   if (!milestones.includes(milestone)) milestones.push(milestone);
-  const resources = normalizeResourcePools(actor.data.resources);
+  const vitality = vitalityPool(actor);
   return {
     ...actor.data,
     rank: option.nextValue,
     aptitudes,
     strain: {
-      current: numericValue(strain?.current, numericValue(strain?.max, 5)) + 1,
-      max: numericValue(strain?.max, 5) + 1
+      current: numericValue(strain.current, numericValue(strain.max, 5)) + 1,
+      max: numericValue(strain.max, 5) + 1
     },
-    resources,
+    // Older characters take harm as strain until a GM gives them vitality.
+    ...(vitality && { hp: { ...vitality, current: vitality.current + 4, max: vitality.max + 4 } }),
+    resources: normalizeResourcePools(actor.data.resources),
     milestones
   };
+}
+
+function vitalityPool(actor: Actor): { current: number; max: number } | undefined {
+  return actor.data.hp && typeof actor.data.hp === "object" ? { ...recordValue(actor.data.hp), ...normalizePool(actor.data.hp, 14) } : undefined;
 }
 
 export function applyStellarFrontiersRest(actor: Actor, restType: SystemRestType): SystemRestResult {
   const strain = normalizePool(actor.data.strain, 5);
   const recoverAmount = restType === "long" ? strain.max - strain.current : Math.min(2, strain.max - strain.current);
   const nextStrain = { ...strain, current: strain.current + Math.max(0, recoverAmount) };
+  const vitality = vitalityPool(actor);
+  const healed = vitality ? Math.min(vitality.max - vitality.current, restType === "long" ? vitality.max : 2 + numericValue(actor.data.rank, 1)) : 0;
   const resources = recoverResourcePools(actor.data.resources, restType);
   const conditionUpdate = conditionsAfterRest(actor, stellarFrontiersCompendiumEntry, restType);
   const data = {
     ...actor.data,
     strain: nextStrain,
+    ...(vitality && { hp: { ...vitality, current: vitality.current + healed } }),
     resources: resources.value,
     conditions: conditionUpdate.conditions
   };
@@ -338,7 +292,7 @@ export function applyStellarFrontiersRest(actor: Actor, restType: SystemRestType
     actorId: actor.id,
     restType,
     summary: `${actor.name} completed ${restType === "long" ? "downtime" : "a breather"}`,
-    recovered: { strain: Math.max(0, recoverAmount), resources: resources.recovered },
+    recovered: { strain: Math.max(0, recoverAmount), ...(vitality && { hp: healed }), resources: resources.recovered },
     removedConditions: conditionUpdate.removed,
     data
   };
@@ -346,10 +300,14 @@ export function applyStellarFrontiersRest(actor: Actor, restType: SystemRestType
 
 export function stellarFrontiersSheet(actor: Actor, items: Item[] = []): StellarFrontiersSheet {
   const strain = actor.data.strain as { current?: number; max?: number } | undefined;
+  const vitality = vitalityPool(actor);
+  const pools = [vitality && `${vitality.current}/${vitality.max} vitality`, strain && `${strain.current ?? "?"}/${strain.max ?? "?"} strain`].filter(Boolean);
+  const defense = stellarFrontiersDefense(actor, items);
   return {
     actorId: actor.id,
-    summary: `${actor.name}${strain ? ` (${strain.current ?? "?"}/${strain.max ?? "?"} strain)` : ""}`,
+    summary: `${actor.name}${pools.length ? ` (${pools.join(", ")})` : ""}`,
     data: actor.data,
+    defense,
     quickRolls: stellarFrontiersQuickRolls(actor, items),
     conditions: stellarFrontiersActorConditions(actor),
     inventory: items.filter((item) => item.actorId === actor.id && item.type !== "talent" && item.type !== "spell"),
@@ -360,6 +318,7 @@ export function stellarFrontiersSheet(actor: Actor, items: Item[] = []): Stellar
 
 export function useStellarFrontiersAction(actor: Actor, items: Item[] = [], rollId: string): SystemActionUseResult {
   const item = actionItemForRoll(actor, items, rollId, ["gear", "talent"]);
+  if (item && rollId.endsWith("-attack")) return { systemId: "stellar-frontiers", actorId: actor.id, rollId, consumed: [], data: actor.data, items: [] };
   const consumed: SystemActionConsumption[] = [];
   let data = { ...actor.data };
   const updatedItems: Item[] = [];
@@ -378,7 +337,11 @@ export function useStellarFrontiersAction(actor: Actor, items: Item[] = [], roll
     const amount = Math.floor(numericValue(resourceCost.amount, 0));
     if (resource && amount > 0) {
       const label = stringValue(resourceCost.label) || titleCaseWords(resource);
-      const result = consumeResourcePool(data.resources, resource, amount, label, "resource");
+      const max = Math.floor(numericValue(resourceCost.max, 0));
+      // A talent learned from the compendium brings its own charges.
+      const pools = max > 0 && !recordValue(data.resources)[resource]
+        ? { ...recordValue(data.resources), [resource]: { current: max, max, recovery: stringValue(resourceCost.recovery) ?? "long" } } : data.resources;
+      const result = consumeResourcePool(pools, resource, amount, label, "resource");
       data = { ...data, resources: result.pools };
       consumed.push(result.consumed);
     }
