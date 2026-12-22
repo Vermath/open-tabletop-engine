@@ -29,6 +29,16 @@ jobs:
             stage: audit
           - name: Browser journeys
             stage: browser
+          - name: Firefox journeys
+            stage: crossbrowser
+            engine: firefox
+          - name: Safari engine journeys
+            stage: crossbrowser
+            engine: webkit
+          - name: Full combat, reconnects and board speed
+            stage: tables
+          - name: Desktop app journeys
+            stage: desktop
           - name: Local sample and persistent table
             stage: local-play
           - name: Runtime and recovery
@@ -38,15 +48,15 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Setup Node
-        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -64,17 +74,39 @@ jobs:
         run: pnpm security:audit
 
       - name: Build workspace dependencies
-        if: matrix.stage == 'browser' || matrix.stage == 'runtime'
+        if: contains(fromJSON('["browser", "crossbrowser", "tables", "runtime"]'), matrix.stage)
         run: pnpm exec turbo run build --filter=@open-tabletop/api... --filter=@open-tabletop/web...
 
       - name: Install Playwright Chromium
-        if: matrix.stage == 'browser' || matrix.stage == 'local-play'
+        if: contains(fromJSON('["browser", "tables", "local-play"]'), matrix.stage)
         run: pnpm exec playwright install --with-deps chromium
+
+      - name: Install ${{ matrix.engine }}
+        if: matrix.stage == 'crossbrowser'
+        run: pnpm exec playwright install --with-deps ${{ matrix.engine }}
 
       - name: Run browser journeys
         id: journeys
         if: matrix.stage == 'browser'
         run: pnpm e2e
+
+      - name: Run ${{ matrix.engine }} journeys
+        id: engines
+        if: matrix.stage == 'crossbrowser'
+        env:
+          OTTE_CROSSBROWSER_BROWSER: ${{ matrix.engine }}
+        run: pnpm e2e:crossbrowser
+
+      - name: Run a full combat, reconnects and board measurements
+        id: tables
+        if: matrix.stage == 'tables'
+        run: pnpm e2e:tables
+
+      # Electron needs a display. The virtual one is part of the runner image.
+      - name: Run desktop journeys
+        id: desktop
+        if: matrix.stage == 'desktop'
+        run: xvfb-run -a -s "-screen 0 1536x1080x24" pnpm e2e:desktop
 
       - name: Check the disposable sample
         id: sample
@@ -87,11 +119,14 @@ jobs:
         run: pnpm table:check --trace retain-on-failure
 
       - name: Upload failed browser traces
-        if: failure() && (steps.journeys.outcome == 'failure' || steps.sample.outcome == 'failure' || steps.table.outcome == 'failure')
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: failure() && (steps.journeys.outcome == 'failure' || steps.engines.outcome == 'failure' || steps.tables.outcome == 'failure' || steps.desktop.outcome == 'failure' || steps.sample.outcome == 'failure' || steps.table.outcome == 'failure')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: failed-${{ matrix.stage }}-traces
-          path: test-results/**/trace.zip
+          name: failed-${{ matrix.stage }}${{ matrix.engine && format('-{0}', matrix.engine) }}-traces
+          path: |
+            test-results/**/trace.zip
+            output/**/trace.zip
+            artifacts/e2e/**/trace.zip
           if-no-files-found: warn
           retention-days: ${{ github.event_name == 'pull_request' && 1 || 7 }}
 
@@ -106,7 +141,7 @@ jobs:
 
       - name: Upload release gate evidence
         if: ${{ !cancelled() && matrix.stage == 'checks' && (steps.checks.outcome == 'success' || hashFiles('artifacts/release-evidence/*.json') != '') }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: open-tabletop-release-gate-evidence
           path: artifacts/release-evidence/*.json
@@ -115,7 +150,7 @@ jobs:
 
       - name: Upload API service SBOM
         if: steps.packages.outcome == 'success'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: open-tabletop-api-sbom
           path: |
@@ -145,13 +180,13 @@ jobs:
 
       - name: Checkout issue audit
         if: github.event_name == 'push'
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Setup Node for issue audit
         if: github.event_name == 'push'
-        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
 
