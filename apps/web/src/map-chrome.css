@@ -222,3 +222,10 @@
     align-self: start;
   }
 }
+
+/* The smallest phones on their side: with the word gone from Token, the
+   header is still one row beside the banner button. */
+@media (min-width: 568px) and (max-width: 640px) and (max-height: 520px) {
+  .rail-live + .workspace > .topbar:has(> .scene-tabs) > .quick-create-toggle { width: 48px; }
+  .rail-live + .workspace > .topbar:has(> .scene-tabs) > .quick-create-toggle > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}

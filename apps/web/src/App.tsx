@@ -3684,7 +3684,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
           />}
           {showQuickCreate && !quickCreateOpen && (
             <button className="ghost-button quick-create-toggle" type="button" aria-expanded={false} onClick={toggleQuickCreate}>
-              <Plus size={15} /> {t("Token")} <ChevronDown size={14} aria-hidden="true" />
+              <Plus size={15} /> <span>{t("Token")}</span> <ChevronDown size={14} aria-hidden="true" />
             </button>
           )}
           {showQuickCreate && quickCreateOpen && <form

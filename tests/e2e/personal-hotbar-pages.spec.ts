@@ -166,6 +166,8 @@ test("a player can switch hotbar pages, review bag actions and draft without sen
 
 test("map tools and personal slots stay reachable as a signed-in GM rotates the table", async ({ page, activeTestScene }, info) => {
   test.setTimeout(90_000);
+  // A second campaign adds the switcher row, which leaves the map its least height.
+  const other = await temporaryCampaign(page, "Second table " + randomUUID().slice(0, 8), "dnd-5e-srd");
   const map = await openTable(page, activeTestScene.name);
   await page.evaluate(() => document.fonts.ready);
   const tools = page.getByRole("group", { name: "Map tools", exact: true });
@@ -232,6 +234,7 @@ test("map tools and personal slots stay reachable as a signed-in GM rotates the 
     if ([320, 641, 844, 568, 901].includes(width)) await capture(page, info, "hotbar-live-" + width);
     if (width <= 900) await back.click();
   }
+  await other.remove();
 });
 
 test("scene navigation keeps the active tab and keyboard focus visible through landscape rotation", async ({ page }) => {
