@@ -146,7 +146,7 @@ describe("D&D P0 API rule choices", () => {
       const [hitDie] = store.state.diceReviews.find((row) => row.actorId === fighter.id && row.purpose === "rest")!.reviews[0]!.rolls;
       expect(hitDie!.formula).toBe("1d10");
       const constitution = Math.floor(((actor.data.attributes as { constitution: number }).constitution - 10) / 2);
-      expect(spend.json().actor.data.hp.current).toBe(1 + hitDie!.total + constitution);
+      expect(spend.json().actor.data.hp.current).toBe(Math.min((actor.data.hp as { max: number }).max, 1 + hitDie!.total + constitution));
       expect(spend.json().actor.data.resources.secondWind.current).toBe(1);
 
       actor.data = {

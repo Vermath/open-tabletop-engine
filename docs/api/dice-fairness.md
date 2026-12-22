@@ -12,7 +12,7 @@ Search the command palette for **Dice record** to see:
 - Heroic Inspiration rerolls
 - results someone set by hand, such as sheet edits, chosen saves, cover rulings and rejected actions
 
-**Release dice** so the next review rolls new ones, for example after a misclick. The release is recorded.
+Choose **Release dice** so the next review rolls new ones, for example after a misclick. The release is recorded.
 
 ## API
 

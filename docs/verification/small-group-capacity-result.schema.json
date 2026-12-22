@@ -34,7 +34,8 @@
         "group",
         "campaignSurface",
         "workload",
-        "thresholdsMs"
+        "thresholdsMs",
+        "limitsBytes"
       ]
     },
     "transport": {
@@ -56,6 +57,8 @@
         "mutationP95Ms",
         "eventFanoutP95Ms",
         "reconnectP95Ms",
+        "combatP95Ms",
+        "combatBytesPerTurn",
         "workloadTotalMs",
         "sqliteBytes"
       ]
@@ -66,7 +69,7 @@
     },
     "checks": {
       "type": "array",
-      "minItems": 6,
+      "minItems": 7,
       "items": {
         "type": "object",
         "additionalProperties": false,

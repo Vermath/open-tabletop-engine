@@ -70,11 +70,11 @@
     "check": "pnpm lint && pnpm typecheck && pnpm e2e:typecheck && pnpm test && pnpm build"
   },
   "devDependencies": {
-    "@playwright/test": "^1.63.0",
-    "@types/node": "^26.6.4",
-    "prettier": "^3.9.9",
-    "tsx": "^4.23.15",
-    "turbo": "^2.11.7",
-    "typescript": "^7.0.2"
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^26.6.12",
+    "prettier": "^3.10.3",
+    "tsx": "^4.23.16",
+    "turbo": "^2.11.17",
+    "typescript": "^7.1.2"
   }
 }
