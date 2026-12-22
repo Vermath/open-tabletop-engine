@@ -1,6 +1,7 @@
 import { composingKey } from "./player-text.js";
 import { shortLandscape, useMedia } from "./use-media.js";
 import { interfaceMotionReduced } from "./interface-presence.js";
+import { DiceFairnessLauncher } from "./dice-fairness-launcher.js";
 import { DiceOddsLauncher } from "./dice-odds-launcher.js";
 import { publicDamageRoll } from "./damage-prefill.js";
 import { TableOutboxStatus } from "./table-outbox-status.js";
@@ -52,6 +53,7 @@ export type ChatRailProps = ChatVoiceProps & {
   deckDraftKey?: string;
   onCardDeckMutation?: MutateCardDeck;
   canManageTables?: boolean;
+  canAuditDice?: boolean;
   onTableMutation?(action: TableMutation, onApplied?: () => void): Promise<void>;
   campaignId: string;
   command: string;
@@ -334,6 +336,8 @@ function CampaignChatRail(props: ChatRailProps) {
           <p role="status" aria-live="polite">{diceFormulaRangeLabel(props.diceFormula)}</p>
           {!props.docked && <DiceOddsLauncher key={JSON.stringify([props.campaignId, props.currentUserId])}
             formula={props.diceFormula} onApply={props.setDiceFormula} onReveal={() => { setTablesOpen(false); setRevealDice(true); }} />}
+          {!props.docked && props.canAuditDice && <DiceFairnessLauncher key={props.campaignId + ":" + props.currentUserId}
+            campaignId={props.campaignId} onReveal={() => { setTablesOpen(false); setRevealDice(true); }} />}
           <details>
             <summary>Dice notation</summary>
             <p><code>6d10&gt;=8</code> counts kept dice showing 8 or higher. <code>3d6&lt;=2</code> counts 2 or lower. <code>4dF</code> rolls four Fate dice (−1, 0, +1).</p>

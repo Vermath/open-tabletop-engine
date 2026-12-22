@@ -84,6 +84,9 @@ export function paletteDestinations(input: Discovery): PaletteCommand[] {
     add("party-rolls", managesParty ? "Party rolls" : "My rolls", "Live", "party checks group check skill challenge roll requests");
   }
   if (can("dice.roll")) add("odds", "Explore dice odds", "Chat", "probability chances success target advantage compare rolls");
+  if (managesParty && can("actor.readPrivate") && can("dice.roll")) {
+    add("dice-record", "Dice record", "Chat", "fairness audit rerolls unused reviews overrides cheating history held dice GM");
+  }
   if (can("chat.read")) {
     const manager = can("campaign.update");
     if (snapshot.cardDecks && (manager || snapshot.cardDecks.some((deck) =>

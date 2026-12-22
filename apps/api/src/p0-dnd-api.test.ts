@@ -143,7 +143,10 @@ describe("D&D P0 API rule choices", () => {
       const spend = await preparedRest(app, fighter.id, actor.updatedAt, { restType: "short", hitDice: [{ roll: 10 }] }, "p0-rest:spend");
       expect(spend.statusCode).toBe(200);
       expect(spend.json().actor.data.hitDice).toEqual({ current: 0, max: 1, size: "d10" });
-      expect(spend.json().actor.data.hp.current).toBe(4);
+      const [hitDie] = store.state.diceReviews.find((row) => row.actorId === fighter.id && row.purpose === "rest")!.reviews[0]!.rolls;
+      expect(hitDie!.formula).toBe("1d10");
+      const constitution = Math.floor(((actor.data.attributes as { constitution: number }).constitution - 10) / 2);
+      expect(spend.json().actor.data.hp.current).toBe(1 + hitDie!.total + constitution);
       expect(spend.json().actor.data.resources.secondWind.current).toBe(1);
 
       actor.data = {

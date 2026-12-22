@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect, useState } from "react";
 /** Only open an existing control. In particular, the target is never the
  * button that sends a message, rolls dice, downloads a file or starts sharing. */
 export type PaletteTarget = "my-notes" | "device-storage" | "text-size" | "table-display" | "party-rolls" | "hotbar"
-  | "weather" | "photo-map" | "trace-map" | "cards" | "tables" | "odds"
+  | "weather" | "photo-map" | "trace-map" | "cards" | "tables" | "odds" | "dice-record"
   | "sheet-actions" | "sheet-export" | "auras" | "combat-review";
 
 interface Launch {

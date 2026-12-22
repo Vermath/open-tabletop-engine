@@ -51,3 +51,33 @@ self.addEventListener("fetch", event => {
     event.respondWith(caches.match(path, { cacheName }).then(hit => hit || fetch(request)));
   }
 });
+
+// A visible table already shows its own turn and roll prompts.
+self.addEventListener("push", event => {
+  event.waitUntil((async () => {
+    let notice;
+    try { notice = event.data.json(); } catch { return; }
+    const open = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    if (notice.tag !== "test" && open.some(client => client.focused)) return;
+    await self.registration.showNotification(String(notice.title), {
+      body: String(notice.body), tag: String(notice.tag), renotify: true,
+      icon: "/tabletop-192.png", badge: "/tabletop-192.png", data: { path: String(notice.path) }
+    });
+  })());
+});
+
+self.addEventListener("notificationclick", event => {
+  event.notification.close();
+  event.waitUntil((async () => {
+    const target = new URL(event.notification.data?.path || "/", self.location.origin);
+    if (target.origin !== self.location.origin) return;
+    // Return to the open table. Navigating it could interrupt unsaved work.
+    const open = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    const table = open.find(client => {
+      const { pathname, hash } = new URL(client.url);
+      return pathname === target.pathname && (!target.hash || hash.split("/")[2] === target.hash.split("/")[2]);
+    });
+    if (table) await table.focus();
+    else await self.clients.openWindow(target.href);
+  })());
+});

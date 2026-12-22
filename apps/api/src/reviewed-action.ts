@@ -17,7 +17,7 @@ export function rollReviewedAction(
   plan: RulesActionResolutionResult,
   review?: VerifiedActorRoll,
   strike?: StrikeDamage,
-  { reacting = false, savage }: { reacting?: boolean; savage?: SavageAttack } = {},
+  { reacting = false, savage, roll = rollFormulaWithFairness }: { reacting?: boolean; savage?: SavageAttack; roll?: (formula: string) => ReturnType<typeof rollFormulaWithFairness> } = {},
 ) {
   let damageChoice: ReturnType<typeof compareWeaponRolls>["choice"] | undefined;
   const proof: FairActionRollResult[] = [];
@@ -37,7 +37,7 @@ export function rollReviewedAction(
       stored = privateResults.length ? privateResults : undefined;
     }
     if (stored && !sameReviewedRolls(stored, steps)) return;
-    const results = stored ?? steps.map((resolutionRoll) => ({ resolutionRoll, ...rollFormulaWithFairness(resolutionRoll.formula) }));
+    const results = stored ?? steps.map((resolutionRoll) => ({ resolutionRoll, ...roll(resolutionRoll.formula) }));
     proof.push(...results);
     if (twice) {
       if (damageChoice) return;

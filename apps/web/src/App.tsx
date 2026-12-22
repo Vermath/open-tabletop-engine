@@ -97,6 +97,7 @@ import { roomKeyPermissions } from "@open-tabletop/core";
 import { useDungeonBuilder } from "./dungeon/control.js";
 import { sceneBackgroundChangePlan } from "./scene-background-calibration.js";
 import { ProfilePreferences } from "./profile-preferences.js";
+import { PushNotifications } from "./push-notifications.js";
 import { TextSizePreference } from "./text-size.js";
 import { saveScenePin } from "./scene-pin-client.js";
 import type { ActionMapPick } from "./action-map-target.js";
@@ -3337,7 +3338,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     members={snapshot.members} presences={snapshot.presences} scenes={snapshot.scenes}
     diceFormula={diceFormula} setDiceFormula={setDiceFormula} diceVisibility={diceVisibility} setDiceVisibility={setDiceVisibility}
     tables={blankCanvasDemoOpen || currentMember?.campaignId !== campaignId || snapshot.session?.user.id !== currentUserId ? undefined : snapshot.rollableTables}
-    canManageTables={hasPermission("campaign.update")} canWrite={hasPermission("chat.write")} canModerate={hasPermission("chat.moderate")} canRollDice={hasPermission("dice.roll")}
+    canManageTables={hasPermission("campaign.update")} canAuditDice={Boolean(liveMember) && canManagePartyRolls && hasPermission("actor.readPrivate")} canWrite={hasPermission("chat.write")} canModerate={hasPermission("chat.moderate")} canRollDice={hasPermission("dice.roll")}
     dice3dEnabled={dice3dEnabled} onToggleDice3d={toggleDice3d} notificationPreference={playPreferences.chatNotifications}
     connectionState={realtimeUiState} />
   const aiPanelElement = (
@@ -3583,6 +3584,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
               <div className="manage-card-grid">
                 {accountOpen && demoSessionPicker}
                 {profileUser && <ProfilePreferences key={profileUser.id} user={profileUser} sync={syncPreferences} localDemo={blankCanvasDemoOpen} onSave={saveProfilePreferences} />}
+                {profileUser && !blankCanvasDemoOpen && <PushNotifications key={profileUser.id} userId={profileUser.id} />}
                 {deviceSeat && <DeferredPanel label="device storage">
                   <LazyDeviceStoragePanel key={JSON.stringify([campaignId, currentUserId, deviceSeat.id, deviceSeat.role, deviceSeat.createdAt])}
                     seat={deviceSeat} apiBase={apiBase} campaignName={selectedCampaign?.name ?? "this campaign"} />

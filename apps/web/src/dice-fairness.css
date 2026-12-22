@@ -1,0 +1,11 @@
+.character-workspace > .fairness-dialog { width: min(38rem, 100%); font-variant-numeric: tabular-nums; }
+.fairness-dialog section { display: grid; gap: .55rem; }
+.fairness-dialog section > ul { padding: 0; list-style: none; }
+.fairness-dialog section > p { color: var(--muted); line-height: 1.5; }
+.fairness-row { display: grid; gap: .3rem; padding: .7rem 0; border-top: 1px solid var(--line); }
+.fairness-row header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem .75rem; }
+.fairness-row :is(time, small) { color: var(--muted); font-size: var(--type-small); }
+.fairness-row summary { padding-block: .5rem; cursor: pointer; }
+.fairness-row ol { display: grid; gap: .45rem; margin: 0; padding-left: 1.35rem; }
+.fairness-row ol small { display: block; line-height: 1.45; }
+.fairness-row > button { justify-self: start; }

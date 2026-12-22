@@ -72,7 +72,7 @@ describe("tool discovery", () => {
     for (const seat of [undefined, { ...player, active: false }, { ...player, userId: "someone-else" }]) {
       expect(ids({ ...input, seat })).toEqual([]);
     }
-    for (const tool of ["party-rolls", "table-display", "weather", "photo-map", "trace-map"]) {
+    for (const tool of ["dice-record", "party-rolls", "table-display", "weather", "photo-map", "trace-map"]) {
       expect(ids(input)).not.toContain("tool:" + tool);
     }
     const restricted = paletteDestinations({
@@ -91,6 +91,7 @@ describe("tool discovery", () => {
     for (const [query, target, mode] of [
       ["party checks", "party-rolls", "live"], ["TV", "table-display", "prep"], ["weather", "weather", "prep"],
       ["trace map", "trace-map", "prep"], ["straighten", "photo-map", "prep"], ["probability", "odds", "live"],
+      ["fairness", "dice-record", "live"],
     ] as const) {
       const command = filterPaletteCommands(commands, query)[0]!;
       command.open!();

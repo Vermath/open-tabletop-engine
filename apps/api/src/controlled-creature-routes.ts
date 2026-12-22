@@ -11,6 +11,7 @@ import {
 import { isRecord, opaqueHeaderText } from "./route-input.js";
 import { badRequest, forbidden, notFound, conflict } from "./route-errors.js";
 import { appendServerAuditLog, type ServerAuditLogInput } from "./server-audit.js";
+import { heldDiceConflict, spendHeldDice } from "./held-dice.js";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
 import {
   createEvent,
@@ -186,7 +187,8 @@ export function registerControlledCreatureRoutes(app: FastifyInstance, dependenc
       if (reviewedAction && "value" in reviewedAction) {
         const activeCombat = store.state.combats.find((candidate) => candidate.campaignId === request.params.campaignId && candidate.active);
         const mismatch = reviewedRollConflict(store.state, request.params.campaignId, reviewedAction.value, activeCombat);
-        if (mismatch) return conflict(reply, mismatch);
+        const spent = mismatch ?? heldDiceConflict(store, request.params.campaignId, userId, parsed.request.originatingAction!.preparedPreviewKey);
+        if (spent) return conflict(reply, spent);
       }
 
       let nextState = structuredClone(store.state);
@@ -195,6 +197,7 @@ export function registerControlledCreatureRoutes(app: FastifyInstance, dependenc
         try {
           appliedAction = applyPreparedControlledCreatureAction(nextState, request.params.campaignId, userId, reviewedAction.value);
           nextState = appliedAction.state;
+          spendHeldDice({ state: nextState }, request.params.campaignId, userId, parsed.request.originatingAction!.preparedPreviewKey);
         } catch (error) {
           return conflict(reply, error instanceof Error ? error.message : "Prepared D&D action could not be committed");
         }

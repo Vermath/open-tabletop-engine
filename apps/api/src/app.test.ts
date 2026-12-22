@@ -148,6 +148,8 @@ function classifyMcpRouteSurface(method: string, path: string): { tools?: string
   if (path.endsWith("/dnd/settlement")) return { excluded: "human_confirmed_inventory_commerce" };
   if (path.endsWith("/area-spells") || path.endsWith("/combat-zones")) return { excluded: "human_confirmed_rules_lifecycle" };
   if (path.endsWith("/opportunity-attacks")) return { excluded: "human_confirmed_rules_lifecycle" };
+  if (path.startsWith("/api/v1/notifications/push")) return { excluded: "caller_browser_notifications" };
+  if (path.includes("/dice-fairness")) return { excluded: "gm_dice_oversight" };
   if (path.includes("/party-roll-requests")) return { excluded: "gm_requested_player_roll" };
   if (path.endsWith("/detection")) return { excluded: "private_owner_and_gm_detection" };
   if (path.endsWith("/party-rest")) return { excluded: "private_owner_and_gm_party_rest" };
@@ -12180,6 +12182,13 @@ describe("api", () => {
         payload: { action: "apply", id: "missing-area-spell", expectedUserId: "usr_demo_gm", expectedUpdatedAt: "2026-05-01T00:00:00.000Z" } },
       { method: "POST", url: "/api/v1/campaigns/camp_demo/opportunity-attacks", headers: { "idempotency-key": "auth-matrix-opportunity" },
         payload: { action: "apply", id: "missing-opportunity", expectedUserId: "usr_demo_gm", expectedUpdatedAt: "2026-05-01T00:00:00.000Z" } },
+      { method: "GET", url: "/api/v1/notifications/push" },
+      { method: "POST", url: "/api/v1/notifications/push", payload: { endpoint: "https://fcm.googleapis.com/x", topics: { turns: true, rolls: true, sessions: true }, senderKey: "A".repeat(87), keys: { p256dh: "A".repeat(87), auth: "A".repeat(22) } } },
+      { method: "DELETE", url: "/api/v1/notifications/push/push_missing" },
+      { method: "POST", url: "/api/v1/notifications/push/push_missing/test" },
+      { method: "GET", url: "/api/v1/campaigns/camp_demo/dice-fairness" },
+      { method: "POST", url: "/api/v1/campaigns/camp_demo/dice-fairness/missing-review/release", headers: { "idempotency-key": "auth-matrix-dice" },
+        payload: { expectedUpdatedAt: "2026-05-01T00:00:00.000Z" } },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/party-roll-requests/choices" },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/tokens/tok_valen/detection" },
       { method: "POST", url: "/api/v1/campaigns/camp_demo/party-rest", headers: { "idempotency-key": "auth-matrix-rest" },
@@ -12672,6 +12681,9 @@ describe("api", () => {
     }
 
     const observerMutationOutcomeExceptions = new Map<string, string>([
+      ["POST /api/v1/notifications/push", "self-service browser notification address"],
+      ["DELETE /api/v1/notifications/push/{subscriptionId}", "self-service browser notification removal"],
+      ["POST /api/v1/notifications/push/{subscriptionId}/test", "self-service browser notification test"],
       ["POST /api/v1/auth/logout", "self-service session lifecycle"],
       ["POST /api/v1/auth/session/upgrade-cookie", "browser-only self-service credential transport; authenticated and stale-user cases are covered by focused integration tests"],
       ["POST /api/v1/auth/session/upgrade-cookie/confirm", "browser-only self-service credential transport; authenticated and stale-user cases are covered by focused integration tests"],
@@ -12725,6 +12737,7 @@ describe("api", () => {
       ["GET /api/v1/auth/session", "self-service bearer-session inspection"],
       ["GET /api/v1/auth/profile", "self-service profile inspection"],
       ["GET /api/v1/auth/mfa", "self-service bearer-session MFA state"],
+      ["GET /api/v1/notifications/push", "self-service browser notification settings"],
       ["GET /api/v1/auth/sessions", "self-service bearer-session listing"],
       ["GET /api/v1/assets/{assetId}/blob", "blob fixture lacks backing local object"],
       ["GET /api/v1/journal/{entryId}", "fixture is GM-only and deliberately hidden with not found"],
@@ -12761,6 +12774,7 @@ describe("api", () => {
       ["GET /api/v1/ai/memory/{factId}", "AI memory details require AI memory permission"],
       ["GET /api/v1/campaigns/{campaignId}/ai/tool-calls", "AI tool calls require AI proposal permission"],
       ["GET /api/v1/campaigns/{campaignId}/content-imports", "content import roster requires campaign update"],
+      ["GET /api/v1/campaigns/{campaignId}/dice-fairness", "the dice record requires combat management"],
       ["GET /api/v1/campaigns/{campaignId}/archive-import-operations", "archive import recovery requires campaign update"],
       ["GET /api/v1/campaigns/{campaignId}/archive-import-operations/{operationId}/preview", "archive import recovery preview requires campaign update"],
       ["GET /api/v1/campaigns/{campaignId}/dnd/custom-content", "custom content authoring requires campaign update"],
@@ -13153,6 +13167,9 @@ describe("api", () => {
     const privilegedCampaignMutationExpectedStatuses = new Map<string, number>([
       ["POST /api/v1/campaigns/{campaignId}/systems/{systemId}/binding", 404], // The D&D fixture is not a declarative installation.
       ["DELETE /api/v1/auth/sessions/{sessionId}", 404],
+      ["POST /api/v1/notifications/push", 400], // Self-service; the sample key is not a point on the curve.
+      ["DELETE /api/v1/notifications/push/{subscriptionId}", 404],
+      ["POST /api/v1/notifications/push/{subscriptionId}/test", 404],
       ["POST /api/v1/organization/invites", 201],
       ["POST /api/v1/campaigns/{campaignId}/world-records", 201],
       ["POST /api/v1/campaigns/{campaignId}/world-relations", 201],
@@ -13186,6 +13203,7 @@ describe("api", () => {
       ["POST /api/v1/campaigns/{campaignId}/area-spells", 404],
       ["POST /api/v1/campaigns/{campaignId}/combat-zones", 404],
       ["POST /api/v1/campaigns/{campaignId}/opportunity-attacks", 404],
+      ["POST /api/v1/campaigns/{campaignId}/dice-fairness/{reviewId}/release", 404],
       ["POST /api/v1/campaigns/{campaignId}/party-roll-requests", 400], // The requested character does not exist.
       ["POST /api/v1/campaigns/{campaignId}/tokens/{tokenId}/detection", 409],
       ["POST /api/v1/combats/{combatId}/actions/{actionId}/defense", 409],
@@ -16622,7 +16640,7 @@ describe("api", () => {
       expect(baneSpell.json().item).toEqual(expect.objectContaining({ name: "Bane", data: expect.objectContaining({ penaltyFormula: "1d4", save: { ability: "charisma" } }) }));
       expect(baneSpell.json().sheet.quickRolls).toEqual(
         expect.arrayContaining([
-          expect.objectContaining({ id: `spell-${baneSpell.json().item.id}-effect`, label: "Bane Effect", formula: "1d4", metadata: expect.objectContaining({ effectType: "penalty", save: { ability: "charisma", dc: 13 } }) })
+          expect.objectContaining({ id: `spell-${baneSpell.json().item.id}-effect`, label: "Bane Effect", formula: "0", metadata: expect.objectContaining({ boostSpellId: "bane", save: { ability: "charisma", dc: 13 } }) })
         ])
       );
       const colorSpraySpell = await srd.addEntry(criminalOrc.json().actor.id, "color-spray");
@@ -17272,12 +17290,12 @@ describe("api", () => {
         payload: { rollId: baneEffectRollId }
       });
       expect(baneEffectRoll.statusCode).toBe(200);
-      expect(baneEffectRoll.json().quickRoll).toEqual(expect.objectContaining({ id: baneEffectRollId, formula: "1d4", metadata: expect.objectContaining({ effectType: "penalty", save: { ability: "charisma", dc: 13 } }) }));
-      expect(baneEffectRoll.json().chat.body).toContain("SRD Criminal Orc Wizard Bane Effect: 1d4");
+      expect(baneEffectRoll.json().quickRoll).toEqual(expect.objectContaining({ id: baneEffectRollId, formula: "0", metadata: expect.objectContaining({ boostSpellId: "bane", save: { ability: "charisma", dc: 13 } }) }));
+      expect(baneEffectRoll.json().chat.body).toContain("SRD Criminal Orc Wizard Bane Effect: 0");
 
       const baneEffectUse = await srd.roll(criminalOrc.json().actor.id, { rollId: baneEffectRollId, consumeResources: true }, authHeaders);
       expect(baneEffectUse.statusCode).toBe(200);
-      expect(baneEffectUse.json().quickRoll).toEqual(expect.objectContaining({ id: baneEffectRollId, formula: "1d4", metadata: expect.objectContaining({ effectType: "penalty", save: { ability: "charisma", dc: 13 } }) }));
+      expect(baneEffectUse.json().quickRoll).toEqual(expect.objectContaining({ id: baneEffectRollId, formula: "0", metadata: expect.objectContaining({ boostSpellId: "bane", save: { ability: "charisma", dc: 13 } }) }));
       expect(baneEffectUse.json().usage).toEqual(expect.objectContaining({ systemId: "dnd-5e-srd", slotLevel: 1 }));
       expect(baneEffectUse.json().usage.consumed).toEqual([{ type: "spellSlot", key: "level1", label: "Level 1 Spell Slot", amount: 1, remaining: 1 }]);
       expect(store.state.actors.find((actor) => actor.id === criminalOrc.json().actor.id)?.data.spellSlots).toEqual(

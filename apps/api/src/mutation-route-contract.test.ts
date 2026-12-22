@@ -31,6 +31,7 @@ const EXEMPTIONS: readonly ExemptionRule[] = [
   { pattern: /^\/api\/v1\/campaigns\/:[^/]+\/library-copy\/preview$/, reason: "local review of authorized records with no persistence or replay" },
   { pattern: /^\/api\/v1\/mcp$/, reason: "MCP transport; invoked domain tools own their mutation contracts" },
   { pattern: /^\/api\/v1\/auth\//, reason: "caller identity/session lifecycle, not campaign shared state" },
+  { pattern: /^\/api\/v1\/notifications\/push(?:\/|$)/, reason: "caller's own browser address, replaced or removed by its stable ID; not campaign shared state" },
   { pattern: /^\/api\/v1\/organization\/session$/, reason: "caller-local active-workspace selection" },
   { pattern: /^\/api\/v1\/admin\/auth\/test-connection$/, reason: "read-only external identity connectivity probe with append-only audit" },
   { pattern: /^\/api\/v1\/admin\/storage\/restore-drill$/, reason: "read-only copied-backup verification drill with append-only audit" },
@@ -231,7 +232,7 @@ describe("non-AI mutation route contract", () => {
   const centralDescriptors = extractCentralGuardDescriptors(appSource);
 
   it("keeps the current mutation inventory explicit and classified", () => {
-    expect(routes).toHaveLength(297);
+    expect(routes).toHaveLength(301);
     for (const { name, mutations } of routeSources) {
       expect(routes.filter((route) => route.sourceName === name), name).toHaveLength(mutations);
     }

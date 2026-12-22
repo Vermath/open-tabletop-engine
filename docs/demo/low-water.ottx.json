@@ -5607,6 +5607,9 @@
     "partyRollRequests": [],
     "areaSpells": [],
     "combatZones": [],
+    "diceReviews": [],
+    "pushSubscriptions": [],
+    "pushKeys": [],
     "opportunityAttacks": [],
     "tableRules": [
       {

@@ -50,6 +50,8 @@ const inventory = {
   "area-spell-routes.ts": [0, 1],
   "combat-zone-routes.ts": [0, 1],
   "opportunity-attack-routes.ts": [0, 1],
+  "dice-fairness-routes.ts": [1, 1],
+  "push-notification-routes.ts": [1, 3],
   "party-roll-routes.ts": [1, 2],
   "party-rest-routes.ts": [0, 1],
   "player-preview-routes.ts": [1, 0],

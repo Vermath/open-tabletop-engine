@@ -1,3 +1,4 @@
+import { receiptBody } from "./receipt-body.js";
 import type { FastifyRequest } from "fastify";
 import type { StateStore } from "./store.js";
 
@@ -34,7 +35,7 @@ export function createPreparedPreviewReader(
       return { reason: "unavailable or expired" };
     }
     try {
-      const value: unknown = JSON.parse(record.responseBody);
+      const value: unknown = JSON.parse(receiptBody(record));
       if (record.actorReview !== undefined && isRecord(value)) {
         value.preparation = JSON.parse(record.actorReview) as unknown;
       }

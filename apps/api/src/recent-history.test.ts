@@ -4,6 +4,8 @@ import { join } from "node:path";
 import {
   emptyState,
   seedState,
+  type Combat,
+  type CombatAction,
   type Dnd5eSrdPendingAdvancement,
   type DndRulesMutation,
   type EngineState,
@@ -11,7 +13,8 @@ import {
 } from "@open-tabletop/core";
 import { describe, expect, it } from "vitest";
 import { buildApp } from "./app.js";
-import { rememberAdvancement, rememberIdempotencyRecord, rememberRulesMutation } from "./recent-history.js";
+import { packReceiptBody, receiptBody } from "./receipt-body.js";
+import { combatBeforeMutation, rememberAdvancement, rememberIdempotencyRecord, rememberRulesMutation, settleCombatActions } from "./recent-history.js";
 import { SqliteStateStore } from "./sqlite-store.js";
 import { FileStateStore } from "./store.js";
 
@@ -42,9 +45,9 @@ function receipt(key: string): IdempotencyRecord {
 }
 
 function fill(state: EngineState, extra = 0): void {
-  state.dndRulesMutations = Array.from({ length: 1_000 + extra }, (_, index) => mutation(String(index)));
+  state.dndRulesMutations = Array.from({ length: 250 + extra }, (_, index) => mutation(String(index)));
   state.pendingAdvancements = Array.from({ length: 500 + extra }, (_, index) => draft(String(index)));
-  state.idempotencyRecords = Array.from({ length: 1_000 + extra }, (_, index) => receipt(String(index)));
+  state.idempotencyRecords = Array.from({ length: 500 + extra }, (_, index) => receipt(String(index)));
 }
 
 function append(state: EngineState, key: string): void {
@@ -55,9 +58,9 @@ function append(state: EngineState, key: string): void {
 }
 
 function expectNewest(state: EngineState, keys: string[]): void {
-  expect(state.dndRulesMutations).toHaveLength(1_000);
+  expect(state.dndRulesMutations).toHaveLength(250);
   expect(state.pendingAdvancements).toHaveLength(500);
-  expect(state.idempotencyRecords).toHaveLength(1_000);
+  expect(state.idempotencyRecords).toHaveLength(500);
   expect(state.dndRulesMutations.slice(0, keys.length).map((row) => row.preparedPreviewKey)).toEqual(keys);
   expect(state.pendingAdvancements.slice(0, keys.length).map((row) => row.actorId)).toEqual(keys);
   expect(state.idempotencyRecords.slice(0, keys.length).map((row) => row.key)).toEqual(keys);
@@ -70,9 +73,78 @@ describe("bounded durable histories", () => {
     append(state, "a");
     append(state, "b");
     expectNewest(state, ["b", "a", "0", "1"]);
-    expect(state.dndRulesMutations.at(-1)?.preparedPreviewKey).toBe("997");
+    expect(state.dndRulesMutations.at(-1)?.preparedPreviewKey).toBe("247");
     expect(state.pendingAdvancements.at(-1)?.actorId).toBe("497");
-    expect(state.idempotencyRecords.at(-1)?.key).toBe("997");
+    expect(state.idempotencyRecords.at(-1)?.key).toBe("497");
+  });
+
+  it("keeps a busy table from pushing out another table's undo or receipts", () => {
+    const state = emptyState();
+    const quiet = { ...mutation("quiet"), campaignId: "quiet" };
+    state.dndRulesMutations = [quiet];
+    const kept = { ...receipt("quiet"), path: "/api/v1/campaigns/quiet/table" };
+    const oldest = { ...receipt("busy"), path: "/api/v1/campaigns/busy/table" };
+    state.idempotencyRecords = [oldest, kept];
+    for (let index = 0; index < 501; index += 1) {
+      append(state, "row-" + index);
+      rememberIdempotencyRecord(state, { ...oldest, key: "busy-" + index });
+    }
+    expect(state.dndRulesMutations).toContainEqual(quiet);
+    expect(state.dndRulesMutations).toHaveLength(251);
+    expect(state.idempotencyRecords).toContainEqual(kept);
+    expect(state.idempotencyRecords).not.toContainEqual(oldest);
+  });
+
+  it("stores large receipts compactly and returns the same bytes", () => {
+    const body = JSON.stringify({ rows: Array.from({ length: 400 }, (_, id) => ({ id, name: "Vael’s blade" })) });
+    const packed = packReceiptBody(body);
+    expect(packed.responseEncoding).toBe("deflate");
+    expect(packed.responseBody.length).toBeLessThan(body.length / 3);
+    expect(receiptBody(packed)).toBe(body);
+    expect(packReceiptBody("{}")).toEqual({ responseBody: "{}" });
+  });
+
+  it("keeps a long fight small and still restores the request an undo touched", () => {
+    const sheet = { notes: "x".repeat(5_000) };
+    const action = (id: string, status: CombatAction["status"] = "pending_gm"): CombatAction => ({
+      id, campaignId, combatId: "fight", actorId: "hero", actorName: "Hero", requestedByUserId: gm, status, rollId: "roll", actionLabel: "Strike",
+      targetActorIds: ["foe"], applyEffect: true, consumeResources: true, expectedActorUpdatedAt: { hero: tiedAt }, rolls: [],
+      resolution: { action: { metadata: { strike: true } }, usage: sheet, actorUpdates: [{ actorId: "hero", before: sheet, after: sheet }], itemUpdates: [] },
+      actorUpdates: [{ actorId: "hero", before: sheet, after: sheet }], itemUpdates: [], ...times,
+    });
+    const state = emptyState();
+    const combat: Combat = { id: "fight", campaignId, active: true, round: 1, turnIndex: 0, combatants: [], actions: [action("waiting")], ...times };
+    state.combats = [combat];
+    let undone: Combat | undefined;
+    for (let index = 0; index < 60; index += 1) {
+      const pending = action("strike-" + index);
+      combat.actions = [...combat.actions!, pending];
+      const before = structuredClone(combat);
+      pending.status = "confirmed";
+      const saved = rememberRulesMutation(state, {
+        kind: "action", campaignId, preparedPreviewKey: "strike", committedByUserId: gm,
+        roots: { actors: [], items: [], combat: { combatId: combat.id, before, afterRevision: tiedAt } },
+      });
+      settleCombatActions(combat);
+      expect(saved.roots.combat!.before.actions?.map((row) => row.id)).toEqual([pending.id]);
+      undone = combatBeforeMutation(saved.roots.combat!, combat);
+    }
+    expect(combat.actions).toHaveLength(26);
+    expect(combat.olderConfirmedActions).toBe(35);
+    expect(combat.actions![0]).toEqual(action("waiting"));
+    expect(JSON.stringify(combat).length).toBeLessThan(60_000);
+    expect(undone!.actions).toHaveLength(26);
+    expect(undone!.actions!.at(-1)).toEqual(action("strike-59"));
+
+    // A submitted request disappears when its submission is undone.
+    const before = structuredClone(combat);
+    combat.actions = [...combat.actions!, action("late")];
+    const submitted = rememberRulesMutation(state, {
+      kind: "action", campaignId, preparedPreviewKey: "late", committedByUserId: gm,
+      roots: { actors: [], items: [], combat: { combatId: combat.id, before, afterRevision: tiedAt } },
+    });
+    expect(submitted.roots.combat!.before.actions).toEqual([]);
+    expect(combatBeforeMutation(submitted.roots.combat!, combat)).toEqual(before);
   });
 
   it("supersedes a receipt only for the original caller, method and key", () => {
@@ -101,7 +173,7 @@ describe("bounded durable histories", () => {
       rememberAdvancement(store.state, revised);
       const nextDraft = { ...draft("498"), request: { className: "Paladin" } };
       rememberAdvancement(store.state, nextDraft);
-      const refreshed = { ...receipt("999"), responseBody: '{"revision":2}' };
+      const refreshed = { ...receipt("499"), responseBody: '{"revision":2}' };
       rememberIdempotencyRecord(store.state, refreshed);
       store.save();
       append(store.state, "a");
@@ -142,9 +214,9 @@ describe("bounded durable histories", () => {
       expect(() => store.flush()).toThrow(/receipt failed/);
       store.restoreDurableState();
       expectNewest(store.state, ["0", "1"]);
-      expect(store.state.dndRulesMutations.at(-1)?.preparedPreviewKey).toBe("999");
+      expect(store.state.dndRulesMutations.at(-1)?.preparedPreviewKey).toBe("249");
       expect(store.state.pendingAdvancements.at(-1)?.actorId).toBe("499");
-      expect(store.state.idempotencyRecords.at(-1)?.key).toBe("999");
+      expect(store.state.idempotencyRecords.at(-1)?.key).toBe("499");
     } finally {
       store.close();
       rmSync(directory, { recursive: true, force: true });

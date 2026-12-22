@@ -9,6 +9,7 @@ import { resolveSpellStrikes, validateStrikeRulings } from "./area-spell-strikes
 import { syncDnd5eSrdResolvedConditionToCombat } from "./combat-actor-sync.js";
 import { resolveDamageBatch, type DamageBatchHit } from "./dnd-damage-batch.js";
 import { rollFormulaWithFairness } from "./fair-dice.js";
+import { heldDice } from "./held-dice.js";
 import { hashStableJson } from "./stable-json.js";
 import type { StateStore } from "./store.js";
 
@@ -23,7 +24,7 @@ export interface AreaResolution {
 
 /** Cache each actual die by its job in this cast. Changing a cover ruling or
  * checking the result after a restart must not generate a different save. */
-export function castDice(entry: Pick<StoredAreaSpell, "campaignId" | "dice">, userId: string, applyingReview: boolean, refreshChanged = false) {
+export function castDice(entry: Pick<StoredAreaSpell, "campaignId" | "dice">, userId: string, applyingReview: boolean, refreshChanged = false, rollFair = rollFormulaWithFairness as (formula: string) => ReturnType<typeof rollFormulaWithFairness>) {
   const dice = [...entry.dice];
   const used: DiceRoll[] = [];
   function recordRoll(key: string, actor: Actor | undefined, formula: string, label: string) {
@@ -36,7 +37,7 @@ export function castDice(entry: Pick<StoredAreaSpell, "campaignId" | "dice">, us
     }
     if (!record) {
       if (applyingReview) throw changedSpell();
-      const { rolled, fairness } = rollFormulaWithFairness(formula);
+      const { rolled, fairness } = rollFair(formula);
       const value: DiceRoll = createTimestamped("roll", {
         campaignId: entry.campaignId, actorId: actor?.id, userId, formula, label: label.slice(0, 160),
         terms: rolled.terms, total: rolled.total, fairness, visibility: "whisper" as const,
@@ -126,7 +127,9 @@ export function resolveAreaSpell(
 ): AreaResolution {
   validateRulings(entry.review, rulings);
   const { caster, inventory, reactors, review } = context;
-  const rolls = castDice(entry, userId, applyingReview);
+  // A withdrawn cast keeps its dice for this caster's next one.
+  const held = entry.dice.length ? undefined : heldDice(store, { actor: caster, purpose: "area-spell" });
+  const rolls = castDice(entry, userId, applyingReview, false, held?.roll);
   const { roll, used, dice } = rolls;
   const result: AreaSpellResult = { countered: false, attempts: [], impacts: [] };
   const changed = new Map<string, Actor>();

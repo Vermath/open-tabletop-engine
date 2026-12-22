@@ -419,7 +419,7 @@ export function CombatPanel(props: RewardControls & { campaignId: string; curren
                 <article className="operator-item admin-item" key={combat.id}>
                   <strong>Round {combat.round}</strong>
                   <span>{formatDateTime(combat.updatedAt)}</span>
-                  <p>{combat.combatants.length} combatants, {combat.combatants.filter((combatant) => combatant.defeated).length} defeated, {combat.actions?.filter((action) => action.status === "confirmed").length ?? 0} confirmed actions, {combat.rewards?.length ?? 0} reward records</p>
+                  <p>{combat.combatants.length} combatants, {combat.combatants.filter((combatant) => combatant.defeated).length} defeated, {(combat.olderConfirmedActions ?? 0) + (combat.actions?.filter((action) => action.status === "confirmed").length ?? 0)} confirmed actions, {combat.rewards?.length ?? 0} reward records</p>
                   {props.canAwardRewards && <EncounterRewards combat={combat} controls={props} />}
                   {(combat.rewards?.length ?? 0) > 0 && <p>{combat.rewards!.map(combatRewardSummary).join("; ")}</p>}
                 </article>
