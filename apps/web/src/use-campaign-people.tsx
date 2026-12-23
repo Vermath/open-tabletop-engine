@@ -182,18 +182,6 @@ export function useCampaignPeople(options: CampaignPeopleOptions) {
   function renderCampaignPeople({ selectedCampaign, hasPermission }: CampaignPeoplePanelData) {
     return (
       <>
-        <DeferredPanel label="campaign members">
-          <LazyCampaignMembersPanel
-            campaignId={campaignId}
-            currentUserId={currentUserId}
-            members={snapshot.members}
-            canManage={hasPermission("campaign.update")}
-            onMemberUpdated={(member) => setSnapshot((current) => ({ ...current, members: current.members.map((candidate) => candidate.id === member.id ? member : candidate) }))}
-            onMemberRemoved={(memberId) => setSnapshot((current) => ({ ...current, members: current.members.filter((candidate) => candidate.id !== memberId) }))}
-            onRefresh={async () => { await refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }); }}
-            onStatus={setStatus}
-          />
-        </DeferredPanel>
         {(hasPermission("campaign.update") || canManageActiveOrganization) && (
           <form
             className="account-box"
@@ -202,7 +190,7 @@ export function useCampaignPeople(options: CampaignPeopleOptions) {
               createInvite().catch(reportError);
             }}
           >
-            <div className="section-title">Invites</div>
+            <div className="section-title">Invite someone</div>
             <input aria-label="Invite email" type="email" autoComplete="email" value={inviteEmail} placeholder="player@example.com" onChange={(event) => setInviteEmail(event.target.value)} />
             <select aria-label="Invite role" value={inviteRole} onChange={(event) => setInviteRole(event.target.value as UserRole)}>
               <option value="player">Player</option>
@@ -210,7 +198,7 @@ export function useCampaignPeople(options: CampaignPeopleOptions) {
               <option value="assistant_gm">Assistant GM</option>
               <option value="gm">GM</option>
             </select>
-            <button className="ghost-button wide" type="submit" disabled={inviteBusy}>
+            <button className="primary-button wide" type="submit" disabled={inviteBusy}>
               <UserPlus size={16} /> Invite
             </button>
             {inviteAcceptUrl && (
@@ -235,6 +223,18 @@ export function useCampaignPeople(options: CampaignPeopleOptions) {
             )}
           </form>
         )}
+        <DeferredPanel label="campaign members">
+          <LazyCampaignMembersPanel
+            campaignId={campaignId}
+            currentUserId={currentUserId}
+            members={snapshot.members}
+            canManage={hasPermission("campaign.update")}
+            onMemberUpdated={(member) => setSnapshot((current) => ({ ...current, members: current.members.map((candidate) => candidate.id === member.id ? member : candidate) }))}
+            onMemberRemoved={(memberId) => setSnapshot((current) => ({ ...current, members: current.members.filter((candidate) => candidate.id !== memberId) }))}
+            onRefresh={async () => { await refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }); }}
+            onStatus={setStatus}
+          />
+        </DeferredPanel>
         {selectedCampaign && (
           <DeferredPanel label="ownership transfer">
             <LazyCampaignOwnershipTransfer

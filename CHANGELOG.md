@@ -7,6 +7,7 @@ All notable OpenTabletop Engine release-track changes are recorded here. Release
 - Rebuilt the character creator. It now fills the screen with one page per decision, a list of steps you can open in any order, and a live sheet that shows Armor Class, Hit Points, saves, attacks and skills as you choose. Classes, species, backgrounds, feats, skills, weapon masteries and spells explain what they do. Species, background and scores start on picks that suit the class.
 - Starting combat includes everyone players can see on the map, with portraits. Pick two or more tokens first to start with just those.
 - AI Studio's Review, Memory and Activity pages use plain language, show what each result changes and say what to do when they're empty.
+- Manage → People starts with invites and members. The Encounter Builder has roomier fields.
 - Fixed a see-through character sheet, map tools covering the Assets button, a misshapen auto-approve switch on phones and hard-to-see button icons.
 - Shrink the sidebar to icons or drag it to any width, and fold away the map tools. Press `[` for the sidebar and `]` for the inspector. The table remembers your choice.
 - AI Studio shows each step while it works, then the result, with buttons to open it, undo it or try again.

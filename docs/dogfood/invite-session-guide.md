@@ -15,7 +15,7 @@ Use the address of your running server. A link beginning with `localhost` or `12
 
 If setup stopped after you requested a starter invite, choose **Retry Campaign Setup**. The server may have saved the invitation even if its one-time link never reached you.
 
-As campaign GM, you can replace a lost link without workspace admin access. In **Manage → People → Invites**, search for the player’s email and check the campaign and role. On the matching **pending** row, choose **Revoke invite** and wait for **revoked**. Enter the email and role again, choose **Invite**, then **Copy link** and send the new link privately. If the player already accepted, ask them to sign in instead.
+As campaign GM, you can replace a lost link without workspace admin access. In **Manage → People → Invite someone**, search for the player’s email and check the campaign and role. On the matching **pending** row, choose **Revoke invite** and wait for **revoked**. Enter the email and role again, choose **Invite**, then **Copy link** and send the new link privately. If the player already accepted, ask them to sign in instead.
 
 ### Desktop hosts
 

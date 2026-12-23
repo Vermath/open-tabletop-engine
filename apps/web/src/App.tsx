@@ -3420,10 +3420,10 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
               </div>
             )}
             {activeManageCategory === "people" && (
-              <div className="manage-card-grid">
+              <div className="manage-card-grid manage-people-grid">
+                {renderCampaignPeople({ selectedCampaign, hasPermission })}
                 {currentMember && ["owner", "gm", "assistant_gm"].includes(currentMember.role) && hasPermission("actor.update") && hasPermission("token.update") && <CharacterClaimPanel key={campaignId + currentUserId} campaignId={campaignId} managing snapshot={snapshot} onChoose={(option, key) => chooseCharacter(option, key, true)} />}
                 {characterTransferPanel}
-                {renderCampaignPeople({ selectedCampaign, hasPermission })}
                 {renderJoinDrawer(reportError, personalNotes.temporaryNotebook)}
               </div>
             )}

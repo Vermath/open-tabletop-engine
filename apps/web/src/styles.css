@@ -3441,7 +3441,8 @@ a[href]:focus-visible,
   border-radius: 999px;
   color: var(--paper);
   background: var(--surface-0);
-  text-transform: uppercase;
+  font-size: var(--type-small);
+  text-transform: capitalize;
 }
 
 .status-pill::before {
@@ -3455,7 +3456,7 @@ a[href]:focus-visible,
 }
 
 .status-pill.completed::before {
-  content: "OK";
+  content: "✓";
 }
 
 .status-pill.failed {
@@ -3473,7 +3474,7 @@ a[href]:focus-visible,
 }
 
 .status-pill.running::before {
-  content: "...";
+  content: "…";
 }
 
 .metric-row,
@@ -11035,6 +11036,16 @@ a:focus-visible {
   font-size: var(--type-small);
 }
 
+.encounter-search input,
+.encounter-compose > label input {
+  min-height: 36px;
+  padding-inline: 10px;
+}
+
+.encounter-party-heading .button-row {
+  display: flex;
+}
+
 .encounter-search span {
   display: inline-flex;
   align-items: center;
@@ -14635,6 +14646,8 @@ textarea:focus-visible, summary:focus-visible, a:focus-visible,
 
 .manage-card-grid { align-items: start; gap: 18px; }
 .manage-card-grid > .account-box { padding: 16px; background: var(--surface-1); }
+.member-search { display: grid; gap: 6px; }
+.member-search input { min-height: 36px; padding-inline: 10px; }
 .manage-campaign-grid { grid-template-columns: minmax(0, 1fr) minmax(290px, 0.85fr); grid-template-rows: auto auto; max-width: 1080px; }
 .manage-campaign-grid > .campaign-create { grid-column: 1; grid-row: 2; }
 .manage-campaign-grid > .campaign-settings { grid-column: 1; grid-row: 1; padding: 0; border: 0; background: transparent; }
