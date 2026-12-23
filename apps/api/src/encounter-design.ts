@@ -151,13 +151,19 @@ function monsterActorData(systemId: string, threat: EncounterThreat): Record<str
 
 interface Footprint { x: number; y: number; width: number; height: number }
 
+/** How far from its mark a creature may stand, in cells. Keeps a huge scene with a tiny grid quick to search. */
+const placementReach = 40;
+
 /** The clear cells nearest a mark, biggest creatures first so they are not crowded out. */
 function placeNear(scene: Scene, mark: { x: number; y: number }, cells: number, taken: Footprint[]): Footprint | undefined {
   const size = sceneGridSize(scene);
   const side = cells * size;
+  const from = (center: number) => Math.max(0, Math.floor(center / size) - placementReach) * size;
+  const right = Math.min(scene.width, mark.x + placementReach * size);
+  const bottom = Math.min(scene.height, mark.y + placementReach * size);
   let best: { slot: Footprint; distance: number } | undefined;
-  for (let y = 0; y + side <= scene.height; y += size) {
-    for (let x = 0; x + side <= scene.width; x += size) {
+  for (let y = from(mark.y); y + side <= bottom; y += size) {
+    for (let x = from(mark.x); x + side <= right; x += size) {
       const distance = (x + side / 2 - mark.x) ** 2 + (y + side / 2 - mark.y) ** 2;
       if (best && distance >= best.distance) continue;
       if (taken.some((other) => x < other.x + other.width && other.x < x + side && y < other.y + other.height && other.y < y + side)) continue;

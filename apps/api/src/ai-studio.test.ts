@@ -17,13 +17,13 @@ afterEach(() => {
 
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 
-function table(output = "", painted: Promise<void> = Promise.resolve()) {
+function table(output = "", painted: Promise<void> = Promise.resolve(), thinking: () => void = () => undefined) {
   const store = new MemoryStateStore();
   const requests: AiProviderRequest[] = [];
   const files = new Set<string>();
   const aiProvider: AiProvider = {
     id: "studio-test", label: "Studio test",
-    async *stream(input) { requests.push(input); yield { type: "message.completed", content: output }; },
+    async *stream(input) { requests.push(input); thinking(); yield { type: "message.completed", content: output }; },
     listModels: async () => [
       { id: "flagship", name: "Flagship", description: "Most capable.", isDefault: true },
       { id: "quick", name: "Quick", description: "Faster.", isDefault: false },
@@ -117,6 +117,57 @@ describe("AI Studio", () => {
       expect(reverted.statusCode, reverted.body).toBe(200);
       expect(store.state.tokens.some((token) => token.sceneId === result.scene.id)).toBe(false);
       expect(store.state.actors.some((actor) => actor.name === "Ogre")).toBe(false);
+    } finally { await close(); }
+  });
+
+  it("tells the model only about characters its context may include", async () => {
+    const { store, requests, campaign, send, close } = table(design());
+    try {
+      store.state.actors.find((actor) => actor.id === "act_valen")!.data.level = 17;
+      const ask = async (partyActorIds?: string[]) => {
+        const response = await send("POST", "campaigns/camp_demo/ai/encounter-design", { prompt: "A bridge", ...(partyActorIds ? { partyActorIds } : {}) });
+        expect(response.statusCode, response.body).toBe(200);
+        return { result: response.json() as DesignResult, prompt: requests.at(-1)!.messages[0]!.content };
+      };
+      expect((await ask(["act_valen"])).prompt).toContain("1 characters, levels 17");
+      campaign().aiPolicy = { enabled: true, status: "enabled", contextScopes: ["public"], providerTransmissionDisclosure: "Public only.", retentionDays: 30, revision: 1 };
+      for (const partyActorIds of [undefined, ["act_valen"]]) {
+        const { prompt } = await ask(partyActorIds);
+        expect(prompt).toContain("Party: unknown");
+        expect(prompt).not.toMatch(/levels .*17/);
+      }
+      expect(drafted((await ask(["act_valen"])).result).tokens.some((token) => token.actorId === "act_valen")).toBe(true);
+    } finally { await close(); }
+  });
+
+  it("leaves out a character that lost its approval or was removed while the model worked", async () => {
+    let change = () => {};
+    const { store, campaign, send, close } = table(design(), undefined, () => change());
+    try {
+      const placed = async () => {
+        const response = await send("POST", "campaigns/camp_demo/ai/encounter-design", { prompt: "A bridge", partyActorIds: ["act_valen"] });
+        expect(response.statusCode, response.body).toBe(200);
+        return drafted(response.json()).tokens.some((token) => token.actorId === "act_valen");
+      };
+      expect(await placed()).toBe(true);
+      change = () => { campaign().characterReviewPolicy = { mode: "required" } as never; };
+      expect(await placed()).toBe(false);
+      campaign().characterReviewPolicy = undefined;
+      change = () => { store.state.actors = store.state.actors.filter((actor) => actor.id !== "act_valen"); };
+      expect(await placed()).toBe(false);
+    } finally { await close(); }
+  });
+
+  it("stays quick when a caller asks for an enormous scene", async () => {
+    const { send, close } = table(design({ monsters: [{ id: "goblin-warrior", count: 24 }] }));
+    try {
+      const started = Date.now();
+      const response = await send("POST", "campaigns/camp_demo/ai/encounter-design", { prompt: "A bridge", sceneWidth: 1e12, sceneHeight: 1e12, gridSize: 0.001 });
+      expect(response.statusCode, response.body).toBe(200);
+      const result = response.json() as DesignResult;
+      expect(result.scene).toMatchObject({ width: 10_000, height: 10_000, gridSize: 10 });
+      expect(drafted(result).tokens).toHaveLength(24);
+      expect(Date.now() - started).toBeLessThan(5_000);
     } finally { await close(); }
   });
 

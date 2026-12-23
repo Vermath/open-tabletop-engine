@@ -137,6 +137,45 @@ describe("AI Studio jobs", () => {
     expect(studio.sent().map(([, body]) => body.tokenId)).toEqual(["t1", "t2", "t2"]);
   });
 
+  it("only refreshes when the work succeeded but the refresh failed", async () => {
+    const scene = { id: "scn_new", name: "Old bridge" };
+    for (const [result, reloadFailsAt, begin] of [
+      [{ proposalId: "prop_1", proposalStatus: "applied" }, 1, (studio: AiStudio) => studio.paintMap({ prompt: "", scene })],
+      [{ proposalId: "prop_1", proposalStatus: "applied" }, 1, (studio: AiStudio) => studio.paintTokens({ prompt: "", tokens: [{ id: "t1", name: "Kit" }] })],
+      [{ proposal: proposal("applied"), memories: [] }, 1, (studio: AiStudio) => studio.recapSession()],
+      [{ memory: { id: "mem_1", approvedByUserId: "gm" } }, 1, (studio: AiStudio) => studio.extractMemory("Notes")],
+      // The first refresh shows the draft, the second one the finished map.
+      [{ ...draft, proposalId: "prop_1", proposalStatus: "applied" }, 2, (studio: AiStudio) => studio.draftEncounter(request)],
+    ] as const) {
+      const studio = table();
+      studio.post.mockClear();
+      studio.post.mockResolvedValue(result);
+      for (let good = 1; good < reloadFailsAt; good++) studio.reload.mockResolvedValueOnce(undefined);
+      studio.reload.mockRejectedValueOnce(new Error("offline"));
+      await begin(studio.render());
+      expect(studio.render().runs[0]).toMatchObject({ status: "failed", error: "offline" });
+      const paid = studio.post.mock.calls.length;
+      studio.render().retry(studio.render().runs[0]!.id);
+      await vi.waitFor(() => expect(studio.render().runs[0]!.status).toBe("done"));
+      expect(studio.post).toHaveBeenCalledTimes(paid);
+      expect(studio.announce.mock.lastCall![0]).toBeTruthy();
+    }
+  });
+
+  it("keeps a slow job in the list while newer ones finish", async () => {
+    const studio = table();
+    let finish!: (value: unknown) => void;
+    studio.post.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    const slow = studio.render().paintMap({ prompt: "", scene: { id: "scn_new", name: "Old bridge" } });
+    studio.post.mockResolvedValue({ memory: { id: "mem_1" } });
+    for (let count = 0; count < 10; count++) await studio.render().extractMemory("Notes");
+    expect(studio.render().runs.filter((run) => run.task === "memory")).toHaveLength(8);
+    expect(studio.render().runs.find((run) => run.task === "map")).toMatchObject({ status: "running" });
+    finish({ proposalId: "prop_1", proposalStatus: "pending" });
+    await slow;
+    expect(studio.render().runs.find((run) => run.task === "map")).toMatchObject({ status: "done", proposalIds: ["prop_1"] });
+  });
+
   it("drops results that arrive after the campaign changed", async () => {
     const studio = table();
     let finish!: (value: unknown) => void;

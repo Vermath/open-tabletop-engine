@@ -37,7 +37,6 @@ import { aiToolAvailableToCaller, aiToolPermissionSafe, executeAiTool, sendAiToo
 import {
   type AiToolExecutionResult, autoAppliedProposalIdFromToolOutput, failedToolOutput, isProposalToolOutput, isToolErrorOutput,
 } from "./ai-tool-results.js";
-import { finiteNumberFromUnknown } from "./app-values.js";
 import { actorItems, canCampaign } from "./campaign-record-access.js";
 import { dndCharacterIsApproved } from "./dnd-character-review.js";
 import {
@@ -55,7 +54,7 @@ import { type AiMemoryPatchBody, normalizeAiMemoryPatch } from "./request-patche
 import { requireExpectedRevision } from "./resource-revision.js";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
 import { badRequest, conflict, forbidden, notFound } from "./route-errors.js";
-import { isRecord, normalizeBoundedText, normalizeNonEmptyString, opaqueHeaderText, optionalJsonObjectBody } from "./route-input.js";
+import { isRecord, normalizeBoundedText, normalizeNonEmptyString, numberFromRecord, opaqueHeaderText, optionalJsonObjectBody } from "./route-input.js";
 import { appendServerAuditLog } from "./server-audit.js";
 import {
   defaultMemoryExtractionSource, extractedMemoryText, formatGmSessionRecap, formatNextSessionPrep,
@@ -1165,7 +1164,6 @@ export function registerAiRoutes(
     let context!: PermissionFilteredContext;
     let providerPrompt = "";
     let brief!: Parameters<typeof localEncounterDesign>[0];
-    let party: Actor[] = [];
     let thread!: AiThread;
     let preparationReply: FastifyReply | undefined;
     let preparationFailure: { statusCode: number; body: Record<string, unknown> } | undefined;
@@ -1202,9 +1200,10 @@ export function registerAiRoutes(
       }
       context = governedContext.context;
       const characters = store.state.actors.filter((actor) => actor.campaignId === campaign.id && (partyActorIds.length ? partyActorIds.includes(actor.id) : actor.type === "character"));
-      party = structuredClone(characters.filter((actor) => partyActorIds.includes(actor.id)));
       brief = { prompt: promptText, difficulty, sceneName: normalizeBoundedText(request.body.sceneName, 160), systemId: campaign.defaultSystemId, party: structuredClone(characters) };
-      providerPrompt = encounterDesignProviderPrompt(brief);
+      // The provider learns only about characters its context may include. The local plan still counts everyone.
+      const sharedActorIds = new Set(context.actors?.map((actor) => actor.id));
+      providerPrompt = encounterDesignProviderPrompt({ ...brief, party: brief.party.filter((actor) => sharedActorIds.has(actor.id)) });
       thread = createTimestamped("thr", { campaignId: request.params.campaignId, userId, provider: aiProvider.id, title: "Encounter Design", prompt: providerPrompt, status: "running" as const, startedAt, sources: [...(context.sources ?? [])], citations: [], citationWarnings: [], contextScopes: [...governedContext.policy.contextScopes], policyRevision: governedContext.policy.campaign.revision, retentionExpiresAt: aiRetentionExpiresAt(startedAt, governedContext.policy.retentionDays), retryAttempts: 0, eventCount: 0, toolCallCount: 0, usage: createInitialAiUsage(providerPrompt, context) });
       persistAiThreadSnapshot(store, thread);
     });
@@ -1282,13 +1281,14 @@ export function registerAiRoutes(
       persistAiThreadSnapshot(store, thread);
       encounter = createTimestamped("enc", { campaignId: request.params.campaignId, worldId, name: design.name, summary: design.summary, tokenIds: [], difficulty: design.difficulty, systemId: brief.systemId, partyActorIds, threats: design.monsters }) satisfies Encounter;
       const sceneSize = encounterSceneSize(design);
-      scene = createAiEncounterScene({ state: store.state, campaignId: request.params.campaignId, encounterId: encounter.id, encounterName: encounter.name, summary: design.summary, name: design.sceneName, width: finiteNumberFromUnknown(request.body.sceneWidth) ?? sceneSize.width, height: finiteNumberFromUnknown(request.body.sceneHeight) ?? sceneSize.height, gridSize: finiteNumberFromUnknown(request.body.gridSize) });
+      scene = createAiEncounterScene({ state: store.state, campaignId: request.params.campaignId, encounterId: encounter.id, encounterName: encounter.name, summary: design.summary, name: design.sceneName, width: numberFromRecord(request.body, "sceneWidth", 100, 10_000) ?? sceneSize.width, height: numberFromRecord(request.body, "sceneHeight", 100, 10_000) ?? sceneSize.height, gridSize: numberFromRecord(request.body, "gridSize", 10, 200) });
       scene.worldId = worldId;
       scene.metadata = { ...scene.metadata, objectives: design.objectives, complications: design.complications, aiThreadId: thread.id, partyActorIds };
       const campaign = campaignFor(request.params.campaignId)!;
+      // Read again: a character may have been removed or lost its approval while the model was working.
+      const party = store.state.actors.filter((actor) => actor.campaignId === campaign.id && partyActorIds.includes(actor.id) && dndCharacterIsApproved(campaign, actor, actorItems(store, actor)));
       const cast = castEncounter({
-        campaignId: campaign.id, userId, systemId: brief.systemId, scene, monsters: design.monsters,
-        party: party.filter((actor) => dndCharacterIsApproved(campaign, actor, actorItems(store, actor))),
+        campaignId: campaign.id, userId, systemId: brief.systemId, scene, monsters: design.monsters, party,
       });
       encounter.tokenIds = cast.tokens.filter((token) => token.disposition === "hostile").map((token) => token.id);
       proposal = createTimestamped("prop", {

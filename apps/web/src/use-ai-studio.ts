@@ -90,6 +90,14 @@ export interface AiStudioDraft {
 
 const emptyDraft: AiStudioDraft = { task: "encounter", encounter: "", difficulty: "standard", withParty: true, withMap: true, map: "", token: "", memory: "" };
 const runsKept = 8;
+/** Drops the oldest results, but never a job that is still going or waiting for a sign-in. */
+const recentRuns = (runs: AiStudioRun[]) => runs.filter((run, index) => index < runsKept || run.status === "running" || run.status === "waiting");
+
+/** Keeps what was already made and paid for, so trying again after a failed refresh only refreshes. */
+function once<T>(make: (request: WorkspaceBoundRequest) => Promise<T>) {
+  let made: { result: T } | undefined;
+  return async (request: WorkspaceBoundRequest) => (made ??= { result: await make(request) }).result;
+}
 const mapArt = { size: "1536x1024", quality: "low", outputFormat: "png" };
 const tokenArt = { size: "1024x1024", quality: "low", outputFormat: "png" };
 
@@ -138,7 +146,7 @@ export function useAiStudio(context: AiStudioContext) {
         proposalIds: [], memoryIds: [], title: job.title, ...before, id, task: job.task, status: "running", startedAt: Date.now(), finishedAt: undefined, error: undefined,
         steps: job.steps.map((step) => before?.steps.find((item) => item.id === step.id && item.state === "done") ?? { ...step, state: "waiting" }),
       };
-      return [run, ...current.filter((item) => item.id !== id)].slice(0, runsKept);
+      return recentRuns([run, ...current.filter((item) => item.id !== id)]);
     });
     const tools: JobTools = {
       request,
@@ -209,6 +217,7 @@ export function useAiStudio(context: AiStudioContext) {
 
   function draftEncounter(input: AiEncounterRequest) {
     let drafted: EncounterDraft | undefined;
+    let painted = false;
     return start({
       task: "encounter",
       title: t("Encounter"),
@@ -235,12 +244,13 @@ export function useAiStudio(context: AiStudioContext) {
             },
           });
           addResults({ proposalId: drafted.proposal.id, memoryId: drafted.memory?.id });
-          await latest.current.reload(request.campaignId);
         }
-        if (input.withMap && isCurrent()) {
+        if (input.withMap && !painted && isCurrent()) {
           step("map", "active");
+          await latest.current.reload(request.campaignId);
           try {
             const map = await post<ArtResult>(request, "generate-map-asset", { ...mapArt, prompt: drafted.design.mapPrompt, name: t("{0} map", drafted.scene.name).slice(0, 160), proposalId: drafted.proposal.id });
+            painted = true;
             addResults(map);
           } catch (error) {
             // The encounter is ready without its map, so automatic mode still delivers it.
@@ -275,13 +285,14 @@ export function useAiStudio(context: AiStudioContext) {
 
   function paintMap(input: { prompt: string; scene: { id: string; name: string } }) {
     const { prompt, scene } = input;
+    const paint = once((request) => post<ArtResult>(request, "generate-map-asset", { ...mapArt, prompt: prompt || `A top-down battle map for the scene "${scene.name}" with clear tactical lanes and cover.`, name: t("{0} map", scene.name).slice(0, 160), sceneId: scene.id }));
     return start({
       task: "map",
       title: t("Map for {0}", scene.name),
       steps: [{ id: "paint", label: t("Painting the map") }],
       async work({ request, step, addResults }) {
         step("paint", "active");
-        const map = await post<ArtResult>(request, "generate-map-asset", { ...mapArt, prompt: prompt || `A top-down battle map for the scene "${scene.name}" with clear tactical lanes and cover.`, name: t("{0} map", scene.name).slice(0, 160), sceneId: scene.id });
+        const map = await paint(request);
         addResults(map);
         await latest.current.reload(request.campaignId);
         return finished(map, t("The new map is on {0}", scene.name), t("The map for {0} is ready to review", scene.name));
@@ -291,6 +302,7 @@ export function useAiStudio(context: AiStudioContext) {
 
   function paintTokens(input: { prompt: string; sceneName?: string; tokens: Array<{ id: string; name: string; disposition?: string; notes?: string }> }) {
     const remaining = new Map(input.tokens.map((token) => [token.id, token]));
+    let last: ArtResult | undefined;
     return start({
       task: "token",
       title: input.tokens.length === 1 ? t("Token art for {0}", input.tokens[0]!.name) : t("Token art for {0} tokens", input.tokens.length),
@@ -299,7 +311,6 @@ export function useAiStudio(context: AiStudioContext) {
         const total = input.tokens.length;
         const progress = () => step("paint", "active", total > 1 ? t("{0} of {1}", total - remaining.size, total) : undefined);
         progress();
-        let last: ArtResult | undefined;
         const failures: unknown[] = [];
         await Promise.all([...remaining.values()].map(async (token) => {
           const details = [`Create distinct token art for ${token.name} with a clean silhouette, readable equipment and no text.`, ...(input.sceneName ? [`Scene: ${input.sceneName}.`] : []), ...(token.disposition ? [`Disposition: ${token.disposition}.`] : []), ...(token.notes ? [`Token notes: ${token.notes.slice(0, 240)}`] : [])];
@@ -319,13 +330,14 @@ export function useAiStudio(context: AiStudioContext) {
   }
 
   function recapSession() {
+    const write = once((request) => post<{ proposal: Proposal; memories?: Array<{ id: string }> }>(request, "session-recap", {}));
     return start({
       task: "recap",
       title: t("Session recap"),
       steps: [{ id: "write", label: t("Reading the session and writing the recap") }],
       async work({ request, step, addResults }) {
         step("write", "active");
-        const recap = await post<{ proposal: Proposal; memories?: Array<{ id: string }> }>(request, "session-recap", {});
+        const recap = await write(request);
         addResults({ proposalId: recap.proposal.id });
         for (const memory of recap.memories ?? []) addResults({ memoryId: memory.id });
         await latest.current.reload(request.campaignId);
@@ -335,13 +347,14 @@ export function useAiStudio(context: AiStudioContext) {
   }
 
   function extractMemory(sourceText: string) {
+    const read = once((request) => post<{ memory: { id: string; approvedByUserId?: string } }>(request, "memory/extract", { sourceText: sourceText.trim() || undefined }));
     return start({
       task: "memory",
       title: t("Campaign memory"),
       steps: [{ id: "read", label: t("Finding what is worth remembering") }],
       async work({ request, step, addResults }) {
         step("read", "active");
-        const { memory } = await post<{ memory: { id: string; approvedByUserId?: string } }>(request, "memory/extract", { sourceText: sourceText.trim() || undefined });
+        const { memory } = await read(request);
         addResults({ memoryId: memory.id });
         await latest.current.reload(request.campaignId);
         return memory.approvedByUserId ? t("Saved to campaign memory") : t("A new memory is ready to review");
