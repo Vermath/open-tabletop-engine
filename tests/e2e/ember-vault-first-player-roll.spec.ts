@@ -1,20 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
+import { createFirstOwner } from "./first-owner.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 
 const budgetMs = 5 * 60_000;
 
 async function openOwnerWorkspace(gm: Page) {
   await gm.goto("/");
-  const createOwner = gm.getByRole("heading", { name: "Create Owner", exact: true });
+  const firstRun = gm.getByRole("heading", { name: "Welcome to your new table", exact: true });
   const demoGm = gm.getByRole("button", { name: "Explore demo", exact: true });
-  await expect(createOwner.or(demoGm)).toBeVisible();
-  if (await createOwner.isVisible()) {
-    await gm.getByRole("textbox", { name: "Owner email" }).fill("first-roll-owner@example.test");
-    await gm.getByRole("textbox", { name: "Owner display name" }).fill("First Roll GM");
-    await gm.getByLabel("Owner password").fill("first roll owner password");
-    await gm.getByRole("textbox", { name: "Initial campaign name" }).fill("Owner workspace");
-    await gm.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(firstRun.or(demoGm)).toBeVisible();
+  if (await firstRun.isVisible()) {
+    await createFirstOwner(gm, { campaign: "Owner workspace", email: "first-roll-owner@example.test", password: "first roll owner password", name: "First Roll GM" });
   } else {
     await demoGm.click();
   }

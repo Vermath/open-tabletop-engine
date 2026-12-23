@@ -1,3 +1,4 @@
+import { createFirstOwner } from "./first-owner.js";
 import { abilityRoll, selectInspectorPanel } from "./inspector-navigation.js";
 import type { APIResponse, Browser, ConsoleMessage, Locator, Page, Request } from "@playwright/test";
 import { expect, test } from "@playwright/test";
@@ -737,12 +738,7 @@ test("blank deployment completes one canonical GM-and-player D&D session and res
 
   observeFirstPartyUrls(page, observedUrls);
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Create Owner" })).toBeVisible();
-  await page.getByRole("textbox", { name: "Owner email" }).fill("canonical.gm@example.test");
-  await page.getByRole("textbox", { name: "Owner display name" }).fill("Canonical GM");
-  await page.getByLabel("Owner password").fill("correct horse");
-  await page.getByRole("textbox", { name: "Initial campaign name" }).fill("Bootstrap Staging Campaign");
-  await page.getByRole("button", { name: "Create" }).click();
+  await createFirstOwner(page, { campaign: "Bootstrap Staging Campaign", email: "canonical.gm@example.test", password: "correct horse", name: "Canonical GM" });
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Current campaign", { exact: true })).toHaveText("Bootstrap Staging Campaign");
 

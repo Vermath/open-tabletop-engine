@@ -43,7 +43,7 @@ import { Bot, Boxes, Check, ChevronDown, ChevronUp, Crosshair, Download, Eye, Fl
 import type { DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent } from "react";
 import { startTransition, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { PhotoMapLauncher } from "./photo-map/control.js";
-import { LazyCombatSetupDialog, LazyDeviceStoragePanel, LazyFirstSessionSetupChecklist, LazyUniversalVttImportPanel } from "./deferred-panels.js";
+import { LazyCombatSetupDialog, LazySetupWizard, LazyDeviceStoragePanel, LazyFirstSessionSetupChecklist, LazyUniversalVttImportPanel } from "./deferred-panels.js";
 import { ApiError, apiDelete, apiGet, apiPatch, apiPost, apiUploadAsset, assetBlobUrl, clearSession, getSessionTransportEpoch, getSessionUserId, createEmptySnapshot, loadSnapshot, loginSession, logoutSession, setStatelessDemoApiMode, type CampaignSessionInfo, type EncounterPlanInfo, type Snapshot } from "./api.js";
 import { actorForSelection, actorRoster, campaignParty, canReadActorSheet } from "./actor-rails.js";
 import { ActorRailList } from "./actor-rail-list.js";
@@ -66,6 +66,7 @@ import { workspaceCommands } from "./tool-commands.js";
 import { palettePinKey, type PaletteCommand } from "./command-palette.js";
 import { PaletteLaunch, usePaletteLaunch } from "./palette-launch.js";
 import { paletteDestinations } from "./palette-destinations.js";
+import { useSetupWizard } from "./setup-wizard-state.js";
 import { DesktopHost } from "./desktop-host.js";
 import { useDiceReveal } from "./use-dice-reveal.js";
 import { useTableOutbox } from "./use-table-outbox.js";
@@ -2123,6 +2124,9 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     setQuietStatus(t("{0} active", tokenLayerLabel(layer)));
   }
 
+  const canOpenSetup = !blankCanvasDemoOpen && Boolean(selectedCampaign) && selectedCampaign?.id === campaignId && hasPermission("campaign.update");
+  const setup = useSetupWizard({ campaignId, userId: currentUserId, launch, ready: canOpenSetup });
+  const openSetup = canOpenSetup ? () => setup.setStep("ai") : undefined;
   const { signIn: aiSignIn, dialog: aiSignInDialog } = useAiSignIn(campaignId, currentUserId, () => setStatus(t("Signed in to OpenAI")));
 
   async function runWorkspaceBoundAiRequest<T>(label: string, task: (request: WorkspaceBoundRequest) => Promise<T>, successMessage: (result: T) => string) {
@@ -3184,7 +3188,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       macros: macroDesk.palette, formulas: savedDiceFormulas, rollAudience,
       destinations: paletteDestinations({
         mode: workspaceMode, seat: deviceSeat, snapshot, actor: selectedActor, token: selectedToken, scene: sceneSwitchTarget ? undefined : selectedScene, map: selectedMapAsset,
-        prep: canUsePrepWorkspace, editing: sceneEditDirty, canPreview: canPreviewPlayer, canManagePartyRolls,
+        prep: canUsePrepWorkspace, editing: sceneEditDirty, canPreview: canPreviewPlayer, canManagePartyRolls, openSetupWizard: openSetup,
         open(target, { mode, tab }) {
           if (workspaceMode !== mode && !selectWorkspaceMode(mode)) return;
           if (mode === "manage" && !selectManageCategory("account")) return;
@@ -3293,6 +3297,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     <DeferredPanel label={t("AI Studio")}><LazyAiPanel
       campaignId={blankCanvasDemoOpen ? undefined : selectedCampaign?.id}
       onSignIn={blankCanvasDemoOpen ? exitBlankCanvasDemo : undefined}
+      onSetUp={openSetup}
       canManagePolicy={hasPermission("campaign.update")}
       prompt={aiPrompt}
       setPrompt={setAiPrompt}
@@ -3389,6 +3394,8 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       className="global-action-failure"
     />
     {aiSignInDialog}
+    {setup.step && selectedCampaign && <DeferredPanel label={t("setup wizard")}><LazySetupWizard key={campaignId} campaignId={campaignId} campaignName={selectedCampaign.name}
+      admin={Boolean(snapshot.session?.serverAdmin)} quiet={!interfaceSounds.enabled} step={setup.step} onStep={setup.setStep} onClose={() => setup.setStep("")} /></DeferredPanel>}
     <main className="shell" aria-label={t("OpenTabletop workspace")} aria-busy={realtimeUiState === "syncing"} inert={realtimeUiState === "syncing" ? true : undefined} data-table-focus={tableFocusMode ? "true" : undefined}
       data-vault-guide={adventure ? adventure.collapsed ? "collapsed" : "expanded" : undefined}
       data-vault-hidden={adventure && sceneWorkspaceHidden ? "true" : undefined}>
@@ -4074,6 +4081,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       {canUseAiAgent && aiAgentOpen && (
         <AiAgentPanel
           campaignId={campaignId}
+          onSetUp={openSetup}
           localDemo={blankCanvasDemoOpen}
           messages={aiAgentMessages}
           prompt={aiAgentPrompt}
@@ -4187,6 +4195,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
 
 function AiAgentPanel(props: {
   campaignId?: string;
+  onSetUp?(): void;
   localDemo: boolean;
   messages: AiAgentMessage[];
   prompt: string;
@@ -4295,6 +4304,7 @@ function AiAgentPanel(props: {
             <div className={`ai-trust-note ai-agent-readiness ai-availability-${readiness.statusClass}`} role="status" aria-label={t("AI Agent availability")}>
               <Shield size={15} />
               <span><strong>{readiness.label}.</strong> {readiness.detail}</span>
+              {readiness.needsSetup && props.onSetUp && <button className="primary-button" type="button" onClick={props.onSetUp}>{t("Set up AI")}</button>}
             </div>
           )}
         </div>

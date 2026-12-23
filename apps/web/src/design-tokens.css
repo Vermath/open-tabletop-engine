@@ -28,6 +28,7 @@
   --color-surface-3: #30382e;
   --surface-3: var(--color-surface-3);
   --color-accent: #c99b6d;
+  --wizard-violet: color-mix(in oklch, slateblue, black 14%);
   --accent: var(--color-accent);
   --accent-strong: #e2bb8e;
   --accent-ink: #24190e;
@@ -141,6 +142,9 @@
   --duration-turn-pulse: 2s;
   --duration-map-ping: 0.9s;
   --duration-level-up-pulse: 1.6s;
+  --duration-wizard-breath: 4.6s;
+  --duration-wizard-blink: 5.8s;
+  --duration-wizard-gesture: 1.2s;
   --board-background:
     radial-gradient(circle at 48% 45%, rgba(72, 105, 116, 0.26), transparent 30%),
     linear-gradient(135deg, #202a31, #101820 48%, #171612);

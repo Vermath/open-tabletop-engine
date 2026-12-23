@@ -267,6 +267,7 @@ export const identitySchemas = {
       userCount: { type: "integer", minimum: 0 },
       campaignCount: { type: "integer", minimum: 0 },
       publicRegistration: { type: "boolean" },
+      emailDelivery: { type: "boolean", description: "Whether this server can send email, such as a password reset link." },
       serverAdmins: schemaRef("ServerAdminPosture"),
     },
   },
@@ -281,6 +282,7 @@ export const identitySchemas = {
       campaignName: stringSchema,
       campaignDescription: stringSchema,
       defaultSystemId: idSchema,
+      starterAdventure: { type: "string", enum: ["ember-vault"] },
     },
   },
   LoginRequest: {

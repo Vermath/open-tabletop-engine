@@ -1,0 +1,215 @@
+/* Thistlewick, the setup wizard: his tower, his speech and himself. */
+.setup-wizard {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(230px, 330px) minmax(0, 480px);
+  justify-content: center;
+  align-content: safe center;
+  align-items: center;
+  gap: clamp(20px, 5vw, 72px);
+  box-sizing: border-box;
+  block-size: 100%;
+  overflow: auto;
+  padding: clamp(18px, 3vw, 48px);
+  color: var(--paper);
+  font-size: var(--type-control);
+  line-height: 1.45;
+  background:
+    radial-gradient(ellipse at 26% 46%, color-mix(in srgb, var(--wizard-violet) 34%, transparent), transparent 46%),
+    radial-gradient(ellipse at 78% 8%, var(--accent-soft), transparent 50%),
+    linear-gradient(150deg, var(--surface-0), var(--surface-1));
+}
+dialog.setup-wizard-dialog {
+  inline-size: 100vw;
+  max-inline-size: none;
+  block-size: 100dvh;
+  max-block-size: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: var(--surface-0);
+}
+.setup-wizard-close { position: fixed; inset-block-start: max(12px, env(safe-area-inset-top)); inset-inline-end: max(12px, env(safe-area-inset-right)); z-index: 1; }
+.setup-wizard .setup-wizard-close { inline-size: 44px; min-block-size: 44px; padding: 0; }
+
+.wizard-host { display: grid; justify-items: center; gap: var(--space-4); min-inline-size: 0; }
+.wizard-speech {
+  position: relative;
+  order: -1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-3) var(--space-4) var(--space-5);
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-l);
+  background: var(--surface-2);
+  box-shadow: var(--shadow-1);
+  font: 500 var(--type-title)/1.45 var(--font-display);
+  text-wrap: pretty;
+}
+.wizard-speech::after {
+  content: "";
+  position: absolute;
+  inset-block-end: -9px;
+  inset-inline-start: calc(50% - 8px);
+  inline-size: 16px;
+  block-size: 16px;
+  rotate: 45deg;
+  border: solid var(--accent-border);
+  border-width: 0 1px 1px 0;
+  background: var(--surface-2);
+}
+.wizard-speech p { margin: 0; }
+.wizard-unsaid { visibility: hidden; }
+.setup-wizard .wizard-speech button { inline-size: 44px; margin: -10px -4px -10px 0; padding: 0; border-color: transparent; color: var(--muted); }
+.setup-wizard .wizard-poke { display: block; inline-size: min(100%, 320px); padding: 0; border: 0; border-radius: var(--radius-l); cursor: pointer; }
+.setup-wizard .wizard-poke:hover { background: transparent; }
+.wizard-figure { display: block; inline-size: 100%; block-size: auto; overflow: visible; }
+
+.wizard-card {
+  display: grid;
+  gap: var(--space-4);
+  min-inline-size: 0;
+  padding: clamp(20px, 2.4vw, 32px);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l);
+  background: var(--surface-1);
+  box-shadow: var(--shadow-2);
+  overflow-wrap: anywhere;
+}
+.wizard-card h1 { margin: 0; font: 600 var(--type-display)/1.1 var(--font-display); }
+.wizard-card h1:focus { outline: none; }
+.wizard-card p { margin: 0; color: var(--muted); font-size: var(--type-control); }
+.wizard-card p strong { color: var(--paper); }
+.wizard-card form, .wizard-card fieldset { display: grid; gap: var(--space-3); min-inline-size: 0; margin: 0; padding: 0; border: 0; }
+.wizard-card fieldset > legend { margin-block-end: var(--space-2); padding: 0; color: var(--muted); font-size: var(--type-body); }
+.wizard-field { display: grid; gap: 6px; color: var(--muted); font-size: var(--type-body); }
+.setup-wizard :where(input:not([type="radio"]), select, button, a.primary-button) {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  color: var(--paper);
+  background: var(--surface-0);
+  font-size: var(--type-title);
+}
+.setup-wizard :where(button, a.primary-button) { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); background: transparent; font-size: var(--type-control); font-weight: 600; text-decoration: none; }
+.setup-wizard button:enabled:hover { background: var(--surface-3); }
+.setup-wizard .primary-button { border-color: transparent; color: var(--accent-ink); background: var(--accent-strong); font-weight: 700; }
+.setup-wizard .primary-button:enabled:hover, .setup-wizard a.primary-button:hover { background: var(--accent); }
+.setup-wizard button:disabled { cursor: not-allowed; border-color: var(--line); color: var(--muted); background: var(--surface-2); }
+.setup-wizard :focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 3px; }
+.wizard-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.wizard-actions > * { flex: 1 1 130px; }
+.wizard-actions > .primary-button { flex-grow: 2; }
+.wizard-status { min-block-size: 1.45em; font-size: var(--type-body); }
+.wizard-status[role="alert"] { color: var(--red); }
+.wizard-password { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2); }
+.setup-wizard .wizard-password button { inline-size: 48px; padding: 0; }
+.wizard-note { padding: var(--space-3); border-inline-start: 3px solid var(--accent-strong); border-radius: var(--radius-s); background: var(--accent-soft); }
+
+.wizard-steps { display: flex; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.wizard-steps li { flex: 1; block-size: 5px; border-radius: 99px; background: var(--surface-3); }
+.wizard-steps li[data-state="done"] { background: var(--accent); }
+.wizard-steps li[data-state="now"] { background: var(--accent-strong); box-shadow: 0 0 12px var(--accent-border); }
+
+.wizard-choice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 2px var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--surface-0);
+  cursor: pointer;
+}
+.wizard-choice:hover { border-color: var(--line-strong); }
+.wizard-choice:has(:checked) { border-color: var(--accent-strong); background: var(--accent-soft); }
+.wizard-choice:has(:focus-visible) { outline: 2px solid var(--accent-strong); outline-offset: 3px; }
+.wizard-choice input { grid-row: span 2; margin: 3px 0 0; accent-color: var(--accent-strong); inline-size: 18px; block-size: 18px; }
+.wizard-choice input:focus-visible { outline: none; }
+.wizard-choice small { grid-column: 2; color: var(--muted); font-size: var(--type-body); }
+.wizard-choice[data-map] { grid-template-columns: auto minmax(0, 1fr) 84px; }
+.wizard-choice img { grid-column: 3; grid-row: 1 / span 2; inline-size: 84px; block-size: 62px; border-radius: var(--radius-s); object-fit: cover; }
+
+.wizard-code { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-1) var(--space-3); padding: var(--space-3) var(--space-4); border: 1px solid var(--accent-border); border-radius: var(--radius-m); background: var(--accent-soft); }
+.wizard-links { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.wizard-links li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2); }
+.setup-wizard .wizard-links button { inline-size: auto; }
+.wizard-summary { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.wizard-summary li { display: flex; align-items: center; gap: var(--space-3); }
+.wizard-summary svg { flex: none; color: var(--accent-strong); }
+.wizard-summary li[data-later] { color: var(--muted); }
+.wizard-summary li[data-later] svg { color: var(--muted); }
+
+/* One picture, four moods. */
+.wizard-figure :is(.wizard-sparks, .wizard-burst, .wizard-eyes-happy, .wizard-mouth-open) { opacity: 0; }
+.wizard-figure[data-mouth="open"] .wizard-mouth-open { opacity: 1; }
+.wizard-figure[data-mouth="open"] .wizard-mouth { opacity: 0; }
+.wizard-figure[data-mouth="open"] .wizard-beard { translate: 0 4px; }
+.wizard-figure[data-mood="greeting"] .wizard-sparks,
+.wizard-figure[data-mood="delighted"] :is(.wizard-burst, .wizard-eyes-happy, .wizard-sparks),
+.wizard-figure[data-mood="casting"] :is(.wizard-burst, .wizard-sparks) { opacity: 1; }
+.wizard-figure[data-mood="delighted"] .wizard-eyes-open { opacity: 0; }
+.wizard-figure .wizard-orb { opacity: .62; }
+.wizard-figure:is([data-mood="casting"], [data-mood="delighted"]) .wizard-orb { opacity: 1; scale: 1.3; }
+.wizard-figure :is(.wizard-orb, .wizard-brows, .wizard-head, .wizard-staff, .wizard-wave, .wizard-pupils, .wizard-twinkle, .wizard-burst, .wizard-brow-left, .wizard-brow-right, .wizard-eyes-open) { transform-box: fill-box; transform-origin: center; }
+.wizard-figure .wizard-wave { transform-origin: 100% 40%; }
+.wizard-figure .wizard-staff { transform-origin: 50% 100%; }
+.wizard-figure .wizard-head { transform-origin: 50% 100%; }
+.wizard-figure[data-mood="thinking"] .wizard-head { rotate: 4deg; }
+.wizard-figure[data-mood="thinking"] .wizard-pupils { translate: 3px 1px; }
+.wizard-figure[data-mood="thinking"] .wizard-brow-right { translate: 0 -6px; rotate: 5deg; }
+.wizard-figure[data-mood="casting"] .wizard-brows { translate: 0 3px; }
+.wizard-figure[data-mood="casting"] .wizard-staff { translate: 0 -10px; }
+.wizard-figure[data-mood="delighted"] .wizard-brows { translate: 0 -5px; }
+.wizard-figure[data-mood="thinking"] .wizard-wave { rotate: -16deg; }
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduced-motion="true"]) {
+    .wizard-figure :is(.wizard-head, .wizard-staff, .wizard-wave, .wizard-brows, .wizard-brow-right, .wizard-pupils, .wizard-orb) { transition: rotate var(--motion-slow), translate var(--motion-slow), scale var(--motion-slow), opacity var(--motion-slow); }
+    .wizard-figure .wizard-body { animation: wizard-breath var(--duration-wizard-breath) ease-in-out infinite; }
+    .wizard-figure .wizard-eyes-open { animation: wizard-blink var(--duration-wizard-blink) linear infinite; }
+    .wizard-figure .wizard-twinkle { animation: wizard-twinkle var(--duration-arcane-pulse) ease-in-out infinite; }
+    .wizard-figure .wizard-twinkle:nth-child(even), .wizard-figure g:nth-child(even) > .wizard-twinkle { animation-direction: reverse; }
+    .wizard-figure[data-mood="greeting"] .wizard-wave { animation: wizard-wave var(--duration-wizard-gesture) ease-in-out 4; }
+    .wizard-figure:is([data-mood="casting"], [data-mood="delighted"]) .wizard-burst { animation: wizard-twinkle var(--duration-wizard-gesture) ease-in-out infinite; }
+    .wizard-figure[data-mood="casting"] .wizard-orb { animation: wizard-orb var(--duration-wizard-gesture) ease-in-out infinite alternate; }
+    .wizard-card > .wizard-step { animation: wizard-step var(--motion-slow) var(--ease-enter); }
+    .wizard-poke { animation: wizard-appear var(--motion-slow) var(--ease-enter); }
+    .wizard-figure[data-talking] .wizard-head { animation: wizard-nod var(--duration-wizard-gesture) ease-in-out infinite; }
+    .wizard-figure[data-talking] .wizard-brows { animation: wizard-brows var(--duration-wizard-gesture) ease-in-out infinite; }
+    .wizard-figure[data-talking]:not([data-mood="greeting"]) .wizard-wave { animation: wizard-gesture var(--duration-arcane-pulse) ease-in-out infinite; }
+  }
+}
+.wizard-step { display: grid; gap: var(--space-4); }
+@keyframes wizard-breath { 50% { transform: translateY(-5px); } }
+@keyframes wizard-blink { 0%, 94%, 100% { transform: scaleY(1); } 97% { transform: scaleY(.08); } }
+@keyframes wizard-twinkle { 50% { transform: scale(.55); opacity: .45; } }
+@keyframes wizard-wave { 50% { transform: rotate(13deg); } }
+@keyframes wizard-nod { 30% { transform: rotate(-2.5deg) translateY(2px); } 70% { transform: rotate(2deg); } }
+@keyframes wizard-brows { 40% { transform: translateY(-4px); } 60% { transform: none; } }
+@keyframes wizard-gesture { 40% { transform: rotate(8deg) translateY(-3px); } 70% { transform: rotate(-5deg); } }
+@keyframes wizard-appear { from { opacity: 0; transform: translateY(18px) scale(.8); } }
+@keyframes wizard-orb { to { transform: scale(1.22); } }
+@keyframes wizard-step { from { opacity: 0; transform: translateY(8px); } }
+
+@media (max-width: 760px) {
+  .setup-wizard { grid-template-columns: minmax(0, 480px); align-content: start; gap: var(--space-4); padding: max(16px, env(safe-area-inset-top)) 16px 24px; }
+  .wizard-host { grid-template-columns: 104px minmax(0, 1fr); align-items: center; gap: var(--space-4); }
+  .setup-wizard-dialog .wizard-host { padding-inline-end: 48px; }
+  .wizard-speech { order: 0; padding: var(--space-3) var(--space-4); font-size: var(--type-control); }
+  .wizard-speech::after { inset-block: calc(50% - 7px) auto; inset-inline-start: -8px; inline-size: 14px; block-size: 14px; border-width: 0 0 1px 1px; }
+}
+/* Short and wide, like a phone on its side or a foldable: the wizard gives up height first. */
+@media (max-height: 640px) and (min-width: 761px) {
+  .setup-wizard { grid-template-columns: minmax(180px, 230px) minmax(0, 520px); gap: var(--space-6); padding: 16px 64px 16px 24px; }
+  .setup-wizard .wizard-poke { inline-size: min(100%, 190px); }
+  .wizard-speech { padding: var(--space-3) var(--space-4); font-size: var(--type-control); }
+  .wizard-card { gap: var(--space-3); padding: var(--space-4) var(--space-5); }
+}

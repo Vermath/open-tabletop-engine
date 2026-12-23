@@ -1,3 +1,4 @@
+import { createFirstOwner } from "./first-owner.js";
 import { once } from "node:events";
 import { createRequire } from "node:module";
 import { createServer } from "node:net";
@@ -29,11 +30,7 @@ export function launchDesktop(profile: string, options: { localRelay?: string; b
 }
 
 export async function createOwner(page: Page, campaign: string, email: string, password: string) {
-  await page.getByRole("textbox", { name: "Owner email" }).fill(email);
-  await page.getByRole("textbox", { name: "Owner display name" }).fill("Winter host");
-  await page.getByLabel("Owner password").fill(password);
-  await page.getByRole("textbox", { name: "Initial campaign name" }).fill(campaign);
-  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await createFirstOwner(page, { campaign, email, password });
 }
 
 export async function invitePlayers(host: Page, emails: string[]) {

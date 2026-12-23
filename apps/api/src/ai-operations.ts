@@ -8,7 +8,7 @@ import {
   ensureAiEvaluations, summarizeAiEvaluationCoverage, summarizeAiEvaluationFailedChecks, summarizeAiEvaluations,
 } from "./ai-evaluations.js";
 import { aiProviderRetryAttempts, codexAuthRequiredPayload, configuredAiProviderName } from "./ai-providers.js";
-import { resolveAiInstallationPolicy } from "./ai-safety.js";
+import { installationAiPolicy } from "./ai-safety.js";
 import { aggregateAiUsage, sanitizeAiProviderError, summarizeAiThreads, summarizeDurations } from "./ai-thread-summaries.js";
 import { createAiThreadTools } from "./ai-thread-tools.js";
 import { aiToolCallAgeMs, aiToolCallRetryInputCall, resolveAiToolCall } from "./ai-threads.js";
@@ -51,7 +51,7 @@ export function adminAiOperations(store: StateStore, aiProvider: AiProvider) {
   const replayOperations = summarizeAiToolReplayOperations(store);
   const runtime = aiProviderRuntimeConfig(aiProvider);
   const runtimePosture = summarizeAiRuntimePosture(runtime);
-  const installationPolicy = resolveAiInstallationPolicy();
+  const installationPolicy = installationAiPolicy(store.state);
   const unreviewedCampaignPolicies = process.env.NODE_ENV === "production" ? store.state.campaigns.filter((campaign) => !campaign.aiPolicy).length : 0;
   const policyActionReasons = [installationPolicy.status === "unsafe_configuration" ? "ai_policy_configuration_invalid" : undefined, unreviewedCampaignPolicies > 0 ? "campaign_ai_policy_unreviewed" : undefined].filter((reason): reason is string => Boolean(reason));
   const actionReasons = [...runtimePosture.actionReasons, ...aiOperationsActionReasons(risk), ...aiProviderHealthOperationsActionReasons(providerHealth), ...proposalReview.actionReasons, ...aiToolReplayOperationsActionReasons(replayOperations)];

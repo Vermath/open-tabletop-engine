@@ -883,16 +883,33 @@ export type ProposalCreateInput = Partial<
   expectedUpdatedAt: string;
 };
 
-export interface AiEffectivePolicy {
-  installation: {
-    enabled: boolean;
-    status: "enabled" | "disabled" | "unsafe_configuration";
-    contextScopes: AiContextScope[];
-    providerTransmissionDisclosure: string;
-    retentionDays: number;
-    explicitlyConfigured: boolean;
-    readinessIssues: string[];
+export interface AiInstallationPolicy {
+  enabled: boolean;
+  status: "enabled" | "disabled" | "unsafe_configuration";
+  contextScopes: AiContextScope[];
+  providerTransmissionDisclosure: string;
+  retentionDays: number;
+  explicitlyConfigured: boolean;
+  /** What `OTTE_AI_ENABLED` says, or null when a server admin decides in the app. */
+  environmentEnabled: boolean | null;
+  revision: number;
+  readinessIssues: string[];
+}
+
+export interface AiSignInStart {
+  signedIn: boolean;
+  /** What finishes the sign-in. Missing when the account is already signed in. */
+  codexAuth?: {
+    type: "chatgpt" | "chatgptDeviceCode";
+    loginId?: string;
+    authUrl?: string;
+    verificationUrl?: string;
+    userCode?: string;
   };
+}
+
+export interface AiEffectivePolicy {
+  installation: AiInstallationPolicy;
   campaign: AiCampaignPolicy;
   enabled: boolean;
   status: "enabled" | "disabled" | "unsafe_configuration";
@@ -1138,6 +1155,8 @@ export interface BootstrapStatus {
   userCount: number;
   campaignCount: number;
   publicRegistration: boolean;
+  /** Whether this server can send email, such as a password reset link. */
+  emailDelivery: boolean;
   serverAdmins: NonNullable<SessionInfo["serverAdmins"]>;
 }
 
@@ -2635,6 +2654,7 @@ export class OpenTabletopClient {
     campaignName: string;
     campaignDescription?: string;
     defaultSystemId?: string;
+    starterAdventure?: "ember-vault";
   }): Promise<BootstrapOwnerInfo> {
     return this.post(routes.bootstrap, input);
   }
@@ -4794,6 +4814,20 @@ export class OpenTabletopClient {
       input,
       requiredIdempotencyHeaders(options, "AI evaluation creation"),
     );
+  }
+
+  async adminAiPolicy(): Promise<AiInstallationPolicy> {
+    return this.get(routes.adminAiPolicy);
+  }
+
+  /** Records a server admin's AI choices for the whole installation. OTTE_AI_* variables on the server still win. */
+  async updateAdminAiPolicy(input: AiPolicyUpdateInput, options: PreparedMutationRequestOptions): Promise<AiInstallationPolicy> {
+    return this.patch(routes.adminAiPolicy, input, requiredIdempotencyHeaders(options, "AI policy update"));
+  }
+
+  /** Starts a sign-in for the server's AI provider account. It replaces the code from any earlier sign-in. */
+  async startAiSignIn(): Promise<AiSignInStart> {
+    return this.post(routes.adminAiSignIn, {});
   }
 
   /** Whether the server's AI provider account is signed in. Checking never starts a sign-in. */

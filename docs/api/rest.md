@@ -1043,6 +1043,8 @@ Each source checks at most 32 nearest controlled player pieces on the listenerâ€
 ## AI policy, citations, and local privacy
 
 - `GET /api/v1/admin/ai/policy` returns the redacted installation AI policy and production-readiness issues to server admins.
+- `PATCH /api/v1/admin/ai/policy` lets a server admin save the installation policy. It requires `Idempotency-Key` and `expectedRevision`, and takes the same fields as the campaign policy. Environment variables win over saved fields. It answers `409` when `OTTE_AI_ENABLED` disagrees with the request.
+- `POST /api/v1/admin/ai/sign-in` lets a server admin start signing the AI provider in. It returns `{ "signedIn": true }`, or `signedIn: false` with a link or device code in `codexAuth`. Poll the campaign sign-in endpoint below to learn when it is done.
 - `GET /api/v1/campaigns/{campaignId}/ai/policy` returns effective installation plus campaign policy to campaign readers.
 - `GET /api/v1/campaigns/{campaignId}/ai/sign-in` requires `ai.use` and returns `{ "signedIn": true | false }` for the AI provider's own account. Every AI action that calls the provider answers `428 codex_auth_required` while the provider is signed out, with a sign-in link or device code in `codexAuth` when the caller is a server admin. Poll this endpoint while someone finishes signing in: it never starts a sign-in, whereas repeating the action would replace their code.
 - `PATCH /api/v1/campaigns/{campaignId}/ai/policy` requires `campaign.update`, `Idempotency-Key`, and `expectedRevision`. The request sets `enabled`, `contextScopes`, `providerTransmissionDisclosure`, and `retentionDays`.

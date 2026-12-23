@@ -15,7 +15,7 @@ import { type AiEvaluationInput, aiEvaluationSnapshot, createAiEvaluationRun, en
 import { retryFailedAiToolCalls } from "./ai-operations.js";
 import { agentModel, agentReasoningEffort, aiProviderRetryAttempts, codexAuthRequiredPayload, sendAiProviderFailure, sendAiSignInRequired } from "./ai-providers.js";
 import {
-  aiProviderConfiguration, aiRetentionExpiresAt, annotateAiToolOutput, normalizeAiCampaignPolicyInput, resolveEffectiveAiPolicy,
+  aiProviderConfiguration, aiRetentionExpiresAt, annotateAiToolOutput, installationAiPolicy, normalizeAiCampaignPolicyInput, resolveEffectiveAiPolicy,
   validateAiContextScopes,
 } from "./ai-safety.js";
 import { createAiEncounterScene } from "./ai-scene-drafts.js";
@@ -81,7 +81,7 @@ export function registerAiRoutes(
     if (allowed !== true) return allowed;
     const campaign = store.state.campaigns.find((item) => item.id === request.params.campaignId);
     if (!campaign) return notFound(reply, "Campaign not found");
-    return { ...resolveEffectiveAiPolicy(campaign), provider: aiProviderConfiguration(aiProvider) };
+    return { ...resolveEffectiveAiPolicy(campaign, installationAiPolicy(store.state)), provider: aiProviderConfiguration(aiProvider) };
   });
 
   // A client waits on this while someone signs in. It never starts a sign-in, which would replace the code on their screen.
@@ -104,7 +104,7 @@ export function registerAiRoutes(
     if (typeof userId !== "string") return userId;
     const campaign = store.state.campaigns.find((item) => item.id === request.params.campaignId);
     if (!campaign) return notFound(reply, "Campaign not found");
-    const current = resolveEffectiveAiPolicy(campaign).campaign;
+    const current = resolveEffectiveAiPolicy(campaign, installationAiPolicy(store.state)).campaign;
     if (isRecord(request.body) && request.body.expectedRevision !== current.revision) {
       return conflict(reply, `AI policy revision conflict; expected ${current.revision}.`);
     }
@@ -115,7 +115,7 @@ export function registerAiRoutes(
     campaign.updatedAt = normalized.policy.updatedAt ?? nowIso();
     appendServerAuditLog(store, userId, { campaignId: campaign.id, action: "ai.policy.update", targetType: "ai_policy", targetId: campaign.id, before: before ? { enabled: before.enabled, status: before.status, contextScopes: before.contextScopes, retentionDays: before.retentionDays, revision: before.revision } : { legacyDefault: true, revision: current.revision }, after: { enabled: normalized.policy.enabled, status: normalized.policy.status, contextScopes: normalized.policy.contextScopes, retentionDays: normalized.policy.retentionDays, revision: normalized.policy.revision, disclosureLength: normalized.policy.providerTransmissionDisclosure.length } });
     store.save();
-    const effective = { ...resolveEffectiveAiPolicy(campaign), provider: aiProviderConfiguration(aiProvider) };
+    const effective = { ...resolveEffectiveAiPolicy(campaign, installationAiPolicy(store.state)), provider: aiProviderConfiguration(aiProvider) };
     broadcast(createEvent({ campaignId: campaign.id, type: "ai.policy.updated", actorUserId: userId, targetId: campaign.id, payload: effective }));
     return effective;
   });
@@ -231,7 +231,7 @@ export function registerAiRoutes(
     if (request.body?.contextScopes !== undefined && (!Array.isArray(request.body.contextScopes) || request.body.contextScopes.some((scope) => scope !== "public" && scope !== "gm_private"))) {
       return badRequest(reply, "contextScopes must contain only public or gm_private");
     }
-    const aiPolicy = resolveEffectiveAiPolicy(campaign);
+    const aiPolicy = resolveEffectiveAiPolicy(campaign, installationAiPolicy(store.state));
     const requestedContextScopes = request.body?.contextScopes ?? aiPolicy.contextScopes;
     const scopeDecision = validateAiContextScopes(requestedContextScopes, aiPolicy);
     if (!scopeDecision.ok) {
@@ -277,7 +277,7 @@ export function registerAiRoutes(
         preparationFailure = { statusCode: 403, body: { error: "forbidden", message: "Missing permission: ai.use" } };
         return;
       }
-      const currentPolicy = resolveEffectiveAiPolicy(currentCampaign);
+      const currentPolicy = resolveEffectiveAiPolicy(currentCampaign, installationAiPolicy(store.state));
       const currentScopeDecision = validateAiContextScopes(requestedContextScopes, currentPolicy);
       if (!currentScopeDecision.ok) {
         preparationFailure = { statusCode: currentScopeDecision.code === "ai_policy_unsafe" ? 503 : 403, body: { error: currentScopeDecision.code, message: currentScopeDecision.message, policy: currentPolicy } };

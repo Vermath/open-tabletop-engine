@@ -3,6 +3,7 @@ import {
   type Campaign, type CampaignMember, createTimestamped, type EngineState, nowIso, type OrganizationMember,
   type OrganizationWorkspace, type Scene, type User,
 } from "@open-tabletop/core";
+import { DND_5E_SRD_SYSTEM_ID } from "@open-tabletop/system-sdk";
 import type { FastifyInstance } from "fastify";
 import {
   allowPasswordlessDevelopmentLogin, attachOidcTransactionCookie, AUTH_DUMMY_PASSWORD_HASH, authenticationCapacityExceeded,
@@ -13,8 +14,13 @@ import {
 } from "./account-auth.js";
 import { publicSession } from "./admin-identity-operations.js";
 import { equalOpaqueTokens, flushStore, hashSessionToken } from "./app-values.js";
+import type { ArchiveAssetRestoreTransaction } from "./archive-asset-restore.js";
+import type { AssetStorage } from "./asset-storage.js";
 import { serverAdminRuntimePosture } from "./auth-runtime-config.js";
 import { BoundedPasswordVerifier, LoginAttemptThrottle } from "./auth-security.js";
+import type { CampaignRouteDependencies } from "./campaign-routes.js";
+import { stageEmberVaultStarter } from "./demo-presentation.js";
+import { emailDeliveryConfigured } from "./email-outbox.js";
 import { oidcProviderConfig } from "./oidc-provider.js";
 import {
   organizationCampaigns, organizationInviteInfos, organizationMemberInfos, organizationWorkspaceForRequest,
@@ -40,6 +46,8 @@ import { isDisabledUser, isTotpEnabled, normalizeDisplayName, normalizeEmail, pu
 
 export interface AccountRouteDependencies {
   store: StateStore;
+  assetStorage: AssetStorage;
+  ingestVaultAsset: CampaignRouteDependencies["ingestVaultAsset"];
   passwordVerifier: BoundedPasswordVerifier;
   durableMutations: DurableMutationCoordinator;
   loginAttemptThrottle: LoginAttemptThrottle;
@@ -48,42 +56,58 @@ export interface AccountRouteDependencies {
 
 export function registerAccountRoutes(
   app: FastifyInstance,
-  { store, passwordVerifier, durableMutations, loginAttemptThrottle, disconnectRealtimeSession }: AccountRouteDependencies,
+  { store, assetStorage, ingestVaultAsset, passwordVerifier, durableMutations, loginAttemptThrottle, disconnectRealtimeSession }: AccountRouteDependencies,
 ): void {
-  app.get("/api/v1/auth/bootstrap", async () => ({ required: store.state.users.length === 0, userCount: store.state.users.length, campaignCount: store.state.campaigns.length, publicRegistration: publicRegistrationEnabled(), serverAdmins: serverAdminRuntimePosture(store) }));
+  app.get("/api/v1/auth/bootstrap", async () => ({ required: store.state.users.length === 0, userCount: store.state.users.length, campaignCount: store.state.campaigns.length, publicRegistration: publicRegistrationEnabled(), emailDelivery: emailDeliveryConfigured(), serverAdmins: serverAdminRuntimePosture(store) }));
 
-  app.post<{ Body: { email?: string; displayName?: string; password?: string; campaignName?: string; campaignDescription?: string; defaultSystemId?: string } }>("/api/v1/auth/bootstrap", async (request, reply) => {
+  app.post<{ Body: { email?: string; displayName?: string; password?: string; campaignName?: string; campaignDescription?: string; defaultSystemId?: string; starterAdventure?: "ember-vault" } }>("/api/v1/auth/bootstrap", async (request, reply) => {
     if (store.state.users.length > 0) return conflict(reply, "Owner bootstrap has already been completed");
     const body = request.body ?? {};
     const email = normalizeEmail(body.email);
     if (!email) return badRequest(reply, "A valid owner email is required");
     if (!isUsablePassword(body.password)) return badRequest(reply, "Password must be at least 8 characters");
     const displayName = normalizeDisplayName(body.displayName) ?? email.split("@")[0] ?? "Owner";
+    const defaultSystemId = body.defaultSystemId?.trim() || DEFAULT_SYSTEM_ID;
+    if (body.starterAdventure !== undefined && body.starterAdventure !== "ember-vault") return badRequest(reply, "Unknown starter adventure");
+    if (body.starterAdventure && defaultSystemId !== DND_5E_SRD_SYSTEM_ID) return badRequest(reply, "Ember Vault requires the D&D 5.5e SRD rules system");
     const passwordHash = await passwordVerifier.hash(body.password);
     if (passwordHash.status !== "hashed") return authenticationCapacityExceeded(reply);
-    const outcome = await runPhasedAuthMutation(request, store, durableMutations, () => {
-      if (store.state.users.length > 0) return { status: "conflict" as const };
-      const user = createTimestamped("usr", { displayName, email, passwordHash: passwordHash.hash, serverAdmin: true }) satisfies User;
-      const defaultSystemId = body.defaultSystemId?.trim() || DEFAULT_SYSTEM_ID;
-      const workspace = createOrganizationWorkspace(user.id, { name: `${displayName}'s Workspace`, defaultSystemId, defaultCampaignVisibility: "private" });
-      const campaign = createTimestamped("camp", { organizationId: workspace.id, ownerUserId: user.id, name: normalizeDisplayName(body.campaignName) ?? "First Campaign", description: body.campaignDescription?.trim() ?? "", defaultSystemId, visibility: "private" as const }) satisfies Campaign;
-      const member = createTimestamped("mem", { campaignId: campaign.id, userId: user.id, role: "owner" as const }) satisfies CampaignMember;
-      const scene = createTimestamped("scn", { campaignId: campaign.id, name: "First Scene", width: 1200, height: 800, gridType: "square" as const, gridSize: 50, active: true, sortOrder: 0, fog: [], walls: [], lights: [], annotations: [], metadata: {} }) satisfies Scene;
-      store.state.users.push(user);
-      (store.state as EngineState & { organizations?: OrganizationWorkspace[] }).organizations ??= [];
-      store.state.organizations.push(workspace);
-      (store.state as EngineState & { organizationMembers?: OrganizationMember[] }).organizationMembers ??= [];
-      store.state.organizationMembers.push(createOrganizationMember(workspace.id, user.id, "owner"));
-      store.state.campaigns.push(campaign);
-      store.state.members.push(member);
-      store.state.scenes.push(scene);
-      const { token, session } = createUserSession(store, user.id);
-      session.activeOrganizationId = workspace.id;
-      if (sessionCookieDeferred(request.headers)) deferSessionCookieActivation(session);
-      store.save();
-      flushStore(store);
-      return { status: "created" as const, token, session, user, workspace, campaign, member, scene };
-    });
+    const user = createTimestamped("usr", { displayName, email, passwordHash: passwordHash.hash, serverAdmin: true }) satisfies User;
+    const workspace = createOrganizationWorkspace(user.id, { name: `${displayName}'s Workspace`, defaultSystemId, defaultCampaignVisibility: "private" });
+    const campaign = createTimestamped("camp", { organizationId: workspace.id, ownerUserId: user.id, name: normalizeDisplayName(body.campaignName) ?? "First Campaign", description: body.campaignDescription?.trim() ?? "", defaultSystemId, visibility: "private" as const }) satisfies Campaign;
+    const member = createTimestamped("mem", { campaignId: campaign.id, userId: user.id, role: "owner" as const }) satisfies CampaignMember;
+    let stagedFiles: ArchiveAssetRestoreTransaction | undefined;
+    const createOwner = async () => {
+      const adventure = body.starterAdventure
+        ? await stageEmberVaultStarter(assetStorage, campaign, user.id, ingestVaultAsset, (transaction) => { stagedFiles = transaction; })
+        : undefined;
+      const scene = adventure?.scene ?? createTimestamped("scn", { campaignId: campaign.id, name: "First Scene", width: 1200, height: 800, gridType: "square" as const, gridSize: 50, active: true, sortOrder: 0, fog: [], walls: [], lights: [], annotations: [], metadata: {} }) satisfies Scene;
+      return runPhasedAuthMutation(request, store, durableMutations, () => {
+        if (store.state.users.length > 0) return { status: "conflict" as const };
+        store.state.users.push(user);
+        (store.state as EngineState & { organizations?: OrganizationWorkspace[] }).organizations ??= [];
+        store.state.organizations.push(workspace);
+        (store.state as EngineState & { organizationMembers?: OrganizationMember[] }).organizationMembers ??= [];
+        store.state.organizationMembers.push(createOrganizationMember(workspace.id, user.id, "owner"));
+        store.state.campaigns.push(campaign);
+        store.state.members.push(member);
+        if (adventure) adventure.publish(store);
+        else store.state.scenes.push(scene);
+        const { token, session } = createUserSession(store, user.id);
+        session.activeOrganizationId = workspace.id;
+        if (sessionCookieDeferred(request.headers)) deferSessionCookieActivation(session);
+        store.save();
+        flushStore(store);
+        return { status: "created" as const, token, session, user, workspace, campaign, member, scene };
+      });
+    };
+    let outcome: Awaited<ReturnType<typeof createOwner>> | undefined;
+    try {
+      outcome = await createOwner();
+    } finally {
+      // Whatever kept the campaign from being published, its pictures go too.
+      if (outcome?.status !== "created") await stagedFiles?.rollback().catch((err) => request.log.warn({ err }, "Unable to remove staged Ember Vault assets"));
+    }
     if (outcome.status === "conflict") return conflict(reply, "Owner bootstrap has already been completed");
     if (!sessionCookieDeferred(request.headers)) attachSessionCookie(reply, outcome.token, outcome.session);
     else markSessionCookieDeferred(reply);

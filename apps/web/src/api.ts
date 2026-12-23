@@ -356,7 +356,7 @@ export async function loadBootstrapStatus(): Promise<BootstrapStatus> {
   return readApiJson<BootstrapStatus>(response);
 }
 
-export async function bootstrapOwnerSession(input: { email: string; displayName: string; password: string; campaignName: string; campaignDescription?: string; defaultSystemId?: string }, options: { persist?: boolean; signal?: AbortSignal } = {}): Promise<BootstrapOwnerInfo> {
+export async function bootstrapOwnerSession(input: { email: string; displayName: string; password: string; campaignName: string; campaignDescription?: string; defaultSystemId?: string; starterAdventure?: "ember-vault" }, options: { persist?: boolean; signal?: AbortSignal } = {}): Promise<BootstrapOwnerInfo> {
   const response = await apiFetch(`${baseUrl}/api/v1/auth/bootstrap`, {
     method: "POST",
     headers: { "content-type": "application/json", ...(options.persist === false ? { "x-otte-defer-session-cookie": "1" } : {}) },
@@ -1026,6 +1026,8 @@ export interface BootstrapStatus {
   userCount: number;
   campaignCount: number;
   publicRegistration: boolean;
+  /** Missing from servers older than this page. */
+  emailDelivery?: boolean;
   serverAdmins: NonNullable<SessionInfo["serverAdmins"]>;
 }
 

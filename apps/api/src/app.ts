@@ -119,7 +119,7 @@ import { registerAdminRetentionRoutes } from "./admin-retention-routes.js";
 import { registerAdminAssetRoutes } from "./admin-asset-routes.js";
 import { registerScimRoutes } from "./scim-routes.js";
 import { PluginOperatorMutationError } from "./plugin-system-operator.js";
-import { resolveAiInstallationPolicy } from "./ai-safety.js";
+import { installationAiPolicy } from "./ai-safety.js";
 import { migrateDnd5eSrdStoredArmorClassIntent } from "./dnd-armor-class-intent.js";
 import { campaignWebhookEnvelope, createCampaignWebhookTransport, type CampaignWebhookTransport } from "./campaign-webhooks.js";
 import { registerCalculationOverrideRoutes } from "./calculation-override-routes.js";
@@ -877,8 +877,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (!stateReadiness.ok || !assetReadiness.ok || !signingReadiness.ok) {
       return reply.code(503).send({ ok: false, version: "0.3.0", service: "open-tabletop-api", apiCompatibility, buildFingerprint, error: "runtime_dependency_unavailable", dependencies });
     }
-    const installationAiPolicy = resolveAiInstallationPolicy();
-    return { ok: true, version: "0.3.0", service: "open-tabletop-api", apiCompatibility, buildFingerprint, dependencies, storageBackup: storageBackupScheduler.status(), aiPolicy: { enabled: installationAiPolicy.enabled, status: installationAiPolicy.status, contextScopes: installationAiPolicy.contextScopes, retentionDays: installationAiPolicy.retentionDays } };
+    const aiPolicy = installationAiPolicy(store.state);
+    return { ok: true, version: "0.3.0", service: "open-tabletop-api", apiCompatibility, buildFingerprint, dependencies, storageBackup: storageBackupScheduler.status(), aiPolicy: { enabled: aiPolicy.enabled, status: aiPolicy.status, contextScopes: aiPolicy.contextScopes, retentionDays: aiPolicy.retentionDays } };
   });
 
   app.get("/api/v1/openapi.json", async () => openApiSpec);
@@ -983,7 +983,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
 
   registerAdminJobRoutes(app, adminRoutes);
 
-  registerAdminAiRoutes(app, { store, aiProvider, assetStorage, uploadDir, broadcast, broadcastAiThreadState, aiToolRuntime });
+  registerAdminAiRoutes(app, { store, aiProvider, assetStorage, uploadDir, broadcast, broadcastAiThreadState, aiToolRuntime, durableMutations });
 
   registerAdminSystemRoutes(app, adminRoutes);
 
@@ -997,7 +997,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
 
   registerScimRoutes(app, { store, requireServerAdmin: (request, reply) => requireServerAdmin(store, reply, request.headers), appendAdminReadAudit: appendSerializedReadAudit });
 
-  registerAccountRoutes(app, { store, passwordVerifier, durableMutations, loginAttemptThrottle, disconnectRealtimeSession });
+  registerAccountRoutes(app, { store, assetStorage, ingestVaultAsset, passwordVerifier, durableMutations, loginAttemptThrottle, disconnectRealtimeSession });
 
   registerOrganizationRoutes(app, { store, disconnectRealtimeSession });
 

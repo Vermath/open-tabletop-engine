@@ -243,6 +243,20 @@ export interface AiProvider {
    * without an account of their own leave this out.
    */
   signedIn?(signal?: AbortSignal): Promise<boolean>;
+  /**
+   * Starts a sign-in for that account and returns what the person needs to
+   * finish it, or nothing when the account is already signed in. It replaces
+   * any earlier sign-in, so only a server admin may ask.
+   */
+  startSignIn?(signal?: AbortSignal): Promise<AiProviderSignIn | undefined>;
+}
+
+export interface AiProviderSignIn {
+  type: "chatgpt" | "chatgptDeviceCode";
+  loginId?: string;
+  authUrl?: string;
+  verificationUrl?: string;
+  userCode?: string;
 }
 
 export interface AiProviderRequest {

@@ -350,6 +350,9 @@ export function validateCampaignArchiveShape(
     if ((collection === "pushSubscriptions" || collection === "pushKeys") && records.length > 0) {
       return { ok: false, error: "Browser notification addresses belong to the original server" };
     }
+    if (collection === "aiInstallationPolicies" && records.length > 0) {
+      return { ok: false, error: "Server AI settings belong to the original server" };
+    }
     if (collection === "partyRollRequests" && records.length > 0) {
       return { ok: false, error: "Live party roll requests belong to the original table" };
     }

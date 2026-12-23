@@ -14,7 +14,15 @@ A remote player needs your reachable table address. A `localhost` address opens 
 
 ## Create your account and campaign
 
-On a completely new installation, **Create Owner** asks for **Email**, **Name**, **Password** (at least eight characters), and **Campaign**. Choose **Create**. This creates the owner account, an initial campaign and scene, and opens **Prep**. Keep these account credentials for your next visit.
+On a completely new installation, Thistlewick the setup wizard walks you through it:
+
+1. Choose a language and **Let's begin**. The speaker button beside Thistlewick turns the voice off.
+2. Enter your **Name**, **Email** and **Password** (at least eight characters). Save the password. A server without email can't send a reset link.
+3. Start with **The Ember Vault**, which is ready to play, or **An empty map**. Name the campaign and choose **Make my table**.
+4. Decide what AI may read, or choose **No AI for now**. If you turn it on, sign in to OpenAI with the code shown. The whole server shares that account.
+5. Make an invite link for each player, or do it later.
+
+You can close the wizard after step 3. To open it again, search for **Setup wizard** with **Find tools**.
 
 If the installation already has accounts, use **Login**, **Register** when available, or your GM invitation. Registering an account does not by itself create a campaign. Verify your name and email under **Manage → Account**. Select an existing campaign from the campaign selector, or create one:
 

@@ -10,7 +10,7 @@ import {
 } from "@open-tabletop/core";
 import type { RulesActionResolutionResult } from "@open-tabletop/system-sdk";
 import type { FastifyReply, FastifyRequest } from "fastify";
-import { aiRetentionExpiresAt, resolveAiInstallationPolicy, resolveEffectiveAiPolicy, validateAiContextScopes } from "./ai-safety.js";
+import { aiRetentionExpiresAt, installationAiPolicy, resolveEffectiveAiPolicy, validateAiContextScopes } from "./ai-safety.js";
 import { AGENT_SCENE_SIZE_GUIDANCE } from "./ai-scene-drafts.js";
 import { aiProviderErrorMessage, finalizeAiUsage } from "./ai-thread-summaries.js";
 import { type AiToolRuntime, enrichAiContextWithSystemActions } from "./ai-tool-context.js";
@@ -229,10 +229,10 @@ export function mergeAiCitations(existing: readonly AiCitation[], incoming: read
 export function governedAiContext(input: { store: StateStore; campaignId: string; userId: string; permissions: PermissionName[] }): { ok: true; context: PermissionFilteredContext; policy: ReturnType<typeof resolveEffectiveAiPolicy> } | { ok: false; statusCode: 403 | 503; error: string; message: string; policy: ReturnType<typeof resolveEffectiveAiPolicy> } {
   const campaign = input.store.state.campaigns.find((item) => item.id === input.campaignId);
   if (!campaign) {
-    const installation = resolveAiInstallationPolicy();
+    const installation = installationAiPolicy(input.store.state);
     return { ok: false, statusCode: 403, error: "ai_disabled", message: "Campaign not found.", policy: { installation, campaign: { enabled: false, status: "disabled", contextScopes: [], providerTransmissionDisclosure: installation.providerTransmissionDisclosure, retentionDays: installation.retentionDays, revision: 0 }, enabled: false, status: "disabled", contextScopes: [], retentionDays: installation.retentionDays, legacyDefault: true, readinessIssues: [] } };
   }
-  const policy = resolveEffectiveAiPolicy(campaign);
+  const policy = resolveEffectiveAiPolicy(campaign, installationAiPolicy(input.store.state));
   const decision = validateAiContextScopes(policy.contextScopes, policy);
   if (!decision.ok) {
     return { ok: false, statusCode: decision.code === "ai_policy_unsafe" ? 503 : 403, error: decision.code, message: decision.message, policy };
@@ -248,7 +248,7 @@ export interface AiPhasePolicyFailure {
 export function aiPhasePolicyFailure(store: StateStore, campaignId: string, thread: Pick<AiThread, "contextScopes" | "policyRevision">): AiPhasePolicyFailure | undefined {
   const campaign = store.state.campaigns.find((item) => item.id === campaignId);
   if (!campaign) return { statusCode: 404, body: { error: "not_found", message: "Campaign not found" } };
-  const policy = resolveEffectiveAiPolicy(campaign);
+  const policy = resolveEffectiveAiPolicy(campaign, installationAiPolicy(store.state));
   const decision = validateAiContextScopes(thread.contextScopes ?? [], policy);
   if (!decision.ok) {
     return {
@@ -294,7 +294,7 @@ export function selectAiOperationalHistory(state: EngineState, campaign: Campaig
   if (!before) return { ok: false, message: "before must be a valid ISO timestamp" };
   const limit = body.limit === undefined ? 1000 : typeof body.limit === "number" && Number.isInteger(body.limit) && body.limit >= 1 && body.limit <= 1000 ? body.limit : undefined;
   if (!limit) return { ok: false, message: "limit must be an integer from 1 to 1000" };
-  const policy = resolveEffectiveAiPolicy(campaign);
+  const policy = resolveEffectiveAiPolicy(campaign, installationAiPolicy(state));
   const cutoffMs = Date.parse(before);
   const threadIds = state.aiThreads
     .filter((thread) => thread.campaignId === campaign.id)

@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { apiGet } from "./api.js";
 
 export interface AiStudioReadinessPolicy {
   enabled: boolean;
   status: "enabled" | "disabled" | "unsafe_configuration";
   readinessIssues: string[];
+  installation?: { environmentEnabled?: boolean | null };
   provider?: {
     id: string;
     label: string;
@@ -19,13 +20,32 @@ export interface AiStudioReadiness {
   label: string;
   detail: string;
   statusClass: "completed" | "failed" | "running";
+  /** Off by choice or never reviewed, and nothing but a choice stands in the way. */
+  needsSetup?: boolean;
 }
+
+let policyVersion = 0;
+const policyReaders = new Set<() => void>();
+
+/** Call after saving an AI policy, so every open AI panel stops showing the old one. */
+export function aiPolicyChanged(): void {
+  policyVersion += 1;
+  policyReaders.forEach((read) => read());
+}
+
+const readPolicyVersion = (reader: () => void) => {
+  policyReaders.add(reader);
+  return () => { policyReaders.delete(reader); };
+};
 
 export function aiStudioReadiness(policy: AiStudioReadinessPolicy | undefined, state: "loading" | "loaded" | "error" | "no_campaign", error = ""): AiStudioReadiness {
   if (state === "no_campaign") return { providerBackedActionsAvailable: false, label: "AI unavailable", detail: "Select a campaign to inspect its AI configuration.", statusClass: "failed" };
   if (state === "loading") return { providerBackedActionsAvailable: false, label: "Checking AI configuration", detail: "Provider and campaign policy status are loading.", statusClass: "running" };
   if (state === "error" || !policy) return { providerBackedActionsAvailable: false, label: "AI status unavailable", detail: error || "Provider and campaign policy status could not be confirmed.", statusClass: "failed" };
   if (policy.provider?.status !== "configured") return { providerBackedActionsAvailable: false, label: "AI provider unavailable", detail: policy.provider?.message ?? "No live AI provider configuration was reported by the server.", statusClass: "failed" };
+  if (!policy.enabled && policy.installation?.environmentEnabled !== false) {
+    return { providerBackedActionsAvailable: false, needsSetup: true, label: policy.status === "disabled" ? "AI disabled" : "AI isn't set up yet", detail: "The GM or a server admin can turn it on for this table.", statusClass: "failed" };
+  }
   if (policy.status === "unsafe_configuration") return { providerBackedActionsAvailable: false, label: "AI configuration required", detail: policy.readinessIssues.join(" ") || "AI policy configuration is incomplete.", statusClass: "failed" };
   if (!policy.enabled) return { providerBackedActionsAvailable: false, label: "AI disabled", detail: "AI calls are disabled by installation or campaign policy. Review Safety & Privacy in Ops.", statusClass: "failed" };
   return { providerBackedActionsAvailable: true, label: "AI configured", detail: policy.provider.message, statusClass: "completed" };
@@ -42,6 +62,7 @@ export function useAiStudioReadiness(campaignId: string | undefined): AiStudioRe
     loading: boolean;
     error: string;
   }>({ loading: Boolean(campaignId), error: "" });
+  const version = useSyncExternalStore(readPolicyVersion, () => policyVersion, () => policyVersion);
 
   useEffect(() => {
     if (!campaignId) {
@@ -58,7 +79,7 @@ export function useAiStudioReadiness(campaignId: string | undefined): AiStudioRe
         if (!controller.signal.aborted) setState({ campaignId, loading: false, error: loadError instanceof Error ? loadError.message : "AI configuration could not be loaded." });
       });
     return () => controller.abort();
-  }, [campaignId]);
+  }, [campaignId, version]);
 
   if (!campaignId) return aiStudioReadiness(undefined, "no_campaign");
   if (state.campaignId !== campaignId || state.loading) return aiStudioReadiness(undefined, "loading");

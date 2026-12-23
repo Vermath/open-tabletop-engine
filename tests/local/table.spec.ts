@@ -78,7 +78,7 @@ test("local table keeps shared chat in SQLite and a player's draft in their brow
       });
       if (owner) {
         await owner.goto(origin);
-        await expect(owner.getByRole("heading", { name: "Create Owner" })).toBeVisible();
+        await expect(owner.getByRole("heading", { name: "Welcome to your new table" })).toBeVisible();
         await createOwner(owner, campaign, "host@example.test", randomUUID());
         await expectCurrentCampaign(owner, campaign);
         const [token] = await invitePlayers(owner, [email]);

@@ -79,7 +79,23 @@ export const aiSchemas = {
       legacyDefault: { type: "boolean" },
       readinessIssues: arrayOf(stringSchema),
       campaign: schemaRef("AiCampaignPolicy"),
-      installation: { type: "object", additionalProperties: true },
+      installation: schemaRef("AiInstallationPolicy"),
+    },
+  },
+  AiInstallationPolicy: {
+    type: "object",
+    additionalProperties: true,
+    required: ["enabled", "status", "contextScopes", "retentionDays", "providerTransmissionDisclosure", "explicitlyConfigured", "environmentEnabled", "revision", "readinessIssues"],
+    properties: {
+      enabled: { type: "boolean" },
+      status: { type: "string", enum: ["enabled", "disabled", "unsafe_configuration"] },
+      contextScopes: arrayOf({ type: "string", enum: ["public", "gm_private"] }),
+      retentionDays: { type: "integer", minimum: 1, maximum: 3650 },
+      providerTransmissionDisclosure: stringSchema,
+      explicitlyConfigured: { type: "boolean" },
+      environmentEnabled: { type: ["boolean", "null"], description: "What OTTE_AI_ENABLED says, or null when it is not set and a server admin decides here." },
+      revision: { type: "integer", minimum: 0 },
+      readinessIssues: arrayOf(stringSchema),
     },
   },
   AiPolicyUpdateRequest: {
@@ -380,6 +396,12 @@ export const aiSchemas = {
     additionalProperties: false,
     required: ["signedIn"],
     properties: { signedIn: { type: "boolean" } },
+  },
+  AiSignInStart: {
+    type: "object",
+    additionalProperties: false,
+    required: ["signedIn"],
+    properties: { signedIn: { type: "boolean" }, codexAuth: schemaRef("CodexAuthStart") },
   },
   AiAuthRequiredResponse: {
     type: "object",

@@ -89,6 +89,7 @@ export type {
   PushTopics,
   StoredPushSubscription,
   StoredPushKey,
+  StoredAiInstallationPolicy,
   Wall,
   CampaignRulesProfile,
   LightSourceKind,

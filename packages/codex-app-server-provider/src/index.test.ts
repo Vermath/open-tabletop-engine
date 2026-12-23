@@ -1,3 +1,6 @@
+import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { AiProviderRequest } from "@open-tabletop/ai-core";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -638,6 +641,42 @@ describe("CodexAppServerWebSocketTransport", () => {
     await expect(providerFor({ authMode: null }).signedIn()).resolves.toBe(false);
     await expect(providerFor({ authMode: "chatgpt" }).signedIn()).resolves.toBe(true);
     for (const socket of sockets) expect(socket.sent.map((message) => message.method)).toEqual(["initialize", "initialized", "account/read"]);
+  });
+
+  it("starts a sign-in on request, and only when the account is signed out", async () => {
+    const sockets: FakeCodexSocket[] = [];
+    const providerFor = (account: unknown) => new CodexAppServerProvider({
+      transport: new CodexAppServerWebSocketTransport({
+        url: "ws://codex.test", requestTimeoutMs: 1000, turnTimeoutMs: 1000, loginType: "chatgptDeviceCode",
+        webSocketFactory: () => { const socket = new FakeCodexSocket({ account }); sockets.push(socket); return socket; }
+      })
+    });
+    await expect(providerFor({ authMode: null }).startSignIn()).resolves.toMatchObject({ type: "chatgptDeviceCode", userCode: "ABCD-1234", verificationUrl: "https://auth.openai.test/codex/device" });
+    await expect(providerFor({ authMode: "chatgpt" }).startSignIn()).resolves.toBeUndefined();
+    expect(sockets.map((socket) => socket.sent.some((message) => message.method === "account/login/start"))).toEqual([true, false]);
+  });
+
+  it("creates the folder that keeps the sign-in before starting Codex", async () => {
+    const root = mkdtempSync(join(tmpdir(), "otte-codex-home-"));
+    const home = join(root, "storage", "codex");
+    const before = process.env.CODEX_HOME;
+    process.env.CODEX_HOME = home;
+    let existed: boolean | undefined;
+    const child = new FakeCodexChildProcess({ pid: 45_993 });
+    try {
+      await startLocalCodexAppServer({ url: "ws://127.0.0.1:45993", command: "codex", timeoutMs: 1000 }, {
+        platform: "linux",
+        fetch: async () => new Response(null, { status: existed === undefined ? 503 : 200 }),
+        spawn: (() => { existed = existsSync(home); return child; }) as unknown as CodexAppServerStartDependencies["spawn"],
+      });
+      expect(existed).toBe(true);
+      expect(statSync(home).mode & 0o077).toBe(0);
+    } finally {
+      child.kill();
+      if (before === undefined) delete process.env.CODEX_HOME;
+      else process.env.CODEX_HOME = before;
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it("gives requests sent together the same sign-in, because a second one would cancel the first", async () => {

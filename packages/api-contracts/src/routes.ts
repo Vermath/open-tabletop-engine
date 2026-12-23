@@ -78,6 +78,7 @@ export const routes = {
   adminJobCancel: (jobId: string) =>
     `/api/v1/admin/jobs/${pathPart(jobId)}/cancel`,
   adminAiPolicy: "/api/v1/admin/ai/policy",
+  adminAiSignIn: "/api/v1/admin/ai/sign-in",
   campaigns: "/api/v1/campaigns",
   campaign: (campaignId: string) => `/api/v1/campaigns/${pathPart(campaignId)}`,
   campaignMembers: (campaignId: string) =>

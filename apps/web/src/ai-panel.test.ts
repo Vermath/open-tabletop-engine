@@ -29,6 +29,15 @@ describe("AI Studio availability", () => {
     expect(aiStudioReadiness({ ...configuredPolicy, enabled: false, status: "disabled" }, "loaded")).toMatchObject({ providerBackedActionsAvailable: false, label: "AI disabled" });
   });
 
+  it("offers setup only when a choice is all that is missing", () => {
+    const off = { ...configuredPolicy, enabled: false, status: "unsafe_configuration" as const, readinessIssues: ["OTTE_AI_ENABLED is false."] };
+    expect(aiStudioReadiness(off, "loaded")).toMatchObject({ needsSetup: true, label: "AI isn't set up yet" });
+    expect(aiStudioReadiness({ ...off, status: "disabled" }, "loaded").needsSetup).toBe(true);
+    expect(aiStudioReadiness({ ...off, installation: { environmentEnabled: false } }, "loaded")).toEqual({
+      providerBackedActionsAvailable: false, label: "AI configuration required", detail: "OTTE_AI_ENABLED is false.", statusClass: "failed" });
+    expect(aiStudioReadiness({ ...off, provider: undefined }, "loaded").needsSetup).toBeUndefined();
+  });
+
   it("calls a configured provider configured without claiming connectivity was preflighted", () => {
     expect(aiStudioReadiness(configuredPolicy, "loaded")).toEqual({
       providerBackedActionsAvailable: true,
@@ -62,12 +71,13 @@ describe("AI Agent availability", () => {
   it("replaces ready labels and disables the composer when effective AI readiness is unavailable", () => {
     const readiness = aiStudioReadiness({
       ...configuredPolicy,
+      enabled: false,
       status: "unsafe_configuration",
       readinessIssues: ["Campaign AI policy must be explicitly reviewed."]
     }, "loaded");
 
     expect(aiAgentReadinessPresentation(readiness, false, 0, "Agent ready")).toEqual({
-      headerStatus: "AI configuration required",
+      headerStatus: "AI isn't set up yet",
       pillLabel: "Unavailable",
       composerDisabled: true
     });

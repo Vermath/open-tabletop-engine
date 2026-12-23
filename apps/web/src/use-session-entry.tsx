@@ -1,5 +1,5 @@
 import { Check, ChevronLeft, ChevronRight, KeyRound, LockKeyhole, Mail, Map as MapIcon, Send, Shield, UserPlus, Users } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { acceptInviteSession, ApiError, bootstrapOwnerSession, confirmPasswordResetSession, consumeSsoRedirect, getSessionToken, loadBootstrapStatus, loadOidcConfig, loginSession, loginPasswordSession, registerSession, requestPasswordReset, startOidcLogin } from "./api.js";
 import { seededDemoLoginErrorMessage, seededDemoUnavailableMessage } from "./seeded-demo-access.js";
 import { InvitePreview, useInvitePreview } from "./invite-preview.js";
@@ -13,6 +13,11 @@ import { useAppendMutations } from "./use-append-mutations.js";
 import { defaultCampaignSetupDraft } from "./campaign-setup-state.js";
 import { t } from "./i18n.js";
 import { LanguagePicker } from "./language-picker.js";
+import { DeferredPanelErrorBoundary } from "./deferred-panel-boundary.js";
+import type { FirstOwner } from "./first-run-wizard.js";
+import { WorkspaceLoading } from "./workspace-states.js";
+
+const FirstRunWizard = lazy(() => import("./first-run-wizard.js"));
 
 export function apiOfflineStatus(detail?: unknown): string {
   if (import.meta.env.PROD) {
@@ -69,11 +74,7 @@ export function useSessionEntry() {
   const [resetPasswordConfirm, setResetPasswordConfirm] = useState("");
   const [resetStatus, setResetStatus] = useState("Ready");
   const [bootstrapRequired, setBootstrapRequired] = useState(false);
-  const [bootstrapEmail, setBootstrapEmail] = useState("");
-  const [bootstrapName, setBootstrapName] = useState("");
-  const [bootstrapPassword, setBootstrapPassword] = useState("");
-  const [bootstrapCampaignName, setBootstrapCampaignName] = useState("First Campaign");
-  const [bootstrapStatus, setBootstrapStatus] = useState("Checking setup");
+  const [emailDelivery, setEmailDelivery] = useState(true);
   const invitation = useInvitePreview(authRequired && joinFormOpen && !resetMode && !bootstrapRequired ? joinToken : "");
 
   function cancelInviteAcceptance() {
@@ -93,10 +94,10 @@ export function useSessionEntry() {
       .then(async (bootstrap) => {
         if (cancelled) return;
         setBootstrapRequired(bootstrap.required);
+        setEmailDelivery(bootstrap.emailDelivery !== false);
         setPublicRegistration(bootstrap.publicRegistration);
         if (bootstrap.required) {
           setStatus(t("Owner setup required"));
-          setBootstrapStatus(t("Create the first owner account"));
           return;
         }
         loadOidcConfig()
@@ -192,21 +193,13 @@ export function useSessionEntry() {
     });
   }
 
-  async function submitBootstrapOwner() {
+  async function createFirstOwner(owner: FirstOwner) {
     const credentialTicket = sessionCredentialCommitQueueRef.current.begin();
-    const login = await bootstrapOwnerSession({
-      email: bootstrapEmail.trim(),
-      displayName: bootstrapName.trim(),
-      password: bootstrapPassword,
-      campaignName: bootstrapCampaignName.trim(),
-      defaultSystemId: defaultCampaignSetupDraft().systemId
-    }, { persist: false });
+    const login = await bootstrapOwnerSession({ ...owner, defaultSystemId: defaultCampaignSetupDraft().systemId }, { persist: false });
     await commitDeferredCredential(login, credentialTicket, () => true, () => {
       setLaunch({ kind: "bootstrap", campaignId: login.campaign.id, sceneId: login.scene.id });
-      setBootstrapPassword("");
       setBootstrapRequired(false);
       setAuthRequired(false);
-      setBootstrapStatus(t("Owner account ready"));
       setStatus(t("Owner setup complete"));
     });
   }
@@ -403,49 +396,11 @@ export function useSessionEntry() {
       );
     }
 
-    if (bootstrapRequired) {
-      return (
-        <main className="auth-shell">
-          <section className="reset-panel" aria-labelledby="bootstrap-title">
-            <div className="reset-heading">
-              <div className="reset-mark" aria-hidden="true"><Shield size={22} /></div>
-              <div>
-                <div className="eyebrow">{t("First Run")}</div>
-                <h1 id="bootstrap-title">{t("Create Owner")}</h1>
-              </div>
-            </div>
-            <form
-              className="reset-form"
-              onSubmit={(event) => {
-                event.preventDefault();
-                submitBootstrapOwner().catch((error) => setBootstrapStatus(error instanceof Error ? error.message : String(error)));
-              }}
-            >
-              <label>
-                <span>{t("Email")}</span>
-                <input aria-label={t("Owner email")} type="email" autoComplete="email" required value={bootstrapEmail} placeholder={t("gm@example.com")} onChange={(event) => setBootstrapEmail(event.target.value)} />
-              </label>
-              <label>
-                <span>{t("Name")}</span>
-                <input aria-label={t("Owner display name")} autoComplete="name" required value={bootstrapName} placeholder={t("Game Master")} onChange={(event) => setBootstrapName(event.target.value)} />
-              </label>
-              <label>
-                <span>{t("Password")}</span>
-                <input aria-label={t("Owner password")} type="password" autoComplete="new-password" minLength={8} required value={bootstrapPassword} onChange={(event) => setBootstrapPassword(event.target.value)} />
-              </label>
-              <label>
-                <span>{t("Campaign")}</span>
-                <input aria-label={t("Initial campaign name")} required value={bootstrapCampaignName} onChange={(event) => setBootstrapCampaignName(event.target.value)} />
-              </label>
-              <button className="primary-button wide" type="submit" disabled={!bootstrapEmail.trim() || !bootstrapName.trim() || bootstrapPassword.length < 8 || !bootstrapCampaignName.trim()}>
-                <Check size={16} /> {t("Create")}
-              </button>
-            </form>
-            <div className="status reset-status" role="status">{bootstrapStatus}</div>
-          </section>
-        </main>
-      );
-    }
+    if (bootstrapRequired) return (
+      <DeferredPanelErrorBoundary label={t("setup wizard")}>
+        <Suspense fallback={<WorkspaceLoading status={status} />}><FirstRunWizard emailDelivery={emailDelivery} onCreate={createFirstOwner} /></Suspense>
+      </DeferredPanelErrorBoundary>
+    );
 
     if (authRequired) {
       return (

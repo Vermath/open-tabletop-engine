@@ -2793,6 +2793,12 @@ describe("OpenTabletopClient", () => {
         { idempotencyKey: "ai-evaluation-client" },
       ),
       client.aiSignIn(campaignId),
+      client.adminAiPolicy(),
+      client.updateAdminAiPolicy(
+        { expectedRevision: 0, enabled: true, contextScopes: ["public"], providerTransmissionDisclosure: "Context may be sent.", retentionDays: 30 },
+        { idempotencyKey: "admin-ai-policy-client" },
+      ),
+      client.startAiSignIn(),
       client.aiMemory(campaignId),
       client.createAiMemory(campaignId, { text: "Fact", expectedUpdatedAt: "2026-07-13T00:00:00.000Z" }, { idempotencyKey: "ai-memory-create-client" }),
       client.extractAiMemory(campaignId, { sourceText: "Transcript", expectedUpdatedAt: "2026-07-13T00:00:00.000Z" }, { idempotencyKey: "ai-memory-extract-client" }),

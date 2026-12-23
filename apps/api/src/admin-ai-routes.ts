@@ -1,21 +1,21 @@
 /** Operator views and maintenance for AI threads, tools and proposals. */
 import type { AiProvider } from "@open-tabletop/ai-core";
-import { type AiThread, createEvent, type EngineEvent } from "@open-tabletop/core";
+import { type AiThread, createEvent, type EngineEvent, nowIso } from "@open-tabletop/core";
 import type { FastifyInstance } from "fastify";
 import { adminAiEvaluationExport } from "./ai-evaluations.js";
 import {
   adminAiOperations, aiToolCallMaintenanceBodyError, failStaleAiThreads, failStaleAiToolCalls, rejectStaleAiProposals,
   retryFailedAiToolCalls,
 } from "./ai-operations.js";
-import { resolveAiInstallationPolicy } from "./ai-safety.js";
-import { preparedAiTargetSetFailure } from "./ai-threads.js";
+import { installationAiPolicy, normalizeAiCampaignPolicyInput } from "./ai-safety.js";
+import { aiProviderAbortSignal, preparedAiTargetSetFailure } from "./ai-threads.js";
 import type { AiToolRuntime } from "./ai-tool-context.js";
 import { cleanupRejectedProposalAssets } from "./asset-records.js";
 import type { AssetStorage } from "./asset-storage.js";
 import { normalizeOperatorTargetSetHash } from "./operator-mutation.js";
 import { requireServerAdmin } from "./request-access.js";
-import type { EngineEventDispatchOptions } from "./request-durability.js";
-import { badRequest } from "./route-errors.js";
+import { type DurableMutationCoordinator, type EngineEventDispatchOptions, runPhasedAiMutation } from "./request-durability.js";
+import { badRequest, conflict } from "./route-errors.js";
 import { opaqueHeaderText, optionalJsonObjectBody } from "./route-input.js";
 import { appendServerAuditLog } from "./server-audit.js";
 import type { StateStore } from "./store.js";
@@ -28,11 +28,12 @@ export interface AdminAiRouteDependencies {
   broadcast: (event: EngineEvent, options?: EngineEventDispatchOptions) => void;
   broadcastAiThreadState: (thread: AiThread, type: "ai.thread.started" | "ai.thread.updated") => void;
   aiToolRuntime: AiToolRuntime;
+  durableMutations: DurableMutationCoordinator;
 }
 
 export function registerAdminAiRoutes(
   app: FastifyInstance,
-  { store, aiProvider, assetStorage, uploadDir, broadcast, broadcastAiThreadState, aiToolRuntime }: AdminAiRouteDependencies,
+  { store, aiProvider, assetStorage, uploadDir, broadcast, broadcastAiThreadState, aiToolRuntime, durableMutations }: AdminAiRouteDependencies,
 ): void {
   app.get("/api/v1/admin/ai/operations", async (request, reply) => {
     const adminUserId = requireServerAdmin(store, reply, request.headers);
@@ -46,10 +47,53 @@ export function registerAdminAiRoutes(
   app.get("/api/v1/admin/ai/policy", async (request, reply) => {
     const adminUserId = requireServerAdmin(store, reply, request.headers);
     if (typeof adminUserId !== "string") return adminUserId;
-    const policy = resolveAiInstallationPolicy();
+    const policy = installationAiPolicy(store.state);
     appendServerAuditLog(store, adminUserId, { action: "admin.aiPolicy.inspect", targetType: "ai_policy", after: { enabled: policy.enabled, status: policy.status, contextScopes: policy.contextScopes, retentionDays: policy.retentionDays, explicitlyConfigured: policy.explicitlyConfigured, readinessIssueCount: policy.readinessIssues.length } });
     store.save();
     return policy;
+  });
+
+  // The app's own switch for people who can't or would rather not set OTTE_AI_* on the server. Production stays
+  // closed until one of the two is reviewed, and each campaign still needs its own policy.
+  app.patch<{ Body: unknown }>("/api/v1/admin/ai/policy", async (request, reply) => {
+    const adminUserId = requireServerAdmin(store, reply, request.headers);
+    if (typeof adminUserId !== "string") return adminUserId;
+    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "AI policy updates require an Idempotency-Key header");
+    const body = optionalJsonObjectBody(request.body);
+    if (!body) return badRequest(reply, "AI policy body must be a JSON object");
+    const saved = store.state.aiInstallationPolicies[0];
+    const current = installationAiPolicy(store.state);
+    if (body.expectedRevision !== current.revision) return conflict(reply, `AI policy revision conflict; expected ${current.revision}.`);
+    const now = nowIso();
+    const normalized = normalizeAiCampaignPolicyInput(body, { ...current, status: current.enabled ? "enabled" : "disabled" }, adminUserId, now);
+    if (!normalized.ok) return badRequest(reply, normalized.message);
+    if (current.environmentEnabled !== null && current.environmentEnabled !== normalized.policy.enabled) {
+      return conflict(reply, "OTTE_AI_ENABLED is set on this server and decides whether AI is on. Remove it to choose here.");
+    }
+    const describe = (policy: { enabled: boolean; contextScopes: readonly string[]; retentionDays: number; revision: number }) =>
+      ({ enabled: policy.enabled, contextScopes: policy.contextScopes, retentionDays: policy.retentionDays, revision: policy.revision });
+    store.state.aiInstallationPolicies = [{ ...normalized.policy, id: "ai-installation", createdAt: saved?.createdAt ?? now, updatedAt: now }];
+    appendServerAuditLog(store, adminUserId, { action: "admin.aiPolicy.update", targetType: "ai_policy", ...(saved ? { before: describe(saved) } : {}), after: describe(normalized.policy) });
+    store.save();
+    return installationAiPolicy(store.state);
+  });
+
+  // Signing in binds the server's one provider account. Codex may take a while to start, so nothing else waits for it.
+  app.post("/api/v1/admin/ai/sign-in", async (request, reply) => {
+    const adminUserId = requireServerAdmin(store, reply, request.headers);
+    if (typeof adminUserId !== "string") return adminUserId;
+    reply.header("Cache-Control", "no-store");
+    try {
+      const codexAuth = await aiProvider.startSignIn?.(aiProviderAbortSignal(request, reply));
+      await runPhasedAiMutation(request, store, durableMutations, () => {
+        appendServerAuditLog(store, adminUserId, { action: "admin.aiSignIn.start", targetType: "ai_provider", after: { provider: aiProvider.id, signedIn: !codexAuth } });
+        store.save();
+      });
+      return codexAuth ? { signedIn: false, codexAuth } : { signedIn: true };
+    } catch (error) {
+      request.log.warn({ err: error }, "AI provider sign-in could not start");
+      return reply.code(502).send({ error: "ai_provider_failed", message: "The AI provider could not be reached." });
+    }
   });
 
   app.post<{ Body: { dryRun?: boolean; campaignId?: string; limit?: number | string; reason?: string; includeApproved?: boolean; expectedTargetSetHash?: unknown } }>("/api/v1/admin/ai/proposals/stale/reject", async (request, reply) => {

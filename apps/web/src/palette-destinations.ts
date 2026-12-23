@@ -33,6 +33,7 @@ interface Discovery {
   editing: boolean;
   canPreview: boolean;
   canManagePartyRolls: boolean;
+  openSetupWizard?(): void;
   open(target: PaletteTarget, destination: Destination): void;
 }
 
@@ -50,6 +51,9 @@ export function paletteDestinations(input: Discovery): PaletteCommand[] {
       open: () => input.open(target, destination(hint, input.mode)) });
   }
 
+  if (input.openSetupWizard && can("campaign.update")) {
+    commands.push({ id: "tool:setup-wizard", label: t("Setup wizard"), hint: t("Account"), keywords: "setup wizard Thistlewick onboarding first run turn on AI OpenAI sign in invite players", section: "Tools", navigates: true, open: input.openSetupWizard });
+  }
   add("device-storage", "On this device", "Account", "save local storage drafts autosave recovery offline browser data preferences");
   add("text-size", "Text size", "Account", "font size bigger larger largest compact readability accessibility");
   if (can("campaign.read") && can("journal.read")) {

@@ -76,6 +76,8 @@ export const endpointSpecs = [
   ["POST", "/api/v1/admin/ai/tool-calls/stale/fail"],
   ["POST", "/api/v1/admin/ai/tool-calls/retry"],
   ["GET", "/api/v1/admin/ai/evaluations"],
+  ["PATCH", "/api/v1/admin/ai/policy"],
+  ["POST", "/api/v1/admin/ai/sign-in"],
   ["GET", routes.adminAiPolicy],
   ["GET", routes.adminPluginReviews],
   ["PATCH", "/api/v1/admin/plugins/reviews/{reviewKey}"],
