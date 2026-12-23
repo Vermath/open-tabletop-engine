@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page, type Route } from "@playwright/test";
+import { editHotbarSlot } from "./hotbar.js";
 import { blockNextDraftRemoval } from "./device-drafts.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { routeOnce } from "./route-once.js";
@@ -48,7 +49,7 @@ test("GM authors weighted results, controls chat visibility and invalidates a pl
     await panel.getByRole("button", { name: "Save table" }).click();
     await expect(player.locator("details.rollable-tables")).toBeVisible();
     const bar = player.getByRole("group", { name: "Personal action hotbar" });
-    await bar.getByRole("button", { name: "Slot 1: Assign" }).click();
+    await editHotbarSlot(player, 1);
     const editor = player.getByRole("dialog", { name: "Edit hotbar" });
     await editor.getByRole("combobox", { name: "Shortcut type" }).selectOption("table");
     await editor.getByRole("combobox", { name: "Rollable table" }).selectOption(tableId);

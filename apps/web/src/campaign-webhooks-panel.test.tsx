@@ -20,8 +20,8 @@ describe("CampaignWebhooksPanel", () => {
 
     expect(html).toContain("Outbound Webhooks");
     expect(html).toContain("Create webhook");
-    expect(html).toContain("metadata-only campaign events");
-    expect(html).toContain("never accept inbound campaign mutations");
+    expect(html).toContain("signed notice without private text");
+    expect(html).toContain("change anything here");
     expect(html).toContain("HTTPS endpoint URL");
     expect(html).toContain("Event subscriptions (1 selected)");
     expect(html).toContain("Reload campaign webhooks");

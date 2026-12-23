@@ -115,6 +115,7 @@ test("retrying the destination after a copy or deletion only reads campaign data
     expect(writes).toEqual(["copy"]);
 
     await failNextDestination(copy.id);
+    await page.locator("details.campaign-delete > summary").click();
     await page.getByLabel("Confirm campaign delete").fill(copyName);
     await page.getByRole("button", { name: "Delete Campaign", exact: true }).click();
     await expect(retry).toBeVisible();

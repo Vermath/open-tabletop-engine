@@ -1,6 +1,7 @@
 import { expectEmberTable, tableSeat } from "./table-seats.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { openMoreTools } from "./hotbar.js";
 
 const apiBaseUrl = `http://127.0.0.1:${process.env.OTTE_E2E_API_PORT ?? 4100}`;
 
@@ -173,7 +174,8 @@ test("main tabletop controls expose accessible names and keyboard reachability",
   await expect(toolbar.getByRole("button", { name: "Select", exact: true })).toBeVisible();
   await expect(toolbar.getByRole("button", { name: "Reveal fog" })).toBeVisible();
   await expect(toolbar.getByRole("button", { name: "Area template" })).toBeVisible();
-  await expect(toolbar.getByRole("button", { name: "Delete latest annotation" })).toBeVisible();
+  await expect((await openMoreTools(page)).getByRole("button", { name: "Delete annotation" })).toBeVisible();
+  await page.keyboard.press("Escape");
 
   const keyboardBoard = page.getByRole("group", { name: /interactive battle map/ });
   await expect(keyboardBoard).toHaveAttribute("aria-keyshortcuts", /ArrowUp.*Enter.*Escape/);
@@ -522,7 +524,7 @@ test("actor sheet targeting controls expose screen-reader structure", async ({ p
   const valen = page.getByRole("region", { name: "Party" }).getByRole("button", { name: "Valen Ash Fighter", exact: true });
   await valen.press("Enter");
   await expect(valen).toHaveAttribute("aria-pressed", "true");
-  await page.getByRole("button", { name: "Sheet" }).click();
+  await page.getByRole("button", { name: "Sheet", exact: true }).click();
   const fullSheet = page.getByRole("dialog", { name: "Valen Ash" });
   await expect(fullSheet).toBeVisible();
   await expect(fullSheet.getByRole("region", { name: "Full sheet stats" }).getByLabel(/^Hit points/i)).toBeVisible();

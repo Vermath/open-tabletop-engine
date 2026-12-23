@@ -2,18 +2,19 @@ import { browserUuid } from "./browser-uuid.js";
 import { SceneSettingsForm } from "./scene-settings-form.js";
 import type { MapAsset, PermissionName, Scene, SceneDuplicationRequest, SceneDuplicationResult } from "@open-tabletop/core";
 import { Check, ChevronLeft, ChevronRight, Eye, FileText, Plus, RotateCcw, UserX } from "lucide-react";
-import { useEffect, useId, useLayoutEffect, useState, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useId, useLayoutEffect, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { apiDelete, apiPatch, apiPost, type CampaignMemberInfo, type Snapshot } from "./api.js";
 import { normalizeSceneGridSize, normalizeSceneSizeValue, sceneDimensionsFromCells, type SceneSizePreset } from "./scene-size.js";
 import { sceneDeleteConfirmationMatches } from "./scene-tabs.js";
 import { MapThumbnail } from "./animated-map.js";
 import { createPreparedSceneMap, newPreparedSceneMapPayload, reviewSceneMapPreparation, type useSceneMapPreparation } from "./scene-map-preparation.js";
 import { sceneMapConfigurationChanged, sceneMapConfigurationMetadata } from "./scene-background-calibration.js";
-import { normalizeSceneGridType, normalizeSceneVisibilityMode, SceneGridFields, SceneVisibilityField, sceneGridSummary } from "./scene-grid-fields.js";
+import { normalizeSceneGridType, normalizeSceneVisibilityMode, SceneGridFields, SceneVisibilityField } from "./scene-grid-fields.js";
 import { changedSceneSettings, editSettings, sceneSettings, settingsDraftKey, storedSceneEdits, validSettingsDraft, type SceneSettingsDraft } from "./scene-settings-draft.js";
 import { useDeviceDraft } from "./use-device-draft.js";
 import { listCounts } from "./sheet-format.js";
 import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
+import { t } from "./i18n.js";
 import { resolveSceneBackground, SceneBackgroundField, SceneSizePresets } from "./scene-manager-fields.js";
 import { DeferredPanel, LazySceneComparisonPanel } from "./deferred-panels.js";
 import type { DemoSceneInput } from "./use-scene-creation.js";
@@ -48,6 +49,7 @@ interface SceneEditorView {
   selectedMapAsset?: MapAsset;
   campaignMapAssets: MapAsset[];
   annotationExpiryNow: number;
+  upload?: ReactNode;
   reportError(error: unknown): void;
 }
 
@@ -290,7 +292,10 @@ export function useSceneEditor(options: SceneEditorOptions) {
 
     return (
       <SceneSettingsForm sceneName={selectedScene.name} onSave={saveSceneSettings} onError={reportError}>
-        <div className="section-title">Scene Manager</div>
+        <div className="scene-settings-cover">
+          {selectedMapAsset ? <MapThumbnail asset={selectedMapAsset} /> : <FileText size={24} aria-hidden="true" />}
+          <div><h3>{selectedScene.name}</h3></div>
+        </div>
         {draftKey && device.notice}
         {changed.length > 0 && pending && <div role="alert" className="panel-stack">
           <p>Scene settings changed elsewhere ({changed.join(", ")}). The fields below show your edits on the latest scene.</p>
@@ -298,133 +303,148 @@ export function useSceneEditor(options: SceneEditorOptions) {
             Keep my edits on the latest scene
           </button>
         </div>}
-        <div className="scene-background-preview">
-          {selectedMapAsset ? <MapThumbnail asset={selectedMapAsset} /> : <FileText size={24} />}
-          <div>
-            <strong>{selectedMapAsset?.name ?? "No background"}</strong>
-            <span>{sceneGridSummary(selectedScene)}</span>
+        <section className="scene-settings-part">
+          <h4>{t("Details")}</h4>
+          <div className="admin-form-grid scene-field-grid">
+            <label className="span-full">
+              <span>Name</span>
+              <input
+                aria-label="Edit scene name"
+                name="sceneEditName"
+                value={draft.name}
+                onChange={(event) => updateDraft({ name: event.target.value })}
+              />
+            </label>
+            <label className="span-full">
+              <span>Folder</span>
+              <input
+                aria-label="Edit scene folder"
+                name="sceneEditFolder"
+                value={draft.folder}
+                placeholder="folder"
+                onChange={(event) => updateDraft({ folder: event.target.value })}
+              />
+            </label>
+            <SceneBackgroundField mode="edit" assets={campaignMapAssets} value={draft.backgroundAssetId}
+              missing={missing} onChange={(backgroundAssetId) => updateDraft({ backgroundAssetId })} />
           </div>
-        </div>
-        <div className="admin-form-grid scene-field-grid">
-          <label className="span-full">
-            <span>Name</span>
-            <input
-              aria-label="Edit scene name"
-              name="sceneEditName"
-              value={draft.name}
-              onChange={(event) => updateDraft({ name: event.target.value })}
-            />
-          </label>
-          <label>
-            <span>Folder</span>
-            <input
-              aria-label="Edit scene folder"
-              name="sceneEditFolder"
-              value={draft.folder}
-              placeholder="folder"
-              onChange={(event) => updateDraft({ folder: event.target.value })}
-            />
-          </label>
-          <label>
-            <span>Width</span>
-            <input
-              aria-label="Edit scene width"
-              name="sceneEditWidth"
-              type="number"
-              min={1}
-              value={draft.width}
-              onChange={(event) => updateDraft({ width: Number(event.target.value) })}
-            />
-          </label>
-          <label>
-            <span>Height</span>
-            <input
-              aria-label="Edit scene height"
-              name="sceneEditHeight"
-              type="number"
-              min={1}
-              value={draft.height}
-              onChange={(event) => updateDraft({ height: Number(event.target.value) })}
-            />
-          </label>
-          <SceneGridFields mode="edit" gridType={draft.gridType} gridSize={draft.gridSize} overlayVisible={draft.gridOverlayVisible} onGridTypeChange={(gridType) => updateDraft({ gridType })} onGridSizeChange={(gridSize) => updateDraft({ gridSize })} onOverlayVisibleChange={(visible) => updateDraft({ gridOverlayVisible: visible })} />
-          <SceneVisibilityField mode="edit" value={draft.visibilityMode} onChange={(mode) => updateDraft({ visibilityMode: mode })} />
-          <SceneBackgroundField mode="edit" assets={campaignMapAssets} value={draft.backgroundAssetId}
-            missing={missing} onChange={(backgroundAssetId) => updateDraft({ backgroundAssetId })} />
-        </div>
-        <SceneSizePresets
-          mode="edit"
-          gridType={draft.gridType}
-          gridSize={draft.gridSize}
-          width={draft.width}
-          height={draft.height}
-          onSelect={applySceneEditSizePreset}
-        />
-        <label className="inline-check">
-          <input
-            type="checkbox"
-            name="sceneEditActive"
-            aria-describedby={selectedScene.active ? undefined : activationHint}
-            checked={draft.active}
-            disabled={selectedScene.active}
-            onChange={(event) => updateDraft({ active: event.target.checked })}
+          {view.upload && <div className="scene-settings-upload">{view.upload}</div>}
+        </section>
+        <section className="scene-settings-part">
+          <h4>{t("Grid and size")}</h4>
+          <div className="admin-form-grid scene-field-grid">
+            <label>
+              <span>Width</span>
+              <input
+                aria-label="Edit scene width"
+                name="sceneEditWidth"
+                type="number"
+                min={1}
+                value={draft.width}
+                onChange={(event) => updateDraft({ width: Number(event.target.value) })}
+              />
+            </label>
+            <label>
+              <span>Height</span>
+              <input
+                aria-label="Edit scene height"
+                name="sceneEditHeight"
+                type="number"
+                min={1}
+                value={draft.height}
+                onChange={(event) => updateDraft({ height: Number(event.target.value) })}
+              />
+            </label>
+            <SceneGridFields mode="edit" gridType={draft.gridType} gridSize={draft.gridSize} overlayVisible={draft.gridOverlayVisible} onGridTypeChange={(gridType) => updateDraft({ gridType })} onGridSizeChange={(gridSize) => updateDraft({ gridSize })} onOverlayVisibleChange={(visible) => updateDraft({ gridOverlayVisible: visible })} />
+          </div>
+          <SceneSizePresets
+            mode="edit"
+            gridType={draft.gridType}
+            gridSize={draft.gridSize}
+            width={draft.width}
+            height={draft.height}
+            onSelect={applySceneEditSizePreset}
           />
-          <span>{selectedScene.active ? "Active player scene; activate another scene to change" : "Activate for players on save"}</span>
-        </label>
-        {!selectedScene.active && (
-          <small className="mini-form-meta" id={activationHint} aria-live="polite">
-            {draft.active ? "Saving will switch the player map to this scene." : "Selected scene is prep-only until activated."}
-          </small>
-        )}
-        <DeferredPanel label="scene comparison">
-          <LazySceneComparisonPanel selectedScene={selectedScene} activeScene={activeScene} accessibleScenes={accessibleScenes} snapshot={snapshot} annotationExpiryNow={annotationExpiryNow} />
-        </DeferredPanel>
-        <div className="button-row">
-          <button className="ghost-button" type="submit" disabled={missing || !draft.name.trim() || changed.length > 0}>
-            <Check size={16} /> Save
+        </section>
+        <section className="scene-settings-part">
+          <h4>{t("What players see")}</h4>
+          <div className="admin-form-grid scene-field-grid">
+            <SceneVisibilityField mode="edit" value={draft.visibilityMode} onChange={(mode) => updateDraft({ visibilityMode: mode })} />
+          </div>
+          <label className="inline-check">
+            <input
+              type="checkbox"
+              name="sceneEditActive"
+              aria-describedby={selectedScene.active ? undefined : activationHint}
+              checked={draft.active}
+              disabled={selectedScene.active}
+              onChange={(event) => updateDraft({ active: event.target.checked })}
+            />
+            <span>{selectedScene.active ? "Active player scene; activate another scene to change" : "Activate for players on save"}</span>
+          </label>
+          {!selectedScene.active && (
+            <small className="mini-form-meta" id={activationHint} aria-live="polite">
+              {draft.active ? "Saving will switch the player map to this scene." : "Selected scene is prep-only until activated."}
+            </small>
+          )}
+        </section>
+        <details className="scene-settings-more">
+          <summary>{t("Compare and history")}</summary>
+          <DeferredPanel label="scene comparison">
+            <LazySceneComparisonPanel selectedScene={selectedScene} activeScene={activeScene} accessibleScenes={accessibleScenes} snapshot={snapshot} annotationExpiryNow={annotationExpiryNow} />
+          </DeferredPanel>
+        </details>
+        <details className="scene-settings-more">
+          <summary>{t("Reorder, copy or delete")}</summary>
+          <div className="panel-stack">
+          <div className="button-row">
+            <button className="ghost-button" type="button" disabled={sceneEditDirty || selectedSceneIndex <= 0} onClick={() => moveSelectedScene("up").catch((error) => reportError(error))}>
+              <ChevronLeft size={16} /> Move Up
+            </button>
+            <button className="ghost-button" type="button" disabled={sceneEditDirty || selectedSceneIndex < 0 || selectedSceneIndex >= orderedScenes.length - 1} onClick={() => moveSelectedScene("down").catch((error) => reportError(error))}>
+              <ChevronRight size={16} /> Move Down
+            </button>
+          </div>
+          {hasPermission("scene.create") && (
+            <div className="mini-form">
+              <input aria-label="Duplicate scene name" value={sceneDuplicateName} onChange={(event) => setSceneDuplicateName(event.target.value)} />
+              <button className="ghost-button wide" type="button" disabled={sceneEditDirty || sceneDuplicationBusy || !sceneDuplicateName.trim()} onClick={() => duplicateSelectedScene().catch((error) => reportError(error))}>
+                <Plus size={16} /> Duplicate Scene
+              </button>
+            </div>
+          )}
+          {hasPermission("scene.delete") && (
+            <div className="danger-zone">
+              <p className="account-summary">
+                Deleting this scene is permanent. It removes {listCounts([
+                  [sceneDeleteImpact.tokens, "token"], [sceneDeleteImpact.sceneChatMessages, "chat message"], [sceneDeleteImpact.fogRegions, "fog region"],
+                  [sceneDeleteImpact.walls, "wall"], [sceneDeleteImpact.lights, "light"]
+                ])}.
+              </p>
+              <input
+                aria-label="Confirm scene delete"
+                value={sceneDeleteConfirm}
+                placeholder={`Type ${selectedScene.name} to delete`}
+                onChange={(event) => setSceneDeleteConfirm(event.target.value)}
+              />
+              <button className="ghost-button wide danger-button" type="button" disabled={sceneEditDirty || !sceneDeleteConfirmed} onClick={() => deleteScene(selectedScene).catch((error) => reportError(error))}>
+                <UserX size={16} /> Delete Scene
+              </button>
+            </div>
+          )}
+          </div>
+        </details>
+        <div className="scene-settings-save">
+          <button className="primary-button" type="submit" disabled={missing || !draft.name.trim() || changed.length > 0}>
+            <Check size={16} /> {t("Save")}
           </button>
           <button className="ghost-button" type="button" disabled={!sceneEditDirty} onClick={discardSceneEdits}>
-            <RotateCcw size={16} /> Discard
+            <RotateCcw size={16} /> {t("Discard")}
           </button>
-          <button className="ghost-button" type="button" disabled={selectedScene.active || sceneEditDirty} onClick={() => activateSelectedScene().catch((error) => reportError(error))}>
-            <Eye size={16} /> Activate
-          </button>
+          {!selectedScene.active && <button className="ghost-button scene-show" type="button" disabled={sceneEditDirty} onClick={() => activateSelectedScene().catch((error) => reportError(error))}>
+            <Eye size={16} /> {t("Show to players")}
+          </button>}
         </div>
-        <div className="button-row">
-          <button className="ghost-button" type="button" disabled={sceneEditDirty || selectedSceneIndex <= 0} onClick={() => moveSelectedScene("up").catch((error) => reportError(error))}>
-            <ChevronLeft size={16} /> Move Up
-          </button>
-          <button className="ghost-button" type="button" disabled={sceneEditDirty || selectedSceneIndex < 0 || selectedSceneIndex >= orderedScenes.length - 1} onClick={() => moveSelectedScene("down").catch((error) => reportError(error))}>
-            <ChevronRight size={16} /> Move Down
-          </button>
-        </div>
-        {hasPermission("scene.create") && (
-          <div className="mini-form">
-            <input aria-label="Duplicate scene name" value={sceneDuplicateName} onChange={(event) => setSceneDuplicateName(event.target.value)} />
-            <button className="ghost-button wide" type="button" disabled={sceneEditDirty || sceneDuplicationBusy || !sceneDuplicateName.trim()} onClick={() => duplicateSelectedScene().catch((error) => reportError(error))}>
-              <Plus size={16} /> Duplicate Scene
-            </button>
-          </div>
-        )}
-        {hasPermission("scene.delete") && (
-          <div className="danger-zone">
-            <p className="account-summary">
-              Deleting this scene is permanent. It removes {listCounts([
-                [sceneDeleteImpact.tokens, "token"], [sceneDeleteImpact.sceneChatMessages, "chat message"], [sceneDeleteImpact.fogRegions, "fog region"],
-                [sceneDeleteImpact.walls, "wall"], [sceneDeleteImpact.lights, "light"]
-              ])}.
-            </p>
-            <input
-              aria-label="Confirm scene delete"
-              value={sceneDeleteConfirm}
-              placeholder={`Type ${selectedScene.name} to delete`}
-              onChange={(event) => setSceneDeleteConfirm(event.target.value)}
-            />
-            <button className="ghost-button wide danger-button" type="button" disabled={sceneEditDirty || !sceneDeleteConfirmed} onClick={() => deleteScene(selectedScene).catch((error) => reportError(error))}>
-              <UserX size={16} /> Delete Scene
-            </button>
-          </div>
-        )}
       </SceneSettingsForm>
     );
   }

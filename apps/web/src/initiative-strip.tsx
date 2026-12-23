@@ -1,6 +1,8 @@
-import type { Combat } from "@open-tabletop/core";
+import type { Actor, Combat, MapAsset, Token } from "@open-tabletop/core";
 import { ChevronRight, Swords } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { actorPortraitImage, Portrait } from "./actor-identity.js";
+import { t } from "./i18n.js";
 import { formatNumber } from "./sheet-format.js";
 import "./initiative-strip.css";
 
@@ -30,6 +32,9 @@ export function initiativeStripEntryLabel(entry: InitiativeStripEntry): string {
  */
 export function InitiativeStrip(props: {
   combat: Combat;
+  tokens: Token[];
+  actors: Actor[];
+  assets: readonly MapAsset[];
   currentCombatantId?: string;
   nextCombatantId?: string;
   canAdvance: boolean;
@@ -56,31 +61,33 @@ export function InitiativeStrip(props: {
 
   return (
     <section className="initiative-strip" aria-label="Turn order on the map">
-      <button className="initiative-strip-round" type="button" title="Open the combat tracker" onClick={props.onOpenTracker}>
+      <button className="initiative-strip-round" type="button" title={t("Open the combat tracker")} onClick={props.onOpenTracker}>
         <Swords size={14} aria-hidden="true" />
-        <span>Round {formatNumber(props.combat.round)}</span>
+        <span>{t("Round {0}", formatNumber(props.combat.round))}</span>
       </button>
       <ol className="initiative-strip-order">
-        {entries.map((entry) => (
-          <li key={entry.combatant.id}>
+        {entries.map((entry) => {
+          const token = props.tokens.find((candidate) => candidate.id === entry.combatant.tokenId);
+          const actor = props.actors.find((candidate) => candidate.id === token?.actorId);
+          return <li key={entry.combatant.id}>
             <button
               ref={entry.state === "current" ? currentRef : undefined}
               className={`initiative-strip-entry ${entry.state}`}
               type="button"
               aria-current={entry.state === "current" ? "step" : undefined}
               aria-label={initiativeStripEntryLabel(entry)}
-              title={`Select ${entry.combatant.name} on the board`}
+              title={t("Select {0} on the board", entry.combatant.name)}
               onClick={() => props.onFocusCombatant(entry.combatant)}
             >
-              <span className="initiative-strip-avatar" aria-hidden="true">{entry.combatant.name.slice(0, 2).toUpperCase()}</span>
+              <Portrait compact name={entry.combatant.name} src={actorPortraitImage(actor, token, props.assets)?.src} adversary={token?.disposition === "hostile"} />
               <span className="initiative-strip-name" aria-hidden="true">{entry.combatant.name}</span>
             </button>
-          </li>
-        ))}
+          </li>;
+        })}
       </ol>
       {props.canAdvance && (
-        <button className="primary-button initiative-strip-next" type="button" onClick={advance} disabled={advancing}>
-          Next turn <ChevronRight size={14} aria-hidden="true" />
+        <button className="primary-button initiative-strip-next" type="button" onClick={advance} disabled={advancing} aria-label={t("Next turn")}>
+          <span>{t("Next turn")}</span> <ChevronRight size={16} aria-hidden="true" />
         </button>
       )}
     </section>

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
+import { openBoardActions } from "./hotbar";
 import type { Token } from "../../packages/core/src/types.js";
 import { openTable, test } from "./active-scene-fixture.js";
 
@@ -23,6 +24,7 @@ test("draw a roof, discover a room per player and lift it for the table", async 
   const keeper = await piece("Lamp keeper", 450);
   const board = await openTable(page, activeTestScene.name);
   const tool = page.getByRole("button", { name: "Foreground", exact: true });
+  await openBoardActions(page);
   await tool.click();
   const editor = page.getByRole("dialog", { name: "Foreground" });
   await editor.getByLabel("Area name").fill("Loft");
@@ -52,6 +54,7 @@ test("draw a roof, discover a room per player and lift it for the table", async 
   expect(saved[0]).toContain(message);
   expect(saved[0]).not.toMatch(/Lamp keeper|Scout|tokens|walls|backgroundAssetId|remove/);
   await expect(board.locator(".foreground-tile")).toHaveCount(0);
+  await openBoardActions(page);
   await tool.click();
   await expect(editor.getByRole("button", { name: "Save area" })).toHaveCount(0);
   await editor.getByRole("button", { name: "Resume area" }).click();
@@ -86,6 +89,7 @@ test("draw a roof, discover a room per player and lift it for the table", async 
       await expect(witness).toHaveCount(0);
       await expect(entry).toHaveCount(0);
     }
+    await openBoardActions(page);
     await tool.click();
     await editor.getByRole("combobox", { name: "Area", exact: true }).selectOption({ index: 1 });
     await editor.getByLabel("Area name").fill("Abandoned edit");

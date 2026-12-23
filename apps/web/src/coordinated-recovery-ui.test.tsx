@@ -51,13 +51,13 @@ describe("coordinated recovery admin surface", () => {
     const pending = renderAdmin(undefined, "first-load", "Admin idle");
     expect(pending).toContain("Loading admin operations");
     expect(pending).toContain('aria-busy="true"');
-    expect(pending).not.toContain("Production Readiness");
+    expect(pending).not.toContain('aria-label="Server health"');
     expect(pending).not.toContain("Save workspace defaults");
     const failure = renderAdmin(undefined, "first-load", "Admin refresh failed. Access changed.");
     expect(failure).toContain('role="alert"');
     expect(failure).toContain("Access changed.");
     expect(failure).toContain("Retry admin operations");
-    expect(failure).not.toContain("Production Readiness");
+    expect(failure).not.toContain('aria-label="Server health"');
   });
 
   it("keeps diagnostics read-only and hides readiness while reconciling or recovering from failure", () => {
@@ -65,7 +65,7 @@ describe("coordinated recovery admin surface", () => {
     const pending = renderAdmin(report, "checking", "Loading admin operations");
     const stale = renderAdmin(report, "checking", "Admin refresh failed. Server unavailable.");
     for (const html of [pending, stale]) {
-      expect(html).not.toContain("Production Readiness");
+      expect(html).not.toContain('aria-label="Server health"');
       expect(html).toMatch(/<fieldset class="admin-results" disabled=""[^>]*>[\s\S]*?Restore Backup[\s\S]*?<\/fieldset>/);
     }
     expect(stale).toContain("Retry admin operations");
@@ -117,13 +117,13 @@ describe("coordinated recovery admin surface", () => {
     };
     const html = renderAdmin(snapshot, "operations-test");
 
-    expect(html).toContain("Hosted Operations");
+    expect(html).toContain("Traffic since the last restart");
     expect(html).toContain("privacy-safe dimensions");
     expect(html).toContain("No campaign IDs, user IDs, credentials, or private tabletop content");
     expect(html).toContain("Durable writes failed");
     expect(html).toContain("Recovery work failed");
     expect(html).toContain("Realtime delivery dropped a connection");
-    expect(html).toContain("Measured Retention");
+    expect(html).toContain("Clear out old records");
     expect(html).toContain("Canonical campaign state, audit logs, active idempotency protection");
     expect(html).toContain("Preview exact impact");
     expect(html).toContain("Delete reviewed batch");

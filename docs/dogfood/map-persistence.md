@@ -22,7 +22,7 @@ The **New scene** form keeps its unfinished name, folder, size, grid, player vis
 
 The **Prep** shortcut can create a draft from settings you entered in this tab. After a reload it uses a blank map and leaves your saved form untouched until you edit it again.
 
-Scene Manager saves unfinished field changes under the current membership, campaign and scene. Closing a tab does not submit the form. Return to **Manage → Scenes** with that scene selected to continue. To publish an inactive map, check **Activate for players on save** again. If the settings changed elsewhere, check your edits against the current fields. **Keep my edits on the latest scene** keeps only the fields you changed. Review the resulting form and choose **Save**. **Discard** removes the local changes.
+The Scenes page saves unfinished field changes under the current membership, campaign and scene. Closing a tab does not submit the form. Return to **Manage → Scenes** with that scene selected to continue. To publish an inactive map, check **Activate for players on save** again. If the settings changed elsewhere, check your edits against the current fields. **Keep my edits on the latest scene** keeps only the fields you changed. Review the resulting form and choose **Save**. **Discard** removes the local changes.
 
 If a draft shows **Unavailable background**, the scene keeps its current map. Choose an available map to keep or replace the background, or choose **No background** to remove it. You can then save your other edits with that choice.
 

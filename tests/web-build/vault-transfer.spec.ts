@@ -81,7 +81,7 @@ test("the anonymous adventure exports a playable campaign without touching a ser
   await page.getByRole("button", { name: "Manage", exact: true }).click();
   await manage.locator(".manage-category-button").filter({ hasText: "Campaign" }).click();
   await expect(manage.getByText("Bring an existing campaign")).toBeVisible();
-  await expect(manage.getByRole("button", { name: "Choose archive to review" })).toBeInViewport();
+  await expect(manage.getByRole("button", { name: "Choose a file" })).toBeInViewport();
   await capture(page, info, "first-setup");
   const waitForImport = () => page.waitForResponse(res => res.url().endsWith("/import/campaign") && res.request().method() === "POST");
   const review = waitForImport();
@@ -92,7 +92,7 @@ test("the anonymous adventure exports a playable campaign without touching a ser
   await expect(dialog.getByLabel("New campaign name")).toHaveValue(name);
   await capture(page, info, "first-import");
   const apply = waitForImport();
-  await dialog.getByRole("button", { name: "Apply reviewed import" }).click();
+  await dialog.getByRole("button", { name: "Import", exact: true }).click();
   const response = await apply;
   expect(response.ok(), (await response.text()).slice(0, 350)).toBe(true);
   const result = await response.json();

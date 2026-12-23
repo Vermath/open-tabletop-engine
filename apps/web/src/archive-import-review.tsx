@@ -24,24 +24,24 @@ function ArchiveRows<T>({ label, rows, render }: { label: string; rows: T[]; ren
 
 export function ArchiveImportReport({ report, fileName }: { report: CampaignImportResult; fileName?: string }) {
   const counts = Object.entries(report.counts).filter(([, value]) => value > 0);
-  const scope = report.importScope === "assets_only" ? "Assets only" : report.importScope === "selected_collections" ? "Selected records" : "All records";
+  const scope = report.importScope === "assets_only" ? "Only maps, art and sound" : report.importScope === "selected_collections" ? "What you chose" : "Everything";
   const conflicts = report.conflicts;
   const warnings = report.importWarnings ?? [];
   const recordCount = counts.reduce((sum, [, value]) => sum + value, 0);
   return <div className="archive-impact" aria-label="Archive import validation">
-    {fileName && <div><strong>{fileName}</strong> · {report.dryRun ? "dry run" : "applied"}</div>}
+    {fileName && <div><strong>{fileName}</strong> · {report.dryRun ? "checked, nothing changed" : "imported"}</div>}
     <div>{scope}{report.importScope === "selected_collections" && " · " + report.importCollections?.map((key) => archiveRecordLabel(key)).join(", ")}</div>
     <dl>
-      <div><dt>{report.dryRun ? "In scope" : "Imported"}</dt><dd>{formatNumber(recordCount)}</dd></div>
-      <div><dt>Asset files</dt><dd>{formatNumber(report.assetFiles)}</dd></div>
-      <div data-warning={Boolean(conflicts.length)}><dt>Conflicts</dt><dd>{formatNumber(conflicts.length)}</dd></div>
+      <div><dt>{report.dryRun ? "Items" : "Imported"}</dt><dd>{formatNumber(recordCount)}</dd></div>
+      <div><dt>Files</dt><dd>{formatNumber(report.assetFiles)}</dd></div>
+      <div data-warning={Boolean(conflicts.length)}><dt>Already here</dt><dd>{formatNumber(conflicts.length)}</dd></div>
     </dl>
     {counts.length > 0 && <div className="archive-counts">{counts.map(([key, count]) => <span key={key}><b>{formatNumber(count)}</b> {archiveRecordLabel(key, count)}</span>)}</div>}
     {Boolean(report.counts.cardDecks) && <div>Imported decks start shuffled. Replacing a deck clears its hands, table and discards.</div>}
     {Boolean(report.counts.tableRules) && <div>Imported table rules start disabled. Review them before activation.</div>}
-    <ArchiveRows label="Dependency warnings" rows={warnings} render={(warning) => warning} />
-    <ArchiveRows label="Conflicting records" rows={conflicts} render={({ collection, id }) => <>{archiveRecordLabel(collection, 1)} · <code>{id}</code></>} />
-    {report.skippedConflicts && <div>Skipped {formatNumber(report.skippedConflicts.length)} conflicting {report.skippedConflicts.length === 1 ? "record" : "records"}.</div>}
+    <ArchiveRows label="Things to know" rows={warnings} render={(warning) => warning} />
+    <ArchiveRows label="Already in this campaign" rows={conflicts} render={({ collection, id }) => <>{archiveRecordLabel(collection, 1)} · <code>{id}</code></>} />
+    {report.skippedConflicts && <div>Skipped {formatNumber(report.skippedConflicts.length)} that {report.skippedConflicts.length === 1 ? "was" : "were"} already here.</div>}
   </div>;
 }
 
@@ -77,13 +77,13 @@ export function ArchiveImportReview({ plan, selectedId, selectedName, busy, onCo
   return createPortal(<dialog ref={dialog} className="archive-review" aria-label="Review archive import" aria-modal="true"
     onCancel={(event) => { event.preventDefault(); onClose(); }} onKeyDown={(event) => event.stopPropagation()}>
     <header>
-      <div><span className="section-title">Review archive import</span><h2>{target ? "Update a campaign" : "Create a campaign"}</h2></div>
+      <div><span className="section-title">Check before importing</span><h2>{target ? "Update a campaign" : "Create a campaign"}</h2></div>
       <button type="button" className="ghost-button" aria-label="Close import review" onClick={onClose}><X size={17} /></button>
     </header>
     <div className="archive-review-content">
       <div className="archive-destination">
         <div>
-          <small>Source · {formatStorageBytes(file.size)}</small>
+          <small>From · {formatStorageBytes(file.size)}</small>
           <strong>{source.name}</strong>
           {source.demo ? <span>Local demo</span> : <code>{source.campaignId}</code>}
           <span>{file.name}</span>
@@ -105,27 +105,27 @@ export function ArchiveImportReview({ plan, selectedId, selectedName, busy, onCo
       {blocked ? <div className="archive-review-alert" role="alert"><CircleAlert aria-hidden size={16} />{blocked}</div>
         : <div className="archive-policy">
           {independent ? "The source stays unchanged. This copy opens after import."
-            : attempt.mode === "skip_conflicts" ? "Keep existing records and add records without conflicts."
-            : attempt.mode === "reject_conflicts" ? "Only apply when every record is new."
-            : result.conflicts.length > 0 ? "Replace conflicting records with their archived versions. Other records stay in place."
-            : "Add the selected records to the destination."}
-          {target && " Existing membership, permissions and plugin grants are preserved."}
+            : attempt.mode === "skip_conflicts" ? "Adds what is new. Anything already here stays as it is."
+            : attempt.mode === "reject_conflicts" ? "Goes ahead only if everything in the file is new."
+            : result.conflicts.length > 0 ? "Anything already here is replaced by the version in the file. The rest stays in place."
+            : "Everything in the file is new to this campaign and will be added."}
+          {target && " Players, permissions and plugin access stay as they are."}
           {independent && source.dnd && " Current sheets and inventories carry over. D&D undo history, pending level-ups and character reviews stay with the source campaign."}
           {independent && source.hasInstallations && " Install plugins again in the new table. Their grants, stored data and pending work stay with the source."}
-          {!target && !independent && " This uses original record IDs and can restore archived members. Choose an independent copy to start with only yourself."}
+          {!target && !independent && " This brings back the original campaign, players included. Choose a separate copy to start with only yourself."}
         </div>}
       <ArchiveImportReport report={result} />
-      <small>{attempt.transport === "stream" ? "Confirmation streams the file again. " : ""}Nothing has changed yet. If the destination changes before confirmation, review again.</small>
+      <small>Nothing has changed yet.</small>
     </div>
     <footer>
       <button className="ghost-button" type="button" onClick={onClose}>Cancel</button>
       {canCopy && <button className="ghost-button" type="button" disabled={busy} onClick={() => onReviewAsCopy("")}>
-        <Files size={15} aria-hidden /> Review independent copy
+        <Files size={15} aria-hidden /> Make a separate copy
       </button>}
       {rename ? <button className="primary-button" type="button" disabled={busy || !copyName.trim()} onClick={() => onReviewAsCopy(copyName)}>
         <FolderPlus aria-hidden size={16} /> Review new name
       </button> : <button className="primary-button" type="button" disabled={busy || Boolean(blocked)} onClick={onConfirm}>
-        <Upload aria-hidden size={16} /> Apply reviewed import
+        <Upload aria-hidden size={16} /> Import
       </button>}
     </footer>
   </dialog>, document.body);

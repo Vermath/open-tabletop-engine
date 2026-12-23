@@ -8,19 +8,19 @@ In **Manage → Archives**, choose the import mode, select records if needed, th
 
 | Mode | Result after confirmation |
 | --- | --- |
-| New independent campaign | Opens a private, active copy with a new campaign ID and new record IDs. You own the campaign and its characters. You are its only member. Invite players when ready. |
-| Apply to matching campaign | Uses the IDs in the file. Replaces conflicting records, inserts new ones and leaves unrelated records alone. |
-| Reject conflicts | Requires every selected record to be new. A conflict disables confirmation. |
-| Skip conflicts | Keeps the current versions of conflicting records and adds new records. |
+| Start a new campaign from it | Opens a private, active copy with a new campaign ID and new record IDs. You own the campaign and its characters. You are its only member. Invite players when ready. |
+| Update the campaign it came from | Uses the IDs in the file. Replaces conflicting records, inserts new ones and leaves unrelated records alone. |
+| Add it only if nothing clashes | Requires every selected record to be new. A conflict disables confirmation. |
+| Add what is new, keep what is here | Keeps the current versions of conflicting records and adds new records. |
 | Dry run validation | Returns a report without an apply button. |
 
-Only one scene can be active for the table. If an older backup would activate a second map, open **Manage → Scenes**, select the map that was active in the backup and choose **Activate** before retrying. This switches the players' map immediately. To keep the current table unchanged, import the full archive as a **New independent campaign**.
+Only one scene can be active for the table. If an older backup would activate a second map, open **Manage → Scenes**, select the map that was active in the backup and choose **Show to players** before retrying. This switches the players' map immediately. To keep the current table unchanged, choose **Start a new campaign from it** instead.
 
 If two maps are already marked active, select the one players should see in **Manage → Scenes** and choose **Save**. Saving that active map clears the others. Export a fresh archive after the repair. API clients can make the same repair by sending `active: true` and the selected map's `expectedUpdatedAt` to `PATCH /api/v1/scenes/{sceneId}` with a fresh `Idempotency-Key`.
 
 If the file points to another campaign, check its name and ID carefully. Existing campaigns require `campaign.update` and preserve local ownership, membership, permissions and plugin grants. Additional restrictions on private content still apply. A full archive whose original campaign ID is absent can create a campaign under that ID and restore archived memberships. Use an independent copy to avoid carrying over accounts or memberships.
 
-**New independent campaign** requires one full campaign export. A world export or selected-records export cannot be used for an independent copy. Change the name in the review and select **Review new name** to check the revised destination. A copy assigns existing explicit token controls to you. Table rules arrive disabled. Imported card decks start shuffled, without old hands or discards. The receiving server must support any required game systems and versions.
+**Start a new campaign from it** requires one full campaign export. A world export or selected-records export cannot be used for an independent copy. Change the name in the review and select **Review new name** to check the revised destination. A copy assigns existing explicit token controls to you. Table rules arrive disabled. Imported card decks start shuffled, without old hands or discards. The receiving server must support any required game systems and versions.
 
 With no existing campaigns, open **Manage → Campaign → Bring an existing campaign** to start from a file. A downloaded Blank Canvas or Ember Vault local campaign always opens as a new independent campaign. Repeated imports of those downloads create separate tables. The demo itself never uploads a file.
 
@@ -30,7 +30,7 @@ An independent named import also resets delegated map and sheet controls. Instal
 
 ## Confirm and recover
 
-**Apply reviewed import** sends the same file and options again. For a large streamed archive, allow time and bandwidth for both passes. The browser reads only the bounded metadata frame and streams the original file. The JSON compatibility path reads the complete file. The browser rejects JSON above 256 MiB, and the server can enforce a lower limit.
+**Import** sends the same file and options again. For a large streamed archive, allow time and bandwidth for both passes. The browser reads only the bounded metadata frame and streams the original file. The JSON compatibility path reads the complete file. The browser rejects JSON above 256 MiB, and the server can enforce a lower limit.
 
 The server checks current permissions and the reviewed state again. Edits to a record being replaced, including a moved token or edited character, can invalidate a review even if the campaign revision is unchanged. A rejected confirmation requires a new review. If the network drops after confirmation, **Retry import** uses the same idempotency key and exact reviewed request, allowing the server to replay the original response.
 

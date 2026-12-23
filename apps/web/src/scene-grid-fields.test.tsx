@@ -27,7 +27,7 @@ describe("scene grid fields", () => {
     expect(edit).toContain('aria-label="Edit scene grid type"');
     expect(edit).toContain('name="sceneEditGridType"');
     expect(edit).toContain('name="sceneEditGridSize"');
-    expect(edit).toContain("Show VTT grid overlay");
+    expect(edit).toContain("Show grid lines");
 
     const gridless = renderToStaticMarkup(<SceneGridFields mode="edit" gridType="gridless" gridSize={50} overlayVisible onGridTypeChange={noop} onGridSizeChange={noop} onOverlayVisibleChange={noop} />);
     expect(gridless).not.toContain("sceneEditGridSize");

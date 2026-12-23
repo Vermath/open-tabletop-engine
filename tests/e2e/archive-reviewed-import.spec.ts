@@ -25,7 +25,7 @@ test("a GM reviews a full campaign copy, recovers a lost confirmation and rechec
   await panel.locator(".manage-category-button", { hasText: "Archives" }).click();
   const input = page.getByLabel("Import campaign archive");
   const review = page.getByRole("dialog", { name: "Review archive import" });
-  const apply = review.getByRole("button", { name: "Apply reviewed import" });
+  const apply = review.getByRole("button", { name: "Import", exact: true });
   const title = "Mountain wind " + randomUUID().slice(0, 7);
   const checks: Array<{ mode: string; key?: string; fingerprint?: string }> = [];
   // A full archive can take longer to transmit than the recovery UI takes
@@ -59,9 +59,9 @@ test("a GM reviews a full campaign copy, recovers a lost confirmation and rechec
     await submit(() => input.setInputFiles(archiveInput(source)));
     await expect(review).toContainText("Will update");
     await expect(review).toContainText("camp_demo");
-    await expect(review).toContainText("Replace conflicting records");
+    await expect(review).toContainText("Anything already here is replaced");
     await capture(page, info, "update");
-    await submit(() => review.getByRole("button", { name: "Review independent copy" }).click());
+    await submit(() => review.getByRole("button", { name: "Make a separate copy" }).click());
     await expect(review).toContainText("New independent campaign");
     await review.getByLabel("New campaign name").fill(title);
     await expect(apply).toHaveCount(0);

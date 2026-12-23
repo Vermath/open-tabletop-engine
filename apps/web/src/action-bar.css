@@ -1,0 +1,132 @@
+/* The selected character's name, health and ready actions, under the map. */
+.action-bar { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.action-bar-actor {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  max-width: 15rem;
+  padding: 0 12px 0 0;
+  border: 0;
+  border-radius: var(--radius-m);
+  background: none;
+  color: var(--paper);
+  text-align: left;
+}
+.action-bar-actor:hover strong { color: var(--accent-strong); }
+.action-bar-actor .actor-portrait { flex: none; width: 48px; height: 48px; }
+.action-bar-vitals { display: grid; gap: 3px; min-width: 5.5rem; }
+.action-bar-vitals > strong {
+  overflow: hidden;
+  font: 600 var(--type-title)/1.1 var(--font-display);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.action-bar-facts { display: flex; align-items: baseline; gap: 10px; font-size: var(--type-small); font-variant-numeric: tabular-nums; }
+.action-bar-hp { font-weight: 700; color: var(--green); }
+.action-bar-hp small { font-size: var(--type-small); font-weight: 500; color: var(--muted); }
+.action-bar-actor[data-low] .action-bar-hp { color: var(--red); }
+.action-bar-armor { display: inline-flex; align-items: center; gap: 3px; color: var(--muted); font-weight: 600; }
+.action-bar-armor svg { align-self: center; }
+.action-bar-health { display: block; height: 4px; overflow: hidden; border-radius: 2px; background: var(--surface-3); }
+.action-bar-health > i { display: block; height: 100%; border-radius: inherit; background: var(--green); transition: inline-size var(--motion-slow) var(--ease-enter); }
+.action-bar-actor[data-low] .action-bar-health > i { background: var(--red); }
+
+.ready-actions {
+  display: flex;
+  flex: 1;
+  gap: 6px;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.ready-action {
+  --look: var(--accent-strong);
+  display: flex;
+  flex: 0 1 auto;
+  min-width: max-content;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--surface-2);
+  transition: border-color var(--motion-fast);
+}
+.ready-action[data-look="spell"] { --look: var(--turn-next); }
+.ready-action[data-look="heal"] { --look: var(--green); }
+.ready-action:is([data-look="item"], [data-look="other"]) { --look: var(--arcane); }
+.ready-action:hover { border-color: var(--look); }
+.ready-action > button {
+  border: 0;
+  background: none;
+  color: var(--paper);
+  min-height: 48px;
+}
+.ready-action > button:enabled:hover { background: color-mix(in srgb, var(--look) 14%, transparent); }
+.ready-action > button:focus-visible { outline-offset: -3px; }
+.ready-action > button:disabled { opacity: .55; }
+.ready-action > button:first-child {
+  display: grid;
+  grid-template-columns: auto auto;
+  grid-template-rows: auto auto;
+  align-content: center;
+  justify-content: start;
+  column-gap: 9px;
+  padding: 5px 12px 5px 10px;
+  text-align: left;
+}
+.ready-action svg { color: var(--look); }
+.ready-action > button:first-child > svg { grid-row: 1 / -1; align-self: center; }
+.ready-action-name { max-width: 9.5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--type-body); font-weight: 600; line-height: 1.25; }
+.ready-action-name:last-child { grid-row: 1 / -1; align-self: center; }
+.ready-action-roll { display: flex; gap: 7px; font-size: var(--type-small); font-weight: 650; line-height: 1.2; color: var(--look); font-variant-numeric: tabular-nums; }
+.ready-action-roll em { font-style: normal; font-weight: 500; color: var(--muted); }
+.ready-action > .ready-action-damage {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 10px;
+  border-left: 1px solid var(--line);
+  color: var(--muted);
+  font-size: var(--type-small);
+  font-variant-numeric: tabular-nums;
+}
+.ready-action > .ready-action-damage:enabled:hover { color: var(--paper); }
+.ready-action-more { flex: none; padding-inline: 12px; border: 1px dashed var(--line-strong); border-radius: var(--radius-m); background: none; color: var(--muted); font-size: var(--type-small); }
+.ready-action-more:hover { color: var(--paper); border-color: var(--accent); }
+
+/* Choosing who an attack is for: one press on a face. */
+.target-choice-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
+.target-choice-list > button {
+  --side: var(--muted);
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 8px;
+  padding: 12px 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--surface-2);
+  color: var(--paper);
+  font-size: var(--type-body);
+  font-weight: 600;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.target-choice-list > button[data-disposition="hostile"] { --side: var(--red); }
+.target-choice-list > button[data-disposition="friendly"] { --side: var(--green); }
+.target-choice-list > button:is(:hover, :focus-visible) { border-color: var(--side); background: color-mix(in srgb, var(--side) 12%, var(--surface-2)); }
+.target-choice-list .actor-portrait { width: 56px; height: 56px; border-color: var(--side); }
+
+@media (max-width: 900px) {
+  .action-bar { gap: 8px; }
+  .action-bar-actor { gap: 6px; padding: 0; }
+  .action-bar-actor .actor-portrait { width: 38px; height: 38px; }
+  .action-bar-vitals { min-width: 0; }
+  .action-bar-vitals > strong, .action-bar-armor { display: none; }
+  .ready-action > button, .ready-action-more { min-height: 44px; }
+  .map-play-surface > .personal-hotbar[data-ready][data-mobile-mode="slots"] { grid-template-columns: 44px minmax(0, 1fr) 44px; }
+  .map-play-surface > .personal-hotbar[data-ready][data-mobile-mode="slots"]:has(> select) { grid-template-columns: 44px auto minmax(0, 1fr) 44px; }
+}
+@media (prefers-reduced-motion: reduce) { .ready-action, .action-bar-health > i { transition: none; } }

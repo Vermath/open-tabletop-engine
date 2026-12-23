@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Locator } from "@playwright/test";
 import { openTable, test } from "./active-scene-fixture.js";
+import { editHotbarSlot, openBoardActions } from "./hotbar.js";
 import { capture } from "./map-drawing.js";
 import { expectCurrentCampaign, tableApi, temporaryCampaign } from "./table-seats.js";
 
@@ -39,7 +40,7 @@ test("a player can switch hotbar pages, review bag actions and draft without sen
     const editor = page.getByRole("dialog", { name: "Edit hotbar" });
     const box = (name: string) => editor.getByRole("combobox", { name, exact: true });
     const pin = async (slot: number, type: "sheet" | "item" | "token" | "chat") => {
-      await bar.getByRole("button", { name: "Slot " + slot + ": Assign" }).click();
+      await editHotbarSlot(page, slot);
       await box("Shortcut type").selectOption(type);
       if (type === "sheet" || type === "item") await box("Actor").selectOption(actor.id);
       if (type === "item") {
@@ -70,8 +71,11 @@ test("a player can switch hotbar pages, review bag actions and draft without sen
       }
       if (event.url().includes("/chat/messages")) posts.push(event.url());
     });
-    await expect(current).toHaveValue("Play");
+    // Nothing pinned yet, so the bar already offers what the character can do.
+    await expect(bar.getByRole("group", { name: "Ready actions" }).getByRole("button", { name: /Longsword/ }).first()).toBeEnabled();
+    await expect(current).toHaveCount(0);
     await pin(1, "token");
+    await expect(current).toHaveValue("Play");
     await pin(2, "sheet");
     await bar.getByRole("button", { name: /Slot 1: Scout token/ }).click();
     const token = map.locator('button.token[data-token-id="' + piece.id + '"]');
@@ -93,7 +97,7 @@ test("a player can switch hotbar pages, review bag actions and draft without sen
     await capture(page, info, "bag-card");
     await attack.click();
     const target = page.getByRole("dialog", { name: "Target for Longsword Attack" });
-    await target.getByRole("button", { name: "Use action" }).click();
+    await target.getByRole("button", { name: "Roll without a target" }).click();
     const review = page.getByRole("group", { name: "Consequence review decision" });
     await review.getByRole("button", { name: /cancel/i }).click();
     expect(rolls).toEqual([expect.objectContaining({ prepare: true, commit: false, consumeResources: true })]);
@@ -121,7 +125,7 @@ test("a player can switch hotbar pages, review bag actions and draft without sen
     await page.setViewportSize({ width: 375, height: 770 });
     const show = page.getByRole("button", { name: "Show scene", exact: true });
     if (await show.isVisible()) await show.click();
-    const slots = bar.getByRole("button", { name: "Show hotbar slots" });
+    const slots = bar.getByRole("button", { name: /^(Act with|Show hotbar slots)/ });
     const tools = page.getByRole("group", { name: "Map tools", exact: true });
     await expect(slots).toBeInViewport({ ratio: 1 });
     await expect(current).toBeHidden();
@@ -172,7 +176,7 @@ test("map tools and personal slots stay reachable as a signed-in GM rotates the 
   await page.evaluate(() => document.fonts.ready);
   const tools = page.getByRole("group", { name: "Map tools", exact: true });
   const bar = page.getByRole("group", { name: "Personal action hotbar" });
-  const slots = bar.getByRole("button", { name: "Show hotbar slots" });
+  const slots = bar.getByRole("button", { name: /^(Act with|Show hotbar slots)/ });
   const back = bar.getByRole("button", { name: "Show map tools" });
   const show = page.getByRole("button", { name: "Show scene", exact: true });
   const inspect = page.getByRole("button", { name: "Show inspector", exact: true });
@@ -229,8 +233,8 @@ test("map tools and personal slots stay reachable as a signed-in GM rotates the 
     } else {
       await expect(slots).toBeHidden();
     }
-    await expect(bar.getByRole("combobox", { name: "Hotbar page" })).toHaveValue("Play");
-    await checkTargets(".personal-hotbar > :is(select, button):visible, .hotbar-slots > button:first-child");
+    await expect(bar.getByRole("button", { name: /^Open sheet for/ })).toBeVisible();
+    await checkTargets(".personal-hotbar > :is(select, button):visible, .ready-actions > .ready-action:first-child > button");
     if ([320, 641, 844, 568, 901].includes(width)) await capture(page, info, "hotbar-live-" + width);
     if (width <= 900) await back.click();
   }

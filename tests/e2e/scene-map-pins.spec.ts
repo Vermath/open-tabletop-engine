@@ -2,6 +2,7 @@ import { expectEmberTable } from "./table-seats.js";
 import { readFileSync } from "node:fs";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { expect, type Page } from "@playwright/test";
+import { openBoardActions } from "./hotbar";
 import { test } from "./active-scene-fixture.js";
 import type { CampaignMember, Handout } from "../../packages/core/src/types.js";
 
@@ -53,6 +54,7 @@ test("place and move a linked handout, read from the board and revoke it live", 
   const created = await page.request.post(`${api}/api/v1/campaigns/camp_demo/handouts`, { headers, data: { expectedUpdatedAt, title, body: "The west arch opens at dusk.", visibility: "public" } });
   expect(created.ok(), await created.text()).toBe(true);
   const handout = await created.json() as Handout;
+  await openBoardActions(page);
   await page.getByRole("button", { name: "Place map pin" }).click();
   const editor = page.getByRole("dialog", { name: "Edit map pin" });
   await editor.getByRole("combobox", { name: "Linked entry", exact: true }).selectOption({ label: `${title} (handout)` });
@@ -246,6 +248,8 @@ test("presents a private illustrated handout and journal pin while the player st
     expect((await player.request.get(secondUrl, { headers: headers() })).status()).toBe(404);
     const persisted = await page.request.get(`${api}/api/v1/handouts/${handout.id}`, { headers: headers() });
     expect(await persisted.json()).toMatchObject({ visibility: "gm_only", visibleToUserIds: [], visibleToActorIds: [] });
+
+    await openBoardActions(page);
 
     await page.getByRole("button", { name: "Place map pin" }).click();
     const editor = page.getByRole("dialog", { name: "Edit map pin" });

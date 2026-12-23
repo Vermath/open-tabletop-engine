@@ -57,6 +57,6 @@ Your campaign role does not automatically give you control of every token. If yo
 - **Still disconnected:** check your connection and ask the GM whether the server is running. A desktop host must keep the app open and **Desktop Host** sharing connected. Once the host is available, reload the page.
 - **Sign-in requested:** use **Login** with the same account and select the campaign. You do not need a fresh invitation for every session. Use **Forgot password?** if needed; contact the server administrator if the reset message does not arrive.
 - **Wrong account or campaign:** check **Manage → Account**, log out if necessary, and sign in with the account that joined. If your membership was removed, ask the GM to restore access.
-- **State still looks wrong after reconnect:** stop repeating the failed action and tell the GM what you last did and what the screen shows. The GM can export a **Report Bundle** under **Manage → Archives** for [Issue Reporting](./issue-reporting.md).
+- **State still looks wrong after reconnect:** stop repeating the failed action and tell the GM what you last did and what the screen shows. The GM can download a **problem report** under **Manage → Archives** for [Issue Reporting](./issue-reporting.md).
 
 The GM should save a campaign archive before the first session and after play using the [backup steps in the GM guide](./first-run-gm-guide.md#save-a-backup-and-return-next-time). Refreshing or signing back in should use the server's current campaign; restoring an archive is a separate recovery decision.

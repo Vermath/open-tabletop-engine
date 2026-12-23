@@ -34,7 +34,7 @@ async function openScenes(page: Page): Promise<Locator> {
   await page.getByRole("button", { name: "Manage", exact: true }).click();
   const panel = page.getByRole("region", { name: "Manage workspace panel" });
   await panel.locator(".manage-category-button", { hasText: "Scenes" }).click();
-  await expect(panel.getByText("Scene Manager", { exact: true })).toBeVisible();
+  await expect(panel.getByRole("region", { name: "Scene gallery" })).toBeVisible();
   return panel;
 }
 
@@ -131,7 +131,7 @@ test("GM creates, reloads, and plays on gridless and square scenes", async ({ pa
   panel = await openScenes(page);
   await expect(panel.getByRole("combobox", { name: "Edit scene grid type" })).toHaveValue("square");
   await expect(panel.getByRole("spinbutton", { name: "Edit scene grid size" })).toHaveValue("60");
-  await expect(panel.getByText("Show VTT grid overlay", { exact: true })).toBeVisible();
+  await expect(panel.getByText("Show grid lines", { exact: true })).toBeVisible();
   await closeManage(panel);
   await page.getByRole("button", { name: "Prep", exact: true }).click();
   await expect(page.getByRole("button", { name: "Calibrate grid" })).toBeVisible();

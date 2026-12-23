@@ -1,0 +1,222 @@
+/* The live table on a desktop: one slim header, one tool dock, one view bar,
+   and the selected character's actions. Phones keep their own layout. */
+@media (min-width: 901px) { .tool-more-docked { display: none; } }
+
+/* More reads as a menu: groups under a heading, not a wall of buttons. */
+.tool-more-panel > .tool-more-mobile-only { display: contents; }
+.toolbar .tool-more-panel > .tool-more-heading,
+.tool-more-panel > .tool-more-mobile-only > .tool-more-heading { grid-column: 1 / -1; padding: 9px 9px 4px; margin: 0; }
+.toolbar .tool-more-panel .ghost-button { min-height: 44px; border-color: transparent; background: transparent; font-size: var(--type-body); }
+.toolbar .tool-more-panel .ghost-button > svg { flex: none; color: var(--accent-strong); }
+.toolbar .tool-more-panel .ghost-button:enabled:hover { background: var(--surface-3); }
+.toolbar .tool-more-panel .ghost-button.active { background: var(--accent-soft); color: var(--accent-strong); }
+@media (min-width: 901px) and (pointer: fine) { .toolbar .tool-more-panel .ghost-button { min-height: 36px; } }
+@media (max-width: 900px) { .toolbar .tool-more-panel { width: min(304px, calc(100vw - 32px)); gap: 0; padding: 6px; border-radius: var(--radius-l); } }
+
+/* The header is one wrapping row on every screen: what you are looking at,
+   then what you can do. A long roll request takes a row of its own. */
+.shell > :is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) {
+  display: flex;
+  flex-flow: row wrap;
+  align-items: center;
+  gap: 4px 0;
+  padding: 6px 8px;
+}
+:is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) > .workspace-heading { display: flex; flex: 1 1 104px; flex-wrap: wrap; align-items: center; gap: 1px 8px; min-width: 0; }
+:is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) .workspace-heading .eyebrow { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+:is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) .workspace-heading h1 { flex: 1 0 100%; min-width: 0; margin: 0; overflow: hidden; font-size: var(--type-heading); text-overflow: ellipsis; white-space: nowrap; }
+:is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) .workspace-heading :is(.session-pulse, .scene-visibility-badge) { flex: none; margin: 0; padding: 0; min-inline-size: 0; font-size: var(--type-label); font-variant-numeric: tabular-nums; white-space: nowrap; }
+:is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) > :is(.live-table-actions, .workspace-view-actions) { flex: 0 1 auto; flex-wrap: nowrap; gap: 0; width: auto; max-width: 100%; margin-inline-start: auto; }
+:is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) > .live-table-actions:has(.party-roll-control > .primary-button) { flex: 1 1 100%; flex-wrap: wrap; order: 6; }
+:is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) > .live-table-actions ~ .workspace-view-actions { margin-inline-start: 0; }
+:is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) > .live-table-actions { order: 1; }
+:is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) > .workspace-view-actions { order: 3; }
+:is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) :is(.live-table-actions, .workspace-view-actions) .ghost-button:not(.active, [aria-pressed="true"]),
+:is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) > .quick-create-toggle { border-color: transparent; background: transparent; color: var(--muted); }
+:is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) :is(.live-table-actions, .workspace-view-actions) .ghost-button:is(:hover, :focus-visible, [aria-expanded="true"]:not(.inspector-toggle, .banner-toggle)),
+:is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) > .quick-create-toggle:hover { background: var(--surface-2); color: var(--paper); }
+:is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) .inspector-toggle { position: relative; }
+:is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) .inspector-toggle-label { display: none; }
+:is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) > .quick-create-toggle { order: 2; width: auto; margin: 0; }
+:is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) > .quick-create-toggle > svg:last-child { display: none; }
+:is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) > .quick-create-form { flex: 1 0 100%; order: 5; }
+.topbar:not([data-minimized]) > .workspace-scene-tools:not([hidden]) { flex: 1 0 100%; order: 6; }
+/* One scene is already named by the heading. */
+.rail-live + .workspace > .topbar:not([data-minimized]) > .scene-tabs:not(:has(.scene-tab-wrap ~ .scene-tab-wrap)) > .scene-tab-wrap { display: none; }
+
+@media (max-width: 900px) {
+  :is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) > .scene-tabs { flex: 1 0 100%; order: 4; min-width: 0; }
+  .rail-live + .workspace > .topbar:not([data-minimized]) > .scene-tabs:not(:has(.scene-tab-wrap ~ .scene-tab-wrap)) { display: none; }
+  :is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) :is(.live-table-actions .ghost-button:not(.primary-button), .workspace-view-actions > :is(.inspector-toggle, .banner-toggle)),
+  :is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) > .quick-create-toggle { flex: none; justify-content: center; min-width: 40px; width: 40px; min-height: 44px; padding: 0; }
+  :is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) > .quick-create-toggle > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  :is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) .inspector-toggle .inspector-unread-badge { position: absolute; inset: auto 2px -6px; }
+}
+@media (max-width: 640px) {
+  .workspace > .topbar:not([data-minimized]) > .workspace-view-actions > .ghost-button { flex: none; max-width: none; white-space: nowrap; }
+}
+/* The narrowest phones add tokens from the map tools alone. */
+@media (max-width: 374px) {
+  :is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) > .quick-create-toggle.quick-create-toggle { display: none; }
+}
+@media (min-width: 641px) and (max-width: 900px) {
+  :is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) :is(.live-table-actions .ghost-button:not(.primary-button), .workspace-view-actions > :is(.inspector-toggle, .banner-toggle)),
+  :is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) > .quick-create-toggle { min-width: 44px; width: 44px; }
+}
+/* A phone on its side has width to spare and no height. */
+@media (min-width: 568px) and (max-width: 900px) and (max-height: 640px) {
+  :is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) > .scene-tabs { flex: 1 1 100px; order: 0; }
+  :is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) { padding-block: 4px; }
+}
+
+@media (min-width: 901px) {
+  .shell > :is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) { gap: 6px 10px; min-height: 56px; padding: 7px 14px 7px 18px; }
+  :is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) > .workspace-heading { flex: 0 1 auto; flex-wrap: nowrap; gap: 12px; min-width: max-content; }
+  :is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) .workspace-heading h1 { flex: none; max-width: clamp(8rem, 22vw, 20rem); font-size: var(--type-heading); }
+  /* Room for "Reconnecting" and a two-digit count, so nothing moves with them. */
+  :is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) .workspace-heading .session-pulse[data-connection-state] { order: 1; min-inline-size: 13em; }
+  :is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) > .scene-tabs { flex: 1 1 8rem; min-width: 0; }
+  :is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) > :is(.live-table-actions, .workspace-view-actions) { gap: 2px; }
+  :is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) > .quick-create-toggle { min-height: 38px; }
+  :is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) .inspector-toggle { width: 38px; padding: 0; justify-content: center; }
+  :is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) .inspector-toggle:has(.inspector-unread-badge) { width: auto; padding-inline: 10px; }
+
+  /* The map reaches every edge. Its surroundings fall away into the dark. */
+  :is(.workspace-live, .workspace-prep) > .table-area { padding: 0; }
+  :is(.workspace-live, .workspace-prep) .map-play-surface > .scene-viewport {
+    padding: 14px 14px 14px 70px;
+    scrollbar-gutter: stable;
+    background: radial-gradient(ellipse at 50% 42%, color-mix(in srgb, var(--accent) 7%, var(--surface-1)), var(--surface-0) 68%);
+  }
+  .table-area:has(> .toolbar[data-tools-hidden]) > .map-play-surface > .scene-viewport { padding-left: 14px; }
+  .table-area:has(.personal-hotbar) { --bar-height: 70px; }
+
+  /* One column of tools. */
+  .table-area > .toolbar { top: 14px; left: 14px; width: 44px; padding: 4px; gap: 4px; border-radius: var(--radius-l); }
+  .toolbar > .toolbar-group { grid-template-columns: 34px; gap: 2px; padding-bottom: 4px; }
+  .toolbar .tool-group-label { display: none; }
+  .table-area > .toolbar .tool { width: 34px; min-width: 34px; height: 34px; min-height: 34px; border-color: transparent; background: transparent; color: var(--muted); }
+  .table-area > .toolbar .tool:enabled:hover { background: var(--surface-3); color: var(--paper); }
+  .table-area > .toolbar .tool.active { background: var(--accent); color: var(--accent-ink); }
+  .toolbar > .tool-more > summary { width: 34px; }
+  .toolbar .tool-more-label { display: none; }
+  .toolbar .tool-more-panel { left: 52px; width: 304px; max-height: min(560px, calc(100svh - 170px)); gap: 1px; padding: 6px; border-radius: var(--radius-l); box-shadow: var(--shadow-2); }
+  .toolbar > .map-tools-toggle { order: 1; min-height: 18px; }
+  .toolbar[data-tools-hidden] { width: 44px; }
+
+  /* Board tools wait behind one button. Moving the selected piece does not. */
+  .map-play-surface > .scene-canvas-tools:not(:has(> .foreground-placement-bar), [data-board-actions="open"]) {
+    display: flex;
+    left: 14px;
+    bottom: calc(var(--bar-height, 0px) + 14px);
+    max-width: calc(100% - 19rem);
+  }
+  .map-play-surface > .scene-canvas-tools[data-board-actions="closed"] > .ghost-button:is(.movement-launch, .review-doors) {
+    display: inline-flex;
+    width: auto;
+    min-height: 40px;
+    padding: 0 12px;
+    gap: 7px;
+    border-radius: var(--radius-l);
+  }
+  .map-play-surface > .scene-canvas-tools[data-board-actions="closed"] > .movement-launch > span { display: inline; }
+  .scene-canvas-tools[data-board-actions="closed"] > .board-actions-toggle { order: -1; }
+  .scene-canvas-tools[data-board-actions="closed"]:not(:has(> .foreground-placement-bar)) > .board-actions-toggle { width: 44px; height: 40px; border-radius: var(--radius-l); }
+  .scene-canvas-tools[data-board-actions="closed"] > .board-actions-toggle > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .map-play-surface > .scene-canvas-tools[data-board-actions="open"]:not(:has(> .foreground-placement-bar)) {
+    left: 14px;
+    bottom: calc(var(--bar-height, 0px) + 14px);
+    grid-template-columns: minmax(0, 1fr);
+    width: 216px;
+    max-height: calc(100% - var(--bar-height, 0px) - 28px);
+    padding: 6px;
+    gap: 1px;
+    border-radius: var(--radius-l);
+    box-shadow: var(--shadow-2);
+  }
+  .map-play-surface > .scene-canvas-tools[data-board-actions="open"] > :is(.board-actions-toggle, .ghost-button) {
+    min-height: 38px;
+    padding: 0 10px;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    font-size: var(--type-body);
+  }
+  .map-play-surface > .scene-canvas-tools[data-board-actions="open"] > :is(.board-actions-toggle, .ghost-button):hover { background: var(--surface-3); }
+  .map-play-surface > .scene-canvas-tools[data-board-actions="open"] > .board-actions-toggle { order: 1; color: var(--muted); }
+
+  /* The view: zoom, weather, focus and layers in one quiet bar. */
+  .table-area > .map-layer-dock[data-collapsed="true"] {
+    flex-wrap: nowrap;
+    align-items: center;
+    align-self: end;
+    top: auto;
+    right: 14px;
+    width: max-content;
+    bottom: calc(var(--bar-height, 0px) + 14px);
+    max-width: calc(100% - 28px);
+    padding: 3px;
+    gap: 0;
+    border: 1px solid var(--glass-border);
+    border-radius: var(--radius-l);
+    background: var(--glass);
+    box-shadow: var(--shadow-1);
+  }
+  .table-area > .map-layer-dock[data-collapsed="true"] > .map-motion-controls { gap: 0; }
+  .map-layer-dock[data-collapsed="true"] :is(.map-zoom-control, .workspace-focus-toggle, .map-layer-dock-toggle, .map-atmosphere-button, .map-selection-status) {
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+    backdrop-filter: none;
+  }
+  .map-layer-dock[data-collapsed="true"] .map-motion-controls > .map-zoom-control { order: -1; padding: 0; gap: 0; }
+  .map-layer-dock[data-collapsed="true"] :is(.map-zoom-control .tool, .map-atmosphere-button, .workspace-focus-toggle, .map-layer-dock-toggle) {
+    width: 34px;
+    min-width: 34px;
+    height: 34px;
+    min-height: 34px;
+    padding: 0;
+    justify-content: center;
+    border-color: transparent;
+    background: transparent;
+    color: var(--muted);
+  }
+  .map-layer-dock[data-collapsed="true"] :is(.map-zoom-control .tool, .map-atmosphere-button, .workspace-focus-toggle, .map-layer-dock-toggle):enabled:hover { background: var(--surface-3); color: var(--paper); }
+  .map-layer-dock[data-collapsed="true"] .map-atmosphere-button[data-active] { color: var(--accent-strong); }
+  .map-layer-dock[data-collapsed="true"] .map-zoom-control .map-zoom-reset { width: 46px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .map-zoom-reset > svg { display: none; }
+  .map-layer-dock[data-collapsed="true"] > :is(.workspace-focus-toggle, .map-layer-dock-toggle) > :is(span, kbd, svg:last-child:not(:first-child)) { display: none; }
+  .map-layer-dock[data-collapsed="true"] > :is(.workspace-focus-toggle, .map-layer-dock-toggle) { order: 0; }
+  .map-layer-dock[data-collapsed="true"] > .map-selection-status { order: -1; padding: 0 4px 0 10px; }
+
+  /* Action bar. */
+  .map-play-surface > .personal-hotbar { min-height: 70px; padding: 8px 12px; gap: 12px; background: linear-gradient(var(--surface-1), var(--surface-0)); }
+  .personal-hotbar[data-ready] { grid-template-columns: minmax(0, 1fr) auto; }
+  .personal-hotbar[data-ready]:has(> select) { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .personal-hotbar > .icon-button { border-color: transparent; background: transparent; color: var(--muted); }
+  .personal-hotbar .hotbar-slots > button { min-height: 44px; }
+  body:has(.personal-hotbar) .toast-stack { bottom: 142px; }
+
+  :is(.workspace-live, .workspace-prep) .map-play-surface > .initiative-strip { left: 72px; max-width: calc(100% - 88px); }
+}
+@media (min-width: 901px) and (any-pointer: coarse) {
+  .table-area > .toolbar { width: 54px; }
+  .toolbar > .toolbar-group { grid-template-columns: 44px; }
+  .table-area > .toolbar .tool, .toolbar > .tool-more > summary { width: 44px; min-width: 44px; height: 44px; min-height: 44px; }
+  .toolbar .tool-more-panel { left: 62px; }
+  :is(.workspace-live, .workspace-prep) .map-play-surface > .scene-viewport { padding-left: 82px; }
+  .map-layer-dock[data-collapsed="true"] :is(.map-zoom-control .tool, .map-atmosphere-button, .workspace-focus-toggle, .map-layer-dock-toggle) { width: 44px; min-width: 44px; height: 44px; min-height: 44px; }
+}
+/* On a short screen the tools need the whole left edge. */
+@media (min-width: 901px) and (max-height: 760px), (min-width: 901px) and (max-height: 860px) and (any-pointer: coarse) {
+  .map-play-surface > .scene-canvas-tools.scene-canvas-tools:not(:has(> .foreground-placement-bar)) { left: 72px; }
+}
+/* A long scene name never outgrows the strip it scrolls in. */
+.topbar > .scene-tabs > .scene-tab-wrap { max-width: 100%; }
+/* The connection dot always shows, and its words wrap before they spill. */
+.topbar .session-pulse > span { flex: none; }
+@media (max-width: 374px) { .rail-live + .workspace > .topbar:not([data-minimized]) .workspace-heading .session-pulse[data-connection-state] { white-space: normal; line-height: 1.25; } }
+/* Fingers need a taller target than a mouse does. */
+@media (min-width: 901px) and (pointer: coarse) {
+  .map-play-surface > .scene-canvas-tools[data-board-actions]:not(:has(> .foreground-placement-bar)) > :is(.board-actions-toggle, .ghost-button) { min-height: 44px; }
+}

@@ -19,6 +19,6 @@
 ## After The Session
 
 - [ ] Export a campaign archive.
-- [ ] Export a Report Bundle if there was any issue.
+- [ ] Export a problem report if there was any issue.
 - [ ] File a v0.3 outside dogfood issue for blockers.
 - [ ] Record whether play can continue next session.

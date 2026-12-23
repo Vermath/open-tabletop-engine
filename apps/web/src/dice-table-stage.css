@@ -18,3 +18,4 @@
 }
 
 .dice-table-stage .dice-cast-static .dice-cast-label { animation: none; }
+.dice-table-stage .dice-cast-static .dice-cast-label::before { display: none; }

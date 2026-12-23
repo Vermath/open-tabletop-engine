@@ -1,0 +1,101 @@
+/* The compendium reads like a book with a good index: shelves across the top,
+   results on the left and the page itself on the right. */
+.compendium-frame { container: compendium / inline-size; }
+.standalone-compendium { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 16px; }
+.standalone-compendium :is(h3, h4, h5, p, ul, dl, dd) { margin: 0; }
+.compendium-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.compendium-head h3 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.compendium-head select { flex: 0 1 auto; width: auto; min-height: 46px; border-radius: 999px; padding-inline: 16px 30px; }
+.compendium-head .icon-button { border-color: transparent; background: transparent; color: var(--muted); }
+
+.compendium-search { position: relative; flex: 1 1 240px; display: flex; align-items: center; }
+.compendium-search > svg { position: absolute; left: 14px; color: var(--muted); pointer-events: none; }
+.compendium-search > input { width: 100%; min-height: 46px; padding: 0 46px 0 42px; border-radius: 999px; background: var(--surface-0); font-size: var(--type-title); }
+.compendium-search > input::-webkit-search-cancel-button { display: none; }
+.compendium-search > .icon-button { position: absolute; right: 6px; border: 0; background: transparent; color: var(--muted); }
+
+.compendium-shelves { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.compendium-shelves > button { flex: none; min-height: 36px; padding: 0 14px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--muted); font-size: var(--type-body); font-weight: 600; }
+.compendium-shelves > button:hover { border-color: var(--line-strong); color: var(--paper); }
+.compendium-shelves > button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
+.compendium-facets { display: flex; flex-wrap: wrap; gap: 6px; }
+.compendium-facets > select { flex: 0 1 auto; width: auto; min-width: 0; min-height: 36px; border-radius: 999px; padding-inline: 12px 28px; }
+.compendium-facets > select[data-set] { border-color: var(--accent-border); background-color: var(--accent-soft); color: var(--accent-strong); }
+
+.compendium-pages { display: grid; grid-template-columns: minmax(0, 1fr); min-height: 0; }
+.compendium-results { min-height: 0; max-height: min(68svh, 860px); overflow-y: auto; scrollbar-width: thin; overscroll-behavior: contain; }
+.compendium-count { padding: 2px 10px 8px; color: var(--muted); font-size: var(--type-small); }
+.compendium-rows { display: grid; padding: 0; list-style: none; }
+.compendium-row { display: flex; align-items: center; gap: 4px; border-radius: var(--radius-m); content-visibility: auto; contain-intrinsic-size: auto 58px; }
+.compendium-row:hover { background: var(--surface-2); }
+.compendium-row-open { display: flex; flex: 1; align-items: center; gap: 12px; min-width: 0; min-height: 56px; padding: 7px 10px; border: 0; border-radius: inherit; background: transparent; color: var(--paper); text-align: left; }
+.compendium-row-open > span:last-child { display: grid; gap: 1px; min-width: 0; }
+.compendium-row-open :is(strong, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.compendium-row-open strong { font-size: var(--type-control); font-weight: 600; }
+.compendium-row-open small { color: var(--muted); font-size: var(--type-small); }
+.compendium-row > .icon-button { flex: none; margin-right: 6px; border-color: transparent; background: transparent; color: var(--muted); cursor: grab; }
+.compendium-row > .icon-button:enabled:is(:hover, :focus-visible) { background: var(--accent-soft); color: var(--accent-strong); }
+.compendium-row:has(> .import-status) { flex-wrap: wrap; content-visibility: visible; }
+.compendium-row > .import-status { flex: 1 0 100%; }
+.compendium-more { display: block; margin: 10px auto; }
+
+.compendium-icon { --tint: var(--accent); display: grid; flex: none; width: 40px; height: 40px; place-items: center; border-radius: var(--radius-m); background: color-mix(in srgb, var(--tint) 16%, var(--surface-0)); color: color-mix(in srgb, var(--tint) 82%, var(--paper)); }
+.compendium-icon[data-large] { width: 62px; height: 62px; border-radius: var(--radius-l); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tint) 34%, transparent); }
+
+.compendium-card { display: grid; gap: 16px; min-width: 0; padding: 20px; border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--surface-1); outline: none; }
+.compendium-card > header { display: flex; align-items: center; gap: 14px; }
+.compendium-card > header > div { min-width: 0; }
+.compendium-card h4 { color: var(--paper); font-family: var(--font-display); font-size: var(--type-display); line-height: 1.1; overflow-wrap: anywhere; }
+.compendium-card > header p { margin-top: 3px; color: var(--muted); font-size: var(--type-control); }
+.compendium-card-summary { color: var(--paper); font-size: var(--type-control); line-height: 1.55; }
+.compendium-card-actions:empty { display: none; }
+.compendium-card-rows { display: grid; font-size: var(--type-body); }
+.compendium-card-rows > div { display: grid; grid-template-columns: minmax(96px, 30%) minmax(0, 1fr); gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
+.compendium-card-rows > div:last-child { border-bottom: 1px solid var(--line); }
+.compendium-card-rows dt { color: var(--muted); }
+.compendium-card-rows dd { color: var(--paper); overflow-wrap: anywhere; }
+.compendium-card-facts { display: grid; gap: 8px; }
+.compendium-card-facts h5 { color: var(--accent-strong); font-family: var(--font-display); font-size: var(--type-title); }
+.compendium-card-facts ul { display: grid; gap: 6px; padding: 0; list-style: none; font-size: var(--type-body); }
+.compendium-card-facts li { display: flex; flex-wrap: wrap; gap: 2px 8px; }
+.compendium-card-facts li > strong { font-weight: 600; }
+.compendium-card-facts li > span { color: var(--muted); overflow-wrap: anywhere; }
+
+.compendium-give { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; padding: 14px; border-radius: var(--radius-m); background: var(--surface-2); }
+.compendium-give label { display: grid; gap: 4px; color: var(--muted); font-size: var(--type-small); }
+.compendium-give > label:first-child { flex: 1 1 150px; }
+.compendium-give :is(select, input) { width: 100%; min-height: 38px; }
+.compendium-quantity { width: 88px; }
+.compendium-owned { flex: 1 0 100%; color: var(--muted); font-size: var(--type-small); }
+.compendium-owned[data-state="outdated"] { color: var(--accent-strong); }
+.compendium-outcome { color: var(--green); font-size: var(--type-body); font-weight: 600; }
+.compendium-outcome:empty { display: none; }
+.standalone-compendium .compendium-conflict { padding: 14px; border-radius: var(--radius-m); background: var(--accent-soft); }
+.standalone-compendium .compendium-conflict h4 { font-size: var(--type-title); }
+.standalone-compendium .compendium-conflict p { color: var(--muted); font-size: var(--type-body); }
+.compendium-credit { color: var(--muted); font-size: var(--type-label); }
+.compendium-credit a { color: inherit; }
+.compendium-sources { color: var(--muted); font-size: var(--type-small); }
+.compendium-sources ul { display: grid; gap: 4px; padding: 8px 0 0 18px; }
+
+.compendium-loading { display: grid; gap: 8px; }
+.compendium-loading > i { height: 50px; border-radius: var(--radius-m); background: var(--surface-2); opacity: 0.6; }
+
+/* One page at a time in a side panel or on a phone. */
+.compendium-back { justify-self: start; margin-bottom: 10px; }
+.compendium-page { min-width: 0; }
+.standalone-compendium:not([data-open]) .compendium-page { display: none; }
+.standalone-compendium[data-open] .compendium-results { display: none; }
+@container compendium (max-width: 759.9px) {
+  .standalone-compendium[data-open] > :is(.compendium-head, .compendium-shelves, .compendium-facets, .compendium-sources) { display: none; }
+  .compendium-card { padding: 0; border: 0; background: none; }
+}
+@container compendium (min-width: 760px) {
+  .compendium-pages { grid-template-columns: minmax(260px, 5fr) minmax(0, 8fr); gap: 18px; height: max(440px, min(72svh, 900px)); }
+  .standalone-compendium.standalone-compendium .compendium-results { display: block; max-height: none; }
+  .standalone-compendium.standalone-compendium .compendium-page { display: block; overflow-y: auto; scrollbar-width: thin; }
+  .compendium-row[data-current] { background: var(--accent-soft); }
+  .compendium-back { display: none; }
+  .compendium-card { min-height: 100%; align-content: start; padding: 26px 28px; }
+}
+.compendium-card-text { margin: 0; color: var(--paper); font-size: var(--type-body); line-height: 1.55; white-space: pre-line; }

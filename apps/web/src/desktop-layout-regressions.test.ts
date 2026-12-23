@@ -67,11 +67,9 @@ describe("desktop layout regressions", () => {
     expect(stylesSource).toContain("overflow: auto;");
   });
 
-  it("keeps the manage drawer opaque and scene filters visible while scrolling", () => {
+  it("keeps the manage drawer opaque", () => {
     expect(stylesSource).toContain("background: var(--surface-0);");
     expect(stylesSource).toContain(".rail-manage + .workspace .manage-workspace-stage {\n  display: none;");
-    expect(stylesSource).toContain(".manage-scene-filter-panel {\n  position: sticky;");
-    expect(stylesSource).toContain("grid-template-columns: minmax(180px, 0.8fr) minmax(220px, 1fr) auto auto;");
     expect(campaignSetupStepsSource).toContain('<textarea aria-label="Campaign description"');
     expect(campaignSettingsSource).toContain('<textarea aria-label="Edit campaign description"');
     expect(stylesSource).toContain(".account-box textarea {\n  min-height: 82px;");
@@ -146,9 +144,6 @@ describe("desktop layout regressions", () => {
   });
 
   it("lets the mobile manage drawer occupy the full viewport instead of exposing inactive rail slivers", () => {
-    expect(stylesSource).toContain(".manage-scene-filter-panel,\n  .manage-scene-filter-panel .button-row {\n    grid-template-columns: 1fr;");
-    expect(stylesSource).toContain(".manage-scene-filter-panel input,\n  .manage-scene-filter-panel select,\n  .manage-scene-filter-panel .ghost-button {\n    width: 100%;");
-    expect(stylesSource).toContain(".manage-scene-filter-panel .ghost-button:disabled {\n    display: none;");
     expect(accountSource).not.toContain("{organization.name} - {organization.role} - {organization.campaignCount} campaigns");
     expect(accountSource).toContain("{organization.name}\n                  </option>");
     expect(accountSource).toContain('{activeOrganization && <small className="mini-form-meta">{titleCaseLabel(activeOrganization.role)} - {formatNumber(activeOrganization.campaignCount)} campaigns</small>}');
@@ -301,9 +296,6 @@ describe("desktop layout regressions", () => {
     expect(stylesSource).toContain(".scene-field-grid {\n  grid-template-columns: repeat(2, minmax(0, 1fr));");
     expect(stylesSource).toContain(".scene-field-grid .span-full {\n  grid-column: 1 / -1;");
     expect(stylesSource).toContain("@media (max-width: 520px) {\n  .scene-field-grid {\n    grid-template-columns: 1fr;");
-    expect(stylesSource).toContain(".manage-scene-filter-panel .button-row .ghost-button:disabled,\n.rail-prep + .workspace .scene-filter-panel .button-row .ghost-button:disabled {\n  display: none;");
-    expect(stylesSource).toContain(".manage-card-grid > .manage-scene-filter-panel .button-row {\n  display: flex;");
-    expect(stylesSource).toContain(".manage-card-grid > .manage-scene-filter-panel .button-row .ghost-button {\n  flex: 0 0 auto;\n  min-width: max-content;");
   });
 
   it("gives form fields a readable height", () => {

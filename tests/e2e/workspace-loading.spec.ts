@@ -196,14 +196,14 @@ test("scene switching retries when a realtime token edit supersedes the pending 
 });
 
 test("a scene draft edited while the destination loads stays on the original scene", async ({ page }) => {
-  const { target, started, release } = await sceneSwitchFixture(page);
+  const { scene, started, release } = await sceneSwitchFixture(page);
   try {
     await page.getByRole("button", { name: "Manage", exact: true }).click();
     const manager = page.getByRole("region", { name: "Manage workspace panel" });
     await manager.locator(".manage-category-button", { hasText: "Scenes" }).click();
     const editName = page.getByRole("textbox", { name: "Edit scene name" });
     await expect(editName).toHaveValue("Vault Entry");
-    await target.click();
+    await manager.locator(".scene-gallery button.scene-card", { hasText: scene.name }).click();
     await started;
     await editName.fill("Vault Entry work in progress");
     release();

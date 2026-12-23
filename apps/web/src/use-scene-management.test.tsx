@@ -26,7 +26,7 @@ function clickButton(root: ReactNode, label: string) {
   return action();
 }
 
-function managerFixture(permissions: PermissionName[], mode: "prep" | "manage" = "manage", sceneEditDirty = false, backgroundAssetId?: string) {
+function managerFixture(permissions: PermissionName[], mode: "prep" | "manage" = "manage", sceneEditDirty = false, backgroundAssetId?: string, selectedWorldId = "world-two") {
   const snapshot = createBlankCanvasDemoSnapshot();
   const activeScene = { ...snapshot.scenes[0]!, name: "Village", worldId: "world-one" };
   const selectedScene = { ...activeScene, id: "other", name: "Castle", worldId: "world-two", active: false, sortOrder: 7 };
@@ -57,7 +57,7 @@ function managerFixture(permissions: PermissionName[], mode: "prep" | "manage" =
       snapshotRef, refresh, hasPermission, setStatus, setSceneId
     };
     const library = useSceneLibrary({
-      ...shared, workspaceMode: mode, selectedWorldId: "world-two", requests,
+      ...shared, workspaceMode: mode, selectedWorldId, requests,
       selectCreatedScene: vi.fn(() => true)
     });
     const editor = useSceneEditor({
@@ -107,12 +107,16 @@ describe("scene management", () => {
     const prep = managerFixture(["scene.update"], "prep");
     expect(prep.html).toContain("1 of 2 scenes");
     expect(prep.html).toContain('id="scene-management-tools"');
-    expect(prep.html).not.toContain('aria-label="Manage scenes"');
+    expect(prep.html).not.toContain('aria-label="Scenes"');
     const manager = managerFixture(["scene.update"]);
     expect(manager.html).toContain("2 of 2 scenes");
-    expect(manager.html).toContain('aria-label="Manage scenes"');
+    expect(manager.html).toContain('aria-label="Scenes"');
     expect(manager.html).toContain('aria-label="Edit scene Castle"');
     expect(manager.html).toContain("Selected scene is prep-only until activated");
+    // Bulk actions wait for a selection. A map already chosen for players has nothing to show.
+    expect(manager.html).toContain('aria-label="Select visible scenes"');
+    expect(manager.html).not.toContain('aria-label="Move selected scenes"');
+    expect(manager.html).toContain("Show to players");
     expect(manager.html).not.toContain("Duplicate Scene");
     expect(manager.html).not.toContain("Confirm scene delete");
   });
@@ -146,7 +150,7 @@ describe("scene management", () => {
   it("ignores a late activation after switching accounts in the same campaign", async () => {
     const manager = managerFixture(["scene.update"]);
     const patch = vi.spyOn(api, "apiPatch").mockResolvedValue({ ...manager.selectedScene, active: true });
-    const pending = manager.click("Activate");
+    const pending = manager.click("Show to players");
     manager.selection.current.userId = "another-gm";
     await pending;
     expect(patch).toHaveBeenCalledTimes(1);
@@ -161,7 +165,7 @@ describe("scene management", () => {
     const manager = managerFixture(["scene.update"]);
     const activated = { ...manager.selectedScene, active: true };
     vi.spyOn(api, "apiPatch").mockResolvedValue(activated);
-    const pending = manager.click("Activate");
+    const pending = manager.click("Show to players");
     manager.selection.current.sceneId = manager.activeScene.id;
     await pending;
     expect(manager.applySceneToSnapshot).toHaveBeenCalledExactlyOnceWith(activated);
@@ -171,7 +175,7 @@ describe("scene management", () => {
   });
 
   it.each(["Move Up", "Move visible scenes"])("stops %s before the next write after a workspace reset", async (button) => {
-    const manager = managerFixture(["scene.update"]);
+    const manager = managerFixture(["scene.update"], button === "Move Up" ? "manage" : "prep", false, undefined, "all");
     const patch = vi.spyOn(api, "apiPatch").mockResolvedValue(manager.activeScene);
     const pending = manager.click(button);
     manager.requests.abortWorkspaceRequests();
@@ -184,7 +188,7 @@ describe("scene management", () => {
   });
 
   it.each(["Move Up", "Move visible scenes"])("finishes both writes for %s when only the selected scene changes", async (button) => {
-    const manager = managerFixture(["scene.update"]);
+    const manager = managerFixture(["scene.update"], button === "Move Up" ? "manage" : "prep", false, undefined, "all");
     const patch = vi.spyOn(api, "apiPatch").mockResolvedValueOnce(manager.activeScene).mockResolvedValueOnce(manager.selectedScene);
     const pending = manager.click(button);
     manager.selection.current.sceneId = manager.activeScene.id;

@@ -1,10 +1,11 @@
 import { browserUuid } from "./browser-uuid.js";
 import type { Campaign, CampaignRulesProfile } from "@open-tabletop/core";
-import { Check, Plus, RefreshCw, Settings2, Trash2 } from "lucide-react";
+import { Check, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, apiPatch } from "./api.js";
 import { errorMessage, titleCaseLabel } from "./sheet-format.js";
 import { isStaleWriteError, staleDraftPreservedMessage } from "./shared-mutation.js";
+import "./campaign-rules-profile.css";
 
 export interface CampaignRuleToggleDefinition {
   key: string;
@@ -14,11 +15,11 @@ export interface CampaignRuleToggleDefinition {
 }
 
 export const campaignRuleToggleDefinitions: CampaignRuleToggleDefinition[] = [
-  { key: "initiative.surprise", label: "Surprise initiative", description: "Marking a combatant Surprised adds disadvantage to server-rolled D&D initiative. Entered totals stay unchanged.", support: "automated" },
-  { key: "combat.flanking", label: "Flanking grants Advantage", description: "Records the table's flanking ruling for players and DMs; attacks remain DM-reviewed.", support: "table_ruling" },
-  { key: "rest.gritty", label: "Gritty recovery pacing", description: "Records an alternate rest cadence without silently changing recovery automation.", support: "table_ruling" },
-  { key: "advancement.milestone", label: "Milestone advancement", description: "Marks this campaign as milestone-led while preserving XP records and DM control.", support: "table_ruling" },
-  { key: "death.hidden-saves", label: "Hidden death saves", description: "Records the table's visibility preference; the combat panel continues to respect server permissions.", support: "table_ruling" }
+  { key: "initiative.surprise", label: "Surprise initiative", description: "Surprised combatants roll initiative with disadvantage. Totals you type in stay as they are.", support: "automated" },
+  { key: "combat.flanking", label: "Flanking grants Advantage", description: "Your table gives advantage for flanking. Apply it yourself when an attack is reviewed.", support: "table_ruling" },
+  { key: "rest.gritty", label: "Gritty recovery pacing", description: "Your table uses longer rests. The rest buttons still work as usual.", support: "table_ruling" },
+  { key: "advancement.milestone", label: "Milestone advancement", description: "Characters level up at story moments. XP is still recorded.", support: "table_ruling" },
+  { key: "death.hidden-saves", label: "Hidden death saves", description: "Your table keeps death saves private. This is a reminder and does not hide rolls.", support: "table_ruling" }
 ];
 
 export const defaultCampaignRulesProfile: CampaignRulesProfile = {
@@ -117,26 +118,19 @@ export function CampaignRulesProfilePanel(props: { campaign: Campaign; onSaved(c
 
   return (
     <section className="account-box campaign-rules-profile" aria-labelledby="campaign-rules-title" aria-busy={busy}>
-      <div className="operator-heading">
-        <div><div className="section-title">Table rules</div><h2 id="campaign-rules-title">Campaign rules profile</h2></div>
-        <Settings2 size={18} aria-hidden="true" />
-      </div>
-      <div className="campaign-rules-identity">
-        <label><span>Profile</span><input aria-label="Campaign rules profile name" value={draft.profileId} disabled={busy} onChange={(event) => setDraft((current) => ({ ...current, profileId: event.target.value }))} /></label>
-        <label><span>Rules version</span><input aria-label="Campaign rules version" value={draft.rulesVersion} disabled={busy} onChange={(event) => setDraft((current) => ({ ...current, rulesVersion: event.target.value }))} /></label>
-      </div>
-      <p className="account-summary">Automated toggles change supported rules paths. Table rulings are persisted and visible without pretending the engine enforces them.</p>
+      <h3 id="campaign-rules-title">Table rules</h3>
+      <p className="account-summary">House rules for this campaign. The app applies the ones marked Automatic. The rest are reminders.</p>
       <div className="campaign-rule-list">
         {campaignRuleToggleDefinitions.map((definition) => (
           <label className="campaign-rule-row" key={definition.key}>
             <input type="checkbox" checked={draft.toggles[definition.key] === true} disabled={busy} onChange={(event) => setToggle(definition.key, event.target.checked)} />
             <span><strong>{definition.label}</strong><small>{definition.description}</small></span>
-            <em className={definition.support === "automated" ? "status-pill active" : "status-pill"}>{definition.support === "automated" ? "Automated" : "Table ruling"}</em>
+            <em className={definition.support === "automated" ? "status-pill active" : "status-pill"}>{definition.support === "automated" ? "Automatic" : "Reminder"}</em>
           </label>
         ))}
         {customEntries.map(([key, enabled]) => (
           <div className="campaign-rule-row custom" key={key}>
-            <label className="inline-check"><input type="checkbox" checked={enabled} disabled={busy} onChange={(event) => setToggle(key, event.target.checked)} /><span><strong>{titleCaseLabel(key)}</strong><small>{key} - custom table ruling</small></span></label>
+            <label className="inline-check"><input type="checkbox" checked={enabled} disabled={busy} onChange={(event) => setToggle(key, event.target.checked)} /><span><strong>{titleCaseLabel(key)}</strong><small>Your own reminder</small></span></label>
             <button className="icon-button" type="button" disabled={busy} aria-label={`Remove custom rule ${key}`} onClick={() => setDraft((current) => {
               const toggles = { ...current.toggles };
               delete toggles[key];
@@ -146,12 +140,17 @@ export function CampaignRulesProfilePanel(props: { campaign: Campaign; onSaved(c
         ))}
       </div>
       <div className="campaign-custom-rule">
-        <input aria-label="Custom campaign rule key" placeholder="custom.rule-key" value={customKey} disabled={busy} onChange={(event) => setCustomKey(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addCustomToggle(); } }} />
-        <button className="ghost-button small" type="button" disabled={busy || !customKey.trim()} onClick={addCustomToggle}><Plus size={14} /> Add table ruling</button>
+        <input aria-label="Custom campaign rule key" placeholder="Add your own, such as no-flanking" value={customKey} disabled={busy} onChange={(event) => setCustomKey(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addCustomToggle(); } }} />
+        <button className="ghost-button small" type="button" disabled={busy || !customKey.trim()} onClick={addCustomToggle}><Plus size={14} /> Add</button>
       </div>
+      <details className="campaign-rules-version">
+        <summary>Rulebook version</summary>
+        <label><span>Rule set</span><input aria-label="Campaign rules profile name" value={draft.profileId} disabled={busy} onChange={(event) => setDraft((current) => ({ ...current, profileId: event.target.value }))} /></label>
+        <label><span>Version</span><input aria-label="Campaign rules version" value={draft.rulesVersion} disabled={busy} onChange={(event) => setDraft((current) => ({ ...current, rulesVersion: event.target.value }))} /></label>
+      </details>
       {failure && <div className="inline-error" role="alert"><strong>Rules were not saved.</strong><span>{failure}</span><button className="ghost-button small" type="button" disabled={busy} onClick={() => void save()}><RefreshCw size={13} /> Retry</button></div>}
       {notice && <p className="panel-success" role="status">{notice}</p>}
-      <button className="primary-button wide" type="button" disabled={busy || !draft.profileId.trim() || !draft.rulesVersion.trim()} onClick={() => void save()}>{busy ? <RefreshCw className="spin" size={15} /> : <Check size={15} />} {busy ? "Saving rules..." : "Save campaign rules"}</button>
+      <button className="primary-button" type="button" disabled={busy || !draft.profileId.trim() || !draft.rulesVersion.trim()} onClick={() => void save()}>{busy ? <RefreshCw className="spin" size={15} /> : <Check size={15} />} {busy ? "Saving rules..." : "Save table rules"}</button>
     </section>
   );
 }

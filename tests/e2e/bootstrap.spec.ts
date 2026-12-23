@@ -550,6 +550,8 @@ test("clean deployment routes to owner bootstrap and opens the starter campaign"
   const expectAdminUpdate = (message: string | RegExp) => expect(adminStatus).toHaveText(message, { timeout: 15_000 });
   await expect(adminStatus).toBeVisible();
   await expectAdminUpdate("Admin operations synced");
+  const area = (name: string) => managePanel.getByRole("navigation", { name: "Server areas" }).getByRole("button", { name: new RegExp("^" + name) }).click();
+  await area("People & sign-in");
   const workspaceDefaults = page.getByRole("region", { name: "Organization workspace defaults" });
   await expect(workspaceDefaults).toBeVisible();
   const defaultScene = workspaceDefaults.getByRole("textbox", { name: "Workspace default scene name" });
@@ -584,6 +586,7 @@ test("clean deployment routes to owner bootstrap and opens the starter campaign"
   await managePanel.getByText("Advanced permission settings", { exact: true }).click();
   await expect(managePanel.getByLabel("Setup campaign permission template")).toHaveValue("player_authoring");
   managePanel = await openManageCategory(page, "Server Admin");
+  await area("People & sign-in");
   const organizationMembers = page.getByRole("region", { name: "Organization members" });
   await expect(organizationMembers).toBeVisible();
   await expect(organizationMembers).toContainText("Bootstrap Owner");
@@ -600,6 +603,7 @@ test("clean deployment routes to owner bootstrap and opens the starter campaign"
   await expect(managePanel.locator(".status", { hasText: "Workspace switched to Side Workspace" })).toBeVisible();
   await expectCurrentCampaign(page, "Side Workspace Campaign");
   managePanel = await openManageCategory(page, "Server Admin");
+  await area("People & sign-in");
   await expect(orgMemberCard).toHaveCount(0);
   await organizationMembers.getByRole("textbox", { name: "Organization member email" }).fill("side-member.e2e@example.test");
   await organizationMembers.getByRole("combobox", { name: "Organization member role" }).selectOption("member");
@@ -613,6 +617,7 @@ test("clean deployment routes to owner bootstrap and opens the starter campaign"
   await expect(managePanel.locator(".status", { hasText: "Workspace switched to Bootstrap Owner's Workspace" })).toBeVisible();
   await expectCurrentCampaign(page, "Bootstrap E2E Campaign");
   managePanel = await openManageCategory(page, "Server Admin");
+  await area("People & sign-in");
   await expect(sideMemberCard).toHaveCount(0);
   await expect(orgMemberCard).toBeVisible();
   await organizationMembers.getByRole("combobox", { name: "Organization member role for Org Member" }).selectOption("member");
@@ -620,24 +625,17 @@ test("clean deployment routes to owner bootstrap and opens the starter campaign"
   await organizationMembers.getByRole("button", { name: "Remove member" }).click();
   await expect(organizationMembers).toContainText("Organization member Org Member removed");
   await expect(organizationMembers).not.toContainText("org-member.e2e@example.test");
-  const readiness = page.getByRole("region", { name: "Production readiness" });
-  await expect(readiness).toBeVisible();
-  await expect(readiness).toContainText("Auth operations");
-  await expect(readiness).toContainText("SQLite storage");
-  await expect(readiness).toContainText("Job ledger");
-  await expect(readiness).toContainText("Asset storage");
-  await expect(readiness).toContainText("Rules systems");
-  await expect(readiness).toContainText("AI operations");
-  await expect(readiness).toContainText("Audit export");
-  const readinessPlaybooks = readiness.locator("[aria-label='Production readiness remediation playbooks']");
-  await expect(readinessPlaybooks).toContainText("Auth operations playbook");
-  await expect(readinessPlaybooks).toContainText("Run redacted OIDC and SCIM connection tests");
-  await expect(readinessPlaybooks).toContainText("SQLite storage playbook");
-  await expect(readinessPlaybooks).toContainText("Create a backup, run a restore drill");
-  await expect(readinessPlaybooks).toContainText("Proof:");
+  await area("Server health");
+  const health = page.getByRole("region", { name: "Server health" });
+  await expect(health.getByRole("heading", { level: 3 })).toContainText("need attention");
+  const missingBackup = health.getByRole("listitem").filter({ hasText: "There is no backup yet" });
+  await expect(missingBackup).toContainText("Create a backup now");
+  // Every finding reads as a sentence, never as a code.
+  await expect(health).not.toContainText(/[a-z]+_[a-z]+/);
+  await missingBackup.getByRole("button", { name: "Storage & backups" }).click();
   const storageOps = page.getByRole("region", { name: "SQLite storage operations" });
   await expect(storageOps).toBeVisible();
-  await expect(storageOps).toContainText("SQLite Storage");
+  await expect(storageOps).toContainText("Backups & campaign data");
   await expect(storageOps.getByRole("button", { name: "Create Backup" })).toBeVisible();
   await expect(storageOps.getByRole("button", { name: "Run Restore Drill" })).toBeVisible();
   // Seed a prior recovery point so the next creation proves the UI never
@@ -698,8 +696,8 @@ test("clean deployment routes to owner bootstrap and opens the starter campaign"
   await storageOps.getByRole("button", { name: "Queue Backup Job" }).click();
   await expect(storageOps).toContainText("storage.backup queued");
   const jobLedger = page.getByRole("region", { name: "Job ledger" });
+  await area("Background work");
   await expect(jobLedger).toBeVisible();
-  await expect(jobLedger).toContainText("Job Ledger");
   await expect(jobLedger).toContainText("storage.backup");
   const storageBackupJob = jobLedger.getByRole("article").filter({ hasText: "storage.backup" }).first();
   await expect(storageBackupJob).toContainText("queued");
@@ -709,12 +707,14 @@ test("clean deployment routes to owner bootstrap and opens the starter campaign"
   await storageBackupJob.getByRole("button", { name: "Retry" }).click();
   await expect(jobLedger).toContainText("storage.backup requeued");
   await expect(storageBackupJob).toContainText("queued");
+  await area("Storage & backups");
   await storageOps.getByRole("button", { name: "Queue Drill Job" }).click();
   await expect(storageOps).toContainText("storage.restoreDrill queued");
+  await area("Background work");
   await expect(jobLedger).toContainText("storage.restoreDrill");
   const restoreDrillJob = jobLedger.getByRole("article").filter({ hasText: "storage.restoreDrill" }).first();
   await expect(restoreDrillJob).toContainText("queued");
-  await expect(jobLedger.getByLabel("Job alert delivery")).toContainText("ready to send - failed_jobs");
+  await expect(jobLedger.getByLabel("Job alert delivery")).toContainText("ready to send - Some background work failed");
   await expect(jobLedger.getByRole("button", { name: "Dry Run Alert" })).toBeEnabled();
   await jobLedger.getByRole("button", { name: "Dry Run Alert" }).click();
   await expect(jobLedger).toContainText("dry_run: 1 remediations - webhook configured");
@@ -723,6 +723,7 @@ test("clean deployment routes to owner bootstrap and opens the starter campaign"
   await expect.poll(() => jobAlertDeliveryRequests).toBe(1);
   await expect(jobLedger).toContainText("delivered: 1 remediations - webhook 202");
   const assetStorage = page.getByRole("region", { name: "Asset storage operations" });
+  await area("Storage & backups");
   await expect(assetStorage).toBeVisible();
   await expect(assetStorage).toContainText("Migration E2E Asset");
   await expect(assetStorage.getByRole("button", { name: "Migrate assets" })).toBeEnabled();
@@ -737,7 +738,7 @@ test("clean deployment routes to owner bootstrap and opens the starter campaign"
   const assetIntegrity = page.getByRole("region", { name: "Asset integrity operations" });
   await expect(assetIntegrity).toBeVisible();
   await expect(assetIntegrity).toContainText("Missing E2E Asset");
-  await expect(assetIntegrity).toContainText("missing_asset_bytes");
+  await expect(assetIntegrity).toContainText("Some files are missing from storage");
   await expect(assetIntegrity.getByRole("button", { name: "Purge CDN" }).first()).toBeEnabled();
   await assetIntegrity.getByRole("button", { name: "Purge CDN" }).first().click();
   await expect.poll(() => assetCdnPurgeRequests).toBe(1);
@@ -748,6 +749,7 @@ test("clean deployment routes to owner bootstrap and opens the starter campaign"
   await expect(assetIntegrity).toContainText("0 actionable");
   await expect(assetIntegrity.getByRole("button", { name: "Archive broken assets" })).toBeDisabled();
   const authOperations = page.getByRole("region", { name: "Auth operations" });
+  await area("People & sign-in");
   await expect(authOperations).toBeVisible();
   await expect(authOperations).toContainText("Risk Session User");
   await expect(authOperations.getByRole("button", { name: "Revoke risk sessions" })).toBeEnabled();
@@ -769,9 +771,10 @@ test("clean deployment routes to owner bootstrap and opens the starter campaign"
   await emailOutbox.getByRole("button", { name: "Retry all" }).click();
   await expect.poll(() => emailWebhookDeliveries).toBeGreaterThan(failedDeliveryAttempts);
   await expect(emailOutbox).toContainText("delivered");
-  await expect(page.getByRole("region", { name: "Auth setup" })).toBeVisible();
-  await expect(page.getByText("Single sign-on")).toBeVisible();
-  await expect(page.getByText("Directory provisioning")).toBeVisible();
+  const authSetup = page.getByRole("region", { name: "Auth setup" });
+  await expect(authSetup).toBeVisible();
+  await expect(authSetup.getByText("Single sign-on", { exact: true })).toBeVisible();
+  await expect(authSetup.getByText("Directory provisioning", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Identity provider setup guides")).toContainText("Okta");
   await expect(page.getByLabel("Identity provider setup guides")).toContainText("Microsoft Entra ID");
   await expect(page.getByLabel("Identity provider setup guides")).toContainText("Google Workspace");
@@ -794,13 +797,13 @@ test("clean deployment routes to owner bootstrap and opens the starter campaign"
   await expect(adminUsers).toBeVisible();
   const sideUserCard = adminUsers.getByRole("article").filter({ hasText: "Side Member" });
   await expect(sideUserCard).toContainText("active");
-  await sideUserCard.getByRole("button", { name: "Require" }).click();
+  await sideUserCard.getByRole("button", { name: "Require new password" }).click();
   await expectAdminUpdate("Side Member must reset password");
   await expect(sideUserCard).toContainText("reset required");
-  await sideUserCard.getByRole("button", { name: "Reset" }).click();
+  await sideUserCard.getByRole("button", { name: "Send reset email" }).click();
   await expect.poll(() => adminPasswordResetRequests).toBe(1);
   await expectAdminUpdate(/^Queued \w+ reset email for side-member\.e2e@example\.test$/);
-  await sideUserCard.getByRole("button", { name: "Revoke" }).click();
+  await sideUserCard.getByRole("button", { name: "Sign out everywhere" }).click();
   await expectAdminUpdate(/^Revoked 1 sessions? for Side Member$/);
   await expect(sideUserCard).toContainText("0 sessions");
   await sideUserCard.getByRole("button", { name: "Disable" }).click();
@@ -817,6 +820,7 @@ test("clean deployment routes to owner bootstrap and opens the starter campaign"
   await expectAdminUpdate("Revoked session for Org Member");
   await expect(orgMemberSession).toHaveCount(0);
   const adminAiOperations = page.getByRole("region", { name: "Admin AI operations" });
+  await area("AI");
   await expect(adminAiOperations).toBeVisible();
   await expect(adminAiOperations.getByRole("button", { name: "Fail stale threads" })).toBeEnabled();
   await adminAiOperations.getByRole("button", { name: "Fail stale threads" }).click();
@@ -835,6 +839,7 @@ test("clean deployment routes to owner bootstrap and opens the starter campaign"
   await expect.poll(() => staleAiApprovedProposalRecoveryRequests).toBe(1);
   await expect(adminAiOperations.getByRole("button", { name: "Reject stale approved" })).toBeDisabled();
   const pluginOperations = page.getByRole("region", { name: "Plugin operations" });
+  await area("Plugins");
   await expect(pluginOperations).toBeVisible();
   await expect(pluginOperations.getByRole("button", { name: "Sync registries" })).toBeEnabled();
   await pluginOperations.getByRole("button", { name: "Sync registries" }).click();
@@ -842,7 +847,7 @@ test("clean deployment routes to owner bootstrap and opens the starter campaign"
   await expectAdminUpdate(/^Synced 1 registr(?:y|ies) and imported 1 plugin packages?$/);
   const pluginReviews = page.getByRole("region", { name: "Plugin marketplace reviews" });
   await expect(pluginReviews).toBeVisible();
-  await expect(pluginReviews).toContainText("Plugin Reviews");
+  await expect(pluginReviews).toContainText("Plugin reviews");
   const reviewCard = pluginReviews.getByRole("article").filter({ hasText: "Example Macro Plugin" });
   await expect(reviewCard).toContainText("permissions");
   for (const [action, status] of [["Approve", "approved"], ["Reject", "rejected"], ["Reset", "pending"]] as const) {
@@ -851,6 +856,7 @@ test("clean deployment routes to owner bootstrap and opens the starter campaign"
     await expect(reviewCard.getByText(status, { exact: true })).toBeVisible();
   }
   const auditLog = page.getByRole("region", { name: "Audit log" });
+  await area("Activity log");
   await expect(auditLog).toBeVisible();
   const auditAction = auditLog.getByRole("textbox", { name: "Audit action filter" });
   await auditAction.focus();

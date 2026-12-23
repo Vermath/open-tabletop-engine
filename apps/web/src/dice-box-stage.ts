@@ -10,15 +10,15 @@ export const physicsDiceBoxConfig = {
   framerate: 1 / 45,
   sounds: false,
   shadows: false,
-  light_intensity: 0.75,
+  light_intensity: 1.1,
   gravity_multiplier: 520,
   strength: 1.15,
   iterationLimit: 700,
   theme_customColorset: {
-    name: "arcane-midnight",
-    background: "#151226",
-    foreground: "#e7d4a8",
-    outline: "#08070d",
+    name: "ember-crimson",
+    background: "#7a1f24",
+    foreground: "#ffe7b8",
+    outline: "#2a0709",
     texture: "none",
     material: "plastic"
   }

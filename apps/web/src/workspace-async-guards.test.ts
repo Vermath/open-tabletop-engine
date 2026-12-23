@@ -92,7 +92,7 @@ describe("workspace-bound async operations", () => {
     expect(adminSource).toContain("async function runAdminWorkspaceRequest<T>(");
     expect(adminSource).toContain("if (!adminWorkspaceRequestIsCurrent(request)) return;");
     expect(adminSource).toContain("{ signal: request.controller.signal }");
-    expect(adminSource).toContain('setStorageBackupStatus("No storage backup run");');
+    expect(adminSource).toContain('setStorageBackupStatus("");');
     expect(adminSource).toContain('setAuditExportStatus("No audit export run");');
   });
 

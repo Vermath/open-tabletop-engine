@@ -1,9 +1,10 @@
 import { browserUuid } from "./browser-uuid.js";
 import type { MapAsset, PermissionName, Scene, SceneCreationReceipt, SceneDuplicationPlan, SceneDuplicationRequest, SceneDuplicationResult } from "@open-tabletop/core";
 import { Upload } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { apiPatch, apiPost } from "./api.js";
-import { SceneManagerTabs } from "./scene-manager-tabs.js";
+import { t } from "./i18n.js";
+import { SceneGallery } from "./scene-gallery.js";
 import { worldFilterMatchesScene, type WorldAtlasFilter } from "./world-scene-filter.js";
 import { formatNumber } from "./sheet-format.js";
 import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
@@ -32,7 +33,7 @@ type SceneFilterOptions = {
   reportError(error: unknown): void;
 } & (
   | { mode: "prep" }
-  | { mode: "manage"; assets: MapAsset[]; canSelectPrepScenes: boolean; selectScene(id: string): void; importMap?(): void }
+  | { mode: "manage"; assets: MapAsset[]; canSelectPrepScenes: boolean; selectScene(id: string): void; importMap?(): void; creation?: ReactNode }
 );
 
 export type SceneLibrary = ReturnType<typeof useSceneLibrary>;
@@ -233,46 +234,80 @@ export function useSceneLibrary(options: SceneLibraryOptions) {
     );
   }
 
-  function renderSceneFilters(options: SceneFilterOptions) {
+  function renderFolderFilter({ sceneEditDirty }: SceneFilterOptions, managing: boolean, selectScene: (id: string) => void) {
+    return <select
+      aria-label={t("Scene folder filter")}
+      value={sceneFolderFilter}
+      onChange={(event) => {
+        if (managing && sceneEditDirty) {
+          setStatus("Save or discard scene changes before changing scene filters");
+          return;
+        }
+        const nextFolder = event.target.value;
+        setSceneFolderFilter(nextFolder);
+        const nextScene = nextFolder === "all" ? accessibleScenes[0] : accessibleScenes.find((scene) => scene.folder === nextFolder);
+        if (nextScene && (nextFolder !== "all" || !selectedScene)) selectScene(nextScene.id);
+      }}
+    >
+      <option value="all">{t("All scenes ({0})", formatNumber(accessibleScenes.length))}</option>
+      {sceneFolderOptions.map((folder) => (
+        <option key={folder} value={folder}>
+          {folder} ({formatNumber(sceneFolderCounts[folder] ?? 0)})
+        </option>
+      ))}
+    </select>;
+  }
+
+  function renderSceneGallery(options: Extract<SceneFilterOptions, { mode: "manage" }>) {
     const { sceneEditDirty, reportError } = options;
-    const managing = options.mode === "manage";
-    const selectScene = managing ? options.selectScene : setSceneId;
+    const [canUpdate, canCreate] = [hasPermission("scene.update"), hasPermission("scene.create")];
+    const picked = selectedPrepScenes.length;
+    return (
+      <section className="scene-gallery-panel" aria-label={t("Scene gallery")}>
+        <div className="scene-gallery-bar">
+          <input type="search" aria-label={t("Scene search")} value={sceneSearch} placeholder={t("Search scenes")} onChange={(event) => setSceneSearch(event.target.value)} />
+          {sceneFolderOptions.length > 0 && renderFolderFilter(options, true, options.selectScene)}
+          {options.importMap && canCreate && <button className="ghost-button" type="button" disabled={sceneEditDirty} onClick={options.importMap}><Upload size={14} aria-hidden="true" /> {t("Import map")}</button>}
+          {options.creation}
+        </div>
+        <div className="scene-gallery-picks" data-picked={picked ? "true" : undefined}>
+          <span role="status" className={picked ? "sr-only" : undefined} aria-label={t("Scene filter summary")}>{t("{0} of {1} scenes", formatNumber(visibleScenes.length), formatNumber(accessibleScenes.length))}</span>
+          <strong role="status" className={picked ? undefined : "sr-only"} aria-label={t("Scene selection summary")}>{t("{0} selected", formatNumber(picked))}</strong>
+          {(canUpdate || canCreate) && picked < visibleScenes.length && <button className="link-button" type="button" aria-label={t("Select visible scenes")} onClick={selectVisiblePrepScenes}>{t("Select all")}</button>}
+          {picked > 0 && <>
+            <button className="link-button" type="button" aria-label={t("Clear selected scenes")} onClick={clearPrepSceneSelection}>{t("Clear")}</button>
+            {canUpdate && <input aria-label={t("Bulk scene folder")} value={bulkSceneFolder} placeholder={t("Folder name")} onChange={(event) => setBulkSceneFolder(event.target.value)} />}
+            {canUpdate && <button className="ghost-button" type="button" aria-label={t("Move selected scenes")} disabled={sceneEditDirty} onClick={() => moveScenesToFolder("selected", sceneEditDirty).catch((error) => reportError(error))}>
+              {t("Move to folder")}
+            </button>}
+            {canCreate && <button className="ghost-button" type="button" aria-label={t("Duplicate selected scenes")} disabled={sceneEditDirty || sceneDuplicationBusy} onClick={() => duplicateSelectedPrepScenes(sceneEditDirty).catch((error) => reportError(error))}>
+              {t("Duplicate")}
+            </button>}
+          </>}
+        </div>
+        {renderSceneDuplicationReview(reportError)}
+        <SceneGallery assets={options.assets} canSelectScenes={options.canSelectPrepScenes} scenes={visibleScenes} selectedSceneId={sceneId} selectedSceneIds={selectedPrepSceneIds} onSelectScene={options.selectScene} onToggleSceneSelection={togglePrepSceneSelection} />
+      </section>
+    );
+  }
+
+  function renderSceneFilters(options: SceneFilterOptions) {
+    if (options.mode === "manage") return renderSceneGallery(options);
+    const { sceneEditDirty, reportError } = options;
     return (
       <div
-        id={managing ? undefined : "scene-management-tools"}
-        className={managing ? "scene-filter-panel manage-scene-filter-panel" : "scene-filter-panel workspace-scene-filter-panel"}
+        id="scene-management-tools"
+        className="scene-filter-panel workspace-scene-filter-panel"
         aria-label="Scene prep filters"
       >
-        {managing && options.importMap && hasPermission("scene.create") && <button className="ghost-button" type="button" disabled={sceneEditDirty} onClick={options.importMap}><Upload size={14} aria-hidden="true" /> Import map</button>}
-        <select
-          aria-label="Scene folder filter"
-          value={sceneFolderFilter}
-          onChange={(event) => {
-            if (managing && sceneEditDirty) {
-              setStatus("Save or discard scene changes before changing scene filters");
-              return;
-            }
-            const nextFolder = event.target.value;
-            setSceneFolderFilter(nextFolder);
-            const nextScene = nextFolder === "all" ? accessibleScenes[0] : accessibleScenes.find((scene) => scene.folder === nextFolder);
-            if (nextScene && (nextFolder !== "all" || !selectedScene)) selectScene(nextScene.id);
-          }}
-        >
-          <option value="all">All scenes ({formatNumber(accessibleScenes.length)})</option>
-          {sceneFolderOptions.map((folder) => (
-            <option key={folder} value={folder}>
-              {folder} ({formatNumber(sceneFolderCounts[folder] ?? 0)})
-            </option>
-          ))}
-        </select>
+        {renderFolderFilter(options, false, setSceneId)}
         <input aria-label="Scene search" value={sceneSearch} placeholder="Search scenes" onChange={(event) => setSceneSearch(event.target.value)} />
         <span role="status" aria-label="Scene filter summary">{formatNumber(visibleScenes.length)} of {formatNumber(accessibleScenes.length)} scenes</span>
         <span role="status" aria-label="Scene selection summary">{formatNumber(selectedPrepScenes.length)} selected</span>
-        {managing && workspaceMode === "manage" && <SceneManagerTabs assets={options.assets} canSelectScenes={options.canSelectPrepScenes} scenes={visibleScenes} selectedSceneId={sceneId} selectedSceneIds={selectedPrepSceneIds} onSelectScene={selectScene} onToggleSceneSelection={togglePrepSceneSelection} />}
         {(hasPermission("scene.update") || hasPermission("scene.create")) && (
           <div className="button-row">
             {hasPermission("scene.update") && <input aria-label="Bulk scene folder" value={bulkSceneFolder} placeholder="Move visible to folder" onChange={(event) => setBulkSceneFolder(event.target.value)} />}
-            {hasPermission("scene.update") && <button className="ghost-button" type="button" disabled={(managing && sceneEditDirty) || visibleScenes.length === 0} onClick={() => moveScenesToFolder("visible", sceneEditDirty).catch((error) => reportError(error))}>
+            {hasPermission("scene.update") && <button className="ghost-button" type="button" disabled={visibleScenes.length === 0} onClick={() => moveScenesToFolder("visible", sceneEditDirty).catch((error) => reportError(error))}>
               Move visible scenes
             </button>}
             <button className="ghost-button" type="button" disabled={visibleScenes.length === 0} onClick={selectVisiblePrepScenes}>

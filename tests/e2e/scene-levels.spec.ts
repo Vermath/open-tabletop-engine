@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Page } from "@playwright/test";
+import { openBoardActions } from "./hotbar";
 import type { Scene, Token } from "../../packages/core/src/types.js";
 import { openTable, test } from "./active-scene-fixture.js";
 
@@ -44,6 +45,7 @@ test("link scenes, cross on a player's terms, then move the table and undo", asy
     const gmMap = await openTable(page, first.name);
     const levels = page.getByRole("button", { name: "Levels", exact: true });
     const editor = page.getByRole("dialog", { name: "Levels", exact: true });
+    await openBoardActions(page);
     await levels.click();
     await editor.getByRole("combobox", { name: "Other floor" }).selectOption(cellar.id);
     await editor.getByLabel("Entrance label").fill("Spiral stair");
@@ -68,6 +70,7 @@ test("link scenes, cross on a player's terms, then move the table and undo", asy
     expect(saved[0]).not.toMatch(/Scout|Cellar|tokens|walls|backgroundAssetId|activate|travel|action/);
     expect((await floor(first.id)).levels?.links ?? []).toEqual([]);
     await openTable(page, first.name);
+    await openBoardActions(page);
     await levels.click();
     await expect(editor.getByRole("button", { name: "Save passage" })).toHaveCount(0);
     await editor.getByRole("button", { name: "Resume passage" }).click();
@@ -99,9 +102,11 @@ test("link scenes, cross on a player's terms, then move the table and undo", asy
     await upstairs.click();
     await expect(theirMap.locator(tokenSelector)).toBeVisible();
     await expect(board(page, cellar).locator(tokenSelector)).toHaveCount(0);
+    await openBoardActions(page);
     await levels.click();
     await editor.getByRole("button", { name: "View " + first.name }).click();
     await expect(gmMap.locator(tokenSelector)).toHaveCount(1);
+    await openBoardActions(page);
     await levels.click();
     await editor.getByRole("button", { name: "Move party" }).click();
     await expect(editor.getByLabel("Switch the active table")).toBeChecked();
@@ -110,6 +115,7 @@ test("link scenes, cross on a player's terms, then move the table and undo", asy
     await expect(otherMap.locator(tokenSelector)).toBeVisible();
     await expect(board(page, cellar).locator(tokenSelector)).toBeVisible();
     expect((await floor(cellar.id)).active).toBe(true);
+    await openBoardActions(page);
     await levels.click();
     await editor.getByRole("button", { name: "Undo crossing" }).click();
     await expect(theirMap.locator(tokenSelector)).toBeVisible();

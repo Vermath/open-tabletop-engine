@@ -1,157 +1,97 @@
-/* Turn order pinned to the top of the map. Clears the tool palette on the left. */
+/* Turn order pinned to the top of the map: a row of portraits, with a name for
+   whoever is up. The map makes room, so nothing hides behind it. */
 .initiative-strip {
   position: absolute;
   z-index: 6;
-  top: 14px;
-  left: 116px;
+  top: 12px;
+  left: 72px;
   right: 16px;
   display: flex;
   align-items: center;
   gap: 8px;
   width: fit-content;
-  max-width: calc(100% - 132px);
+  max-width: calc(100% - 88px);
   margin-inline: auto;
-  padding: 6px;
+  padding: 5px 6px;
   border: 1px solid var(--glass-border);
-  border-radius: var(--radius-m);
+  border-radius: 999px;
   background: var(--glass);
   box-shadow: var(--shadow-1);
 }
+.table-area .map-play-surface:has(> .initiative-strip) > .scene-viewport.scene-viewport { padding-top: 76px; }
 
 .initiative-strip-round {
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
   gap: 6px;
-  min-height: 32px;
-  padding: 0 10px;
+  min-height: 40px;
+  padding: 0 6px 0 12px;
   border: 0;
-  border-radius: var(--radius-s);
+  border-radius: 999px;
   background: transparent;
   color: var(--muted);
   font-size: var(--type-small);
   font-weight: 600;
   white-space: nowrap;
 }
-
-.initiative-strip-round:hover,
-.initiative-strip-round:focus-visible {
-  color: var(--paper);
-  background: var(--accent-soft);
-}
+.initiative-strip-round:is(:hover, :focus-visible) { color: var(--paper); background: var(--accent-soft); }
 
 .initiative-strip-order {
   display: flex;
   flex: 1 1 auto;
-  gap: 4px;
+  align-items: center;
+  gap: 6px;
   min-width: 0;
   margin: 0;
-  padding: 0;
+  padding: 3px;
   overflow-x: auto;
   list-style: none;
-  scrollbar-width: thin;
+  scrollbar-width: none;
 }
 
 .initiative-strip-entry {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  min-height: 32px;
-  max-width: 168px;
-  padding: 0 10px 0 4px;
-  border: 1px solid transparent;
+  gap: 8px;
+  min-height: 38px;
+  padding: 1px;
+  border: 2px solid transparent;
   border-radius: 999px;
   background: transparent;
   color: var(--muted);
   font-size: var(--type-body);
   white-space: nowrap;
 }
-
-.initiative-strip-entry:hover,
-.initiative-strip-entry:focus-visible {
-  border-color: var(--line-strong);
-  color: var(--paper);
-}
-
-.initiative-strip-avatar {
-  display: inline-grid;
-  flex: 0 0 24px;
-  width: 24px;
-  height: 24px;
-  place-items: center;
-  border: 1px solid var(--line-strong);
-  border-radius: 50%;
-  background: var(--surface-2);
-  font-size: var(--type-small);
-  font-weight: 700;
-}
-
-.initiative-strip-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
+.initiative-strip-entry .party-avatar { flex: none; width: 32px; height: 32px; margin: 0; }
+.initiative-strip-entry:is(:hover, :focus-visible) { border-color: var(--line-strong); }
+.initiative-strip-entry:not(.current) .initiative-strip-name { display: none; }
+.initiative-strip-name { max-width: 9rem; overflow: hidden; text-overflow: ellipsis; }
 .initiative-strip-entry.current {
+  padding-inline-end: 14px;
   border-color: var(--turn-current);
   background: var(--accent-soft);
   color: var(--paper);
   font-weight: 600;
-  box-shadow: 0 0 0 2px var(--turn-current-glow);
+  box-shadow: 0 0 14px var(--turn-current-glow);
 }
+.initiative-strip-entry.next { border-color: var(--turn-next); }
+.initiative-strip-entry.defeated { opacity: 0.45; filter: grayscale(1); }
+.initiative-strip > .initiative-strip-next.initiative-strip-next { flex: 0 0 auto; min-height: 40px; border-radius: 999px; white-space: nowrap; }
 
-.initiative-strip-entry.current .initiative-strip-avatar {
-  border-color: var(--turn-current);
-  background: var(--accent);
-  color: var(--accent-ink);
+/* Phones: the strip shares the top row with the map's own two buttons. */
+@media (max-width: 900px) {
+  .table-area .map-play-surface > .initiative-strip.initiative-strip { top: -5px; left: 0; right: 108px; max-width: calc(100% - 116px); margin-inline: 0; padding: 1px; gap: 2px; }
+  .table-area .map-play-surface:has(> .initiative-strip) > .scene-viewport.scene-viewport { padding-top: 52px; }
+  .initiative-strip-round { min-height: 44px; min-width: 44px; padding: 0 4px 0 10px; }
+  .initiative-strip-round > svg { display: none; }
+  .initiative-strip-entry { min-height: 44px; }
+  .initiative-strip-next { width: 44px; min-width: 44px; min-height: 44px; padding: 0; }
+  .initiative-strip-next > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .table-area:has(.initiative-strip) > .map-layer-dock[data-collapsed="true"] > .map-layer-dock-toggle { width: 44px; padding: 0; justify-content: center; }
+  .table-area:has(.initiative-strip) > .map-layer-dock[data-collapsed="true"] > .map-layer-dock-toggle > :is(span, svg:last-child) { display: none; }
 }
-
-.initiative-strip-entry.next {
-  border-color: var(--turn-next);
-  color: var(--paper);
-}
-
-.initiative-strip-entry.defeated {
-  opacity: 0.55;
-}
-
-.initiative-strip-entry.defeated .initiative-strip-name {
-  text-decoration: line-through;
-}
-
-.initiative-strip-next {
-  flex: 0 0 auto;
-  min-height: 32px;
-  white-space: nowrap;
-}
-
-@media (max-width: 760px) {
-  .initiative-strip {
-    left: 12px;
-    right: 12px;
-    max-width: calc(100% - 24px);
-  }
-
-  /* On narrow screens only the active and upcoming combatants keep their names. */
-  .initiative-strip-entry:not(.current):not(.next) .initiative-strip-name {
-    display: none;
-  }
-
-  .initiative-strip-entry:not(.current):not(.next) {
-    padding-right: 4px;
-  }
-}
-
 @media (max-width: 640px) {
-  /* Let the dock's actual height (including wrapped controls) reserve space above combat. */
-  .table-area:has(.initiative-strip):has(> .map-layer-dock[data-collapsed="true"]) {
-    grid-template-areas: "layers" "map";
-    grid-template-rows: auto minmax(0, 1fr);
-  }
-
-  .table-area:has(.initiative-strip) > .map-layer-dock[data-collapsed="true"] {
-    position: static;
-    align-self: start;
-    justify-self: end;
-    max-width: 100%;
-  }
+  .initiative-strip-name { max-width: 5.5rem; }
 }

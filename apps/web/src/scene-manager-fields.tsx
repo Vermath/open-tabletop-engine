@@ -3,6 +3,7 @@ import { Upload } from "lucide-react";
 import { sceneSizePresets, type SceneSizePreset } from "./scene-size.js";
 import { isMapBackground, mapAccept } from "./map-media.js";
 import { sceneGridFormSummary } from "./scene-grid-fields.js";
+import { t } from "./i18n.js";
 import { errorMessage } from "./sheet-format.js";
 
 const missingBackgroundMessage = "Choose another background or select No background.";
@@ -79,9 +80,9 @@ export function SceneMapUpload({ selectedScene, hasPermission, uploadMap, setSta
   return (
     <>
       <button className="ghost-button" type="button" aria-label={selectedScene ? `Upload map to ${selectedScene.name} and calibrate` : "Upload map and calibrate"} onClick={() => document.getElementById("map-upload-file")?.click()} disabled={!selectedScene || !hasPermission("scene.create") || !hasPermission("scene.update")} title={!selectedScene ? "Select a scene before uploading a map" : hasPermission("scene.create") && hasPermission("scene.update") ? `Upload a map to ${selectedScene.name}, set it as the background, and calibrate its grid` : "Requires scene.create and scene.update"}>
-        <Upload size={16} /> {selectedScene ? `Upload map to ${selectedScene.name} & calibrate` : "Upload map & calibrate"}
+        <Upload size={16} /> {t("Upload a new map")}
       </button>
-      <small className="map-upload-hint">Choose an image or a muted MP4 or WebM loop up to 25 MiB and 5 minutes.</small>
+      <small className="map-upload-hint">{t("An image, or a silent MP4 or WebM loop, up to 25 MB and 5 minutes.")}</small>
       <input
         key={`map-upload-file:${selectedScene?.id ?? "none"}`}
         id="map-upload-file"

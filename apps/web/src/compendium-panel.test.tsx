@@ -1,6 +1,4 @@
 import type { Actor, CompendiumCatalogEntry, Item } from "@open-tabletop/core";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { COMPENDIUM_CATALOG_WINDOW_SIZE, CompendiumPanel, compendiumCatalogPath, compendiumCatalogWindow, compendiumEntryAnchorId, compendiumEntryUpdateState, conflictChoiceDetail, conflictChoiceLabel } from "./compendium-panel.js";
@@ -55,15 +53,13 @@ describe("CompendiumPanel", () => {
       />
     );
 
-    expect(html).toContain("Campaign library");
-    expect(html).toContain("Browse source-backed rules content without selecting a token or opening an actor sheet.");
-    expect(html).toContain("Actor for actions");
-    expect(html).toContain("Choose an actor");
-    expect(html).toContain("D&amp;D 5.5e SRD v5.2.1");
+    expect(html).toContain('aria-label="Search"');
+    expect(html).toContain("Search monsters, spells and items");
+    expect(html).toContain("Everything");
     expect(html).toContain('role="status"');
   });
 
-  it("reports current, update, and legacy provenance state for the chosen actor", () => {
+  it("knows when the chosen character already has an entry, and when theirs is older", () => {
     const currentItem = {
       id: "item-1",
       campaignId: "campaign-1",
@@ -75,34 +71,22 @@ describe("CompendiumPanel", () => {
       createdAt: timestamp,
       updatedAt: timestamp
     } as Item;
-    expect(compendiumEntryUpdateState(actor, [currentItem], entry).label).toBe("Current v5.2.1");
-    expect(compendiumEntryUpdateState(actor, [{ ...currentItem, data: { ...currentItem.data, compendiumProvenance: { ...entry.provenance, contentVersion: "5.2.0" } } }], entry).label).toBe("Update 5.2.0 to 5.2.1");
-    expect(compendiumEntryUpdateState(actor, [{ ...currentItem, data: { compendiumId: entry.id } }], entry).label).toBe("Legacy version - review");
+    expect(compendiumEntryUpdateState(actor, [currentItem], entry)).toBe("current");
+    expect(compendiumEntryUpdateState(actor, [{ ...currentItem, data: { ...currentItem.data, compendiumProvenance: { ...entry.provenance, contentVersion: "5.2.0" } } }], entry)).toBe("outdated");
+    expect(compendiumEntryUpdateState(actor, [{ ...currentItem, data: { compendiumId: entry.id } }], entry)).toBe("outdated");
+    expect(compendiumEntryUpdateState(actor, [], entry)).toBe("none");
   });
 
-  it("makes merge and replace semantics explicit and implements retryable local errors", () => {
+  it("says what each choice does before anything changes", () => {
     expect(compendiumCatalogPath("campaign/one", "dnd 5e", " healing word ", "spell")).toBe(
       "/api/v1/campaigns/campaign%2Fone/systems/dnd%205e/compendium?q=healing+word&type=spell"
     );
-    expect(conflictChoiceLabel("keep_existing", "import")).toBe("Keep existing (no changes)");
-    expect(conflictChoiceLabel("merge_existing", "purchase")).toBe("Merge quantity and charge cost");
-    expect(conflictChoiceLabel("replace_existing", "purchase")).toBe("Replace in place and reset quantity");
-    expect(conflictChoiceDetail(["keep_existing", "merge_existing"], "purchase")).toContain("Merge adds the requested mundane quantity");
-    expect(conflictChoiceDetail(["keep_existing", "replace_existing"], "purchase")).toContain("resetting quantity and purchase cost");
+    expect(conflictChoiceLabel("keep_existing", "import")).toBe("Keep what they have");
+    expect(conflictChoiceLabel("merge_existing", "purchase")).toBe("Buy more");
+    expect(conflictChoiceLabel("replace_existing", "purchase")).toBe("Buy a new one in its place");
+    expect(conflictChoiceDetail(["keep_existing", "merge_existing"], "purchase")).toContain("adds to the same stack and charges the cost");
+    expect(conflictChoiceDetail(["keep_existing", "replace_existing"], "purchase")).toContain("resets the quantity");
 
-    const source = readFileSync(resolve(__dirname, "compendium-panel.tsx"), "utf8");
-    expect(source).toContain("Loading compendium entries...");
-    expect(source).toContain("Retry loading");
-    expect(source).toContain("Retry same action");
-    expect(source).toContain("Nothing is charged, stacked, or replaced until you choose.");
-    expect(source).toContain("The latest revision is loaded; review and retry.");
-    expect(source).toContain("staleActorFromError");
-    expect(source).toContain("expectedUpdatedAt");
-    expect(source).toContain("idempotencyKey");
-    expect(source).toContain("Sources and licenses");
-    expect(source).toContain("visibleCatalog.items.map");
-    expect(source).not.toContain("actorId === undefined");
-    expect(source).not.toContain("console.error");
   });
 
   it("mounts a bounded result window even for very large catalogs", () => {

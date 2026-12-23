@@ -11,7 +11,7 @@ async function edit(page: Page) {
   if (await manage.getAttribute("aria-pressed") !== "true") await manage.click();
   const panel = page.getByRole("region", { name: "Manage workspace panel" });
   await panel.locator(".manage-category-button", { hasText: "Scenes" }).click();
-  await expect(panel.getByText("Scene Manager", { exact: true })).toBeVisible();
+  await expect(panel.getByRole("region", { name: "Scene gallery" })).toBeVisible();
   return panel;
 }
 
@@ -200,7 +200,7 @@ test("restored scene setup stays private until submitted and never restores acti
     await page.reload();
     await expectEmberTable(page);
     const manager = await edit(page);
-    const tab = manager.locator(".scene-tab").filter({ hasText: title });
+    const tab = manager.locator(".scene-card").filter({ hasText: title });
     if (await tab.getAttribute("aria-pressed") !== "true") await tab.click();
     await expect(editForm.getByLabel("Edit scene folder")).toHaveValue("Secret staircase");
     await expect(activate).not.toBeChecked();

@@ -1,0 +1,17 @@
+.campaign-rules-profile { gap: 14px; }
+.campaign-rules-profile > :is(h3, p) { margin: 0; }
+.campaign-rules-profile > h3 { color: var(--paper); font-family: var(--font-display); font-size: var(--type-heading); }
+.campaign-rules-profile > .primary-button { justify-self: start; }
+.campaign-rule-list { display: grid; border-block: 1px solid var(--line); }
+.campaign-rule-row { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: start; gap: 12px; padding: 12px 0; cursor: pointer; }
+.campaign-rule-row + .campaign-rule-row { border-top: 1px solid var(--line); }
+.campaign-rule-row.custom { grid-template-columns: minmax(0, 1fr) auto; cursor: auto; }
+.campaign-rule-row.custom > label { display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: start; gap: 12px; }
+.manage-card-grid .campaign-rule-row input[type="checkbox"] { width: 20px; height: 20px; min-height: 0; margin: 0; }
+.campaign-rule-row span { display: grid; gap: 3px; min-width: 0; }
+.campaign-rule-row strong { color: var(--paper); font-size: var(--type-body); }
+.campaign-rule-row small { color: var(--muted); font-size: var(--type-small); line-height: 1.45; }
+.campaign-rule-row em { font-style: normal; }
+.campaign-custom-rule { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.campaign-rules-version > summary { width: max-content; padding: 4px 0; color: var(--muted); font-size: var(--type-control); cursor: pointer; }
+.campaign-rules-version > label { display: grid; gap: 5px; margin-top: 10px; font-size: var(--type-small); }

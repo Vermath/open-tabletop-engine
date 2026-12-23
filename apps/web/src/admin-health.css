@@ -1,0 +1,65 @@
+.admin-areas {
+  position: sticky;
+  z-index: 3;
+  top: 0;
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  padding: 4px 0 8px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-0);
+  scrollbar-width: none;
+}
+.admin-areas > button {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--type-control);
+  font-weight: 600;
+}
+.admin-areas > button:hover { color: var(--paper); background: var(--surface-2); }
+.admin-areas > button[aria-current] { color: var(--accent-strong); background: var(--accent-soft); }
+.admin-areas i { width: 8px; height: 8px; border-radius: 50%; background: var(--fumble); }
+
+.admin-area { display: grid; gap: 28px; padding-top: 12px; }
+.admin-area[hidden] { display: none; }
+.admin-area > .admin-section { padding: 0 0 24px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; }
+.admin-area > .admin-section:last-child { border-bottom: 0; }
+.admin-area > .admin-section > .operator-heading .section-title { color: var(--paper); font-family: var(--font-display); font-size: var(--type-heading); letter-spacing: 0; text-transform: none; }
+
+.admin-area > .admin-section > p { margin: 0; color: var(--muted); font-size: var(--type-control); line-height: 1.5; }
+.admin-area .admin-numbers[open] { display: grid; gap: 8px; }
+.admin-numbers > summary { min-height: 40px; padding: 10px 0; color: var(--muted); font-size: var(--type-small); font-weight: 600; cursor: pointer; }
+.admin-numbers > summary:hover { color: var(--paper); }
+
+.admin-health { display: grid; gap: 16px; max-width: 860px; padding-top: 12px; }
+.admin-health > header { --state: var(--color-success); display: flex; align-items: center; gap: 16px; padding-bottom: 8px; }
+.admin-health > header[data-state="attention"] { --state: var(--accent-strong); }
+.admin-health > header[data-state="unknown"] { --state: var(--muted); }
+.admin-health > header > svg { flex: 0 0 auto; box-sizing: content-box; padding: 14px; border-radius: 50%; color: var(--state); background: color-mix(in srgb, var(--state) 14%, transparent); }
+.admin-health h3 { margin: 0; color: var(--paper); font-family: var(--font-display); font-size: var(--type-display); line-height: 1.15; }
+.admin-health h4 { margin: 8px 0 0; color: var(--paper); font-size: var(--type-title); }
+.admin-health p { margin: 3px 0 0; color: var(--muted); font-size: var(--type-control); line-height: 1.45; }
+.admin-findings, .admin-healthy { display: grid; margin: 0; padding: 0; list-style: none; }
+.admin-findings > li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 14px 0; border-top: 1px solid var(--line); }
+.admin-findings > li > svg { align-self: start; margin-top: 2px; color: var(--fumble); }
+.admin-findings > li[data-optional] > svg { color: var(--muted); }
+.admin-findings strong { color: var(--paper); font-size: var(--type-title); }
+.admin-notes > summary { min-height: 44px; padding: 12px 0; color: var(--paper); font-size: var(--type-title); font-weight: 600; cursor: pointer; }
+.admin-notes > summary > span { margin-left: 6px; color: var(--muted); font-weight: 400; }
+.admin-healthy { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 4px 24px; }
+.admin-healthy > li { display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: baseline; gap: 8px; padding: 8px 0; font-size: var(--type-control); }
+.admin-healthy > li > svg { align-self: center; color: var(--color-success); }
+.admin-healthy > li > strong { color: var(--paper); }
+.admin-healthy > li > span { overflow: hidden; color: var(--muted); font-size: var(--type-small); text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 640px) {
+  .admin-findings > li { grid-template-columns: auto minmax(0, 1fr); }
+  .admin-findings > li > button { grid-column: 2; justify-self: start; }
+}

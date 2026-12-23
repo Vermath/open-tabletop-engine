@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type APIResponse, type Page } from "@playwright/test";
+import { openBoardActions } from "./hotbar";
 import type { Campaign, Scene, SceneLevelCommand, Token } from "../../packages/core/src/types.js";
 import { button } from "./audio-fixture.js";
 import { expectCurrentCampaign, prepareTableSeat, tableApi } from "./table-seats.js";
@@ -79,6 +80,7 @@ test("the scout keeps control while sight and sound follow the party from Gateho
     await expect(nearby).toHaveText("Nearby · Running water 10%");
     await button(desk, "Close soundboard").click();
 
+    await openBoardActions(page);
     await button(page, "Levels").click();
     const levels = page.getByRole("dialog", { name: "Levels", exact: true });
     await button(levels, "Move party").click();

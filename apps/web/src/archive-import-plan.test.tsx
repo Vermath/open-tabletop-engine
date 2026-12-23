@@ -115,9 +115,9 @@ describe("campaign archive decisions", () => {
     const rows = Array.from({ length: 49 }, (_, i) => ({ collection: "tokens", id: "row-" + i }));
     const warnings = ["One", "Two", "Three", "<strong>Four</strong>"];
     const rendered = renderToStaticMarkup(<ArchiveImportReport report={{ ...report, conflicts: rows, importWarnings: warnings }} fileName="table.ottx" />);
-    expect(rendered).toContain("dry run");
+    expect(rendered).toContain("checked, nothing changed");
     expect(rendered).toContain("progress clocks");
-    expect(rendered).toContain("All records");
+    expect(rendered).toContain("Everything");
     expect(summarizeImport(report)).toBe("1 campaign, 2 scenes, 1 asset, 4 progress clocks · 1 asset file");
     expect(archiveRecordLabel("contentImports", 1)).toBe("import batch");
     expect(archiveRecordLabel("aiMemory", 1)).toBe("AI memory entry");
