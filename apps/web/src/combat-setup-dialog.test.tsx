@@ -42,6 +42,8 @@ describe("GM character initiative", () => {
     expect(dialog([actor], false)).not.toContain("Surprise adds disadvantage");
     expect(dialog([{ ...actor, systemId: "generic-fantasy" }], true)).not.toContain("Roll for characters");
     expect(dialog([], true)).not.toContain("Roll for characters");
+    // The way past a missing total sits beside the message about it.
+    expect(html).toMatch(/<button[^>]*>(?:(?!<\/button>).)*Roll for characters<\/button>/);
   });
 
   it("preserves manual totals, independent NPC rolls and per-token privacy", () => {

@@ -39,6 +39,7 @@ import { computeTokenMovements, formatGridDistance } from "./board-animation.js"
 import { scenePointFromClient } from "./board-geometry.js";
 import { activeSceneAnnotations, nextAnnotationExpiryMs, pingAnnotationTtlSeconds } from "./annotation-expiry.js";
 import { actorConditionLabels } from "./actor-sheet-data.js";
+import { HitNumbers } from "./hit-numbers.js";
 import { actorHealth, canShowVitals } from "./actor-rails.js";
 import { templateTargets, tokenCenter } from "@open-tabletop/core";
 export { tokenCenter };
@@ -198,6 +199,14 @@ export function clampBattleMapZoom(value: number): number {
   return Math.max(battleMapZoomMin, Math.min(battleMapZoomMax, Number(value.toFixed(2))));
 }
 
+
+/** The part of the viewport a whole map may fill. Its padding keeps the map
+ * clear of the tool dock, beyond the 10px a side that every size allows for. */
+function mapRoom(viewport: HTMLElement, width = viewport.clientWidth, height = viewport.clientHeight): SceneViewportSize {
+  const style = getComputedStyle(viewport);
+  const spare = (start: string, end: string) => Math.max(0, (Number.parseFloat(start) || 0) + (Number.parseFloat(end) || 0) - 20);
+  return { width: width - spare(style.paddingLeft, style.paddingRight), height: height - spare(style.paddingTop, style.paddingBottom) };
+}
 
 export function battleMapBoardDimensions(scene: Pick<Scene, "width" | "height">, viewport: SceneViewportSize, zoom: number): { width: number; height: number } {
   const aspect = Math.max(0.1, scene.width / Math.max(1, scene.height));
@@ -412,6 +421,12 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   const selectedTokenIdSet = useMemo(() => new Set(props.selectedTokenIds), [props.selectedTokenIds]);
   const selectedViewportToken = boardTokenById.get(props.selectedTokenId);
   const stackTop = props.readOnly || props.visionPreviewLabel ? undefined : boardTokenById.get(planner ?? props.selectedTokenId);
+  const actorById = useMemo(() => new Map(props.actors.map((actor) => [actor.id, actor])), [props.actors]);
+  const visibleHealth = useMemo(() => new Map(orderedTokens.flatMap((token) => {
+    const actor = token.actorId ? actorById.get(token.actorId) : undefined;
+    const health = actorHealth(actor);
+    return health && canShowVitals(actor, token, props.boardCurrentUserId, props.canSeeAllVitals) ? [[token.id, { current: health.current, token }] as const] : [];
+  })), [orderedTokens, actorById, props.boardCurrentUserId, props.canSeeAllVitals]);
   const paintedTokens = useMemo(() => raiseStackedPiece(orderedTokens, stackTop), [orderedTokens, stackTop]);
   const [keyboardCursor, setKeyboardCursor] = useState<VisionPoint>(() => ({ x: Math.round(props.scene.width / 2), y: Math.round(props.scene.height / 2) }));
   const [keyboardGesture, setKeyboardGesture] = useState<KeyboardBoardGesture | null>(null);
@@ -421,7 +436,6 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   const keyboardMoveFrameRef = useRef<KeyboardMoveFrame | undefined>(undefined);
   const keyboardInstructionsId = useId();
   const tokenImageAssets = useMemo(() => new Map(props.assets.filter(isUsableImageAsset).map((asset) => [asset.id, asset])), [props.assets]);
-  const actorById = useMemo(() => new Map(props.actors.map((actor) => [actor.id, actor])), [props.actors]);
   const currentTurnTokenIdSet = useMemo(() => new Set(props.currentTurnTokenIds), [props.currentTurnTokenIds]);
   const nextTurnTokenIdSet = useMemo(() => new Set(props.nextTurnTokenIds), [props.nextTurnTokenIds]);
   const annotationExpiryNow = useAnnotationExpiryClock(props.scene.annotations);
@@ -551,8 +565,8 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     if (!viewport) return;
     let frame = 0;
     const updateViewportSize = () => {
-      const next = { width: viewport.clientWidth, height: viewport.clientHeight };
-      if (!next.width || !next.height) return;
+      if (!viewport.clientWidth || !viewport.clientHeight) return;
+      const next = mapRoom(viewport);
       setViewportSize((current) => (current.width === next.width && current.height === next.height ? current : next));
     };
     updateViewportSize();
@@ -904,7 +918,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     scene: props.scene, boardRef, viewportRef, zoom: props.zoom, zoomRequestRef, requestZoom, skipTokenRecentreRef,
     table: cameraActive ? props.tableSignals : undefined,
     seat: cameraActive && !frame ? authorSeat : undefined,
-    opening: (size) => openingVaultView(props.scene, authorSeat, size, battleMapBoardDimensions(props.scene, size, 1),
+    opening: (size) => openingVaultView(props.scene, authorSeat, size, battleMapBoardDimensions(props.scene, viewportRef.current ? mapRoom(viewportRef.current, size.width, size.height) : size, 1),
       tokens, actorById, selectedViewportToken),
   });
   useLayoutEffect(() => {
@@ -912,7 +926,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     if (!frame || !viewport || props.readOnly) return;
     const { left, top } = viewport.getBoundingClientRect();
     const size = { width: viewport.clientWidth, height: viewport.clientHeight };
-    const target = frameOnBoard(frame, battleMapBoardDimensions(props.scene, size, 1), { left, top, ...size });
+    const target = frameOnBoard(frame, battleMapBoardDimensions(props.scene, mapRoom(viewport), 1), { left, top, ...size });
     if (target) requestZoom(target.zoom, target.anchor);
   }, [frame?.key, frame?.left, frame?.top, frame?.width, frame?.height, viewportSize.width, viewportSize.height, props.scene.id, props.readOnly]);
 
@@ -1776,6 +1790,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
         );
       })}
       <TokenMoveDistances scene={props.scene} orderedTokens={orderedTokens} plannedIds={plannedIds} />
+      <HitNumbers scene={props.scene} viewer={props.boardCurrentUserId} health={visibleHealth} />
       {props.boardOverlay}
       {props.tableSignals && <MapEffects key={"effects:" + props.scene.id} table={props.tableSignals} scene={props.scene} still={motionPaused}/>}
       </div>
@@ -1850,11 +1865,9 @@ export function MapZoomControls(props: { zoom: number; onZoomOut(): void; onZoom
       <button className="tool map-zoom-step" type="button" title={t("Zoom battle map out")} aria-label={t("Zoom battle map out")} onClick={props.onZoomOut} disabled={atMinimum}>
         <ZoomOut size={17} />
       </button>
-      <span className="map-zoom-value" aria-live="polite">
-        {formatBattleMapZoom(props.zoom)}
-      </span>
-      <button className="tool" type="button" title={t("Reset battle map zoom")} aria-label={t("Reset battle map zoom from {0}", formatBattleMapZoom(props.zoom))} onClick={props.onReset}>
-        <RefreshCw size={16} />
+      <button className="tool map-zoom-reset" type="button" title={t("Reset battle map zoom")} aria-label={t("Reset battle map zoom from {0}", formatBattleMapZoom(props.zoom))} onClick={props.onReset}>
+        <span className="map-zoom-value" aria-live="polite">{formatBattleMapZoom(props.zoom)}</span>
+        <RefreshCw size={16} aria-hidden="true" />
       </button>
       <button className="tool map-zoom-step" type="button" title={t("Zoom battle map in")} aria-label={t("Zoom battle map in")} onClick={props.onZoomIn} disabled={atMaximum}>
         <ZoomIn size={17} />
@@ -1910,12 +1923,6 @@ export function Toolbar(props: { onSelectTool: ToolAction; onCreateToken: ToolAc
         <button className={`tool ${props.activeAnnotationTool === "ruler" ? "active" : ""}`} title={t("Ruler (R) · Drag to measure or tap to pin turns")} data-tooltip="Ruler · Tap turns or drag · R" aria-label={t("Ruler")} aria-pressed={props.activeAnnotationTool === "ruler"} onClick={() => props.onToggleAnnotationTool("ruler")} disabled={!props.canAnnotate}>
           <Ruler size={17} />
         </button>
-        <button className={`tool tool-mobile-secondary ${props.activeAnnotationTool === "measure-circle" ? "active" : ""}`} title={t("Measure circle (C)")} data-tooltip="Circle · C" aria-label={t("Measure circle")} aria-pressed={props.activeAnnotationTool === "measure-circle"} onClick={() => props.onToggleAnnotationTool("measure-circle")} disabled={!props.canAnnotate}>
-          <Circle size={17} />
-        </button>
-        <button className={`tool tool-mobile-secondary ${props.activeAnnotationTool === "measure-cone" ? "active" : ""}`} title={t("Measure cone (O)")} data-tooltip="Cone · O" aria-label={t("Measure cone")} aria-pressed={props.activeAnnotationTool === "measure-cone"} onClick={() => props.onToggleAnnotationTool("measure-cone")} disabled={!props.canAnnotate}>
-          <Triangle size={17} />
-        </button>
         <button className={`tool ${props.activeAnnotationTool === "ping" ? "active" : ""}`} title={t("Ping - point everyone here (P)")} data-tooltip="Ping · P" aria-label={t("Ping")} aria-pressed={props.activeAnnotationTool === "ping"} onClick={() => props.onToggleAnnotationTool("ping")} disabled={!props.canAnnotate}>
           <MapPin size={17} />
         </button>
@@ -1949,9 +1956,6 @@ export function Toolbar(props: { onSelectTool: ToolAction; onCreateToken: ToolAc
       {props.canUpdateScene && (
         <div className="toolbar-group toolbar-group-history" role="group" aria-label={t("Edit history")}>
           <span className="tool-group-label" aria-hidden="true">{t("History")}</span>
-          <button className="tool tool-mobile-secondary" title={t("Delete latest annotation")} data-tooltip="Delete annotation" aria-label={t("Delete latest annotation")} onClick={() => runToolAction(props.onDeleteLatestAnnotation)}>
-            <X size={17} />
-          </button>
           <button className="tool tool-mobile-secondary" title={t("Undo scene edit")} data-tooltip="Undo scene edit" aria-label={t("Undo scene edit")} onClick={() => runToolAction(props.onUndoScene)}>
             <RotateCcw size={17} />
           </button>
@@ -1972,12 +1976,12 @@ export function Toolbar(props: { onSelectTool: ToolAction; onCreateToken: ToolAc
                 <Triangle size={15} /> {t("Measure cone")}
               </button>
               {props.canUpdateScene && (
-                <button className={`ghost-button ${props.activeAnnotationTool === "drawing" ? "active" : ""}`} type="button" onClick={() => runToolAction(() => props.onToggleAnnotationTool("drawing"), { closeAdvanced: true })}>
+                <button className={`ghost-button tool-more-docked ${props.activeAnnotationTool === "drawing" ? "active" : ""}`} type="button" onClick={() => runToolAction(() => props.onToggleAnnotationTool("drawing"), { closeAdvanced: true })}>
                   <PencilLine size={15} /> {t("Drawing")}
                 </button>
               )}
               {props.canUpdateScene && (
-                <button className={`ghost-button ${props.activeAnnotationTool === "template" ? "active" : ""}`} type="button" onClick={() => runToolAction(() => props.onToggleAnnotationTool("template"), { closeAdvanced: true })}>
+                <button className={`ghost-button tool-more-docked ${props.activeAnnotationTool === "template" ? "active" : ""}`} type="button" onClick={() => runToolAction(() => props.onToggleAnnotationTool("template"), { closeAdvanced: true })}>
                   <Shapes size={15} /> {t("Area template")}
                 </button>
               )}
@@ -1987,7 +1991,7 @@ export function Toolbar(props: { onSelectTool: ToolAction; onCreateToken: ToolAc
                 </button>
               )}
               {props.canUpdateScene && (
-                <button className="ghost-button" type="button" onClick={() => runToolAction(props.onUndoScene, { closeAdvanced: true })}>
+                <button className="ghost-button tool-more-docked" type="button" onClick={() => runToolAction(props.onUndoScene, { closeAdvanced: true })}>
                   <RotateCcw size={15} /> {t("Undo scene edit")}
                 </button>
               )}

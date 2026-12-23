@@ -52,8 +52,9 @@ async function openScene(page: Page, scene: Scene, prep = false) {
   await expectEmberTable(page);
   await page.getByRole("button", { name: prep ? "Prep" : "Live Table", exact: true }).click();
   const tab = page.locator(".scene-tab").filter({ hasText: scene.name });
-  await expect(tab).toBeVisible();
-  await tab.click();
+  // With a single scene there is no strip to choose from.
+  await expect(tab).toHaveAttribute("aria-pressed", /true|false/);
+  if (await tab.isVisible()) await tab.click();
   const showScene = page.getByRole("button", { name: "Show scene", exact: true });
   if (await showScene.isVisible()) await showScene.click();
   const board = page.getByRole("group", { name: `${scene.name} interactive battle map`, exact: true });

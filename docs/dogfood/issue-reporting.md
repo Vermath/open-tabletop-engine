@@ -4,7 +4,7 @@ Use `.github/ISSUE_TEMPLATE/v0.3-outside-dogfood-report.yml`.
 
 ## Attach
 
-- Redacted Report Bundle from the sidebar.
+- Redacted problem report from **Manage → Archives**.
 - Screenshot or short screen recording when the issue is visual.
 - Browser console error text when the web client fails.
 - API response status and route when an API action fails.

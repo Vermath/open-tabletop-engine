@@ -64,8 +64,9 @@ export async function expectCurrentCampaign(page: Page, name: string) {
 
 /** Optional folder text sits beside the exact scene name in the same button. */
 export function sceneTab(page: Page, sceneName: string) {
-  return page.locator(".scene-tabs button.scene-tab").filter({
-    has: page.getByText(sceneName, { exact: true })
+  return page.locator(".scene-tabs button.scene-tab, .scene-gallery button.scene-card").filter({
+    has: page.getByText(sceneName, { exact: true }),
+    visible: true
   });
 }
 

@@ -253,7 +253,8 @@ test("a prepared map and the worker fallback keep the same colours and lights ac
       await expect(canvas).toHaveAttribute("data-draws-lights");
       if (prepared) await expect(canvas).toHaveAttribute("data-prepared-map");
       else await expect(canvas).not.toHaveAttribute("data-prepared-map");
-      shots.set(zoom, await viewport.screenshot({ animations: "disabled" }));
+      // Compare the map and its lights. A selected piece and its controls may differ.
+      shots.set(zoom, await viewport.screenshot({ animations: "disabled", style: ".token, .scene-canvas-tools, .toolbar { visibility: hidden !important; }" }));
     }
     return shots;
   };

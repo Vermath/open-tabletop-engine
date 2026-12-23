@@ -220,14 +220,15 @@ test("T31 creates, edits, and imports representative custom D&D content", async 
   await expect(customRow).toContainText("version 1.1.0");
 
   const catalog = compendiumTab.locator("section.standalone-compendium");
-  await catalog.getByRole("combobox", { name: "Actor for actions" }).selectOption({ label: "Valen Ash" });
   await catalog.getByRole("searchbox", { name: "Search" }).fill(revisedName);
-  const entry = catalog.locator("article.compendium-entry").filter({ hasText: revisedName });
-  await expect(entry).toContainText("Campaign homebrew v1");
+  await catalog.getByRole("button", { name: new RegExp(revisedName) }).click();
+  const entry = catalog.getByRole("article", { name: revisedName });
+  await expect(entry).toContainText("Campaign homebrew");
   await expect(entry).toContainText("v1.1.0");
   await expect(entry).toContainText("Private home game");
-  await entry.getByRole("button", { name: "Import to Valen Ash" }).click();
-  await expect(catalog.locator(".admin-status")).toContainText(`${revisedName}: imported.`);
+  await entry.getByRole("combobox", { name: "Character" }).selectOption({ label: "Valen Ash" });
+  await entry.getByRole("button", { name: "Add to Valen Ash" }).click();
+  await expect(entry.getByRole("status")).toContainText(`Added ${revisedName} to Valen Ash.`);
 });
 
 test("a GM can resume unpublished campaign text, monster actions and workshop drafts without sharing them", async ({ page }) => {
@@ -342,7 +343,10 @@ test("T33 completes summon, command, dismiss, transform, and revert journeys", a
   await lifecycleRow.getByRole("button", { name: "Revert form" }).click();
   await expect(statusMessage(page, `${transformedName} reverted to its preserved form.`)).toBeVisible();
   await expect(controlled.getByRole("listitem").filter({ hasText: transformedName })).toHaveCount(0);
-  await expect(compendiumTab.locator("section.standalone-compendium").getByRole("combobox", { name: "Actor for actions" })).toContainText(targetName);
+  const catalog = compendiumTab.locator("section.standalone-compendium");
+  await catalog.getByRole("searchbox", { name: "Search" }).fill("Blinded");
+  await catalog.getByRole("button", { name: /^Blinded/ }).click();
+  await expect(catalog.getByRole("combobox", { name: "Character" })).toContainText(targetName);
 });
 
 test("T35 creates, rotates, tests, and disables a campaign webhook", async ({ page }) => {

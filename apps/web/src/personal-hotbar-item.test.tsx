@@ -36,7 +36,7 @@ it("resolves navigation and draft shortcuts from current authorized data without
   const noop = vi.fn();
   const render = (hero: Actor, bag: Item[], rights: PermissionName[]) => renderToStaticMarkup(
     <PersonalHotbar storagePrefix="key" campaignId="camp" userId="player" actors={[hero]} sceneId="map" tokens={[token]}
-      items={bag} tables={[]} savedFormulas={[]} permissions={rights} onDrawTable={noop} onActorRoll={noop} onDeclarativeRoll={noop}
+      items={bag} assets={[]} tables={[]} savedFormulas={[]} permissions={rights} onDrawTable={noop} onActorRoll={noop} onDeclarativeRoll={noop}
       onDiceRoll={noop} onOpenActor={noop} onSelectToken={noop} onDraftChat={noop} onError={noop} />
   );
   const html = render(actor, [item], permissions);

@@ -26,7 +26,7 @@ describe("initiative strip", () => {
   });
 
   const render = (canAdvance: boolean) => renderToStaticMarkup(
-    <InitiativeStrip combat={combat()} currentCombatantId="b" nextCombatantId="d" canAdvance={canAdvance} onFocusCombatant={() => undefined} onNextTurn={async () => undefined} onOpenTracker={() => undefined} onError={() => undefined} />
+    <InitiativeStrip combat={combat()} tokens={[]} actors={[]} assets={[]} currentCombatantId="b" nextCombatantId="d" canAdvance={canAdvance} onFocusCombatant={() => undefined} onNextTurn={async () => undefined} onOpenTracker={() => undefined} onError={() => undefined} />
   );
 
   it("shows the round and order to everyone but the turn control only to combat managers", () => {

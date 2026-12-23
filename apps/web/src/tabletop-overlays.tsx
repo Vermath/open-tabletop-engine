@@ -200,8 +200,9 @@ export function DiceCastOverlay(props: { casts: DiceCastPlan[] }) {
             })}
           </div>
           <div className="dice-cast-label" style={{ "--cast-label-delay": `${cast.settleMs}ms` } as CSSProperties}>
-            <span>{cast.formula}</span>
+            {cast.highlight && <em>{cast.highlight === "crit" ? t("Natural 20") : t("Natural 1")}</em>}
             <strong>{formatNumber(cast.total)}</strong>
+            <span>{cast.label === cast.formula ? cast.formula : `${cast.label} · ${cast.formula}`}</span>
           </div>
         </div>
       ))}

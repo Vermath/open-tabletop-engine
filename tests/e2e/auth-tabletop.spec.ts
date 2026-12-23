@@ -7,6 +7,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { APIResponse, Locator, Page, Response } from "@playwright/test";
+import { openMoreTools } from "./hotbar.js";
 import { expect, test } from "@playwright/test";
 import type { ChatMessage, DiceRoll, SceneActivationHistoryEntry } from "../../packages/core/src/index.js";
 import { sceneActivationHistoryLimit } from "../../packages/core/src/scene-activation.js";
@@ -1007,7 +1008,7 @@ test("GM can switch selected-token permission presets", async ({ page }) => {
   await clickElement(canvasTargetManager.getByRole("button", { name: "Clear lasso targets" }));
   await expect(statusMessage(page, "Cleared 2 targets")).toBeVisible();
   await expect(canvasTargetManager).toContainText("My targets 0 / 2");
-  await clickElement(page.getByRole("button", { name: "Delete latest annotation" }));
+  await clickElement((await openMoreTools(page)).getByRole("button", { name: "Delete annotation" }));
   await expect(statusMessage(page, "Drawing deleted")).toBeVisible();
   const targetedResponsePromise = page.waitForResponse((response) =>
     response.request().method() === "POST" && /\/api\/v1\/tokens\/[^/]+\/target$/.test(new URL(response.url()).pathname)
@@ -1213,8 +1214,11 @@ test("demo GM can reach campaign, scene, and tabletop controls", async ({ page }
   await expect(page.getByRole("button", { name: "Delete Campaign" })).toBeDisabled();
 
   await openManageCategory(page, "Scenes");
-  await expect(page.getByText("Scene Manager")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Scene gallery" })).toBeVisible();
   await expect(page.getByRole("textbox", { name: "Edit scene name" })).toHaveValue("Vault Entry");
+  const sceneSettings = page.getByRole("form", { name: /^Edit scene / });
+  await openDetails(sceneSettings.locator("details", { hasText: "Compare and history" }));
+  await openDetails(sceneSettings.locator("details", { hasText: "Reorder, copy or delete" }));
   const sceneActivationHistory = page.getByRole("region", { name: "Scene activation history" });
   await expect(sceneActivationHistory).toContainText("Activation history");
   // Other journeys can fill the history. Verify the exact retained rows,
@@ -1243,11 +1247,11 @@ test("demo GM can reach campaign, scene, and tabletop controls", async ({ page }
   await expect(sceneTab(page, "Vault Entry")).toBeVisible();
   await page.getByRole("combobox", { name: "Scene folder filter" }).selectOption("all");
   await expect(page.getByRole("status", { name: "Scene filter summary" })).toContainText("scenes");
-  await page.getByRole("textbox", { name: "Scene search" }).fill("Vault Entry");
+  await page.getByRole("searchbox", { name: "Scene search" }).fill("Vault Entry");
   await expect(sceneTab(page, "Vault Entry")).toBeVisible();
-  await page.getByRole("textbox", { name: "Scene search" }).fill("Missing Scene");
-  await expect(page.getByText("No scenes match filters.")).toBeVisible();
-  await page.getByRole("textbox", { name: "Scene search" }).fill("");
+  await page.getByRole("searchbox", { name: "Scene search" }).fill("Missing Scene");
+  await expect(page.getByText("No scenes match that.")).toBeVisible();
+  await page.getByRole("searchbox", { name: "Scene search" }).fill("");
   await expect(page.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
   await expect(page.getByRole("button", { name: "Duplicate Scene", exact: true })).toBeEnabled();
   await expect(page.getByRole("button", { name: "Delete Scene", exact: true })).toBeDisabled();
@@ -1265,7 +1269,7 @@ test("demo GM can reach campaign, scene, and tabletop controls", async ({ page }
   await expect(sceneStateComparison).toContainText("No token roster drift");
   await expect(sceneStateComparison).toContainText("Background asset");
   // Only operate on this source scene and its duplicate. Other tests create maps too.
-  await page.getByRole("textbox", { name: "Scene search" }).fill("Vault Entry");
+  await page.getByRole("searchbox", { name: "Scene search" }).fill("Vault Entry");
   await expect(sceneTab(page, "Vault Entry")).toBeVisible();
   await expect(sceneTab(page, "Vault Entry Reorder")).toBeVisible();
   await page.getByRole("button", { name: "Select visible scenes" }).click();
@@ -1277,9 +1281,10 @@ test("demo GM can reach campaign, scene, and tabletop controls", async ({ page }
   await expect(page.getByRole("textbox", { name: "Edit scene folder" })).toHaveValue("prep/selected");
   await page.getByRole("button", { name: "Clear selected scenes" }).click();
   await expect(page.getByRole("status", { name: "Scene selection summary" })).toContainText("0 selected");
-  await page.getByRole("textbox", { name: "Scene search" }).fill("Vault Entry Reorder");
+  await page.getByRole("searchbox", { name: "Scene search" }).fill("Vault Entry Reorder");
+  await page.getByRole("checkbox", { name: "Select scene Vault Entry Reorder" }).check();
   await page.getByRole("textbox", { name: "Bulk scene folder" }).fill("prep/bulk");
-  await page.getByRole("button", { name: "Move visible scenes" }).click();
+  await page.getByRole("button", { name: "Move selected scenes" }).click();
   await expect(sceneTab(page, "Vault Entry Reorder")).toContainText("prep/bulk");
   await expect(page.getByRole("textbox", { name: "Edit scene folder" })).toHaveValue("prep/bulk");
   const { id: duplicateId, sortOrder: reorderSortOrderBeforeMove } = await readScene("Vault Entry Reorder");
@@ -1290,8 +1295,8 @@ test("demo GM can reach campaign, scene, and tabletop controls", async ({ page }
   await expect(page.getByRole("button", { name: "Move Down" })).toBeEnabled();
   await page.getByRole("button", { name: "Move Down" }).click();
   await expect.poll(currentOrder).toBe(reorderSortOrderBeforeMove);
-  await page.getByRole("button", { name: "Activate", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Activate", exact: true })).toBeDisabled();
+  await page.getByRole("button", { name: "Show to players", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Show to players", exact: true })).toHaveCount(0);
   await expect(sceneActivationHistory).toContainText("1 activation");
   await expect(sceneActivationHistory).toContainText("Previous scene · Vault Entry");
   await expect(sceneActivationHistory).not.toContainText("scn_vault_entry");
@@ -1299,7 +1304,7 @@ test("demo GM can reach campaign, scene, and tabletop controls", async ({ page }
   await page.getByRole("button", { name: "Delete Scene", exact: true }).click();
   await expect(page.getByRole("textbox", { name: "Edit scene name" })).toHaveValue("Vault Entry");
   await expect(statusMessage(page, "Vault Entry Reorder deleted; Vault Entry is now live")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Activate", exact: true })).toBeDisabled();
+  await expect(sceneSettings.getByRole("button", { name: "Show to players", exact: true })).toHaveCount(0);
   const after = (await readScene("Vault Entry")).activationHistory ?? [];
   expect(after.slice(0, -1)).toEqual(before.slice(1 - sceneActivationHistoryLimit));
   expect(after.at(-1)).toMatchObject({ sceneId: "scn_vault_entry", source: "activate", previousActiveSceneId: duplicateId });
@@ -1705,11 +1710,12 @@ test("demo GM can reach campaign, scene, and tabletop controls", async ({ page }
   await openManageCategory(page, "Scenes");
   await page.getByRole("combobox", { name: "Edit scene background asset" }).selectOption({ label: "No background" });
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.locator(".scene-background-preview")).toContainText("No background");
+  await expect(page.locator(".scene-settings-cover")).toBeVisible();
+  await expect(page.locator(".scene-settings-cover img")).toHaveCount(0);
   await page.getByRole("combobox", { name: "Edit scene background asset" }).selectOption({ label: "e2e-map.svg" });
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await page.getByRole("dialog", { name: "Place e2e-map.svg", exact: true }).getByRole("button", { name: "Keep canvas and replace map" }).click();
-  await expect(page.locator(".scene-background-preview")).toContainText("e2e-map.svg");
+  await expect(page.locator(".scene-settings-cover img")).toBeVisible();
   await closeManage(page);
   await page.getByRole("button", { name: "Prep", exact: true }).click();
   await selectInspectorPanel(page, "Assets");
@@ -2398,12 +2404,10 @@ test("GM can export and safely re-import a campaign archive", async ({ page }) =
   const exportWizard = page.getByRole("region", { name: "Archive export wizard" });
   await expect(exportWizard).toBeVisible();
   await expect(exportWizard.getByRole("combobox", { name: "Archive export scope" })).toHaveValue("campaign");
-  await expect(exportWizard.getByRole("combobox", { name: "Archive export version" })).toHaveValue("0.2.0");
-  await expect(exportWizard.getByRole("combobox", { name: "Archive redaction mode" })).toHaveValue("portable");
-  await expect(exportWizard.getByLabel("Archive compatibility notes")).toContainText("v0.3/v1-compatible importer");
+  await expect(exportWizard.getByRole("list", { name: "What the file holds" })).toContainText("Passwords, sign-ins and server settings are never included.");
 
   const downloadPromise = page.waitForEvent("download");
-  await exportWizard.getByRole("button", { name: "Export JSON (small archives)" }).click();
+  await exportWizard.getByRole("button", { name: "Save as JSON" }).click();
   const download = await downloadPromise;
   // WebKit writes spaces as underscores in a download name.
   expect(download.suggestedFilename().replaceAll("_", " ")).toContain("The Ember Vault");
@@ -2434,7 +2438,7 @@ test("GM can export and safely re-import a campaign archive", async ({ page }) =
   });
   writeFileSync(selectedCollectionArchivePath, JSON.stringify(selectedCollectionArchive));
   const reportBundleDownloadPromise = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Report Bundle" }).click();
+  await page.getByRole("button", { name: "Download problem report" }).click();
   const reportBundleDownload = await reportBundleDownloadPromise;
   expect(reportBundleDownload.suggestedFilename()).toContain("dogfood-report-bundle");
   const reportBundlePath = join(archiveDirectory, reportBundleDownload.suggestedFilename());
@@ -2465,7 +2469,7 @@ test("GM can export and safely re-import a campaign archive", async ({ page }) =
   await importWizard.getByRole("combobox", { name: "Archive import mode" }).selectOption("reject_conflicts");
   await page.getByLabel("Import campaign archive").setInputFiles(archivePath);
   const review = page.getByRole("dialog", { name: "Review archive import" });
-  const apply = review.getByRole("button", { name: "Apply reviewed import" });
+  const apply = review.getByRole("button", { name: "Import", exact: true });
   await expect(review).toContainText(download.suggestedFilename());
   await expect(review).toContainText("This file has conflicts");
   await expect(apply).toBeDisabled();
@@ -2474,26 +2478,26 @@ test("GM can export and safely re-import a campaign archive", async ({ page }) =
   await importWizard.getByRole("combobox", { name: "Archive import mode" }).selectOption("dry_run");
   await page.getByLabel("Import campaign archive").setInputFiles(archivePath);
   await expect(statusMessage(page, /Archive dry run found \d+ conflicts?\b/)).toBeVisible();
-  await expect(importWizard.getByLabel("Archive import validation")).toContainText("dry run");
+  await expect(importWizard.getByLabel("Archive import validation")).toContainText("checked, nothing changed");
   await expect(importWizard.getByLabel("Archive import validation")).toContainText("1 campaign");
   await importWizard.getByRole("combobox", { name: "Archive import scope" }).selectOption("assets_only");
   await page.getByLabel("Import campaign archive").setInputFiles(archivePath);
-  await expect(importWizard.getByLabel("Archive import validation")).toContainText("Assets only");
+  await expect(importWizard.getByLabel("Archive import validation")).toContainText("Only maps, art and sound");
   await importWizard.getByRole("combobox", { name: "Archive import scope" }).selectOption("selected_collections");
   await expect(importWizard.getByLabel("Archive import collection selection")).toContainText("Journals");
   await importWizard.getByLabel("Import Tokens").check();
   await importWizard.getByLabel("Import Assets").uncheck();
   await page.getByLabel("Import campaign archive").setInputFiles(archivePath);
-  await expect(importWizard.getByLabel("Archive import validation")).toContainText("Selected records");
+  await expect(importWizard.getByLabel("Archive import validation")).toContainText("What you chose");
   await expect(importWizard.getByLabel("Archive import validation")).toContainText("tokens");
-  await expect(importWizard.getByLabel("Archive import validation")).toContainText("Dependency warnings");
+  await expect(importWizard.getByLabel("Archive import validation")).toContainText("Things to know");
   await importWizard.getByRole("combobox", { name: "Archive import mode" }).selectOption("upsert");
   await importWizard.getByLabel("Import Journals").check();
   await importWizard.getByLabel("Import Tokens").uncheck();
   await page.getByLabel("Import campaign archive").setInputFiles(selectedCollectionArchivePath);
   await apply.click();
   await expect(statusMessage(page, /Archive imported|Imported with \d+ conflicts?\b/)).toBeVisible();
-  await expect(importWizard.getByLabel("Archive import validation")).toContainText("Selected records");
+  await expect(importWizard.getByLabel("Archive import validation")).toContainText("What you chose");
   await expect(importWizard.getByLabel("Archive import validation")).toContainText("journals");
   await closeManage(page);
   await page.getByRole("button", { name: "Prep", exact: true }).click();
@@ -2521,7 +2525,7 @@ test("GM can export and safely re-import a campaign archive", async ({ page }) =
 
   await reopenedImportWizard.getByRole("combobox", { name: "Archive import mode" }).selectOption("skip_conflicts");
   await page.getByLabel("Import campaign archive").setInputFiles(archivePath);
-  await expect(review).toContainText("Keep existing records");
+  await expect(review).toContainText("Adds what is new");
   await apply.click();
   await expect(statusMessage(page, /Imported non-conflicting records · skipped \d+ conflicts?/)).toBeVisible();
   await expect(reopenedImportWizard.getByLabel("Archive import validation")).toContainText("Skipped");
@@ -2529,7 +2533,7 @@ test("GM can export and safely re-import a campaign archive", async ({ page }) =
   await expect(page.getByLabel("Import campaign archive")).toHaveValue("");
   await importWizard.getByRole("combobox", { name: "Archive import mode" }).selectOption("upsert");
   await page.getByLabel("Import campaign archive").setInputFiles(archivePath);
-  await expect(review).toContainText("Replace conflicting records");
+  await expect(review).toContainText("Anything already here is replaced");
   await apply.click();
   await expect(page.locator("#import-status")).toContainText(/Imported with \d+ conflicts?\b/);
   await expect(page.locator("#import-status")).toContainText(download.suggestedFilename());
@@ -3364,7 +3368,7 @@ async function exerciseFighterSheet(page: Page, pawn: E2EToken, actorId: string)
   await page.getByRole("combobox", { name: "Token inspector actor" }).selectOption({ label: "Fighter" });
   await expectJsonResponse(await tokenActorUpdate);
   await expect(page.getByRole("heading", { name: "Fighter" })).toBeVisible();
-  await page.getByRole("button", { name: "Sheet" }).click();
+  await page.getByRole("button", { name: "Sheet", exact: true }).click();
   const fullSheet = page.getByRole("dialog", { name: "Fighter" });
   await expect(fullSheet.getByRole("region", { name: "Full sheet stats" }).getByLabel(/^Hit points/i)).toBeVisible();
   await expect(fullSheet.getByRole("region", { name: "Full sheet loadout" })).toBeVisible();
@@ -4407,8 +4411,9 @@ test("player can accept an invite from a private browser session", async ({ brow
     await expectEmberTable(privatePage);
     await expect(privatePage.getByLabel("Current campaign", { exact: true })).toBeVisible();
     await expect(privatePage.getByText("Campaign Settings")).not.toBeVisible();
-    await expect(sceneTab(privatePage, "Vault Entry")).toBeVisible();
-    await expect(sceneTab(privatePage, "GM Prep Hidden Scene")).toHaveCount(0);
+    // One shared scene needs no tab strip, so its name is the page title.
+    await expect(privatePage.getByRole("heading", { level: 1, name: "Vault Entry" })).toBeVisible();
+    await expect(privatePage.getByText("GM Prep Hidden Scene")).toHaveCount(0);
     await selectInspectorPanel(privatePage, "Chat");
 
     await submitChatCommand(page, "Realtime GM broadcast");
@@ -4447,7 +4452,7 @@ test("player can accept an invite from a private browser session", async ({ brow
     await privatePage.reload();
     await expectEmberTable(privatePage);
     await expect(privatePage.getByLabel("Current campaign", { exact: true })).toBeVisible();
-    await expect(sceneTab(privatePage, "Vault Entry")).toBeVisible();
+    await expect(privatePage.getByRole("heading", { level: 1, name: "Vault Entry" })).toBeVisible();
     await expect(privatePage.getByRole("button", { name: `Token ${ownedToken.name}` })).toBeVisible();
     await expect(privatePage.getByRole("button", { name: `Token ${unownedToken.name}` })).toBeVisible();
     await privatePage.getByRole("button", { name: `Token ${ownedToken.name}` }).click();
@@ -4527,9 +4532,10 @@ test("quick scene creation stays draft and dirty scene edits block navigation", 
   await expect(editName).toHaveValue("Vault Entry unsaved");
   await page.getByRole("button", { name: "Select visible scenes" }).click();
   // Prep controls unmount in Manage. Check each actual command in the active workspace.
-  for (const label of ["Move selected scenes", "Move visible scenes", "Duplicate selected scenes"]) {
-    await expect(managePanel.locator("button", { hasText: label })).toBeDisabled();
+  for (const label of ["Move selected scenes", "Duplicate selected scenes"]) {
+    await expect(managePanel.getByRole("button", { name: label })).toBeDisabled();
   }
+  await openDetails(managePanel.locator("details", { hasText: "Reorder, copy or delete" }));
   await expect(managePanel.getByRole("button", { name: "Duplicate Scene", exact: true })).toBeDisabled();
   await page.keyboard.press("Escape");
   await expect(managePanel).toBeVisible();
@@ -4576,7 +4582,7 @@ async function reviewPrepPair(page: Page, prefix: string, holdAfter: "A" | "B") 
   await page.goto("/");
   await page.getByRole("button", { name: "Explore demo" }).click();
   await openManageCategory(page, "Scenes");
-  await expect(page.getByText("Scene Manager")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Scene gallery" })).toBeVisible();
   await expect(page.getByRole("status", { name: /Session connection: Connected/ })).toBeVisible();
   await openCreateDrawer(page, "New scene");
   await page.getByRole("checkbox", { name: "Activate for players", exact: true }).uncheck();
@@ -4620,7 +4626,7 @@ async function reviewPrepPair(page: Page, prefix: string, holdAfter: "A" | "B") 
     }
     await create("B");
     await expect.poll(() => reads).toBeGreaterThan(0);
-    await page.getByRole("textbox", { name: "Scene search" }).fill(prefix);
+    await page.getByRole("searchbox", { name: "Scene search" }).fill(prefix);
     await expect(page.getByRole("status", { name: "Scene filter summary" })).toHaveText(/^2 of /);
     await page.getByRole("button", { name: "Select visible scenes" }).click();
     await expect(page.getByRole("status", { name: "Scene selection summary" })).toHaveText("2 selected");
@@ -4654,9 +4660,9 @@ test("GM can bulk duplicate selected prep scenes", async ({ page }) => {
 
   await page.reload();
   await openManageCategory(page, "Scenes");
-  await page.getByRole("textbox", { name: "Scene search" }).fill(`${prefix} A Copy`);
+  await page.getByRole("searchbox", { name: "Scene search" }).fill(`${prefix} A Copy`);
   await expect(sceneTab(page, `${prefix} A Copy`)).toBeVisible();
-  await page.getByRole("textbox", { name: "Scene search" }).fill(`${prefix} B Copy`);
+  await page.getByRole("searchbox", { name: "Scene search" }).fill(`${prefix} B Copy`);
   await expect(sceneTab(page, `${prefix} B Copy`)).toBeVisible();
 });
 
@@ -4676,7 +4682,7 @@ test("failed prep scene duplication leaves no partial copies", async ({ page }) 
 
   await page.reload();
   await openManageCategory(page, "Scenes");
-  await page.getByRole("textbox", { name: "Scene search" }).fill(prefix);
+  await page.getByRole("searchbox", { name: "Scene search" }).fill(prefix);
   await expect(page.getByRole("status", { name: "Scene filter summary" })).toHaveText(/^2 of /);
   await expect(sceneTab(page, `${prefix} A Copy`)).toHaveCount(0);
   await expect(sceneTab(page, `${prefix} B Copy`)).toHaveCount(0);

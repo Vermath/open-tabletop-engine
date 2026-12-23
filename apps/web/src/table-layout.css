@@ -28,51 +28,6 @@
 .topbar .scene-tab small { overflow: hidden; text-overflow: ellipsis; }
 .topbar .scene-tabs :is(button, input):focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 
-/* The board actions and camera dock share the same bottom edge on desktop.
-   Size them to the space left by the inspector, including when it closes. */
-@media (min-width: 1251px) {
-  .table-area:has(> .map-layer-dock[data-collapsed="true"]):has(.scene-canvas-tools) {
-    container: board-controls / inline-size;
-    --camera-space: min(58%, 30rem);
-  }
-  .table-area:has(> .map-layer-dock[data-collapsed="true"] .map-selection-status):has(.scene-canvas-tools) {
-    --camera-space: min(58%, 39rem);
-  }
-}
-@container board-controls (width > 0px) {
-  .table-area > .map-layer-dock[data-collapsed="true"] { max-width: var(--camera-space); }
-  .map-play-surface > .scene-canvas-tools:not(:has(> .foreground-placement-bar)) {
-    flex-wrap: wrap;
-    max-width: calc(100% - var(--camera-space) - 36px);
-  }
-  .table-area:has(.personal-hotbar):has(.scene-canvas-tools) > .map-layer-dock[data-collapsed="true"] { bottom: 63px; }
-}
-@container board-controls (width < 72rem) {
-  .scene-canvas-tools > .ghost-button { width: 40px; min-height: 40px; padding: 0; justify-content: center; }
-  .scene-canvas-tools > .ghost-button > span { display: none; }
-}
-@container board-controls (width < 49rem) {
-  .map-layer-dock[data-collapsed] > .workspace-focus-toggle {
-    width: 40px;
-    min-height: 40px;
-    padding: 0;
-    justify-content: center;
-  }
-  .map-layer-dock[data-collapsed] > .workspace-focus-toggle :is(span, kbd) { display: none; }
-}
-@media (max-height: 685px), (any-pointer: coarse) and (max-height: 850px) {
-  @container board-controls (width > 0px) {
-    /* Leave a column clear for the tall drawing toolbar. */
-    .map-play-surface > .scene-canvas-tools:not(:has(> .foreground-placement-bar)) {
-      left: 116px;
-      max-width: calc(100% - var(--camera-space) - 140px);
-    }
-  }
-}
-@media (any-pointer: coarse) {
-  .map-layer-dock[data-collapsed] > .workspace-focus-toggle { min-width: 44px; min-height: 44px; }
-}
-
 /* Wrap whole launchers before squeezing a review count or a dice label. */
 .live-table-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; }
 .live-table-actions > .deferred-panel-fallback {
@@ -91,27 +46,9 @@
 .live-table-actions .party-roll-control > .primary-button { flex: 1 1 10rem; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .live-table-actions:empty { display: none; }
 @media (max-width: 1099px) {
-  .workspace .topbar > .live-table-actions { grid-column: 1 / -1; }
   .live-table-actions > .deferred-panel-fallback { flex-basis: 44px; min-height: 44px; }
-  .rail-live + .workspace .topbar:has(> .live-table-actions):not(:has(.party-roll-control > .primary-button)) {
-    grid-template-columns: minmax(0, 1fr) auto auto;
-    grid-template-areas: "title rolls actions" "scenes scenes create" "filters filters filters";
-    column-gap: 6px;
-  }
-  .rail-live + .workspace .topbar:not(:has(.party-roll-control > .primary-button)) > .live-table-actions { grid-area: rolls; }
   /* Reserve the heading and inspector when several prompts share the first row. */
   .live-table-actions:has(> .spell-inbox):not(:has(.party-roll-control > .primary-button)) { max-width: calc(100vw - 10rem); }
-  /* Let Token span two cells without making the icon above it as wide. */
-  .rail-live + .workspace .topbar:has(> .quick-create-toggle):not(:has(.party-roll-control > .primary-button)):has(> .live-table-actions) {
-    grid-template-columns: minmax(0, 1fr) auto minmax(0, max-content) max-content;
-    grid-template-areas: "title rolls rolls actions" "scenes scenes create create";
-  }
-  .rail-live + .workspace .topbar:has(> .live-table-actions) > .quick-create-toggle {
-    min-height: 40px;
-    width: 94px;
-    gap: 4px;
-    padding-inline: 4px;
-  }
   .rail-live + .workspace .topbar .live-table-actions :is(.signal-launcher, .table-tools-launcher, .party-roll-control > .ghost-button),
   .rail-live + .workspace .topbar:has(.live-table-actions) .workspace-view-actions .inspector-toggle {
     min-width: 44px;
@@ -119,24 +56,12 @@
     padding-inline: 6px;
     justify-content: center;
   }
-  .rail-live + .workspace .topbar:has(.live-table-actions) .inspector-toggle-label { display: none; }
-  .rail-live + .workspace .topbar:has(.live-table-actions) .workspace-view-actions { justify-self: end; }
-  .rail-live + .workspace .topbar:has(.live-table-actions) .inspector-toggle { width: 44px; }
   .live-table-actions .party-roll-label { position: absolute; height: 1px; width: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .live-table-actions .table-tools-control .table-tools-launcher { max-width: 82px; }
 }
 /* A landscape phone shares the bottom edge between map tools and hotbar
    slots. Keep Layers on the zoom row even with multiple scene folders. */
 @media (min-width: 568px) and (max-width: 900px) and (max-height: 520px) {
-  .rail-live + .workspace:has(> .table-grid[data-inspector-open="false"]) > .topbar:has(> .scene-tabs):not(:has(.quick-create-form:not([hidden]), .party-roll-control > .primary-button)) {
-    grid-template-columns: minmax(144px, 1.2fr) auto auto minmax(80px, 1fr) auto;
-    grid-template-areas: "title rolls actions scenes create";
-    padding: 4px 6px;
-    align-items: center;
-  }
-  .rail-live + .workspace .workspace-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; }
-  .rail-live + .workspace .workspace-heading h1 { flex-basis: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  .rail-live + .workspace .workspace-heading :is(.session-pulse, .scene-visibility-badge) { margin: 0; padding: 0; }
   /* Leave 30px for the copy link, a 5px gap and 1px at the far edge for scroll rounding. */
   .rail-live + .workspace .topbar .scene-tab-wrap { max-width: 100%; }
   .rail-live + .workspace .topbar .scene-tab-wrap:has(+ .workspace-link) { min-width: calc(100% - 36px); }
@@ -145,13 +70,6 @@
   .rail-live + .workspace .topbar .scene-tabs > .workspace-link:last-child { margin-inline-end: 1px; }
   .rail-live + .workspace .topbar .scene-tab { min-height: 44px; }
   .rail-live + .workspace .topbar .scene-tab.active { max-width: none; }
-  /* The second navigation row already names the current campaign. */
-  .rail-live:has(> .campaign-switcher) + .workspace .workspace-heading .eyebrow {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    clip-path: inset(50%);
-  }
   .table-area:has(.personal-hotbar) > .map-layer-dock[data-collapsed="true"] {
     display: flex;
     align-items: center;
@@ -169,45 +87,23 @@
   }
 }
 @media (max-width: 470px) {
-  .rail-live + .workspace .topbar:has(> .live-table-actions),
   .rail-prep + .workspace .topbar { padding: 8px; }
   .rail-prep + .workspace .workspace-view-actions > .inspector-toggle:only-child:not(:has(.inspector-unread-badge)) {
     min-height: 44px;
     max-width: 86px;
     gap: 4px;
   }
-  :is(.rail-live, .rail-prep) + .workspace .workspace-heading { display: flex; flex-wrap: wrap; gap: 3px 8px; align-items: center; }
-  .rail-live + .workspace .workspace-heading {
-    container: room-heading / inline-size;
-    font-size: var(--type-label);
-  }
-  :is(.rail-live, .rail-prep) + .workspace .workspace-heading :is(.eyebrow, h1) { min-width: 0; flex-basis: 100%; margin: 0; }
-  :is(.rail-live, .rail-prep) + .workspace .workspace-heading .session-pulse {
+  .rail-prep + .workspace .workspace-heading { display: flex; flex-wrap: wrap; gap: 3px 8px; align-items: center; }
+  .rail-prep + .workspace .workspace-heading :is(.eyebrow, h1) { min-width: 0; flex-basis: 100%; margin: 0; }
+  .rail-prep + .workspace .workspace-heading .session-pulse {
     margin: 0;
     gap: 4px;
     white-space: normal;
     font-size: var(--type-label);
     overflow-wrap: anywhere;
   }
-  :is(.rail-live, .rail-prep) + .workspace .workspace-heading .session-pulse > span { flex: none; }
-  /* Allow for “Reconnecting · 12 online” beside the 8px dot and 4px gap.
-     Keep the scene badge in place when the connection or count changes. */
-  .rail-live + .workspace .session-pulse[data-connection-state] {
-    min-inline-size: min(100%, calc(11.4em + 12px));
-    font-variant-numeric: tabular-nums;
-  }
-  @container room-heading (width < calc(11.4em + 12px)) {
-    .rail-live + .workspace .session-pulse[data-connection-state] {
-      min-inline-size: min(100%, 8em);
-      max-inline-size: 8em;
-      min-block-size: 2lh;
-      text-wrap: balance;
-    }
-  }
-  :is(.rail-live, .rail-prep) + .workspace .scene-visibility-badge { margin: 0; padding: 0; max-width: 100%; }
-  .rail-live + .workspace .topbar .live-table-actions { gap: 4px; }
-  .rail-live + .workspace .topbar .inspector-toggle .inspector-unread-badge { position: absolute; inset: auto 2px -6px; }
-  .rail-live + .workspace .topbar .inspector-toggle { position: relative; }
+  .rail-prep + .workspace .workspace-heading .session-pulse > span { flex: none; }
+  .rail-prep + .workspace .scene-visibility-badge { margin: 0; padding: 0; max-width: 100%; }
 }
 .map-layer-content { display: contents; }
 @media (max-width: 900px) {
@@ -264,23 +160,6 @@
   .map-layer-dock > .map-layer-dock-toggle > svg:last-child { display: none; }
 }
 @media (min-width: 1100px) {
-  .shell:not([data-table-focus]) .rail-live + .workspace .topbar:has(> .live-table-actions) {
-    grid-template-areas: "title scenes rolls actions create";
-    /* Let the scene strip absorb changes in button widths as tools load. */
-    grid-template-columns: minmax(200px, 24%) minmax(80px, 1fr) auto auto auto;
-    column-gap: 10px;
-  }
-  /* Keep the visibility badge on the same row through a connection change.
-     Reserve room for “Reconnecting” and a two-digit participant count. */
-  .rail-live + .workspace .workspace-heading .session-pulse[data-connection-state] {
-    min-inline-size: min(100%, 13em);
-    font-variant-numeric: tabular-nums;
-  }
-  .rail-live + .workspace .workspace-heading .scene-visibility-badge { padding-inline: 0; }
-  .rail-live + .workspace .topbar > .live-table-actions {
-    grid-area: rolls;
-    max-width: 28rem;
-  }
   .workspace .workspace-scene-tools .scene-management-disclosure[open] { margin-block: 0; }
   .workspace .topbar .scene-management-disclosure[open] .workspace-scene-filter-panel { padding: 6px 8px; margin-top: 4px; }
 }

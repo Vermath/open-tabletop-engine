@@ -217,6 +217,11 @@ export function CombatSetupDialog(props: {
           <div className="combat-setup-validation" role={submitError ? "alert" : "status"} aria-live="polite">
             {submitError || validation.error || t("Participants and initiative are ready.")}
           </div>
+          {characterScope && !rollCharacterInitiative && !validation.submission && selectedTokenIds.length > 0 && (
+            <button className="ghost-button" type="button" disabled={submitting} onClick={() => { setSubmitError(""); setRollCharactersFor(characterScope); }}>
+              <Dices size={15} /> {t("Roll for characters")}
+            </button>
+          )}
           <button className="primary-button" type="button" disabled={submitting || !validation.submission} onClick={() => void submit()}>
             <Swords size={15} /> {submitting ? t("Starting…") : t("Start combat ({0})", selectedTokenIds.length)}
           </button>

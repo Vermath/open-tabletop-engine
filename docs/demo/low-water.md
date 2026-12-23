@@ -10,8 +10,8 @@ For a new level 1 character in your own campaign, skip to the twelve editable pl
 
 On a [local table](../deployment/self-hosting.md#run-a-persistent-local-table), run `pnpm table` after installing dependencies. Open the printed address and create the owner account and first campaign if needed. For a solo rehearsal you can play all four heroes as GM. The default local address works on the host computer only.
 
-- In `Manage → Archives`, choose `New independent campaign` under Destination. Click `Choose archive to review` and open `low-water.ottx.json`. From GitHub, use the file’s Download raw file button to save the JSON.
-- Check the title and destination in the preview. Choose `Apply reviewed import`. Your original campaign stays in the switcher. Import again to start a fresh run.
+- In `Manage → Archives`, choose `Start a new campaign from it` under “What should happen?”. Click `Choose a file` and open `low-water.ottx.json`. From GitHub, use the file’s Download raw file button to save the JSON.
+- Check the title and destination in the preview. Choose `Import`. Your original campaign stays in the switcher. Import again to start a fresh run.
 - For a group, use `Manage → People` to [invite each player](../dogfood/invite-session-guide.md) to the new campaign. Choose the Player role. In `Live Table → Choose your character` each player claims one hero and the matching map piece. The GM can run the remaining heroes.
 - In Journal, read `The pilot’s card` aloud. Players can open `Four hands on deck` for suggested first moves. The GM has two more entries with the check for freeing the bell, monster abilities and both endings.
 

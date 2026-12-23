@@ -40,6 +40,9 @@ interface ArchivePanelData {
 }
 
 /** Transfers, retries and rollback reviews survive leaving the Archives tab. */
+/** The only file format and privacy level the server offers. */
+const archiveExportVersion = "0.2.0", archiveRedactionMode = "portable";
+
 export function useCampaignArchives(options: CampaignArchiveOptions) {
   const {
     snapshotRef, snapshotReady, campaignId, selectedCampaign, canManageArchives,
@@ -60,8 +63,6 @@ export function useCampaignArchives(options: CampaignArchiveOptions) {
   const [archiveExportScope, setArchiveExportScope] = useState<ArchiveExportScope>("campaign");
   const [archiveExportWorldId, setArchiveExportWorldId] = useState("");
   const [archiveExportCollections, setArchiveExportCollections] = useState<ArchiveExportCollection[]>(["actors", "items", "journals", "handouts"]);
-  const [archiveExportVersion, setArchiveExportVersion] = useState<ArchiveExportVersion>("0.2.0");
-  const [archiveRedactionMode, setArchiveRedactionMode] = useState<ArchiveRedactionMode>("portable");
   const [archiveExportStatus, setArchiveExportStatus] = useState("No archive exported this session");
   const [archiveTransfer, setArchiveTransfer] = useState<ArchiveTransferState>();
   const archiveTransferAbortRef = useRef<AbortController | null>(null);
@@ -198,8 +199,8 @@ export function useCampaignArchives(options: CampaignArchiveOptions) {
   function archiveExportParams() {
     const params = new URLSearchParams({
       scope: archiveExportScope,
-      version: archiveExportVersion,
-      redaction: archiveRedactionMode
+      version: archiveExportVersion satisfies ArchiveExportVersion,
+      redaction: archiveRedactionMode satisfies ArchiveRedactionMode
     });
     if (archiveExportScope === "world") params.set("scopeId", archiveExportWorldId);
     if (archiveExportScope === "selected_collections") params.set("collections", archiveExportCollections.join(","));
@@ -214,7 +215,7 @@ export function useCampaignArchives(options: CampaignArchiveOptions) {
     const fileName = `${safeCampaignName}-${scopeLabel}.ottx`;
     const controller = new AbortController();
     archiveTransferAbortRef.current = controller;
-    setArchiveExportStatus("Choose where to save the large archive");
+    setArchiveExportStatus("Choose where to save it");
     setArchiveTransfer({ direction: "export", phase: "choosing", fileName, loadedBytes: 0 });
     try {
       const result = await downloadCampaignArchiveStream({
@@ -232,7 +233,7 @@ export function useCampaignArchives(options: CampaignArchiveOptions) {
       });
       if (!active()) return;
       setArchiveTransfer({ direction: "export", phase: "complete", fileName, loadedBytes: result.bytesWritten, totalBytes: result.bytesWritten });
-      setArchiveExportStatus(`${scopeLabel} archive streamed directly to disk as ${archiveExportVersion}`);
+      setArchiveExportStatus(`Saved ${fileName}`);
     } catch (error) {
       if (!active()) return;
       const cancelled = isArchiveTransferAbort(error);
@@ -250,16 +251,17 @@ export function useCampaignArchives(options: CampaignArchiveOptions) {
     archiveTransferAbortRef.current = controller;
     setJsonBusy(true);
     setArchiveTransfer(undefined);
-    setArchiveExportStatus(report ? "Preparing issue report" : "Preparing small JSON archive export");
+    setArchiveExportStatus(report ? "Preparing issue report" : "Preparing your file");
     try {
       const endpoint = report ? "dogfood-report-bundle" : "export?" + archiveExportParams().toString();
       const data = await apiGet<object>(`/api/v1/campaigns/${campaignId}/${endpoint}`, { signal: controller.signal });
       if (!active() || controller.signal.aborted) return;
       const label = archiveExportScopeLabel();
       const suffix = report ? "dogfood-report-bundle.json" : label + ".ottx.json";
-      downloadJson((selectedCampaign?.name ?? "campaign") + "-" + suffix, data);
-      setArchiveExportStatus(report ? "Dogfood report bundle exported" : `${label} archive exported as legacy JSON ${archiveExportVersion}`);
-      if (report) setStatus("Dogfood report bundle exported");
+      const fileName = (selectedCampaign?.name ?? "campaign") + "-" + suffix;
+      downloadJson(fileName, data);
+      setArchiveExportStatus(report ? "Problem report downloaded" : `Saved ${fileName}`);
+      if (report) setStatus("Problem report downloaded");
     } finally {
       if (archiveTransferAbortRef.current === controller) archiveTransferAbortRef.current = null;
       if (active()) setJsonBusy(false);
@@ -287,21 +289,14 @@ export function useCampaignArchives(options: CampaignArchiveOptions) {
           scope={archiveExportScope}
           worldId={archiveExportWorldId}
           collections={archiveExportCollections}
-          version={archiveExportVersion}
-          redaction={archiveRedactionMode}
           status={archiveExportStatus}
           busy={archiveTransferBusy}
           onScopeChange={setArchiveExportScope}
           onWorldChange={setArchiveExportWorldId}
           onCollectionChange={updateArchiveExportCollection}
-          onVersionChange={setArchiveExportVersion}
-          onRedactionChange={setArchiveRedactionMode}
           onStreamExport={() => void exportCampaignStream().catch((error) => { if (active()) reportError(error); })}
           onJsonExport={() => void exportJson().catch((error) => { if (active()) setArchiveExportStatus(error instanceof Error ? error.message : String(error)); })}
         />
-        <button className="ghost-button" disabled={archiveTransferBusy} onClick={() => exportJson(true).catch((error) => { if (active()) reportError(error); })} title="Download a redacted issue report bundle">
-          <Download size={16} /> Report Bundle
-        </button>
         <ArchiveTransferProgress state={archiveTransfer} onCancel={cancelArchiveTransfer} />
         <LazyArchiveImportWizard {...importer} transferBusy={archiveTransferBusy}>
           <ArchiveImportRecovery
@@ -318,6 +313,12 @@ export function useCampaignArchives(options: CampaignArchiveOptions) {
             onRollback={(operationId) => void rollbackArchiveImport(operationId).catch((error) => { if (active()) reportError(error); })}
           />
         </LazyArchiveImportWizard>
+        <section className="archive-report" aria-label="Problem report">
+          <p>Found a bug? This file describes your campaign's setup without its private text, to attach to a report.</p>
+        <button className="ghost-button" disabled={archiveTransferBusy} onClick={() => exportJson(true).catch((error) => { if (active()) reportError(error); })} title="Download a redacted issue report bundle">
+          <Download size={16} /> Download problem report
+        </button>
+        </section>
       </DeferredPanel>
     );
   }

@@ -24,7 +24,7 @@ export function SceneSettingsForm(props: {
     }
   }
 
-  return <form className="account-box" aria-label={`Edit scene ${props.sceneName}`} aria-busy={saving} onSubmit={submit}>
+  return <form className="account-box scene-settings" aria-label={`Edit scene ${props.sceneName}`} aria-busy={saving} onSubmit={submit}>
     <fieldset disabled={saving} style={{ display: "contents" }}>{props.children}</fieldset>
   </form>;
 }

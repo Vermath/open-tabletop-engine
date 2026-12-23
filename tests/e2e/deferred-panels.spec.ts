@@ -48,7 +48,8 @@ test("a deferred workspace reports loading, survives one chunk failure, and relo
 
   await openServerAdmin(page);
   await expect(page.locator(".admin-panel")).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByRole("region", { name: "Production readiness" })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole("region", { name: "Server health" })).toBeVisible({ timeout: 20_000 });
   expect(adminReads).toBeGreaterThan(0);
-  await expect(page.getByText("Demo GM", { exact: true }).first()).toBeVisible();
+  await page.getByRole("navigation", { name: "Server areas" }).getByRole("button", { name: /People & sign-in/ }).click();
+  await expect(page.getByRole("heading", { name: "Demo GM", exact: true }).filter({ visible: true }).first()).toBeVisible();
 });

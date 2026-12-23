@@ -11,7 +11,7 @@
 - Confirm the file is JSON and has `format: "ottx"`.
 - Supported archive versions are `0.1.0` and `0.2.0`.
 - Retry import after exporting a fresh backup.
-- File an issue with the redacted Report Bundle if the campaign still opens but import failed.
+- File an issue with the redacted problem report if the campaign still opens but import failed.
 
 ## Missing Player Content
 
@@ -23,4 +23,4 @@
 
 - Preview again if the imported body was malformed.
 - Roll back before deleting an applied import.
-- Do not paste proprietary source content into GitHub issues; attach the redacted Report Bundle instead.
+- Do not paste proprietary source content into GitHub issues; attach the redacted problem report instead.

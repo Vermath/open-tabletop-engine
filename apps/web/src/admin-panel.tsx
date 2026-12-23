@@ -4,11 +4,14 @@ import { Activity, Check, Download, KeyRound, Mail, RefreshCw, RotateCcw, Send, 
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { apiGet, apiPost, type AdminAuthConnectionTestResult, type AdminJob, type AdminJobAlertResult, type AdminOperationalRetentionPlan, type AdminOperationalRetentionRecordClass, type AdminPluginReviewInfo, type AdminScimGroupRoleMapping, type AdminScimGroupRoleMappingInput, type AdminSessionInfo, type AdminSnapshot, type AdminStorageBackupResult, type AdminStorageRestoreDrillResult, type AdminStorageRestoreResult, type AdminUserInfo, type OrganizationMemberInfo, type PluginReviewStatus, type SystemRuntimeInfo } from "./api.js";
 import { identityProviderSetupGuides } from "./admin-data.js";
+import { AdminAreaTabs, AdminHealth, type AdminArea, type AdminCheck } from "./admin-health.js";
+import { adminReason, adminReasonText } from "./admin-reasons.js";
+import "./admin-health.css";
 import { AdminWorkspaceDefaults } from "./admin-workspace-defaults.js";
 import { scimMappingLabel } from "./admin-panel-utils.js";
 import type { AdminRefresh } from "./admin-maintenance.js";
 import { MetricTile } from "./metric-tile.js";
-import { downloadJson, errorMessage, formatAdminList, formatCost, formatDateTime, formatDuration, formatDurationSeconds, formatNumber, formatPercent, formatStorageBytes, jobStatusClass, readinessStatusClass, recordValue, registryHostLabel, stringValue, titleCaseLabel } from "./sheet-format.js";
+import { downloadJson, errorMessage, formatAdminList, formatCost, formatDateTime, formatDuration, formatDurationSeconds, formatNumber, formatPercent, formatStorageBytes, jobStatusClass, recordValue, registryHostLabel, stringValue, titleCaseLabel } from "./sheet-format.js";
 
 interface AdminWorkspaceRequest {
   epoch: number;
@@ -98,6 +101,8 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
   const workspaceDefaults = props.workspaceDefaults;
   const workspaceSystemOptions = [...new Set(["dnd-5e-srd", ...props.systems.map((system) => system.id), ...props.campaigns.map((campaign) => campaign.defaultSystemId), workspaceDefaults?.defaultSystemId].filter((systemId): systemId is string => Boolean(systemId)))];
   const [scimCampaignId, setScimCampaignId] = useState(defaultScimCampaignId);
+  const [area, setArea] = useState<AdminArea>("health");
+  const panelRef = useRef<HTMLDivElement>(null);
   const [scimRole, setScimRole] = useState<ScimAssignableRole>("player");
   const [scimMatchType, setScimMatchType] = useState<"groupDisplayName" | "groupExternalId" | "groupId">("groupDisplayName");
   const [scimGroupValue, setScimGroupValue] = useState("");
@@ -106,7 +111,7 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
   const [organizationMemberStatus, setOrganizationMemberStatus] = useState("No organization member changes this session");
   const [authConnectionTest, setAuthConnectionTest] = useState<AdminAuthConnectionTestResult>();
   const [authConnectionTestStatus, setAuthConnectionTestStatus] = useState("No auth connection test run");
-  const [storageBackupStatus, setStorageBackupStatus] = useState("No storage backup run");
+  const [storageBackupStatus, setStorageBackupStatus] = useState("");
   const [storageBackupBusy, setStorageBackupBusy] = useState(false);
   const [storageBackupDrillTarget, setStorageBackupDrillTarget] = useState<AdminStorageBackupResult>();
   const [storageRestoreDrill, setStorageRestoreDrill] = useState<AdminStorageRestoreDrillResult>();
@@ -140,7 +145,7 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
     setOrganizationMemberStatus("No organization member changes this session");
     setAuthConnectionTest(undefined);
     setAuthConnectionTestStatus("No auth connection test run");
-    setStorageBackupStatus("No storage backup run");
+    setStorageBackupStatus("");
     setStorageBackupBusy(false);
     setStorageBackupDrillTarget(undefined);
     setStorageRestoreDrill(undefined);
@@ -186,6 +191,11 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
     }
   }
 
+  function openArea(next: AdminArea) {
+    setArea(next);
+    panelRef.current?.closest(".manage-panel, .manage-workspace, main")?.scrollTo?.({ top: 0 });
+  }
+
   async function submitOrganizationMember() {
     const email = organizationMemberEmail.trim();
     if (!email) return;
@@ -198,82 +208,18 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
       }
     );
   }
-  const readinessChecks: Array<{ label: string; status: "ready" | "action" | "missing"; detail: string; playbook: string; proof: string }> = [
-    {
-      label: "Auth operations",
-      status: !authOperations ? "missing" : authOperations.actionRequired ? "action" : "ready",
-      detail: !authOperations ? "not loaded" : authOperations.actionReasons.length > 0 ? authOperations.actionReasons.join(", ") : "sessions, identity, email, and enterprise setup loaded",
-      playbook: "Run redacted OIDC and SCIM connection tests, then clear invalid auth config, stale sessions, and pending email remediations from the Auth Operations section.",
-      proof: "Connection checks report ready or blocked with expected missing variables, and auth remediation queues are empty or assigned."
-    },
-    {
-      label: "SQLite storage",
-      status: !storageOperations ? "missing" : storageOperations.actionRequired ? "action" : "ready",
-      detail: !storageOperations ? "not loaded" : storageOperations.actionReasons.length > 0 ? storageOperations.actionReasons.join(", ") : `${formatNumber(storageOperations.records?.total)} records checked`,
-      playbook: "Create a backup, run a restore drill, confirm required indexes and integrity, and queue a storage backup or drill job when work should run through workers.",
-      proof: "Latest backup is present, restore drill passes, integrity is ok, and any queued storage job appears in the Job Ledger."
-    },
-    {
-      label: "Job ledger",
-      status: !jobOperations ? "missing" : jobOperations.actionRequired ? "action" : "ready",
-      detail: !jobOperations ? "not loaded" : jobOperations.actionReasons.length > 0 ? jobOperations.actionReasons.join(", ") : `${formatNumber(jobOperations.totals.totalCount)} jobs observed`,
-      playbook: "Dry-run the job alert, inspect stale queued work, expired leases, stale heartbeats, and retry exhaustion, then retry or cancel affected jobs.",
-      proof: "Job alert dry-run returns redacted output, no unassigned stale work remains, and retryable failures have an owner action."
-    },
-    {
-      label: "Asset storage",
-      status: !assetStorage ? "missing" : assetStorage.operations.actionRequired ? "action" : "ready",
-      detail: !assetStorage ? "not loaded" : assetStorage.operations.actionReasons.length > 0 ? assetStorage.operations.actionReasons.join(", ") : `${formatNumber(assetStorage.assetCount)} assets tracked`,
-      playbook: "Review quota pressure, delivery warnings, provider spread, and largest cleanup candidates before archiving or restoring campaign assets.",
-      proof: "Delivery diagnostics expose no blocking action reasons and quota guidance names an acceptable next action."
-    },
-    {
-      label: "Asset integrity",
-      status: !assetIntegrity ? "missing" : assetIntegrity.actionRequired > 0 ? "action" : "ready",
-      detail: !assetIntegrity ? "not loaded" : assetIntegrity.actionReasons.length > 0 ? assetIntegrity.actionReasons.join(", ") : `${formatNumber(assetIntegrity.verified)} verified`,
-      playbook: "Run cleanup, migration, quarantine, or CDN purge actions for affected managed assets and preserve integrity failure samples for incident review.",
-      proof: "Integrity remediation count drops to zero or every remaining failure is quarantined with an audit row."
-    },
-    {
-      label: "Rendering readiness",
-      status: !renderingOperations ? "missing" : renderingOperations.actionRequired ? "action" : "ready",
-      detail: !renderingOperations ? "not loaded" : renderingOperations.actionReasons.length > 0 ? renderingOperations.actionReasons.join(", ") : `${formatNumber(renderingOperations.totals.sceneCount)} scenes checked`,
-      playbook: "Inspect scenes missing background, grid, fog, wall, light, or annotation coverage and repair the active-session scenes first.",
-      proof: "Rendering remediation queue is empty or only contains accepted demo-depth gaps."
-    },
-    {
-      label: "Rules systems",
-      status: !systemOperations ? "missing" : systemOperations.productionReadiness.actionRequired || productionGapTotal > 0 ? "action" : "ready",
-      detail: !systemOperations ? "not loaded" : productionGapTotal > 0 ? `${formatNumber(productionGapTotal)} production gaps` : `${systemOperations.productionReadiness.primarySystemId} primary`,
-      playbook: "Resolve primary-system production gaps, promotion blockers, and compendium depth warnings before enabling the system for a v1 table.",
-      proof: "Primary system has no critical promotion blockers and production-gap counts are accepted or closed."
-    },
-    {
-      label: "AI operations",
-      status: !aiOperations ? "missing" : aiOperations.actionRequired ? "action" : "ready",
-      detail: !aiOperations ? "not loaded" : aiOperations.actionReasons.length > 0 ? aiOperations.actionReasons.join(", ") : `${formatNumber(aiOperations.totals.threadCount)} threads observed`,
-      playbook: "Replay failed provider threads, retry safe failed tool calls, reject stale proposals, and verify AI changes still enter as reviewable proposals.",
-      proof: "No stale apply-ready or failed retryable AI work remains without a GM-visible recovery action."
-    },
-    {
-      label: "Plugin marketplace",
-      status: !pluginOperations ? "missing" : pluginOperations.actionRequired ? "action" : "ready",
-      detail: !pluginOperations ? "not loaded" : pluginOperations.actionReasons.length > 0 ? pluginOperations.actionReasons.join(", ") : `${formatNumber(pluginOperations.totals.packageCount)} packages inventoried`,
-      playbook: "Sync configured registries, review pending package versions, reject unsafe packages, and resolve permission or core-compatibility drift.",
-      proof: "Marketplace review backlog is below policy threshold and blocked or tampered packages cannot install."
-    },
-    {
-      label: "Audit export",
-      status: !props.admin ? "missing" : props.admin.audit.summary.actionRequired ? "action" : "ready",
-      detail: !props.admin ? "not loaded" : props.admin.audit.summary.actionReasons.length > 0 ? props.admin.audit.summary.actionReasons.join(", ") : `${formatNumber(props.admin.audit.count)} audit rows available`,
-      playbook: "Filter audit rows for the target action or actor, export redacted JSON, and attach the export to upgrade, restore, or incident notes.",
-      proof: "Redacted audit export succeeds and includes the relevant admin action without leaking secrets."
-    }
+  const healthChecks: AdminCheck[] = [
+    { label: "Sign-in", area: "people", loaded: Boolean(authOperations), codes: authOperations?.actionReasons ?? [], summary: `${formatNumber(authOperations?.users.activeUserCount)} active accounts` },
+    { label: "Campaign data", area: "storage", loaded: Boolean(storageOperations), codes: storageOperations?.actionReasons ?? [], summary: `${formatNumber(storageOperations?.records?.total)} records, backed up` },
+    { label: "Background work", area: "work", loaded: Boolean(jobOperations), codes: jobOperations?.actionReasons ?? [], summary: jobOperations?.totals.totalCount ? `${formatNumber(jobOperations.totals.totalCount)} jobs, none stuck` : "Nothing waiting" },
+    { label: "File storage", area: "storage", loaded: Boolean(assetStorage), codes: assetStorage?.operations.actionReasons ?? [], summary: `${formatNumber(assetStorage?.assetCount)} files` },
+    { label: "Uploaded files", area: "storage", loaded: Boolean(assetIntegrity), codes: assetIntegrity?.actionReasons ?? [], summary: `${formatNumber(assetIntegrity?.verified)} checked and intact` },
+    { label: "Scenes", area: "content", loaded: Boolean(renderingOperations), codes: renderingOperations?.actionReasons ?? [], summary: `${formatNumber(renderingOperations?.totals.sceneCount)} scenes checked` },
+    { label: "Rules systems", area: "content", loaded: Boolean(systemOperations), codes: systemOperations && (systemOperations.productionReadiness.actionRequired || productionGapTotal > 0) ? ["system_content_issues"] : [], summary: "All content loaded" },
+    { label: "AI", area: "ai", loaded: Boolean(aiOperations), codes: aiOperations?.actionReasons ?? [], summary: aiOperations?.totals.threadCount ? `${formatNumber(aiOperations.totals.threadCount)} chats` : "No chats yet" },
+    { label: "Plugins", area: "plugins", loaded: Boolean(pluginOperations), codes: pluginOperations?.actionReasons ?? [], summary: `${formatNumber(pluginOperations?.totals.packageCount)} available` },
+    { label: "Activity log", area: "log", loaded: Boolean(props.admin), codes: props.admin?.audit.summary.actionReasons ?? [], summary: `${formatNumber(props.admin?.audit.count)} recent entries` }
   ];
-  const readinessReadyCount = readinessChecks.filter((check) => check.status === "ready").length;
-  const readinessActionCount = readinessChecks.filter((check) => check.status === "action").length;
-  const readinessMissingCount = readinessChecks.filter((check) => check.status === "missing").length;
-  const readinessStatus = readinessActionCount > 0 ? "action" : readinessMissingCount > 0 ? "missing" : "ready";
 
   useEffect(() => {
     if (!scimCampaignId && defaultScimCampaignId) setScimCampaignId(defaultScimCampaignId);
@@ -391,7 +337,7 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
           setStorageRestoreDrill(result);
           setStorageBackupStatus(result.status === "passed"
             ? result.actionRequired
-              ? `Database restore drill passed, but recovery point needs action: ${result.actionReasons.join(", ")}`
+              ? `Database restore drill passed, but recovery point needs action: ${adminReasonText(result.actionReasons)}`
               : `Paired restore drill passed: ${formatNumber(result.recordCount)} records checked`
             : `Restore drill failed: ${result.error ?? "unknown error"}`);
         }
@@ -534,54 +480,243 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
 
   const diagnostics = (
     <fieldset className="admin-results" disabled={loading || failed} aria-busy={loading}>
-      {!failed && !loading && <section className="admin-section production-readiness" aria-label="Production readiness">
+      {!failed && !loading && <AdminAreaTabs area={area} checks={healthChecks} onSelect={openArea} />}
+      {!failed && !loading && <div className="admin-area" hidden={area !== "health"}><AdminHealth checks={healthChecks} onOpen={openArea} /></div>}
+      <div className="admin-area" hidden={!failed && area !== "people"}>
+
+      <section className="admin-section" aria-label="Admin users">
         <div className="operator-heading">
-          <div>
-            <div className="section-title">Production Readiness</div>
-            <p>{formatNumber(readinessReadyCount)} ready - {formatNumber(readinessActionCount)} action - {formatNumber(readinessMissingCount)} missing</p>
+          <div className="section-title">People</div>
+          <strong>{users.length}</strong>
+        </div>
+        {users.length > 0 && (
+          <details className="admin-numbers"><summary>Details</summary><div className="metric-grid">
+            <MetricTile label="Admin Users" value={formatNumber(users.length)} />
+            <MetricTile label="Disabled Users" value={formatNumber(disabledAdminUserCount)} />
+            <MetricTile label="Reset Required Users" value={formatNumber(resetRequiredAdminUserCount)} />
+            <MetricTile label="Users With Sessions" value={formatNumber(sessionBearingAdminUserCount)} />
+            <MetricTile label="Linked Identity Users" value={formatNumber(identityLinkedAdminUserCount)} />
+            <MetricTile label="User Sessions" value={formatNumber(users.reduce((total, user) => total + user.sessionCount, 0))} />
+            <MetricTile label="User Memberships" value={formatNumber(users.reduce((total, user) => total + user.membershipCount, 0))} />
+            <MetricTile label="User Identities" value={formatNumber(users.reduce((total, user) => total + user.identityCount, 0))} />
+          </div></details>
+        )}
+        {users.length === 0 ? (
+          <div className="empty-state compact">No admin user data loaded.</div>
+        ) : (
+          users.map((user) => (
+            <article className="operator-item admin-item" key={user.id}>
+              <div className="operator-row">
+                <span className={`status-pill ${user.disabled ? "failed" : "completed"}`}>{user.disabled ? "disabled" : "active"}</span>
+                <strong>{user.sessionCount} sessions</strong>
+              </div>
+              <h3>{user.displayName}</h3>
+              <p>{user.email ?? "No email"} - {user.id}</p>
+              <div className="admin-meta">
+                <span>{user.membershipCount} memberships</span>
+                <span>{user.identityCount} identities</span>
+                <span>{user.passwordResetRequired ? "reset required" : "password current"}</span>
+              </div>
+              <div className="admin-actions">
+                <button className="ghost-button" title="Issue password reset email" onClick={() => props.onIssueReset(user).catch(console.error)} disabled={!user.email || user.disabled}>
+                  <Mail size={14} /> Send reset email
+                </button>
+                <button className="ghost-button" title="Require password reset at next login" onClick={() => props.onRequireReset(user).catch(console.error)} disabled={user.disabled}>
+                  <KeyRound size={14} /> Require new password
+                </button>
+                {user.disabled ? (
+                  <button className="ghost-button" title="Enable account" onClick={() => props.onEnableUser(user).catch(console.error)}>
+                    <Check size={14} /> Enable
+                  </button>
+                ) : (
+                  <button className="ghost-button" title={user.id === props.currentUserId ? "Admins cannot disable their current account" : "Disable account"} onClick={() => props.onDisableUser(user).catch(console.error)} disabled={user.id === props.currentUserId}>
+                    <UserX size={14} /> Disable
+                  </button>
+                )}
+                <button className="ghost-button" title="Revoke all user sessions" onClick={() => props.onRevokeUserSessions(user).catch(console.error)} disabled={user.sessionCount === 0}>
+                  <RefreshCw size={14} /> Sign out everywhere
+                </button>
+              </div>
+            </article>
+          ))
+        )}
+      </section>
+
+      <section className="admin-section" aria-label="Organization members">
+        <div className="operator-heading">
+          <div className="section-title">Workspace members</div>
+          <strong>{organizationMembers.length} members</strong>
+        </div>
+        <details className="admin-numbers"><summary>Details</summary><div className="metric-grid">
+          <MetricTile label="Organization Members" value={formatNumber(organizationMembers.length)} />
+          <MetricTile label="Organization Admins" value={formatNumber(organizationAdminCount)} />
+          <MetricTile label="Current Role" value={organizationCurrentUser?.role ?? "none"} />
+          <MetricTile label="Workspace Owner" value={workspaceDefaults?.ownerUserId === props.currentUserId ? "you" : workspaceDefaults?.ownerUserId ?? "unknown"} />
+        </div></details>
+        <form
+          className="operator-item admin-item admin-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            submitOrganizationMember().catch((error) => setOrganizationMemberStatus(error instanceof Error ? error.message : String(error)));
+          }}
+        >
+          <div className="operator-row">
+            <span>Existing user access</span>
+            <strong>{workspaceDefaults?.id ?? "organization workspace"}</strong>
           </div>
-          <span className={readinessStatusClass(readinessStatus)}>{readinessStatus === "ready" ? "ready" : readinessStatus === "missing" ? "loading" : "action required"}</span>
+          <div className="admin-form-grid">
+            <label>
+              <span>User email</span>
+              <input aria-label="Organization member email" type="email" value={organizationMemberEmail} placeholder="player@example.com" onChange={(event) => setOrganizationMemberEmail(event.target.value)} />
+            </label>
+            <label>
+              <span>Role</span>
+              <select aria-label="Organization member role" value={organizationMemberRole} onChange={(event) => setOrganizationMemberRole(event.target.value as Exclude<OrganizationMemberRole, "owner">)}>
+                <option value="member">Member</option>
+                <option value="admin">Admin</option>
+              </select>
+            </label>
+          </div>
+          <p className="admin-status">{organizationMemberStatus}</p>
+          <button className="ghost-button wide" type="submit" disabled={!organizationMemberEmail.trim()}>
+            <UserPlus size={14} /> Add organization member
+          </button>
+        </form>
+        {organizationMembers.length === 0 ? (
+          <div className="empty-state compact">No organization members loaded.</div>
+        ) : (
+          organizationMembers.map((member) => (
+            <article className="operator-item admin-item" key={member.id}>
+              <div className="operator-row">
+                <span className={`status-pill ${member.role === "member" ? "running" : "completed"}`}>{member.role}</span>
+                <strong>{member.user.id === props.currentUserId ? "current user" : member.user.id}</strong>
+              </div>
+              <h3>{member.user.displayName}</h3>
+              <p>{member.user.email ?? "No email"} - {member.organizationId}</p>
+              <div className="admin-meta">
+                <span>created {formatDateTime(member.createdAt)}</span>
+                <span>updated {formatDateTime(member.updatedAt)}</span>
+              </div>
+              {member.role === "owner" ? (
+                <div className="admin-meta">
+                  <span>Owner role is protected</span>
+                </div>
+              ) : (
+                <div className="admin-actions">
+                  <select aria-label={`Organization member role for ${member.user.displayName}`} value={member.role} onChange={(event) => {
+                    const role = event.target.value as Exclude<OrganizationMemberRole, "owner">;
+                    props.onUpdateOrganizationMember(member, role)
+                      .then(() => setOrganizationMemberStatus(`Organization member ${member.user.displayName} saved as ${role}`))
+                      .catch((error) => setOrganizationMemberStatus(error instanceof Error ? error.message : String(error)));
+                  }}>
+                    <option value="member">Member</option>
+                    <option value="admin">Admin</option>
+                  </select>
+                  <button className="ghost-button danger-button" type="button" disabled={member.userId === props.currentUserId} onClick={() => {
+                    props.onRemoveOrganizationMember(member)
+                      .then(() => setOrganizationMemberStatus(`Organization member ${member.user.displayName} removed`))
+                      .catch((error) => setOrganizationMemberStatus(error instanceof Error ? error.message : String(error)));
+                  }} title={member.userId === props.currentUserId ? "Current user cannot be removed from this panel" : "Remove organization member"}>
+                    <UserX size={14} /> Remove member
+                  </button>
+                </div>
+              )}
+            </article>
+          ))
+        )}
+      </section>
+
+      <AdminWorkspaceDefaults
+        key={JSON.stringify([props.workspaceKey, workspaceDefaults?.id])}
+        workspace={workspaceDefaults}
+        systemOptions={workspaceSystemOptions}
+        onSave={props.onUpdateWorkspaceDefaults}
+      />
+
+      <section className="admin-section" aria-label="Active sessions">
+        <div className="operator-heading">
+          <div className="section-title">Signed-in devices</div>
+          <strong>{sessions.length}</strong>
         </div>
-        <div className="metric-grid readiness-metrics">
-          <MetricTile label="Ready Checks" value={formatNumber(readinessReadyCount)} />
-          <MetricTile label="Action Checks" value={formatNumber(readinessActionCount)} />
-          <MetricTile label="Missing Checks" value={formatNumber(readinessMissingCount)} />
-          <MetricTile label="Total Checks" value={formatNumber(readinessChecks.length)} />
+        {sessions.length > 0 && (
+          <details className="admin-numbers"><summary>Details</summary><div className="metric-grid">
+            <MetricTile label="Loaded Sessions" value={formatNumber(sessions.length)} />
+            <MetricTile label="Session Users" value={formatNumber(new Set(sessions.map((session) => session.user.id)).size)} />
+            <MetricTile label="Expiring Soon" value={formatNumber(expiringSoonSessionCount)} />
+            <MetricTile label="Oldest Activity" value={oldestSessionLastSeenAt ? formatDateTime(oldestSessionLastSeenAt) : "none"} />
+            <MetricTile label="Newest Activity" value={newestSessionLastSeenAt ? formatDateTime(newestSessionLastSeenAt) : "none"} />
+          </div></details>
+        )}
+        {sessions.length === 0 ? (
+          <div className="empty-state compact">No active sessions.</div>
+        ) : (
+          sessions.slice(0, 8).map((session) => (
+            <article className="operator-item admin-item" key={session.id}>
+              <div className="operator-row">
+                <span>{session.user.displayName}</span>
+                <strong>{formatDateTime(session.lastSeenAt)}</strong>
+              </div>
+              <p>{session.id} - expires {formatDateTime(session.expiresAt)}</p>
+              <button className="ghost-button" title="Revoke session" onClick={() => props.onRevokeSession(session).catch(console.error)}>
+                <UserX size={14} /> Revoke session
+              </button>
+            </article>
+          ))
+        )}
+      </section>
+
+      <section className="admin-section" aria-label="Email outbox">
+        <div className="operator-heading">
+          <div className="section-title">Emails sent</div>
+          <strong>{emails.length}</strong>
         </div>
-        <div className="readiness-checklist" aria-label="Production readiness checklist">
-          {readinessChecks.map((check) => (
-            <article className="readiness-check" key={check.label}>
-              <span className={readinessStatusClass(check.status)}>{check.status}</span>
-              <div>
-                <strong>{check.label}</strong>
-                <p>{check.detail}</p>
+        {emails.length > 0 && (
+          <details className="admin-numbers"><summary>Details</summary><div className="metric-grid">
+            <MetricTile label="Loaded Emails" value={formatNumber(emails.length)} />
+            <MetricTile label="Outbox Statuses" value={formatNumber(new Set(emails.map((email) => email.status)).size)} />
+            <MetricTile label="Outbox Providers" value={formatNumber(new Set(emails.map((email) => email.provider ?? "unknown")).size)} />
+            <MetricTile label="Loaded Pending" value={formatNumber(emails.filter((email) => email.status === "pending").length)} />
+            <MetricTile label="Loaded Failed" value={formatNumber(emails.filter((email) => email.status === "failed").length)} />
+            <MetricTile label="Loaded Delivered" value={formatNumber(emails.filter((email) => email.status === "delivered").length)} />
+            <MetricTile label="Retryable Total" value={formatNumber(authOperations?.emailOutbox.retryableCount)} />
+            <MetricTile label="Newest Email" value={newestEmailCreatedAt ? formatDateTime(newestEmailCreatedAt) : "none"} />
+          </div></details>
+        )}
+        <div className="admin-actions">
+          <button className="ghost-button" title="Retry all pending and failed email webhook deliveries" onClick={() => props.onRetryAllEmails().catch(console.error)} disabled={!authOperations?.emailOutbox.retryableCount || !authOperations.emailOutbox.webhookConfigured}>
+            <RefreshCw size={14} /> Retry all
+          </button>
+        </div>
+        {emails.length === 0 ? (
+          <div className="empty-state compact">No queued emails.</div>
+        ) : (
+          emails.slice(0, 5).map((email) => (
+            <article className="operator-item admin-item" key={email.id}>
+              <div className="operator-row">
+                <span className={`status-pill ${email.status === "failed" ? "failed" : email.status === "delivered" ? "completed" : "running"}`}>{email.status}</span>
+                <strong>{email.provider}</strong>
+              </div>
+              <h3>{email.subject}</h3>
+              <p>{email.to} - {formatDateTime(email.createdAt)}</p>
+              <div className="admin-actions">
+                <button className="ghost-button" title="Retry email webhook delivery" onClick={() => props.onRetryEmail(email).catch(console.error)} disabled={email.status === "delivered" || !authOperations?.emailOutbox.webhookConfigured}>
+                  <RefreshCw size={14} /> Retry
+                </button>
               </div>
             </article>
-          ))}
-        </div>
-        <div className="readiness-checklist" aria-label="Production readiness remediation playbooks">
-          {readinessChecks.map((check) => (
-            <article className="readiness-check" key={`${check.label}-playbook`}>
-              <span className={readinessStatusClass(check.status)}>{check.status}</span>
-              <div>
-                <strong>{check.label} playbook</strong>
-                <p>{check.playbook}</p>
-                <p>Proof: {check.proof}</p>
-              </div>
-            </article>
-          ))}
-        </div>
-      </section>}
+          ))
+        )}
+      </section>
 
       <section className="admin-section" aria-label="Auth operations">
         <div className="operator-heading">
-          <div className="section-title">Auth Operations</div>
-          <strong>{authOperations?.runtime.nodeEnv ?? "not loaded"}</strong>
+          <div className="section-title">Sign-in health</div>
         </div>
         {!authOperations ? (
           <div className="empty-state compact">No auth operations loaded.</div>
         ) : (
           <>
+            <details className="admin-numbers"><summary>Details</summary>
             <div className="operator-item admin-item">
               <div className="operator-row">
                 <span className={`status-pill ${authOperations.actionRequired ? "failed" : "completed"}`}>{authOperations.actionRequired ? "action required" : "healthy"}</span>
@@ -589,7 +724,7 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
               </div>
               <p>{authOperations.emailOutbox.webhookConfigured ? "email webhook configured" : "email webhook not configured"} - {formatNumber(authOperations.identities.identityCount)} linked identities</p>
               <div className="admin-meta">
-                <span>{authOperations.actionReasons.length > 0 ? authOperations.actionReasons.join(", ") : "no action reasons"}</span>
+                <span>{authOperations.actionReasons.length > 0 ? adminReasonText(authOperations.actionReasons) : "nothing to fix"}</span>
                 <span>{formatNumber(authOperations.users.passwordUserCount)} password users</span>
                 <span>{formatNumber(authOperations.users.mfaEnabledUserCount)} MFA enabled</span>
                 <span>{formatPercent(authOperations.users.mfaCoverageRate)} MFA coverage</span>
@@ -614,7 +749,6 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
               <MetricTile label="Users" value={formatNumber(authOperations.users.totalUserCount)} />
               <MetricTile label="Active Users" value={formatNumber(authOperations.users.activeUserCount)} />
               <MetricTile label="Auth Action" value={authOperations.actionRequired ? "yes" : "no"} />
-              <MetricTile label="Auth Reasons" value={formatNumber(authOperations.actionReasons.length)} />
               <MetricTile label="Auth Remediations" value={formatNumber(authOperations.remediationQueue.length)} />
               <MetricTile label="Auth Critical" value={formatNumber(authOperations.remediationQueue.filter((item) => item.severity === "critical").length)} />
               <MetricTile label="Auth Warnings" value={formatNumber(authOperations.remediationQueue.filter((item) => item.severity === "warning").length)} />
@@ -723,9 +857,8 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
               <MetricTile label="Known Login Users" value={formatNumber(authOperations.loginFailures.distinctKnownUserCount)} />
               <MetricTile label="Unknown Logins" value={formatNumber(authOperations.loginFailures.unknownIdentityCount)} />
               <MetricTile label="Unknown Login Rate" value={formatPercent(authOperations.loginFailures.failureCount === 0 ? 0 : authOperations.loginFailures.unknownIdentityCount / authOperations.loginFailures.failureCount)} />
-              <MetricTile label="Login Reasons" value={formatNumber(Object.keys(authOperations.loginFailures.reasonCounts).length)} />
               <MetricTile label="Login Statuses" value={formatNumber(Object.keys(authOperations.loginFailures.statusCounts).length)} />
-            </div>
+            </div></details>
             <div className="admin-actions">
               <button className="ghost-button" title="Revoke expired, stale, disabled-user, and unknown-user sessions" onClick={() => props.onRevokeRiskSessions().catch(console.error)} disabled={authOperations.sessions.totals.riskSessionCount === 0}>
                 <RefreshCw size={14} /> Revoke risk sessions
@@ -743,7 +876,7 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
                   <span className={`status-pill ${item.severity === "critical" ? "failed" : "running"}`}>{item.severity}</span>
                   <strong>{formatNumber(item.affectedCount)} affected</strong>
                 </div>
-                <h3>{item.code}</h3>
+                <h3>{adminReason(item.code).title}</h3>
                 <p>{item.action}</p>
               </article>
             ))}
@@ -814,76 +947,23 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
         )}
       </section>
 
-      <section className="admin-section" aria-label="Measured operational retention">
-        <div className="operator-heading">
-          <div className="section-title">Measured Retention</div>
-          <strong>{retentionOperations ? "preservation first" : "not loaded"}</strong>
-        </div>
-        {!retentionOperations ? (
-          <div className="empty-state compact">No operational retention diagnostics loaded.</div>
-        ) : (
-          <>
-            <p className="account-summary">Only old, terminal email, webhook, and maintenance-job ledgers are eligible. Canonical campaign state, audit logs, active idempotency protection, failed/retryable work, and archive-import recovery records are always exempt.</p>
-            <div className="metric-grid">
-              <MetricTile label="Delivered Emails" value={formatNumber(retentionOperations.counts.delivered_emails)} />
-              <MetricTile label="Delivered Webhooks" value={formatNumber(retentionOperations.counts.delivered_webhooks)} />
-              <MetricTile label="Maintenance Jobs" value={formatNumber(retentionOperations.counts.maintenance_jobs)} />
-              <MetricTile label="Terminal Total" value={formatNumber(retentionOperations.totalEligibleTerminalRecords)} />
-            </div>
-            <fieldset className="operator-grid">
-              <legend>Retention scope</legend>
-              {(["delivered_emails", "delivered_webhooks", "maintenance_jobs"] as const).map((recordClass) => (
-                <label key={recordClass}>
-                  <input type="checkbox" checked={retentionClasses.includes(recordClass)} onChange={() => toggleRetentionClass(recordClass)} />
-                  {recordClass.replaceAll("_", " ")}
-                </label>
-              ))}
-              <label>
-                Older than days
-                <input type="number" min={1} max={3650} value={retentionDays} onChange={(event) => { setRetentionDays(event.target.value); setRetentionPlan(undefined); setRetentionStatus("Retention age changed; run a new preview"); }} />
-              </label>
-            </fieldset>
-            <label>
-              Operator reason
-              <textarea value={retentionReason} maxLength={500} placeholder="Why these measured terminal records can be removed after recovery proof" onChange={(event) => setRetentionReason(event.target.value)} />
-            </label>
-            <p className="admin-status" role="status">{retentionStatus}</p>
-            {retentionPlan && (
-              <div className="operator-item admin-item" aria-label="Exact operational retention impact">
-                <div className="operator-row"><span>Exact reviewed batch</span><strong>{formatNumber(retentionPlan.selectedCount)} of {formatNumber(retentionPlan.eligibleCount)}</strong></div>
-                {retentionPlan.selected.map((candidate) => (
-                  <div className="operator-row tool-call-row" key={`${candidate.recordClass}-${candidate.id}`}>
-                    <span>{candidate.recordClass.replaceAll("_", " ")}</span>
-                    <strong>{candidate.id} - {formatDateTime(candidate.completedAt)}</strong>
-                  </div>
-                ))}
-              </div>
-            )}
-            <div className="admin-actions">
-              <button className="ghost-button" type="button" onClick={() => previewOperationalRetention().catch(console.error)}><RefreshCw size={14} /> Preview exact impact</button>
-              <button className="ghost-button" type="button" onClick={() => executeOperationalRetention().catch(console.error)} disabled={!retentionPlan || retentionPlan.selectedCount === 0 || retentionReason.trim().length < 10}><Trash2 size={14} /> Delete reviewed batch</button>
-            </div>
-          </>
-        )}
-      </section>
-
       <section className="admin-section" aria-label="Auth setup">
         <div className="operator-heading">
-          <div className="section-title">Auth Setup</div>
+          <div className="section-title">Single sign-on</div>
           <strong>{authOperations ? (authOperations.runtime.oidc.configured || authOperations.runtime.scim.configured ? "enterprise ready" : "local accounts") : "not loaded"}</strong>
         </div>
         {!authOperations ? (
           <div className="empty-state compact">No auth setup data loaded.</div>
         ) : (
           <>
-            <div className="metric-grid">
+            <details className="admin-numbers"><summary>Details</summary><div className="metric-grid">
               <MetricTile label="OIDC Setup" value={authOperations.runtime.oidc.configured ? "ready" : "missing"} />
               <MetricTile label="OIDC Required Vars" value={formatNumber(oidcRequiredConfiguredCount)} />
               <MetricTile label="SCIM Setup" value={authOperations.runtime.scim.configured ? "ready" : "missing"} />
               <MetricTile label="SCIM Users" value={formatNumber(authOperations.runtime.scim.userCount)} />
               <MetricTile label="SCIM Groups" value={formatNumber(authOperations.runtime.scim.groupCount)} />
               <MetricTile label="SCIM Matched Maps" value={formatNumber(authOperations.runtime.scim.matchedMappingCount)} />
-            </div>
+            </div></details>
             <div className="admin-actions">
               <button className="ghost-button" title="Run redacted OIDC discovery readiness check" onClick={() => testAuthConnection("oidc").catch(console.error)}>
                 <Shield size={14} /> Test OIDC
@@ -955,169 +1035,20 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
         )}
       </section>
 
-      <section className="admin-section" aria-label="Admin users">
-        <div className="operator-heading">
-          <div className="section-title">Users</div>
-          <strong>{users.length}</strong>
-        </div>
-        {users.length > 0 && (
-          <div className="metric-grid">
-            <MetricTile label="Admin Users" value={formatNumber(users.length)} />
-            <MetricTile label="Disabled Users" value={formatNumber(disabledAdminUserCount)} />
-            <MetricTile label="Reset Required Users" value={formatNumber(resetRequiredAdminUserCount)} />
-            <MetricTile label="Users With Sessions" value={formatNumber(sessionBearingAdminUserCount)} />
-            <MetricTile label="Linked Identity Users" value={formatNumber(identityLinkedAdminUserCount)} />
-            <MetricTile label="User Sessions" value={formatNumber(users.reduce((total, user) => total + user.sessionCount, 0))} />
-            <MetricTile label="User Memberships" value={formatNumber(users.reduce((total, user) => total + user.membershipCount, 0))} />
-            <MetricTile label="User Identities" value={formatNumber(users.reduce((total, user) => total + user.identityCount, 0))} />
-          </div>
-        )}
-        {users.length === 0 ? (
-          <div className="empty-state compact">No admin user data loaded.</div>
-        ) : (
-          users.map((user) => (
-            <article className="operator-item admin-item" key={user.id}>
-              <div className="operator-row">
-                <span className={`status-pill ${user.disabled ? "failed" : "completed"}`}>{user.disabled ? "disabled" : "active"}</span>
-                <strong>{user.sessionCount} sessions</strong>
-              </div>
-              <h3>{user.displayName}</h3>
-              <p>{user.email ?? "No email"} - {user.id}</p>
-              <div className="admin-meta">
-                <span>{user.membershipCount} memberships</span>
-                <span>{user.identityCount} identities</span>
-                <span>{user.passwordResetRequired ? "reset required" : "password current"}</span>
-              </div>
-              <div className="admin-actions">
-                <button className="ghost-button" title="Issue password reset email" onClick={() => props.onIssueReset(user).catch(console.error)} disabled={!user.email || user.disabled}>
-                  <Mail size={14} /> Reset
-                </button>
-                <button className="ghost-button" title="Require password reset at next login" onClick={() => props.onRequireReset(user).catch(console.error)} disabled={user.disabled}>
-                  <KeyRound size={14} /> Require
-                </button>
-                {user.disabled ? (
-                  <button className="ghost-button" title="Enable account" onClick={() => props.onEnableUser(user).catch(console.error)}>
-                    <Check size={14} /> Enable
-                  </button>
-                ) : (
-                  <button className="ghost-button" title={user.id === props.currentUserId ? "Admins cannot disable their current account" : "Disable account"} onClick={() => props.onDisableUser(user).catch(console.error)} disabled={user.id === props.currentUserId}>
-                    <UserX size={14} /> Disable
-                  </button>
-                )}
-                <button className="ghost-button" title="Revoke all user sessions" onClick={() => props.onRevokeUserSessions(user).catch(console.error)} disabled={user.sessionCount === 0}>
-                  <RefreshCw size={14} /> Revoke
-                </button>
-              </div>
-            </article>
-          ))
-        )}
-      </section>
-
-      <AdminWorkspaceDefaults
-        key={JSON.stringify([props.workspaceKey, workspaceDefaults?.id])}
-        workspace={workspaceDefaults}
-        systemOptions={workspaceSystemOptions}
-        onSave={props.onUpdateWorkspaceDefaults}
-      />
-
-      <section className="admin-section" aria-label="Organization members">
-        <div className="operator-heading">
-          <div className="section-title">Organization Members</div>
-          <strong>{organizationMembers.length} members</strong>
-        </div>
-        <div className="metric-grid">
-          <MetricTile label="Organization Members" value={formatNumber(organizationMembers.length)} />
-          <MetricTile label="Organization Admins" value={formatNumber(organizationAdminCount)} />
-          <MetricTile label="Current Role" value={organizationCurrentUser?.role ?? "none"} />
-          <MetricTile label="Workspace Owner" value={workspaceDefaults?.ownerUserId === props.currentUserId ? "you" : workspaceDefaults?.ownerUserId ?? "unknown"} />
-        </div>
-        <form
-          className="operator-item admin-item admin-form"
-          onSubmit={(event) => {
-            event.preventDefault();
-            submitOrganizationMember().catch((error) => setOrganizationMemberStatus(error instanceof Error ? error.message : String(error)));
-          }}
-        >
-          <div className="operator-row">
-            <span>Existing user access</span>
-            <strong>{workspaceDefaults?.id ?? "organization workspace"}</strong>
-          </div>
-          <div className="admin-form-grid">
-            <label>
-              <span>User email</span>
-              <input aria-label="Organization member email" type="email" value={organizationMemberEmail} placeholder="player@example.com" onChange={(event) => setOrganizationMemberEmail(event.target.value)} />
-            </label>
-            <label>
-              <span>Role</span>
-              <select aria-label="Organization member role" value={organizationMemberRole} onChange={(event) => setOrganizationMemberRole(event.target.value as Exclude<OrganizationMemberRole, "owner">)}>
-                <option value="member">Member</option>
-                <option value="admin">Admin</option>
-              </select>
-            </label>
-          </div>
-          <p className="admin-status">{organizationMemberStatus}</p>
-          <button className="ghost-button wide" type="submit" disabled={!organizationMemberEmail.trim()}>
-            <UserPlus size={14} /> Add organization member
-          </button>
-        </form>
-        {organizationMembers.length === 0 ? (
-          <div className="empty-state compact">No organization members loaded.</div>
-        ) : (
-          organizationMembers.map((member) => (
-            <article className="operator-item admin-item" key={member.id}>
-              <div className="operator-row">
-                <span className={`status-pill ${member.role === "member" ? "running" : "completed"}`}>{member.role}</span>
-                <strong>{member.user.id === props.currentUserId ? "current user" : member.user.id}</strong>
-              </div>
-              <h3>{member.user.displayName}</h3>
-              <p>{member.user.email ?? "No email"} - {member.organizationId}</p>
-              <div className="admin-meta">
-                <span>created {formatDateTime(member.createdAt)}</span>
-                <span>updated {formatDateTime(member.updatedAt)}</span>
-              </div>
-              {member.role === "owner" ? (
-                <div className="admin-meta">
-                  <span>Owner role is protected</span>
-                </div>
-              ) : (
-                <div className="admin-actions">
-                  <select aria-label={`Organization member role for ${member.user.displayName}`} value={member.role} onChange={(event) => {
-                    const role = event.target.value as Exclude<OrganizationMemberRole, "owner">;
-                    props.onUpdateOrganizationMember(member, role)
-                      .then(() => setOrganizationMemberStatus(`Organization member ${member.user.displayName} saved as ${role}`))
-                      .catch((error) => setOrganizationMemberStatus(error instanceof Error ? error.message : String(error)));
-                  }}>
-                    <option value="member">Member</option>
-                    <option value="admin">Admin</option>
-                  </select>
-                  <button className="ghost-button danger-button" type="button" disabled={member.userId === props.currentUserId} onClick={() => {
-                    props.onRemoveOrganizationMember(member)
-                      .then(() => setOrganizationMemberStatus(`Organization member ${member.user.displayName} removed`))
-                      .catch((error) => setOrganizationMemberStatus(error instanceof Error ? error.message : String(error)));
-                  }} title={member.userId === props.currentUserId ? "Current user cannot be removed from this panel" : "Remove organization member"}>
-                    <UserX size={14} /> Remove member
-                  </button>
-                </div>
-              )}
-            </article>
-          ))
-        )}
-      </section>
-
       <section className="admin-section" aria-label="Organization access">
         <div className="operator-heading">
-          <div className="section-title">Organization Access</div>
+          <div className="section-title">Roles from your directory</div>
           <strong>{scimMappings.length} mappings</strong>
         </div>
         {scimMappings.length > 0 && (
-          <div className="metric-grid">
+          <details className="admin-numbers"><summary>Details</summary><div className="metric-grid">
             <MetricTile label="SCIM Mappings" value={formatNumber(scimMappings.length)} />
             <MetricTile label="Matched Groups" value={formatNumber(matchedScimMappingCount)} />
             <MetricTile label="Pending Groups" value={formatNumber(scimMappings.length - matchedScimMappingCount)} />
             <MetricTile label="Mapped Members" value={formatNumber(scimMappedMemberCount)} />
             <MetricTile label="Mapped Campaigns" value={formatNumber(new Set(scimMappings.map((mapping) => mapping.campaignId)).size)} />
             <MetricTile label="Mapped Roles" value={formatNumber(new Set(scimMappings.map((mapping) => mapping.role)).size)} />
-          </div>
+          </div></details>
         )}
         <form
           className="operator-item admin-item admin-form"
@@ -1196,54 +1127,33 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
           ))
         )}
       </section>
-
-      <section className="admin-section" aria-label="Hosted operations metrics">
-        <div className="operator-heading">
-          <div className="section-title">Hosted Operations</div>
-          <strong>{operationsMetrics?.enabled ? "metrics active" : operationsMetrics ? "metrics disabled" : "not loaded"}</strong>
-        </div>
-        {!operationsMetrics ? (
-          <div className="empty-state compact">No hosted operations metrics loaded.</div>
-        ) : (
-          <>
-            <div className="operator-item admin-item">
-              <div className="operator-row">
-                <span className={`status-pill ${operationsMetrics.enabled ? "completed" : "failed"}`}>{operationsMetrics.enabled ? "bounded metrics" : "disabled"}</span>
-                <strong>{operationsMetrics.privacy.boundedDimensions && !operationsMetrics.privacy.containsCampaignIds && !operationsMetrics.privacy.containsUserIds && !operationsMetrics.privacy.containsCredentials && !operationsMetrics.privacy.containsPrivateContent ? "privacy-safe dimensions" : "review required"}</strong>
-              </div>
-              <p>Process-local counters since {formatDateTime(operationsMetrics.startedAt)}. No campaign IDs, user IDs, credentials, or private tabletop content are recorded.</p>
-            </div>
-            <div className="metric-grid">
-              <MetricTile label="HTTP Requests" value={formatNumber(operationsMetrics.http.requests)} />
-              <MetricTile label="HTTP 5xx" value={formatNumber(operationsMetrics.http.errorResponses)} />
-              <MetricTile label="HTTP Max Latency" value={`${formatNumber(operationsMetrics.http.latencyMs.maxMs)} ms`} />
-              <MetricTile label="Stale Conflicts" value={formatNumber(operationsMetrics.http.staleWriteConflicts)} />
-              <MetricTile label="Realtime Active" value={formatNumber(operationsMetrics.realtime.activeConnections)} />
-              <MetricTile label="Realtime Disconnects" value={formatNumber(operationsMetrics.realtime.disconnections)} />
-              <MetricTile label="Realtime Send Failures" value={formatNumber(operationsMetrics.realtime.sendFailures)} />
-              <MetricTile label="Realtime Max Heartbeat Gap" value={`${formatNumber(operationsMetrics.realtime.heartbeatGapMs.maxMs)} ms`} />
-              <MetricTile label="Write Failures" value={formatNumber(operationsMetrics.persistence.failed)} />
-              <MetricTile label="Write Max Latency" value={`${formatNumber(operationsMetrics.persistence.latencyMs.maxMs)} ms`} />
-              <MetricTile label="Backup Failures" value={formatNumber(operationsMetrics.recovery.backup.failed)} />
-              <MetricTile label="Drill Failures" value={formatNumber(operationsMetrics.recovery.restore_drill.failed)} />
-              <MetricTile label="Restore Failures" value={formatNumber(operationsMetrics.recovery.restore.failed)} />
-            </div>
-            {operationsMetrics.persistence.failed > 0 && <div className="empty-state compact">Durable writes failed. Follow the persistence incident steps in the hosted operations runbook before restarting the API.</div>}
-            {(operationsMetrics.recovery.backup.failed > 0 || operationsMetrics.recovery.restore_drill.failed > 0 || operationsMetrics.recovery.restore.failed > 0) && <div className="empty-state compact">Recovery work failed. Run the exact backup and restore drill steps in the hosted operations runbook.</div>}
-            {operationsMetrics.realtime.sendFailures > 0 && <div className="empty-state compact">Realtime delivery dropped a connection. Inspect proxy and socket health, then verify reconnect behavior.</div>}
-          </>
-        )}
-      </section>
-
+      </div>
+      <div className="admin-area" hidden={!failed && area !== "storage"}>
       <section className="admin-section" aria-label="SQLite storage operations">
         <div className="operator-heading">
-          <div className="section-title">SQLite Storage</div>
-          <strong>{storageOperations?.provider ?? "not loaded"}</strong>
+          <div className="section-title">Backups & campaign data</div>
         </div>
         {!storageOperations ? (
           <div className="empty-state compact">No storage operations loaded.</div>
         ) : (
           <>
+            <p>{storageOperations.backups?.latest ? `Last backup ${formatDateTime(storageOperations.backups.latest.createdAt)}.` : "No backup yet."} {storageOperations.scheduledBackups?.enabled ? "Backups are made automatically." : "Backups are only made when you ask."}</p>
+            <div className="admin-actions">
+              <button className="primary-button" title="Create one timestamped SQLite and managed-asset recovery point" onClick={() => createStorageBackup().catch(console.error)} disabled={!storageOperations.supported || storageBackupBusy}>
+                <Download size={14} /> Create Backup
+              </button>
+              <button className="ghost-button" title="Copy the latest SQLite backup and verify it can be opened" onClick={() => runStorageRestoreDrill().catch(console.error)} disabled={!storageOperations.supported || storageBackupBusy || (!storageBackupDrillTarget && !storageOperations.backups?.latest)}>
+                <RefreshCw size={14} /> Run Restore Drill
+              </button>
+              <button className="ghost-button" title="Queue a storage backup worker job" onClick={() => submitJob({ action: "queue", type: "storage.backup" }).catch(console.error)} disabled={!storageOperations.supported}>
+                <Timer size={14} /> Queue Backup Job
+              </button>
+              <button className="ghost-button" title="Queue a storage restore-drill worker job" onClick={() => submitJob({ action: "queue", type: "storage.restoreDrill" }).catch(console.error)} disabled={!storageOperations.supported}>
+                <Timer size={14} /> Queue Drill Job
+              </button>
+            </div>
+            {storageBackupStatus && <p className="admin-status" role="status">{storageBackupStatus}</p>}
+            <details className="admin-numbers"><summary>Details</summary>
             <div className="operator-item admin-item">
               <div className="operator-row">
                 <span className={`status-pill ${storageOperations.actionRequired ? "failed" : "completed"}`}>{storageOperations.actionRequired ? "action required" : "healthy"}</span>
@@ -1251,7 +1161,7 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
               </div>
               <p>{storageOperations.database?.fileName ?? "database unavailable"} - {storageOperations.database?.jsonRecordModel ? "JSON record model" : "store model unknown"}</p>
               <div className="admin-meta">
-                <span>{storageOperations.actionReasons.length > 0 ? storageOperations.actionReasons.join(", ") : "no action reasons"}</span>
+                <span>{storageOperations.actionReasons.length > 0 ? adminReasonText(storageOperations.actionReasons) : "nothing to fix"}</span>
                 <span>{storageOperations.integrity?.ok ? "integrity ok" : storageOperations.integrity ? "integrity failed" : "integrity not checked"}</span>
                 <span>{storageOperations.backups?.latest ? `latest backup ${formatDateTime(storageOperations.backups.latest.createdAt)}` : "no backup"}</span>
                 <span>{storageOperations.backups?.latest?.recoveryPoint?.paired ? "asset snapshot paired" : "database-only or unpaired recovery point"}</span>
@@ -1261,7 +1171,6 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
             </div>
             <div className="metric-grid">
               <MetricTile label="Storage Action" value={storageOperations.actionRequired ? "yes" : "no"} />
-              <MetricTile label="Storage Reasons" value={formatNumber(storageOperations.actionReasons.length)} />
               <MetricTile label="Records" value={formatNumber(storageOperations.records?.total)} />
               <MetricTile label="Collections" value={formatNumber(storageOperations.records?.collections.length)} />
               <MetricTile label="Database Size" value={formatStorageBytes(storageOperations.database?.sizeBytes)} />
@@ -1285,13 +1194,13 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
               <MetricTile label="Drill Campaigns" value={formatNumber(storageRestoreDrill?.campaignCount)} />
               <MetricTile label="Backup Directory" value={storageOperations.backups?.directoryName ?? "n/a"} />
             </div>
-            <p className="admin-status">{storageBackupStatus}</p>
             {storageOperations.records?.collections.slice(0, 6).map((collection) => (
               <div className="operator-row tool-call-row" key={`storage-collection-${collection.collection}`}>
                 <span>{collection.collection}</span>
                 <strong>{formatNumber(collection.count)} records</strong>
               </div>
             ))}
+            </details>
             {storageOperations.migrations?.missingVersions.slice(0, 4).map((version) => (
               <div className="operator-row tool-call-row" key={`storage-missing-migration-${version}`}>
                 <span>Missing migration</span>
@@ -1325,109 +1234,20 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
                 </button>
               </div>
             )}
-            <div className="admin-actions">
-              <button className="ghost-button" title="Create one timestamped SQLite and managed-asset recovery point" onClick={() => createStorageBackup().catch(console.error)} disabled={!storageOperations.supported || storageBackupBusy}>
-                <Download size={14} /> Create Backup
-              </button>
-              <button className="ghost-button" title="Copy the latest SQLite backup and verify it can be opened" onClick={() => runStorageRestoreDrill().catch(console.error)} disabled={!storageOperations.supported || storageBackupBusy || (!storageBackupDrillTarget && !storageOperations.backups?.latest)}>
-                <RefreshCw size={14} /> Run Restore Drill
-              </button>
-              <button className="ghost-button" title="Queue a storage backup worker job" onClick={() => submitJob({ action: "queue", type: "storage.backup" }).catch(console.error)} disabled={!storageOperations.supported}>
-                <Timer size={14} /> Queue Backup Job
-              </button>
-              <button className="ghost-button" title="Queue a storage restore-drill worker job" onClick={() => submitJob({ action: "queue", type: "storage.restoreDrill" }).catch(console.error)} disabled={!storageOperations.supported}>
-                <Timer size={14} /> Queue Drill Job
-              </button>
-            </div>
           </>
-        )}
-      </section>
-
-      <section className="admin-section" aria-label="Job ledger">
-        <div className="operator-heading">
-          <div className="section-title">Job Ledger</div>
-          <strong>{jobLedgerSummary}</strong>
-        </div>
-        <div className="metric-grid">
-          <MetricTile label="Total Jobs" value={formatNumber(jobOperations?.totals.totalCount ?? jobs.length)} />
-          <MetricTile label="Queued Jobs" value={formatNumber(queuedJobCount)} />
-          <MetricTile label="Running Jobs" value={formatNumber(runningJobCount)} />
-          <MetricTile label="Failed Jobs" value={formatNumber(failedJobCount)} />
-          <MetricTile label="Cancelled Jobs" value={formatNumber(cancelledJobCount)} />
-          <MetricTile label="Retryable Jobs" value={formatNumber(retryableJobCount)} />
-          <MetricTile label="Retry Exhausted" value={formatNumber(jobOperations?.totals.exhaustedCount)} />
-          <MetricTile label="Stale Queue" value={formatNumber(jobOperations?.queue.staleQueuedCount)} />
-          <MetricTile label="Queue Age" value={jobOperations ? formatDurationSeconds(jobOperations.queue.maxQueueAgeSeconds) : "n/a"} />
-          <MetricTile label="Expired Leases" value={formatNumber(jobOperations?.leases.expiredCount)} />
-          <MetricTile label="Stale Heartbeats" value={formatNumber(jobOperations?.leases.staleHeartbeatCount)} />
-          <MetricTile label="Workers" value={formatNumber(jobOperations?.leases.leasedWorkerCount)} />
-          <MetricTile label="Job Remediations" value={formatNumber(jobOperations?.remediationQueue.length)} />
-          <MetricTile label="Newest Job" value={newestJobUpdatedAt ? formatDateTime(newestJobUpdatedAt) : "none"} />
-        </div>
-        <p className="admin-status">{jobLedgerStatus}</p>
-        {jobOperations?.remediationQueue.slice(0, 4).map((item) => (
-          <div className="operator-row tool-call-row" key={`job-remediation-${item.code}`}>
-            <span>{item.severity}: {item.code}</span>
-            <strong>{formatNumber(item.affectedCount)} affected - {item.action}</strong>
-          </div>
-        ))}
-        {jobOperations?.leases.workers.slice(0, 4).map((worker) => (
-          <div className="operator-row tool-call-row" key={`job-worker-${worker.workerId}`}>
-            <span>{worker.workerId}</span>
-            <strong>{formatNumber(worker.runningCount)} running - {formatNumber(worker.expiredLeaseCount)} expired - heartbeat {worker.lastHeartbeatAt ? formatDateTime(worker.lastHeartbeatAt) : "missing"}</strong>
-          </div>
-        ))}
-        <div className="operator-row tool-call-row" aria-label="Job alert delivery">
-          <span>Alert delivery</span>
-          <strong>{jobOperations ? (jobOperations.actionRequired ? `ready to send - ${jobOperations.actionReasons.join(", ") || "operator review"}` : "dry-run available - no delivery needed") : "not loaded"}; configure OTTE_JOB_ALERT_WEBHOOK_URL to deliver</strong>
-        </div>
-        <div className="admin-actions">
-          <button className="ghost-button" title="Dry-run the job operations alert payload" onClick={() => deliverJobAlert(true).catch(console.error)} disabled={!jobOperations}>
-            <Activity size={14} /> Dry Run Alert
-          </button>
-          <button className="ghost-button" title="Deliver the current job operations alert to the configured webhook" onClick={() => deliverJobAlert(false).catch(console.error)} disabled={!jobOperations || !jobOperations.actionRequired}>
-            <Send size={14} /> Send Alert
-          </button>
-        </div>
-        {jobs.length === 0 ? (
-          <div className="empty-state compact">No server-admin jobs have been queued recently.</div>
-        ) : (
-          jobs.slice(0, 8).map((job) => (
-            <article className="operator-item admin-item" key={job.id}>
-              <div className="operator-row">
-                <span className={jobStatusClass(job.status)}>{job.status}</span>
-                <strong>{job.type}</strong>
-              </div>
-              <p>{job.progress?.message ?? job.error ?? `queued ${formatDateTime(job.queuedAt)}`}</p>
-              <div className="admin-meta">
-                <span>{formatNumber(job.attempts)} / {formatNumber(job.maxAttempts)} attempts</span>
-                {job.progress?.percent !== undefined && <span>{formatNumber(job.progress.percent)}% complete</span>}
-                {job.startedAt && <span>started {formatDateTime(job.startedAt)}</span>}
-                {job.completedAt && <span>completed {formatDateTime(job.completedAt)}</span>}
-                {job.logs.at(-1) && <span>last log {job.logs.at(-1)?.level}: {job.logs.at(-1)?.message}</span>}
-              </div>
-              <div className="admin-actions">
-                <button className="ghost-button" title="Retry failed or cancelled job" onClick={() => submitJob({ action: "retry", job }).catch(console.error)} disabled={(job.status !== "failed" && job.status !== "cancelled") || job.attempts >= job.maxAttempts}>
-                  <RotateCcw size={14} /> Retry
-                </button>
-                <button className="ghost-button" title="Cancel queued or running job" onClick={() => submitJob({ action: "cancel", job }).catch(console.error)} disabled={job.status !== "queued" && job.status !== "running"}>
-                  <X size={14} /> Cancel
-                </button>
-              </div>
-            </article>
-          ))
         )}
       </section>
 
       <section className="admin-section" aria-label="Asset storage operations">
         <div className="operator-heading">
-          <div className="section-title">Asset Storage</div>
+          <div className="section-title">Uploaded files</div>
           <strong>{assetStorage?.runtime.provider ?? "not loaded"}</strong>
         </div>
         {!assetStorage ? (
           <div className="empty-state compact">No asset storage data loaded.</div>
         ) : (
           <>
+            <details className="admin-numbers"><summary>Details</summary>
             <div className="operator-item admin-item">
               <div className="operator-row">
                 <span className={`status-pill ${assetStorage.operations.actionRequired ? "failed" : "completed"}`}>{assetStorage.operations.actionRequired ? "action required" : "healthy"}</span>
@@ -1435,7 +1255,7 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
               </div>
               <p>{assetStorage.runtime.delivery.cdnConfigured ? "CDN configured" : "signed blob delivery"} - {assetStorage.runtime.trustScanner.externalConfigured ? "external scanner configured" : "built-in scanner only"}</p>
               <div className="admin-meta">
-                <span>{assetStorage.operations.actionReasons.length > 0 ? assetStorage.operations.actionReasons.join(", ") : "no action reasons"}</span>
+                <span>{assetStorage.operations.actionReasons.length > 0 ? adminReasonText(assetStorage.operations.actionReasons) : "nothing to fix"}</span>
                 <span>{assetStorage.runtime.delivery.purgeWebhookConfigured ? "purge webhook configured" : "purge webhook missing"}</span>
                 <span>{assetStorage.runtime.cleanup.enabled ? "cleanup scheduled" : "cleanup manual"}</span>
                 {assetStorage.runtime.invalidConfig.length > 0 && <span>invalid config {assetStorage.runtime.invalidConfig.join(", ")}</span>}
@@ -1456,7 +1276,6 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
               <MetricTile label="Assets" value={formatNumber(assetStorage.assetCount)} />
               <MetricTile label="Active" value={formatNumber(assetStorage.activeAssetCount)} />
               <MetricTile label="Asset Action" value={assetStorage.operations.actionRequired ? "yes" : "no"} />
-              <MetricTile label="Asset Reasons" value={formatNumber(assetStorage.operations.actionReasons.length)} />
               <MetricTile label="Asset Remediations" value={formatNumber(assetStorage.operations.remediationQueue.length)} />
               <MetricTile label="Asset Errors" value={formatNumber(assetStorage.operations.remediationQueue.filter((item) => item.severity === "error").length)} />
               <MetricTile label="Asset Warnings" value={formatNumber(assetStorage.operations.remediationQueue.filter((item) => item.severity === "warning").length)} />
@@ -1585,7 +1404,7 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
               <MetricTile label="Purge Failure Rate" value={formatPercent(assetStorage.operations.delivery.purgeOperations.totalCount === 0 ? 0 : assetStorage.operations.delivery.purgeOperations.failedCount / assetStorage.operations.delivery.purgeOperations.totalCount)} />
               <MetricTile label="Purge Not Configured" value={formatNumber(assetStorage.operations.delivery.purgeOperations.notConfiguredCount)} />
               <MetricTile label="Purge Config Gap Rate" value={formatPercent(assetStorage.operations.delivery.purgeOperations.totalCount === 0 ? 0 : assetStorage.operations.delivery.purgeOperations.notConfiguredCount / assetStorage.operations.delivery.purgeOperations.totalCount)} />
-            </div>
+            </div></details>
             {assetStorage.operations.quota.enabled && (
               <p className="admin-status">{assetStorage.operations.quota.atRiskCampaigns.length} quota-risk campaigns out of {formatStorageBytes(assetStorage.operations.quota.quotaBytes)}</p>
             )}
@@ -1627,7 +1446,7 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
                   <span className={`status-pill ${item.severity === "error" ? "failed" : "running"}`}>{item.severity}</span>
                   <strong>{formatNumber(item.affectedCount)} affected{item.bytes !== undefined ? ` - ${formatStorageBytes(item.bytes)}` : ""}</strong>
                 </div>
-                <h3>{item.code}</h3>
+                <h3>{adminReason(item.code).title}</h3>
                 <p>{item.action}</p>
               </article>
             ))}
@@ -1681,13 +1500,14 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
 
       <section className="admin-section" aria-label="Asset integrity operations">
         <div className="operator-heading">
-          <div className="section-title">Asset Integrity</div>
+          <div className="section-title">File health</div>
           <strong>{assetIntegrity?.provider ?? "not loaded"}</strong>
         </div>
         {!assetIntegrity ? (
           <div className="empty-state compact">No asset integrity data loaded.</div>
         ) : (
           <>
+            <details className="admin-numbers"><summary>Details</summary>
             <div className="operator-item admin-item">
               <div className="operator-row">
                 <span className={`status-pill ${assetIntegrity.actionRequired > 0 ? "failed" : "completed"}`}>{assetIntegrity.actionRequired > 0 ? "action required" : "healthy"}</span>
@@ -1695,7 +1515,7 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
               </div>
               <p>{formatNumber(assetIntegrity.verified)} verified - {formatNumber(assetIntegrity.assetCount)} assets scanned</p>
               <div className="admin-meta">
-                <span>{assetIntegrity.actionReasons.length > 0 ? assetIntegrity.actionReasons.join(", ") : "no action reasons"}</span>
+                <span>{assetIntegrity.actionReasons.length > 0 ? adminReasonText(assetIntegrity.actionReasons) : "nothing to fix"}</span>
                 <span>{assetIntegrity.healthy ? "byte checks healthy" : "byte checks need attention"}</span>
                 <span>{formatNumber(assetIntegrity.skipped)} skipped</span>
               </div>
@@ -1705,7 +1525,6 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
               <MetricTile label="Integrity Provider" value={assetIntegrity.provider} />
               <MetricTile label="Actionable" value={formatNumber(assetIntegrity.actionRequired)} />
               <MetricTile label="Integrity Healthy" value={assetIntegrity.healthy ? "yes" : "no"} />
-              <MetricTile label="Integrity Reasons" value={formatNumber(assetIntegrity.actionReasons.length)} />
               <MetricTile label="Integrity Remediations" value={formatNumber(assetIntegrity.remediationQueue.length)} />
               <MetricTile label="Integrity Errors" value={formatNumber(assetIntegrity.remediationQueue.filter((item) => item.severity === "error").length)} />
               <MetricTile label="Integrity Warnings" value={formatNumber(assetIntegrity.remediationQueue.filter((item) => item.severity === "warning").length)} />
@@ -1718,14 +1537,14 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
               <MetricTile label="Failed Scans" value={formatNumber(assetIntegrity.failed)} />
               <MetricTile label="Verified" value={formatNumber(assetIntegrity.verified)} />
               <MetricTile label="Skipped" value={formatNumber(assetIntegrity.skipped)} />
-            </div>
+            </div></details>
             {assetIntegrity.remediationQueue.slice(0, 4).map((item) => (
               <article className="operator-item admin-item" key={`asset-integrity-remediation-${item.code}`}>
                 <div className="operator-row">
                   <span className={`status-pill ${item.severity === "error" ? "failed" : "running"}`}>{item.severity}</span>
                   <strong>{formatNumber(item.affectedCount)} affected</strong>
                 </div>
-                <h3>{item.code.replaceAll("_", " ")}</h3>
+                <h3>{adminReason(item.code).title}</h3>
                 <p>{item.action}</p>
               </article>
             ))}
@@ -1758,16 +1577,187 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
           </>
         )}
       </section>
+      </div>
+      <div className="admin-area" hidden={!failed && area !== "work"}>
+      <section className="admin-section" aria-label="Job ledger">
+        <div className="operator-heading">
+          <div className="section-title">Jobs</div>
+          <strong>{jobLedgerSummary}</strong>
+        </div>
+        <details className="admin-numbers"><summary>Details</summary><div className="metric-grid">
+          <MetricTile label="Total Jobs" value={formatNumber(jobOperations?.totals.totalCount ?? jobs.length)} />
+          <MetricTile label="Queued Jobs" value={formatNumber(queuedJobCount)} />
+          <MetricTile label="Running Jobs" value={formatNumber(runningJobCount)} />
+          <MetricTile label="Failed Jobs" value={formatNumber(failedJobCount)} />
+          <MetricTile label="Cancelled Jobs" value={formatNumber(cancelledJobCount)} />
+          <MetricTile label="Retryable Jobs" value={formatNumber(retryableJobCount)} />
+          <MetricTile label="Retry Exhausted" value={formatNumber(jobOperations?.totals.exhaustedCount)} />
+          <MetricTile label="Stale Queue" value={formatNumber(jobOperations?.queue.staleQueuedCount)} />
+          <MetricTile label="Queue Age" value={jobOperations ? formatDurationSeconds(jobOperations.queue.maxQueueAgeSeconds) : "n/a"} />
+          <MetricTile label="Expired Leases" value={formatNumber(jobOperations?.leases.expiredCount)} />
+          <MetricTile label="Stale Heartbeats" value={formatNumber(jobOperations?.leases.staleHeartbeatCount)} />
+          <MetricTile label="Workers" value={formatNumber(jobOperations?.leases.leasedWorkerCount)} />
+          <MetricTile label="Job Remediations" value={formatNumber(jobOperations?.remediationQueue.length)} />
+          <MetricTile label="Newest Job" value={newestJobUpdatedAt ? formatDateTime(newestJobUpdatedAt) : "none"} />
+        </div></details>
+        <p className="admin-status">{jobLedgerStatus}</p>
+        {jobOperations?.remediationQueue.slice(0, 4).map((item) => (
+          <div className="operator-row tool-call-row" key={`job-remediation-${item.code}`}>
+            <span>{item.severity}: {item.code}</span>
+            <strong>{formatNumber(item.affectedCount)} affected - {item.action}</strong>
+          </div>
+        ))}
+        {jobOperations?.leases.workers.slice(0, 4).map((worker) => (
+          <div className="operator-row tool-call-row" key={`job-worker-${worker.workerId}`}>
+            <span>{worker.workerId}</span>
+            <strong>{formatNumber(worker.runningCount)} running - {formatNumber(worker.expiredLeaseCount)} expired - heartbeat {worker.lastHeartbeatAt ? formatDateTime(worker.lastHeartbeatAt) : "missing"}</strong>
+          </div>
+        ))}
+        <div className="operator-row tool-call-row" aria-label="Job alert delivery">
+          <span>Alert delivery</span>
+          <strong>{jobOperations ? (jobOperations.actionRequired ? `ready to send - ${adminReasonText(jobOperations.actionReasons) || "operator review"}` : "dry-run available - no delivery needed") : "not loaded"}; configure OTTE_JOB_ALERT_WEBHOOK_URL to deliver</strong>
+        </div>
+        <div className="admin-actions">
+          <button className="ghost-button" title="Dry-run the job operations alert payload" onClick={() => deliverJobAlert(true).catch(console.error)} disabled={!jobOperations}>
+            <Activity size={14} /> Dry Run Alert
+          </button>
+          <button className="ghost-button" title="Deliver the current job operations alert to the configured webhook" onClick={() => deliverJobAlert(false).catch(console.error)} disabled={!jobOperations || !jobOperations.actionRequired}>
+            <Send size={14} /> Send Alert
+          </button>
+        </div>
+        {jobs.length === 0 ? (
+          <div className="empty-state compact">No server-admin jobs have been queued recently.</div>
+        ) : (
+          jobs.slice(0, 8).map((job) => (
+            <article className="operator-item admin-item" key={job.id}>
+              <div className="operator-row">
+                <span className={jobStatusClass(job.status)}>{job.status}</span>
+                <strong>{job.type}</strong>
+              </div>
+              <p>{job.progress?.message ?? job.error ?? `queued ${formatDateTime(job.queuedAt)}`}</p>
+              <div className="admin-meta">
+                <span>{formatNumber(job.attempts)} / {formatNumber(job.maxAttempts)} attempts</span>
+                {job.progress?.percent !== undefined && <span>{formatNumber(job.progress.percent)}% complete</span>}
+                {job.startedAt && <span>started {formatDateTime(job.startedAt)}</span>}
+                {job.completedAt && <span>completed {formatDateTime(job.completedAt)}</span>}
+                {job.logs.at(-1) && <span>last log {job.logs.at(-1)?.level}: {job.logs.at(-1)?.message}</span>}
+              </div>
+              <div className="admin-actions">
+                <button className="ghost-button" title="Retry failed or cancelled job" onClick={() => submitJob({ action: "retry", job }).catch(console.error)} disabled={(job.status !== "failed" && job.status !== "cancelled") || job.attempts >= job.maxAttempts}>
+                  <RotateCcw size={14} /> Retry
+                </button>
+                <button className="ghost-button" title="Cancel queued or running job" onClick={() => submitJob({ action: "cancel", job }).catch(console.error)} disabled={job.status !== "queued" && job.status !== "running"}>
+                  <X size={14} /> Cancel
+                </button>
+              </div>
+            </article>
+          ))
+        )}
+      </section>
 
+      <section className="admin-section" aria-label="Hosted operations metrics">
+        <div className="operator-heading">
+          <div className="section-title">Traffic since the last restart</div>
+          <strong>{operationsMetrics?.enabled ? "metrics active" : operationsMetrics ? "metrics disabled" : "not loaded"}</strong>
+        </div>
+        {!operationsMetrics ? (
+          <div className="empty-state compact">No hosted operations metrics loaded.</div>
+        ) : (
+          <>
+            <details className="admin-numbers"><summary>Details</summary>
+            <div className="operator-item admin-item">
+              <div className="operator-row">
+                <span className={`status-pill ${operationsMetrics.enabled ? "completed" : "failed"}`}>{operationsMetrics.enabled ? "bounded metrics" : "disabled"}</span>
+                <strong>{operationsMetrics.privacy.boundedDimensions && !operationsMetrics.privacy.containsCampaignIds && !operationsMetrics.privacy.containsUserIds && !operationsMetrics.privacy.containsCredentials && !operationsMetrics.privacy.containsPrivateContent ? "privacy-safe dimensions" : "review required"}</strong>
+              </div>
+              <p>Process-local counters since {formatDateTime(operationsMetrics.startedAt)}. No campaign IDs, user IDs, credentials, or private tabletop content are recorded.</p>
+            </div>
+            <div className="metric-grid">
+              <MetricTile label="HTTP Requests" value={formatNumber(operationsMetrics.http.requests)} />
+              <MetricTile label="HTTP 5xx" value={formatNumber(operationsMetrics.http.errorResponses)} />
+              <MetricTile label="HTTP Max Latency" value={`${formatNumber(operationsMetrics.http.latencyMs.maxMs)} ms`} />
+              <MetricTile label="Stale Conflicts" value={formatNumber(operationsMetrics.http.staleWriteConflicts)} />
+              <MetricTile label="Realtime Active" value={formatNumber(operationsMetrics.realtime.activeConnections)} />
+              <MetricTile label="Realtime Disconnects" value={formatNumber(operationsMetrics.realtime.disconnections)} />
+              <MetricTile label="Realtime Send Failures" value={formatNumber(operationsMetrics.realtime.sendFailures)} />
+              <MetricTile label="Realtime Max Heartbeat Gap" value={`${formatNumber(operationsMetrics.realtime.heartbeatGapMs.maxMs)} ms`} />
+              <MetricTile label="Write Failures" value={formatNumber(operationsMetrics.persistence.failed)} />
+              <MetricTile label="Write Max Latency" value={`${formatNumber(operationsMetrics.persistence.latencyMs.maxMs)} ms`} />
+              <MetricTile label="Backup Failures" value={formatNumber(operationsMetrics.recovery.backup.failed)} />
+              <MetricTile label="Drill Failures" value={formatNumber(operationsMetrics.recovery.restore_drill.failed)} />
+              <MetricTile label="Restore Failures" value={formatNumber(operationsMetrics.recovery.restore.failed)} />
+            </div></details>
+            {operationsMetrics.persistence.failed > 0 && <div className="empty-state compact">Durable writes failed. Follow the persistence incident steps in the hosted operations runbook before restarting the API.</div>}
+            {(operationsMetrics.recovery.backup.failed > 0 || operationsMetrics.recovery.restore_drill.failed > 0 || operationsMetrics.recovery.restore.failed > 0) && <div className="empty-state compact">Recovery work failed. Run the exact backup and restore drill steps in the hosted operations runbook.</div>}
+            {operationsMetrics.realtime.sendFailures > 0 && <div className="empty-state compact">Realtime delivery dropped a connection. Inspect proxy and socket health, then verify reconnect behavior.</div>}
+          </>
+        )}
+      </section>
+
+      <section className="admin-section" aria-label="Measured operational retention">
+        <div className="operator-heading">
+          <div className="section-title">Clear out old records</div>
+          <strong>{retentionOperations ? "preservation first" : "not loaded"}</strong>
+        </div>
+        {!retentionOperations ? (
+          <div className="empty-state compact">No operational retention diagnostics loaded.</div>
+        ) : (
+          <>
+            <p className="account-summary">Only old, terminal email, webhook, and maintenance-job ledgers are eligible. Canonical campaign state, audit logs, active idempotency protection, failed/retryable work, and archive-import recovery records are always exempt.</p>
+            <details className="admin-numbers"><summary>Details</summary><div className="metric-grid">
+              <MetricTile label="Delivered Emails" value={formatNumber(retentionOperations.counts.delivered_emails)} />
+              <MetricTile label="Delivered Webhooks" value={formatNumber(retentionOperations.counts.delivered_webhooks)} />
+              <MetricTile label="Maintenance Jobs" value={formatNumber(retentionOperations.counts.maintenance_jobs)} />
+              <MetricTile label="Terminal Total" value={formatNumber(retentionOperations.totalEligibleTerminalRecords)} />
+            </div></details>
+            <fieldset className="operator-grid">
+              <legend>Retention scope</legend>
+              {(["delivered_emails", "delivered_webhooks", "maintenance_jobs"] as const).map((recordClass) => (
+                <label key={recordClass}>
+                  <input type="checkbox" checked={retentionClasses.includes(recordClass)} onChange={() => toggleRetentionClass(recordClass)} />
+                  {recordClass.replaceAll("_", " ")}
+                </label>
+              ))}
+              <label>
+                Older than days
+                <input type="number" min={1} max={3650} value={retentionDays} onChange={(event) => { setRetentionDays(event.target.value); setRetentionPlan(undefined); setRetentionStatus("Retention age changed; run a new preview"); }} />
+              </label>
+            </fieldset>
+            <label>
+              Operator reason
+              <textarea value={retentionReason} maxLength={500} placeholder="Why these measured terminal records can be removed after recovery proof" onChange={(event) => setRetentionReason(event.target.value)} />
+            </label>
+            <p className="admin-status" role="status">{retentionStatus}</p>
+            {retentionPlan && (
+              <div className="operator-item admin-item" aria-label="Exact operational retention impact">
+                <div className="operator-row"><span>Exact reviewed batch</span><strong>{formatNumber(retentionPlan.selectedCount)} of {formatNumber(retentionPlan.eligibleCount)}</strong></div>
+                {retentionPlan.selected.map((candidate) => (
+                  <div className="operator-row tool-call-row" key={`${candidate.recordClass}-${candidate.id}`}>
+                    <span>{candidate.recordClass.replaceAll("_", " ")}</span>
+                    <strong>{candidate.id} - {formatDateTime(candidate.completedAt)}</strong>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="admin-actions">
+              <button className="ghost-button" type="button" onClick={() => previewOperationalRetention().catch(console.error)}><RefreshCw size={14} /> Preview exact impact</button>
+              <button className="ghost-button" type="button" onClick={() => executeOperationalRetention().catch(console.error)} disabled={!retentionPlan || retentionPlan.selectedCount === 0 || retentionReason.trim().length < 10}><Trash2 size={14} /> Delete reviewed batch</button>
+            </div>
+          </>
+        )}
+      </section>
+      </div>
+      <div className="admin-area" hidden={!failed && area !== "content"}>
       <section className="admin-section" aria-label="Rendering operations">
         <div className="operator-heading">
-          <div className="section-title">Rendering Operations</div>
+          <div className="section-title">Scenes</div>
           <strong>{renderingOperations ? `${renderingOperations.totals.sceneCount} scenes` : "not loaded"}</strong>
         </div>
         {!renderingOperations ? (
           <div className="empty-state compact">No rendering operations loaded.</div>
         ) : (
           <>
+            <details className="admin-numbers"><summary>Details</summary>
             <div className="operator-item admin-item">
               <div className="operator-row">
                 <span className={`status-pill ${renderingOperations.actionRequired ? "failed" : "completed"}`}>{renderingOperations.actionRequired ? "action required" : "healthy"}</span>
@@ -1775,7 +1765,7 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
               </div>
               <p>{formatNumber(renderingOperations.totals.maxPolygonVertexCount)} / {formatNumber(renderingOperations.budget.maxPolygonVertexBudget)} max polygon vertices - {formatNumber(renderingOperations.totals.terrainWallCount)} terrain walls - {formatNumber(renderingOperations.totals.degenerateWallCount)} degenerate walls</p>
               <div className="admin-meta">
-                <span>{renderingOperations.actionReasons.length > 0 ? renderingOperations.actionReasons.join(", ") : "no action reasons"}</span>
+                <span>{renderingOperations.actionReasons.length > 0 ? adminReasonText(renderingOperations.actionReasons) : "nothing to fix"}</span>
                 <span>{formatNumber(renderingOperations.issueSeverityCounts.error)} errors</span>
                 <span>{formatNumber(renderingOperations.issueSeverityCounts.warning)} warnings</span>
               </div>
@@ -1785,7 +1775,6 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
               <MetricTile label="Render Campaigns" value={formatNumber(renderingOperations.totals.campaignCount)} />
               <MetricTile label="Render Issues" value={formatNumber(renderingOperations.totals.issueCount)} />
               <MetricTile label="Render Action" value={renderingOperations.actionRequired ? "yes" : "no"} />
-              <MetricTile label="Rendering Reasons" value={formatNumber(renderingOperations.actionReasons.length)} />
               <MetricTile label="Rendering Remediations" value={formatNumber(renderingOperations.remediationQueue.length)} />
               <MetricTile label="Rendering Errors" value={formatNumber(renderingOperations.remediationQueue.filter((item) => item.severity === "error").length)} />
               <MetricTile label="Rendering Warnings" value={formatNumber(renderingOperations.remediationQueue.filter((item) => item.severity === "warning").length)} />
@@ -1855,14 +1844,12 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
               <MetricTile label="Recent Failed Changes" value={formatNumber(renderingOperations.failedAuthoringOperations.recentFailures.length)} />
               <MetricTile label="Failed Change Scenes" value={formatNumber(new Set(renderingOperations.failedAuthoringOperations.recentFailures.map((failure) => failure.sceneId ?? "unknown")).size)} />
               <MetricTile label="Failure Actions" value={formatNumber(Object.keys(renderingOperations.failedAuthoringOperations.byAction).length)} />
-              <MetricTile label="Failure Reasons" value={formatNumber(Object.keys(renderingOperations.failedAuthoringOperations.byReason).length)} />
               <MetricTile label="Failure Targets" value={formatNumber(Object.keys(renderingOperations.failedAuthoringOperations.byTargetType).length)} />
               <MetricTile label="Stale Issue Scenes" value={formatNumber(renderingOperations.staleIssueOperations.sceneCount)} />
               <MetricTile label="Stale Issue Samples" value={formatNumber(renderingOperations.staleIssueOperations.scenes.length)} />
               <MetricTile label="Stale Issues" value={formatNumber(renderingOperations.staleIssueOperations.issueCount)} />
               <MetricTile label="Stale Issue Action" value={renderingOperations.staleIssueOperations.actionRequired ? "yes" : "no"} />
-              <MetricTile label="Stale Issue Reasons" value={formatNumber(new Set(renderingOperations.staleIssueOperations.scenes.flatMap((scene) => scene.actionReasons)).size)} />
-            </div>
+            </div></details>
             <article className="operator-item admin-item">
               <div className="operator-row">
                 <span className={`status-pill ${renderingOperations.featureCoverage.complete ? "completed" : "running"}`}>feature coverage</span>
@@ -1970,7 +1957,7 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
                     <span>{scene.sceneName}</span>
                     <strong>{formatNumber(scene.counts.issueCount)} issues</strong>
                   </div>
-                  <p>{scene.campaignName} - {scene.actionReasons.join(", ")} - {formatPercent(scene.budget.totalPolygonUsageRatio)} vertex budget</p>
+                  <p>{scene.campaignName} - {adminReasonText(scene.actionReasons)} - {formatPercent(scene.budget.totalPolygonUsageRatio)} vertex budget</p>
                   <div className="admin-meta">
                     <span>{formatNumber(scene.counts.fogRegionCount)} fog regions</span>
                     <span>{formatNumber(scene.counts.lightCount)} lights</span>
@@ -1990,13 +1977,14 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
 
       <section className="admin-section" aria-label="Rules operations">
         <div className="operator-heading">
-          <div className="section-title">Rules Operations</div>
+          <div className="section-title">Rules systems</div>
           <strong>{systemOperations?.productionReadiness.primarySystemId ?? "not loaded"}</strong>
         </div>
         {!systemOperations ? (
           <div className="empty-state compact">No rules operations loaded.</div>
         ) : (
           <>
+            <details className="admin-numbers"><summary>Details</summary>
             <div className="operator-item admin-item">
               <div className="operator-row">
                 <span className={`status-pill ${systemOperations.actionRequired ? "failed" : "completed"}`}>{systemOperations.actionRequired ? "action required" : "healthy"}</span>
@@ -2004,7 +1992,7 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
               </div>
               <p>{formatNumber(systemOperations.productionReadiness.productionReadySystemCount)} production ready - {formatNumber(systemOperations.productionReadiness.demoSystemCount)} demo runtimes</p>
               <div className="admin-meta">
-                <span>{systemOperations.actionReasons.length > 0 ? systemOperations.actionReasons.join(", ") : "no action reasons"}</span>
+                <span>{systemOperations.actionReasons.length > 0 ? adminReasonText(systemOperations.actionReasons) : "nothing to fix"}</span>
                 <span>{formatNumber(systemOperations.productionReadiness.systemsNeedingProductionDepth.length)} need depth</span>
                 <span>{formatNumber(systemOperations.totals.issueCount)} content issues</span>
               </div>
@@ -2017,7 +2005,6 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
               <MetricTile label="Demo Systems" value={formatNumber(systemOperations.productionReadiness.demoSystemCount)} />
               <MetricTile label="Demo System Rate" value={formatPercent(systemOperations.totals.installedSystemCount === 0 ? 0 : systemOperations.productionReadiness.demoSystemCount / systemOperations.totals.installedSystemCount)} />
               <MetricTile label="Rules Action" value={systemOperations.actionRequired ? "yes" : "no"} />
-              <MetricTile label="Rules Reasons" value={formatNumber(systemOperations.actionReasons.length)} />
               <MetricTile label="Rules Remediations" value={formatNumber(systemOperations.remediationQueue.length)} />
               <MetricTile label="Rules Critical" value={formatNumber(systemOperations.remediationQueue.filter((item) => item.severity === "critical").length)} />
               <MetricTile label="Rules Warnings" value={formatNumber(systemOperations.remediationQueue.filter((item) => item.severity === "warning").length)} />
@@ -2124,14 +2111,14 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
               <MetricTile label="Primary Purchase" value={primaryRulesSystem?.coverage.supportsEquipmentPurchase ? "yes" : "no"} />
               <MetricTile label="Primary Encounters" value={primaryRulesSystem?.coverage.supportsEncounterPlanning ? "yes" : "no"} />
               <MetricTile label="Primary Automation Coverage" value={formatPercent(primaryRulesSystem ? [primaryRulesSystem.coverage.supportsCharacterImport, primaryRulesSystem.coverage.supportsAdvancement, primaryRulesSystem.coverage.supportsRest, primaryRulesSystem.coverage.supportsOrigins, primaryRulesSystem.coverage.supportsMonsterCreation, primaryRulesSystem.coverage.supportsEquipmentPurchase, primaryRulesSystem.coverage.supportsEncounterPlanning].filter(Boolean).length / 7 : 0)} />
-            </div>
+            </div></details>
             {systemOperations.remediationQueue.slice(0, 4).map((item) => (
               <article className="operator-item admin-item" key={`rules-remediation-${item.code}`}>
                 <div className="operator-row">
                   <span className={`status-pill ${item.severity === "critical" ? "failed" : "running"}`}>{item.severity}</span>
                   <strong>{formatNumber(item.affectedCount)} systems</strong>
                 </div>
-                <h3>{item.code.replaceAll("_", " ")}</h3>
+                <h3>{adminReason(item.code).title}</h3>
                 <p>{item.action}</p>
                 <div className="admin-meta">
                   <span>{item.message}</span>
@@ -2147,7 +2134,7 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
                       <span className="status-pill failed">production gap</span>
                       <strong>{formatNumber(gap.count)} systems</strong>
                     </div>
-                    <h3>{gap.code}</h3>
+                    <h3>{adminReason(gap.code).title}</h3>
                     <p>{gap.message}</p>
                     <div className="admin-meta">
                       <span>{gap.severity}</span>
@@ -2230,10 +2217,11 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
           </>
         )}
       </section>
-
+      </div>
+      <div className="admin-area" hidden={!failed && area !== "ai"}>
       <section className="admin-section" aria-label="Admin AI operations">
         <div className="operator-heading">
-          <div className="section-title">AI Operations</div>
+          <div className="section-title">AI chats & changes</div>
           <strong>{aiOperations?.provider.id ?? "not loaded"}</strong>
         </div>
         {!aiOperations ? (
@@ -2247,7 +2235,7 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
               </div>
               <p>{aiOperations.provider.label} - active {aiOperations.runtime.activeProvider} - retry budget {aiOperations.runtime.retryAttempts}</p>
               <div className="admin-meta">
-                <span>{aiOperations.actionReasons.length > 0 ? aiOperations.actionReasons.join(", ") : "no action reasons"}</span>
+                <span>{aiOperations.actionReasons.length > 0 ? adminReasonText(aiOperations.actionReasons) : "nothing to fix"}</span>
                 {aiOperations.runtime.codex && <span>{aiOperations.runtime.codex.transport} Codex transport</span>}
                 {aiOperations.runtime.openai && <span>{aiOperations.runtime.openai.apiKeyConfigured ? "OpenAI key configured" : "OpenAI key missing"}</span>}
                 {aiOperations.runtime.openai && <span>{aiOperations.runtime.openai.timeoutMs > 0 ? `timeout ${aiOperations.runtime.openai.timeoutMs}ms` : "timeout disabled"}</span>}
@@ -2285,19 +2273,18 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
                 {aiOperations.runtimePosture.invalidCostConfig.length > 0 && <span>invalid cost env {aiOperations.runtimePosture.invalidCostConfig.join(", ")}</span>}
                 {aiOperations.runtimePosture.invalidProviderThresholdConfig.length > 0 && <span>invalid threshold env {aiOperations.runtimePosture.invalidProviderThresholdConfig.join(", ")}</span>}
                 {aiOperations.runtimePosture.invalidRuntimeControlConfig.length > 0 && <span>invalid runtime control env {aiOperations.runtimePosture.invalidRuntimeControlConfig.join(", ")}</span>}
-                <span>{aiOperations.runtimePosture.actionReasons.length > 0 ? aiOperations.runtimePosture.actionReasons.join(", ") : "no runtime posture warnings"}</span>
+                <span>{aiOperations.runtimePosture.actionReasons.length > 0 ? adminReasonText(aiOperations.runtimePosture.actionReasons) : "no runtime posture warnings"}</span>
                 {aiOperations.runtimePosture.providerMismatch && <span>active provider {aiOperations.runtimePosture.activeProvider}</span>}
                 {aiOperations.runtimePosture.openai && <span>{aiOperations.runtimePosture.openai.timeoutMs > 0 ? `OpenAI timeout ${aiOperations.runtimePosture.openai.timeoutMs}ms` : "OpenAI timeout disabled"}</span>}
                 {aiOperations.runtimePosture.openai && <span>{aiOperations.runtimePosture.openai.modelConfigured ? `OpenAI model ${aiOperations.runtimePosture.openai.model}` : `OpenAI model default ${aiOperations.runtimePosture.openai.model}`}</span>}
                 {aiOperations.runtimePosture.openai && <span>{aiOperations.runtimePosture.openai.baseUrlValid ? `${aiOperations.runtimePosture.openai.baseUrlInsecureInProduction ? "OpenAI base insecure in production" : "OpenAI base"} ${aiOperations.runtimePosture.openai.baseUrl}` : `OpenAI base invalid: ${aiOperations.runtimePosture.openai.baseUrlIssue ?? aiOperations.runtimePosture.openai.baseUrl}`}</span>}
               </div>
             </article>
-            <div className="metric-grid">
+            <details className="admin-numbers"><summary>Details</summary><div className="metric-grid">
               <MetricTile label="Selected Provider" value={aiOperations.runtimePosture.selectedProvider} />
               <MetricTile label="Active Provider" value={aiOperations.runtimePosture.activeProvider} />
               <MetricTile label="Retry Budget" value={formatNumber(aiOperations.runtimePosture.retryAttempts)} />
               <MetricTile label="AI Action" value={aiOperations.actionRequired ? "yes" : "no"} />
-              <MetricTile label="AI Reasons" value={formatNumber(aiOperations.actionReasons.length)} />
               <MetricTile label="AI Remediations" value={formatNumber(aiOperations.remediationQueue.length)} />
               <MetricTile label="AI Errors" value={formatNumber(aiOperations.remediationQueue.filter((item) => item.severity === "error").length)} />
               <MetricTile label="AI Warnings" value={formatNumber(aiOperations.remediationQueue.filter((item) => item.severity === "warning").length)} />
@@ -2336,7 +2323,6 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
               <MetricTile label="Failure-Rate Providers" value={formatNumber(aiOperations.providerHealth.filter((provider) => provider.failureRateDegraded).length)} />
               <MetricTile label="P95-Degraded Providers" value={formatNumber(aiOperations.providerHealth.filter((provider) => provider.p95DurationDegraded).length)} />
               <MetricTile label="Running-Pressure Providers" value={formatNumber(aiOperations.providerHealth.filter((provider) => provider.runningThreadPressure).length)} />
-              <MetricTile label="Provider Health Reasons" value={formatNumber(new Set(aiOperations.providerHealth.flatMap((provider) => provider.actionReasons)).size)} />
               <MetricTile label="Provider Error Messages" value={formatNumber(aiOperations.providerHealth.reduce((total, provider) => total + provider.recentErrorMessages.length, 0))} />
               <MetricTile label="Provider Error Groups" value={formatNumber(aiOperations.risk.providerErrors.length)} />
               <MetricTile label="Provider Errors" value={formatNumber(aiOperations.risk.providerErrors.reduce((total, error) => total + error.count, 0))} />
@@ -2435,7 +2421,6 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
               <MetricTile label="Actor Proposal Rate" value={formatPercent(aiOperations.proposalReview.proposalCount === 0 ? 0 : (aiOperations.proposalReview.entityCounts.actor ?? 0) / aiOperations.proposalReview.proposalCount)} />
               <MetricTile label="AI Tools" value={formatNumber(aiOperations.toolCatalog.toolCount)} />
               <MetricTile label="Tool Catalog Action" value={aiOperations.toolCatalog.actionRequired ? "yes" : "no"} />
-              <MetricTile label="Tool Catalog Reasons" value={formatNumber(aiOperations.toolCatalog.actionReasons.length)} />
               <MetricTile label="Safe Tools" value={formatNumber(aiOperations.toolCatalog.permissionSafeToolCount)} />
               <MetricTile label="Safe Tool Rate" value={formatPercent(aiOperations.toolCatalog.toolCount === 0 ? 0 : aiOperations.toolCatalog.permissionSafeToolCount / aiOperations.toolCatalog.toolCount)} />
               <MetricTile label="Unsafe Tools" value={formatNumber(aiOperations.toolCatalog.toolCount - aiOperations.toolCatalog.permissionSafeToolCount)} />
@@ -2450,7 +2435,7 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
               <MetricTile label="Loose Schema Tools" value={formatNumber(aiOperations.toolCatalog.tools.filter((tool) => !tool.rejectsAdditionalProperties).length)} />
               <MetricTile label="Loose Schema Tool Rate" value={formatPercent(aiOperations.toolCatalog.toolCount === 0 ? 0 : aiOperations.toolCatalog.tools.filter((tool) => !tool.rejectsAdditionalProperties).length / aiOperations.toolCatalog.toolCount)} />
               <MetricTile label="Tool Schema Types" value={formatNumber(new Set(aiOperations.toolCatalog.tools.map((tool) => tool.parameterSchemaType)).size)} />
-            </div>
+            </div></details>
             <article className="operator-item admin-item">
               <div className="operator-row">
                 <span className={`status-pill ${aiOperations.toolCatalog.actionRequired ? "failed" : "completed"}`}>{aiOperations.toolCatalog.actionRequired ? "tool review" : "tool policy"}</span>
@@ -2513,7 +2498,7 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
                   <span className={`status-pill ${item.severity === "error" ? "failed" : "running"}`}>{item.severity}</span>
                   <strong>{formatNumber(item.affectedCount)} affected</strong>
                 </div>
-                <h3>{item.code.replaceAll("_", " ")}</h3>
+                <h3>{adminReason(item.code).title}</h3>
                 <p>{item.action}</p>
               </article>
             ))}
@@ -2523,7 +2508,7 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
                   <span className="status-pill running">proposal review</span>
                   <strong>{formatNumber(aiOperations.proposalReview.pendingCount)} pending</strong>
                 </div>
-                <p>{aiOperations.proposalReview.actionReasons.join(", ")} - oldest pending {formatDuration(aiOperations.proposalReview.oldestPendingAgeMs)}</p>
+                <p>{adminReasonText(aiOperations.proposalReview.actionReasons)} - oldest pending {formatDuration(aiOperations.proposalReview.oldestPendingAgeMs)}</p>
                 <div className="admin-meta">
                   <span>{formatNumber(aiOperations.proposalReview.approvedCount)} approved</span>
                   <span>{formatNumber(aiOperations.proposalReview.appliedCount)} applied</span>
@@ -2589,7 +2574,7 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
                   <span className={`status-pill ${provider.actionRequired ? "failed" : "completed"}`}>{provider.provider}</span>
                   <strong>{formatPercent(provider.failureRate)} fail rate</strong>
                 </div>
-                <p>{provider.actionReasons.length > 0 ? provider.actionReasons.join(", ") : "healthy"} - {provider.remediation}</p>
+                <p>{provider.actionReasons.length > 0 ? adminReasonText(provider.actionReasons) : "healthy"} - {provider.remediation}</p>
                 <div className="admin-meta">
                   <span>{formatNumber(provider.threadCount)} threads</span>
                   <span>{formatNumber(provider.providerErrorCount)} provider errors</span>
@@ -2685,16 +2670,18 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
           </>
         )}
       </section>
-
+      </div>
+      <div className="admin-area" hidden={!failed && area !== "plugins"}>
       <section className="admin-section" aria-label="Plugin operations">
         <div className="operator-heading">
-          <div className="section-title">Plugin Operations</div>
+          <div className="section-title">Installed plugins & sources</div>
           <strong>{pluginOperations?.policy.review ?? "not loaded"}</strong>
         </div>
         {!pluginOperations ? (
           <div className="empty-state compact">No plugin operations loaded.</div>
         ) : (
           <>
+            <details className="admin-numbers"><summary>Details</summary>
             <div className="operator-item admin-item">
               <div className="operator-row">
                 <span className={`status-pill ${pluginOperations.actionRequired ? "failed" : "completed"}`}>{pluginOperations.actionRequired ? "action required" : "healthy"}</span>
@@ -2702,7 +2689,7 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
               </div>
               <p>{formatNumber(pluginOperations.totals.packageCount)} packages - {formatNumber(pluginOperations.totals.installedGrantCount)} installs</p>
               <div className="admin-meta">
-                <span>{pluginOperations.actionReasons.length > 0 ? pluginOperations.actionReasons.join(", ") : "no action reasons"}</span>
+                <span>{pluginOperations.actionReasons.length > 0 ? adminReasonText(pluginOperations.actionReasons) : "nothing to fix"}</span>
                 <span>{formatNumber(pluginOperations.reviewOperations.pendingCount)} pending reviews</span>
                 <span>{formatNumber(pluginOperations.registryOperations.configuredRegistryCount)} registries</span>
                 <span>core {pluginOperations.compatibilityOperations.coreVersion}</span>
@@ -2714,7 +2701,6 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
               <MetricTile label="Packages" value={formatNumber(pluginOperations.totals.packageCount)} />
               <MetricTile label="Plugin Review Policy" value={pluginOperations.policy.review} />
               <MetricTile label="Plugin Action" value={pluginOperations.actionRequired ? "yes" : "no"} />
-              <MetricTile label="Plugin Reasons" value={formatNumber(pluginOperations.actionReasons.length)} />
               <MetricTile label="Plugin Remediations" value={formatNumber(pluginOperations.remediationQueue.length)} />
               <MetricTile label="Plugin Errors" value={formatNumber(pluginOperations.remediationQueue.filter((remediation) => remediation.severity === "error").length)} />
               <MetricTile label="Plugin Warnings" value={formatNumber(pluginOperations.remediationQueue.filter((remediation) => remediation.severity === "warning").length)} />
@@ -2744,7 +2730,6 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
               <MetricTile label="Command Failure Rate" value={formatPercent(pluginOperations.commandOperations.commandCount === 0 ? 0 : pluginOperations.commandOperations.failedCommandCount / pluginOperations.commandOperations.commandCount)} />
               <MetricTile label="Recent Command Failures" value={formatNumber(pluginOperations.commandOperations.recentFailureCount)} />
               <MetricTile label="Failed Command Plugins" value={formatNumber(Object.keys(pluginOperations.commandOperations.failedByPlugin).length)} />
-              <MetricTile label="Command Failure Reasons" value={formatNumber(Object.keys(pluginOperations.commandOperations.failedByReason).length)} />
               <MetricTile label="Storage Mutations" value={formatNumber(pluginOperations.commandOperations.storageMutatingCommandCount)} />
               <MetricTile label="Storage Mutation Rate" value={formatPercent(pluginOperations.commandOperations.commandCount === 0 ? 0 : pluginOperations.commandOperations.storageMutatingCommandCount / pluginOperations.commandOperations.commandCount)} />
               <MetricTile label="Storage Ops" value={formatNumber(pluginOperations.storageOperations.operationCount)} />
@@ -2794,10 +2779,8 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
               <MetricTile label="Oldest Registry Sync" value={formatDurationSeconds(pluginOperations.registryOperations.oldestSyncAgeSeconds)} />
               <MetricTile label="Registry Stale Threshold" value={formatDurationSeconds(pluginOperations.registryOperations.staleThresholdSeconds)} />
               <MetricTile label="Registry Action" value={pluginOperations.registryOperations.actionRequired ? "yes" : "no"} />
-              <MetricTile label="Registry Reasons" value={formatNumber(pluginOperations.registryOperations.actionReasons.length)} />
               <MetricTile label="Review Coverage" value={formatPercent(pluginOperations.reviewOperations.approvalCoverageRate)} />
               <MetricTile label="Review Action" value={pluginOperations.reviewOperations.actionRequired ? "yes" : "no"} />
-              <MetricTile label="Review Reasons" value={formatNumber(pluginOperations.reviewOperations.actionReasons.length)} />
               <MetricTile label="Approved Reviews" value={formatNumber(pluginOperations.reviewOperations.approvedCount)} />
               <MetricTile label="Approved Review Rate" value={formatPercent((pluginOperations.reviewOperations.approvedCount + pluginOperations.reviewOperations.pendingCount + pluginOperations.reviewOperations.rejectedCount + pluginOperations.reviewOperations.blockedCount) === 0 ? 0 : pluginOperations.reviewOperations.approvedCount / (pluginOperations.reviewOperations.approvedCount + pluginOperations.reviewOperations.pendingCount + pluginOperations.reviewOperations.rejectedCount + pluginOperations.reviewOperations.blockedCount))} />
               <MetricTile label="Recent Approved Reviews" value={formatNumber(pluginOperations.reviewOperations.approvedSamples.length)} />
@@ -2833,7 +2816,6 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
               <MetricTile label="Insecure Registry Rate" value={formatPercent(pluginOperations.registryOperations.runtimeConfig.configuredEntryCount === 0 ? 0 : pluginOperations.registryOperations.runtimeConfig.insecureUrlCount / pluginOperations.registryOperations.runtimeConfig.configuredEntryCount)} />
               <MetricTile label="Registry Config Errors" value={formatNumber(pluginOperations.registryOperations.runtimeConfig.invalidNumericConfig.length)} />
               <MetricTile label="Inventory Action" value={pluginOperations.inventoryOperations.actionRequired ? "yes" : "no"} />
-              <MetricTile label="Inventory Reasons" value={formatNumber(pluginOperations.inventoryOperations.actionReasons.length)} />
               <MetricTile label="Duplicate Versions" value={formatNumber(pluginOperations.inventoryOperations.duplicateVersionCount)} />
               <MetricTile label="Duplicate Version Rate" value={formatPercent(pluginOperations.totals.packageCount === 0 ? 0 : pluginOperations.inventoryOperations.duplicateVersionCount / pluginOperations.totals.packageCount)} />
               <MetricTile label="Duplicate Packages" value={formatNumber(pluginOperations.inventoryOperations.duplicatePackageCount)} />
@@ -2841,7 +2823,6 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
               <MetricTile label="Trusted Packages" value={formatNumber(pluginOperations.securityPosture.trustedPackageCount)} />
               <MetricTile label="Trusted Package Rate" value={formatPercent(pluginOperations.totals.packageCount === 0 ? 1 : pluginOperations.securityPosture.trustedPackageCount / pluginOperations.totals.packageCount)} />
               <MetricTile label="Security Action" value={pluginOperations.securityPosture.actionRequired ? "yes" : "no"} />
-              <MetricTile label="Security Reasons" value={formatNumber(pluginOperations.securityPosture.actionReasons.length)} />
               <MetricTile label="Unsigned" value={formatNumber(pluginOperations.securityPosture.unsignedPackageCount)} />
               <MetricTile label="Unsigned Package Rate" value={formatPercent(pluginOperations.totals.packageCount === 0 ? 0 : pluginOperations.securityPosture.unsignedPackageCount / pluginOperations.totals.packageCount)} />
               <MetricTile label="Unsigned Samples" value={formatNumber(pluginOperations.securityPosture.unsignedSamples.length)} />
@@ -2866,9 +2847,9 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
               <MetricTile label="VM Sandbox Coverage" value={formatPercent(pluginOperations.securityPosture.commandCapablePackageCount === 0 ? 1 : pluginOperations.securityPosture.vmSandboxPackageCount / pluginOperations.securityPosture.commandCapablePackageCount)} />
               <MetricTile label="Sandbox Gap" value={formatNumber(Math.max(0, pluginOperations.securityPosture.commandCapablePackageCount - pluginOperations.securityPosture.vmSandboxPackageCount))} />
               <MetricTile label="Sandbox Gap Rate" value={formatPercent(pluginOperations.securityPosture.commandCapablePackageCount === 0 ? 0 : Math.max(0, pluginOperations.securityPosture.commandCapablePackageCount - pluginOperations.securityPosture.vmSandboxPackageCount) / pluginOperations.securityPosture.commandCapablePackageCount)} />
-            </div>
+            </div></details>
             {pluginOperations.registryOperations.actionRequired && (
-              <p className="admin-status">{pluginOperations.registryOperations.actionReasons.join(", ")}</p>
+              <p className="admin-status">{adminReasonText(pluginOperations.registryOperations.actionReasons)}</p>
             )}
             {(pluginOperations.registryOperations.runtimeConfig.invalidUrlCount > 0 || pluginOperations.registryOperations.runtimeConfig.insecureUrlCount > 0 || pluginOperations.registryOperations.runtimeConfig.invalidNumericConfig.length > 0) && (
               <article className="operator-item admin-item">
@@ -2892,7 +2873,7 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
                   <span className="status-pill running">inventory hygiene</span>
                   <strong>{formatNumber(pluginOperations.inventoryOperations.duplicatePackageCount)} duplicate packages</strong>
                 </div>
-                <p>{pluginOperations.inventoryOperations.actionReasons.join(", ")}</p>
+                <p>{adminReasonText(pluginOperations.inventoryOperations.actionReasons)}</p>
               </article>
             )}
             {pluginOperations.inventoryOperations.duplicateVersions.slice(0, 3).map((duplicate) => (
@@ -2937,7 +2918,7 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
                   <span className={`status-pill ${remediation.severity === "error" ? "failed" : "running"}`}>{remediation.severity}</span>
                   <strong>{formatNumber(remediation.affectedCount)} affected</strong>
                 </div>
-                <h3>{remediation.code.replaceAll("_", " ")}</h3>
+                <h3>{adminReason(remediation.code).title}</h3>
                 <p>{remediation.action}</p>
               </article>
             ))}
@@ -2947,7 +2928,7 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
                   <span className="status-pill running">review queue</span>
                   <strong>{formatPercent(pluginOperations.reviewOperations.approvalCoverageRate)} approved</strong>
                 </div>
-                <h3>{pluginOperations.reviewOperations.actionReasons.join(", ")}</h3>
+                <h3>{adminReasonText(pluginOperations.reviewOperations.actionReasons)}</h3>
                 <p>{pluginOperations.reviewOperations.remediation}</p>
                 <div className="admin-meta">
                   <span>{formatNumber(pluginOperations.reviewOperations.pendingCount)} pending</span>
@@ -3075,13 +3056,14 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
 
       <section className="admin-section" aria-label="Plugin marketplace reviews">
         <div className="operator-heading">
-          <div className="section-title">Plugin Reviews</div>
+          <div className="section-title">Plugin reviews</div>
           <strong>{pluginReviews ? `${pluginReviews.totals.pending} pending` : "not loaded"}</strong>
         </div>
         {!pluginReviews ? (
           <div className="empty-state compact">No plugin review data loaded.</div>
         ) : (
           <>
+            <details className="admin-numbers"><summary>Details</summary>
             <div className="operator-item admin-item">
               <div className="operator-row">
                 <span>Policy</span>
@@ -3105,7 +3087,7 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
               <MetricTile label="Review Trust States" value={formatNumber(pluginReviewTrustStatusCount)} />
               <MetricTile label="Installable Reviews" value={formatNumber(pluginReviews.plugins.filter((review) => review.installable).length)} />
               <MetricTile label="Blocked Installs" value={formatNumber(pluginReviews.plugins.filter((review) => review.installBlock).length)} />
-            </div>
+            </div></details>
             {pluginReviews.plugins.length === 0 ? (
               <div className="empty-state compact">No plugin packages found.</div>
             ) : (
@@ -3140,89 +3122,16 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
           </>
         )}
       </section>
-
-      <section className="admin-section" aria-label="Active sessions">
-        <div className="operator-heading">
-          <div className="section-title">Sessions</div>
-          <strong>{sessions.length}</strong>
-        </div>
-        {sessions.length > 0 && (
-          <div className="metric-grid">
-            <MetricTile label="Loaded Sessions" value={formatNumber(sessions.length)} />
-            <MetricTile label="Session Users" value={formatNumber(new Set(sessions.map((session) => session.user.id)).size)} />
-            <MetricTile label="Expiring Soon" value={formatNumber(expiringSoonSessionCount)} />
-            <MetricTile label="Oldest Activity" value={oldestSessionLastSeenAt ? formatDateTime(oldestSessionLastSeenAt) : "none"} />
-            <MetricTile label="Newest Activity" value={newestSessionLastSeenAt ? formatDateTime(newestSessionLastSeenAt) : "none"} />
-          </div>
-        )}
-        {sessions.length === 0 ? (
-          <div className="empty-state compact">No active sessions.</div>
-        ) : (
-          sessions.slice(0, 8).map((session) => (
-            <article className="operator-item admin-item" key={session.id}>
-              <div className="operator-row">
-                <span>{session.user.displayName}</span>
-                <strong>{formatDateTime(session.lastSeenAt)}</strong>
-              </div>
-              <p>{session.id} - expires {formatDateTime(session.expiresAt)}</p>
-              <button className="ghost-button" title="Revoke session" onClick={() => props.onRevokeSession(session).catch(console.error)}>
-                <UserX size={14} /> Revoke session
-              </button>
-            </article>
-          ))
-        )}
-      </section>
-
-      <section className="admin-section" aria-label="Email outbox">
-        <div className="operator-heading">
-          <div className="section-title">Email Outbox</div>
-          <strong>{emails.length}</strong>
-        </div>
-        {emails.length > 0 && (
-          <div className="metric-grid">
-            <MetricTile label="Loaded Emails" value={formatNumber(emails.length)} />
-            <MetricTile label="Outbox Statuses" value={formatNumber(new Set(emails.map((email) => email.status)).size)} />
-            <MetricTile label="Outbox Providers" value={formatNumber(new Set(emails.map((email) => email.provider ?? "unknown")).size)} />
-            <MetricTile label="Loaded Pending" value={formatNumber(emails.filter((email) => email.status === "pending").length)} />
-            <MetricTile label="Loaded Failed" value={formatNumber(emails.filter((email) => email.status === "failed").length)} />
-            <MetricTile label="Loaded Delivered" value={formatNumber(emails.filter((email) => email.status === "delivered").length)} />
-            <MetricTile label="Retryable Total" value={formatNumber(authOperations?.emailOutbox.retryableCount)} />
-            <MetricTile label="Newest Email" value={newestEmailCreatedAt ? formatDateTime(newestEmailCreatedAt) : "none"} />
-          </div>
-        )}
-        <div className="admin-actions">
-          <button className="ghost-button" title="Retry all pending and failed email webhook deliveries" onClick={() => props.onRetryAllEmails().catch(console.error)} disabled={!authOperations?.emailOutbox.retryableCount || !authOperations.emailOutbox.webhookConfigured}>
-            <RefreshCw size={14} /> Retry all
-          </button>
-        </div>
-        {emails.length === 0 ? (
-          <div className="empty-state compact">No queued emails.</div>
-        ) : (
-          emails.slice(0, 5).map((email) => (
-            <article className="operator-item admin-item" key={email.id}>
-              <div className="operator-row">
-                <span className={`status-pill ${email.status === "failed" ? "failed" : email.status === "delivered" ? "completed" : "running"}`}>{email.status}</span>
-                <strong>{email.provider}</strong>
-              </div>
-              <h3>{email.subject}</h3>
-              <p>{email.to} - {formatDateTime(email.createdAt)}</p>
-              <div className="admin-actions">
-                <button className="ghost-button" title="Retry email webhook delivery" onClick={() => props.onRetryEmail(email).catch(console.error)} disabled={email.status === "delivered" || !authOperations?.emailOutbox.webhookConfigured}>
-                  <RefreshCw size={14} /> Retry
-                </button>
-              </div>
-            </article>
-          ))
-        )}
-      </section>
-
+      </div>
+      <div className="admin-area" hidden={!failed && area !== "log"}>
       <section className="admin-section" aria-label="Audit log">
         <div className="operator-heading">
-          <div className="section-title">Audit</div>
+          <div className="section-title">Activity log</div>
           <strong>{props.admin?.audit.count ?? 0}</strong>
         </div>
         {props.admin?.audit.summary && (
           <>
+            <details className="admin-numbers"><summary>Details</summary>
             <div className="operator-item admin-item">
               <div className="operator-row">
                 <span className={`status-pill ${props.admin.audit.summary.actionRequired ? "running" : "completed"}`}>{props.admin.audit.summary.truncated ? "limited" : "complete sample"}</span>
@@ -3245,7 +3154,7 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
               <MetricTile label="Audit Actors" value={formatNumber(props.admin.audit.summary.byActorType.length)} />
               <MetricTile label="Audit Campaigns" value={formatNumber(props.admin.audit.summary.byCampaign.length)} />
               <MetricTile label="Newest Audit" value={props.admin.audit.summary.newestReturnedAt ? formatDateTime(props.admin.audit.summary.newestReturnedAt) : "none"} />
-            </div>
+            </div></details>
           </>
         )}
         <div className="admin-form-grid" aria-label="Audit export filters">
@@ -3292,7 +3201,7 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
               <span className="status-pill running">{item.severity}</span>
               <strong>{formatNumber(item.affectedCount)} returned</strong>
             </div>
-            <h3>{item.code.replaceAll("_", " ")}</h3>
+            <h3>{adminReason(item.code).title}</h3>
             <p>{item.action}</p>
           </article>
         ))}
@@ -3310,10 +3219,11 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
           ))
         )}
       </section>
+      </div>
     </fieldset>
   );
   return (
-    <div className="panel-stack admin-panel">
+    <div className="panel-stack admin-panel" ref={panelRef}>
       {heading}
       {/* Keep forms mounted when a failed refresh puts the old report behind a disclosure. */}
       <details open={!failed}>

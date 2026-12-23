@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
+import { openBoardActions } from "./hotbar";
 import type { Token } from "../../packages/core/src/types.js";
 import { openTable, test } from "./active-scene-fixture.js";
 
@@ -52,6 +53,7 @@ test("the map remembers ground across a reconnect while live sight still conceal
     await walker.press("ArrowRight");
     await expect(guard).toHaveCount(0);
     await expect(memory).toHaveCount(1);
+    await openBoardActions(player);
     await expect(toggle).toHaveAttribute("aria-pressed", "true");
     await toggle.click();
     await expect(memory).toHaveCount(0);
@@ -63,6 +65,7 @@ test("the map remembers ground across a reconnect while live sight still conceal
     await player.getByRole("button", { name: "Live Table", exact: true }).click();
     const show = player.getByRole("button", { name: "Show scene", exact: true });
     if (await show.isVisible()) await show.click();
+    await openBoardActions(player);
     await expect(toggle).toHaveAttribute("aria-pressed", "false");
     await expect(memory).toHaveCount(0);
     await toggle.click();
@@ -77,6 +80,7 @@ test("the map remembers ground across a reconnect while live sight still conceal
     await expect(dialog).toHaveCount(0);
     await expect(memory).toHaveCount(0);
     await walker.press("ArrowRight");
+    await openBoardActions(player);
     await expect(player.getByRole("button", { name: /Party map · Show explored ground/ })).toHaveAttribute("aria-pressed", "true");
     await expect(memory).toHaveCount(1);
 

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Page, type Response } from "@playwright/test";
 import { test } from "./active-scene-fixture.js";
+import { editHotbarSlot } from "./hotbar.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 
 const api = `http://127.0.0.1:${process.env.OTTE_E2E_API_PORT ?? 4100}/api/v1`;
@@ -65,16 +66,16 @@ test("a player's numbered slots use sheet and chat rolls and expire when actor c
   const bar = page.getByRole("group", { name: "Personal action hotbar" });
   const editor = page.getByRole("dialog", { name: "Edit hotbar" });
   for (const [slot, label] of [[1, "Longsword Attack"], [2, "Perception Check"]] as const) {
-    await bar.getByRole("button", { name: `Slot ${slot}: Assign` }).click();
+    await editHotbarSlot(page, slot);
     await editor.getByRole("combobox", { name: "Actor", exact: true }).selectOption(actor.id);
     await editor.getByRole("combobox", { name: "Action", exact: true }).selectOption({ label });
     await editor.getByRole("button", { name: `Pin to slot ${slot}` }).click();
   }
-  await bar.getByRole("button", { name: "Slot 3: Assign" }).click();
+  await editHotbarSlot(page, 3);
   await editor.getByRole("combobox", { name: "Shortcut type" }).selectOption("formula");
   await editor.getByRole("combobox", { name: "Dice formula", exact: true }).fill("2d4+7");
   await editor.getByRole("button", { name: "Pin to slot 3" }).click();
-  await bar.getByRole("button", { name: "Slot 4: Assign" }).click();
+  await editHotbarSlot(page, 4);
   await editor.getByRole("combobox", { name: "Shortcut type" }).selectOption("macro");
   await editor.getByRole("combobox", { name: "Campaign dice macro", exact: true }).selectOption("mac_demo_attack");
   await editor.getByRole("button", { name: "Pin to slot 4" }).click();
@@ -132,7 +133,9 @@ test("a player's numbered slots use sheet and chat rolls and expire when actor c
   await expect(chat).toHaveValue("333");
   await signOut(page);
   await signIn(page, "gm");
-  await expect(bar.getByRole("button", { name: /Slot [1-6]: Assign/ })).toHaveCount(6);
+  // The GM sees none of the player's saved shortcuts.
+  await expect(bar).toBeVisible();
+  await expect(bar.getByRole("button", { name: /Slot [1-6]: (?!Assign)/ })).toHaveCount(0);
   await signOut(page);
   await signIn(page, "player");
   await expect(custom).toBeEnabled();

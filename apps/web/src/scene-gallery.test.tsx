@@ -1,7 +1,7 @@
 import type { MapAsset, Scene } from "@open-tabletop/core";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { SceneManagerTabs } from "./scene-manager-tabs.js";
+import { SceneGallery } from "./scene-gallery.js";
 
 const timestamp = "2026-07-18T00:00:00.000Z";
 
@@ -26,15 +26,15 @@ function scene(id: string, name: string, active = false): Scene {
   };
 }
 
-describe("SceneManagerTabs", () => {
+describe("SceneGallery", () => {
   it("renders the selected and available scenes inside Manage", () => {
     const vault = scene("scn-vault", "Vault Entry", true);
     const bridge = scene("scn-bridge", "Furnace Bridge");
     const html = renderToStaticMarkup(
-      <SceneManagerTabs assets={[]} canSelectScenes scenes={[vault, bridge]} selectedSceneId={bridge.id} selectedSceneIds={[vault.id]} onSelectScene={vi.fn()} onToggleSceneSelection={vi.fn()} />
+      <SceneGallery assets={[]} canSelectScenes scenes={[vault, bridge]} selectedSceneId={bridge.id} selectedSceneIds={[vault.id]} onSelectScene={vi.fn()} onToggleSceneSelection={vi.fn()} />
     );
 
-    expect(html).toContain('aria-label="Manage scenes"');
+    expect(html).toContain('aria-label="Scenes"');
     expect(html).toContain("Vault Entry");
     expect(html).toContain("Furnace Bridge");
     expect(html).toContain('aria-pressed="true"');
@@ -55,7 +55,7 @@ describe("SceneManagerTabs", () => {
       updatedAt: timestamp,
     } satisfies MapAsset;
     const html = renderToStaticMarkup(
-      <SceneManagerTabs assets={[asset]} canSelectScenes={false} scenes={[vault]} selectedSceneId={vault.id} selectedSceneIds={[]} onSelectScene={vi.fn()} onToggleSceneSelection={vi.fn()} />
+      <SceneGallery assets={[asset]} canSelectScenes={false} scenes={[vault]} selectedSceneId={vault.id} selectedSceneIds={[]} onSelectScene={vi.fn()} onToggleSceneSelection={vi.fn()} />
     );
 
     expect(html).toContain('/api/v1/assets/asset-vault/blob');

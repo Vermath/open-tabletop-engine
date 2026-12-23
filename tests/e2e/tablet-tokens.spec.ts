@@ -181,8 +181,9 @@ test("compact board actions dismiss, retain editor work through rotation and kee
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   const toggle = button("Board actions");
   const foreground = button("Foreground");
-  await expect(toggle).toBeHidden();
-  await expect(foreground).toBeVisible();
+  // Rare tools stay behind one button on every screen size.
+  await expect(toggle).toBeVisible();
+  await expect(foreground).toBeHidden();
   await page.setViewportSize({ width: 320, height: 568 });
   // The inspector can cover the map once the phone layout finishes switching.
   await expect(page.locator(".table-grid")).toHaveAttribute("data-short-phone", "true");
@@ -190,7 +191,7 @@ test("compact board actions dismiss, retain editor work through rotation and kee
   await expect(board).toBeVisible();
   await reachable(toggle);
   await expect(foreground).toBeHidden();
-  const slots = button("Show hotbar slots");
+  const slots = page.getByRole("button", { name: /^(Show hotbar slots|Act with .+)$/ });
   await reachable(slots);
   await reachable(page.locator(".tool-more > summary"));
   await capture(page, info, "short-board");
@@ -232,8 +233,8 @@ test("compact board actions dismiss, retain editor work through rotation and kee
   await expect(name).toHaveValue("Unfinished chapel roof");
   await name.press("Escape");
   await expect(editor).toHaveCount(0);
-  await expect(toggle).toBeHidden();
-  await reachable(foreground);
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(foreground).toBeHidden();
   await page.setViewportSize({ width: 1024, height: 768 });
   await reachable(toggle);
   await expect(toggle).toHaveAttribute("aria-expanded", "false");

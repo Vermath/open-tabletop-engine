@@ -133,12 +133,3 @@
   }
   .map-play-surface > .personal-hotbar { padding-inline: 0; }
 }
-@media (min-width: 901px) {
-  .table-area:has(.personal-hotbar) > .map-layer-dock[data-collapsed="true"] { bottom: 58px; }
-  body:has(.personal-hotbar) .toast-stack { bottom: 122px; }
-}
-/* The vertical GM palette can reach the bottom edge on short screens.
-   Keep the selector beside More, including the wider touch palette. */
-@media (min-width: 901px) and (max-height: 740px), (min-width: 901px) and (max-height: 850px) and (any-pointer: coarse) {
-  .table-area:has(> .toolbar > .tool-more) .personal-hotbar { padding-inline-start: 118px; }
-}

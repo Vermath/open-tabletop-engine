@@ -114,7 +114,7 @@ test("GM streams an above-fixture archive, cancels import, retries, and restores
   await expectEmberTable(page);
   await openArchives(page);
   const exportWizard = page.getByRole("region", { name: "Archive export wizard" });
-  await exportWizard.getByRole("button", { name: "Export Large Archive (.ottx)" }).click();
+  await exportWizard.getByRole("button", { name: "Save campaign file" }).click();
   const transfer = page.getByLabel("Archive transfer progress");
   await expect(transfer).toContainText("transferring", { timeout: 15_000 });
   await expect(transfer.getByRole("progressbar")).toBeVisible();
@@ -188,7 +188,7 @@ test("GM streams an above-fixture archive, cancels import, retries, and restores
   await expect(transfer).toContainText("complete", { timeout: 30_000 });
   await expect(page.getByLabel("Archive import recovery")).toHaveCount(0);
   const review = page.getByRole("dialog", { name: "Review archive import" });
-  await expect(review).toContainText("Confirmation streams the file again");
+  await expect(review).toContainText("Nothing has changed yet");
   expect(imports.map((row) => row.mode)).toEqual(["dry_run", "dry_run"]);
   expect(imports[0]!.key).toBeTruthy();
   expect(imports[1]!.key).toBe(imports[0]!.key);
@@ -199,7 +199,7 @@ test("GM streams an above-fixture archive, cancels import, retries, and restores
   const commit = page.waitForResponse((response) => response.request().method() === "POST" &&
     response.url().includes("/api/v1/import/campaign/stream?") && new URL(response.url()).searchParams.get("mode") === "upsert",
     { timeout: 30_000 });
-  await review.getByRole("button", { name: "Apply reviewed import" }).click();
+  await review.getByRole("button", { name: "Import", exact: true }).click();
   expect((await commit).ok()).toBe(true);
   expect(imports[2]!.key).not.toBe(imports[0]!.key);
   await expect(transfer).toContainText("complete", { timeout: 30_000 });

@@ -4,6 +4,12 @@ All notable OpenTabletop Engine release-track changes are recorded here. Release
 
 ## Unreleased
 
+- The live table puts the map first. An action bar shows what your character can do right now, and rarely used map tools sit behind one button.
+- Hits land. Damage and healing float off tokens whose health you can already see, a banner announces rounds and turns, and natural 20s and 1s get their own light and sound. Reduced motion is respected.
+- The Compendium reads like a rulebook, with full stat blocks, spell cards and quick filters. Place a monster on the map straight from its page.
+- Scenes are a gallery of maps. Pick one to change it, show it to players or move several at once.
+- Server Admin opens on what needs attention and how to fix it. Archives has two choices: save a copy, or bring in a campaign.
+- The first visit downloads less code.
 - Rebuilt the character creator. It now fills the screen with one page per decision, a list of steps you can open in any order, and a live sheet that shows Armor Class, Hit Points, saves, attacks and skills as you choose. Classes, species, backgrounds, feats, skills, weapon masteries and spells explain what they do. Species, background and scores start on picks that suit the class.
 - Starting combat includes everyone players can see on the map, with portraits. Pick two or more tokens first to start with just those.
 - AI Studio's Review, Memory and Activity pages use plain language, show what each result changes and say what to do when they're empty.

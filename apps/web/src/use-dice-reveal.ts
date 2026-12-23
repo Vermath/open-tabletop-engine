@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetSt
 import type { DiceRoll } from "@open-tabletop/core";
 import { diceCastPlan, newDiceCastRolls, type DiceCastPlan } from "./dice-3d.js";
 import { castPhysicsDiceWhenReady, clearPhysicsDice, clearRevokedPhysicsDice, physicsDiceLabelDelayMs, physicsDiceLingerMs, primePhysicsDiceStage } from "./dice-box-stage.js";
+import { rollHighlight } from "./dice-insights.js";
 import { dice3dPreferenceEnvironment } from "./startup-state.js";
 
 const rolling = "Rolling dice...";
@@ -13,7 +14,7 @@ type Options = {
   reducedMotion: boolean;
   canReadGmRolls: boolean;
   isCurrent(): boolean;
-  playCue(): void;
+  playCue(highlight: DiceCastPlan["highlight"]): void;
   setStatus: Dispatch<SetStateAction<string>>;
   setQuietStatus(value: string): void;
 };
@@ -124,7 +125,7 @@ export function useDiceReveal(options: Options) {
       schedule(() => {
         if (!pending.current.delete(plan.rollId)) return;
         setHidden(new Set(pending.current));
-        playCue();
+        playCue(plan.highlight);
         releaseStatus(plan.rollId);
       }, plan.settleMs);
     }
@@ -133,10 +134,10 @@ export function useDiceReveal(options: Options) {
     function queueReveal(plan: DiceCastPlan) {
       if (current(plan)) schedule(() => show(plan), 0);
     }
-    if (fresh.length && !casts.length) playCue();
+    if (fresh.length && !casts.length) playCue(rollHighlight(fresh.at(-1)!.terms));
     for (const cast of casts) {
       if (still) {
-        playCue();
+        playCue(cast.highlight);
         show({ ...cast, dice: [], settleMs: 0 });
         continue;
       }

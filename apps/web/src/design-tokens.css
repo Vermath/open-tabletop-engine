@@ -116,6 +116,8 @@
   --type-title: calc(16 * var(--text-unit));
   --type-heading: calc(22 * var(--text-unit));
   --type-display: calc(28 * var(--text-unit));
+  --type-impact: calc(36 * var(--text-unit));
+  --type-moment: calc(56 * var(--text-unit));
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -140,6 +142,10 @@
   --duration-dice-throw: 1150ms;
   --duration-dice-reveal: 1000ms;
   --duration-turn-pulse: 2s;
+  --duration-turn-banner: 2.2s;
+  --duration-hit-number: 1.7s;
+  --duration-hit-flash: 520ms;
+  --duration-dice-burst: 1.1s;
   --duration-map-ping: 0.9s;
   --duration-level-up-pulse: 1.6s;
   --duration-wizard-breath: 4.6s;

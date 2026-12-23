@@ -432,7 +432,7 @@ test.describe("browser acceptance evidence", () => {
     const managePanel = await openManageCategory(page, "Archives");
     const exportWizard = managePanel.getByRole("region", { name: "Archive export wizard" });
     const downloadPromise = page.waitForEvent("download");
-    await exportWizard.getByRole("button", { name: "Export JSON (small archives)" }).click();
+    await exportWizard.getByRole("button", { name: "Save as JSON" }).click();
     const download = await downloadPromise;
     const archiveDirectory = mkdtempSync(join(tmpdir(), "otte-browser-core-loop-"));
     const archivePath = join(archiveDirectory, download.suggestedFilename());
@@ -455,7 +455,7 @@ test.describe("browser acceptance evidence", () => {
     const importWizard = importPanel.getByRole("region", { name: "Archive import wizard" });
     await expect(importWizard.getByRole("combobox", { name: "Archive import mode" })).toHaveValue("upsert");
     await importPanel.getByLabel("Import campaign archive").setInputFiles(archivePath);
-    await page.getByRole("dialog", { name: "Review archive import" }).getByRole("button", { name: "Apply reviewed import" }).click();
+    await page.getByRole("dialog", { name: "Review archive import" }).getByRole("button", { name: "Import", exact: true }).click();
     const importStatus = importPanel.locator("#import-status");
     await expect(importStatus).toContainText(download.suggestedFilename());
     await expect(importStatus).toContainText(/· 1 campaign, \d+ scenes?, \d+ tokens?, \d+ actors?, \d+ journals?/);

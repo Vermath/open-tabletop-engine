@@ -282,12 +282,12 @@ test("a scene background can be cleared and reselected when realtime precedes th
     } finally { release(); }
     await expect(background).toBeEnabled();
     await page.unroute(sceneRoute);
-    await expect(form.locator(".scene-background-preview")).toContainText("No background");
+    await expect(form.locator(".scene-settings-cover img")).toHaveCount(0);
 
     await expect(background).toHaveValue(asset.id);
     await save.click();
     await page.getByRole("dialog", { name: "Place " + assetName, exact: true }).getByRole("button", { name: "Keep canvas and replace map" }).click();
-    await expect(form.locator(".scene-background-preview")).toContainText(assetName);
+    await expect(form.locator(".scene-settings-cover img")).toBeVisible();
     await expect(save).toBeEnabled();
     expect(await json(page.request.get(apiBaseUrl + sceneUrl, { headers: gmHeaders }))).toMatchObject({ backgroundAssetId: asset.id });
   } finally { await deleteRecord(page, campaignUrl); }

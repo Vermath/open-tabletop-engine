@@ -206,7 +206,7 @@ describe("player recovery and chat completion", () => {
 describe("portable scoped exports", () => {
   it("offers world and selected-collection exports with required scope parameters", () => {
     expect(archiveWizardSource).toContain('<option value="world">One world</option>');
-    expect(archiveWizardSource).toContain('<option value="selected_collections">Selected record collections</option>');
+    expect(archiveWizardSource).toContain('<option value="selected_collections">Let me choose</option>');
     expect(archivesSource).toContain('params.set("scopeId", archiveExportWorldId)');
     expect(archivesSource).toContain('params.set("collections", archiveExportCollections.join(","))');
     expect(archiveWizardSource).toContain('aria-label="Archive export collection selection"');

@@ -1,7 +1,9 @@
 import { usePaletteTarget } from "./palette-launch.js";
-import type { Actor, DeclarativeActorSheet, Item, PermissionName, RollableTable, Token } from "@open-tabletop/core";
-import { Backpack, BookOpen, Columns3, Map, MessageCircle, Pencil, Plus, Scan } from "lucide-react";
+import type { Actor, DeclarativeActorSheet, Item, MapAsset, PermissionName, RollableTable, Token } from "@open-tabletop/core";
+import { Backpack, BookOpen, Columns3, Map, MessageCircle, Pencil, Plus, Scan, Swords, X } from "lucide-react";
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ActorVitals, ReadyActions, readyActions } from "./action-bar.js";
+import { actorPortraitImage, Portrait } from "./actor-identity.js";
 import { actorActionOptions, itemDisplayLabel } from "./actor-sheet-data.js";
 import { actorActionTargets } from "./action-preview-state.js";
 import { hotbarRolls, useHotbarSheets } from "./hotbar-actor-sheets.js";
@@ -30,6 +32,7 @@ interface Props {
   tokens: Token[];
   selectedTokenId?: string;
   items: Item[];
+  assets: readonly MapAsset[];
   savedFormulas: string[];
   macroTools?: MacroControls;
   tables: RollableTable[];
@@ -65,6 +68,12 @@ export function PersonalHotbar(props: Props) {
   const tokens = hotbarTokens(props.sceneId, props.tokens, props.actors, props.userId, props.permissions);
   const tables = props.tables.filter((table) => canRoll && canWriteChat && table.campaignId === props.campaignId && (table.visibility === "public" || canManage));
   const requested = new Set(pins.flatMap((pin) => pin?.kind === "actor" ? [pin.actorId] : []));
+  // Nothing pinned to this page: offer what the selected character can do.
+  // A player who has not picked one gets their own, starting with whoever is on this map.
+  const own = canManage ? [] : actors.filter((actor) => actor.ownerUserId === props.userId && actor.type === "character");
+  const ready = pins.some(Boolean) ? undefined : actors.find((actor) => actor.id === props.selectedActorId)
+    ?? own.find((actor) => props.tokens.some((token) => token.sceneId === props.sceneId && token.actorId === actor.id)) ?? own[0];
+  if (ready) requested.add(ready.id);
   if (itemRequest) requested.add(itemRequest.actorId);
   if (targetRequest) requested.add(targetRequest.pin.actorId);
   const sheets = useHotbarSheets(canRoll ? actors : [], props.items, requested);
@@ -195,6 +204,8 @@ export function PersonalHotbar(props: Props) {
     try { await run(); } catch (error) { props.onError(error); }
     finally { pending.current = false; setBusy(false); }
   }
+  const pinned = pins.some(Boolean) || hotbarPages.some((name) => readHotbar(hotbarPagePrefix(props.storagePrefix, name)).some(Boolean));
+  const offered = ready && canRoll ? readyActions(ready, hotbarItems(ready, props.items), sheets.resultFor(ready.id)?.sheet, canWriteChat) : [];
   const card = itemRequest && bagItem(itemRequest);
   const cardResult = card && sheets.resultFor(card.actor.id);
   const targetPin = targetRequest?.sceneId === props.sceneId ? targetRequest.pin : undefined;
@@ -204,7 +215,7 @@ export function PersonalHotbar(props: Props) {
     if (targetRequest && (!targetPin || !targetAction)) setTargetRequest(undefined);
   }, [itemRequest, !!card, targetRequest, !!targetPin, !!targetAction]);
   return <>
-    <div className="personal-hotbar" role="group" aria-label={t("Personal action hotbar")} data-mobile-mode={slotsOpen ? "slots" : "map"}
+    {(ready || pinned) && <div className="personal-hotbar" role="group" data-ready={ready ? true : undefined} aria-label={t("Personal action hotbar")} data-mobile-mode={slotsOpen ? "slots" : "map"}
       onKeyDown={(event) => {
         if (event.key !== "Escape" || !slotsOpen || !toggle.current?.getClientRects().length || event.target instanceof HTMLSelectElement) return;
         event.stopPropagation();
@@ -213,17 +224,24 @@ export function PersonalHotbar(props: Props) {
       }}>
       <button type="button" className="hotbar-switch" ref={toggle} aria-expanded={slotsOpen} disabled={busy}
         aria-keyshortcuts={slotsOpen ? "Escape" : "Shift+1 Shift+2 Shift+3"}
-        title={slotsOpen ? t("Return to map tools") : t("Show {0} hotbar", page)}
-        aria-label={slotsOpen ? t("Show map tools") : t("Show hotbar slots")} onClick={() => setSlotsOpen(!slotsOpen)}>
-        {slotsOpen ? <Map size={16} aria-hidden="true" /> : <Columns3 size={16} aria-hidden="true" />}
-        {slotsOpen ? t("Map") : t("Slots")}
+        title={slotsOpen ? t("Return to map tools") : ready ? t("Act with {0}", ready.name) : t("Show {0} hotbar", page)}
+        aria-label={slotsOpen ? t("Show map tools") : ready ? t("Act with {0}", ready.name) : t("Show hotbar slots")} onClick={() => setSlotsOpen(!slotsOpen)}>
+        {slotsOpen ? <Map size={16} aria-hidden="true" /> : ready ? <Swords size={16} aria-hidden="true" /> : <Columns3 size={16} aria-hidden="true" />}
+        {slotsOpen ? t("Map") : ready ? t("Act") : t("Slots")}
       </button>
-      <select aria-label={t("Hotbar page")} aria-keyshortcuts="Shift+1 Shift+2 Shift+3" value={page} disabled={busy}
+      {pinned && <select aria-label={t("Hotbar page")} aria-keyshortcuts="Shift+1 Shift+2 Shift+3" value={page} disabled={busy}
         title={t("Shift+1 Play · Shift+2 Combat · Shift+3 Social")} onChange={(event) => changePage(event.target.value as HotbarPage)}>
         {hotbarPages.map((name) => <option key={name}>{name}</option>)}
-      </select>
+      </select>}
       <span className="sr-only" role="status">{t("{0} hotbar. Use keys 1 through 6 for this page.", page)}</span>
-      <div className="hotbar-slots">
+      {ready ? <div className="action-bar">
+        <ActorVitals actor={ready} token={props.tokens.find((token) => token.actorId === ready.id && token.sceneId === props.sceneId)}
+          items={hotbarItems(ready, props.items)} assets={props.assets} onOpen={() => props.onOpenActor(ready.id)} />
+        <ReadyActions actions={offered} disabled={busy} onMore={() => props.onOpenActor(ready.id)} onRun={(rollId) => {
+          const action = actorAction({ kind: "actor", actorId: ready.id, rollId });
+          if (action) void activate(action.run);
+        }} />
+      </div> : <div className="hotbar-slots">
         {pins.map((pin, index) => {
           const action = pin && resolve(pin);
           const Icon = action && "icon" in action ? action.icon : undefined;
@@ -235,9 +253,9 @@ export function PersonalHotbar(props: Props) {
             <kbd>{index + 1}</kbd>{Icon && <Icon size={14} aria-hidden="true" />}{pin ? <span>{label}</span> : <Plus size={12} aria-hidden="true" />}
           </button>;
         })}
-      </div>
+      </div>}
       <button className="icon-button" type="button" aria-label={t("Edit hotbar")} title={t("Edit hotbar")} disabled={busy} onClick={() => setEditIndex(0)}><Pencil size={15} /></button>
-    </div>
+    </div>}
     {card && <HotbarItemCard {...card} rolls={hotbarItemRolls(card.actor, card.item, cardResult?.sheet)}
       loading={canRoll && !cardResult} retry={cardResult?.error ? sheets.retry : undefined}
       onSheet={() => { showItem(undefined); props.onOpenActor(card.actor.id); }} close={() => showItem(undefined)}
@@ -246,7 +264,7 @@ export function PersonalHotbar(props: Props) {
         showItem(undefined);
         if (action) void activate(action.run);
       }} />}
-    {targetPin && targetAction && <HotbarTargetChoice actorId={targetPin.actorId} action={targetAction.label} sceneId={props.sceneId} actors={props.actors} tokens={props.tokens}
+    {targetPin && targetAction && <HotbarTargetChoice actorId={targetPin.actorId} action={targetAction.label} sceneId={props.sceneId} actors={props.actors} tokens={props.tokens} assets={props.assets}
       onCancel={() => setTargetRequest(undefined)} onChoose={(id) => {
         setTargetRequest(undefined);
         const action = actorAction(targetPin, id);
@@ -262,19 +280,24 @@ export function PersonalHotbar(props: Props) {
 }
 
 
-function HotbarTargetChoice(props: { actorId: string; action: string; sceneId: string; actors: Actor[]; tokens: Token[]; onCancel(): void; onChoose(id: string): void }) {
-  const [target, setTarget] = useState("");
+function HotbarTargetChoice(props: { actorId: string; action: string; sceneId: string; actors: Actor[]; tokens: Token[]; assets: readonly MapAsset[]; onCancel(): void; onChoose(id: string): void }) {
   const dialog = useModalAccessibility<HTMLDivElement>(props.onCancel);
-  const { actors, labels, byId } = actorActionTargets({
+  const { actors, labels } = actorActionTargets({
     actors: props.actors, tokens: props.tokens, sourceActorId: props.actorId, sceneId: props.sceneId
   });
-  return <div className="modal-backdrop"><div className="modal-dialog hotbar-editor" role="dialog" aria-modal="true" aria-label={t("Target for {0}", props.action)} ref={dialog}>
-    <h2>{props.action}</h2>
-    <label>{t("Target")}<select value={target} onChange={(event) => setTarget(event.target.value)}>
-      <option value="">{t("Roll without a target")}</option>
-      {actors.map((actor) => <option key={actor.id} value={actor.id}>{labels[actor.id]}</option>)}
-    </select></label>
-    <div className="button-row"><button className="primary-button" type="button" disabled={Boolean(target && !byId.has(target))} onClick={() => props.onChoose(target)}>{t("Use action")}</button>
-      <button className="ghost-button" type="button" onClick={props.onCancel}>{t("Cancel")}</button></div>
-  </div></div>;
+  const pieces = new globalThis.Map(props.tokens.flatMap((token) => token.sceneId === props.sceneId && token.actorId ? [[token.actorId, token] as const] : []));
+  const side = pieces.get(props.actorId)?.disposition;
+  // The other side first: that is who gets attacked.
+  const targets = [...actors].sort((left, right) => Number(pieces.get(left.id)?.disposition === side) - Number(pieces.get(right.id)?.disposition === side));
+  return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) props.onCancel(); }}>
+    <div className="modal-dialog hotbar-editor target-choice" role="dialog" aria-modal="true" aria-label={t("Target for {0}", props.action)} ref={dialog} tabIndex={-1}>
+      <div className="operator-heading"><h2>{props.action}</h2>
+        <button type="button" className="icon-button" aria-label={t("Cancel")} onClick={props.onCancel}><X size={16} aria-hidden="true" /></button></div>
+      <div className="target-choice-list" role="group" aria-label={t("Target")}>
+        {targets.map((actor) => <button type="button" key={actor.id} data-disposition={pieces.get(actor.id)?.disposition} onClick={() => props.onChoose(actor.id)}>
+          <Portrait name={actor.name} src={actorPortraitImage(actor, pieces.get(actor.id), props.assets)?.src} /><span>{labels[actor.id]}</span>
+        </button>)}
+      </div>
+      <button className="ghost-button" type="button" onClick={() => props.onChoose("")}>{t("Roll without a target")}</button>
+    </div></div>;
 }

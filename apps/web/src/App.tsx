@@ -156,6 +156,7 @@ import { useAiSignIn } from "./ai-sign-in.js";
 import { activityTracesFromEvents, aiAgentToolProgressText, appendAiAgentActivity, appendReasoningDelta, codexAuthPromptFromError, completedReasoningTraces, isAbortError, isProposalNotFoundError, isSessionAuthError, reasoningTracesFromEvents, sceneIdToOpenAfterProposalApply, upsertAiAgentMessage, type AiAgentMessage, type AiAgentProviderEvent, type AiAgentRealtimeEvent, type CodexAuthStart } from "./ai-agent-event-utils.js";
 import { aiAgentReadinessPresentation, useAiStudioReadiness, type AiStudioReadiness } from "./ai-readiness.js";
 import { InitiativeStrip } from "./initiative-strip.js";
+import { TurnBanner } from "./turn-banner.js";
 import { InspectorResizeHandle, useInspectorWidth } from "./inspector-resize.js";
 import { RailResizeHandle, RailToggle, useRailLayout } from "./rail-layout.js";
 import { useFocusAfterRender, useInitialControlFocus } from "./use-focus-after-render.js";
@@ -182,6 +183,7 @@ import { VaultGuide, useVaultAdventure } from "./vault-guide.js";
 import "./table-styles.css";
 // Last: the built app loads the shared table styles before each control's own.
 import "./map-chrome.css";
+import "./live-table.css";
 import { t } from "./i18n.js";
 import { useAiStudio } from "./use-ai-studio.js";
 
@@ -1520,7 +1522,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     reducedMotion: playPreferences.reducedMotion,
     canReadGmRolls: hasPermission("chat.moderate") || hasPermission("journal.readSecret") || hasPermission("ai.readGmMemory"),
     isCurrent: () => workspaceRequestIsCurrent(campaignId, currentUserId),
-    playCue: () => playInterfaceCue("dice"), setStatus, setQuietStatus,
+    playCue: (highlight) => playInterfaceCue(highlight === "crit" ? "critical" : highlight ?? "dice"), setStatus, setQuietStatus,
   });
   const rollDamage = useRollDamage({
     enabled: snapshotReady && !blankCanvasDemoOpen && !playerPreview.open,
@@ -3428,13 +3430,14 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
               </div>
             )}
             {activeManageCategory === "scenes" && (
-              <div className="manage-card-grid">
+              <div className="manage-scene-grid"><div className="manage-scene-layout">
                 {renderSceneFilters({
                   mode: "manage", sceneEditDirty, reportError, selectScene, canSelectPrepScenes,
-                  assets: snapshot.assets, importMap: blankCanvasDemoOpen ? undefined : () => setUniversalVttImportOpen(true)
+                  assets: snapshot.assets, importMap: blankCanvasDemoOpen ? undefined : () => setUniversalVttImportOpen(true),
+                  creation: hasPermission("scene.create") && renderSceneCreation(campaignMapAssets, reportError, dungeon.button)
                 })}
-                {hasPermission("scene.create") && renderSceneCreation(campaignMapAssets, reportError, dungeon.button)}
-                {renderSceneEditor({ snapshot, activeScene, selectedMapAsset, campaignMapAssets, annotationExpiryNow, reportError })}
+                <div className="manage-scene-side">
+                {renderSceneEditor({ snapshot, activeScene, selectedMapAsset, campaignMapAssets, annotationExpiryNow, reportError, upload: <SceneMapUpload selectedScene={selectedScene} hasPermission={hasPermission} uploadMap={tableAssets.uploadMap} setStatus={setStatus} /> })}
                 {!blankCanvasDemoOpen && selectedScene && hasPermission("scene.update") && (
                   <DeferredPanel label={t("scene access")}>
                     <LazySceneDelegationPanel
@@ -3447,7 +3450,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                     />
                   </DeferredPanel>
                 )}
-                <SceneMapUpload selectedScene={selectedScene} hasPermission={hasPermission} uploadMap={tableAssets.uploadMap} setStatus={setStatus} />
+                </div></div>
               </div>
             )}
             {activeManageCategory === "archives" && (
@@ -3610,7 +3613,8 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
             {geometry.dialog}
             <Toolbar key={`${workspaceMode}-${tab}`} onSelectTool={selectCanvasTool} onCreateToken={async () => { await createToken(); }} onStartCombat={openCombatSetup} onRevealFog={revealFog} onHideFog={hideFog} onRevealFogPolygon={revealFogPolygon} onToggleFogBrush={toggleFogBrush} onToggleAnnotationTool={toggleAnnotationTool} onDeleteLatestAnnotation={deleteLatestAnnotation} onUndoScene={undoSceneEdit} onUndoFog={undoFog} onShowFogHistory={showFogHistory} onMapMemory={openMapMemory} onSampleVisionPoint={sampleVisionPoint} onFogPresets={openFogPresets} onCyclePlayerVisionPreview={playerPreview.show} onEditGeometry={geometry.open} onActionError={(error) => reportError(error)} canCreateToken={hasPermission("token.create")} canManageCombat={hasPermission("combat.manage")} canRevealFog={hasPermission("token.reveal")} canPreviewPlayerVision={Boolean(selectedScene && canPreviewPlayer && playerPreview.players.length > 0)} playerVisionPreviewLabel={playerPreview.open ? playerPreview.playerName : undefined} activeFogBrushMode={hasPermission("token.reveal") ? fogBrushMode : null} activeAnnotationTool={annotationTool} canUpdateScene={hasPermission("scene.update")} canAnnotate={hasPermission("scene.read")} canSketch={canSketch} />
             <div className="map-play-surface">
-              {activeCombat && selectedScene && <InitiativeStrip combat={activeCombat} currentCombatantId={currentTurnCombatant?.id} nextCombatantId={nextTurnCombatant?.id} canAdvance={hasPermission("combat.manage")} onFocusCombatant={(combatant) => selectSingleToken(combatant.tokenId)} onNextTurn={(combat) => advanceCombatTurn(combat, 1)} onOpenTracker={() => selectInspectorTab("combat")} onError={reportError} />}
+              {activeCombat && selectedScene && <InitiativeStrip combat={activeCombat} tokens={snapshot.tokens} actors={snapshot.actors} assets={snapshot.assets} currentCombatantId={currentTurnCombatant?.id} nextCombatantId={nextTurnCombatant?.id} canAdvance={hasPermission("combat.manage")} onFocusCombatant={(combatant) => selectSingleToken(combatant.tokenId)} onNextTurn={(combat) => advanceCombatTurn(combat, 1)} onOpenTracker={() => selectInspectorTab("combat")} onError={reportError} />}
+              <TurnBanner combat={activeCombat} combatant={currentTurnCombatant} tokens={snapshot.tokens} actors={snapshot.actors} assets={snapshot.assets} viewerId={currentUserId} scope={snapshotReady && selectedScene ? selectedScene.id + ":" + currentUserId : ""} />
               {canJumpToMap && inspectorVisible && <TableSkipLink targetId={inspectorTabId}>{t("Back to inspector")}</TableSkipLink>}
               {waitingForSight ? (
                 <div className="empty-state empty-state-action">
@@ -3669,7 +3673,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
               )}
               {workspaceMode === "live" && !sceneWorkspaceHidden && !playerPreview.open && !blankCanvasDemoOpen && selectedScene?.campaignId === campaignId && currentMember?.campaignId === campaignId && snapshot.session?.user.id === currentUserId &&
                 <PersonalHotbar key={hotbarStoragePrefix(apiBase, currentUserId, campaignId)} storagePrefix={hotbarStoragePrefix(apiBase, currentUserId, campaignId)} campaignId={campaignId} userId={currentUserId}
-                  actors={snapshot.actors} selectedActorId={selectedActor?.id} sceneId={selectedScene.id} tokens={snapshot.tokens} selectedTokenId={selectedToken?.id} items={snapshot.items} permissions={currentMember.permissions} savedFormulas={savedDiceFormulas} tables={snapshot.rollableTables ?? []} onDrawTable={(tableId, visibility) => mutateRollableTable({ kind: "draw", tableId, visibility })}
+                  actors={snapshot.actors} selectedActorId={selectedActor?.id} sceneId={selectedScene.id} tokens={snapshot.tokens} selectedTokenId={selectedToken?.id} items={snapshot.items} assets={snapshot.assets} permissions={currentMember.permissions} savedFormulas={savedDiceFormulas} tables={snapshot.rollableTables ?? []} onDrawTable={(tableId, visibility) => mutateRollableTable({ kind: "draw", tableId, visibility })}
                   macroTools={macroDesk.controls} onOpenActor={selectActor} onSelectToken={selectSingleToken}
                   onDraftChat={(mode) => { if (!chatPanelVisible) selectInspectorTab("chat"); beginChatDraft(mode); }}
                   onDiceRoll={rollDice} onActorRoll={commitActorAction} onError={reportError} onDeclarativeRoll={(sheet, rollId) => runWorkspaceBoundAction(
@@ -3760,7 +3764,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
               <>
                 <LazyCompendiumPanel
                 key={`compendium:${campaignId}:${currentUserId}`}
-                sceneId={selectedScene?.id}
+                sceneId={selectedScene?.id} initialActorId={selectedActor?.id}
                 onPlaceMonster={!blankCanvasDemoOpen && hasPermission("actor.create") && hasPermission("token.create") ? monsterPlacement.place : undefined}
                 campaignId={campaignId}
                 systems={snapshot.systems}

@@ -100,7 +100,7 @@ export function SceneGridFields(props: {
             checked={props.overlayVisible === true}
             onChange={(event) => props.onOverlayVisibleChange?.(event.target.checked)}
           />
-          <span>Show VTT grid overlay</span>
+          <span>Show grid lines</span>
         </label>
       )}
     </>

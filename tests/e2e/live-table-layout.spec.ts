@@ -123,7 +123,7 @@ test("the inspector can be resized, remembers its width and resets", async ({ pa
 test.describe("phone initiative strip", () => {
   test.use({ hasTouch: true });
   for (const width of [320, 390, 640]) {
-    test(`turn controls stay below the collapsed map dock at ${width}px`, async ({ page }) => {
+    test(`turn controls share the top of the map with the collapsed layers button at ${width}px`, async ({ page }) => {
       test.slow(); // Start on desktop, play by touch, then restore and end combat.
       await openDemoTable(page);
       await endCombatIfActive(page);
@@ -142,7 +142,8 @@ test.describe("phone initiative strip", () => {
         await expect(dock).toBeVisible();
         const stripBox = (await strip.boundingBox())!;
         const dockBox = (await dock.boundingBox())!;
-        expect(stripBox.y).toBeGreaterThanOrEqual(dockBox.y + dockBox.height);
+        const clear = stripBox.x + stripBox.width <= dockBox.x || dockBox.x + dockBox.width <= stripBox.x || stripBox.y >= dockBox.y + dockBox.height;
+        expect(clear, "The strip leaves the layers button free").toBe(true);
         const next = strip.getByRole("button", { name: "Next turn", exact: true });
         await expect(next).toBeInViewport();
         const turn = async () => ({ name: await strip.locator('[aria-current="step"]').getAttribute("aria-label"), round: await strip.locator(".initiative-strip-round").innerText() });
