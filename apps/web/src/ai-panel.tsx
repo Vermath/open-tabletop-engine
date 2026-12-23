@@ -4,7 +4,7 @@ import { AiStudioCreate, type AiStudioCreateProps } from "./ai-studio-create.js"
 import { ProposalAssetPreview, proposalAssetPreview, proposalAssetPreviews } from "./proposal-asset-preview.js";
 import "./ai-studio.css";
 import type { AiCampaignPolicy, AiContextScope, AiMemoryFact, AiThread, AiToolCall, Proposal } from "@open-tabletop/core";
-import { Activity, Check, FileText, RefreshCw, RotateCcw, Shield, Sparkles, Timer, X } from "lucide-react";
+import { Activity, Check, FileText, RefreshCw, RotateCcw, Shield, Sparkles, X } from "lucide-react";
 import type React from "react";
 import { useEffect, useState } from "react";
 import { apiGet, apiPatch, apiPost, type AiUsageSummary, type Snapshot } from "./api.js";
@@ -12,9 +12,16 @@ import { aiPolicyChanged, aiStudioProviderActionAvailable, aiStudioReadiness, us
 import { t } from "./i18n.js";
 import { aiToolCallErrorCode } from "./admin-panel-utils.js";
 import { MetricTile } from "./metric-tile.js";
-import { proposalQueueAction, proposalReviewActionLabel } from "./proposal-review.js";
+import { proposalQueueAction } from "./proposal-review.js";
 import { formatCost, formatDateTime, formatDuration, formatNumber, formatTime, recordValue, titleCaseLabel } from "./sheet-format.js";
 type AiPanelView = "create" | "review" | "memory" | "operations";
+const reviewFilters = ["all", "waiting", "applied", "rejected"] as const;
+type ReviewFilter = typeof reviewFilters[number];
+
+function inReviewFilter(proposal: Proposal, filter: ReviewFilter) {
+  if (filter === "waiting") return proposal.status === "pending" || proposal.status === "approved";
+  return filter === "all" || proposal.status === filter;
+}
 
 export { aiStudioProviderActionAvailable, aiStudioReadiness } from "./ai-readiness.js";
 export type { AiStudioReadiness, AiStudioReadinessPolicy } from "./ai-readiness.js";
@@ -45,26 +52,22 @@ export function AiPanel(props: AiPanelProps) {
   const readiness = useAiStudioReadiness(props.campaignId);
   const providerActionAvailable = (capabilityAvailable: boolean) => aiStudioProviderActionAvailable(capabilityAvailable, readiness);
   const [activeView, setActiveView] = useState<AiPanelView>("create");
-  const [proposalStatusFilter, setProposalStatusFilter] = useState<Proposal["status"] | "all">("all");
+  const [reviewFilter, setReviewFilter] = useState<ReviewFilter>("all");
   const [proposalSearch, setProposalSearch] = useState("");
   const proposalSearchTerm = proposalSearch.trim().toLowerCase();
   const filteredProposals = props.proposals.filter((proposal) => {
-    if (proposalStatusFilter !== "all" && proposal.status !== proposalStatusFilter) return false;
+    if (!inReviewFilter(proposal, reviewFilter)) return false;
     if (!proposalSearchTerm) return true;
     return [proposal.title, proposal.summary, proposal.status, proposal.createdByType, proposal.changesJson.map((change) => `${change.entity} ${change.action}`).join(" ")].some((value) => value.toLowerCase().includes(proposalSearchTerm));
   });
   const orderedProposals = [...filteredProposals].sort((left, right) => proposalStatusSort(left.status) - proposalStatusSort(right.status) || right.updatedAt.localeCompare(left.updatedAt));
-  const pendingCount = props.proposals.filter((proposal) => proposal.status === "pending").length;
-  const approvedCount = props.proposals.filter((proposal) => proposal.status === "approved").length;
-  const appliedCount = props.proposals.filter((proposal) => proposal.status === "applied").length;
-  const rejectedCount = props.proposals.filter((proposal) => proposal.status === "rejected").length;
-  const reviewCount = pendingCount + approvedCount;
+  const reviewCount = props.proposals.filter((proposal) => inReviewFilter(proposal, "waiting")).length;
+  const reviewFilterLabels = { all: t("All##results"), waiting: t("Waiting for you"), applied: t("Applied"), rejected: t("Rejected") };
   const memoryPendingCount = props.memory.filter((fact) => !fact.approvedByUserId).length;
   const staleReviewCount = props.proposals.filter((proposal) => (proposal.status === "pending" || proposal.status === "approved") && Date.now() - new Date(proposal.updatedAt).getTime() > 24 * 60 * 60 * 1000).length;
   const failedThreads = props.aiThreads.filter((thread) => thread.status === "failed");
   const retryableToolCalls = props.aiToolCalls.filter((call) => call.status === "failed" && call.retry === undefined && (aiToolCallErrorCode(call.output) === "tool_failed" || aiToolCallErrorCode(call.output) === "stale_tool_call"));
   const failedThreadCount = failedThreads.length;
-  const failedToolCount = props.aiToolCalls.filter((call) => call.status === "failed").length;
   const operationsAttentionCount = failedThreadCount + retryableToolCalls.length + staleReviewCount;
   const ready = readiness.providerBackedActionsAvailable;
   const views: Array<{ id: AiPanelView; label: string; icon: React.ReactNode; count?: number }> = [
@@ -108,43 +111,20 @@ export function AiPanel(props: AiPanelProps) {
       {activeView === "create" && <AiStudioCreate {...props} autoApprove={props.approvalMode === "auto"} ready={ready} />}
 
       {activeView === "review" && (
-        <section className="ai-view-panel" aria-label="AI proposal review queue">
-          <section className="operator-section ai-review-toolbar">
-            <div className="operator-heading">
-              <div>
-                <div className="section-title">Review Queue</div>
-                <p className="account-summary">Apply permission: {props.canApply ? "available" : "missing"}</p>
-              </div>
-              <strong>{formatNumber(orderedProposals.length)}/{formatNumber(props.proposals.length)}</strong>
+        <section className="ai-view-panel" aria-label={t("AI results")}>
+          {props.proposals.length > 0 && <div className="ai-review-bar">
+            <div className="ai-choice" role="group" aria-label={t("Show")}>
+              {reviewFilters.map((filter) => <button className="ghost-button" type="button" key={filter} aria-pressed={filter === reviewFilter} onClick={() => setReviewFilter(filter)}>
+                {reviewFilterLabels[filter]} <small>{formatNumber(props.proposals.filter((proposal) => inReviewFilter(proposal, filter)).length)}</small>
+              </button>)}
             </div>
-            <div className="metric-grid">
-              <MetricTile label="Pending" value={formatNumber(pendingCount)} />
-              <MetricTile label="Approved" value={formatNumber(approvedCount)} />
-              <MetricTile label="Applied" value={formatNumber(appliedCount)} />
-              <MetricTile label="Rejected" value={formatNumber(rejectedCount)} />
-            </div>
-            <div className="admin-form-grid">
-              <label>
-                Status
-                <select aria-label="Proposal status filter" value={proposalStatusFilter} onChange={(event) => setProposalStatusFilter(event.target.value as Proposal["status"] | "all")}>
-                  <option value="all">All proposals</option>
-                  <option value="pending">Pending</option>
-                  <option value="approved">Approved</option>
-                  <option value="applied">Applied</option>
-                  <option value="rejected">Rejected</option>
-                  <option value="draft">Draft</option>
-                  <option value="reverted">Reverted</option>
-                </select>
-              </label>
-              <label>
-                Search
-                <input aria-label="Proposal search" value={proposalSearch} onChange={(event) => setProposalSearch(event.target.value)} placeholder="title, summary, entity" />
-              </label>
-            </div>
-          </section>
-          <section className="ai-proposal-list" aria-label="Proposal history">
+            {props.proposals.length > 5 && <input type="search" aria-label={t("Search AI results")} placeholder={t("Search results")} value={proposalSearch} onChange={(event) => setProposalSearch(event.target.value)} />}
+          </div>}
+          {!props.canApply && reviewCount > 0 && <p className="ai-form-note">{t("You need permission to apply AI changes.")}</p>}
+          <section className="ai-proposal-list" aria-label={t("Results")}>
             {orderedProposals.length === 0 ? (
-              <div className="empty-state compact">No proposals match the current filters.</div>
+              props.proposals.length > 0 ? <AiEmpty text={t("Nothing matches. Try another filter.")} /> :
+                <AiEmpty title={t("Nothing to review yet")} text={t("Encounters, maps and recaps you draft wait here until you use them.")} action={t("Create something")} onAction={() => setActiveView("create")} />
             ) : (
               orderedProposals.map((proposal) => (
                 <AiProposalReviewCard
@@ -164,36 +144,25 @@ export function AiPanel(props: AiPanelProps) {
       )}
 
       {activeView === "memory" && (
-        <section className="ai-view-panel ai-memory-list" aria-label="AI memory facts">
+        <section className="ai-view-panel ai-memory-list" aria-label={t("What AI remembers")}>
           {props.memory.length === 0 ? (
-            <div className="empty-state compact">No AI memory facts recorded.</div>
+            <AiEmpty title={t("No facts saved yet")} text={t("Save names, places and plot points, and AI will use them in everything it drafts.")} action={t("Save some facts")} onAction={() => setActiveView("create")} />
           ) : (
             props.memory.map((fact) => (
               <article className="proposal ai-memory-card" key={fact.id}>
-                <span>{fact.approvedByUserId ? "approved memory" : "pending memory"}</span>
                 <p>{fact.text}</p>
-                <div className="metric-row">
-                  <span>Visibility</span>
-                  <strong>{fact.visibility}</strong>
-                </div>
-                <div className="metric-row">
-                  <span>Source</span>
-                  <strong>{fact.sourceIds.length ? fact.sourceIds.join(", ") : "manual"}</strong>
-                </div>
-                <div className="metric-row">
-                  <span>Approval</span>
-                  <strong>{fact.approvedByUserId ?? "pending review"}</strong>
-                </div>
-                <div className="button-row ai-action-row">
+                <footer>
+                  <span className="ai-run-outcome" data-tone={fact.approvedByUserId ? "applied" : "review"}>{fact.approvedByUserId ? t("AI uses this") : t("Waiting for you")}</span>
+                  <span className="ai-form-note">{fact.visibility === "public" ? t("Everyone can see this") : t("Only GMs can see this")}</span>
                   {!fact.approvedByUserId && (
-                    <button className="ghost-button" type="button" onClick={() => props.approveMemory(fact)} disabled={!props.canApply}>
-                      <Check size={15} /> Approve
+                    <button className="primary-button" type="button" onClick={() => props.approveMemory(fact)} disabled={!props.canApply}>
+                      <Check size={15} /> {t("Approve")}
                     </button>
                   )}
                   <button className="ghost-button" type="button" onClick={() => props.deleteMemory(fact)} disabled={!props.canApply}>
-                    <X size={15} /> Delete
+                    <X size={15} /> {t("Delete")}
                   </button>
-                </div>
+                </footer>
               </article>
             ))
           )}
@@ -201,42 +170,35 @@ export function AiPanel(props: AiPanelProps) {
       )}
 
       {activeView === "operations" && (
-        <section className="ai-view-panel" aria-label="AI operations and recovery">
-          {props.campaignId && <AiPolicyPanel campaignId={props.campaignId} canManage={props.canManagePolicy} />}
-          {props.canPropose && <AiOperationsPanel summary={props.aiUsage} threads={props.aiThreads} toolCalls={props.aiToolCalls} />}
-          <section className="operator-section" aria-label="AI recovery controls">
-            <div className="operator-heading">
-              <div>
-                <div className="section-title">Recovery</div>
-                <p className="account-summary">{formatNumber(failedThreadCount)} failed threads, {formatNumber(failedToolCount)} failed tools, {formatNumber(staleReviewCount)} stale reviews</p>
-              </div>
-              <RotateCcw size={15} />
-            </div>
-            {failedThreads.length === 0 && retryableToolCalls.length === 0 ? (
-              <div className="empty-state compact">No retryable AI failures.</div>
-            ) : (
+        <section className="ai-view-panel" aria-label={t("AI activity and privacy")}>
+          {(failedThreads.length > 0 || retryableToolCalls.length > 0) && (
+            <section className="ai-card" aria-label={t("Failed AI work")}>
+              <h2>{t("Something didn’t finish")}</h2>
+              <p className="ai-form-note">{t("Run it again when you’re ready.")}</p>
               <div className="operator-list">
                 {failedThreads.slice(0, 3).map((thread) => (
                   <div className="operator-row tool-call-row" key={`failed-thread-${thread.id}`}>
                     <span>{thread.title}</span>
-                    <strong>{thread.providerError ?? "provider failed"}</strong>
+                    <strong>{thread.providerError ?? t("AI didn’t answer")}</strong>
                     <button className="ghost-button" type="button" onClick={() => props.replayAiThread(thread)} disabled={!providerActionAvailable(props.canPropose)}>
-                      <RotateCcw size={14} /> Replay
+                      <RotateCcw size={14} /> {t("Run again")}
                     </button>
                   </div>
                 ))}
                 {retryableToolCalls.slice(0, 4).map((toolCall) => (
                   <div className="operator-row tool-call-row" key={`retry-tool-${toolCall.id}`}>
                     <span>{toolCall.toolName}</span>
-                    <strong>{aiToolCallErrorCode(toolCall.output) ?? "retryable failure"}</strong>
+                    <strong>{aiToolCallErrorCode(toolCall.output) ?? t("Didn’t finish")}</strong>
                     <button className="ghost-button" type="button" onClick={() => props.retryAiToolCall(toolCall)} disabled={!props.canPropose}>
-                      <RefreshCw size={14} /> Retry
+                      <RefreshCw size={14} /> {t("Try again")}
                     </button>
                   </div>
                 ))}
               </div>
-            )}
-          </section>
+            </section>
+          )}
+          {props.canPropose && <AiUsagePanel summary={props.aiUsage} threads={props.aiThreads} toolCalls={props.aiToolCalls} />}
+          {props.campaignId && <AiPolicyPanel campaignId={props.campaignId} canManage={props.canManagePolicy} />}
         </section>
       )}
     </div>
@@ -246,17 +208,16 @@ export function AiPanel(props: AiPanelProps) {
 function AiProposalReviewCard(props: { proposal: Proposal; records: ProposalRecordCollections; canApply: boolean; canRevert: boolean; onApply(proposal: Proposal): void; onReject(proposal: Proposal): void; onRevert(proposal: Proposal): Promise<void> }) {
   const generatedAssets = proposalAssetPreviews(props.proposal);
   const queueAction = proposalQueueAction(props.proposal);
-  const affectedEntities = [...new Set(props.proposal.changesJson.map((change) => change.entity))];
+  const changes = changeCounts(props.proposal);
   const revertable = props.proposal.status === "applied" && Boolean(props.proposal.inverseChangesJson?.length && props.proposal.revertGuardsJson?.length);
   const [revertArmed, setRevertArmed] = useState(false);
   const [reverting, setReverting] = useState(false);
   return (
     <article className="proposal ai-proposal-card">
-      <div className="operator-heading">
-        <span>{revertable ? "applied · revertable with stale-state guards" : props.proposal.status}</span>
-        <strong>{formatNumber(props.proposal.changesJson.length)} changes</strong>
-      </div>
-      <h3>{props.proposal.title}</h3>
+      <header>
+        <h3>{props.proposal.title}</h3>
+        <span className="ai-run-outcome" data-tone={proposalTone(props.proposal.status)}>{proposalStatusLabel(props.proposal.status)}</span>
+      </header>
       {generatedAssets.length > 0 && (
         <div className="ai-proposal-asset-strip" aria-label={`${props.proposal.title} generated asset previews`}>
           {generatedAssets.map((asset) => (
@@ -265,19 +226,19 @@ function AiProposalReviewCard(props: { proposal: Proposal; records: ProposalReco
         </div>
       )}
       <p>{props.proposal.summary}</p>
-      <p className="account-summary">Affected entities: {affectedEntities.join(", ") || "none"}</p>
+      {changes.length > 0 && <p className="ai-form-note">{changes.join(" · ")}</p>}
       <details className="proposal-detail">
-        <summary>Review details</summary>
+        <summary>{t("See every change")}</summary>
         <ProposalDiffPreview proposal={props.proposal} records={props.records} />
         <ProposalTimeline proposal={props.proposal} />
       </details>
       {queueAction === "review" && (
         <div className="button-row ai-action-row">
-          <button className="ghost-button" type="button" onClick={() => props.onApply(props.proposal)} disabled={!props.canApply}>
-            <Check size={15} /> {proposalReviewActionLabel(props.proposal)}
+          <button className="primary-button" type="button" onClick={() => props.onApply(props.proposal)} disabled={!props.canApply}>
+            <Check size={15} /> {t("Use this")}
           </button>
           <button className="ghost-button" type="button" onClick={() => props.onReject(props.proposal)} disabled={!props.canApply}>
-            <X size={15} /> Reject
+            <X size={15} /> {t("Reject")}
           </button>
         </div>
       )}
@@ -286,19 +247,50 @@ function AiProposalReviewCard(props: { proposal: Proposal; records: ProposalReco
           {revertArmed ? (
             <>
               <button className="danger-button" type="button" onClick={() => { setReverting(true); void props.onRevert(props.proposal).finally(() => setReverting(false)); }} disabled={!props.canRevert || reverting}>
-                <RotateCcw size={15} /> {reverting ? "Reverting…" : "Confirm revert"}
+                <RotateCcw size={15} /> {reverting ? t("Undoing…") : t("Yes, undo it")}
               </button>
-              <button className="ghost-button" type="button" disabled={reverting} onClick={() => setRevertArmed(false)}>Cancel</button>
+              <button className="ghost-button" type="button" disabled={reverting} onClick={() => setRevertArmed(false)}>{t("Cancel")}</button>
             </>
           ) : (
-            <button className="ghost-button" type="button" onClick={() => setRevertArmed(true)} disabled={!props.canRevert || !revertable} title={props.canRevert ? "Restore previous records only if every affected entity still matches its post-apply stale-state guard" : "Revert requires AI apply permission and a persisted campaign"}>
-              <RotateCcw size={15} /> Revert applied changes
+            <button className="ghost-button" type="button" onClick={() => setRevertArmed(true)} disabled={!props.canRevert || !revertable} title={props.canRevert ? t("Works until someone changes the same records") : t("You need permission to apply AI changes.")}>
+              <RotateCcw size={15} /> {t("Undo")}
             </button>
           )}
         </div>
       )}
     </article>
   );
+}
+
+function AiEmpty(props: { title?: string; text: string; action?: string; onAction?(): void }) {
+  return <div className="ai-empty">
+    {props.title && <h2>{props.title}</h2>}
+    <p>{props.text}</p>
+    {props.action && <button className="primary-button" type="button" onClick={props.onAction}><Sparkles size={16} /> {props.action}</button>}
+  </div>;
+}
+
+function proposalStatusLabel(status: Proposal["status"]): string {
+  if (status === "pending" || status === "approved") return t("Waiting for you");
+  if (status === "applied") return t("Applied");
+  if (status === "rejected") return t("Rejected");
+  return status === "draft" ? t("Draft") : t("Undone");
+}
+
+function proposalTone(status: Proposal["status"]) {
+  if (status === "pending" || status === "approved") return "review";
+  return status === "applied" ? "applied" : undefined;
+}
+
+/** What a result touches, such as "Scenes 1 · Tokens 4". */
+function changeCounts(proposal: Proposal): string[] {
+  const counts = new Map<string, number>();
+  for (const change of proposal.changesJson) counts.set(change.entity, (counts.get(change.entity) ?? 0) + 1);
+  const names: Record<string, string> = {
+    scene: t("Scenes"), token: t("Tokens"), actor: t("Creatures and characters"), encounter: t("Encounters"),
+    asset: t("Images"), journal: t("Journal pages"), item: t("Items")
+  };
+  return [...counts].map(([entity, count]) => `${names[entity] ?? titleCaseLabel(entity)} ${formatNumber(count)}`);
 }
 
 function proposalStatusSort(status: Proposal["status"]): number {
@@ -659,73 +651,51 @@ function AiPolicyPanel(props: { campaignId: string; canManage: boolean }) {
   };
 
   return (
-    <section className="operator-section" aria-label="AI safety and privacy policy" aria-busy={loading || saving}>
-      <div className="operator-heading">
-        <div>
-          <div className="section-title">Safety & Privacy</div>
-          <p className="account-summary">{policy ? `${policy.provider?.status === "configured" ? policy.status : "provider unavailable"} · local retention ${policy.retentionDays} days` : "Loading policy"}</p>
-        </div>
-        <Shield size={15} />
-      </div>
-      {loading && <div className="empty-state compact" role="status">Loading AI policy…</div>}
-      {error && (
-        <div className="empty-state compact" role="alert">
-          {error} <button className="ghost-button" type="button" onClick={() => void load()}>Retry</button>
-        </div>
-      )}
+    <section className="ai-card" aria-label={t("AI privacy")} aria-busy={loading || saving}>
+      <h2>{t("Privacy")}</h2>
+      {loading && <p className="ai-form-note" role="status">{t("Loading…")}</p>}
+      {error && <p className="ai-run-error" role="alert">{error} <button className="ghost-button" type="button" onClick={() => void load()}>{t("Try again")}</button></p>}
       {policy && draft && (
         <>
-          {(policy.status !== "enabled" || policy.provider?.status !== "configured") && (
-            <div className="ai-trust-note ai-availability-failed" role="status">
-              <Shield size={15} />
-              <span>{policy.provider?.status !== "configured" ? policy.provider?.message ?? "No live AI provider configuration was reported by the server." : policy.status === "unsafe_configuration" ? policy.readinessIssues.join(" ") : "AI calls are disabled by installation or campaign policy."}</span>
-            </div>
-          )}
-          <p className="account-summary">{policy.provider?.message ?? "AI provider configuration could not be confirmed."}</p>
           <p>{policy.installation.providerTransmissionDisclosure}</p>
-          <p className="account-summary">This controls OpenTabletop's local operational history only. Provider-side retention or deletion is separate and is not claimed here.</p>
-          <div className="admin-form-grid">
-            <label>
-              Campaign AI
-              <select aria-label="Campaign AI status" value={draft.enabled ? "enabled" : "disabled"} disabled={!props.canManage || saving} onChange={(event) => setDraft({ ...draft, enabled: event.target.value === "enabled", status: event.target.value === "enabled" ? "enabled" : "disabled" })}>
-                <option value="enabled">Enabled</option>
-                <option value="disabled">Disabled</option>
-              </select>
+          <fieldset className="ai-policy-fields" disabled={!props.canManage || saving}>
+            <label className="ai-check">
+              <input type="checkbox" checked={draft.enabled} onChange={(event) => setDraft({ ...draft, enabled: event.target.checked, status: event.target.checked ? "enabled" : "disabled" })} />
+              <span>{t("AI is on for this campaign")}</span>
             </label>
-            <label>
-              Local retention days
-              <input aria-label="AI local retention days" type="number" min={1} max={3650} value={draft.retentionDays} disabled={!props.canManage || saving} onChange={(event) => setDraft({ ...draft, retentionDays: Number(event.target.value) })} />
+            <label className="ai-check">
+              <input type="checkbox" checked={draft.contextScopes.includes("public")} onChange={(event) => toggleScope("public", event.target.checked)} />
+              <span>{t("AI can read what players see")}</span>
             </label>
-          </div>
-          <fieldset disabled={!props.canManage || saving}>
-            <legend>Provider context scopes</legend>
-            <label><input type="checkbox" checked={draft.contextScopes.includes("public")} onChange={(event) => toggleScope("public", event.target.checked)} /> Public campaign context</label>
-            <label><input type="checkbox" checked={draft.contextScopes.includes("gm_private")} onChange={(event) => toggleScope("gm_private", event.target.checked)} /> GM-private context</label>
+            <label className="ai-check">
+              <input type="checkbox" checked={draft.contextScopes.includes("gm_private")} onChange={(event) => toggleScope("gm_private", event.target.checked)} />
+              <span>{t("AI can read GM secrets")}<small>{t("Hidden tokens, GM notes and unrevealed scenes")}</small></span>
+            </label>
+            <label className="ai-policy-days">{t("Days to keep AI history on this server")}
+              <input type="number" min={1} max={3650} value={draft.retentionDays} onChange={(event) => setDraft({ ...draft, retentionDays: Number(event.target.value) })} />
+            </label>
+            <details>
+              <summary>{t("Edit the privacy notice")}</summary>
+              <textarea aria-label={t("Privacy notice")} value={draft.providerTransmissionDisclosure} onChange={(event) => setDraft({ ...draft, providerTransmissionDisclosure: event.target.value })} />
+            </details>
           </fieldset>
-          <label className="ai-field">
-            Provider transmission disclosure
-            <textarea aria-label="AI provider transmission disclosure" value={draft.providerTransmissionDisclosure} disabled={!props.canManage || saving} onChange={(event) => setDraft({ ...draft, providerTransmissionDisclosure: event.target.value })} />
-          </label>
-          <div className="button-row ai-action-row">
-            <button className="primary-button" type="button" disabled={!props.canManage || saving} onClick={() => void save()}>{saving ? "Saving…" : "Save policy"}</button>
-            <button className="ghost-button" type="button" disabled={!props.canManage || saving} onClick={() => void previewPrivacy()}>Preview local history</button>
-          </div>
-          {privacy && (
-            <div className="ai-trust-note" role="status">
-              <span>{privacy.categories.aiThreads} threads, {privacy.categories.aiToolCalls} tool calls, and {privacy.categories.aiEvaluations} evaluations selected. {privacy.preserved.approvedCanonMemory} approved canon memories and {privacy.preserved.proposals} proposals are preserved.</span>
-            </div>
-          )}
-          {props.canManage && (
-            <div className="button-row ai-action-row">
-              {clearArmed ? (
-                <>
-                  <button className="danger-button" type="button" disabled={saving} onClick={() => void clearLocalHistory()}>Confirm local history clear</button>
-                  <button className="ghost-button" type="button" disabled={saving} onClick={() => setClearArmed(false)}>Cancel</button>
-                </>
-              ) : (
-                <button className="ghost-button" type="button" disabled={saving} onClick={() => setClearArmed(true)}>Clear local operational history…</button>
-              )}
-            </div>
+          {props.canManage && <div className="ai-run-actions">
+            <button className="primary-button" type="button" disabled={saving} onClick={() => void save()}>{saving ? t("Saving…") : t("Save")}</button>
+            {clearArmed ? (
+              <>
+                <button className="danger-button" type="button" disabled={saving} onClick={() => void clearLocalHistory()}>{t("Yes, clear history")}</button>
+                <button className="ghost-button" type="button" disabled={saving} onClick={() => setClearArmed(false)}>{t("Cancel")}</button>
+              </>
+            ) : (
+              <button className="ghost-button" type="button" disabled={saving} onClick={() => { setClearArmed(true); void previewPrivacy(); }}>{t("Clear AI history…")}</button>
+            )}
+          </div>}
+          {privacy && (clearArmed || !privacy.dryRun) && (
+            <p className="ai-form-note" role="status">
+              {privacy.dryRun
+                ? t("This removes {0} requests and {1} steps from this server. Saved facts and results stay. OpenAI may keep its own copy.", formatNumber(privacy.categories.aiThreads), formatNumber(privacy.categories.aiToolCalls))
+                : t("History cleared. Saved facts and results are still here.")}
+            </p>
           )}
         </>
       )}
@@ -733,73 +703,47 @@ function AiPolicyPanel(props: { campaignId: string; canManage: boolean }) {
   );
 }
 
-function AiOperationsPanel(props: { summary?: AiUsageSummary; threads: AiThread[]; toolCalls: AiToolCall[] }) {
+function threadStatusLabel(status: AiThread["status"]): string {
+  if (status === "completed") return t("Done");
+  return status === "failed" ? t("Failed") : t("Working");
+}
+
+function AiUsagePanel(props: { summary?: AiUsageSummary; threads: AiThread[]; toolCalls: AiToolCall[] }) {
   const summary = props.summary;
   const recentThreads = props.threads.slice(0, 4);
   const recentToolCalls = props.toolCalls.slice(0, 5);
   const usage = summary?.usage;
+  const cost = usage?.estimatedCostUsd ?? 0;
   return (
-    <section className="operator-section" aria-label="AI operations">
-      <div className="operator-heading">
-        <div className="section-title">Operator Signals</div>
-        <Activity size={15} />
-      </div>
-      <div className="metric-grid">
-        <MetricTile label="Threads" value={formatNumber(summary?.threadCount ?? props.threads.length)} />
-        <MetricTile label="Failures" value={formatNumber(summary?.failedThreadCount)} />
-        <MetricTile label="Retries" value={formatNumber(summary?.retryAttempts)} />
-        <MetricTile label="Tokens" value={formatNumber(usage?.totalTokens)} />
-        <MetricTile label="Cost" value={formatCost(usage?.estimatedCostUsd)} />
-        <MetricTile label="Tools" value={formatNumber(summary?.toolCallCount ?? props.toolCalls.length)} />
-      </div>
-      {summary && summary.providers.length > 0 && (
-        <div className="operator-list">
-          {summary.providers.map((provider) => (
-            <div className="operator-row" key={provider.provider}>
-              <span>{provider.provider}</span>
-              <strong>{formatNumber(provider.usage.totalTokens)} tokens</strong>
-            </div>
-          ))}
+    <section className="ai-card" aria-label={t("AI activity")}>
+      <h2>{t("Activity")}</h2>
+      {recentThreads.length === 0 ? <p className="ai-form-note">{t("No AI requests yet.")}</p> : <>
+        <div className="metric-grid">
+          <MetricTile label={t("Requests")} value={formatNumber(summary?.threadCount ?? props.threads.length)} />
+          <MetricTile label={t("Failed")} value={formatNumber(summary?.failedThreadCount)} />
+          <MetricTile label={t("Tokens used")} value={formatNumber(usage?.totalTokens)} />
+          {cost > 0 && <MetricTile label={t("Estimated cost")} value={cost < 0.01 ? formatCost(cost) : "$" + cost.toFixed(2)} />}
         </div>
-      )}
-      <div className="operator-list">
-        <div className="operator-heading">
-          <div className="section-title">Recent Threads</div>
-          <Timer size={15} />
-        </div>
-        {recentThreads.length === 0 ? (
-          <div className="empty-state compact">No AI threads.</div>
-        ) : (
-          recentThreads.map((thread) => (
-            <article className="operator-item" key={thread.id}>
-              <div className="operator-row">
-                <span className={`status-pill ${thread.status ?? "running"}`}>{thread.status ?? "running"}</span>
-                <strong>{formatDuration(thread.durationMs)}</strong>
+        {recentThreads.map((thread) => (
+          <article className="ai-thread" key={thread.id}>
+            <h3>{thread.title}</h3>
+            <span className="ai-run-outcome" data-tone={thread.status === "failed" ? "failed" : thread.status === "completed" ? "applied" : "busy"}>{threadStatusLabel(thread.status)}</span>
+            <p className="ai-form-note">{[formatTime(thread.startedAt), formatDuration(thread.durationMs), t("{0} tokens", formatNumber(thread.usage?.totalTokens))].join(" · ")}</p>
+            <AiThreadSources thread={thread} />
+          </article>
+        ))}
+        {recentToolCalls.length > 0 && <details>
+          <summary>{t("Latest steps")}</summary>
+          <div className="operator-list">
+            {recentToolCalls.map((toolCall) => (
+              <div className="operator-row tool-call-row" key={toolCall.id}>
+                <span>{titleCaseLabel(toolCall.toolName)}</span>
+                <strong>{toolCall.status === "failed" ? t("Failed") : toolCall.status === "completed" ? t("Done") : t("Working")} · {formatDuration(toolCall.durationMs)}</strong>
               </div>
-              <h3>{thread.title}</h3>
-              <p>{thread.provider} - {formatTime(thread.startedAt)}</p>
-              <div className="operator-row">
-                <span>{formatNumber(thread.usage?.totalTokens)} tokens</span>
-                <span>{formatCost(thread.usage?.estimatedCostUsd)}</span>
-              </div>
-              <AiThreadSources thread={thread} />
-            </article>
-          ))
-        )}
-      </div>
-      <div className="operator-list">
-        <div className="section-title">Tool Calls</div>
-        {recentToolCalls.length === 0 ? (
-          <div className="empty-state compact">No tool calls.</div>
-        ) : (
-          recentToolCalls.map((toolCall) => (
-            <div className="operator-row tool-call-row" key={toolCall.id}>
-              <span>{toolCall.toolName}</span>
-              <strong>{toolCall.status} - {formatDuration(toolCall.durationMs)}</strong>
-            </div>
-          ))
-        )}
-      </div>
+            ))}
+          </div>
+        </details>}
+      </>}
     </section>
   );
 }

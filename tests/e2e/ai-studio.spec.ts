@@ -37,3 +37,27 @@ test("a draft shows what it is doing, and a failure stays on screen with a way t
   await expect.poll(() => server.requests.length).toBe(2);
   expect(server.requests[1]).toMatchObject({ prompt: "Goblins hold the bridge" });
 });
+
+test("empty pages lead back to drafting, and the privacy choices save", async ({ page }) => {
+  const server = await studioServer(page);
+  server.finish();
+  await tableSeat(page, "gm");
+  await page.getByRole("button", { name: "AI Studio", exact: true }).click();
+  const pages = page.getByRole("navigation", { name: "AI Studio pages" });
+  await pages.getByRole("button", { name: "Memory", exact: true }).click();
+  await page.getByRole("button", { name: "Save some facts", exact: true }).click();
+  await expect(pages.getByRole("button", { name: "Create", exact: true })).toHaveAttribute("aria-current", "page");
+
+  await pages.getByRole("button", { name: /^Activity and privacy/ }).click();
+  const privacy = page.getByRole("region", { name: "AI privacy" });
+  const secrets = privacy.getByRole("checkbox", { name: /AI can read GM secrets/ });
+  const before = await secrets.isChecked();
+  for (const next of [!before, before]) {
+    await secrets.setChecked(next);
+    const saved = page.waitForResponse((response) => response.request().method() === "PATCH" && response.url().endsWith("/ai/policy"));
+    await privacy.getByRole("button", { name: "Save", exact: true }).click();
+    expect((await saved).ok()).toBe(true);
+    await expect(secrets).toBeChecked({ checked: next });
+    await expect(privacy).toHaveAttribute("aria-busy", "false");
+  }
+});

@@ -1750,15 +1750,6 @@ a[href]:focus-visible,
   min-height: 36px;
 }
 
-.ai-review-toolbar {
-  position: sticky;
-  top: 0;
-  z-index: 3;
-  border-color: color-mix(in srgb, var(--accent) 20%, transparent);
-  background: color-mix(in srgb, var(--surface-0) 96%, transparent);
-  backdrop-filter: blur(12px);
-}
-
 .ai-proposal-card h3,
 .ai-memory-card h3 {
   font-size: var(--type-control);
@@ -10428,6 +10419,9 @@ a:focus-visible {
   -webkit-backdrop-filter: blur(14px) saturate(1.15);
 }
 
+/* A sheet is dense enough without the map showing through it. */
+.actor-sheet-popout { background: var(--surface-1); }
+
 .movable-panel[data-floating-panel-collapsed="true"] {
   height: auto;
   min-height: 0;
@@ -12798,8 +12792,13 @@ a:focus-visible {
   padding-inline: 6px;
 }
 
-.combat-setup-server-roll {
+.combat-setup-server-roll.status-pill {
   justify-self: end;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--type-small);
+  text-transform: none;
   white-space: nowrap;
 }
 
@@ -12977,7 +12976,7 @@ a:focus-visible {
 
   .table-area:has(.map-layer-dock[data-collapsed="true"]) .table-tool-panel[aria-label="Canvas asset picker"] {
     right: auto;
-    left: 88px;
+    left: 112px;
   }
 
   .map-layer-dock {
@@ -14641,6 +14640,8 @@ textarea:focus-visible, summary:focus-visible, a:focus-visible,
 .manage-campaign-grid > .campaign-settings { grid-column: 1; grid-row: 1; padding: 0; border: 0; background: transparent; }
 .manage-campaign-grid > .campaign-settings > .section-title { color: var(--paper); font-family: var(--font-display); font-size: var(--type-heading); font-weight: 600; text-transform: none; letter-spacing: -0.015em; margin-bottom: 6px; }
 .manage-campaign-grid > .campaign-settings :is(input, select) { min-height: 40px; }
+.campaign-settings > .campaign-save { justify-self: start; min-height: 40px; padding-inline: 20px; }
+.campaign-settings .danger-zone { margin-top: 12px; padding-top: 16px; }
 .manage-campaign-grid > .campaign-duplicate-card { grid-column: 1; grid-row: 3; }
 .manage-campaign-grid > .first-session-setup { grid-column: 2; grid-row: 1 / span 2; }
 .manage-campaign-grid > :is(.account-box, form.account-box, section.account-box) { max-width: none; width: 100%; }

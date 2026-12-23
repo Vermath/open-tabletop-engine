@@ -45,7 +45,7 @@ test("the GM rolls surprised initiative for an Alert Rogue and preserves another
     await selectInspectorPanel(page, "Combat");
     await button(page, "Review combatants").click();
     const review = page.getByRole("dialog", { name: "Review " + scene.name, exact: true });
-    await button(review, "Select all").click();
+    await expect(button(review, "Select all")).toBeDisabled();
     const roll = review.getByRole("checkbox", { name: "Roll for characters without totals", exact: true });
     const total = review.getByRole("spinbutton", { name: rogue.name + " initiative" });
     const manual = review.getByRole("spinbutton", { name: fighter.name + " initiative" });

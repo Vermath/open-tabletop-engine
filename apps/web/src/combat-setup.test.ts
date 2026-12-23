@@ -20,9 +20,10 @@ const actors = [
 ] as Actor[];
 
 describe("combat setup", () => {
-  it("preselects only tokens explicitly selected on the board", () => {
-    expect(initialCombatSetupTokenIds(tokens, ["tok_npc", "missing"])).toEqual(["tok_npc"]);
-    expect(initialCombatSetupTokenIds(tokens, [])).toEqual([]);
+  it("starts with the group picked on the board, or everyone players can see", () => {
+    expect(initialCombatSetupTokenIds(tokens, ["tok_npc", "tok_prop"])).toEqual(["tok_npc", "tok_prop"]);
+    expect(initialCombatSetupTokenIds(tokens, [])).toEqual(["tok_pc"]);
+    expect(initialCombatSetupTokenIds(tokens, ["tok_npc", "missing"])).toEqual(["tok_pc", "tok_npc"]);
   });
 
   it("matches the existing server NPC initiative eligibility", () => {
@@ -109,7 +110,7 @@ describe("combat setup", () => {
       rollNpcInitiative: true
     }).submission).toMatchObject({ surprisedTokenIds: [], surpriseEnabled: false });
     expect(dialogSource).toContain("Surprised");
-    expect(dialogSource).toContain("Surprise is disabled by this campaign's saved rules profile");
+    expect(dialogSource).toContain("Surprise is off in this campaign’s rules");
     expect(appSource).toContain("campaignSurpriseEnabled(selectedCampaign)");
     expect(combatSource).toContain("...(input.surpriseEnabled ? { surprised:");
     expect(combatSource).toContain("surprised: surprisedTokenIds.has(tokenId)");
@@ -128,7 +129,7 @@ describe("combat setup", () => {
     expect(dialogSource).toContain("combat-start:${browserUuid()}");
     expect(dialogSource).toContain("{ ...validation.submission, idempotencyKey }");
     expect(dialogSource).toContain("Only checked tokens join combat");
-    expect(dialogSource).toContain("Board selections are prechecked");
+    expect(dialogSource).toContain("Pick two or more on the map first");
     expect(dialogSource).toContain("Hidden from players");
     expect(dialogSource).toContain("Use the reviewed order instead of automatic initiative sorting");
     expect(combatSource).toContain("manualTurnOrder: input.manualTurnOrder");

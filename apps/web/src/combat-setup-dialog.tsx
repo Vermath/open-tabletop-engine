@@ -1,15 +1,18 @@
 import { browserUuid } from "./browser-uuid.js";
-import type { Actor, Token } from "@open-tabletop/core";
+import type { Actor, MapAsset, Token } from "@open-tabletop/core";
 import { ChevronDown, ChevronUp, Dices, Swords, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { actorPortraitImage, Portrait } from "./actor-identity.js";
 import type { CampaignMemberInfo } from "./api.js";
 import { canRollCharacterInitiative, hiddenInitiative, initialCombatSetupTokenIds, isNpcInitiativeActor, moveCombatSetupToken, validateCombatSetup, type CombatSetupSubmission } from "./combat-setup.js";
+import { t } from "./i18n.js";
 import { useModalAccessibility } from "./modal-accessibility.js";
 
 export function CombatSetupDialog(props: {
   sceneName: string;
   tokens: Token[];
   actors: Actor[];
+  assets?: readonly MapAsset[];
   seat?: CampaignMemberInfo;
   initialSelectedTokenIds: string[];
   surpriseEnabled: boolean;
@@ -92,20 +95,20 @@ export function CombatSetupDialog(props: {
       <div ref={dialogRef} className="modal-dialog combat-setup-dialog" role="dialog" aria-modal="true" aria-labelledby="combat-setup-title" tabIndex={-1}>
         <header className="creator-header">
           <div>
-            <div className="section-title">Combat setup</div>
-            <h2 id="combat-setup-title">Review {props.sceneName}</h2>
-            <p>Only checked tokens join combat. Board selections are prechecked.</p>
+            <div className="section-title">{t("Combat setup")}</div>
+            <h2 id="combat-setup-title">{t("Review {0}", props.sceneName)}</h2>
+            <p>{t("Only checked tokens join combat. Pick two or more on the map first to start with just those.")}</p>
           </div>
-          <button className="icon-button" type="button" aria-label="Close combat setup" disabled={submitting} onClick={props.onClose}>
+          <button className="icon-button" type="button" aria-label={t("Close combat setup")} disabled={submitting} onClick={props.onClose}>
             <X size={16} />
           </button>
         </header>
 
         <div className="combat-setup-toolbar">
-          <span><strong>{selectedTokenIds.length}</strong> of {props.tokens.length} selected</span>
+          <span>{t("{0} of {1} selected", selectedTokenIds.length, props.tokens.length)}</span>
           <div className="button-row">
-            <button className="ghost-button small" type="button" disabled={submitting || selectedTokenIds.length === props.tokens.length} onClick={() => setSelectedTokenIds(props.tokens.map((token) => token.id))}>Select all</button>
-            <button className="ghost-button small" type="button" disabled={submitting || selectedTokenIds.length === 0} onClick={() => setSelectedTokenIds([])}>Clear</button>
+            <button className="ghost-button small" type="button" disabled={submitting || selectedTokenIds.length === props.tokens.length} onClick={() => setSelectedTokenIds(props.tokens.map((token) => token.id))}>{t("Select all")}</button>
+            <button className="ghost-button small" type="button" disabled={submitting || selectedTokenIds.length === 0} onClick={() => setSelectedTokenIds([])}>{t("Clear")}</button>
           </div>
         </div>
 
@@ -115,7 +118,7 @@ export function CombatSetupDialog(props: {
               setSubmitError("");
               setRollNpcInitiative(event.target.checked);
             }} />
-            <span><Dices size={15} /> Server-roll initiative for linked NPCs and monsters</span>
+            <span><Dices size={15} /> {t("Server-roll initiative for linked NPCs and monsters")}</span>
           </label>
           {characterScope && <>
             <label className="inline-check combat-setup-roll-option">
@@ -124,12 +127,11 @@ export function CombatSetupDialog(props: {
                   setSubmitError("");
                   setRollCharactersFor(event.target.checked ? characterScope : undefined);
                 }} />
-              <span><Dices size={15} /> Roll for characters without totals</span>
+              <span><Dices size={15} /> {t("Roll for characters without totals")}</span>
             </label>
             <p className="combat-setup-rule-note" id="combat-character-help">
-              D&amp;D sheet rolls go to chat. Entered totals stay unchanged.
-              {" "}Hidden tokens and linked floors keep rolls GM-only.
-              {props.surpriseEnabled && " Surprise adds disadvantage."}
+              {t("D&D sheet rolls go to chat. Entered totals stay unchanged. Hidden tokens and linked floors keep rolls GM-only.")}
+              {props.surpriseEnabled && <> {t("Surprise adds disadvantage.")}</>}
             </p>
           </>}
           <label className="inline-check combat-setup-manual-order">
@@ -137,13 +139,13 @@ export function CombatSetupDialog(props: {
               setSubmitError("");
               setManualTurnOrder(event.target.checked);
             }} />
-            <span>Use the reviewed order instead of automatic initiative sorting</span>
+            <span>{t("Use the reviewed order instead of automatic initiative sorting")}</span>
           </label>
         </div>
 
-        <div className="combat-setup-list" role="list" aria-label="Scene combatants">
+        <div className="combat-setup-list" role="list" aria-label={t("Scene combatants")}>
           {props.tokens.length === 0 ? (
-            <div className="empty-state compact">This scene has no combat-ready tokens.</div>
+            <div className="empty-state compact">{t("This scene has no combat-ready tokens.")}</div>
           ) : orderedTokens.map((token) => {
             const selected = selectedSet.has(token.id);
             const selectedIndex = selectedTokenIds.indexOf(token.id);
@@ -155,26 +157,26 @@ export function CombatSetupDialog(props: {
               <div className={`combat-setup-participant ${selected ? "selected" : ""}`} role="listitem" key={token.id}>
                 <input id={checkboxId} type="checkbox" checked={selected} disabled={submitting} onChange={(event) => toggleToken(token.id, event.target.checked)} />
                 <label className="combat-setup-identity" htmlFor={checkboxId}>
-                  <span className="party-avatar">{token.name.slice(0, 2).toUpperCase()}</span>
+                  <Portrait compact name={token.name} src={actorPortraitImage(actor, token, props.assets ?? [])?.src} />
                   <span>
                     <strong>{token.name}</strong>
-                    <small>{actor ? actor.type : "Unlinked token"}{hiddenInitiative(token) ? " · Hidden from players" : ""}</small>
+                    <small>{actor ? isNpcInitiativeActor(actor) ? t("Creature") : t("Character") : t("Unlinked token")}{hiddenInitiative(token) && <> · {t("Hidden from players")}</>}</small>
                   </span>
                 </label>
                 {selected && (serverRoll ? (
-                  <span className="status-pill combat-setup-server-roll">Server roll</span>
+                  <span className="status-pill combat-setup-server-roll">{t("Server roll")}</span>
                 ) : (
                   <label className="combat-setup-initiative">
-                    <span>Initiative</span>
+                    <span>{t("Initiative")}</span>
                     <input
-                      aria-label={`${token.name} initiative`}
+                      aria-label={t("{0} initiative", token.name)}
                       type="number"
                       step="any"
                       required={!optionalTotal}
                       inputMode="numeric"
                       value={initiativeDrafts[token.id] ?? ""}
                       disabled={submitting}
-                      placeholder={optionalTotal ? "Roll" : "Required"}
+                      placeholder={optionalTotal ? t("Roll") : t("Required")}
                       onChange={(event) => {
                         setSubmitError("");
                         setInitiativeDrafts((current) => ({ ...current, [token.id]: event.target.value }));
@@ -195,13 +197,13 @@ export function CombatSetupDialog(props: {
                         return next;
                       })}
                     />
-                    <span>Surprised</span>
+                    <span>{t("Surprised")}</span>
                   </label>
                 )}
                 {selected && manualTurnOrder && (
-                  <div className="button-row combat-setup-order-controls" aria-label={`${token.name} turn order controls`}>
-                    <button className="icon-button" type="button" aria-label={`Move ${token.name} earlier`} disabled={submitting || selectedIndex <= 0} onClick={() => setSelectedTokenIds((current) => moveCombatSetupToken(current, token.id, -1))}><ChevronUp size={14} /></button>
-                    <button className="icon-button" type="button" aria-label={`Move ${token.name} later`} disabled={submitting || selectedIndex < 0 || selectedIndex >= selectedTokenIds.length - 1} onClick={() => setSelectedTokenIds((current) => moveCombatSetupToken(current, token.id, 1))}><ChevronDown size={14} /></button>
+                  <div className="button-row combat-setup-order-controls" aria-label={t("{0} turn order controls", token.name)}>
+                    <button className="icon-button" type="button" aria-label={t("Move {0} earlier", token.name)} disabled={submitting || selectedIndex <= 0} onClick={() => setSelectedTokenIds((current) => moveCombatSetupToken(current, token.id, -1))}><ChevronUp size={14} /></button>
+                    <button className="icon-button" type="button" aria-label={t("Move {0} later", token.name)} disabled={submitting || selectedIndex < 0 || selectedIndex >= selectedTokenIds.length - 1} onClick={() => setSelectedTokenIds((current) => moveCombatSetupToken(current, token.id, 1))}><ChevronDown size={14} /></button>
                   </div>
                 )}
               </div>
@@ -209,14 +211,14 @@ export function CombatSetupDialog(props: {
           })}
         </div>
 
-        {!props.surpriseEnabled && <p className="combat-setup-rule-note" role="status">Surprise is disabled by this campaign's saved rules profile.</p>}
+        {!props.surpriseEnabled && <p className="combat-setup-rule-note" role="status">{t("Surprise is off in this campaign’s rules.")}</p>}
 
         <footer className="encounter-builder-footer button-row">
           <div className="combat-setup-validation" role={submitError ? "alert" : "status"} aria-live="polite">
-            {submitError || validation.error || "Participants and initiative are ready."}
+            {submitError || validation.error || t("Participants and initiative are ready.")}
           </div>
           <button className="primary-button" type="button" disabled={submitting || !validation.submission} onClick={() => void submit()}>
-            <Swords size={15} /> {submitting ? "Starting..." : `Start combat (${selectedTokenIds.length})`}
+            <Swords size={15} /> {submitting ? t("Starting…") : t("Start combat ({0})", selectedTokenIds.length)}
           </button>
         </footer>
       </div>

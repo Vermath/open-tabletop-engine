@@ -12,7 +12,7 @@ import { sceneMapConfigurationChanged, sceneMapConfigurationMetadata } from "./s
 import { normalizeSceneGridType, normalizeSceneVisibilityMode, SceneGridFields, SceneVisibilityField, sceneGridSummary } from "./scene-grid-fields.js";
 import { changedSceneSettings, editSettings, sceneSettings, settingsDraftKey, storedSceneEdits, validSettingsDraft, type SceneSettingsDraft } from "./scene-settings-draft.js";
 import { useDeviceDraft } from "./use-device-draft.js";
-import { formatNumber } from "./sheet-format.js";
+import { listCounts } from "./sheet-format.js";
 import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
 import { resolveSceneBackground, SceneBackgroundField, SceneSizePresets } from "./scene-manager-fields.js";
 import { DeferredPanel, LazySceneComparisonPanel } from "./deferred-panels.js";
@@ -409,7 +409,10 @@ export function useSceneEditor(options: SceneEditorOptions) {
         {hasPermission("scene.delete") && (
           <div className="danger-zone">
             <p className="account-summary">
-              Delete is audited and removes {formatNumber(sceneDeleteImpact.tokens)} tokens, {formatNumber(sceneDeleteImpact.sceneChatMessages)} scene chat messages, {formatNumber(sceneDeleteImpact.fogRegions)} fog regions, {formatNumber(sceneDeleteImpact.walls)} walls, and {formatNumber(sceneDeleteImpact.lights)} lights.
+              Deleting this scene is permanent. It removes {listCounts([
+                [sceneDeleteImpact.tokens, "token"], [sceneDeleteImpact.sceneChatMessages, "chat message"], [sceneDeleteImpact.fogRegions, "fog region"],
+                [sceneDeleteImpact.walls, "wall"], [sceneDeleteImpact.lights, "light"]
+              ])}.
             </p>
             <input
               aria-label="Confirm scene delete"

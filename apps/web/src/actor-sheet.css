@@ -272,8 +272,7 @@
   border-radius: var(--radius-s);
   background: var(--surface-2);
   color: var(--paper);
-  font: 700 var(--type-heading)/1 var(--font-display);
-  font-variant-numeric: lining-nums;
+  font: 700 var(--type-heading)/1 var(--font-sans);
 }
 .actor-core-statistics .ability-roll-actions {
   display: flex;

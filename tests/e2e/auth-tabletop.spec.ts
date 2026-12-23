@@ -1196,7 +1196,7 @@ test("demo GM can reach campaign, scene, and tabletop controls", async ({ page }
   await openManageCategory(page, "Campaign");
   await expect(page.getByText("Campaign Settings")).toBeVisible();
   await expect(page.getByRole("textbox", { name: "Edit campaign name" })).toHaveValue("The Ember Vault");
-  await expect(page.getByText("Delete is audited and removes").first()).toBeVisible();
+  await expect(page.getByText(/is permanent\. It removes/).first()).toBeVisible();
   await expect(page.getByRole("button", { name: "Save Campaign", exact: true })).toBeEnabled();
   await expect(page.getByText("Campaign status: Active")).toBeVisible();
   await page.getByRole("button", { name: "Archive Campaign" }).click();
@@ -1235,7 +1235,7 @@ test("demo GM can reach campaign, scene, and tabletop controls", async ({ page }
   const sceneStateComparison = page.getByRole("region", { name: "Scene state comparison" });
   await expect(sceneStateComparison).toContainText("Selected scene");
   await expect(sceneStateComparison).toContainText("Selected scene is the active player scene.");
-  await expect(page.getByText("Delete is audited and removes").first()).toBeVisible();
+  await expect(page.getByText(/is permanent\. It removes/).first()).toBeVisible();
   await page.getByRole("textbox", { name: "Edit scene folder" }).fill("prep/vault");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(statusMessage(page, "Vault Entry updated")).toBeVisible();

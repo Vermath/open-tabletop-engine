@@ -1,6 +1,7 @@
 import type { Actor, Token } from "@open-tabletop/core";
 import { canReadActorSheet } from "./actor-rails.js";
 import type { CampaignMemberInfo } from "./api.js";
+import { t } from "./i18n.js";
 
 export interface CombatSetupSelection {
   tokenIds: string[];
@@ -37,9 +38,15 @@ export function hiddenInitiative(token: Token): boolean {
   return token.hidden || token.layer === "gm";
 }
 
+/**
+ * A group picked on the board fights on its own. One picked token is usually
+ * whatever the GM looked at last, so everyone players can see joins as well.
+ */
 export function initialCombatSetupTokenIds(tokens: Token[], selectedTokenIds: string[]): string[] {
   const selected = new Set(selectedTokenIds);
-  return tokens.filter((token) => selected.has(token.id)).map((token) => token.id);
+  const group = tokens.filter((token) => selected.has(token.id));
+  const starting = group.length > 1 ? group : tokens.filter((token) => selected.has(token.id) || (token.actorId && !hiddenInitiative(token)));
+  return starting.map((token) => token.id);
 }
 
 export function validateCombatSetup(input: {
@@ -60,7 +67,7 @@ export function validateCombatSetup(input: {
     const token = tokensById.get(tokenId);
     return token && selected.has(token.id) ? [token] : [];
   });
-  if (participants.length === 0) return { error: "Choose at least one scene token." };
+  if (participants.length === 0) return { error: t("Choose at least one scene token.") };
 
   const actors = new Map(input.actors.map((actor) => [actor.id, actor]));
   const manualInitiatives: Record<string, number> = {};
@@ -75,7 +82,7 @@ export function validateCombatSetup(input: {
     }
     const initiative = Number(draft);
     if (!draft || !Number.isFinite(initiative)) {
-      return { error: `Enter initiative for ${token.name}.` };
+      return { error: t("Enter initiative for {0}.", token.name) };
     }
     manualInitiatives[token.id] = initiative;
   }

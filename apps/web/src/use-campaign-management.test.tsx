@@ -133,6 +133,6 @@ describe("campaign management hooks", () => {
 
     const owner = renderToStaticMarkup(<CampaignPanels permissions={["campaign.update", "campaign.delete"]} />);
     expect(owner).toContain('aria-label="Confirm campaign delete"');
-    expect(owner).toContain("Delete is audited");
+    expect(owner).toContain("Deleting this campaign is permanent");
   });
 });

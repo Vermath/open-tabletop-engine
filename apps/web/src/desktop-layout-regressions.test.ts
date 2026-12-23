@@ -250,7 +250,7 @@ describe("desktop layout regressions", () => {
     expect(boardShortcutSource).toContain('if (key === "f") return "focus";');
     expect(appSource).toContain('if (action === "focus") toggleTableFocusMode();');
     expect(stylesSource).toContain('.table-area:has(.map-layer-dock[data-collapsed="true"]) {\n    grid-template-areas: "map";');
-    expect(stylesSource).toContain('.table-area:has(.map-layer-dock[data-collapsed="true"]) .table-tool-panel[aria-label="Canvas asset picker"] {\n    right: auto;\n    left: 88px;');
+    expect(stylesSource).toContain('.table-area:has(.map-layer-dock[data-collapsed="true"]) .table-tool-panel[aria-label="Canvas asset picker"] {\n    right: auto;\n    left: 112px;');
     expect(stylesSource).toContain('.shell[data-table-focus="true"] {\n    grid-template-columns: 0 minmax(0, 1fr);');
     expect(stylesSource).toContain('.shell[data-table-focus="true"] .inspector {\n    display: none;');
   });

@@ -3113,7 +3113,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const sceneWorkspaceHidden = showTableWorkspace && ((contentWorkspace && !prepScenePreview) || shortPhone || phonePanel) && inspectorVisible;
   // The banner gives its room to the map, so it stays put wherever the map isn't showing.
   const bannerMinimized = bannerHidden && workspaceMode === "live" && showTableWorkspace && !sceneWorkspaceHidden;
-  const showSceneTabs = workspaceMode !== "manage" && !sceneWorkspaceHidden && !(playingVault && accessibleScenes.length === 1);
+  const showSceneTabs = workspaceMode !== "manage" && (workspaceMode !== "ai" || accessibleScenes.length > 1) && !sceneWorkspaceHidden && !(playingVault && accessibleScenes.length === 1);
   const showScenePrepControls = workspaceMode === "prep" && !sceneWorkspaceHidden;
   const canJumpToMap = showTableWorkspace && !sceneWorkspaceHidden && Boolean(selectedScene);
   const selectionStatus = selectedTokens.length > 1 && <MapSelectionStatus selectedCount={selectedTokens.length} onClear={clearTokenSelection} />;
@@ -3478,7 +3478,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
             onlineParticipantLabel={onlineParticipantLabel}
             onlineCount={snapshot.presences.length}
             localDemo={blankCanvasDemoOpen}
-            sceneActive={canManageScenes && selectedScene && workspaceMode !== "manage" && !sceneWorkspaceHidden ? selectedScene.active : undefined}
+            sceneActive={canManageScenes && selectedScene && showTableWorkspace && !sceneWorkspaceHidden ? selectedScene.active : undefined}
           />
           {workspaceMode === "live" && liveMember && <LiveTableActions
             onReviewCombat={() => { selectInspectorTab("combat"); palette.request("combat-review"); }}
@@ -4018,7 +4018,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
             sceneName={selectedScene.name}
             tokens={selectedSceneTokens.filter((token) => tokenLayer(token) !== "map")}
             actors={snapshot.actors}
-            initialSelectedTokenIds={selectedTokenIds}
+            assets={snapshot.assets} initialSelectedTokenIds={selectedTokenIds}
             surpriseEnabled={selectedCampaign ? campaignSurpriseEnabled(selectedCampaign) : false}
             onConfirm={startCombat}
             onClose={closeCombatSetup}
