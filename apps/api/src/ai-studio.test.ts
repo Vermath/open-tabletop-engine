@@ -129,6 +129,37 @@ describe("AI Studio", () => {
     } finally { await close(); }
   });
 
+  it("keeps a waiting draft usable in a restored backup and in a copy", async () => {
+    const { store, send, close } = table(design());
+    try {
+      const { proposal, scene } = (await send("POST", "campaigns/camp_demo/ai/encounter-design", { prompt: "A bridge" })).json() as DesignResult;
+      const archive = (await send("GET", "campaigns/camp_demo/export")).json();
+      const restored = await send("POST", "import/campaign", { archive });
+      expect(restored.statusCode, restored.body).toBe(200);
+      const copied = await send("POST", "import/campaign", { archive, regenerateIds: true });
+      expect(copied.statusCode, copied.body).toBe(200);
+
+      const copy = store.state.proposals.find((item) => item.title === proposal.title && item.campaignId !== "camp_demo")!;
+      const copiedScene = copy.changesJson.find((change) => change.entity === "scene")!.data;
+      expect(copiedScene.id).not.toBe(scene.id);
+      for (const id of [proposal.id, copy.id]) {
+        for (const action of ["approve", "apply"]) {
+          const response = await send("POST", `proposals/${id}/${action}`);
+          expect(response.statusCode, response.body).toBe(200);
+        }
+      }
+      expect(store.state.tokens.filter((token) => token.sceneId === copiedScene.id).length)
+        .toBe(store.state.tokens.filter((token) => token.sceneId === scene.id).length);
+      expect(store.state.tokens.some((token) => token.sceneId === copiedScene.id)).toBe(true);
+
+      // A token on a scene that neither the campaign nor the draft has is still refused.
+      archive.data.proposals.find((item: Proposal) => item.id === proposal.id).changesJson.find((change: { entity: string }) => change.entity === "token").data.sceneId = "scn_nowhere";
+      const broken = await send("POST", "import/campaign", { archive });
+      expect(broken.statusCode).toBe(400);
+      expect(broken.json().message).toContain("references missing scenes record scn_nowhere");
+    } finally { await close(); }
+  });
+
   it("applies the draft at once in auto mode, only for people who may apply AI changes", async () => {
     const { store, send, close } = table(design());
     try {
