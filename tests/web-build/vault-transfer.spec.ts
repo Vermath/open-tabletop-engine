@@ -62,7 +62,7 @@ test("the anonymous adventure exports a playable campaign without touching a ser
   expect(archive.data).toMatchObject({ users: [], members: [], sessions: [], rolls: [], chat: [] });
   expect(archive.data.actors).toHaveLength(5);
   const exported = archive.data.tokens.find(row => row.name === "Mira Vale")!;
-  expect(exported).toMatchObject({ y: 1250, actorId: expect.any(String) });
+  expect(exported).toMatchObject({ y: 1200, actorId: expect.any(String) });
   await manage.getByRole("button", { name: /^Scenes/ }).click();
   await manage.getByRole("button", { name: "Close", exact: true }).click();
   await expect(intro).toContainText("Pass the sentry");

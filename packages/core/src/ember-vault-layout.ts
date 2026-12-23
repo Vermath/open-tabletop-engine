@@ -3,16 +3,17 @@ import type { Scene, Wall } from "./types.js";
 const width = 2800;
 const height = 2100;
 const gridSize = 100;
+/** Everyone starts inside one square, so a first step measures five feet. */
 export const emberVaultLayout = {
   width, height, gridSize, visionRadius: 350,
   heroes: [
-    { id: "valen", name: "Valen Ash", x: 1260, y: 1730 },
-    { id: "mira", name: "Mira Vale", x: 1510, y: 1730 },
+    { id: "valen", name: "Valen Ash", x: 1300, y: 1700 },
+    { id: "mira", name: "Mira Vale", x: 1500, y: 1700 },
   ],
   adversaries: [
-    { id: "sentry", name: "Cinder Sentry", x: 1300, y: 950 },
-    { id: "scout", name: "Ember Scout", x: 1980, y: 1040 },
-    { id: "elemental", name: "Ash Elemental", x: 1440, y: 265 },
+    { id: "sentry", name: "Cinder Sentry", x: 1300, y: 900 },
+    { id: "scout", name: "Ember Scout", x: 2000, y: 1000 },
+    { id: "elemental", name: "Ash Elemental", x: 1400, y: 300 },
   ],
 } as const;
 

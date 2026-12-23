@@ -43,9 +43,9 @@ export function vaultProgress(rolls: readonly TrialRoll[]) {
 
 export function vaultCrossing(count: number, token?: Pick<Token, "y">) {
   if (!token) return;
-  if (count === 1 && token.y >= 1450) return { x: 1450, y: 1250 };
+  if (count === 1 && token.y >= 1450) return { x: 1400, y: 1200 };
   // Leave room for the key marker even on a landscape phone at overview zoom.
-  if (count === 2 && token.y >= 472) return { x: 1850, y: 250 };
+  if (count === 2 && token.y >= 472) return { x: 1800, y: 200 };
 }
 
 type Point = { x: number; y: number };
@@ -56,11 +56,11 @@ export function vaultObjective(step: number, sealed: boolean, from?: Point, to?:
   if (sealed) return { icon: "sealed", at: ward } as const;
   if (from && to) {
     const target = { x: to.x + 50, y: to.y + 50 };
-    const gates = [1450, 472].filter(y => from.y >= y && target.y < y).map(y => ({ x: 1445, y }));
+    const gates = [1450, 472].filter(y => from.y >= y && target.y < y).map(y => ({ x: 1450, y }));
     return { icon: "move", at: target, route: [from, ...gates, target] } as const;
   }
   if (step === 0) return { icon: "gate", at: { x: 1445, y: 1450 } } as const;
-  if (step === 1) return { icon: "sentry", at: { x: 1350, y: 826 } } as const;
+  if (step === 1) return { icon: "sentry", at: { x: 1350, y: 776 } } as const;
   return { icon: step === 2 ? "key" : "recovered", at: ward } as const;
 }
 

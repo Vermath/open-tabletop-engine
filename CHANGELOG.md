@@ -4,6 +4,7 @@ All notable OpenTabletop Engine release-track changes are recorded here. Release
 
 ## Unreleased
 
+- Everyone in the Ember Vault starts inside a square, so the first step reads 5 feet instead of 7.
 - Hide the banner, or clear everything but the map, on any screen. Phones and small tablets keep their tools off the map.
 - When AI needs an OpenAI sign-in, every AI action opens it and carries on once you are signed in.
 - Install the desktop app on Windows, Intel Macs and Apple silicon. The installers are unsigned, so [your computer warns you the first time](docs/deployment/desktop-hosting.md#open-an-unsigned-installer).

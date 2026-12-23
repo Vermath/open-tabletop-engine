@@ -116,7 +116,7 @@ test("clean deployment routes to owner bootstrap and opens the starter campaign"
   await expect(page.getByRole("heading", { name: "Reset Password" })).toBeVisible();
   await page.getByRole("textbox", { name: "Reset email" }).fill("owner.e2e@example.test");
   await page.getByRole("button", { name: "Send" }).click();
-  await expect(page.getByText("Reset email queued")).toBeVisible();
+  await expect(page.getByText("a reset link is on its way")).toBeVisible();
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Sign In" })).toBeVisible();
   await page.getByRole("textbox", { name: "Login email" }).fill("owner.e2e@example.test");
