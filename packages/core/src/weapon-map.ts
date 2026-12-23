@@ -1,7 +1,7 @@
 import type { DndWeaponTargetingInput } from "@open-tabletop/api-contracts";
 import { estimateSpellCover } from "./area-spell-map.js";
 import { checkFire } from "./firing-lines.js";
-import { gridCellAt, gridCellDistance, isHexGrid, sceneGridSize } from "./scene-grid.js";
+import { gridCellAt, gridStepCount, sceneGridSize } from "./scene-grid.js";
 import { FEET_PER_CELL, tokenElevation } from "./tactical.js";
 import type { CoverLevel, Item, Scene, Token, VisionPoint } from "./types.js";
 import { tokenCenter } from "./vision.js";
@@ -61,8 +61,7 @@ export function weaponDistance(scene: Grid, source: Token, target: Token, point:
     cells = Math.max(Math.abs(center.x - point.x) - offset(source.width, target.width),
       Math.abs(center.y - point.y) - offset(source.height, target.height)) / cell;
   } else {
-    const a = gridCellAt(scene, center), b = gridCellAt(scene, point);
-    cells = isHexGrid(scene.gridType) ? gridCellDistance(scene, a, b) : Math.max(Math.abs(a.q - b.q), Math.abs(a.r - b.r));
+    cells = gridStepCount(scene, gridCellAt(scene, center), gridCellAt(scene, point));
   }
   const ft = Math.max(cells * FEET_PER_CELL, Math.abs(tokenElevation(target) - tokenElevation(source)));
   return Math.round(ft * 1e6) / 1e6;

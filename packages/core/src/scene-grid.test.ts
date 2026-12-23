@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { gridCellAt, gridCellCenter, gridCellDistance, gridMetrics, gridNeighbors, gridPathLength, gridTranslation, isHexGrid, clampScenePoint, sceneGridOrigin, sceneGridOverlayVisible, sceneGridSize, snapScenePointToGrid, snapTokenCenterToGrid } from "./scene-grid.js";
+import { gridAreaLength, gridCellAt, gridCellCenter, gridCellDistance, gridMetrics, gridNeighbors, gridPathLength, gridTranslation, isHexGrid, clampScenePoint, sceneGridOrigin, sceneGridOverlayVisible, sceneGridSize, snapScenePointToGrid, snapTokenCenterToGrid } from "./scene-grid.js";
 import { translatedAnnotationPoints } from "./annotation-geometry.js";
 import { applyProposal, revertProposal } from "./proposals.js";
 import { createTimestamped, makeArchive, normalizeEngineState, seedState } from "./state.js";
@@ -140,5 +140,22 @@ describe.each(["hex-flat", "hex-pointy", "isometric", "dimetric"] as const)("%s 
       expect(snapTokenCenterToGrid(grid, point, token)).toEqual(point);
     }
     expect(snapTokenCenterToGrid(grid, { x: 0, y: 0 }, { width: 1200, height: 740 })).toEqual({ x: 450, y: 360 });
+  });
+
+  it("counts a diagonal as one cell for movement, but keeps areas round", () => {
+    const square = { gridType: "square" as const, gridSize: 50 };
+    const from = { x: 25, y: 25 }, corner = { x: 75, y: 75 };
+    expect(gridPathLength(square, from, corner)).toBe(50);
+    expect(gridPathLength(square, from, { x: 175, y: 75 })).toBe(150);
+    expect(gridAreaLength(square, from, corner)).toBeCloseTo(50 * Math.SQRT2);
+    for (const gridType of ["isometric", "dimetric"] as const) {
+      const grid = { gridType, gridSize: 50 };
+      const a = gridCellCenter(grid, { q: 0, r: 0 }), b = gridCellCenter(grid, { q: 1, r: 1 });
+      expect(gridPathLength(grid, a, b)).toBe(50);
+      expect(gridAreaLength(grid, a, b)).toBeCloseTo(50 * Math.SQRT2);
+    }
+    // With no calibrated grid there are no squares to count.
+    expect(gridPathLength({}, { x: 0, y: 0 }, { x: 30, y: 40 })).toBe(50);
+    expect(gridPathLength({ gridType: "gridless" }, { x: 0, y: 0 }, { x: 30, y: 40 })).toBe(50);
   });
 });

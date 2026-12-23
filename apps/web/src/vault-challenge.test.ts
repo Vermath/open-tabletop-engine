@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { emberVaultLayout } from "@open-tabletop/core";
 import { vaultCrossing, vaultFrame, vaultObjective, vaultProgress } from "./vault-challenge.js";
 
 describe("local Ember Key challenge", () => {
@@ -44,7 +45,7 @@ describe("local Ember Key challenge", () => {
     const width = 2800;
     const hall = vaultFrame(vaultObjective(0, false), width);
     expect(hall.width).toBeLessThan(.5);
-    const trip = vaultObjective(2, false, { x: 1310, y: 1780 }, { x: 2250, y: 250 });
+    const trip = vaultObjective(2, false, { x: 1350, y: 1750 }, { x: 2250, y: 250 });
     const focus = vaultFrame(trip, width);
     for (const point of trip.route!) {
       expect(point.x).toBeGreaterThan(width * focus.left);
@@ -54,14 +55,21 @@ describe("local Ember Key challenge", () => {
     expect(ward.left + ward.width).toBe(1);
   });
 
+  it("keeps everyone inside one square, so a one-square move reads five feet", () => {
+    const { heroes, adversaries, gridSize } = emberVaultLayout;
+    for (const spot of [...heroes, ...adversaries, vaultCrossing(1, { y: 1700 })!, vaultCrossing(2, { y: 1200 })!]) {
+      expect([spot.x % gridSize, spot.y % gridSize], JSON.stringify(spot)).toEqual([0, 0]);
+    }
+  });
+
   it("permits free dragging and never asks to move a hero back through a doorway they crossed", () => {
     expect(vaultCrossing(0, { y: 1730 })).toBeUndefined();
-    expect(vaultCrossing(1, { y: 1730 })).toEqual({ x: 1450, y: 1250 });
+    expect(vaultCrossing(1, { y: 1730 })).toEqual({ x: 1400, y: 1200 });
     expect(vaultCrossing(1, { y: 1200 })).toBeUndefined();
     const landing = vaultCrossing(2, { y: 1200 })!;
-    expect(landing).toEqual({ x: 1850, y: 250 });
+    expect(landing).toEqual({ x: 1800, y: 200 });
     expect(vaultObjective(2, false).at.x - (landing.x + 50)).toBeGreaterThan(400);
-    expect(vaultCrossing(2, { y: 250 })).toBeUndefined();
+    expect(vaultCrossing(2, { y: 200 })).toBeUndefined();
     expect(vaultCrossing(2)).toBeUndefined();
   });
 });

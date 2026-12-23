@@ -61,7 +61,7 @@ test("a player plans a detour, pays for mud and undoes every waypoint in one ste
   await expect(panel.getByRole("alert")).toContainText("No visible route");
   await expect(confirm).toBeDisabled();
   await panel.getByRole("button", { name: "Dash" }).click();
-  await expect(panel).toContainText("22.68 / 24 ft");
+  await expect(panel).toContainText("17.5 / 24 ft");
   await place(325, 325);
   const undoStop = panel.getByRole("button", { name: "Remove last waypoint" });
   await expect(undoStop).toBeDisabled();
@@ -71,7 +71,7 @@ test("a player plans a detour, pays for mud and undoes every waypoint in one ste
   // If the controls grow when undo appears, the map shrinks under the next click.
   expect(await panel.boundingBox()).toEqual(beforeStop);
   await place(425, 275);
-  await expect(panel).toContainText("3.54 ft difficult terrain");
+  await expect(panel).toContainText("2.5 ft difficult terrain");
   await expect(confirm).toBeEnabled();
   const result = () => page.waitForResponse((response) => response.url().endsWith("/" + activeTestScene.id + "/tokens/move") && response.request().method() === "POST");
   const moving = result();
@@ -80,7 +80,7 @@ test("a player plans a detour, pays for mud and undoes every waypoint in one ste
   expect(committed.ok(), await committed.text()).toBe(true);
   const command = committed.request().postDataJSON() as TokenMoveBatchRequest;
   expect(command.movementPlan).toMatchObject({
-    budget: 12, dash: true, cost: 22.68, via: [{ x: 325, y: 325 }],
+    budget: 12, dash: true, cost: 17.5, via: [{ x: 325, y: 325 }],
     route: [{ x: 275, y: 275 }, { x: 325, y: 325 }, { x: 375, y: 325 }, { x: 425, y: 275 }],
   });
   const moved = await committed.json() as TokenMoveBatchResult;

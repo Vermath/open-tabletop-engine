@@ -66,7 +66,7 @@ describe("movement controls", () => {
     const avoid = { ...settings, avoidReactions: true };
     const path = movementRange(scene, mover, avoid, undefined, [foe]).routeTo({ x: 575, y: 325 })!;
     const plan = reviewedChanges(scene.updatedAt, [{ token: mover, ...path, reactions: [] }], "formation", avoid)[0]!.review!.movementPlan;
-    expect(plan).toMatchObject({ avoidReactions: true, cost: 29.14 });
+    expect(plan).toMatchObject({ avoidReactions: true, cost: 25 });
     expect(plan).not.toHaveProperty("reviewedReactions");
   });
 
@@ -97,7 +97,7 @@ describe("movement controls", () => {
         members={members} followers={followers} />
       <MovementRangePaint scene={scene} token={token} field={field} route={route} via={[]} budget={settings.budget} chosen followers={followers} />
     </>);
-    for (const content of ["Add a follower", "Keep shape", "Single file", "7.07 ft", "Lead with Scout", "Remove Scout from group", "movement-follower"]) {
+    for (const content of ["Add a follower", "Keep shape", "Single file", "5 ft", "Lead with Scout", "Remove Scout from group", "movement-follower"]) {
       expect(html).toContain(content);
     }
     expect(html.match(/movement-group-end/g)).toHaveLength(2);
@@ -110,7 +110,7 @@ describe("movement controls", () => {
       { token, position: { x: 400, y: 300 }, review: { expectedSceneUpdatedAt: scene.updatedAt,
         movementPlan: { ...settings, route: route.points, cost: 10, group: {
           leaderTokenId: token.id, mode: "single-file",
-          followers: [{ tokenId: ally.id, cost: 7.07, route: first.points, reviewedReactions: ["opponent"] }],
+          followers: [{ tokenId: ally.id, cost: 5, route: first.points, reviewedReactions: ["opponent"] }],
         } } } },
       { token: ally, position: { x: 350, y: 300 } },
     ]);

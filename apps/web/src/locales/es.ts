@@ -1169,7 +1169,7 @@ export const es: Readonly<Record<string, string>> = {
   "Reset battle map zoom from {0}": "Restablecer el zoom del mapa desde {0}",
   "Reset demo": "Reiniciar la demo",
   "Reset email": "Correo para restablecer",
-  "Reset email queued": "Correo de restablecimiento en cola",
+  "If that email has an account, a reset link is on its way. If nothing arrives, this server may not send email. Ask whoever runs it.": "Si ese correo tiene una cuenta, el enlace de restablecimiento está en camino. Si no llega nada, puede que este servidor no envíe correos. Consulta a quien lo administra.",
   "Reset token": "Código de restablecimiento",
   "Resets at the start of this actor’s turn": "Se recupera al empezar el turno de este personaje",
   "Resize AI Agent panel": "Cambiar el tamaño del panel del agente de IA",

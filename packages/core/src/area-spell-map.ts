@@ -4,7 +4,7 @@ import { spellCube } from "./area-spell-pattern.js";
 export { spellPatternPoint, spellPatternProblem } from "./area-spell-pattern.js";
 import { templateTargets } from "./annotation-geometry.js";
 import { checkFire } from "./firing-lines.js";
-import { isProjectedGrid, sceneGridSize } from "./scene-grid.js";
+import { gridAreaLength, isProjectedGrid, sceneGridSize } from "./scene-grid.js";
 import { FEET_PER_CELL, measureTokenRange, tokenElevation } from "./tactical.js";
 import type { Item, Scene, Token, VisionPoint } from "./types.js";
 import { tokenCenter } from "./vision.js";
@@ -266,7 +266,7 @@ function spellPart(scene: SpellScene, caster: Token, profile: AreaSpellProfile, 
     if (profile.height !== undefined) return tokenElevation(token) >= 0 && tokenElevation(token) <= profile.height;
     if (!tokenElevation(token)) return true;
     const overhang = Math.max(0, Math.max(token.width, token.height) - (isProjectedGrid(scene.gridType) ? scene.gridSize : 0)) / 2;
-    const horizontal = measureTokenRange(scene, { ...point, width: 0, height: 0 }, token).distance;
+    const horizontal = gridAreaLength(scene, point, tokenCenter(token)) / pixels;
     return Math.hypot(Math.max(0, horizontal - overhang / pixels), tokenElevation(token)) <= profile.length;
   });
   const fromCaster = checkFire(scene, source, inside, self ? undefined : point);

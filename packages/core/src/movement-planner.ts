@@ -5,7 +5,8 @@ import type { Scene, Token, TokenMovementPlan, VisionPoint } from "./types.js";
 
 const EPSILON = 1e-8;
 const REACH_CELLS = 1.5;
-const MAX_CELLS = 4096;
+// A 180 ft allowance on an open grid reaches 73 × 73 cells.
+const MAX_CELLS = 5400;
 export const MAX_MOVEMENT_STOPS = 6;
 export const MAX_MOVEMENT_POINTS = 256;
 export const MAX_MOVEMENT_REACTIONS = 100;
@@ -23,6 +24,8 @@ interface SearchNode extends MovementCell {
   cell: GridCell;
   previous?: SearchNode;
   difficultDistance: number;
+  /** Drawn length in pixels. Breaks ties between equally cheap routes. */
+  length: number;
   depth: number;
 }
 export interface MovementRoute {
@@ -59,13 +62,19 @@ function route(node: SearchNode): MovementRoute {
   };
 }
 
-/** Small, deterministic priority queue. Equal costs retain discovery order. */
+/** Diagonals cost the same as straight steps, so many routes tie. Prefer the
+ * shortest drawn one instead of zigzagging. */
+function better(a: Pick<SearchNode, "cost" | "length">, b: Pick<SearchNode, "cost" | "length">) {
+  return a.cost < b.cost - EPSILON || (a.cost <= b.cost + EPSILON && a.length < b.length - EPSILON);
+}
+
+/** Small, deterministic priority queue. Full ties retain discovery order. */
 function enqueue(queue: SearchNode[], node: SearchNode) {
   let lo = 0;
   let hi = queue.length;
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
-    if (queue[mid]!.cost > node.cost + EPSILON) lo = mid + 1;
+    if (better(node, queue[mid]!)) lo = mid + 1;
     else hi = mid;
   }
   queue.splice(lo, 0, node);
@@ -121,7 +130,7 @@ export function movementRange(
     ? { gridType: "square", gridSize: spacing, gridOrigin: { x: start.x - spacing / 2, y: start.y - spacing / 2 } }
     : tokenLattice(scene, token);
   let source: SearchNode = {
-    center: start, cell: gridCellAt(grid, start), cost: 0, difficult: false, difficultDistance: 0, depth: 1,
+    center: start, cell: gridCellAt(grid, start), cost: 0, difficult: false, difficultDistance: 0, length: 0, depth: 1,
   };
   const empty = (issue: string): MovementRange => ({ grid, reachable: [], allowance, prefix: route(source), issue, routeTo: () => undefined });
   if (!Number.isFinite(budget) || budget < 0.01 || budget > maxMovementBudget(scene)) return empty("Set a valid movement budget.");
@@ -140,6 +149,7 @@ export function movementRange(
     return {
       cell, center, previous, depth: previous.depth + 1,
       cost: previous.cost + step.cost,
+      length: previous.length + Math.hypot(center.x - previous.center.x, center.y - previous.center.y),
       difficult: step.difficultTerrainDistance > EPSILON,
       difficultDistance: previous.difficultDistance + step.difficultTerrainDistance,
     };
@@ -185,7 +195,7 @@ export function movementRange(
           const direct = extend(origin, center, cell);
           if (direct && (!next || direct.cost <= next.cost + EPSILON)) next = direct;
         }
-        if (!next || (previous && next.cost >= previous.cost - EPSILON)) continue;
+        if (!next || (previous && !better(next, previous))) continue;
         discovered.set(nextKey, next);
         enqueue(queue, next);
       }

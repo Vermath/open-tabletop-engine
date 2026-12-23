@@ -167,7 +167,7 @@ export function useSessionEntry() {
 
   async function submitResetRequest() {
     await requestPasswordReset(resetEmail.trim());
-    setResetStatus(t("Reset email queued"));
+    setResetStatus(t("If that email has an account, a reset link is on its way. If nothing arrives, this server may not send email. Ask whoever runs it."));
   }
 
   async function submitResetConfirm() {

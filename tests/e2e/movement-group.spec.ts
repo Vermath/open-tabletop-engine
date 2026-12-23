@@ -23,8 +23,8 @@ test("a player threads a party through a narrow gate, undoes both and reviews a 
   await add("walls", { kind: "wall", x1: 200, x2: 200, y1: 150, y2: 550, blocksMovement: true, blocksVision: true });
   const owned = { x: 100, width: 50, height: 50, ownerUserIds: ["usr_demo_player"] };
   const leader = await add("tokens", { ...owned, y: 100, name: "Scout" }) as Token;
-  const ally = await add("tokens", { ...owned, y: 150, name: "Guide" }) as Token;
-  await add("tokens", { ...owned, y: 200, name: "Sentry", locked: true });
+  const ally = await add("tokens", { ...owned, y: 200, name: "Guide" }) as Token;
+  await add("tokens", { ...owned, y: 150, name: "Sentry", locked: true });
   await add("tokens", { ...owned, y: 250, name: "Merchant", ownerUserIds: [] });
   const map = await openTable(page, activeTestScene.name, true);
   const piece = (token: Token) => map.locator('button[data-token-id="' + token.id + '"]');
@@ -42,7 +42,7 @@ test("a player threads a party through a narrow gate, undoes both and reviews a 
   await expect(panel.getByRole("alert")).toContainText("Guide has no visible route within budget");
   await expect(confirm).toBeDisabled();
   await panel.getByRole("button", { name: "Single file" }).click();
-  await expect(panel).toContainText("12.07 ft");
+  await expect(panel.getByRole("button", { name: "Lead with Guide" })).toContainText("15 ft");
   await expect(confirm).toBeEnabled();
   await expect(map.locator(".movement-group-end")).toHaveCount(2);
   const privateDraft = () => page.evaluate(() => Object.keys(localStorage)
@@ -84,7 +84,7 @@ test("a player threads a party through a narrow gate, undoes both and reviews a 
   const command = committed.request().postDataJSON() as TokenMoveBatchRequest;
   expect(command.movementPlan).toMatchObject({
     budget: 15, cost: 15,
-    group: { mode: "single-file", leaderTokenId: leader.id, followers: [{ tokenId: ally.id, cost: 12.07 }] },
+    group: { mode: "single-file", leaderTokenId: leader.id, followers: [{ tokenId: ally.id, cost: 15 }] },
   });
   const moved = await committed.json() as TokenMoveBatchResult;
   const positions = (tokens: Token[]) => [leader, ally].map(({ id }) => tokens.find((token) => token.id === id));
@@ -94,7 +94,7 @@ test("a player threads a party through a narrow gate, undoes both and reviews a 
   await page.getByRole("button", { name: "Undo move", exact: true }).click();
   const reversed = await reversing;
   expect(reversed.request().postDataJSON()).toEqual(moved.undo);
-  expect(positions((await reversed.json()).tokens)).toMatchObject([{ x: 100, y: 100 }, { x: 100, y: 150 }]);
+  expect(positions((await reversed.json()).tokens)).toMatchObject([{ x: 100, y: 100 }, { x: 100, y: 200 }]);
 
   await page.setViewportSize({ width: 390, height: 844 });
   if (await actions.isVisible()) await actions.tap();

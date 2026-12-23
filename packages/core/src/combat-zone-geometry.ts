@@ -1,7 +1,7 @@
 import { templateConePointList, templateTargets } from "./annotation-geometry.js";
 import { estimateSpellCover, moonbeamProfile } from "./area-spell-map.js";
 import { checkFire } from "./firing-lines.js";
-import { gridPathLength, isProjectedGrid, sceneGridSize } from "./scene-grid.js";
+import { gridAreaLength, gridPathLength, isProjectedGrid, sceneGridSize } from "./scene-grid.js";
 import { FEET_PER_CELL, segmentIntersectionParameter, tokenElevation } from "./tactical.js";
 import type { Scene, SceneAnnotation, Token, VisionPoint } from "./types.js";
 import { tokenCenter } from "./vision.js";
@@ -36,7 +36,7 @@ function passedThrough(scene: MapGrid, shape: Shape, from: VisionPoint, to: Visi
     if (isProjectedGrid(scene.gridType)) {
       // The ruler tests snapped cells. Verified paths already include grid
       // steps. Interpolate a swept beam (maximum 60 ft) in that same metric.
-      const steps = Math.min(64, Math.ceil(4 * gridPathLength(scene, from, to) / sceneGridSize(scene)));
+      const steps = Math.min(72, Math.ceil(4 * gridAreaLength(scene, from, to) / sceneGridSize(scene)));
       for (let i = 1; i < steps; i++) {
         const sample = between(from, to, i / steps);
         if (inside(sample)) return sample;

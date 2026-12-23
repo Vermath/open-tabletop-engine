@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  createTimestamped, gridCellAt, gridCellCenter, gridNeighbors, measureScenePath, movementHitsWall, movementRange,
+  createTimestamped, gridCellAt, gridCellCenter, gridNeighbors, isHexGrid, measureScenePath, movementHitsWall, movementRange,
   firstReactionExit, movementOpponents, movementReactions, seedState, type Scene, type Token, type VisionPoint, type VisionPolygon, type Wall,
 } from "./index.js";
 
@@ -23,14 +23,34 @@ describe("movement cost and reach", () => {
   it("previews a deterministic least-cost detour around a blocking wall, including the full token footprint", () => {
     const map = { ...scene, walls: [wall] };
     const range = movementRange(map, token, options);
-    const detour = { points: [start, { x: 125, y: 175 }, { x: 175, y: 175 }, target], distance: 19.14, difficultDistance: 0, cost: 19.14 };
+    const detour = { points: [start, { x: 125, y: 175 }, { x: 175, y: 175 }, target], distance: 15, difficultDistance: 0, cost: 15 };
     expect(range.routeTo(target)).toEqual(detour);
     expect(range.routeTo({ x: 249, y: 104 })).toEqual(detour);
-    expect(range.reachable.find(({ center }) => center.x === target.x && center.y === target.y)?.cost).toBe(19.14);
+    expect(range.reachable.find(({ center }) => center.x === target.x && center.y === target.y)?.cost).toBe(15);
     expect(range.routeTo(start)).toBeUndefined();
     expect(range.routeTo({ x: -10, y: 125 })).toBeUndefined();
-    expect(movementRange(map, token, { ...options, budget: 19.14 }).routeTo(target)).toBeUndefined();
+    expect(movementRange(map, token, { ...options, budget: 14.99 }).routeTo(target)).toBeUndefined();
     expect(movementRange(map, token, { ...options, budget: 10, dash: true }).routeTo(target)).toEqual(detour);
+  });
+
+  it("charges 5 ft for each diagonal square and draws the shortest of the equal routes", () => {
+    const range = movementRange(scene, token, options);
+    expect(range.routeTo({ x: 125, y: 175 })).toMatchObject({ cost: 5 });
+    expect(range.routeTo({ x: 225, y: 275 })).toEqual({
+      points: [start, { x: 125, y: 175 }, { x: 175, y: 225 }, { x: 225, y: 275 }], cost: 15, distance: 15, difficultDistance: 0,
+    });
+    const long = range.routeTo({ x: 325, y: 175 })!;
+    expect(long.cost).toBe(25);
+    expect(long.points.slice(1).filter((point, i) => point.y !== long.points[i]!.y)).toHaveLength(1);
+    const mud = { ...scene, difficultTerrain: [terrain(rectangle(0, 0, 500, 350))] };
+    expect(movementRange(mud, token, options).routeTo({ x: 125, y: 175 })?.cost).toBe(10);
+  });
+
+  it("still plans a 180 ft allowance on an open map", () => {
+    const open = { ...scene, width: 5_000, height: 5_000 };
+    const field = movementRange(open, { ...token, x: 2_500, y: 2_500 }, { ...options, budget: 90, dash: true });
+    expect(field.issue).toBeUndefined();
+    expect(field.reachable).toHaveLength(73 * 73 - 1);
   });
 
   it("distinguishes touching a segment, cutting a corner, an exact doorway and a narrow one", () => {
@@ -62,7 +82,7 @@ describe("movement cost and reach", () => {
     const box = rectangle(100, 100, 100, 50);
     const map = { ...scene, difficultTerrain: [terrain(box), terrain([...box, box[0]!])] };
     const best = movementRange(map, token, options).routeTo(target)!;
-    expect(best).toMatchObject({ cost: 19.14, difficultDistance: 0 });
+    expect(best).toMatchObject({ cost: 15, difficultDistance: 0 });
     const via = [{ x: 125, y: 125 }, { x: 175, y: 125 }];
     const fixed = movementRange(map, token, { ...options, via });
     expect(fixed.prefix).toMatchObject({ cost: 17.5, difficultDistance: 7.5 });
@@ -77,7 +97,8 @@ describe("movement cost and reach", () => {
     const center = gridCellCenter(map, cell);
     const mover = { ...token, x: center.x - 25, y: center.y - 25 };
     const range = movementRange(map, mover, { ...options, budget: 5 });
-    const neighbors = gridNeighbors(map, cell);
+    const diagonals = isHexGrid(gridType) ? [] : [-1, 1].flatMap((q) => [-1, 1].map((r) => ({ q: cell.q + q, r: cell.r + r })));
+    const neighbors = [...gridNeighbors(map, cell), ...diagonals];
     expect(range.reachable).toHaveLength(neighbors.length);
     for (const step of neighbors) {
       const next = gridCellCenter(map, step);
@@ -180,7 +201,9 @@ describe("seat-specific planning", () => {
     const policy = { ...options, avoidReactions: true };
     const protectedRange = movementRange(scene, token, policy, undefined, visible);
     const detour = protectedRange.routeTo(end)!;
-    expect(detour.cost).toBe(29.14);
+    // Swinging wide costs nothing extra when every diagonal is one square.
+    expect(detour.cost).toBe(25);
+    expect(detour.points).not.toEqual(direct.points);
     for (const sign of [-1, 1]) {
       const high = { ...token, elevation: 20 * sign };
       const near = { ...foe, elevation: 12.5 * sign };
@@ -192,7 +215,7 @@ describe("seat-specific planning", () => {
     }
     expect(movementReactions(scene, token, detour.points, visible)).toEqual([]);
     expect(protectedRange.routeTo(target)?.cost).toBe(15);
-    expect(movementRange(scene, token, { ...policy, budget: 26 }, undefined, visible).routeTo(end)).toBeUndefined();
+    expect(movementRange(scene, token, { ...policy, budget: 24.99 }, undefined, visible).routeTo(end)).toBeUndefined();
     expect(movementRange(scene, token, { ...policy, via: [target] }, undefined, visible).routeTo(end)).toBeUndefined();
     expect(movementRange(scene, token, policy, undefined, []).routeTo(end)).toEqual(direct);
     expect(movementRange(scene, token, policy).issue).toContain("combat grid");

@@ -140,14 +140,31 @@ export function gridNeighbors(grid: Grid, cell: GridCell): GridCell[] {
   return steps.slice(0, isHexGrid(grid.gridType) ? 6 : 4).map(({ q, r }) => ({ q: cell.q + q, r: cell.r + r }));
 }
 
+/** Cells between two centres for a round area, so a burst keeps its shape. */
 export function gridCellDistance(grid: Grid, from: GridCell, to: GridCell): number {
   const dq = from.q - to.q;
   const dr = from.r - to.r;
   return isHexGrid(grid.gridType) ? Math.max(Math.abs(dq), Math.abs(dr), Math.abs(dq + dr)) : Math.hypot(dq, dr);
 }
 
-/** In grid-scaled pixels so callers can retain the existing distance unit. */
+/** Steps between two cells. A diagonal step counts the same as a straight one. */
+export function gridStepCount(grid: Grid, from: GridCell, to: GridCell): number {
+  return isHexGrid(grid.gridType) ? gridCellDistance(grid, from, to)
+    : Math.max(Math.abs(from.q - to.q), Math.abs(from.r - to.r));
+}
+
+/** Movement and range in grid-scaled pixels, so callers can retain the
+ * existing distance unit. Diagonals cost one cell. Without a grid this is
+ * the straight-line length. */
 export function gridPathLength(grid: Grid, a: VisionPoint, b: VisionPoint): number {
+  if (isProjectedGrid(grid.gridType)) return gridStepCount(grid, gridCellAt(grid, a), gridCellAt(grid, b)) * sceneGridSize(grid);
+  const x = Math.abs(b.x - a.x), y = Math.abs(b.y - a.y);
+  return grid.gridType === "square" ? Math.max(x, y) : Math.hypot(x, y);
+}
+
+/** Radius of a round area in grid-scaled pixels. Unlike movement, a diagonal
+ * is longer than a straight line, so circles do not turn into squares. */
+export function gridAreaLength(grid: Grid, a: VisionPoint, b: VisionPoint): number {
   return isProjectedGrid(grid.gridType)
     ? gridCellDistance(grid, gridCellAt(grid, a), gridCellAt(grid, b)) * sceneGridSize(grid)
     : Math.hypot(b.x - a.x, b.y - a.y);
