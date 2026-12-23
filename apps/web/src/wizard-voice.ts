@@ -36,7 +36,7 @@ export function createWizardVoice(createContext: () => AudioContext) {
       tone.type = "lowpass";
       tone.frequency.value = 1500;
       gain.gain.setValueAtTime(0.0001, at);
-      gain.gain.exponentialRampToValueAtTime(0.05, at + 0.006);
+      gain.gain.exponentialRampToValueAtTime(0.11, at + 0.006);
       gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.055);
       oscillator.connect(tone).connect(gain).connect(audio.destination);
       oscillator.onended = () => { oscillator.disconnect(); tone.disconnect(); gain.disconnect(); };

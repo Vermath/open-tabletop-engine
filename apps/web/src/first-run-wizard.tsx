@@ -18,6 +18,8 @@ export default function FirstRunWizard({ emailDelivery, onCreate }: { emailDeliv
   const [step, setStep] = useState<"hello" | "owner" | "table">("hello");
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
+  // He greets a finished name, not every letter of it.
+  const [greeted, setGreeted] = useState("");
   const [password, setPassword] = useState("");
   const [shown, setShown] = useState(false);
   const [vaultMap, setVaultMap] = useState(true);
@@ -51,10 +53,10 @@ export default function FirstRunWizard({ emailDelivery, onCreate }: { emailDeliv
     </WizardStage>}
 
     {step === "owner" && <WizardStage mood="thinking" step={2} steps={3} title={t("Create your account")}
-      says={name.trim() ? t("{0}! A fine name. It has excellent runes.", name.trim()) : t("Every table needs a keeper. What shall I call you?")}>
+      says={greeted ? t("{0}! A fine name. It has excellent runes.", greeted) : t("Every table needs a keeper. What shall I call you?")}>
       <form onSubmit={(event) => { event.preventDefault(); setError(""); setStep("table"); }}>
         <label className="wizard-field">{t("Name")}
-          <input aria-label={t("Owner display name")} autoComplete="name" required maxLength={80} pattern=".*\S.*" value={name} placeholder={t("Game Master")} onChange={(event) => setName(event.target.value)} />
+          <input aria-label={t("Owner display name")} autoComplete="name" required maxLength={80} pattern=".*\S.*" value={name} placeholder={t("Game Master")} onChange={(event) => setName(event.target.value)} onBlur={() => setGreeted(name.trim())} />
         </label>
         <label className="wizard-field">{t("Email")}
           <input aria-label={t("Owner email")} type="email" autoComplete="email" required value={email} placeholder={t("gm@example.com")} onChange={(event) => setEmail(event.target.value)} />
