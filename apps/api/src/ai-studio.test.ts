@@ -168,6 +168,12 @@ describe("AI Studio", () => {
       expect(result.scene).toMatchObject({ width: 10_000, height: 10_000, gridSize: 10 });
       expect(drafted(result).tokens).toHaveLength(24);
       expect(Date.now() - started).toBeLessThan(5_000);
+
+      const cramped = await send("POST", "campaigns/camp_demo/ai/encounter-design", { prompt: "A bridge", sceneWidth: 100, sceneHeight: 100, gridSize: 200 });
+      expect(cramped.statusCode).toBe(400);
+      expect(cramped.json().message).toBe("gridSize must not be larger than the scene");
+      const tight = drafted((await send("POST", "campaigns/camp_demo/ai/encounter-design", { prompt: "A bridge", sceneWidth: 200, sceneHeight: 200, gridSize: 200 })).json()).tokens;
+      expect(tight).toEqual([expect.objectContaining({ x: 0, y: 0, width: 200, height: 200 })]);
     } finally { await close(); }
   });
 

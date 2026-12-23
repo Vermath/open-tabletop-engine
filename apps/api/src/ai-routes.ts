@@ -1158,6 +1158,11 @@ export function registerAiRoutes(
     if (request.body.partyActorIds !== undefined && (!Array.isArray(request.body.partyActorIds) || partyActorIds.length !== request.body.partyActorIds.length)) {
       return badRequest(reply, "partyActorIds must contain unique non-empty strings");
     }
+    const sceneWidth = numberFromRecord(request.body, "sceneWidth", 100, 10_000);
+    const sceneHeight = numberFromRecord(request.body, "sceneHeight", 100, 10_000);
+    const gridSize = numberFromRecord(request.body, "gridSize", 10, 200);
+    // Generated scenes are always larger than the biggest cell, so only a requested side can be too small.
+    if (gridSize && gridSize > Math.min(sceneWidth ?? gridSize, sceneHeight ?? gridSize)) return badRequest(reply, "gridSize must not be larger than the scene");
     const userId = currentUserId(store, request.headers)!;
     const startedAtMs = Date.now();
     const startedAt = new Date(startedAtMs).toISOString();
@@ -1281,7 +1286,7 @@ export function registerAiRoutes(
       persistAiThreadSnapshot(store, thread);
       encounter = createTimestamped("enc", { campaignId: request.params.campaignId, worldId, name: design.name, summary: design.summary, tokenIds: [], difficulty: design.difficulty, systemId: brief.systemId, partyActorIds, threats: design.monsters }) satisfies Encounter;
       const sceneSize = encounterSceneSize(design);
-      scene = createAiEncounterScene({ state: store.state, campaignId: request.params.campaignId, encounterId: encounter.id, encounterName: encounter.name, summary: design.summary, name: design.sceneName, width: numberFromRecord(request.body, "sceneWidth", 100, 10_000) ?? sceneSize.width, height: numberFromRecord(request.body, "sceneHeight", 100, 10_000) ?? sceneSize.height, gridSize: numberFromRecord(request.body, "gridSize", 10, 200) });
+      scene = createAiEncounterScene({ state: store.state, campaignId: request.params.campaignId, encounterId: encounter.id, encounterName: encounter.name, summary: design.summary, name: design.sceneName, width: sceneWidth ?? sceneSize.width, height: sceneHeight ?? sceneSize.height, gridSize });
       scene.worldId = worldId;
       scene.metadata = { ...scene.metadata, objectives: design.objectives, complications: design.complications, aiThreadId: thread.id, partyActorIds };
       const campaign = campaignFor(request.params.campaignId)!;

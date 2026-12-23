@@ -149,8 +149,9 @@ function RunCard(props: AiStudioRunActions & { studio: AiStudio; run: AiStudioRu
             <button className="ghost-button" type="button" disabled={busy || !props.canApply} onClick={() => void discardAll()}><X size={15} /> {t("Discard")}</button>
           </>}
           {encounter && applied.length > 0 && !waiting.length && <button className="primary-button" type="button" onClick={() => props.openScene(encounter.sceneId)}><MapIcon size={16} /> {t("Open scene")}</button>}
-          {(run.status === "failed" || run.status === "stopped") && drafts.every((proposal) => proposal.status !== "rejected" && proposal.status !== "reverted")
-            && <button className="ghost-button" type="button" onClick={() => studio.retry(run.id)}><RotateCcw size={15} /> {mapMissing ? t("Paint the map again") : t("Try again")}</button>}
+          {/* Closing the sign-in screen leaves the job waiting, so it needs a way on. */}
+          {run.status !== "done" && drafts.every((proposal) => proposal.status !== "rejected" && proposal.status !== "reverted")
+            && <button className="ghost-button" type="button" onClick={() => studio.retry(run.id)}><RotateCcw size={15} /> {run.status === "waiting" ? t("Continue") : mapMissing ? t("Paint the map again") : t("Try again")}</button>}
           {undoable && <button className="ghost-button" type="button" disabled={busy || !props.canRevert} onClick={() => void undoAll()}><RotateCcw size={15} /> {t("Undo")}</button>}
         </div>
       )}

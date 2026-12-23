@@ -212,6 +212,11 @@ describe("AI Studio results", () => {
     expect(show({ runs: [{ ...run, status: "failed", error: "No image came back", steps: [{ ...run.steps[0]!, state: "failed" }] }] }, { proposals: [proposal()] })).toMatch(/No image came back.*Add to table and open.*Paint the map again/);
   });
 
+  it("lets a job go on after the sign-in screen was closed", () => {
+    expect(button(show({ runs: [{ ...run, status: "waiting", encounter: undefined, proposalIds: [] }] }), "Continue")).toBeTruthy();
+    expect(button(show({ runs: [run] }, { proposals: [proposal()] }), "Continue")).toBeNull();
+  });
+
   it("only starts work that is set up, allowed and not already running", () => {
     expect(button(show({}), "Draft Encounter")![1]).toBeUndefined();
     expect(button(show({}, { ready: false }), "Draft Encounter")![0]).toContain("disabled");
