@@ -59,7 +59,8 @@ test("Thistlewick turns on AI from its banner, survives a reload and invites a p
   await done.getByRole("button", { name: "Open the table" }).click();
   await expect(done).toHaveCount(0);
   await page.getByRole("button", { name: "AI Studio", exact: true }).click();
-  await expect(banner).toContainText("AI configured");
+  await expect(page.getByRole("button", { name: "Draft Encounter", exact: true })).toBeVisible();
+  await expect(banner).toHaveCount(0);
 });
 
 test("he speaks a letter at a time, can be muted, and stands still when asked", async ({ page }) => {

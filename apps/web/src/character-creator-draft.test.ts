@@ -6,7 +6,10 @@ import { describe, expect, it } from "vitest";
 import type { CampaignMemberInfo, CharacterTemplateInfo } from "./api.js";
 import {
   CharacterCreatorDialog,
+  characterCreatorSteps,
   characterPreviewInput,
+  draftStep,
+  legacyStepIndex,
   recoverableCharacterCreatorDraft,
   storedCharacterCreatorDraft,
   type StoredCharacterCreatorDraft
@@ -58,6 +61,18 @@ const validDraft = {
 describe("character creator draft recovery", () => {
   it("deeply accepts a safe character draft", () => {
     expect(storedCharacterCreatorDraft(validDraft)).toEqual(validDraft);
+  });
+
+  it("reopens the saved step and keeps drafts from the four-page creator", () => {
+    expect(storedCharacterCreatorDraft({ ...validDraft, step: "Spells" })?.step).toBe("Spells");
+    expect(storedCharacterCreatorDraft({ ...validDraft, step: "Origin" })).toBeUndefined();
+    expect([0, 1, 2, 3].map((stepIndex) => draftStep({ ...validDraft, stepIndex }, true))).toEqual(["Class", "Species", "Background", "Finish"]);
+    expect(draftStep({ ...validDraft, stepIndex: 1 }, false)).toBe("Finish");
+    for (const step of characterCreatorSteps) {
+      // An earlier version must still accept a draft saved here.
+      expect(legacyStepIndex(step, true)).toBeLessThanOrEqual(3);
+      expect(draftStep({ ...validDraft, step, stepIndex: legacyStepIndex(step, true) }, true)).toBe(step);
+    }
   });
 
   it("recovers unfinished manual and rolled choices only as editable drafts", () => {

@@ -24,6 +24,7 @@ interface ToolContext {
   fogPresets?: () => void;
   focus?: () => void;
   focused: boolean;
+  sidebar?: { slim: boolean; toggle(): void };
 }
 
 const panels = [
@@ -73,6 +74,7 @@ export function toolCommands(context: ToolContext): PaletteCommand[] {
     add("call", "Table call", "voice microphone camera video chat screen share private conversation", context.tableCall);
   }
   add("focus", context.focused ? "Leave map focus" : "Focus the map", "distraction free battle hide rails", context.focus, "F");
+  if (context.sidebar) add("sidebar", context.sidebar.slim ? "Expand sidebar" : "Collapse sidebar", "left navigation rail hide show panel wider map space", context.sidebar.toggle, "[");
   add("shortcuts", "Keyboard shortcuts", "help keys hotkeys controls", context.shortcuts, "?");
   return commands;
 }

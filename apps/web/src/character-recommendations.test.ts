@@ -92,8 +92,8 @@ describe("catalog-backed level-one suggestions", () => {
     const value = suggestCharacter("rogue", origins, identity, { ...identity, speciesId: "human" })!;
     value.skilledProficiencyChoices = ["stealth", "thieves-tools", "survival"];
     const issues = validateCharacterCreatorInput({ template, origins, value });
-    expect(issues).toContainEqual({ step: "Origin", message: expect.stringMatching(/grants Stealth.*try/) });
-    expect(issues).toContainEqual({ step: "Origin", message: expect.stringMatching(/grants Thieves.*try/) });
+    expect(issues).toContainEqual({ step: "Skills", message: expect.stringMatching(/grants Stealth.*try/) });
+    expect(issues).toContainEqual({ step: "Skills", message: expect.stringMatching(/grants Thieves.*try/) });
     const corrected = suggestCharacter("rogue", origins, identity, value)!;
     expect(dnd5eSrdValidateLevelOneCharacterCreation(template, corrected).issues).toEqual([]);
     expect(corrected.skilledProficiencyChoices).not.toContain("stealth");

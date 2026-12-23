@@ -1,5 +1,5 @@
 import type { AiProvider, AiProviderEvent, AiProviderRequest, AiReasoningEffort } from "@open-tabletop/ai-core";
-import type { AiThread } from "@open-tabletop/core";
+import type { AiThread, Campaign } from "@open-tabletop/core";
 import { CodexAppServerProvider, CodexAppServerWebSocketTransport, LoopbackCodexTransport } from "@open-tabletop/codex-app-server-provider";
 import type { FastifyReply } from "fastify";
 import { isRailwayRuntime, normalizedEnvValue, trimmedEnvValue } from "./app-values.js";
@@ -189,8 +189,14 @@ function aiProviderTimeoutMs(): number {
   return Math.max(0, Math.min(30 * 60_000, Math.floor(parsed)));
 }
 
-export function agentModel(): string {
-  return process.env.OTTE_AGENT_MODEL?.trim() || process.env.OTTE_CODEX_MODEL?.trim() || "gpt-5.5";
+/** The model the operator fixed for this server. Without one, the provider picks its own latest default. */
+export function serverAiModel(): string | undefined {
+  return trimmedEnvValue(process.env.OTTE_AGENT_MODEL) ?? trimmedEnvValue(process.env.OTTE_CODEX_MODEL);
+}
+
+/** A campaign's pick may have been retired since, so the provider checks it. An operator's setting goes through as written. */
+export function aiModelForCampaign(campaign: Pick<Campaign, "aiModel"> | undefined): Pick<AiProviderRequest, "model" | "preferredModel"> {
+  return campaign?.aiModel ? { preferredModel: campaign.aiModel } : { model: serverAiModel() };
 }
 
 export function agentReasoningEffort(value = process.env.OTTE_AGENT_REASONING_EFFORT): AiReasoningEffort {

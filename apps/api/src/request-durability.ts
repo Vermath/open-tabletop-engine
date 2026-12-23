@@ -366,7 +366,7 @@ function sharedMutationCallerMayMutate(store: StateStore, userId: string, pathna
     if (/\/ai\/threads$/.test(pathname)) return campaignPermission(record.id, "ai.use");
     if (/\/ai\/memory(?:\/extract)?$/.test(pathname)) return campaignPermission(record.id, "ai.proposeChanges");
     if (/\/ai\/session-recap$/.test(pathname)) return campaignPermission(record.id, "ai.proposeChanges") && campaignPermission(record.id, "journal.create");
-    if (/\/ai\/encounter-design$/.test(pathname)) return campaignPermission(record.id, "ai.proposeChanges") && campaignPermission(record.id, "combat.manage") && campaignPermission(record.id, "scene.create");
+    if (/\/ai\/encounter-design$/.test(pathname)) return campaignPermission(record.id, "ai.proposeChanges") && campaignPermission(record.id, "combat.manage") && campaignPermission(record.id, "scene.create") && campaignPermission(record.id, "actor.create") && campaignPermission(record.id, "token.create");
     if (/\/ai\/generate-(?:map|token)-asset$/.test(pathname)) return campaignPermission(record.id, "ai.proposeChanges");
     if (/\/content-imports\/pdf\/ai$/.test(pathname)) return campaignPermission(record.id, "campaign.update") && campaignPermission(record.id, "ai.proposeChanges");
     if (/\/worlds$/.test(pathname)) return campaignPermission(record.id, "world.create");

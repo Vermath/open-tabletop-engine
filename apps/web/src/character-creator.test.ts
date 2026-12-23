@@ -38,8 +38,8 @@ describe("character creator", () => {
     expect(creatorSource).toContain("validateCharacterCreatorInput");
     expect(creatorSource).toContain("validationIssues.length > 0");
     expect(creatorSource).toContain('aria-label="Human skill proficiency"');
-    expect(creatorSource).toContain('aria-label="Draconic ancestry"');
-    expect(creatorSource).toContain('aria-label="Giant ancestry"');
+    expect(creatorSource).toContain('label="Draconic ancestry"');
+    expect(creatorSource).toContain('label="Giant ancestry"');
     expect(creatorSource).toContain('name="class-starting-equipment"');
     expect(creatorSource).toContain('name="background-starting-equipment"');
     expect(creatorSource).toContain("You do not need to start with or equip the weapon");
@@ -49,7 +49,7 @@ describe("character creator", () => {
     expect(creatorSource).toContain("Common is included automatically");
     expect(creatorSource).toContain("Standard or Rare tables");
     expect(creatorSource).toContain('type="checkbox"');
-    expect(creatorSource).toContain("classSkillProficiencies.length >= classSkillChoice.count");
+    expect(creatorSource).toContain("capacity={classSkillChoice.count}");
   });
 
   it("is reachable from the party rail and the SDK panel", () => {

@@ -47,7 +47,7 @@ export function campaignLifecycleAuditSummary(campaign: Campaign): Record<string
 }
 
 export function campaignUpdateAuditSummary(campaign: Campaign): Record<string, unknown> {
-  return { id: campaign.id, name: campaign.name, descriptionLength: campaign.description.length, visibility: campaign.visibility, defaultSystemId: campaign.defaultSystemId };
+  return { id: campaign.id, name: campaign.name, descriptionLength: campaign.description.length, visibility: campaign.visibility, defaultSystemId: campaign.defaultSystemId, aiModel: campaign.aiModel };
 }
 
 export function sceneDeletionAuditSummary(store: StateStore, scene: Scene) {

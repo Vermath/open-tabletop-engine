@@ -188,8 +188,8 @@ describe("character creator client validation", () => {
       value: humanInput({ name: "", skillProficiency: "", originFeat: "Savage Attacker" })
     });
     expect(issues).toEqual(expect.arrayContaining([
-      { step: "Origin", message: "Choose the Human Skillful proficiency." },
-      { step: "Origin", message: "Choose a feat other than Savage Attacker, which Soldier already grants." },
+      { step: "Skills", message: "Choose the Human Skillful proficiency." },
+      { step: "Species", message: "Choose a feat other than Savage Attacker, which Soldier already grants." },
       { step: "Finish", message: "Enter a character name." }
     ]));
   });
@@ -242,17 +242,17 @@ describe("character creator client validation", () => {
     expect(validateCharacterCreatorInput({ template, origins, value: speciesInput("dragonborn", { draconicAncestry: "black" }) })).toEqual([]);
     expect(validateCharacterCreatorInput({ template, origins, value: speciesInput("goliath", { giantAncestry: "frost" }) })).toEqual([]);
     expect(validateCharacterCreatorInput({ template, origins, value: speciesInput("dragonborn") }))
-      .toContainEqual({ step: "Origin", message: "Choose a supported Draconic Ancestry." });
+      .toContainEqual({ step: "Species", message: "Choose a supported Draconic Ancestry." });
     expect(validateCharacterCreatorInput({ template, origins, value: speciesInput("dragonborn", { draconicAncestry: "purple" }) }))
-      .toContainEqual({ step: "Origin", message: "Choose a supported Draconic Ancestry." });
+      .toContainEqual({ step: "Species", message: "Choose a supported Draconic Ancestry." });
     expect(validateCharacterCreatorInput({ template, origins, value: speciesInput("goliath") }))
-      .toContainEqual({ step: "Origin", message: "Choose a supported Giant Ancestry benefit." });
+      .toContainEqual({ step: "Species", message: "Choose a supported Giant Ancestry benefit." });
     expect(validateCharacterCreatorInput({ template, origins, value: speciesInput("goliath", { giantAncestry: "ocean" }) }))
-      .toContainEqual({ step: "Origin", message: "Choose a supported Giant Ancestry benefit." });
+      .toContainEqual({ step: "Species", message: "Choose a supported Giant Ancestry benefit." });
     expect(validateCharacterCreatorInput({ template, origins, value: speciesInput("orc", { draconicAncestry: "black", giantAncestry: "frost" }) }))
       .toEqual(expect.arrayContaining([
-        { step: "Origin", message: "Draconic Ancestry is only available to Dragonborn characters." },
-        { step: "Origin", message: "Giant Ancestry is only available to Goliath characters." }
+        { step: "Species", message: "Draconic Ancestry is only available to Dragonborn characters." },
+        { step: "Species", message: "Giant Ancestry is only available to Goliath characters." }
       ]));
   });
 
@@ -261,7 +261,7 @@ describe("character creator client validation", () => {
       template,
       origins,
       value: humanInput({ classSkillProficiencies: ["acrobatics"] })
-    })).toContainEqual({ step: "Background", message: "Choose exactly 2 Fighter class skills." });
+    })).toContainEqual({ step: "Skills", message: "Choose exactly 2 Fighter class skills." });
 
     const forged = validateCharacterCreatorInput({
       template,
@@ -269,20 +269,20 @@ describe("character creator client validation", () => {
       value: humanInput({ classSkillProficiencies: ["arcana", "athletics"] })
     });
     expect(forged).toEqual(expect.arrayContaining([
-      { step: "Background", message: "Choose skills from the Fighter class list." },
-      { step: "Background", message: "Choose class skills not already granted by Soldier." }
+      { step: "Skills", message: "Choose skills from the Fighter class list." },
+      { step: "Skills", message: "Choose class skills not already granted by Soldier." }
     ]));
   });
 
   it("requires exact packages, tool selections, and eligible unique Weapon Mastery choices", () => {
     expect(validateCharacterCreatorInput({ template, origins, value: humanInput({ classEquipmentPackageId: "forged" }) }))
-      .toContainEqual({ step: "Background", message: "Choose a Fighter starting-equipment package." });
+      .toContainEqual({ step: "Equipment", message: "Choose a Fighter starting-equipment package." });
     expect(validateCharacterCreatorInput({ template, origins, value: humanInput({ backgroundToolProficiencyChoice: "forged-set" }) }))
-      .toContainEqual({ step: "Background", message: "Choose the Soldier tool proficiency." });
+      .toContainEqual({ step: "Skills", message: "Choose the Soldier tool proficiency." });
     expect(validateCharacterCreatorInput({ template, origins, value: humanInput({ weaponMasteryChoices: ["greatsword", "greatsword", "flail"] }) }))
-      .toContainEqual({ step: "Background", message: "Weapon Mastery choices cannot repeat a weapon kind." });
+      .toContainEqual({ step: "Equipment", message: "Weapon Mastery choices cannot repeat a weapon kind." });
     expect(validateCharacterCreatorInput({ template, origins, value: humanInput({ weaponMasteryChoices: ["greatsword", "longbow", "dagger"] }) }))
-      .toContainEqual({ step: "Background", message: "Choose weapons eligible for Fighter Weapon Mastery." });
+      .toContainEqual({ step: "Equipment", message: "Choose weapons eligible for Fighter Weapon Mastery." });
   });
 
   it("validates Human Magic Initiate subchoices and rejects hidden feat fields", () => {
@@ -299,16 +299,16 @@ describe("character creator client validation", () => {
       origins,
       value: { ...validMagicInitiate, originFeatMagicInitiateCantrips: ["druidcraft", "fire-bolt"], originFeatMagicInitiateSpell: "shield" }
     })).toEqual(expect.arrayContaining([
-      { step: "Origin", message: "Choose exactly two Human Magic Initiate cantrips from the druid list." },
-      { step: "Origin", message: "Choose one Human Magic Initiate level 1 spell from the druid list." }
+      { step: "Spells", message: "Choose exactly two Human Magic Initiate cantrips from the druid list." },
+      { step: "Spells", message: "Choose one Human Magic Initiate level 1 spell from the druid list." }
     ]));
     expect(validateCharacterCreatorInput({
       template,
       origins,
       value: humanInput({ originFeat: "Alert", skilledProficiencyChoices: ["arcana", "medicine", "herbalism-kit"], originFeatMagicInitiateCantrips: ["druidcraft", "guidance"] })
     })).toEqual(expect.arrayContaining([
-      { step: "Origin", message: "Human Magic Initiate choices are not available for the selected feat." },
-      { step: "Origin", message: "Skilled proficiency choices require the Human Skilled origin feat." }
+      { step: "Spells", message: "Human Magic Initiate choices are not available for the selected feat." },
+      { step: "Skills", message: "Skilled proficiency choices require the Human Skilled origin feat." }
     ]));
   });
 
@@ -317,7 +317,7 @@ describe("character creator client validation", () => {
       template,
       origins,
       value: humanInput({ originLanguageChoices: ["draconic"] })
-    })).toContainEqual({ step: "Origin", message: "Choose exactly 2 origin languages." });
+    })).toContainEqual({ step: "Skills", message: "Choose exactly 2 origin languages." });
 
     const forged = validateCharacterCreatorInput({
       template,
@@ -328,9 +328,9 @@ describe("character creator client validation", () => {
       })
     });
     expect(forged).toEqual(expect.arrayContaining([
-      { step: "Origin", message: "Origin language choices cannot repeat a language." },
-      { step: "Origin", message: "Choose origin languages from the Standard Languages list." },
-      { step: "Origin", message: "Fighter has no selectable level-one class language." }
+      { step: "Skills", message: "Origin language choices cannot repeat a language." },
+      { step: "Skills", message: "Choose origin languages from the Standard Languages list." },
+      { step: "Skills", message: "Fighter has no selectable level-one class language." }
     ]));
   });
 
@@ -386,7 +386,7 @@ describe("character creator client validation", () => {
       template: rogueTemplate,
       origins: rogueOrigins,
       value: { ...rogueInput, classLanguageChoices: ["elvish"] }
-    })).toContainEqual({ step: "Origin", message: "Choose a class language the character does not already know." });
+    })).toContainEqual({ step: "Skills", message: "Choose a class language the character does not already know." });
   });
 
   it("does not silently fall back to template defaults when the D&D origin catalog is unavailable", () => {

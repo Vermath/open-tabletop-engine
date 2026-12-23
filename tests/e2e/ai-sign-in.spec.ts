@@ -23,6 +23,11 @@ async function signedOutServer(page: Page, admin: boolean) {
   return server;
 }
 
+const openRecap = async (page: Page) => {
+  await page.getByRole("button", { name: "AI Studio", exact: true }).tap();
+  await page.getByRole("button", { name: /^Session recap/ }).tap();
+};
+
 const signIn = (page: Page) => page.getByRole("dialog", { name: "Sign in to OpenAI", exact: true });
 
 test("asking the agent while signed out leads to OpenAI and then answers by itself", async ({ page, context }) => {
@@ -61,7 +66,7 @@ test("asking the agent while signed out leads to OpenAI and then answers by itse
 test("an AI Studio action leads to the same sign-in, and closing it drops the action", async ({ page }) => {
   const server = await signedOutServer(page, true);
   await tableSeat(page, "gm");
-  await page.getByRole("button", { name: "AI Studio", exact: true }).tap();
+  await openRecap(page);
   await page.getByRole("button", { name: "Recap Session" }).tap();
   const dialog = signIn(page);
   await expect(dialog).toContainText("ABCD-0001");
@@ -82,7 +87,7 @@ test("an AI Studio action leads to the same sign-in, and closing it drops the ac
 test("someone who cannot sign the server in is told who can", async ({ page }) => {
   await signedOutServer(page, false);
   await tableSeat(page, "gm");
-  await page.getByRole("button", { name: "AI Studio", exact: true }).tap();
+  await openRecap(page);
   await page.getByRole("button", { name: "Recap Session" }).tap();
   await expect(signIn(page)).toContainText("Ask a server admin to sign in.");
   await expect(signIn(page).getByRole("link")).toHaveCount(0);

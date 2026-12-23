@@ -10,7 +10,7 @@ import type { InspectorTab } from "./workspace-navigation.js";
 import { DemoCopyCard } from "./demo-copy-card.js";
 import { LibraryCopyControl } from "./library-copy-control.js";
 import { DeferredPanel, LazyCampaignRulesProfilePanel, LazyCampaignWebhooksPanel } from "./deferred-panels.js";
-import { errorMessage, formatDateTime, formatNumber, titleCaseLabel } from "./sheet-format.js";
+import { errorMessage, formatDateTime, listCounts, titleCaseLabel } from "./sheet-format.js";
 import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
 import type { WorkspaceMode } from "./workspace-types.js";
 import type { useRetryableAction } from "./retryable-action.js";
@@ -248,7 +248,7 @@ export function useCampaignSettings(options: CampaignSettingsOptions) {
         {pending && <button className="ghost-button small" type="button" onClick={() => device.discard(undefined)}>
           {stale ? "Discard draft and load latest" : "Discard draft"}
         </button>}
-        <button className="ghost-button wide" type="submit" disabled={!editable || stale || !campaignEditName.trim() || Boolean(demoAssets && !pending)}>
+        <button className="primary-button campaign-save" type="submit" disabled={!editable || stale || !campaignEditName.trim() || Boolean(demoAssets && !pending)}>
           <Check size={16} /> {demoAssets ? "Save in this tab" : "Save Campaign"}
         </button>
       </>
@@ -304,7 +304,11 @@ export function useCampaignSettings(options: CampaignSettingsOptions) {
           {hasPermission("campaign.delete") && (
             <div className="danger-zone">
               <p className="account-summary">
-                Delete is audited and removes {formatNumber(campaignDeleteImpact.scenes)} scenes, {formatNumber(campaignDeleteImpact.assets)} assets, {formatNumber(campaignDeleteImpact.actors)} actors, {formatNumber(campaignDeleteImpact.journals)} journals, {formatNumber(campaignDeleteImpact.chatMessages)} chat messages, {formatNumber(campaignDeleteImpact.combats)} combats, and {formatNumber(campaignDeleteImpact.members)} memberships.
+                Deleting this campaign is permanent. It removes {listCounts([
+                  [campaignDeleteImpact.scenes, "scene"], [campaignDeleteImpact.assets, "asset"], [campaignDeleteImpact.actors, "actor"],
+                  [campaignDeleteImpact.journals, "journal"], [campaignDeleteImpact.chatMessages, "chat message"],
+                  [campaignDeleteImpact.combats, "combat"], [campaignDeleteImpact.members, "membership"]
+                ])}.
               </p>
               <input aria-label="Confirm campaign delete" value={campaignDeleteConfirm} placeholder={`Type ${selectedCampaign.name} to delete`} onChange={(event) => setCampaignDeleteConfirm(event.target.value)} />
               <button className="ghost-button wide danger-button" type="button" disabled={campaignDeleteConfirm !== selectedCampaign.name} onClick={() => deleteSelectedCampaign().catch(reportError)}>

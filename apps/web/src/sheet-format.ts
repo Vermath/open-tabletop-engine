@@ -267,3 +267,10 @@ export function registryHostLabel(registryUrl: string): string {
 export function downloadJson(fileName: string, payload: unknown): void {
   downloadBlob(fileName, new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }));
 }
+
+/** "1 scene, 6 assets and 2 actors". Leaves out whatever there is none of. */
+export function listCounts(counts: ReadonlyArray<readonly [number, string]>): string {
+  const parts = counts.filter(([count]) => count > 0).map(([count, noun]) => `${formatNumber(count)} ${noun}${count === 1 ? "" : "s"}`);
+  if (parts.length < 2) return parts[0] ?? "nothing else";
+  return parts.slice(0, -1).join(", ") + " and " + parts.at(-1);
+}

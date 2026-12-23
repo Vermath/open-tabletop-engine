@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { formatDateTime, formatNumber, formatRollTermDetail, rollTermTotal } from "./sheet-format.js";
+import { formatDateTime, formatNumber, formatRollTermDetail, listCounts, rollTermTotal } from "./sheet-format.js";
+
+it("lists only what there is, with the right plural", () => {
+  expect(listCounts([[1, "scene"], [0, "chat message"], [6, "asset"], [2, "actor"]])).toBe("1 scene, 6 assets and 2 actors");
+  expect(listCounts([[1, "wall"]])).toBe("1 wall");
+  expect(listCounts([[0, "wall"]])).toBe("nothing else");
+});
 
 describe("roll breakdown", () => {
   it("distinguishes dropping all the dice from legacy results without a kept field", () => {

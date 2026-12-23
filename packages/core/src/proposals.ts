@@ -220,6 +220,7 @@ export function revertProposal(
       false,
     );
   }
+  followRestoredRecords(next, proposal, copiedCollections);
   const proposalIndex = next.proposals.findIndex(
     (item) => item.id === proposal.id,
   );
@@ -246,6 +247,40 @@ export function revertProposal(
     };
   }
   return next;
+}
+
+/**
+ * Undoing the newest of two stacked changes puts the record back as the older one left it, with a new timestamp.
+ * The older change must then still be undoable, so its guard follows the restored record. Any other difference keeps blocking.
+ */
+function followRestoredRecords(
+  state: EngineState,
+  reverted: Proposal,
+  copiedCollections: Set<CopyOnWriteCollectionKey>,
+): void {
+  for (const change of reverted.inverseChangesJson ?? []) {
+    if (change.action !== "update" || !change.id) continue;
+    const restored = readCollection(state, collectionKeyForEntity(change.entity)).find(
+      (item) => item.id === change.id,
+    ) as Record<string, unknown> | undefined;
+    if (!restored) continue;
+    const isRestored = (guard: ProposalRevertGuard): boolean =>
+      guard.entity === change.entity &&
+      guard.id === change.id &&
+      guard.expected !== null &&
+      proposalValuesEqual(definedFields({ ...restored, updatedAt: undefined }), definedFields({ ...guard.expected, updatedAt: undefined }));
+    for (const [index, other] of state.proposals.entries()) {
+      if (other.id === reverted.id || other.campaignId !== reverted.campaignId || other.status !== "applied" || !other.revertGuardsJson?.some(isRestored)) continue;
+      writableCollection(state, "proposals", copiedCollections)[index] = {
+        ...other,
+        revertGuardsJson: other.revertGuardsJson.map((guard) => isRestored(guard) ? { ...guard, expected: structuredClone(restored) } : guard),
+      };
+    }
+  }
+}
+
+function definedFields(record: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(record).filter(([, value]) => value !== undefined));
 }
 
 function applyProposalChange(

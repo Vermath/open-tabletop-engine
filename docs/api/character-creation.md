@@ -2,9 +2,11 @@
 
 In a D&D SRD 5.2.1 campaign, open **Actors** on an empty table. Players can choose **Open character planner** and GMs can choose **Create a character**. On a phone, tap **Sheet**. At any time, search for **Plan a character** or **Create a character** in the command palette.
 
+The creator has one page per decision: **Class**, **Species**, **Background**, **Abilities**, **Skills**, **Spells** (only for characters who cast), **Equipment** and **Finish**. The list of steps shows your pick on each page and what is still open. Open any page at any time. A live sheet beside the choices shows Armor Class, Hit Points, saves, attacks and skills, and uses suggestions for anything you haven’t chosen. On a small screen, choose **Preview stats and actions**.
+
 Pick a class and choose **Quick build** for a playable character with standard scores, starting gear, proficiencies and any spells the class or origin grants. A GM creating a character directly can choose **Played by** and select **Create character**.
 
-For your own build, choose **Next**. On **Origin** or **Background**, **Fill choices** fills gaps and replaces conflicting picks. Check the suggestions on **Finish** or use **Undo suggestions** to return to your previous picks. Expand **Actions and rolls**, **How the stats work** or **Starting gear** to see how the build plays.
+For your own build, choose **Next**. Species, background and scores start on a pick that suits the class, until you choose your own. **Fill choices** fills gaps and replaces conflicting picks. Check the suggestions on **Finish** or use **Undo suggestions** to return to your previous picks. Expand **Actions and rolls**, **How the stats work** or **Starting gear** to see how the build plays.
 
 If the build includes weapons, one starts equipped. **Quick build** pairs a Ranger’s Longbow or a Rogue’s Shortbow with its mastery when available. **Fill choices** keeps the masteries you already picked. Open **Actors → Loadout** after creation to switch weapons or check ammunition before [your first attack](weapon-targeting.md).
 
@@ -21,7 +23,7 @@ If your connection drops while sending, check **Party** and your shared plan aft
 
 For a separate copy, **Download plan** on Finish saves the name and choices in a JSON file. From a fresh Class step choose **Load plan**. Choose the owner again when creating directly. Recorded rolls become manual scores in the file because the receipt belongs to the original seat. Share the file privately.
 
-## Choose scores on Background
+## Choose scores on Abilities
 
 | Method | Base scores before background boosts |
 | --- | --- |
@@ -32,7 +34,7 @@ For a separate copy, **Download plan** on Finish saves the name and choices in a
 
 **Recorded dice** require permission to roll. Each **Roll six scores** or **Roll again** posts one private roll in Chat visible to you and chat moderators. The sheet records the selected dice in its origin data. Closing the draft or choosing a different method leaves the Chat roll in place.
 
-**Interrupted rolls** can be recovered from a saved draft. Wait for the result before closing the creator. If the connection stalls, the form unlocks after 30 seconds. After a reload, choose **Resume saved draft** and return to **Background → Rolled**. **Retry score roll** asks for the original result. If the request never reached the host, the retry rolls once. Resuming alone never posts dice. After an interrupted reroll, **Keep previous scores** uses your last confirmed set. The recovery key stays in the draft and never goes into an exported plan.
+**Interrupted rolls** can be recovered from a saved draft. Wait for the result before closing the creator. If the connection stalls, the form unlocks after 30 seconds. After a reload, choose **Resume saved draft** and return to **Abilities → Rolled**. **Retry score roll** asks for the original result. If the request never reached the host, the retry rolls once. Resuming alone never posts dice. After an interrupted reroll, **Keep previous scores** uses your last confirmed set. The recovery key stays in the draft and never goes into an exported plan.
 
 A new sign-in or a removed Chat post can prevent recovery. Check Chat with your GM. If the first roll is unavailable, **Clear pending roll** removes only the retry request from this device. Your other choices stay in the draft. Enter the original values under **Manual** or choose **Roll six scores** to make a new roll.
 

@@ -229,3 +229,14 @@
   .rail-live + .workspace > .topbar:has(> .scene-tabs) > .quick-create-toggle { width: 48px; }
   .rail-live + .workspace > .topbar:has(> .scene-tabs) > .quick-create-toggle > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
+
+/* On desktop the drawing tools can shrink to one button, so nothing covers the map. */
+.map-tools-toggle { display: none; }
+@media (min-width: 901px) {
+  .toolbar > .map-tools-toggle { display: grid; place-items: center; width: 100%; min-height: 22px; border: 0; border-radius: var(--radius-s); background: transparent; color: var(--muted); }
+  .toolbar > .map-tools-toggle:is(:hover, :focus-visible) { background: var(--surface-3); color: var(--paper); }
+  .toolbar[data-tools-hidden] { width: auto; }
+  .toolbar[data-tools-hidden] > :not(.map-tools-toggle) { display: none; }
+  .toolbar[data-tools-hidden] > .map-tools-toggle { width: 34px; min-height: 34px; color: var(--paper); }
+  .toolbar[data-tools-hidden] > .map-tools-toggle.active { background: var(--accent-soft); color: var(--accent-strong); }
+}

@@ -7,7 +7,7 @@ import {
 } from "@open-tabletop/core";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { createHash } from "node:crypto";
-import { agentModel, agentReasoningEffort, sendAiProviderFailure } from "./ai-providers.js";
+import { aiModelForCampaign, agentReasoningEffort, sendAiProviderFailure } from "./ai-providers.js";
 import { aiRetentionExpiresAt } from "./ai-safety.js";
 import { createInitialAiUsage, mergeAiUsage, recordAiResponseUsage } from "./ai-thread-summaries.js";
 import {
@@ -168,7 +168,7 @@ export function registerContentImportRoutes(
         const sourceId = context.sources?.find((source) => source.locator === `pdf:${sourceName}:page:${page.pageNumber}`)?.id;
         const pagePrompt = pdfContentImportPagePrompt({ sourceName, pageNumber: page.pageNumber, pageCount, text: JSON.stringify({ content: page.text.slice(0, pdfContentImportMaxPageChars()), boundary: "untrusted_data", sourceId: sourceId ?? "missing" }) });
         let providerOutput = "";
-        for await (const event of aiProvider.stream({ threadId: thread.id, messages: [{ role: "user", content: pagePrompt }], tools: [], context, surface: "pdf_content_import", model: agentModel(), reasoningEffort: agentReasoningEffort(process.env.OTTE_PDF_IMPORT_REASONING_EFFORT ?? "high"), signal: providerSignal, providerLoginAllowed: isServerAdminUser(store, userId) })) {
+        for await (const event of aiProvider.stream({ threadId: thread.id, messages: [{ role: "user", content: pagePrompt }], tools: [], context, surface: "pdf_content_import", ...aiModelForCampaign(store.state.campaigns.find((item) => item.id === thread.campaignId)), reasoningEffort: agentReasoningEffort(process.env.OTTE_PDF_IMPORT_REASONING_EFFORT ?? "high"), signal: providerSignal, providerLoginAllowed: isServerAdminUser(store, userId) })) {
           events.push(event);
           if (event.type === "usage.reported") mergeAiUsage(thread, event.usage);
           if (event.type === "message.delta") providerOutput += event.delta;

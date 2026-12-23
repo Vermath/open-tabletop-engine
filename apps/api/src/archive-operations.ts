@@ -1372,6 +1372,16 @@ export function archiveWithRegeneratedIds(archive: CampaignArchive, options: {
       if (typeof record.id === "string" && record.id) idMap.set(record.id, createId(archiveIdPrefixes[collection]));
     }
   }
+  // Records a draft has yet to create need fresh IDs too, or applying it in one
+  // campaign would block the same draft in the other.
+  for (const proposal of data.proposals) {
+    for (const change of proposal.changesJson) {
+      const id = change.data.id;
+      // Only generated IDs: a readable one could match ordinary text elsewhere.
+      const prefix = typeof id === "string" ? /^([a-z]+)_[a-z0-9]{10,}$/.exec(id)?.[1] : undefined;
+      if (change.action === "create" && prefix && !idMap.has(id as string)) idMap.set(id as string, createId(prefix));
+    }
+  }
 
   const remappedData = remapArchiveReferences(data, idMap) as EngineState;
   // Advancement summaries contain prose, never references or portable undo state.
@@ -2223,7 +2233,10 @@ export function archiveReferenceProtection(
     aiMemory: "aiMemory"
   };
   for (const proposal of archive.data.proposals) {
-    for (const change of [...proposal.changesJson, ...(proposal.inverseChangesJson ?? [])]) {
+    const changes = [...proposal.changesJson, ...(proposal.inverseChangesJson ?? [])];
+    // A draft can place tokens on a scene it has yet to create.
+    const draftedScenes = new Set(changes.filter((change) => change.entity === "scene" && change.action === "create").map((change) => change.data.id));
+    for (const change of changes) {
       const collection = proposalCollection[change.entity];
       if (!collection) continue;
       const targetId = change.id ?? (typeof change.data.id === "string" ? change.data.id : undefined);
@@ -2233,7 +2246,7 @@ export function archiveReferenceProtection(
         if (embeddedCampaignId && embeddedCampaignId !== proposal.campaignId) {
           return { ok: false, error: `Proposal ${proposal.id} creates ${change.entity} content for campaign ${embeddedCampaignId} outside proposal campaign ${proposal.campaignId}` };
         }
-        if (change.entity === "token" && typeof change.data.sceneId === "string") {
+        if (change.entity === "token" && typeof change.data.sceneId === "string" && !draftedScenes.has(change.data.sceneId)) {
           const error = validateReference(proposal.campaignId, "scenes", change.data.sceneId, `Proposal ${proposal.id}`, true);
           if (error) return { ok: false, error };
         }

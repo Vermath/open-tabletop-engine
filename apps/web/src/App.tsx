@@ -39,7 +39,7 @@ import { EmptyState, WorkspaceLoading, canCommitSceneSwitch, preloadWorkspaceSce
 import { boardRenderCounts } from "./board-render-counts.js";
 import { applySceneVision, hasSceneVision, workspaceScene } from "./player-scene-visibility.js";
 import type { Actor, AiMemoryFact, AiThread, AiToolCall, Combat, Encounter, EncounterMonsterPlacementBatchInput, EncounterMonsterPlacementBatchResult, Item, JournalEntry, MapAsset, PermissionName, Proposal, Scene, SceneAnnotation, SceneCreationReceipt, Token, TokenLayer, VisionPoint } from "@open-tabletop/core";
-import { Bot, Boxes, Check, ChevronDown, ChevronUp, Crosshair, Download, Eye, Flame, Grip, Hand, Image as ImageIcon, KeyRound, Layers, MapPin, Maximize2, Minimize2, Moon, Music, Plus, RotateCcw, Search, Send, Shield, Swords, Upload, UserCog, UserPlus, Users, X } from "lucide-react";
+import { Bot, Sparkles, Boxes, Check, ChevronDown, ChevronUp, Crosshair, Download, Eye, Flame, Grip, Hand, Image as ImageIcon, KeyRound, Layers, MapPin, Maximize2, Minimize2, Moon, Music, Plus, RotateCcw, Search, Send, Shield, Swords, Upload, UserCog, UserPlus, Users, X } from "lucide-react";
 import type { DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent } from "react";
 import { startTransition, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { PhotoMapLauncher } from "./photo-map/control.js";
@@ -157,6 +157,7 @@ import { activityTracesFromEvents, aiAgentToolProgressText, appendAiAgentActivit
 import { aiAgentReadinessPresentation, useAiStudioReadiness, type AiStudioReadiness } from "./ai-readiness.js";
 import { InitiativeStrip } from "./initiative-strip.js";
 import { InspectorResizeHandle, useInspectorWidth } from "./inspector-resize.js";
+import { RailResizeHandle, RailToggle, useRailLayout } from "./rail-layout.js";
 import { useFocusAfterRender, useInitialControlFocus } from "./use-focus-after-render.js";
 import { withDomBoardForCapture } from "./board-canvas-layers.js";
 import { TableDisplayControls } from "./table-display-controls.js";
@@ -182,18 +183,11 @@ import "./table-styles.css";
 // Last: the built app loads the shared table styles before each control's own.
 import "./map-chrome.css";
 import { t } from "./i18n.js";
+import { useAiStudio } from "./use-ai-studio.js";
 
 export { hasUnmodeledMixedDamageType } from "./use-scene-tools.js";
 
 type AiAgentApprovalMode = "manual" | "auto";
-type AiGenerationJobKind = "map" | "token" | "tokenBatch";
-interface AiGenerationJob {
-  id: string;
-  kind: AiGenerationJobKind;
-  label: string;
-  detail?: string;
-}
-
 interface AiAgentThreadResponse {
   thread: AiThread;
   assistantMessage: string;
@@ -334,12 +328,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const [chatUnreadCount, setChatUnreadCount] = useState(0);
   const seenChatMessageIdsRef = useRef<Set<string> | null>(null);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
-  const [aiPrompt, setAiPrompt] = useState("Draft a balanced vault guardian encounter for this party.");
-  const [aiMapPrompt, setAiMapPrompt] = useState("Generate a gridless top-down ember vault battlemap with broken pillars, lava-lit channels, and clear tactical lanes. Do not draw square grids, coordinates, tokens, labels, or UI overlays.");
-  const [aiTokenPrompt, setAiTokenPrompt] = useState("Generate token art for this character with a clean silhouette, readable equipment, and no text.");
-  const [aiGenerationJobs, setAiGenerationJobs] = useState<AiGenerationJob[]>([]);
-  const aiGenerationLocksRef = useRef<Set<"map" | "token">>(new Set());
-  const aiGenerationControllersRef = useRef<Map<string, AbortController>>(new Map());
+
   const [aiAgentOpen, setAiAgentOpen] = useState(false);
   const [mapDockOpen, setMapDockOpen] = useState(() => initialStoredPanelFlag(mapDockOpenStorageKey, false));
   const [tableFocusMode, setTableFocusMode] = useState(false);
@@ -568,10 +557,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     }
     return tokenIds;
   }, [snapshot.proposals]);
-  const selectedSceneTokensPendingArt = selectedSceneTokens.filter((token) => !token.imageAssetId && pendingTokenArtProposalTokenIds.has(token.id));
   const selectedSceneTokensNeedingArt = selectedSceneTokens.filter((token) => !token.imageAssetId && !pendingTokenArtProposalTokenIds.has(token.id));
-  const isAiGeneratingMap = aiGenerationJobs.some((job) => job.kind === "map");
-  const isAiGeneratingTokenArt = aiGenerationJobs.some((job) => job.kind === "token" || job.kind === "tokenBatch");
   const canUpdateSelectedActor = hasPermission("actor.update") || (selectedActor?.ownerUserId === currentUserId && hasPermission("actor.updateOwned"));
   const actorRecords = useActorRecords({ snapshotRef, setSnapshot, realtimeSelectionRef, invalidateInFlightRefreshes, setStatus });
   const { applyActorToSnapshot, applyItemToSnapshot, applyCombatToSnapshot, reconcileStaleWriteConflict } = actorRecords;
@@ -701,9 +687,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     boardSync.reset();
     monsterPlacementAttempts.current.clear();
     boardHistory.clear();
-    aiGenerationControllersRef.current.clear();
-    aiGenerationLocksRef.current.clear();
-    setAiGenerationJobs([]);
+    aiStudio.reset();
     setAiAgentReferenceAssetId(undefined);
     setAiAgentReferenceUploadStatus("");
     clearAdminState();
@@ -1366,6 +1350,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   }
 
   const inspectorWidth = useInspectorWidth();
+  const railLayout = useRailLayout();
   const dungeon = useDungeonBuilder(`dungeon:${campaignId}:${currentUserId}:${getSessionTransportEpoch()}`,
     selectedCampaign && !playerPreview.open && hasPermission("scene.create") ? {
       campaign: selectedCampaign, disabled: sceneEditDirty, local: blankCanvasDemoOpen,
@@ -1468,6 +1453,8 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       event.preventDefault();
       if (action === "palette") setCommandPaletteOpen((open) => !open);
       else if (action === "help") setShortcutOverlayOpen((open) => !open);
+      else if (action === "sidebar") railLayout.toggle();
+      else if (action === "inspector") toggleInspector();
       else {
         if (workspaceMode === "prep" || shortPhone) showScene();
         if (action === "focus") toggleTableFocusMode();
@@ -2145,19 +2132,11 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     }
   }
 
-  async function askAi() {
-    const prompt = aiPrompt;
-    const scene = selectedScene;
-    await runWorkspaceBoundAiRequest("Encounter proposal", (request) => apiPost(`/api/v1/campaigns/${request.campaignId}/ai/encounter-design`, {
-      prompt,
-      expectedUpdatedAt: request.campaignUpdatedAt,
-      difficulty: "standard",
-      sceneName: "AI Draft Encounter Scene",
-      sceneWidth: scene?.width,
-      sceneHeight: scene?.height,
-      gridSize: scene?.gridSize
-    }, { signal: request.controller.signal, idempotencyKey: `ai-encounter-design:${browserUuid()}` }), () => "Encounter and scene proposal drafted");
-  }
+  const aiStudio = useAiStudio({
+    autoApprove: aiAgentApprovalMode === "auto" && hasPermission("ai.applyChanges"), snapshotRef, aiSignIn, approveAndApply, announce: setStatus,
+    begin: beginWorkspaceBoundRequest, finish: finishWorkspaceBoundRequest, isCurrent: workspaceBoundRequestIsCurrent,
+    reload: (id) => refresh(id, realtimeSelectionRef.current.sceneId, { syncStatus: false }),
+  });
 
   async function retryAiAgentPendingAuthRequest() {
     const pending = aiAgentPendingAuthRequestRef.current;
@@ -2420,131 +2399,15 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     aiAgentAbortRef.current?.abort();
   }
 
-  async function trackAiGenerationJob(job: AiGenerationJob, task: (request: WorkspaceBoundRequest) => Promise<void>) {
-    const lock = job.kind === "map" ? "map" : "token";
-    if (aiGenerationLocksRef.current.has(lock)) return;
-    aiGenerationLocksRef.current.add(lock);
-    const request = beginWorkspaceBoundRequest();
-    aiGenerationControllersRef.current.set(job.id, request.controller);
-    setAiGenerationJobs((jobs) => [...jobs.filter((item) => item.id !== job.id), job]);
-    try {
-      await task(request);
-    } catch (error) {
-      if (!workspaceBoundRequestIsCurrent(request)) return;
-      if (aiSignIn.handle(error, () => void trackAiGenerationJob(job, task))) setStatus(t("Sign in to OpenAI to continue"));
-      else setStatus(t("{0} failed: {1}", job.label, errorMessage(error)));
-    } finally {
-      finishWorkspaceBoundRequest(request);
-      if (aiGenerationControllersRef.current.get(job.id) !== request.controller) return;
-      aiGenerationControllersRef.current.delete(job.id);
-      aiGenerationLocksRef.current.delete(lock);
-      if (workspaceBoundRequestIsCurrent(request)) setAiGenerationJobs((jobs) => jobs.filter((item) => item.id !== job.id));
-    }
-  }
-
-  async function generateAiMapAsset() {
-    if (!selectedScene) return;
-    const prompt = aiMapPrompt.trim();
-    if (!prompt) return;
-    const scene = selectedScene;
-    await trackAiGenerationJob({ id: `map:${scene.id}`, kind: "map", label: "Map image generation", detail: scene.name }, async (request) => {
-      setStatus(t("Generating map art for {0}...", scene.name));
-      await apiPost(`/api/v1/campaigns/${request.campaignId}/ai/generate-map-asset`, {
-        prompt,
-        expectedUpdatedAt: request.campaignUpdatedAt,
-        name: `${scene.name} Generated Map`,
-        sceneId: scene.id,
-        size: "1536x1024",
-        quality: "low",
-        outputFormat: "png"
-      }, { signal: request.controller.signal, idempotencyKey: `ai-map-asset:${browserUuid()}` });
-      if (!workspaceBoundRequestIsCurrent(request)) return;
-      setStatus(t("Map image proposal drafted"));
-      await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
-    });
-  }
-
-  async function generateAiTokenAsset() {
-    if (!selectedToken) return;
-    const prompt = aiTokenPrompt.trim();
-    if (!prompt) return;
-    const token = selectedToken;
-    await trackAiGenerationJob({ id: `token:${token.id}`, kind: "token", label: "Token image generation", detail: token.name }, async (request) => {
-      setStatus(t("Generating token art for {0}...", token.name));
-      await apiPost(`/api/v1/campaigns/${request.campaignId}/ai/generate-token-asset`, {
-        prompt,
-        expectedUpdatedAt: request.campaignUpdatedAt,
-        name: `${token.name} Generated Token`,
-        tokenId: token.id,
-        size: "1024x1024",
-        quality: "low",
-        outputFormat: "png"
-      }, { signal: request.controller.signal, idempotencyKey: `ai-token-asset:${browserUuid()}` });
-      if (!workspaceBoundRequestIsCurrent(request)) return;
-      setStatus(t("Token art proposal drafted"));
-      await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
-    });
-  }
-
-  async function generateAiSceneTokenAssets() {
-    if (!selectedScene) return;
-    const prompt = aiTokenPrompt.trim();
-    if (!prompt) return;
-    const tokens = selectedSceneTokensNeedingArt;
-    if (tokens.length === 0) {
-      setStatus(t("All selected scene tokens already have token art or pending art proposals"));
-      return;
-    }
-    const scene = selectedScene;
-    await trackAiGenerationJob({ id: `token-batch:${scene.id}`, kind: "tokenBatch", label: "Scene token art generation", detail: `${tokens.length} ${tokens.length === 1 ? "token" : "tokens"}` }, async (request) => {
-      setStatus(`Generating token art for ${tokens.length} ${tokens.length === 1 ? "token" : "tokens"}...`);
-      await Promise.all(tokens.map(async (token) => {
-        const tokenPrompt = [
-          prompt,
-          "",
-          `Create distinct token art for ${token.name}.`,
-          `Scene: ${scene.name}.`,
-          `Disposition: ${token.disposition}.`,
-          token.notes ? `Token notes: ${token.notes.slice(0, 240)}` : ""
-        ].filter(Boolean).join("\n");
-        await apiPost(`/api/v1/campaigns/${request.campaignId}/ai/generate-token-asset`, {
-          prompt: tokenPrompt,
-          expectedUpdatedAt: request.campaignUpdatedAt,
-          name: `${token.name} Generated Token`,
-          tokenId: token.id,
-          size: "1024x1024",
-          quality: "low",
-          outputFormat: "png"
-        }, { signal: request.controller.signal, idempotencyKey: `ai-token-asset:${token.id}:${browserUuid()}` });
-      }));
-      if (!workspaceBoundRequestIsCurrent(request)) return;
-      setStatus(`Token art proposals drafted for ${tokens.length} ${tokens.length === 1 ? "token" : "tokens"}`);
-      await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
-    });
-  }
-
   async function replayAiThread(thread: AiThread) {
     const prompt = (thread.prompt ?? thread.title).trim();
     if (!prompt) return;
-    setAiPrompt(prompt);
     await runWorkspaceBoundAiRequest("AI thread replay", (request) => apiPost(`/api/v1/campaigns/${request.campaignId}/ai/threads`, { prompt, expectedUpdatedAt: request.campaignUpdatedAt }, { signal: request.controller.signal, idempotencyKey: `ai-thread-replay:${browserUuid()}` }), () => "AI thread replayed");
   }
 
   async function retryAiToolCall(toolCall: AiToolCall) {
     const payload = { expectedUpdatedAt: toolCall.updatedAt };
     await runWorkspaceBoundAiRequest("AI tool retry", (request) => apiPost<{ matched: number; retried: number; skipped: number; completed: number; failed: number }>(`/api/v1/campaigns/${request.campaignId}/ai/tool-calls/${toolCall.id}/retry`, payload, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`ai-tool-call:retry:${toolCall.id}`, toolCall.updatedAt, payload) }), (result) => `Retried ${result.retried} ${toolCall.toolName} call; ${result.completed} completed, ${result.failed} failed, ${result.skipped} skipped`);
-  }
-
-  async function recapSession() {
-    await runWorkspaceBoundAiRequest("Session recap", (request) => apiPost(`/api/v1/campaigns/${request.campaignId}/ai/session-recap`, { expectedUpdatedAt: request.campaignUpdatedAt }, { signal: request.controller.signal, idempotencyKey: `ai-session-recap:${browserUuid()}` }), () => "Session recap queued for approval");
-  }
-
-  async function extractMemory() {
-    const sourceText = aiPrompt.trim() || undefined;
-    await runWorkspaceBoundAiRequest("Memory extraction", (request) => apiPost(`/api/v1/campaigns/${request.campaignId}/ai/memory/extract`, {
-      sourceText,
-      expectedUpdatedAt: request.campaignUpdatedAt
-    }, { signal: request.controller.signal, idempotencyKey: `ai-memory-extract:${browserUuid()}` }), () => "Memory extraction queued");
   }
 
   async function approveAndApply(proposal: Proposal) {
@@ -3026,7 +2889,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const workspaceModeOptions = [
     { id: "live", label: t("Live Table"), icon: <Eye size={15} /> },
     ...(canUsePrepWorkspace ? [{ id: "prep" as const, label: t("Prep"), icon: <MapPin size={15} /> }] : []),
-    ...(canUseAiStudioWorkspace ? [{ id: "ai" as const, label: t("AI Studio"), icon: <Bot size={15} /> }] : []),
+    ...(canUseAiStudioWorkspace ? [{ id: "ai" as const, label: t("AI Studio"), icon: <Sparkles size={15} /> }] : []),
     { id: "manage", label: accountOnlyManageMode ? t("Account") : t("Manage"), icon: accountOnlyManageMode ? <UserCog size={15} /> : <Boxes size={15} /> }
   ] satisfies Array<{ id: WorkspaceMode; label: string; icon: React.ReactNode }>;
   const sceneEditorNavigationBlocked = () => {
@@ -3178,6 +3041,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       mode: workspaceMode, prep: canUsePrepWorkspace, local: blankCanvasDemoOpen, hasPermission, campaignId, snapshot,
       scenes: accessibleScenes, workspaces: workspaceModeOptions, switchMode: selectWorkspaceMode,
       themeActionLabel, toggleTheme, dice3dActionLabel, toggleDice3d, focused: tableFocusMode,
+      sidebar: smallMap || tableFocusMode ? undefined : railLayout,
       focus: workspaceMode === "live" && selectedScene ? toggleTableFocusMode : undefined,
       shortcuts: () => setShortcutOverlayOpen(true), soundboard: () => setAudioSoundboardOpen(true),
       tableCall: !playerPreview.open && hasPermission("chat.read") && hasPermission("chat.write") && callLink.snapshot().available ? callLink.open : undefined,
@@ -3249,7 +3113,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const sceneWorkspaceHidden = showTableWorkspace && ((contentWorkspace && !prepScenePreview) || shortPhone || phonePanel) && inspectorVisible;
   // The banner gives its room to the map, so it stays put wherever the map isn't showing.
   const bannerMinimized = bannerHidden && workspaceMode === "live" && showTableWorkspace && !sceneWorkspaceHidden;
-  const showSceneTabs = workspaceMode !== "manage" && !sceneWorkspaceHidden && !(playingVault && accessibleScenes.length === 1);
+  const showSceneTabs = workspaceMode !== "manage" && (workspaceMode !== "ai" || accessibleScenes.length > 1) && !sceneWorkspaceHidden && !(playingVault && accessibleScenes.length === 1);
   const showScenePrepControls = workspaceMode === "prep" && !sceneWorkspaceHidden;
   const canJumpToMap = showTableWorkspace && !sceneWorkspaceHidden && Boolean(selectedScene);
   const selectionStatus = selectedTokens.length > 1 && <MapSelectionStatus selectedCount={selectedTokens.length} onClear={clearTokenSelection} />;
@@ -3299,51 +3163,41 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       onSignIn={blankCanvasDemoOpen ? exitBlankCanvasDemo : undefined}
       onSetUp={openSetup}
       canManagePolicy={hasPermission("campaign.update")}
-      prompt={aiPrompt}
-      setPrompt={setAiPrompt}
-      askAi={askAi}
-      mapPrompt={aiMapPrompt}
-      setMapPrompt={setAiMapPrompt}
-      generateMapAsset={generateAiMapAsset}
-      tokenPrompt={aiTokenPrompt}
-      setTokenPrompt={setAiTokenPrompt}
-      generateTokenAsset={generateAiTokenAsset}
-      generateSceneTokenAssets={generateAiSceneTokenAssets}
-      generationJobs={aiGenerationJobs}
-      selectedSceneName={selectedScene?.name}
-      selectedTokenId={selectedToken?.id}
-      selectedTokenName={selectedToken?.name}
-      tokenOptions={selectedSceneTokens}
+      campaignUpdatedAt={selectedCampaign?.updatedAt}
+      onModelChanged={() => { setStatus(t("AI model changed")); refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }).catch(reportError); }}
+      approvalMode={aiAgentApprovalMode}
+      setApprovalMode={setAiAgentApprovalMode}
+      studio={aiStudio}
+      scene={selectedScene}
+      selectedToken={selectedToken}
+      tokens={selectedSceneTokens}
+      tokensWithoutArt={selectedSceneTokensNeedingArt}
       selectToken={selectSingleToken}
-      tokenArtMissingCount={selectedSceneTokensNeedingArt.length}
-      tokenArtPendingCount={selectedSceneTokensPendingArt.length}
+      party={partyActors}
+      openScene={(id) => { if (selectWorkspaceMode(canUsePrepWorkspace ? "prep" : "live") && selectScene(id, "all")) showScene(); }}
       replayAiThread={replayAiThread}
       retryAiToolCall={retryAiToolCall}
-      recapSession={recapSession}
-      extractMemory={extractMemory}
       proposals={snapshot.proposals}
       records={snapshot}
       memory={snapshot.memory}
       aiThreads={snapshot.aiThreads}
       aiUsage={snapshot.aiUsage}
       aiToolCalls={snapshot.aiToolCalls}
-      activeSystemName={(snapshot.systems.find((item) => item.active) ?? snapshot.systems[0])?.name}
-      encounterPlan={encounterPlan}
-      planEncounter={planSystemEncounter}
       approveAndApply={approveAndApply}
       rejectProposal={rejectProposalReview}
       revertProposal={revertProposalReview}
       approveMemory={approveMemory}
       deleteMemory={deleteMemory}
-      canDraftEncounter={hasPermission("ai.proposeChanges") && hasPermission("combat.manage") && hasPermission("scene.create")}
+      can={{
+        encounter: (["ai.proposeChanges", "combat.manage", "scene.create", "actor.create", "token.create"] as const).every(hasPermission),
+        map: (["ai.proposeChanges", "scene.create", "scene.update"] as const).every(hasPermission),
+        token: (["ai.proposeChanges", "scene.create", "token.update"] as const).every(hasPermission),
+        recap: hasPermission("ai.proposeChanges") && hasPermission("journal.create"),
+        memory: hasPermission("ai.proposeChanges"),
+      }}
       canPropose={hasPermission("ai.proposeChanges")}
-      canRecapSession={hasPermission("ai.proposeChanges") && hasPermission("journal.create")}
       canApply={hasPermission("ai.applyChanges")}
       canRevert={!blankCanvasDemoOpen && hasPermission("ai.applyChanges")}
-      canPlanEncounter={Boolean(snapshot.systems.length > 0 && hasPermission("combat.manage"))}
-      canGenerateMap={Boolean(selectedScene && !isAiGeneratingMap && hasPermission("ai.proposeChanges") && hasPermission("scene.create") && hasPermission("scene.update"))}
-      canGenerateToken={Boolean(selectedToken && !isAiGeneratingTokenArt && hasPermission("ai.proposeChanges") && hasPermission("scene.create") && hasPermission("token.update"))}
-      canGenerateTokenBatch={Boolean(selectedScene && !isAiGeneratingTokenArt && selectedSceneTokensNeedingArt.length > 0 && hasPermission("ai.proposeChanges") && hasPermission("scene.create") && hasPermission("token.update"))}
     /></DeferredPanel>
   );
 
@@ -3396,17 +3250,19 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     {aiSignInDialog}
     {setup.step && selectedCampaign && <DeferredPanel label={t("setup wizard")}><LazySetupWizard key={campaignId} campaignId={campaignId} campaignName={selectedCampaign.name}
       admin={Boolean(snapshot.session?.serverAdmin)} quiet={!interfaceSounds.enabled} step={setup.step} onStep={setup.setStep} onClose={() => setup.setStep("")} /></DeferredPanel>}
-    <main className="shell" aria-label={t("OpenTabletop workspace")} aria-busy={realtimeUiState === "syncing"} inert={realtimeUiState === "syncing" ? true : undefined} data-table-focus={tableFocusMode ? "true" : undefined}
+    <main className="shell" aria-label={t("OpenTabletop workspace")} aria-busy={realtimeUiState === "syncing"} inert={realtimeUiState === "syncing" ? true : undefined} data-table-focus={tableFocusMode ? "true" : undefined} {...railLayout.shellProps}
       data-vault-guide={adventure ? adventure.collapsed ? "collapsed" : "expanded" : undefined}
       data-vault-hidden={adventure && sceneWorkspaceHidden ? "true" : undefined}>
       {showTableWorkspace && inspectorVisible && <TableSkipLink targetId={inspectorTabId}>{t("Skip to inspector")}</TableSkipLink>}
       {canJumpToMap && <TableSkipLink targetId="table-battle-map">{t("Skip to map")}</TableSkipLink>}
-      <aside className={`rail rail-${workspaceMode}${workspaceMode === "manage" ? "" : " rail-play"}`}>
+      {!tableFocusMode && <RailResizeHandle layout={railLayout} />}
+      <aside id="workspace-sidebar" className={`rail rail-${workspaceMode}${workspaceMode === "manage" ? "" : " rail-play"}`}>
         <div className="brand-block">
           <div>
             <div className="brand">{t("OpenTabletop")}</div>
           </div>
           {quickActions}
+          <RailToggle layout={railLayout} />
         </div>
         {blankCanvasDemoOpen && (
           <section className="demo-mode-banner" aria-label={t("Demo mode")}>
@@ -3564,10 +3420,10 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
               </div>
             )}
             {activeManageCategory === "people" && (
-              <div className="manage-card-grid">
+              <div className="manage-card-grid manage-people-grid">
+                {renderCampaignPeople({ selectedCampaign, hasPermission })}
                 {currentMember && ["owner", "gm", "assistant_gm"].includes(currentMember.role) && hasPermission("actor.update") && hasPermission("token.update") && <CharacterClaimPanel key={campaignId + currentUserId} campaignId={campaignId} managing snapshot={snapshot} onChoose={(option, key) => chooseCharacter(option, key, true)} />}
                 {characterTransferPanel}
-                {renderCampaignPeople({ selectedCampaign, hasPermission })}
                 {renderJoinDrawer(reportError, personalNotes.temporaryNotebook)}
               </div>
             )}
@@ -3622,7 +3478,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
             onlineParticipantLabel={onlineParticipantLabel}
             onlineCount={snapshot.presences.length}
             localDemo={blankCanvasDemoOpen}
-            sceneActive={canManageScenes && selectedScene && workspaceMode !== "manage" && !sceneWorkspaceHidden ? selectedScene.active : undefined}
+            sceneActive={canManageScenes && selectedScene && showTableWorkspace && !sceneWorkspaceHidden ? selectedScene.active : undefined}
           />
           {workspaceMode === "live" && liveMember && <LiveTableActions
             onReviewCombat={() => { selectInspectorTab("combat"); palette.request("combat-review"); }}
@@ -4034,7 +3890,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                 canCanonReview={hasPermission("campaign.update")}
               />
             )}
-            {tab === "memory" && <LazyCampaignMemoryPanel key={`memory:${campaignId}:${currentUserId}`} campaignId={campaignId} campaignUpdatedAt={selectedCampaign?.updatedAt ?? ""} facts={snapshot.memory as AiMemoryFact[]} canCreate={hasPermission("ai.proposeChanges")} canReview={hasPermission("ai.applyChanges")} onFactsChange={(memory) => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) setSnapshot((current) => ({ ...current, memory })); }} onExtract={extractMemory} onStatus={(message) => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) setStatus(message); }} />}
+            {tab === "memory" && <LazyCampaignMemoryPanel key={`memory:${campaignId}:${currentUserId}`} campaignId={campaignId} campaignUpdatedAt={selectedCampaign?.updatedAt ?? ""} facts={snapshot.memory as AiMemoryFact[]} canCreate={hasPermission("ai.proposeChanges")} canReview={hasPermission("ai.applyChanges")} onFactsChange={(memory) => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) setSnapshot((current) => ({ ...current, memory })); }} onExtract={() => aiStudio.extractMemory("")} onStatus={(message) => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) setStatus(message); }} />}
             {tab === "search" && <CampaignSearchPanel key={`search:${campaignId}:${currentUserId}`} campaignId={campaignId} worlds={worlds} revision={snapshot.eventSequence + "/" + searchChanges} storageKey={`otte:campaign-search:${campaignId}:${currentUserId}`} onOpenResult={openCampaignSearchResult} />}
             {tab === "chat" && chatElement}
             {tab === "combat" && <CombatPanel dndSeat={activeSystemId === "dnd-5e-srd" ? deviceSeat : undefined} onShowRewardActor={selectActor} campaignId={campaignId} currentUserId={currentUserId} sceneId={selectedScene?.id} combat={activeCombat} recentCombats={recentEndedCombats} auditLogs={snapshot.combatAudit} actors={snapshot.actors} tokens={selectedSceneTokens} portraits={roster.portraits} onFocusCombatant={(combatant) => selectSingleToken(combatant.tokenId)} onStart={openCombatSetup} onPlanEncounter={planSystemEncounter} onNext={(combat) => advanceCombatTurn(combat, 1)} onPrevious={(combat) => advanceCombatTurn(combat, -1)} onEnd={endCombat} onAwardPartyXp={awardPartyXp} onAwardPartyGold={awardPartyGold} onRecordLoot={recordCombatLoot} canAwardRewards={hasPermission("combat.manage") && hasPermission("actor.update")} onUpdateCombatant={updateCombatant} onConfirmAction={confirmCombatAction} onRejectAction={rejectCombatAction} onDefendAction={defendCombatAction} onCombatUpdated={(combat) => setSnapshot((current) => ({ ...current, combats: current.combats.map((candidate) => candidate.id === combat.id ? combat : candidate) }))} onRefresh={async () => { await refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }); }} onStatus={setStatus} onRulesMutationApplied={setLastDndRulesUndo} onTypedDamageApplied={applyTypedDamageResult} onEndConcentration={endConcentration} onAdjustVitals={adjustCombatVitals} onAddCombatant={addCombatantToActiveCombat} onRemoveCombatant={removeCombatantFromActiveCombat} onSpendLegendaryAction={spendLegendaryAction} canManage={hasPermission("combat.manage")} canManageEffects={hasPermission("combat.manage") && hasPermission("actor.update")} canPreviewEffects={hasPermission("actor.readPrivate")} canAdjustVitals={hasPermission("combat.manage") && hasPermission("actor.update")} vitalsDisabledReason={hasPermission("combat.manage") ? "Requires actor.update permission" : "Requires combat.manage permission"} canManageRoster={hasPermission("combat.manage")} rosterDisabledReason="Requires combat.manage permission" canManageLegendaryActions={hasPermission("combat.manage") && hasPermission("actor.update")} legendaryActionsDisabledReason={hasPermission("combat.manage") ? "Requires actor.update permission" : "Requires combat.manage permission"} />}
@@ -4162,7 +4018,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
             sceneName={selectedScene.name}
             tokens={selectedSceneTokens.filter((token) => tokenLayer(token) !== "map")}
             actors={snapshot.actors}
-            initialSelectedTokenIds={selectedTokenIds}
+            assets={snapshot.assets} initialSelectedTokenIds={selectedTokenIds}
             surpriseEnabled={selectedCampaign ? campaignSurpriseEnabled(selectedCampaign) : false}
             onConfirm={startCombat}
             onClose={closeCombatSetup}

@@ -10,7 +10,7 @@ import { assetQuotaExceeded, defaultAssetLifecycle, deleteStoredAssetObjects, is
 import {
   type AssetRenditionBuildResult, type AssetRenditionBuildWarning, buildAssetImageRenditions, type BuiltAssetRendition,
 } from "./asset-renditions.js";
-import type { AssetStorage } from "./asset-storage.js";
+import { assetStorageKey, type AssetStorage } from "./asset-storage.js";
 import { canAccessPreparedScenes, canCampaign, canReadHandout, readableScenesForUser } from "./campaign-record-access.js";
 import { normalizeAssetFolder, normalizeAssetTags } from "./request-patches.js";
 import { errorMessage } from "./route-errors.js";
@@ -311,6 +311,23 @@ export function pendingProposalAssetForDelivery(store: StateStore, assetId: stri
       const asset = mapAssetFromRecord(change.data);
       return asset ? pendingProposalAssetDeliveryRecord(asset) : undefined;
     }
+  }
+  return undefined;
+}
+
+/**
+ * The image inside a draft that waits for review, so the reviewer can see what they are approving.
+ * A draft's own claims about where a file lives are not trusted: only the place this asset's id and campaign lead to counts.
+ */
+export function draftImageForReview(store: StateStore, assetId: string): { asset: MapAsset; proposal: Proposal } | undefined {
+  for (const proposal of store.state.proposals) {
+    if (proposal.status !== "pending" && proposal.status !== "approved") continue;
+    const change = proposal.changesJson.find((item) => item.entity === "asset" && item.action === "create" && mapAssetIdFromRecord(item.data) === assetId);
+    const asset = change && mapAssetFromRecord(change.data);
+    if (!asset) continue;
+    const key = assetStorageKey(asset);
+    const ownFile = asset.storage?.key === key || asset.storage?.key.endsWith(`/${key}`);
+    return asset.campaignId === proposal.campaignId && ownFile && /^image\/(png|jpeg|webp)$/.test(asset.mimeType) ? { asset, proposal } : undefined;
   }
   return undefined;
 }

@@ -334,7 +334,7 @@ export interface Dnd5eSrdWeaponMasteryOption { id: string; name: string; weaponC
 
 export interface Dnd5eSrdClassWeaponMasteryChoice { templateId: string; className: string; count: number; weaponIds: string[]; source: typeof DND_5E_SRD_VERSION; sourcePage: number; sourcePdfPage: number; }
 
-export interface Dnd5eSrdSpellChoiceOption { id: string; name: string; level: 0 | 1; classes: string[]; ritual: boolean; source: typeof DND_5E_SRD_VERSION; }
+export interface Dnd5eSrdSpellChoiceOption { id: string; name: string; level: 0 | 1; classes: string[]; ritual: boolean; summary: string; school: string; castingTime: string; range: string; source: typeof DND_5E_SRD_VERSION; }
 
 export interface Dnd5eSrdClassSpellChoice { templateId: string; className: string; spellcastingAbility?: "intelligence" | "wisdom" | "charisma"; cantripCount: number; preparedSpellCount: number; spellbookSpellCount: number; cantripIds: string[]; levelOneSpellIds: string[]; alwaysPreparedSpellIds: string[]; slotPool: "none" | "spellcasting" | "pact-magic"; slotCount: number; slotRecovery: "none" | "long" | "short"; changeTiming: "none" | "long-rest" | "class-level"; source: typeof DND_5E_SRD_VERSION; sourcePage: number; sourcePdfPage: number; }
 
@@ -4706,6 +4706,10 @@ function dnd5eSrdSpellChoiceOptions(): Dnd5eSrdSpellChoiceOption[] {
       level: entry.data.level as 0 | 1,
       classes: [...normalizeStringArray(entry.data.classes)],
       ritual: booleanValue(entry.data.ritual),
+      summary: entry.summary,
+      school: String(entry.data.school ?? ""),
+      castingTime: String(entry.data.action ?? ""),
+      range: String(entry.data.range ?? ""),
       source: DND_5E_SRD_VERSION as typeof DND_5E_SRD_VERSION
     }))
     .sort((left, right) => left.level - right.level || left.name.localeCompare(right.name));

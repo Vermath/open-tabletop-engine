@@ -549,7 +549,7 @@ export type CampaignUpdateInput = Partial<
     Campaign,
     "name" | "description" | "defaultSystemId" | "visibility" | "rulesProfile"
   >
-> & { expectedUpdatedAt: string };
+> & { expectedUpdatedAt: string; /** Null follows the recommended model again. */ aiModel?: string | null };
 
 export interface UserProfilePatchInput {
   expectedUpdatedAt: string;
@@ -894,6 +894,22 @@ export interface AiInstallationPolicy {
   environmentEnabled: boolean | null;
   revision: number;
   readinessIssues: string[];
+}
+
+export interface AiModel {
+  id: string;
+  name: string;
+  description: string;
+  /** The provider's own recommendation: its latest flagship for this account. */
+  isDefault: boolean;
+}
+
+export interface AiModelList {
+  models: AiModel[];
+  /** The model this campaign asked for, or null to follow the recommendation. */
+  selectedModel: string | null;
+  /** The model the next AI request uses. Null when only the provider knows. */
+  activeModel: string | null;
 }
 
 export interface AiSignInStart {
@@ -1405,6 +1421,10 @@ export interface Dnd5eSrdSpellChoiceOptionInfo {
   level: 0 | 1;
   classes: string[];
   ritual: boolean;
+  summary?: string;
+  school?: string;
+  castingTime?: string;
+  range?: string;
   source: string;
 }
 
@@ -4831,6 +4851,11 @@ export class OpenTabletopClient {
   }
 
   /** Whether the server's AI provider account is signed in. Checking never starts a sign-in. */
+  /** The models this campaign can use. Pick one with `updateCampaign`, or clear the choice with `aiModel: null`. */
+  async aiModels(campaignId: string): Promise<AiModelList> {
+    return this.get(routes.aiModels(campaignId));
+  }
+
   async aiSignIn(campaignId: string): Promise<{ signedIn: boolean }> {
     return this.get(routes.aiSignIn(campaignId));
   }
@@ -4850,7 +4875,7 @@ export class OpenTabletopClient {
 
   async extractAiMemory(
     campaignId: string,
-    input: { sourceText?: string; visibility?: "public" | "gm_only"; expectedUpdatedAt: string },
+    input: { sourceText?: string; visibility?: "public" | "gm_only"; approvalMode?: "manual" | "auto"; expectedUpdatedAt: string },
     options: PreparedMutationRequestOptions,
   ): Promise<unknown> {
     return this.post(
@@ -4916,7 +4941,7 @@ export class OpenTabletopClient {
 
   async aiSessionRecap(
     campaignId: string,
-    input: { sessionId?: string; transcript?: string; manualNotes?: string; expectedUpdatedAt: string },
+    input: { sessionId?: string; transcript?: string; manualNotes?: string; approvalMode?: "manual" | "auto"; expectedUpdatedAt: string },
     options: PreparedMutationRequestOptions,
   ): Promise<unknown> {
     return this.post(
@@ -4937,6 +4962,7 @@ export class OpenTabletopClient {
       gridSize?: number;
       worldId?: string;
       partyActorIds?: string[];
+      approvalMode?: "manual" | "auto";
       expectedUpdatedAt: string;
     },
     options: PreparedMutationRequestOptions,
@@ -4958,6 +4984,9 @@ export class OpenTabletopClient {
       size?: string;
       quality?: string;
       outputFormat?: "png" | "jpeg" | "webp";
+      /** A pending proposal that creates a scene. The map becomes that scene's background. */
+      proposalId?: string;
+      approvalMode?: "manual" | "auto";
       expectedUpdatedAt: string;
     },
     options: PreparedMutationRequestOptions,
@@ -4981,6 +5010,7 @@ export class OpenTabletopClient {
       size?: string;
       quality?: string;
       outputFormat?: "png" | "jpeg" | "webp";
+      approvalMode?: "manual" | "auto";
       expectedUpdatedAt: string;
     },
     options: PreparedMutationRequestOptions,

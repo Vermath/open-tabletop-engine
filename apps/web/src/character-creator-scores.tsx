@@ -2,6 +2,7 @@ import { Dice5, Minus, Plus } from "lucide-react";
 import { useId } from "react";
 import { dnd5eAbilities, dnd5eStandardArray, type Dnd5eAbility, type Dnd5eAbilityScoreMethod } from "@open-tabletop/api-contracts/domain-types";
 import { pointBuyCost, pointBuyBudget, pointBuyCosts, rolledScore } from "@open-tabletop/api-contracts/character-scores";
+import { abilityGuides } from "./character-guide.js";
 import { classPriorities, suggestScores } from "./character-recommendations.js";
 import { manualScore, scoreLabels, swapCreatorScore, type ScoreChoices } from "./character-score-state.js";
 import { prettyOriginId } from "./sheet-format.js";
@@ -128,7 +129,8 @@ export function CharacterCreatorScores(props: ScoreEditorProps) {
           const boost = increases[ability] ?? 0;
           const final = base === undefined ? undefined : base + boost;
           return <div key={ability} className="creator-score-cell">
-            <strong>{prettyOriginId(ability)}</strong>
+            <strong>{t(prettyOriginId(ability))}{ability === priority && <em>{t("Key")}</em>}</strong>
+            <small>{abilityGuides[ability]}</small>
             {scoreControl(ability)}
             <span className="creator-score-total">{final === undefined ? t("Enter 3–18") : <>{boost ? "+" + boost + " → " : ""}<b>{final}</b> ({formatModifier(final)})</>}</span>
           </div>;

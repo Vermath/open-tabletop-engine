@@ -1,0 +1,370 @@
+import type { Proposal } from "@open-tabletop/core";
+import { useRef, useState, type RefObject } from "react";
+import type { AiSignIn } from "./ai-sign-in.js";
+import { apiPost, type EncounterPlanInfo, type Snapshot } from "./api.js";
+import { browserUuid } from "./browser-uuid.js";
+import { t } from "./i18n.js";
+import type { WorkspaceBoundRequest } from "./workspace-bound-action.js";
+
+export type AiStudioTask = "encounter" | "map" | "token" | "recap" | "memory";
+export type AiStudioStepState = "waiting" | "active" | "done" | "failed" | "stopped";
+export type AiEncounterDifficulty = "easy" | "standard" | "hard" | "deadly";
+
+export interface AiStudioStep {
+  id: string;
+  label: string;
+  state: AiStudioStepState;
+  detail?: string;
+}
+
+export interface AiStudioEncounter {
+  name: string;
+  summary: string;
+  sceneId: string;
+  sceneName: string;
+  monsters: Array<{ name: string; count: number }>;
+  objectives: string[];
+  difficulty?: string;
+}
+
+/** One thing the GM asked for: what is happening now, and what came out of it. */
+export interface AiStudioRun {
+  id: string;
+  task: AiStudioTask;
+  title: string;
+  startedAt: number;
+  finishedAt?: number;
+  status: "running" | "waiting" | "done" | "failed" | "stopped";
+  steps: AiStudioStep[];
+  error?: string;
+  /** Oldest first. Later drafts build on earlier ones, so they are undone in reverse. */
+  proposalIds: string[];
+  memoryIds: string[];
+  encounter?: AiStudioEncounter;
+}
+
+export interface AiEncounterRequest {
+  prompt: string;
+  difficulty: AiEncounterDifficulty;
+  partyActorIds: string[];
+  withMap: boolean;
+}
+
+interface JobTools {
+  request: WorkspaceBoundRequest;
+  isCurrent(): boolean;
+  step(id: string, state: AiStudioStepState, detail?: string): void;
+  update(patch: Partial<Pick<AiStudioRun, "encounter" | "title" | "error">>): void;
+  addResults(results: { proposalId?: string; memoryId?: string }): void;
+}
+
+interface Job {
+  task: AiStudioTask;
+  title: string;
+  steps: Array<Pick<AiStudioStep, "id" | "label">>;
+  /** Resolves to the sentence announced when the job is finished. A retry runs it again, so it skips what it already has. */
+  work(tools: JobTools): Promise<string>;
+}
+
+interface EncounterDraft {
+  proposal: Proposal;
+  scene: { id: string; name: string };
+  encounter: { name: string; summary: string };
+  design: { mapPrompt: string; objectives: string[]; monsters: Array<{ id: string; count: number }> };
+  plan?: EncounterPlanInfo;
+  memory?: { id: string; approvedByUserId?: string; updatedAt: string };
+}
+
+interface ArtResult { proposalId?: string; proposalStatus?: Proposal["status"]; sceneId?: string }
+
+export interface AiStudioDraft {
+  task: AiStudioTask;
+  encounter: string;
+  difficulty: AiEncounterDifficulty;
+  withParty: boolean;
+  withMap: boolean;
+  map: string;
+  token: string;
+  memory: string;
+}
+
+const emptyDraft: AiStudioDraft = { task: "encounter", encounter: "", difficulty: "standard", withParty: true, withMap: true, map: "", token: "", memory: "" };
+const runsKept = 8;
+/** Drops the oldest results, but never a job that is still going or waiting for a sign-in. */
+const recentRuns = (runs: AiStudioRun[]) => runs.filter((run, index) => index < runsKept || run.status === "running" || run.status === "waiting");
+
+/** Keeps what was already made and paid for, so trying again after a failed refresh only refreshes. */
+function once<T>(make: (request: WorkspaceBoundRequest) => Promise<T>) {
+  let made: { result: T } | undefined;
+  return async (request: WorkspaceBoundRequest) => (made ??= { result: await make(request) }).result;
+}
+const mapArt = { size: "1536x1024", quality: "low", outputFormat: "png" };
+const tokenArt = { size: "1024x1024", quality: "low", outputFormat: "png" };
+
+export interface AiStudioContext {
+  autoApprove: boolean;
+  snapshotRef: RefObject<Snapshot>;
+  aiSignIn: Pick<AiSignIn, "handle">;
+  begin(): WorkspaceBoundRequest;
+  finish(request: WorkspaceBoundRequest): void;
+  isCurrent(request: WorkspaceBoundRequest): boolean;
+  /** Loads the campaign again without moving the table to another scene. */
+  reload(campaignId: string): Promise<unknown>;
+  approveAndApply(proposal: Proposal): Promise<unknown>;
+  announce(message: string): void;
+}
+
+const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error);
+
+/** Runs AI Studio jobs. They carry on while the GM works elsewhere, and end with the campaign or seat they started in. */
+export function useAiStudio(context: AiStudioContext) {
+  const [runs, setRuns] = useState<AiStudioRun[]>([]);
+  const [draft, setDraft] = useState(emptyDraft);
+  const latest = useRef(context);
+  latest.current = context;
+  const locks = useRef(new Set<AiStudioTask>());
+  const controllers = useRef(new Map<string, AbortController>());
+  const jobs = useRef(new Map<string, Job>());
+
+  const change = (id: string, patch: (run: AiStudioRun) => AiStudioRun) => setRuns((current) => current.map((run) => run.id === id ? patch(run) : run));
+  const settle = (id: string, status: AiStudioRun["status"], error?: string) => change(id, (run) => ({
+    ...run, status, error, finishedAt: Date.now(),
+    steps: run.steps.map((step) => step.state === "active" ? { ...step, state: status === "failed" ? "failed" : status === "done" ? "done" : "stopped" } : step),
+  }));
+
+  async function start(job: Job, id: string = browserUuid()): Promise<void> {
+    // Held until the work ends, so a second click can't pay for the same thing twice.
+    if (locks.current.has(job.task)) return;
+    locks.current.add(job.task);
+    const { begin, finish, isCurrent } = latest.current;
+    const request = begin();
+    jobs.current.set(id, job);
+    controllers.current.set(id, request.controller);
+    setRuns((current) => {
+      const before = current.find((run) => run.id === id);
+      const run: AiStudioRun = {
+        proposalIds: [], memoryIds: [], title: job.title, ...before, id, task: job.task, status: "running", startedAt: Date.now(), finishedAt: undefined, error: undefined,
+        steps: job.steps.map((step) => before?.steps.find((item) => item.id === step.id && item.state === "done") ?? { ...step, state: "waiting" }),
+      };
+      return recentRuns([run, ...current.filter((item) => item.id !== id)]);
+    });
+    const tools: JobTools = {
+      request,
+      isCurrent: () => isCurrent(request),
+      step: (stepId, state, detail) => change(id, (run) => ({ ...run, steps: run.steps.map((step) => step.id === stepId ? { ...step, state, detail } : step) })),
+      update: (patch) => change(id, (run) => ({ ...run, ...patch })),
+      addResults: ({ proposalId, memoryId }) => change(id, (run) => ({
+        ...run,
+        proposalIds: proposalId && !run.proposalIds.includes(proposalId) ? [...run.proposalIds, proposalId] : run.proposalIds,
+        memoryIds: memoryId && !run.memoryIds.includes(memoryId) ? [...run.memoryIds, memoryId] : run.memoryIds,
+      })),
+    };
+    try {
+      const done = await job.work(tools);
+      if (!isCurrent(request)) return;
+      settle(id, "done");
+      latest.current.announce(done);
+    } catch (error) {
+      if (!isCurrent(request)) return;
+      if (latest.current.aiSignIn.handle(error, () => void start(job, id))) {
+        settle(id, "waiting");
+        latest.current.announce(t("Sign in to OpenAI to continue"));
+      } else {
+        settle(id, "failed", messageOf(error));
+        latest.current.announce(t("{0} didn't finish", job.title));
+      }
+    } finally {
+      finish(request);
+      if (controllers.current.get(id) === request.controller) {
+        controllers.current.delete(id);
+        locks.current.delete(job.task);
+      }
+    }
+  }
+
+  function stop(id: string) {
+    const controller = controllers.current.get(id);
+    if (!controller) return;
+    controller.abort();
+    settle(id, "stopped");
+  }
+
+  function retry(id: string) {
+    const job = jobs.current.get(id);
+    if (job) void start(job, id);
+  }
+
+  function dismiss(id: string) {
+    jobs.current.delete(id);
+    setRuns((current) => current.filter((run) => run.id !== id || run.status === "running"));
+  }
+
+  /** The workspace already aborted the requests. Their results belong to another campaign or seat. */
+  function reset() {
+    locks.current.clear();
+    controllers.current.clear();
+    jobs.current.clear();
+    setRuns([]);
+    setDraft(emptyDraft);
+  }
+
+  const post = <T,>(request: WorkspaceBoundRequest, action: string, body: Record<string, unknown>) => apiPost<T>(`/api/v1/campaigns/${request.campaignId}/ai/${action}`, {
+    ...body,
+    approvalMode: body.approvalMode ?? (latest.current.autoApprove ? "auto" : "manual"),
+    // An earlier step of the same job may have moved the campaign on.
+    expectedUpdatedAt: latest.current.snapshotRef.current.campaigns.find((campaign) => campaign.id === request.campaignId)?.updatedAt ?? request.campaignUpdatedAt,
+  }, { signal: request.controller.signal, idempotencyKey: `ai-${action}:${browserUuid()}` });
+
+  function draftEncounter(input: AiEncounterRequest) {
+    let drafted: EncounterDraft | undefined;
+    let painted = false;
+    return start({
+      task: "encounter",
+      title: t("Encounter"),
+      steps: [
+        { id: "design", label: t("Designing the encounter and choosing monsters") },
+        ...(input.withMap ? [{ id: "map", label: t("Painting the map") }] : []),
+      ],
+      async work({ request, isCurrent, step, update, addResults }) {
+        const { autoApprove } = latest.current;
+        if (!drafted) {
+          step("design", "active");
+          drafted = await post<EncounterDraft>(request, "encounter-design", {
+            prompt: input.prompt, difficulty: input.difficulty, partyActorIds: input.partyActorIds,
+            // With a map on the way, both are applied together, so one undo takes back both.
+            approvalMode: autoApprove && !input.withMap ? "auto" : "manual",
+          });
+          const creatures = drafted.design.monsters.reduce((total, monster) => total + monster.count, 0);
+          step("design", "done", creatures === 1 ? t("1 enemy placed") : creatures ? t("{0} enemies placed", creatures) : t("No enemies to place"));
+          update({
+            title: drafted.encounter.name,
+            encounter: {
+              name: drafted.encounter.name, summary: drafted.encounter.summary, sceneId: drafted.scene.id, sceneName: drafted.scene.name,
+              monsters: (drafted.plan?.threats ?? []).map(({ name, count }) => ({ name, count })), objectives: drafted.design.objectives, difficulty: drafted.plan?.difficulty,
+            },
+          });
+          addResults({ proposalId: drafted.proposal.id, memoryId: drafted.memory?.id });
+        }
+        if (input.withMap && !painted && isCurrent()) {
+          step("map", "active");
+          await latest.current.reload(request.campaignId);
+          try {
+            const map = await post<ArtResult>(request, "generate-map-asset", { ...mapArt, prompt: drafted.design.mapPrompt, name: t("{0} map", drafted.scene.name).slice(0, 160), proposalId: drafted.proposal.id });
+            painted = true;
+            addResults(map);
+          } catch (error) {
+            // The encounter is ready without its map, so automatic mode still delivers it.
+            await applyIfAutomatic(request, drafted.proposal.id);
+            throw error;
+          } finally {
+            if (autoApprove && isCurrent()) await keepMemory(request, drafted.memory);
+          }
+        }
+        await latest.current.reload(request.campaignId);
+        const applied = latest.current.snapshotRef.current.proposals.find((proposal) => proposal.id === drafted!.proposal.id)?.status === "applied";
+        return applied ? t("{0} is ready on its own scene", drafted.encounter.name) : t("{0} is ready to review", drafted.encounter.name);
+      },
+    });
+  }
+
+  async function applyIfAutomatic(request: WorkspaceBoundRequest, proposalId: string) {
+    if (!latest.current.autoApprove || !latest.current.isCurrent(request)) return;
+    const proposal = latest.current.snapshotRef.current.proposals.find((item) => item.id === proposalId);
+    if (proposal?.status === "pending" || proposal?.status === "approved") await latest.current.approveAndApply(proposal).catch(() => undefined);
+  }
+
+  /** The map route applies the draft but knows nothing of the plot hook that came with it. A failure leaves it in Memory to review. */
+  async function keepMemory(request: WorkspaceBoundRequest, memory: EncounterDraft["memory"]) {
+    if (!memory || memory.approvedByUserId) return;
+    await apiPost(`/api/v1/ai/memory/${memory.id}/approve`, { expectedUpdatedAt: memory.updatedAt }, {
+      signal: request.controller.signal, idempotencyKey: `ai-memory-approve:${memory.id}`,
+    }).catch(() => undefined);
+  }
+
+  const finished = (result: ArtResult | undefined, applied: string, waiting: string) => result?.proposalStatus === "applied" ? applied : waiting;
+
+  function paintMap(input: { prompt: string; scene: { id: string; name: string } }) {
+    const { prompt, scene } = input;
+    const paint = once((request) => post<ArtResult>(request, "generate-map-asset", { ...mapArt, prompt: prompt || `A top-down battle map for the scene "${scene.name}" with clear tactical lanes and cover.`, name: t("{0} map", scene.name).slice(0, 160), sceneId: scene.id }));
+    return start({
+      task: "map",
+      title: t("Map for {0}", scene.name),
+      steps: [{ id: "paint", label: t("Painting the map") }],
+      async work({ request, step, addResults }) {
+        step("paint", "active");
+        const map = await paint(request);
+        addResults(map);
+        await latest.current.reload(request.campaignId);
+        return finished(map, t("The new map is on {0}", scene.name), t("The map for {0} is ready to review", scene.name));
+      },
+    });
+  }
+
+  function paintTokens(input: { prompt: string; sceneName?: string; tokens: Array<{ id: string; name: string; disposition?: string; notes?: string }> }) {
+    const remaining = new Map(input.tokens.map((token) => [token.id, token]));
+    let last: ArtResult | undefined;
+    return start({
+      task: "token",
+      title: input.tokens.length === 1 ? t("Token art for {0}", input.tokens[0]!.name) : t("Token art for {0} tokens", input.tokens.length),
+      steps: [{ id: "paint", label: t("Painting token art") }],
+      async work({ request, step, addResults }) {
+        const total = input.tokens.length;
+        const progress = () => step("paint", "active", total > 1 ? t("{0} of {1}", total - remaining.size, total) : undefined);
+        progress();
+        const failures: unknown[] = [];
+        await Promise.all([...remaining.values()].map(async (token) => {
+          const details = [`Create distinct token art for ${token.name} with a clean silhouette, readable equipment and no text.`, ...(input.sceneName ? [`Scene: ${input.sceneName}.`] : []), ...(token.disposition ? [`Disposition: ${token.disposition}.`] : []), ...(token.notes ? [`Token notes: ${token.notes.slice(0, 240)}`] : [])];
+          try {
+            last = await post<ArtResult>(request, "generate-token-asset", { ...tokenArt, prompt: [...details, input.prompt].filter(Boolean).join("\n"), name: t("{0} token", token.name).slice(0, 160), tokenId: token.id });
+            remaining.delete(token.id);
+            addResults(last);
+            progress();
+          } catch (error) { failures.push(error); }
+        }));
+        await latest.current.reload(request.campaignId);
+        // One failure must not hide the art that did arrive. Trying again paints only what is missing.
+        if (failures.length) throw failures[0];
+        return finished(last, t("The new token art is on the table"), t("Token art is ready to review"));
+      },
+    });
+  }
+
+  function recapSession() {
+    const write = once((request) => post<{ proposal: Proposal; memories?: Array<{ id: string }> }>(request, "session-recap", {}));
+    return start({
+      task: "recap",
+      title: t("Session recap"),
+      steps: [{ id: "write", label: t("Reading the session and writing the recap") }],
+      async work({ request, step, addResults }) {
+        step("write", "active");
+        const recap = await write(request);
+        addResults({ proposalId: recap.proposal.id });
+        for (const memory of recap.memories ?? []) addResults({ memoryId: memory.id });
+        await latest.current.reload(request.campaignId);
+        return finished({ proposalStatus: recap.proposal.status }, t("The recap is in the journal"), t("The recap is ready to review"));
+      },
+    });
+  }
+
+  function extractMemory(sourceText: string) {
+    const read = once((request) => post<{ memory: { id: string; approvedByUserId?: string } }>(request, "memory/extract", { sourceText: sourceText.trim() || undefined }));
+    return start({
+      task: "memory",
+      title: t("Campaign memory"),
+      steps: [{ id: "read", label: t("Finding what is worth remembering") }],
+      async work({ request, step, addResults }) {
+        step("read", "active");
+        const { memory } = await read(request);
+        addResults({ memoryId: memory.id });
+        await latest.current.reload(request.campaignId);
+        return memory.approvedByUserId ? t("Saved to campaign memory") : t("A new memory is ready to review");
+      },
+    });
+  }
+
+  const editDraft = (patch: Partial<AiStudioDraft>) => setDraft((current) => ({ ...current, ...patch }));
+
+  return { runs, draft, editDraft, stop, retry, dismiss, reset, draftEncounter, paintMap, paintTokens, recapSession, extractMemory };
+}
+
+export type AiStudio = ReturnType<typeof useAiStudio>;

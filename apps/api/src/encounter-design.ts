@@ -1,0 +1,242 @@
+/** Turns a GM's brief into an encounter that is ready to run: a roster, stat blocks, a scene and placed tokens. */
+import {
+  type Actor, createTimestamped, type Encounter, type ProposalChange, type Scene, sceneGridSize, type Token,
+} from "@open-tabletop/core";
+import { DND_5E_SRD_SYSTEM_ID, dnd5eSrdMonsterActorData, type EncounterPlan, type EncounterThreat } from "@open-tabletop/system-sdk";
+import { boundedString, boundedStringArray, parseFirstJsonObject } from "./app-values.js";
+import { isRecord } from "./route-input.js";
+import { encounterPlanForSystem, encounterThreatsForSystem, hasSystemRuntimeCapability } from "./system-catalog.js";
+
+export interface EncounterDesignMonster {
+  id: string;
+  count: number;
+}
+
+export interface StructuredEncounterDesign {
+  name: string;
+  summary: string;
+  difficulty: string;
+  sceneName: string;
+  objectives: string[];
+  complications: string[];
+  monsters: EncounterDesignMonster[];
+  mapPrompt: string;
+  mapSize: "standard" | "large";
+}
+
+interface EncounterDesignBrief {
+  prompt: string;
+  difficulty: string;
+  sceneName?: string;
+  systemId: string;
+  party: Actor[];
+}
+
+const maxMonsters = 24;
+const maxMonsterKinds = 6;
+const cellSizes: Record<string, number> = { Large: 2, Huge: 3, Gargantuan: 4 };
+
+function threatsFor(systemId: string): EncounterThreat[] {
+  return hasSystemRuntimeCapability(systemId, "encounter-builder") ? encounterThreatsForSystem(systemId) : [];
+}
+
+export function encounterDesignPlan(systemId: string, party: Actor[], monsters: EncounterDesignMonster[]): EncounterPlan | undefined {
+  if (!monsters.length) return undefined;
+  return encounterPlanForSystem(systemId, party, monsters);
+}
+
+/** What a fight of this difficulty may cost in total. Systems without published budgets scale from the party's rating. */
+function targetBudget(brief: EncounterDesignBrief, threats: EncounterThreat[]): number {
+  const plan = encounterPlanForSystem(brief.systemId, brief.party, [{ id: threats[0]!.id, count: 1 }]);
+  const wanted = brief.difficulty.toLowerCase();
+  const budgets = plan.difficultyBudgets ?? { easy: plan.partyRating * 0.4, standard: plan.partyRating * 0.7, hard: plan.partyRating };
+  if (/deadly|extreme|boss/.test(wanted)) return budgets.hard * 1.5;
+  if (/hard|high/.test(wanted)) return budgets.hard;
+  if (/easy|low|trivial/.test(wanted)) return budgets.easy;
+  return budgets.standard;
+}
+
+export function encounterDesignProviderPrompt(brief: EncounterDesignBrief): string {
+  const threats = threatsFor(brief.systemId);
+  const levels = brief.party.map((actor) => Number(actor.data.level ?? actor.data.rank ?? 1) || 1);
+  const roster = threats.length
+    ? [
+      `Party: ${levels.length ? `${levels.length} characters, levels ${levels.join(", ")}` : "unknown, assume one level 1 character"}. Spend about ${Math.round(targetBudget(brief, threats))} budget points in total on monsters.`,
+      `Choose monsters only from this list, by id. Use 1 to ${maxMonsterKinds} kinds and at most ${maxMonsters} creatures. Each line is id|name|challenge|budget each:`,
+      threats.map((threat) => `${threat.id}|${threat.name}|${threat.challengeRating ?? "-"}|${threat.budget}`).join("\n"),
+    ]
+    : ["No monster list is available for this rules system, so return an empty monsters array."];
+  return [
+    `Design a playable ${brief.difficulty} encounter using only the permission-filtered provider context.`,
+    `GM brief: ${brief.prompt}`,
+    ...roster,
+    "Return JSON only with this exact shape:",
+    '{"name":"encounter title","summary":"concise playable setup","difficulty":"difficulty label","sceneName":"prep scene title","objectives":["..."],"complications":["..."],"monsters":[{"id":"id from the list","count":1}],"mapPrompt":"what a top-down battle map of this place shows: terrain, cover, entrances, light. No creatures, text or grid","mapSize":"standard or large"}',
+    "Use only the requested brief and visible campaign context. The host adds the stat blocks, places the monsters and has the map painted; this response becomes a reviewable proposal.",
+  ].join("\n\n");
+}
+
+export function localEncounterDesign(brief: EncounterDesignBrief): StructuredEncounterDesign {
+  const name = "AI Draft Encounter";
+  return {
+    name, summary: brief.prompt, difficulty: brief.difficulty, sceneName: brief.sceneName ?? `${name} Scene`,
+    objectives: ["Resolve the encounter objective described in the GM brief."], complications: [],
+    monsters: suggestedMonsters(brief), mapPrompt: brief.prompt, mapSize: "standard",
+  };
+}
+
+export function parseStructuredEncounterDesign(providerOutput: string, brief: EncounterDesignBrief): StructuredEncounterDesign {
+  const parsed = parseFirstJsonObject(providerOutput);
+  const record = isRecord(parsed) ? parsed : {};
+  const name = boundedString(record.name, 160) ?? "AI Draft Encounter";
+  const summary = boundedString(record.summary, 5_000) ?? brief.prompt;
+  const sceneName = brief.sceneName ?? boundedString(record.sceneName, 160) ?? `${name} Scene`;
+  const listed = listedMonsters(record.monsters, threatsFor(brief.systemId));
+  return {
+    name, summary, sceneName,
+    difficulty: boundedString(record.difficulty, 40) ?? brief.difficulty,
+    objectives: boundedStringArray(record.objectives, 20, 500),
+    complications: boundedStringArray(record.complications, 20, 500),
+    monsters: listed.length ? listed : suggestedMonsters(brief),
+    mapPrompt: boundedString(record.mapPrompt, 2_000) ?? `${sceneName}. ${summary}`.slice(0, 2_000),
+    mapSize: record.mapSize === "large" ? "large" : "standard",
+  };
+}
+
+/** Keeps the monsters that exist in the rules, matched by id or by name. */
+function listedMonsters(value: unknown, threats: EncounterThreat[]): EncounterDesignMonster[] {
+  if (!Array.isArray(value)) return [];
+  const counts = new Map<string, number>();
+  let room = maxMonsters;
+  for (const entry of value) {
+    if (!isRecord(entry) || !room) continue;
+    const wanted = (boundedString(entry.id, 160) ?? boundedString(entry.name, 160) ?? "").toLowerCase();
+    const threat = threats.find((item) => item.id === wanted) ?? threats.find((item) => item.name.toLowerCase() === wanted);
+    if (!threat || (!counts.has(threat.id) && counts.size >= maxMonsterKinds)) continue;
+    const asked = typeof entry.count === "number" && Number.isFinite(entry.count) ? Math.floor(entry.count) : 1;
+    const count = Math.min(room, Math.max(1, asked));
+    room -= count;
+    counts.set(threat.id, (counts.get(threat.id) ?? 0) + count);
+  }
+  return [...counts].map(([id, count]) => ({ id, count }));
+}
+
+/** Without a usable roster from the model, monsters the brief names come first, then whatever fits the budget. */
+function suggestedMonsters(brief: EncounterDesignBrief): EncounterDesignMonster[] {
+  const threats = threatsFor(brief.systemId);
+  if (!threats.length) return [];
+  const budget = targetBudget(brief, threats);
+  const words = new Set((brief.prompt.toLowerCase().match(/[a-z]{4,}/g) ?? []).flatMap((word) => word.endsWith("s") ? [word, word.slice(0, -1)] : [word]));
+  const score = (threat: EncounterThreat) =>
+    threat.name.toLowerCase().split(/[^a-z]+/).filter((word) => words.has(word)).length * 4 +
+    (words.has(threat.role) ? 1 : 0) - Math.abs(Math.log2(Math.max(1, threat.budget) * 3 / Math.max(1, budget))) / 4;
+  const affordable = threats.filter((threat) => threat.budget > 0 && threat.budget <= budget);
+  const choices = affordable.length ? affordable : [...threats].sort((left, right) => left.budget - right.budget).slice(0, 1);
+  const best = choices.map((threat) => ({ threat, score: score(threat) })).sort((left, right) => right.score - left.score || left.threat.id.localeCompare(right.threat.id))[0]!.threat;
+  return [{ id: best.id, count: Math.min(8, Math.max(1, Math.floor(budget / Math.max(1, best.budget)))) }];
+}
+
+export function encounterSceneSize(design: Pick<StructuredEncounterDesign, "mapSize" | "monsters">): { width: number; height: number } {
+  const creatures = design.monsters.reduce((total, monster) => total + monster.count, 0);
+  return design.mapSize === "large" || creatures > 10 ? { width: 2400, height: 1600 } : { width: 1200, height: 800 };
+}
+
+function monsterActorData(systemId: string, threat: EncounterThreat): Record<string, unknown> {
+  const dnd = systemId === DND_5E_SRD_SYSTEM_ID ? dnd5eSrdMonsterActorData(threat.id) : undefined;
+  return dnd ? structuredClone(dnd) : {
+    level: 1, conditions: [], ...structuredClone(threat.data ?? {}),
+    monster: { threatId: threat.id, role: threat.role, summary: threat.summary, statBlock: structuredClone(threat.data ?? {}) },
+  };
+}
+
+interface Footprint { x: number; y: number; width: number; height: number }
+
+/** How far from its mark a creature may stand, in cells. Keeps a huge scene with a tiny grid quick to search. */
+const placementReach = 40;
+
+/** The clear cells nearest a mark, biggest creatures first so they are not crowded out. */
+function placeNear(scene: Scene, mark: { x: number; y: number }, cells: number, taken: Footprint[]): Footprint | undefined {
+  const size = sceneGridSize(scene);
+  const side = cells * size;
+  const from = (center: number) => Math.max(0, Math.floor(center / size) - placementReach) * size;
+  const right = Math.min(scene.width, mark.x + placementReach * size);
+  const bottom = Math.min(scene.height, mark.y + placementReach * size);
+  let best: { slot: Footprint; distance: number } | undefined;
+  for (let y = from(mark.y); y + side <= bottom; y += size) {
+    for (let x = from(mark.x); x + side <= right; x += size) {
+      const distance = (x + side / 2 - mark.x) ** 2 + (y + side / 2 - mark.y) ** 2;
+      if (best && distance >= best.distance) continue;
+      if (taken.some((other) => x < other.x + other.width && other.x < x + side && y < other.y + other.height && other.y < y + side)) continue;
+      best = { slot: { x, y, width: side, height: side }, distance };
+    }
+  }
+  if (best) taken.push(best.slot);
+  return best?.slot;
+}
+
+export interface EncounterCast {
+  actors: Actor[];
+  tokens: Token[];
+}
+
+interface EncounterCastInput {
+  campaignId: string; userId: string; systemId: string; scene: Scene; monsters: EncounterDesignMonster[]; party: Actor[];
+}
+
+/** The largest side a drafted scene may have, whoever chose its size. */
+export const maxEncounterSceneSide = 10_000;
+
+/** Stat blocks and tokens for the roster, facing the party. A scene too small to hold everyone grows until it does. */
+export function castEncounter(input: EncounterCastInput): EncounterCast {
+  const { scene } = input;
+  const everyone = input.party.length + input.monsters.reduce((total, monster) => total + monster.count, 0);
+  let cast = placeEncounter(input);
+  while (cast.tokens.length < everyone && Math.min(scene.width, scene.height) < maxEncounterSceneSide) {
+    const side = scene.width <= scene.height ? "width" : "height";
+    scene[side] = Math.min(maxEncounterSceneSide, scene[side] * 2);
+    cast = placeEncounter(input);
+  }
+  return cast;
+}
+
+function placeEncounter(input: EncounterCastInput): EncounterCast {
+  const { campaignId, userId, systemId, scene } = input;
+  const threats = new Map(threatsFor(systemId).map((threat) => [threat.id, threat]));
+  const size = sceneGridSize(scene);
+  const taken: Footprint[] = [];
+  const actors: Actor[] = [];
+  const tokens: Token[] = [];
+  const addToken = (actor: Actor, slot: Footprint, disposition: Token["disposition"]) => {
+    tokens.push(createTimestamped("tok", {
+      sceneId: scene.id, actorId: actor.id, name: actor.name, ...slot, rotation: 0, elevation: 0, layer: "player" as const,
+      hidden: false, locked: false, visionEnabled: true, visionRadius: 160, disposition, ownerUserIds: [], notes: "",
+      ...(actor.imageAssetId ? { imageAssetId: actor.imageAssetId } : {}),
+      conditions: [], auras: [], targetedByUserIds: [], metadata: { source: "ai_encounter_design" },
+    }) satisfies Token);
+  };
+  const roster = input.monsters.flatMap(({ id, count }) => {
+    const threat = threats.get(id);
+    if (!threat) return [];
+    const cells = cellSizes[String(threat.data?.size ?? "").split(" ").at(-1)!] ?? 1;
+    return Array.from({ length: count }, (_, index) => ({ threat, cells, name: count > 1 ? `${threat.name} ${index + 1}` : threat.name }));
+  }).sort((left, right) => right.cells - left.cells);
+  for (const { threat, cells, name } of roster) {
+    const slot = placeNear(scene, { x: scene.width * 0.7, y: scene.height / 2 }, cells, taken);
+    if (!slot) continue;
+    const actor = createTimestamped("act", {
+      campaignId, systemId, ownerUserId: userId, type: "monster", name, data: monsterActorData(systemId, threat), permissions: {},
+    }) satisfies Actor;
+    actors.push(actor);
+    addToken(actor, slot, "hostile");
+  }
+  for (const actor of input.party) {
+    const slot = placeNear(scene, { x: scene.width * 0.2, y: scene.height / 2 }, 1, taken);
+    if (slot) addToken(actor, slot, "friendly");
+  }
+  return { actors, tokens };
+}
+
+export function encounterProposalChanges(encounter: Encounter, scene: Scene, cast: EncounterCast): ProposalChange[] {
+  const create = (entity: ProposalChange["entity"]) => (data: Encounter | Scene | Actor | Token): ProposalChange => ({ entity, action: "create", data: { ...data } });
+  return [create("scene")(scene), ...cast.actors.map(create("actor")), ...cast.tokens.map(create("token")), create("encounter")(encounter)];
+}

@@ -107,7 +107,7 @@ export function PushNotifications({ push: { supported, device, setDevice } }: { 
     </div>
     {!supported ? <p className="account-summary">{t("This device can’t receive notifications from this address. Use a current browser over HTTPS. On iPhone and iPad, add the table to the Home Screen first.")}</p> : !device ? <>
       <p className="account-summary">{t("Get a notification for your turn, a requested check or an upcoming session. Only this device is affected.")}</p>
-      <button type="button" disabled={busy} onClick={() => void turnOn()}>{t("Turn on notifications")}</button>
+      <button className="primary-button" type="button" disabled={busy} onClick={() => void turnOn()}>{t("Turn on notifications")}</button>
     </> : <>
       <fieldset disabled={busy}>
         <legend>{t("Notify this device about")}</legend>
@@ -117,11 +117,11 @@ export function PushNotifications({ push: { supported, device, setDevice } }: { 
         </label>)}
       </fieldset>
       <div className="button-row">
-        <button type="button" disabled={busy} onClick={() => void run(async () => {
+        <button className="ghost-button" type="button" disabled={busy} onClick={() => void run(async () => {
           await apiPost(`${path}/${encodeURIComponent(device.id)}/test`, {});
           return "Test sent.";
         })}>{t("Send a test")}</button>
-        <button type="button" disabled={busy} onClick={() => void turnOff()}>{t("Turn off")}</button>
+        <button className="ghost-button" type="button" disabled={busy} onClick={() => void turnOff()}>{t("Turn off")}</button>
       </div>
     </>}
     {status && <p role="status">{status}</p>}

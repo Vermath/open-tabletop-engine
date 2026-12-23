@@ -2,7 +2,7 @@ import { browserUuid } from "./browser-uuid.js";
 import type { UserRole } from "@open-tabletop/core";
 import { useRef, useState } from "react";
 import { removeCampaignMember, updateCampaignMember, type CampaignMemberInfo } from "./api.js";
-import { errorMessage, titleCaseLabel } from "./sheet-format.js";
+import { errorMessage, listCounts, titleCaseLabel } from "./sheet-format.js";
 
 export type CampaignAssignableRole = Extract<UserRole, "gm" | "assistant_gm" | "player" | "observer">;
 
@@ -102,9 +102,9 @@ export function CampaignMembersPanel(props: {
           <p>Roles control access to the campaign and its private information.</p>
           {props.canManage && <p>Each role has a separate notebook. Before a planned role change, give the player time to export from My notes → Files.</p>}
         </div>
-        <strong>{visibleMembers.length === props.members.length ? `${props.members.length} members` : `${visibleMembers.length} of ${props.members.length} members`}</strong>
+        <strong>{visibleMembers.length === props.members.length ? listCounts([[props.members.length, "member"]]) : `${visibleMembers.length} of ${props.members.length} members`}</strong>
       </div>
-      <label>
+      <label className="member-search">
         <span>Search members</span>
         <input aria-label="Search campaign members" value={search} placeholder="Name, email, role, or user ID" onChange={(event) => setSearch(event.target.value)} />
       </label>

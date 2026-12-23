@@ -5,6 +5,8 @@ on:
   push:
     branches:
       - main
+  # Runs every stage, for release evidence.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -15,36 +17,41 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Docs need no app tests, and a merge of code that just passed needs no second run.
+  plan:
+    name: Choose what to run
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      checks: read
+    outputs:
+      stages: ${{ steps.plan.outputs.stages }}
+    steps:
+      - name: Checkout history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Choose stages
+        id: plan
+        env:
+          BEFORE: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/plan-release-smoke.mjs
+
   stages:
     name: ${{ matrix.name }}
+    needs: plan
+    if: needs.plan.outputs.stages != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: Tests and cold builds
-            stage: checks
-          - name: Production dependency audit
-            stage: audit
-          - name: Browser journeys
-            stage: browser
-          - name: Firefox journeys
-            stage: crossbrowser
-            engine: firefox
-          - name: Safari engine journeys
-            stage: crossbrowser
-            engine: webkit
-          - name: Full combat, reconnects and board speed
-            stage: tables
-          - name: Desktop app journeys
-            stage: desktop
-          - name: Local sample and persistent table
-            stage: local-play
-          - name: Runtime and recovery
-            stage: runtime
-          - name: Production images and SBOMs
-            stage: packages
+        include: ${{ fromJSON(needs.plan.outputs.stages) }}
 
     steps:
       - name: Checkout
@@ -74,11 +81,11 @@ jobs:
         run: pnpm security:audit
 
       - name: Build workspace dependencies
-        if: contains(fromJSON('["browser", "crossbrowser", "tables", "runtime"]'), matrix.stage)
+        if: contains(fromJSON('["browser", "browser-builds", "crossbrowser", "tables", "runtime"]'), matrix.stage)
         run: pnpm exec turbo run build --filter=@open-tabletop/api... --filter=@open-tabletop/web...
 
       - name: Install Playwright Chromium
-        if: contains(fromJSON('["browser", "tables", "desktop", "local-play"]'), matrix.stage)
+        if: contains(fromJSON('["browser", "browser-builds", "tables", "desktop", "local-play"]'), matrix.stage)
         run: pnpm exec playwright install --with-deps chromium
 
       - name: Install ${{ matrix.engine }}
@@ -88,7 +95,12 @@ jobs:
       - name: Run browser journeys
         id: journeys
         if: matrix.stage == 'browser'
-        run: pnpm e2e
+        run: pnpm e2e:journeys --shard=${{ matrix.shard }}
+
+      - name: Run first run, demo, built app and call journeys
+        id: builds
+        if: matrix.stage == 'browser-builds'
+        run: pnpm e2e:builds
 
       - name: Run ${{ matrix.engine }} journeys
         id: engines
@@ -128,10 +140,10 @@ jobs:
         run: pnpm table:check --trace retain-on-failure
 
       - name: Upload failed browser traces
-        if: failure() && (steps.journeys.outcome == 'failure' || steps.engines.outcome == 'failure' || steps.tables.outcome == 'failure' || steps.desktop.outcome == 'failure' || steps.packaged.outcome == 'failure' || steps.sample.outcome == 'failure' || steps.table.outcome == 'failure')
+        if: failure() && (steps.journeys.outcome == 'failure' || steps.builds.outcome == 'failure' || steps.engines.outcome == 'failure' || steps.tables.outcome == 'failure' || steps.desktop.outcome == 'failure' || steps.packaged.outcome == 'failure' || steps.sample.outcome == 'failure' || steps.table.outcome == 'failure')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: failed-${{ matrix.stage }}${{ matrix.engine && format('-{0}', matrix.engine) }}-traces
+          name: failed-${{ matrix.artifact }}-traces
           path: |
             test-results/**/trace.zip
             output/**/trace.zip
@@ -175,7 +187,7 @@ jobs:
 
   release-smoke:
     name: pnpm release:smoke:offline
-    needs: stages
+    needs: [plan, stages]
     if: always()
     runs-on: ubuntu-latest
     permissions:
@@ -184,8 +196,12 @@ jobs:
     steps:
       - name: Require every stage to pass
         env:
+          PLAN_RESULT: ${{ needs.plan.result }}
+          STAGES: ${{ needs.plan.outputs.stages }}
           STAGES_RESULT: ${{ needs.stages.result }}
-        run: test "$STAGES_RESULT" = success
+        run: |
+          test "$PLAN_RESULT" = success
+          if [ "$STAGES" = "[]" ]; then test "$STAGES_RESULT" = skipped; else test "$STAGES_RESULT" = success; fi
 
       - name: Checkout issue audit
         if: github.event_name == 'push'

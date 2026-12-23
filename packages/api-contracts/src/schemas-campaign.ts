@@ -223,6 +223,7 @@ export const campaignSchemas = {
       },
       eventSequence: { type: "integer", minimum: 0 },
       aiPolicy: schemaRef("AiCampaignPolicy"),
+      aiModel: stringSchema,
       rulesProfile: schemaRef("CampaignRulesProfile"),
       systemBindings: arrayOf(schemaRef("SystemManifestIdentity")),
       archivedAt: { type: "string", format: "date-time" },
@@ -481,6 +482,7 @@ export const campaignSchemas = {
         enum: ["private", "invite_only", "public"],
       },
       rulesProfile: schemaRef("CampaignRulesProfile"),
+      aiModel: { type: ["string", "null"], minLength: 1, maxLength: 100, description: "An id from the campaign's AI model list, or null to follow the recommended model." },
     },
   },
   CharacterClaimOption: {

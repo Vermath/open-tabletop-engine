@@ -20,6 +20,7 @@ AI MVP endpoints also include:
 - `GET /api/v1/campaigns/{campaignId}/ai/threads`
 - `GET /api/v1/campaigns/{campaignId}/ai/usage`
 - `GET|POST /api/v1/campaigns/{campaignId}/ai/evaluations` (optional telemetry)
+- `GET /api/v1/campaigns/{campaignId}/ai/models`
 - `POST /api/v1/campaigns/{campaignId}/ai/encounter-design`
 - `POST /api/v1/campaigns/{campaignId}/ai/session-recap`
 - `GET|POST /api/v1/campaigns/{campaignId}/ai/memory`
@@ -56,6 +57,18 @@ AI thread tools currently include:
 - `send_chat_message` for a reviewable chat-message proposal; the tool never posts directly.
 - `use_actor_action` for permission-checked actor action rolls, optional `spellSlotLevel` upcasting, resource consumption, and supported target damage/healing application.
 - `read_compendium` for permission-safe `dnd-5e-srd` rules compendium lookups, with legacy demo systems still available.
+
+### Which model answers
+
+AI follows the model Codex recommends for the signed-in account, which is OpenAI's latest flagship. When OpenAI ships a new one, updating Codex is enough. `GET /api/v1/campaigns/{campaignId}/ai/models` lists what the account can use. A campaign editor can pick another in AI Studio, saved as the campaign's `aiModel`. A pick that OpenAI later retires falls back to the recommendation. `OTTE_CODEX_MODEL`, or `OTTE_AGENT_MODEL` for text work alone, fixes the model for campaigns that haven't picked one.
+
+### Encounter drafts
+
+An encounter draft holds everything needed to run it: a scene, monsters with their full stat blocks, enemies placed on the map, the party's tokens when `partyActorIds` names them, and the encounter record that links them. The provider picks monsters from the campaign's rules system against the party's budget. Unknown monsters are dropped, and when none are left the server picks some that fit. `plan` says how hard the result is. The response's `design.mapPrompt` is ready for `generate-map-asset`: pass the draft's `proposalId` and the painted map joins the same draft, or a new one if the draft was applied meanwhile.
+
+### Auto-approve
+
+The Studio routes take `approvalMode: "auto"`. The result is applied at once when the caller has `ai.applyChanges`, and memory it produces is approved. Otherwise, or when the draft can't be applied, it waits for review. Every applied draft can be undone.
 
 Image generation uses Codex app-server only. `OTTE_AI_IMAGE_PROVIDER` may be left unset when `OTTE_AI_PROVIDER=codex-app-server`, or explicitly set to `codex-app-server`; API-key providers and `local-svg` placeholders are not runtime options. `OTTE_CODEX_IMAGE_MODEL` can override the image-generation turn model, otherwise `OTTE_CODEX_MODEL` or the Codex default is used. The app-server schema exposes generated images as `imageGeneration` items with base64 `result` bytes, an optional revised prompt, and an optional Codex `savedPath`; this app consumes those bytes directly and stores a raster asset. The browser can call `POST /api/v1/campaigns/{campaignId}/ai/generate-map-asset` and `POST /api/v1/campaigns/{campaignId}/ai/generate-token-asset`; Codex providers can call the matching tools in an AI thread. Both paths execute the same permission-checked tool handlers. Generated asset bytes are written to configured asset storage immediately. In manual mode, the asset record and scene/token attachment remain pending proposal changes until a permitted user applies them; in governed automatic mode, eligible changes apply during the turn through the same permission, validation, revision, audit, and recovery path. If Codex app-server is unavailable, lacks image-generation capability, or returns no image result, the tool fails visibly rather than substituting an SVG fallback.
 

@@ -1,0 +1,342 @@
+import type { AiProvider, AiProviderRequest } from "@open-tabletop/ai-core";
+import { createTimestamped, type Encounter, type MapAsset, type Proposal, type Scene, type Token } from "@open-tabletop/core";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { buildApp, type ImageAssetGenerator } from "./app.js";
+import { type AssetStorage, assetStorageKey } from "./asset-storage.js";
+import { MemoryStateStore } from "./store.js";
+
+const modelKeys = ["OTTE_AGENT_MODEL", "OTTE_CODEX_MODEL"] as const;
+const original = Object.fromEntries(modelKeys.map((key) => [key, process.env[key]]));
+beforeEach(() => { for (const key of modelKeys) delete process.env[key]; });
+afterEach(() => {
+  for (const key of modelKeys) {
+    if (original[key] === undefined) delete process.env[key];
+    else process.env[key] = original[key];
+  }
+});
+
+const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+
+function table(output = "", painted: Promise<void> = Promise.resolve(), thinking: () => void = () => undefined) {
+  const store = new MemoryStateStore();
+  const requests: AiProviderRequest[] = [];
+  const files = new Set<string>();
+  const aiProvider: AiProvider = {
+    id: "studio-test", label: "Studio test",
+    async *stream(input) { requests.push(input); thinking(); yield { type: "message.completed", content: output }; },
+    listModels: async () => [
+      { id: "flagship", name: "Flagship", description: "Most capable.", isDefault: true },
+      { id: "quick", name: "Quick", description: "Faster.", isDefault: false },
+    ],
+  };
+  const imageAssetGenerator: ImageAssetGenerator = {
+    id: "studio-images", label: "Studio images",
+    async generate(input) { await painted; return { body: png, mimeType: "image/png", provider: "studio-images", sourcePrompt: input.prompt }; },
+  };
+  const assetStorage = {
+    provider: "local", async put(asset: MapAsset) { files.add(asset.id); return { provider: "local", key: assetStorageKey(asset) }; },
+    async read(asset: MapAsset) { return files.has(asset.id) ? png : undefined; }, async delete(asset: { id: string }) { files.delete(asset.id); }, async list() { return []; },
+  } as unknown as AssetStorage;
+  const campaign = () => store.state.campaigns.find((item) => item.id === "camp_demo")!;
+  let key = 0;
+  const app = buildApp({ store, aiProvider, imageAssetGenerator, assetStorage });
+  const send = async (method: "GET" | "POST" | "PATCH", path: string, body: object = {}, user = "usr_demo_gm") => (await app).inject({
+    method, url: `/api/v1/${path}`, headers: { "x-user-id": user, "idempotency-key": `studio-${++key}` },
+    ...(method === "GET" ? {} : path.startsWith("assets/") ? { payload: body } : { payload: { expectedUpdatedAt: (store.state.proposals.find((item) => path.includes(item.id)) ?? campaign()).updatedAt, ...body } }),
+  });
+  return { store, requests, files, campaign, send, close: async () => (await app).close() };
+}
+
+const design = (change: object = {}) => JSON.stringify({
+  name: "Bridge of Bones", summary: "Raiders hold the bridge.", difficulty: "hard", sceneName: "The Bridge", objectives: ["Cross"], complications: [],
+  monsters: [{ id: "goblin-warrior", count: 3 }, { id: "ogre", count: 1 }, { id: "made-up-beast", count: 9 }], mapPrompt: "A stone bridge over a chasm", ...change,
+});
+
+interface DesignResult { proposal: Proposal; encounter: Encounter; scene: Scene; design: { mapPrompt: string }; plan: { difficulty: string } }
+
+function drafted(result: DesignResult) {
+  const data = (entity: string) => result.proposal.changesJson.filter((change) => change.entity === entity).map((change) => change.data);
+  return { scenes: data("scene"), actors: data("actor"), tokens: data("token") as unknown as Token[], assets: data("asset") };
+}
+
+describe("AI Studio", () => {
+  it("follows the provider's flagship until a campaign picks another model", async () => {
+    const { store, requests, campaign, send, close } = table(design());
+    try {
+      expect((await send("GET", "campaigns/camp_demo/ai/models")).json()).toMatchObject({ selectedModel: null, activeModel: "flagship", models: [{ id: "flagship" }, { id: "quick" }] });
+      expect((await send("PATCH", "campaigns/camp_demo", { aiModel: "quick" }, "usr_demo_player")).statusCode).toBe(403);
+      expect((await send("PATCH", "campaigns/camp_demo", { aiModel: "x".repeat(101) })).statusCode).toBe(400);
+      expect((await send("PATCH", "campaigns/camp_demo", { aiModel: "quick" })).json()).toMatchObject({ aiModel: "quick" });
+      expect((await send("GET", "campaigns/camp_demo/ai/models")).json()).toMatchObject({ selectedModel: "quick", activeModel: "quick" });
+      await send("POST", "campaigns/camp_demo/ai/encounter-design", { prompt: "A bridge" });
+      expect(requests.at(-1)).toMatchObject({ preferredModel: "quick" });
+      expect(requests.at(-1)!.model).toBeUndefined();
+
+      campaign().aiModel = "retired";
+      expect((await send("GET", "campaigns/camp_demo/ai/models")).json()).toMatchObject({ selectedModel: "retired", activeModel: "flagship" });
+      expect((await send("PATCH", "campaigns/camp_demo", { aiModel: null })).json().aiModel).toBeUndefined();
+      process.env.OTTE_CODEX_MODEL = "operator";
+      expect((await send("GET", "campaigns/camp_demo/ai/models")).json()).toMatchObject({ selectedModel: null, activeModel: "operator" });
+      await send("POST", "campaigns/camp_demo/ai/encounter-design", { prompt: "A bridge" });
+      expect(requests.at(-1)!.model).toBe("operator");
+      store.state.members = store.state.members.filter((member) => member.userId !== "usr_demo_player");
+      expect((await send("GET", "campaigns/camp_demo/ai/models", {}, "usr_demo_player")).statusCode).toBe(403);
+    } finally { await close(); }
+  });
+
+  it("drafts a scene with real stat blocks, placed enemies and the party", async () => {
+    const { store, requests, send, close } = table(design());
+    try {
+      const response = await send("POST", "campaigns/camp_demo/ai/encounter-design", { prompt: "A bridge", difficulty: "hard", partyActorIds: ["act_valen"] });
+      expect(response.statusCode, response.body).toBe(200);
+      const result = response.json() as DesignResult;
+      expect(requests[0]!.messages[0]!.content).toContain("goblin-warrior|Goblin Warrior|1/4|50");
+      expect(result.encounter).toMatchObject({ systemId: "dnd-5e-srd", threats: [{ id: "goblin-warrior", count: 3 }, { id: "ogre", count: 1 }], partyActorIds: ["act_valen"] });
+      expect(result.plan.difficulty).toBeTruthy();
+      expect(result.design.mapPrompt).toBe("A stone bridge over a chasm");
+      const { actors, tokens } = drafted(result);
+      expect(actors.map((actor) => actor.name)).toEqual(["Ogre", "Goblin Warrior 1", "Goblin Warrior 2", "Goblin Warrior 3"]);
+      expect(actors[0]).toMatchObject({ type: "monster", data: { armorClass: 11, monster: { threatId: "ogre", statBlock: { size: "Large" } } } });
+      expect(tokens.filter((token) => token.disposition === "hostile").map((token) => token.id)).toEqual(result.encounter.tokenIds);
+      expect(tokens.find((token) => token.name === "Ogre")).toMatchObject({ width: 100, height: 100 });
+      expect(tokens.find((token) => token.actorId === "act_valen")).toMatchObject({ disposition: "friendly" });
+      for (const [index, token] of tokens.entries()) {
+        expect(token.x >= 0 && token.y >= 0 && token.x + token.width <= result.scene.width && token.y + token.height <= result.scene.height).toBe(true);
+        expect(token.x % 50 + token.y % 50).toBe(0);
+        for (const other of tokens.slice(index + 1)) {
+          expect(token.x < other.x + other.width && other.x < token.x + token.width && token.y < other.y + other.height && other.y < token.y + token.height).toBe(false);
+        }
+      }
+      expect(store.state.scenes.some((scene) => scene.id === result.scene.id)).toBe(false);
+
+      expect((await send("POST", `proposals/${result.proposal.id}/approve`)).statusCode).toBe(200);
+      const applied = await send("POST", `proposals/${result.proposal.id}/apply`);
+      expect(applied.statusCode, applied.body).toBe(200);
+      expect(store.state.tokens.filter((token) => token.sceneId === result.scene.id)).toHaveLength(5);
+      const reverted = await send("POST", `proposals/${result.proposal.id}/revert`);
+      expect(reverted.statusCode, reverted.body).toBe(200);
+      expect(store.state.tokens.some((token) => token.sceneId === result.scene.id)).toBe(false);
+      expect(store.state.actors.some((actor) => actor.name === "Ogre")).toBe(false);
+    } finally { await close(); }
+  });
+
+  it("tells the model only about characters its context may include", async () => {
+    const { store, requests, campaign, send, close } = table(design());
+    try {
+      store.state.actors.find((actor) => actor.id === "act_valen")!.data.level = 17;
+      const ask = async (partyActorIds?: string[]) => {
+        const response = await send("POST", "campaigns/camp_demo/ai/encounter-design", { prompt: "A bridge", ...(partyActorIds ? { partyActorIds } : {}) });
+        expect(response.statusCode, response.body).toBe(200);
+        return { result: response.json() as DesignResult, prompt: requests.at(-1)!.messages[0]!.content };
+      };
+      expect((await ask(["act_valen"])).prompt).toContain("1 characters, levels 17");
+      campaign().aiPolicy = { enabled: true, status: "enabled", contextScopes: ["public"], providerTransmissionDisclosure: "Public only.", retentionDays: 30, revision: 1 };
+      for (const partyActorIds of [undefined, ["act_valen"]]) {
+        const { prompt } = await ask(partyActorIds);
+        expect(prompt).toContain("Party: unknown");
+        expect(prompt).not.toMatch(/levels .*17/);
+      }
+      expect(drafted((await ask(["act_valen"])).result).tokens.some((token) => token.actorId === "act_valen")).toBe(true);
+    } finally { await close(); }
+  });
+
+  it("leaves out a character that lost its approval or was removed while the model worked", async () => {
+    let change = () => {};
+    const { store, campaign, send, close } = table(design(), undefined, () => change());
+    try {
+      const placed = async () => {
+        const response = await send("POST", "campaigns/camp_demo/ai/encounter-design", { prompt: "A bridge", partyActorIds: ["act_valen"] });
+        expect(response.statusCode, response.body).toBe(200);
+        return drafted(response.json()).tokens.some((token) => token.actorId === "act_valen");
+      };
+      expect(await placed()).toBe(true);
+      change = () => { campaign().characterReviewPolicy = { mode: "required" } as never; };
+      expect(await placed()).toBe(false);
+      campaign().characterReviewPolicy = undefined;
+      change = () => { store.state.actors = store.state.actors.filter((actor) => actor.id !== "act_valen"); };
+      expect(await placed()).toBe(false);
+    } finally { await close(); }
+  });
+
+  it("stays quick when a caller asks for an enormous scene", async () => {
+    const { send, close } = table(design({ monsters: [{ id: "goblin-warrior", count: 24 }] }));
+    try {
+      const started = Date.now();
+      const response = await send("POST", "campaigns/camp_demo/ai/encounter-design", { prompt: "A bridge", sceneWidth: 1e12, sceneHeight: 1e12, gridSize: 0.001 });
+      expect(response.statusCode, response.body).toBe(200);
+      const result = response.json() as DesignResult;
+      expect(result.scene).toMatchObject({ width: 10_000, height: 10_000, gridSize: 10 });
+      expect(drafted(result).tokens).toHaveLength(24);
+      expect(Date.now() - started).toBeLessThan(5_000);
+
+      const cramped = await send("POST", "campaigns/camp_demo/ai/encounter-design", { prompt: "A bridge", sceneWidth: 100, sceneHeight: 100, gridSize: 200 });
+      expect(cramped.statusCode).toBe(400);
+      expect(cramped.json().message).toBe("gridSize must not be larger than the scene");
+      // One cell cannot hold two dozen goblins, so the scene grows until everyone it reports is on it.
+      const tight = (await send("POST", "campaigns/camp_demo/ai/encounter-design", { prompt: "A bridge", sceneWidth: 200, sceneHeight: 200, gridSize: 200 })).json() as DesignResult;
+      const { tokens } = drafted(tight);
+      expect(tokens).toHaveLength(24);
+      expect(new Set(tokens.map((token) => `${token.x},${token.y}`)).size).toBe(24);
+      expect(tokens.every((token) => Number(token.x) + 200 <= tight.scene.width && Number(token.y) + 200 <= tight.scene.height)).toBe(true);
+      expect(tight.scene.width * tight.scene.height).toBeLessThanOrEqual(200 * 200 * 64);
+    } finally { await close(); }
+  });
+
+  it("picks fitting monsters itself when the model names none", async () => {
+    const { send, close } = table(design({ monsters: [{ id: "nonsense" }] }));
+    try {
+      const result = (await send("POST", "campaigns/camp_demo/ai/encounter-design", { prompt: "Skeletons rise in the crypt", difficulty: "easy" })).json() as DesignResult;
+      expect(result.encounter.threats).toEqual([expect.objectContaining({ id: expect.stringContaining("skeleton") })]);
+      expect(drafted(result).tokens.length).toBeGreaterThan(0);
+    } finally { await close(); }
+  });
+
+  it("keeps a waiting draft usable in a restored backup and in a copy", async () => {
+    const { store, send, close } = table(design());
+    try {
+      const { proposal, scene } = (await send("POST", "campaigns/camp_demo/ai/encounter-design", { prompt: "A bridge" })).json() as DesignResult;
+      const archive = (await send("GET", "campaigns/camp_demo/export")).json();
+      const restored = await send("POST", "import/campaign", { archive });
+      expect(restored.statusCode, restored.body).toBe(200);
+      const copied = await send("POST", "import/campaign", { archive, regenerateIds: true });
+      expect(copied.statusCode, copied.body).toBe(200);
+
+      const copy = store.state.proposals.find((item) => item.title === proposal.title && item.campaignId !== "camp_demo")!;
+      const copiedScene = copy.changesJson.find((change) => change.entity === "scene")!.data;
+      expect(copiedScene.id).not.toBe(scene.id);
+      for (const id of [proposal.id, copy.id]) {
+        for (const action of ["approve", "apply"]) {
+          const response = await send("POST", `proposals/${id}/${action}`);
+          expect(response.statusCode, response.body).toBe(200);
+        }
+      }
+      expect(store.state.tokens.filter((token) => token.sceneId === copiedScene.id).length)
+        .toBe(store.state.tokens.filter((token) => token.sceneId === scene.id).length);
+      expect(store.state.tokens.some((token) => token.sceneId === copiedScene.id)).toBe(true);
+
+      // A token on a scene that neither the campaign nor the draft has is still refused.
+      archive.data.proposals.find((item: Proposal) => item.id === proposal.id).changesJson.find((change: { entity: string }) => change.entity === "token").data.sceneId = "scn_nowhere";
+      const broken = await send("POST", "import/campaign", { archive });
+      expect(broken.statusCode).toBe(400);
+      expect(broken.json().message).toContain("references missing scenes record scn_nowhere");
+    } finally { await close(); }
+  });
+
+  it("applies the draft at once in auto mode, only for people who may apply AI changes", async () => {
+    const { store, send, close } = table(design());
+    try {
+      const auto = (await send("POST", "campaigns/camp_demo/ai/encounter-design", { prompt: "A bridge", approvalMode: "auto" })).json() as DesignResult & { memory: { status: string } };
+      expect(auto.proposal.status).toBe("applied");
+      expect(auto.memory.status).toBe("approved");
+      expect(store.state.scenes.some((scene) => scene.id === auto.scene.id)).toBe(true);
+      const map = await send("POST", "campaigns/camp_demo/ai/generate-map-asset", { prompt: auto.design.mapPrompt, proposalId: auto.proposal.id, approvalMode: "auto" });
+      expect(map.statusCode, map.body).toBe(200);
+      expect(map.json()).toMatchObject({ proposalStatus: "applied", sceneId: auto.scene.id });
+      expect(store.state.scenes.find((scene) => scene.id === auto.scene.id)!.backgroundAssetId).toBe(map.json().assetId);
+      // The map was applied on its own, so taking the encounter back means taking the map back first.
+      for (const proposalId of [map.json().proposalId, auto.proposal.id]) {
+        const reverted = await send("POST", `proposals/${proposalId}/revert`);
+        expect(reverted.statusCode, reverted.body).toBe(200);
+      }
+      expect(store.state.scenes.some((scene) => scene.id === auto.scene.id)).toBe(false);
+
+      store.state.permissionGrants.push(createTimestamped("grant", {
+        campaignId: "camp_demo", subjectType: "user" as const, subjectId: "usr_demo_player",
+        permissions: ["ai.use" as const, "ai.proposeChanges" as const, "combat.manage" as const, "scene.create" as const, "actor.create" as const, "token.create" as const],
+      }));
+      const manual = (await send("POST", "campaigns/camp_demo/ai/encounter-design", { prompt: "A bridge", approvalMode: "auto" }, "usr_demo_player")).json() as DesignResult;
+      expect(manual.proposal.status).toBe("pending");
+    } finally { await close(); }
+  });
+
+  it("paints the map into the draft that is still waiting for review", async () => {
+    const { store, files, send, close } = table(design());
+    try {
+      const result = (await send("POST", "campaigns/camp_demo/ai/encounter-design", { prompt: "A bridge" })).json() as DesignResult;
+      const map = await send("POST", "campaigns/camp_demo/ai/generate-map-asset", { prompt: result.design.mapPrompt, proposalId: result.proposal.id });
+      expect(map.statusCode, map.body).toBe(200);
+      expect(map.json()).toMatchObject({ proposalId: result.proposal.id, proposalStatus: "pending", sceneId: result.scene.id });
+      expect(store.state.proposals).toHaveLength(1);
+      expect(files).toEqual(new Set([map.json().assetId]));
+      const { scenes, assets } = drafted({ ...result, proposal: store.state.proposals[0]! });
+      expect(assets).toHaveLength(1);
+      expect(scenes[0]).toMatchObject({ backgroundAssetId: map.json().assetId, metadata: { source: "ai_encounter_design" } });
+      await send("POST", `proposals/${result.proposal.id}/approve`);
+      const applied = await send("POST", `proposals/${result.proposal.id}/apply`);
+      expect(applied.statusCode, applied.body).toBe(200);
+      expect(store.state.scenes.find((scene) => scene.id === result.scene.id)!.backgroundAssetId).toBe(map.json().assetId);
+      expect((await send("POST", "campaigns/camp_demo/ai/generate-map-asset", { prompt: "A bridge", proposalId: "prop_missing" })).statusCode).toBe(404);
+    } finally { await close(); }
+  });
+
+  it("shows a drafted map to its reviewer, and only the file that belongs to it", async () => {
+    const { store, send, close } = table(design());
+    try {
+      const result = (await send("POST", "campaigns/camp_demo/ai/encounter-design", { prompt: "A bridge" })).json() as DesignResult;
+      const { assetId } = (await send("POST", "campaigns/camp_demo/ai/generate-map-asset", { prompt: "A bridge", proposalId: result.proposal.id })).json() as { assetId: string };
+      const link = await send("POST", `assets/${assetId}/delivery-url`);
+      expect(link.statusCode, link.body).toBe(200);
+      const path = new URL(link.json().url, "http://table").pathname + new URL(link.json().url, "http://table").search;
+      const image = await send("GET", path.replace("/api/v1/", ""), {}, "nobody");
+      expect(image.statusCode).toBe(200);
+      expect(image.rawPayload.equals(png)).toBe(true);
+      expect((await send("GET", `assets/${assetId}/blob`)).statusCode).toBe(404);
+      expect((await send("POST", `assets/${assetId}/delivery-url`, {}, "usr_demo_player")).statusCode).toBe(404);
+
+      const forged = store.state.proposals[0]!.changesJson.find((change) => change.entity === "asset")!.data as unknown as MapAsset;
+      forged.storage = { provider: "local", key: "camp_other/secret.png" };
+      expect((await send("POST", `assets/${assetId}/delivery-url`)).statusCode).toBe(404);
+      expect((await send("GET", path.replace("/api/v1/", ""), {}, "nobody")).statusCode).toBe(404);
+    } finally { await close(); }
+  });
+
+  it("applies the encounter and its map as one change", async () => {
+    const { store, send, close } = table(design());
+    try {
+      const result = (await send("POST", "campaigns/camp_demo/ai/encounter-design", { prompt: "A bridge" })).json() as DesignResult;
+      const map = (await send("POST", "campaigns/camp_demo/ai/generate-map-asset", { prompt: "A bridge", proposalId: result.proposal.id, approvalMode: "auto" })).json();
+      expect(map).toMatchObject({ proposalId: result.proposal.id, proposalStatus: "applied" });
+      expect(store.state.scenes.find((scene) => scene.id === result.scene.id)).toMatchObject({ backgroundAssetId: map.assetId });
+      expect((await send("POST", `proposals/${result.proposal.id}/revert`)).statusCode).toBe(200);
+      expect(store.state.scenes.some((scene) => scene.id === result.scene.id)).toBe(false);
+    } finally { await close(); }
+  });
+
+  it("still delivers the map when the draft is applied while it is being painted", async () => {
+    let finish!: () => void;
+    const { store, send, close } = table(design(), new Promise((resolve) => { finish = resolve; }));
+    try {
+      const result = (await send("POST", "campaigns/camp_demo/ai/encounter-design", { prompt: "A bridge" })).json() as DesignResult;
+      const painting = send("POST", "campaigns/camp_demo/ai/generate-map-asset", { prompt: "A bridge", proposalId: result.proposal.id });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      await send("POST", `proposals/${result.proposal.id}/approve`);
+      await send("POST", `proposals/${result.proposal.id}/apply`);
+      finish();
+      const map = (await painting).json();
+      expect(map).toMatchObject({ proposalStatus: "pending", sceneId: result.scene.id });
+      expect(map.proposalId).not.toBe(result.proposal.id);
+      expect(store.state.proposals.find((proposal) => proposal.id === map.proposalId)!.changesJson.map((change) => change.entity)).toEqual(["asset", "scene"]);
+    } finally { finish(); await close(); }
+  });
+
+  it("keeps the map with its scene when the draft is approved but not applied yet", async () => {
+    let finish!: () => void;
+    const { store, send, close } = table(design(), new Promise((resolve) => { finish = resolve; }));
+    try {
+      const result = (await send("POST", "campaigns/camp_demo/ai/encounter-design", { prompt: "A bridge" })).json() as DesignResult;
+      const painting = send("POST", "campaigns/camp_demo/ai/generate-map-asset", { prompt: "A bridge", proposalId: result.proposal.id });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      await send("POST", `proposals/${result.proposal.id}/approve`);
+      finish();
+      const map = (await painting).json();
+      expect(map).toMatchObject({ proposalStatus: "pending", sceneId: result.scene.id });
+      await send("POST", `proposals/${map.proposalId}/approve`);
+      const early = await send("POST", `proposals/${map.proposalId}/apply`);
+      expect(early.statusCode, early.body).toBeGreaterThanOrEqual(400);
+      expect((await send("POST", `proposals/${result.proposal.id}/apply`)).statusCode).toBe(200);
+      const applied = await send("POST", `proposals/${map.proposalId}/apply`);
+      expect(applied.statusCode, applied.body).toBe(200);
+      expect(store.state.scenes.find((scene) => scene.id === result.scene.id)).toMatchObject({ backgroundAssetId: map.assetId, metadata: { source: "ai_encounter_design" } });
+    } finally { finish(); await close(); }
+  });
+});

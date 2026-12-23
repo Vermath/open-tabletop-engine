@@ -15,6 +15,7 @@ import {
   validateReleaseGateEvidence,
   validateReleaseGateEvidenceSet,
 } from "./release-gate-evidence.mjs";
+import { releaseSmokeStages } from "./plan-release-smoke.mjs";
 import {
   appendBoundedOutput,
   boundedRedactedDiagnostic,
@@ -134,14 +135,15 @@ doesNotMatch(releaseWorkflow, /^\s*continue-on-error:/m);
 match(workflowStep("Install dependencies"), /run: pnpm install --frozen-lockfile/);
 const chromium = workflowStep("Install Playwright Chromium");
 // Desktop journeys open player browsers next to the Electron window.
-strictEqual(chromium.includes(`if: contains(fromJSON('["browser", "tables", "desktop", "local-play"]'), matrix.stage)`), true);
+strictEqual(chromium.includes(`if: contains(fromJSON('["browser", "browser-builds", "tables", "desktop", "local-play"]'), matrix.stage)`), true);
 match(chromium, /run: pnpm exec playwright install --with-deps chromium/);
 strictEqual(releaseWorkflow.match(/run: pnpm security:audit/g)?.length, 1);
 const failedBrowserSteps = [];
 for (const [stage, name, command, traceId] of [
   ["checks", "Run tests and cold builds", "pnpm release:smoke:checks"],
   ["audit", "Audit production dependencies", "pnpm security:audit"],
-  ["browser", "Run browser journeys", "pnpm e2e", "journeys"],
+  ["browser", "Run browser journeys", "pnpm e2e:journeys --shard=${{ matrix.shard }}", "journeys"],
+  ["browser-builds", "Run first run, demo, built app and call journeys", "pnpm e2e:builds", "builds"],
   ["crossbrowser", "Run ${{ matrix.engine }} journeys", "pnpm e2e:crossbrowser", "engines"],
   ["tables", "Run a full combat, reconnects and board measurements", "pnpm e2e:tables", "tables"],
   ["desktop", "Run desktop journeys", `xvfb-run -a -s "-screen 0 1536x1080x24" pnpm e2e:desktop`, "desktop"],
@@ -152,7 +154,7 @@ for (const [stage, name, command, traceId] of [
   ["runtime", "Run runtime and recovery checks", "pnpm release:smoke:runtime"],
   ["packages", "Verify packages and generate SBOMs", "pnpm release:smoke:packages"],
 ]) {
-  strictEqual(releaseWorkflow.includes(`stage: ${stage}\n`), true);
+  strictEqual(releaseSmokeStages.some((entry) => entry.stage === stage), true);
   const step = workflowStep(name);
   strictEqual(step.includes(`if: matrix.stage == '${stage}'`), true);
   strictEqual(step.includes(`run: ${command}\n`), true);
@@ -162,10 +164,11 @@ for (const [stage, name, command, traceId] of [
   }
 }
 
-match(releaseWorkflow, /name: pnpm release:smoke:offline\s+needs: stages\s+if: always\(\)/);
+match(releaseWorkflow, /name: pnpm release:smoke:offline\s+needs: \[plan, stages\]\s+if: always\(\)/);
 const aggregate = workflowStep("Require every stage to pass");
 match(aggregate, /STAGES_RESULT: \$\{\{ needs\.stages\.result \}\}/);
-match(aggregate, /run: test "\$STAGES_RESULT" = success/);
+match(aggregate, /test "\$PLAN_RESULT" = success/);
+match(aggregate, /then test "\$STAGES_RESULT" = skipped; else test "\$STAGES_RESULT" = success; fi/);
 
 const uploadEvidence = workflowStep("Upload release gate evidence");
 match(uploadEvidence, /steps\.checks\.outcome == 'success'/);
@@ -177,8 +180,8 @@ match(uploadEvidence, /if-no-files-found: error/);
 
 const uploadTraces = workflowStep("Upload failed browser traces");
 strictEqual(uploadTraces.includes(`if: failure() && (${failedBrowserSteps.join(" || ")})`), true);
-// Firefox and WebKit share a stage, so the engine keeps their artifact names apart.
-strictEqual(uploadTraces.includes("name: failed-${{ matrix.stage }}${{ matrix.engine && format('-{0}', matrix.engine) }}-traces\n"), true);
+// Some jobs share a stage, so each has its own artifact name.
+strictEqual(uploadTraces.includes("name: failed-${{ matrix.artifact }}-traces\n"), true);
 for (const output of ["test-results", "output", "artifacts/e2e"])
   strictEqual(uploadTraces.includes(`            ${output}/**/trace.zip\n`), true);
 strictEqual(uploadTraces.includes("retention-days: ${{ github.event_name == 'pull_request' && 1 || 7 }}"), true);
@@ -187,7 +190,7 @@ const issueAudit = workflowStep("Audit open release issues");
 match(issueAudit, /if: github\.event_name == 'push'/);
 match(issueAudit, /GH_TOKEN: \$\{\{ github\.token \}\}/);
 match(issueAudit, /run: node scripts\/check-v1-open-issues\.mjs/);
-strictEqual(releaseWorkflow.match(/GH_TOKEN:/g)?.length, 1);
+strictEqual(releaseWorkflow.match(/GH_TOKEN:/g)?.length, 2);
 
 const uploadSboms = workflowStep("Upload API service SBOM");
 match(uploadSboms, /steps\.packages\.outcome == 'success'/);

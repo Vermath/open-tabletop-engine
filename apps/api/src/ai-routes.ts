@@ -1,11 +1,11 @@
 /** AI threads, memory, recaps, encounter design and generated assets. */
 import {
-  aiCitationWarnings, type AiProvider, type AiProviderEvent, type AiProviderRequest, type AiToolDefinition,
+  aiCitationWarnings, type AiProvider, type AiProviderEvent, AiProviderModel, type AiProviderRequest, type AiToolDefinition,
   buildPermissionFilteredContext, filterPermissionFilteredContextByScopes, type PermissionFilteredContext,
   validateAiCitationClaims,
 } from "@open-tabletop/ai-core";
 import {
-  type AiContextScope, type AiMemoryFact, aiMemoryFactStatus, type AiSourceReference, type AiThread, type AiToolCall,
+  type Actor, type AiContextScope, type AiMemoryFact, aiMemoryFactStatus, type AiSourceReference, type AiThread, type AiToolCall,
   type CampaignSession, type ChatMessage, createEvent, createTimestamped, type Encounter, type EngineEvent, normalizeAiMemoryFact,
   nowIso, type PermissionName, type Proposal, type ProposalChange, proposalHistoryEntry, type Scene,
 } from "@open-tabletop/core";
@@ -13,7 +13,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { createHash } from "node:crypto";
 import { type AiEvaluationInput, aiEvaluationSnapshot, createAiEvaluationRun, ensureAiEvaluations } from "./ai-evaluations.js";
 import { retryFailedAiToolCalls } from "./ai-operations.js";
-import { agentModel, agentReasoningEffort, aiProviderRetryAttempts, codexAuthRequiredPayload, sendAiProviderFailure, sendAiSignInRequired } from "./ai-providers.js";
+import { agentReasoningEffort, aiModelForCampaign, aiProviderRetryAttempts, codexAuthRequiredPayload, sendAiProviderFailure, sendAiSignInRequired, serverAiModel } from "./ai-providers.js";
 import {
   aiProviderConfiguration, aiRetentionExpiresAt, annotateAiToolOutput, installationAiPolicy, normalizeAiCampaignPolicyInput, resolveEffectiveAiPolicy,
   validateAiContextScopes,
@@ -37,8 +37,12 @@ import { aiToolAvailableToCaller, aiToolPermissionSafe, executeAiTool, sendAiToo
 import {
   type AiToolExecutionResult, autoAppliedProposalIdFromToolOutput, failedToolOutput, isProposalToolOutput, isToolErrorOutput,
 } from "./ai-tool-results.js";
-import { finiteNumberFromUnknown } from "./app-values.js";
-import { canCampaign } from "./campaign-record-access.js";
+import { actorItems, canCampaign } from "./campaign-record-access.js";
+import { dndCharacterIsApproved } from "./dnd-character-review.js";
+import {
+  castEncounter, encounterDesignPlan, encounterDesignProviderPrompt, encounterProposalChanges, encounterSceneSize,
+  localEncounterDesign, parseStructuredEncounterDesign,
+} from "./encounter-design.js";
 import { normalizeOperatorTargetSetHash } from "./operator-mutation.js";
 import { proposalIdsFromAiEvents } from "./proposal-changes.js";
 import {
@@ -50,11 +54,11 @@ import { type AiMemoryPatchBody, normalizeAiMemoryPatch } from "./request-patche
 import { requireExpectedRevision } from "./resource-revision.js";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
 import { badRequest, conflict, forbidden, notFound } from "./route-errors.js";
-import { isRecord, normalizeBoundedText, normalizeNonEmptyString, opaqueHeaderText, optionalJsonObjectBody } from "./route-input.js";
+import { isRecord, normalizeBoundedText, normalizeNonEmptyString, numberFromRecord, opaqueHeaderText, optionalJsonObjectBody } from "./route-input.js";
 import { appendServerAuditLog } from "./server-audit.js";
 import {
-  defaultMemoryExtractionSource, encounterDesignProviderPrompt, extractedMemoryText, formatGmSessionRecap, formatNextSessionPrep,
-  localEncounterDesign, localSessionRecap, parseStructuredEncounterDesign, parseStructuredSessionRecap,
+  defaultMemoryExtractionSource, extractedMemoryText, formatGmSessionRecap, formatNextSessionPrep,
+  localSessionRecap, parseStructuredSessionRecap,
   sessionRecapMemoryCandidates, sessionRecapPrompt, sessionRecapSource, sessionWorldId,
 } from "./session-recap.js";
 import { hashStableJson } from "./stable-json.js";
@@ -76,6 +80,38 @@ export function registerAiRoutes(
   app: FastifyInstance,
   { store, aiProvider, broadcast, durableMutations, broadcastAiThreadState, activeAiThreadIds, aiToolRuntime }: AiRouteDependencies,
 ): void {
+  /** `approvalMode: "auto"` applies the finished draft at once, for people who may apply AI changes themselves. */
+  const wantsAutoApproval = (campaignId: string, userId: string, body: unknown): boolean =>
+    isRecord(body) && body.approvalMode === "auto" && canCampaign(store, userId, campaignId, "ai.applyChanges");
+
+  /** Applies a draft that was just stored. A draft that cannot be applied stays pending, so nothing is lost. */
+  const autoApplyDraft = (proposal: Proposal, userId: string): Proposal => {
+    autoApplyAiThreadProposal(store, aiToolRuntime, proposal.campaignId, userId, proposal.id);
+    return store.state.proposals.find((item) => item.id === proposal.id) ?? proposal;
+  };
+
+  const approveMemory = (memoryId: string, userId: string): AiMemoryFact | undefined => {
+    const memory = store.state.aiMemory.find((item) => item.id === memoryId);
+    if (!memory) return undefined;
+    const approvedAt = nowIso();
+    Object.assign(memory, { status: "approved", approvedByUserId: userId, approvedAt, updatedAt: approvedAt });
+    appendServerAuditLog(store, userId, { campaignId: memory.campaignId, action: "ai.memory.approve", targetType: "ai_memory", targetId: memory.id, after: normalizeAiMemoryFact(memory) });
+    broadcast(createEvent({ campaignId: memory.campaignId, type: "ai.memory.approved", actorUserId: userId, targetId: memory.id, payload: normalizeAiMemoryFact(memory) }));
+    return memory;
+  };
+
+  const campaignFor = (campaignId: string) => store.state.campaigns.find((item) => item.id === campaignId);
+
+  // The list belongs to the provider's one account, so everyone who opens a panel shares a recent answer.
+  let recentModels: { at: number; models: Promise<AiProviderModel[]> } | undefined;
+  const providerModels = async (): Promise<AiProviderModel[]> => {
+    if (recentModels && Date.now() - recentModels.at < 60_000) return recentModels.models;
+    const recent = { at: Date.now(), models: aiProvider.listModels?.() ?? Promise.resolve([]) };
+    recentModels = recent;
+    recent.models.catch(() => { if (recentModels === recent) recentModels = undefined; });
+    return recent.models;
+  };
+
   app.get<{ Params: { campaignId: string } }>("/api/v1/campaigns/:campaignId/ai/policy", async (request, reply) => {
     const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "campaign.read");
     if (allowed !== true) return allowed;
@@ -94,6 +130,26 @@ export function registerAiRoutes(
       request.log.warn({ err: error }, "AI provider sign-in check failed");
       return reply.code(502).send({ error: "ai_provider_failed", message: "The AI provider could not be reached." });
     }
+  });
+
+  app.get<{ Params: { campaignId: string } }>("/api/v1/campaigns/:campaignId/ai/models", async (request, reply) => {
+    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "ai.use");
+    if (allowed !== true) return allowed;
+    const campaign = campaignFor(request.params.campaignId);
+    if (!campaign) return notFound(reply, "Campaign not found");
+    let models: AiProviderModel[];
+    try {
+      models = await providerModels();
+    } catch (error) {
+      request.log.warn({ err: error }, "AI model list failed");
+      return reply.code(502).send({ error: "ai_provider_failed", message: "The AI provider could not be reached." });
+    }
+    const selected = models.find((model) => model.id === campaign.aiModel)?.id;
+    return {
+      models,
+      selectedModel: campaign.aiModel ?? null,
+      activeModel: selected ?? serverAiModel() ?? models.find((model) => model.isDefault)?.id ?? null,
+    };
   });
 
   app.patch<{ Params: { campaignId: string }; Body: unknown }>("/api/v1/campaigns/:campaignId/ai/policy", async (request, reply) => {
@@ -396,7 +452,7 @@ export function registerAiRoutes(
       tools: providerTools,
       context,
       surface,
-      model: request.body?.model?.trim() || (surface === "agent_panel" ? agentModel() : undefined),
+      ...(request.body?.model?.trim() ? { model: request.body.model.trim() } : aiModelForCampaign(campaignFor(thread.campaignId))),
       reasoningEffort: request.body?.reasoningEffort ? agentReasoningEffort(request.body.reasoningEffort) : surface === "agent_panel" ? agentReasoningEffort() : undefined,
       signal: turnAbortController.signal,
       executeTool: async (toolName, input) => {
@@ -722,7 +778,7 @@ export function registerAiRoutes(
     let providerOutput = "";
     const events: AiProviderEvent[] = [];
     try {
-      for await (const event of aiProvider.stream({ threadId: thread.id, messages: [{ role: "user", content: prompt }], tools: [], context, signal: providerSignal, providerLoginAllowed: isServerAdminUser(store, userId) })) {
+      for await (const event of aiProvider.stream({ threadId: thread.id, messages: [{ role: "user", content: prompt }], tools: [], context, ...aiModelForCampaign(campaignFor(request.params.campaignId)), signal: providerSignal, providerLoginAllowed: isServerAdminUser(store, userId) })) {
         events.push(event);
         if (event.type === "usage.reported") {
           mergeAiUsage(thread, event.usage);
@@ -778,6 +834,7 @@ export function registerAiRoutes(
         appendServerAuditLog(store, userId, { campaignId: memory.campaignId, action: "ai.memory.create", targetType: "ai_memory", targetId: memory.id, after: memory });
       }
       broadcast(createEvent({ campaignId: memory.campaignId, type: "ai.memory.created", actorUserId: userId, targetId: memory.id, payload: memory }));
+      if (!workerExecution && wantsAutoApproval(memory.campaignId, userId, body)) approveMemory(memory.id, userId);
     });
     broadcastAiThreadState(thread, "ai.thread.updated");
     if (commitFailure) {
@@ -999,7 +1056,7 @@ export function registerAiRoutes(
       completeAiThread(thread, startedAtMs, 0, events.length, 0);
     } else {
       try {
-        for await (const event of aiProvider.stream({ threadId: thread.id, messages: [{ role: "user", content: prompt }], tools: [], context, signal: providerSignal, providerLoginAllowed: isServerAdminUser(store, userId) })) {
+        for await (const event of aiProvider.stream({ threadId: thread.id, messages: [{ role: "user", content: prompt }], tools: [], context, ...aiModelForCampaign(campaignFor(request.params.campaignId)), signal: providerSignal, providerLoginAllowed: isServerAdminUser(store, userId) })) {
           events.push(event);
           if (event.type === "usage.reported") mergeAiUsage(thread, event.usage);
           if (event.type === "message.delta") providerOutput += event.delta;
@@ -1069,6 +1126,10 @@ export function registerAiRoutes(
       for (const memory of memoryCandidates) {
         broadcast(createEvent({ campaignId: memory.campaignId, type: "ai.memory.created", actorUserId: userId, targetId: memory.id, payload: memory }));
       }
+      if (!workerExecution && wantsAutoApproval(request.params.campaignId, userId, request.body)) {
+        proposal = autoApplyDraft(proposal, userId);
+        memoryCandidates = memoryCandidates.map((memory) => approveMemory(memory.id, userId) ?? memory);
+      }
     });
     broadcastAiThreadState(thread, "ai.thread.updated");
     if (commitFailure) {
@@ -1080,7 +1141,7 @@ export function registerAiRoutes(
   });
 
   app.post<{ Params: { campaignId: string }; Body: { prompt?: unknown; difficulty?: unknown; sceneName?: unknown; sceneWidth?: unknown; sceneHeight?: unknown; gridSize?: unknown; worldId?: unknown; partyActorIds?: unknown; expectedUpdatedAt?: unknown } }>("/api/v1/campaigns/:campaignId/ai/encounter-design", async (request, reply) => {
-    const encounterDesignPermissions: PermissionName[] = ["ai.proposeChanges", "combat.manage", "scene.create"];
+    const encounterDesignPermissions: PermissionName[] = ["ai.proposeChanges", "combat.manage", "scene.create", "actor.create", "token.create"];
     for (const permission of encounterDesignPermissions) {
       const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, permission);
       if (allowed !== true) return allowed;
@@ -1097,11 +1158,17 @@ export function registerAiRoutes(
     if (request.body.partyActorIds !== undefined && (!Array.isArray(request.body.partyActorIds) || partyActorIds.length !== request.body.partyActorIds.length)) {
       return badRequest(reply, "partyActorIds must contain unique non-empty strings");
     }
+    const sceneWidth = numberFromRecord(request.body, "sceneWidth", 100, 10_000);
+    const sceneHeight = numberFromRecord(request.body, "sceneHeight", 100, 10_000);
+    const gridSize = numberFromRecord(request.body, "gridSize", 10, 200);
+    // Generated scenes are always larger than the biggest cell, so only a requested side can be too small.
+    if (gridSize && gridSize > Math.min(sceneWidth ?? gridSize, sceneHeight ?? gridSize)) return badRequest(reply, "gridSize must not be larger than the scene");
     const userId = currentUserId(store, request.headers)!;
     const startedAtMs = Date.now();
     const startedAt = new Date(startedAtMs).toISOString();
     let context!: PermissionFilteredContext;
     let providerPrompt = "";
+    let brief!: Parameters<typeof localEncounterDesign>[0];
     let thread!: AiThread;
     let preparationReply: FastifyReply | undefined;
     let preparationFailure: { statusCode: number; body: Record<string, unknown> } | undefined;
@@ -1137,7 +1204,11 @@ export function registerAiRoutes(
         return;
       }
       context = governedContext.context;
-      providerPrompt = encounterDesignProviderPrompt(store, request.params.campaignId, promptText, difficulty, partyActorIds);
+      const characters = store.state.actors.filter((actor) => actor.campaignId === campaign.id && (partyActorIds.length ? partyActorIds.includes(actor.id) : actor.type === "character"));
+      brief = { prompt: promptText, difficulty, sceneName: normalizeBoundedText(request.body.sceneName, 160), systemId: campaign.defaultSystemId, party: structuredClone(characters) };
+      // The provider learns only about characters its context may include. The local plan still counts everyone.
+      const sharedActorIds = new Set(context.actors?.map((actor) => actor.id));
+      providerPrompt = encounterDesignProviderPrompt({ ...brief, party: brief.party.filter((actor) => sharedActorIds.has(actor.id)) });
       thread = createTimestamped("thr", { campaignId: request.params.campaignId, userId, provider: aiProvider.id, title: "Encounter Design", prompt: providerPrompt, status: "running" as const, startedAt, sources: [...(context.sources ?? [])], citations: [], citationWarnings: [], contextScopes: [...governedContext.policy.contextScopes], policyRevision: governedContext.policy.campaign.revision, retentionExpiresAt: aiRetentionExpiresAt(startedAt, governedContext.policy.retentionDays), retryAttempts: 0, eventCount: 0, toolCallCount: 0, usage: createInitialAiUsage(providerPrompt, context) });
       persistAiThreadSnapshot(store, thread);
     });
@@ -1150,7 +1221,7 @@ export function registerAiRoutes(
     const events: AiProviderEvent[] = [];
     const fallbackUsed = aiProvider.id === "unavailable-ai-provider";
     if (fallbackUsed) {
-      providerOutput = JSON.stringify(localEncounterDesign(promptText, difficulty, normalizeBoundedText(request.body.sceneName, 160)));
+      providerOutput = JSON.stringify(localEncounterDesign(brief));
       const fallbackEvent: AiProviderEvent = { type: "message.completed", content: providerOutput };
       events.push(fallbackEvent);
       thread.provider = "local-structured-fallback";
@@ -1159,7 +1230,7 @@ export function registerAiRoutes(
       completeAiThread(thread, startedAtMs, 0, events.length, 0);
     } else {
       try {
-        for await (const event of aiProvider.stream({ threadId: thread.id, messages: [{ role: "user", content: providerPrompt }], tools: [], context, signal: providerSignal, providerLoginAllowed: isServerAdminUser(store, userId) })) {
+        for await (const event of aiProvider.stream({ threadId: thread.id, messages: [{ role: "user", content: providerPrompt }], tools: [], context, ...aiModelForCampaign(campaignFor(request.params.campaignId)), signal: providerSignal, providerLoginAllowed: isServerAdminUser(store, userId) })) {
           events.push(event);
           if (event.type === "usage.reported") mergeAiUsage(thread, event.usage);
           if (event.type === "message.delta") providerOutput += event.delta;
@@ -1184,7 +1255,8 @@ export function registerAiRoutes(
         return sendAiProviderFailure(reply, error, thread, events);
       }
     }
-    const design = parseStructuredEncounterDesign(providerOutput, { prompt: promptText, difficulty, sceneName: normalizeBoundedText(request.body.sceneName, 160) });
+    const design = parseStructuredEncounterDesign(providerOutput, brief);
+    const plan = encounterDesignPlan(brief.systemId, brief.party, design.monsters);
     let encounter!: Encounter;
     let scene!: Scene;
     let proposal!: Proposal;
@@ -1212,10 +1284,18 @@ export function registerAiRoutes(
         return;
       }
       persistAiThreadSnapshot(store, thread);
-      encounter = createTimestamped("enc", { campaignId: request.params.campaignId, worldId, name: design.name, summary: design.summary, tokenIds: [], difficulty: design.difficulty }) satisfies Encounter;
-      scene = createAiEncounterScene({ state: store.state, campaignId: request.params.campaignId, encounterId: encounter.id, encounterName: encounter.name, summary: design.summary, name: design.sceneName, width: finiteNumberFromUnknown(request.body.sceneWidth), height: finiteNumberFromUnknown(request.body.sceneHeight), gridSize: finiteNumberFromUnknown(request.body.gridSize) });
+      encounter = createTimestamped("enc", { campaignId: request.params.campaignId, worldId, name: design.name, summary: design.summary, tokenIds: [], difficulty: design.difficulty, systemId: brief.systemId, partyActorIds, threats: design.monsters }) satisfies Encounter;
+      const sceneSize = encounterSceneSize(design);
+      scene = createAiEncounterScene({ state: store.state, campaignId: request.params.campaignId, encounterId: encounter.id, encounterName: encounter.name, summary: design.summary, name: design.sceneName, width: sceneWidth ?? sceneSize.width, height: sceneHeight ?? sceneSize.height, gridSize });
       scene.worldId = worldId;
       scene.metadata = { ...scene.metadata, objectives: design.objectives, complications: design.complications, aiThreadId: thread.id, partyActorIds };
+      const campaign = campaignFor(request.params.campaignId)!;
+      // Read again: a character may have been removed or lost its approval while the model was working.
+      const party = store.state.actors.filter((actor) => actor.campaignId === campaign.id && partyActorIds.includes(actor.id) && dndCharacterIsApproved(campaign, actor, actorItems(store, actor)));
+      const cast = castEncounter({
+        campaignId: campaign.id, userId, systemId: brief.systemId, scene, monsters: design.monsters, party,
+      });
+      encounter.tokenIds = cast.tokens.filter((token) => token.disposition === "hostile").map((token) => token.id);
       proposal = createTimestamped("prop", {
         campaignId: request.params.campaignId,
         createdByUserId: userId,
@@ -1224,11 +1304,8 @@ export function registerAiRoutes(
         title: `Encounter: ${encounter.name}`,
         summary: `Drafted ${encounter.difficulty} encounter and prep scene ${scene.name}: ${encounter.summary}`.slice(0, 500),
         status: "pending" as const,
-        changesJson: [
-          { entity: "encounter" as const, action: "create" as const, data: { ...encounter } },
-          { entity: "scene" as const, action: "create" as const, data: { ...scene } },
-        ],
-        diffJson: { tokenIds: [], sceneId: scene.id, worldId, partyActorIds, objectives: design.objectives, complications: design.complications },
+        changesJson: encounterProposalChanges(encounter, scene, cast),
+        diffJson: { tokenIds: cast.tokens.map((token) => token.id), sceneId: scene.id, worldId, partyActorIds, objectives: design.objectives, complications: design.complications },
         approvalRequired: true,
       });
       proposal.history = [proposalHistoryEntry({ action: "created", status: "pending", at: proposal.createdAt, actorUserId: userId, actorType: "ai", auditAction: "ai.proposal.created" })];
@@ -1237,6 +1314,10 @@ export function registerAiRoutes(
       store.state.aiMemory.push(memory);
       broadcast(createEvent({ campaignId: proposal.campaignId, type: "ai.proposal.created", targetId: proposal.id, payload: proposal }));
       broadcast(createEvent({ campaignId: memory.campaignId, type: "ai.memory.created", actorUserId: userId, targetId: memory.id, payload: memory }));
+      if (wantsAutoApproval(memory.campaignId, userId, request.body)) {
+        proposal = autoApplyDraft(proposal, userId);
+        memory = approveMemory(memory.id, userId) ?? memory;
+      }
     });
     broadcastAiThreadState(thread, "ai.thread.updated");
     if (commitFailure) {
@@ -1244,7 +1325,7 @@ export function registerAiRoutes(
       return reply.code(commitFailure.statusCode).send({ ...commitFailure.body, thread, events });
     }
     activeAiThreadIds.delete(thread.id);
-    return { proposal, encounter, scene, memory, thread, design, providerOutput, events, fallbackUsed };
+    return { proposal, encounter, scene, memory, thread, design, plan, providerOutput, events, fallbackUsed };
   });
 
   async function executeAiAssetProposalRoute(request: FastifyRequest<{ Params: { campaignId: string }; Body: unknown }>, reply: FastifyReply, toolName: "generate_map_asset" | "generate_token_asset"): Promise<FastifyReply | unknown> {
@@ -1290,7 +1371,7 @@ export function registerAiRoutes(
       if (policyFailure) throw new Error(String(policyFailure.body.message ?? "AI policy changed before the asset proposal could commit"));
       return operation();
     });
-    const { expectedUpdatedAt: _expectedUpdatedAt, ...toolInput } = body;
+    const { expectedUpdatedAt: _expectedUpdatedAt, approvalMode: _approvalMode, ...toolInput } = body;
     const result = await executeAiTool(
       createAiThreadTools(),
       toolName,
@@ -1309,9 +1390,12 @@ export function registerAiRoutes(
     let proposal: Proposal | undefined;
     await runPhasedAiMutation(request, store, durableMutations, () => {
       if (isProposalToolOutput(output)) proposal = store.state.proposals.find((item) => item.id === output.proposalId);
-      if (proposal) broadcast(createEvent({ campaignId: proposal.campaignId, type: "ai.proposal.created", targetId: proposal.id, payload: proposal }));
+      if (!proposal) return;
+      // Art added to a draft that was already there is a revision, not a new draft.
+      if (proposal.id !== body.proposalId) broadcast(createEvent({ campaignId: proposal.campaignId, type: "ai.proposal.created", targetId: proposal.id, payload: proposal }));
+      if (wantsAutoApproval(proposal.campaignId, userId, body)) proposal = autoApplyDraft(proposal, userId);
     });
-    return output;
+    return proposal ? { ...(output as Record<string, unknown>), proposalStatus: proposal.status } : output;
   }
 
   app.post<{ Params: { campaignId: string }; Body: unknown }>("/api/v1/campaigns/:campaignId/ai/generate-map-asset", async (request, reply) => executeAiAssetProposalRoute(request, reply, "generate_map_asset"));

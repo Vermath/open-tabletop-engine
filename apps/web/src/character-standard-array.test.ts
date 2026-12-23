@@ -2,7 +2,8 @@ import { resolve } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CharacterCreatorScores } from "./character-creator-scores.js";
-import { initialScoreChoices } from "./character-score-state.js";
+import { initialScoreChoices, selectedScores } from "./character-score-state.js";
+import { CharacterSheetPreview } from "./character-sheet-preview.js";
 import { describe, expect, it } from "vitest";
 import {
   dnd5eCreatorAbilities,
@@ -51,7 +52,13 @@ describe("character creator standard array", () => {
     for (const ability of ["Strength", "Dexterity", "Constitution", "Intelligence", "Wisdom", "Charisma"]) {
       expect(html).toContain(`aria-label="${ability} standard array score"`);
     }
-    expect(source).toContain('aria-label="Final ability score preview"');
+    const sheet = renderToStaticMarkup(createElement(CharacterSheetPreview, {
+      identity: { name: "", title: "Level 1 Fighter", skills: [], languages: [], features: [], spells: [], gold: 0,
+        abilities: previewCreatorAbilityScores(selectedScores("standard-array", initialScoreChoices())!, { strength: 2 }) },
+      suggested: false, onReview: () => undefined
+    }));
+    expect(sheet).toContain('aria-label="Final ability score preview"');
+    expect(sheet).toMatch(/Strength<\/dt><dd><strong>\+3<\/strong> <span>17/);
   });
 });
 

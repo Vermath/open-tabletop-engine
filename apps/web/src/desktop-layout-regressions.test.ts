@@ -195,9 +195,8 @@ describe("desktop layout regressions", () => {
     expect(appSource).toContain('visible: canManageArchives');
     expect(appSource).toContain('{ id: "manage", label: accountOnlyManageMode ? "Account" : "Manage"');
     expect(appSource).toContain('const activeManageCategory = visibleManageCategories.some((category) => category.id === manageCategory) ? manageCategory : (visibleManageCategories[0]?.id ?? "account");');
-    expect(appSource).toContain('canDraftEncounter={hasPermission("ai.proposeChanges") && hasPermission("combat.manage") && hasPermission("scene.create")}');
-    expect(appSource).toContain('canRecapSession={hasPermission("ai.proposeChanges") && hasPermission("journal.create")}');
-    expect(aiPanelSource).toContain('disabled={!providerActionAvailable(props.canRecapSession)}');
+    expect(appSource).toContain('encounter: (["ai.proposeChanges", "combat.manage", "scene.create", "actor.create", "token.create"] as const).every(hasPermission)');
+    expect(appSource).toContain('recap: hasPermission("ai.proposeChanges") && hasPermission("journal.create"),');
   });
 
   it("keeps prep header controls readable instead of turning filters into a tiny scrollbox", () => {
@@ -251,7 +250,7 @@ describe("desktop layout regressions", () => {
     expect(boardShortcutSource).toContain('if (key === "f") return "focus";');
     expect(appSource).toContain('if (action === "focus") toggleTableFocusMode();');
     expect(stylesSource).toContain('.table-area:has(.map-layer-dock[data-collapsed="true"]) {\n    grid-template-areas: "map";');
-    expect(stylesSource).toContain('.table-area:has(.map-layer-dock[data-collapsed="true"]) .table-tool-panel[aria-label="Canvas asset picker"] {\n    right: auto;\n    left: 88px;');
+    expect(stylesSource).toContain('.table-area:has(.map-layer-dock[data-collapsed="true"]) .table-tool-panel[aria-label="Canvas asset picker"] {\n    right: auto;\n    left: 112px;');
     expect(stylesSource).toContain('.shell[data-table-focus="true"] {\n    grid-template-columns: 0 minmax(0, 1fr);');
     expect(stylesSource).toContain('.shell[data-table-focus="true"] .inspector {\n    display: none;');
   });
@@ -307,16 +306,9 @@ describe("desktop layout regressions", () => {
     expect(stylesSource).toContain(".manage-card-grid > .manage-scene-filter-panel .button-row .ghost-button {\n  flex: 0 0 auto;\n  min-width: max-content;");
   });
 
-  it("prioritizes AI asset generation controls when an asset intent is selected", () => {
-    expect(aiPanelSource).toContain('const activeIntentClass = activeIntent === "tokenBatch" ? "token-batch" : activeIntent === "selectedToken" ? "selected-token" : activeIntent;');
-    expect(aiPanelSource).toContain("ai-create-workflow ai-create-intent-${activeIntentClass}");
-    expect(aiPanelSource).toContain('className="ai-asset-task ai-map-asset-task"');
-    expect(aiPanelSource).toContain('className="ai-asset-task ai-token-asset-task"');
+  it("gives form fields a readable height", () => {
     expect(stylesSource).toContain(".ai-field select {\n  width: 100%;\n  min-height: 36px;");
     expect(stylesSource).toContain(".admin-form-grid input,\n.admin-form-grid select {\n  width: 100%;\n  min-height: 36px;\n  padding: 0 9px;\n  border: 1px solid var(--line);\n  border-radius: var(--radius-s);");
-    expect(stylesSource).toContain("@media (min-width: 1181px) {\n  .ai-create-workflow.ai-create-intent-map > .ai-assets-panel,");
-    expect(stylesSource).toContain(".ai-create-workflow.ai-create-intent-map > .ai-assets-panel,\n.ai-create-workflow.ai-create-intent-token-batch > .ai-assets-panel,\n.ai-create-workflow.ai-create-intent-selected-token > .ai-assets-panel {\n  order: -1;");
-    expect(stylesSource).toContain(".ai-create-workflow.ai-create-intent-token-batch .ai-token-asset-task,\n.ai-create-workflow.ai-create-intent-selected-token .ai-token-asset-task {\n  order: -1;");
   });
 
   it("keeps mobile token creation and map controls inside the viewport", () => {
@@ -376,12 +368,8 @@ describe("desktop layout regressions", () => {
     expect(stylesSource).toContain(".map-layer-dock .map-layer-stack {\n    max-height: min(220px, calc(100% - 104px));");
   });
 
-  it("keeps mobile AI workspace tabs readable instead of clipping tab labels", () => {
-    expect(stylesSource).toContain(".ai-view-tabs {\n    grid-template-columns: repeat(2, minmax(0, 1fr));");
-    expect(stylesSource).toContain(".ai-view-tabs .tab {\n    justify-content: flex-start;\n    min-height: 38px;");
+  it("keeps the end of AI Studio clear of the mobile navigation", () => {
     expect(stylesSource).toContain(".rail-play + .workspace .ai-studio-stage {\n    padding-bottom: 80px;\n    scroll-padding-bottom: 80px;");
-    expect(stylesSource).toContain(".rail-play + .workspace .ai-intent-card {\n    grid-template-columns: 24px minmax(0, 1fr);\n    min-height: 42px;");
-    expect(stylesSource).toContain(".rail-play + .workspace .ai-intent-card small {\n    display: none;");
   });
 
   it("keeps small board token initials legible instead of clipping into one-letter ellipses", () => {
@@ -487,20 +475,11 @@ describe("desktop layout regressions", () => {
     expect(appSource).toContain("selectCampaign: switchCampaign,");
   });
 
-  it("synchronously deduplicates paid AI generation jobs", () => {
-    expect(appSource).toContain('const aiGenerationLocksRef = useRef<Set<"map" | "token">>(new Set());');
-    expect(appSource).toContain('const lock = job.kind === "map" ? "map" : "token";');
-    expect(appSource).toContain("if (aiGenerationLocksRef.current.has(lock)) return;");
-    expect(appSource).toContain("aiGenerationLocksRef.current.add(lock);");
-    expect(appSource).toContain("aiGenerationLocksRef.current.delete(lock);");
-  });
-
   it("aborts non-agent AI work and suppresses late UI updates after workspace switches", () => {
     expect(requestsSource).toContain("const workspaceAbortControllersRef = useRef<Set<AbortController>>(new Set());");
     expect(appSource).toContain("function cancelWorkspaceBoundRequestsForChange()");
     expect(requestsSource).toContain("for (const controller of workspaceAbortControllersRef.current) controller.abort();");
-    expect(appSource).toContain("aiGenerationLocksRef.current.clear();");
-    expect(appSource).toContain("setAiGenerationJobs([]);");
+    expect(appSource).toContain("aiStudio.reset();");
     expect(appSource).toContain("if (!workspaceBoundRequestIsCurrent(request)) return;");
     expect(appSource).toContain("{ signal: request.controller.signal }");
     expect(appSource).toContain('runWorkspaceBoundAiRequest("AI thread replay"');
@@ -542,8 +521,8 @@ describe("desktop layout regressions", () => {
   });
 
   it("replaces failed generated-asset images with the preview fallback", () => {
-    expect(aiPanelSource).toContain("setPreviewFailed(true);\n            setDeliveryUrl(undefined);");
-    expect(aiPanelSource).toContain('previewFailed ? "Preview unavailable" : "Preparing preview"');
+    expect(readUiSource(resolve(__dirname, "proposal-asset-preview.tsx"), "utf8")).toContain("setPreviewFailed(true);\n            setDeliveryUrl(undefined);");
+    expect(readUiSource(resolve(__dirname, "proposal-asset-preview.tsx"), "utf8")).toContain('previewFailed ? "Preview unavailable" : "Preparing preview"');
   });
 
   it("supports clearing AI Agent conversation context", () => {

@@ -1,0 +1,231 @@
+import type { AiMemoryFact, Proposal } from "@open-tabletop/core";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { AiStudioCreate, type AiStudioCreateProps } from "./ai-studio-create.js";
+import * as api from "./api.js";
+import { createBlankCanvasDemoSnapshot } from "./blank-canvas-demo.js";
+import { useAiStudio, type AiStudio } from "./use-ai-studio.js";
+import type { WorkspaceBoundRequest } from "./workspace-bound-action.js";
+
+// Retain the hook state between renders, as the open application does.
+const hooks = vi.hoisted(() => ({ index: 0, values: [] as unknown[], live: false }));
+vi.mock("react", async () => {
+  const react = await vi.importActual<typeof import("react")>("react");
+  const useRef = (current: unknown) => hooks.live ? hooks.values[hooks.index++] ??= { current } : react.useRef(current);
+  function useState(initial: unknown) {
+    if (!hooks.live) return react.useState(initial);
+    const slot = useRef(initial) as { current: unknown };
+    return [slot.current, (value: unknown) => { slot.current = typeof value === "function" ? value(slot.current) : value; }];
+  }
+  return { ...react, useState, useRef };
+});
+
+const campaignId = "camp_demo";
+const proposal = (status: Proposal["status"] = "pending", id = "prop_1") => ({ id, campaignId, title: "Encounter: Bridge", summary: "Trolls", status, changesJson: [], createdAt: "", updatedAt: "1" }) as unknown as Proposal;
+const draft = {
+  proposal: proposal(), scene: { id: "scn_new", name: "Old bridge" }, encounter: { name: "Bridge toll", summary: "A troll wants gold." },
+  design: { mapPrompt: "A rope bridge", objectives: ["Cross"], monsters: [{ id: "troll", count: 2 }] }, plan: { difficulty: "hard", threats: [{ id: "troll", name: "Troll", count: 2 }] }, memory: { id: "mem_1", updatedAt: "2" },
+};
+const request = { prompt: "A bridge", difficulty: "standard" as const, partyActorIds: ["act_1"], withMap: true };
+
+function table(options: { auto?: boolean } = {}) {
+  hooks.values = [];
+  const snapshot = createBlankCanvasDemoSnapshot();
+  snapshot.campaigns = [{ ...snapshot.campaigns[0]!, id: campaignId, updatedAt: "first" }];
+  const snapshotRef = { current: snapshot };
+  const open = new Set<WorkspaceBoundRequest>();
+  const handle = vi.fn<(error: unknown, resume: () => void) => boolean>(() => false);
+  const announce = vi.fn();
+  const approveAndApply = vi.fn(async (item: Proposal) => { item.status = "applied"; });
+  const reload = vi.fn(async () => {
+    snapshotRef.current.campaigns[0]!.updatedAt = "second";
+    snapshotRef.current.proposals = [draft.proposal];
+  });
+  const render = () => {
+    hooks.index = 0;
+    hooks.live = true;
+    try {
+      return useAiStudio({
+        autoApprove: options.auto ?? false, snapshotRef, aiSignIn: { handle }, announce, approveAndApply, reload,
+        begin: () => { const item = { campaignId, userId: "gm", campaignUpdatedAt: "first", controller: new AbortController() }; open.add(item); return item; },
+        finish: (item) => { open.delete(item); }, isCurrent: (item) => !item.controller.signal.aborted,
+      });
+    } finally { hooks.live = false; }
+  };
+  const post = vi.spyOn(api, "apiPost");
+  const sent = () => post.mock.calls.map(([path, body]) => [path.split("/ai/")[1], body] as [string, Record<string, unknown>]);
+  render();
+  return { render, post, sent, handle, announce, approveAndApply, reload, open };
+}
+
+afterEach(() => { vi.restoreAllMocks(); draft.proposal = proposal(); });
+
+describe("AI Studio jobs", () => {
+  it("shows each step, then the finished encounter with its map in the same draft", async () => {
+    const studio = table();
+    let finishMap!: (value: unknown) => void;
+    studio.post.mockResolvedValueOnce(draft).mockReturnValueOnce(new Promise((resolve) => { finishMap = resolve; }));
+    const work = studio.render().draftEncounter(request);
+    expect(studio.render().runs[0]).toMatchObject({ status: "running", steps: [{ id: "design", state: "active" }, { id: "map", state: "waiting" }] });
+    await vi.waitFor(() => expect(studio.render().runs[0]!.steps[1]!.state).toBe("active"));
+    expect(studio.render().runs[0]).toMatchObject({ title: "Bridge toll", steps: [{ state: "done", detail: "2 enemies placed" }, {}], encounter: { sceneId: "scn_new", difficulty: "hard", monsters: [{ name: "Troll", count: 2 }] } });
+    finishMap({ proposalId: "prop_1", proposalStatus: "pending" });
+    await work;
+    expect(studio.sent()).toEqual([
+      ["encounter-design", expect.objectContaining({ approvalMode: "manual", difficulty: "standard", partyActorIds: ["act_1"], expectedUpdatedAt: "first" })],
+      ["generate-map-asset", expect.objectContaining({ approvalMode: "manual", prompt: "A rope bridge", proposalId: "prop_1", expectedUpdatedAt: "second" })],
+    ]);
+    expect(studio.render().runs[0]).toMatchObject({ status: "done", proposalIds: ["prop_1"], steps: [{ state: "done" }, { state: "done" }] });
+    expect(studio.announce).toHaveBeenLastCalledWith("Bridge toll is ready to review");
+    expect(studio.open.size).toBe(0);
+  });
+
+  it("applies the encounter and map together in automatic mode, and keeps the plot hook", async () => {
+    const studio = table({ auto: true });
+    studio.post.mockResolvedValueOnce(draft).mockImplementationOnce(async () => { draft.proposal.status = "applied"; return { proposalId: "prop_1", proposalStatus: "applied" }; }).mockResolvedValueOnce({});
+    await studio.render().draftEncounter(request);
+    expect(studio.sent().map(([path, body]) => [path, body.approvalMode])).toEqual([["encounter-design", "manual"], ["generate-map-asset", "auto"], ["memory/mem_1/approve", undefined]]);
+    expect(studio.announce).toHaveBeenLastCalledWith("Bridge toll is ready on its own scene");
+  });
+
+  it("keeps the encounter when the map fails, and paints only the map on the next try", async () => {
+    const studio = table({ auto: true });
+    studio.post.mockResolvedValueOnce(draft).mockRejectedValueOnce(new Error("No image came back")).mockResolvedValue({ proposalId: "prop_2", proposalStatus: "applied" });
+    await studio.render().draftEncounter(request);
+    expect(studio.approveAndApply).toHaveBeenCalledOnce();
+    expect(studio.render().runs[0]).toMatchObject({ status: "failed", error: "No image came back", steps: [{ state: "done" }, { state: "failed" }], encounter: { name: "Bridge toll" } });
+    studio.render().retry(studio.render().runs[0]!.id);
+    await vi.waitFor(() => expect(studio.render().runs[0]!.status).toBe("done"));
+    expect(studio.sent().filter(([path]) => path === "encounter-design")).toHaveLength(1);
+    expect(studio.render().runs).toHaveLength(1);
+    expect(studio.render().runs[0]!.proposalIds).toEqual(["prop_1", "prop_2"]);
+  });
+
+  it("never pays twice for a double click, and frees the task when it is stopped", async () => {
+    const studio = table();
+    studio.post.mockImplementation((_path, _body, options) => new Promise((_, reject) => options!.signal!.addEventListener("abort", () => reject(new Error("aborted")))));
+    const first = studio.render().draftEncounter(request);
+    await studio.render().draftEncounter(request);
+    expect(studio.post).toHaveBeenCalledOnce();
+    studio.render().stop(studio.render().runs[0]!.id);
+    await first;
+    expect(studio.render().runs[0]).toMatchObject({ status: "stopped", error: undefined });
+    expect(studio.announce).not.toHaveBeenCalled();
+    void studio.render().draftEncounter(request);
+    expect(studio.post).toHaveBeenCalledTimes(2);
+  });
+
+  it("waits for the OpenAI sign-in and carries on in the same result", async () => {
+    const studio = table();
+    studio.handle.mockReturnValueOnce(true);
+    studio.post.mockRejectedValueOnce(new Error("Sign in")).mockResolvedValue({ proposal: proposal("applied"), memories: [] });
+    await studio.render().recapSession();
+    expect(studio.render().runs[0]).toMatchObject({ status: "waiting" });
+    studio.handle.mock.calls[0]![1]();
+    await vi.waitFor(() => expect(studio.render().runs[0]!.status).toBe("done"));
+    expect(studio.render().runs).toHaveLength(1);
+  });
+
+  it("paints only the missing portraits after a failure", async () => {
+    const studio = table();
+    const tokens = [{ id: "t1", name: "Kit" }, { id: "t2", name: "Wolf" }];
+    studio.post.mockResolvedValueOnce({ proposalId: "prop_1" }).mockRejectedValueOnce(new Error("busy")).mockResolvedValueOnce({ proposalId: "prop_2" });
+    await studio.render().paintTokens({ prompt: "", tokens });
+    expect(studio.render().runs[0]).toMatchObject({ status: "failed", proposalIds: ["prop_1"] });
+    studio.render().retry(studio.render().runs[0]!.id);
+    await vi.waitFor(() => expect(studio.render().runs[0]!.status).toBe("done"));
+    expect(studio.sent().map(([, body]) => body.tokenId)).toEqual(["t1", "t2", "t2"]);
+  });
+
+  it("only refreshes when the work succeeded but the refresh failed", async () => {
+    const scene = { id: "scn_new", name: "Old bridge" };
+    for (const [result, reloadFailsAt, begin] of [
+      [{ proposalId: "prop_1", proposalStatus: "applied" }, 1, (studio: AiStudio) => studio.paintMap({ prompt: "", scene })],
+      [{ proposalId: "prop_1", proposalStatus: "applied" }, 1, (studio: AiStudio) => studio.paintTokens({ prompt: "", tokens: [{ id: "t1", name: "Kit" }] })],
+      [{ proposal: proposal("applied"), memories: [] }, 1, (studio: AiStudio) => studio.recapSession()],
+      [{ memory: { id: "mem_1", approvedByUserId: "gm" } }, 1, (studio: AiStudio) => studio.extractMemory("Notes")],
+      // The first refresh shows the draft, the second one the finished map.
+      [{ ...draft, proposalId: "prop_1", proposalStatus: "applied" }, 2, (studio: AiStudio) => studio.draftEncounter(request)],
+    ] as const) {
+      const studio = table();
+      studio.post.mockClear();
+      studio.post.mockResolvedValue(result);
+      for (let good = 1; good < reloadFailsAt; good++) studio.reload.mockResolvedValueOnce(undefined);
+      studio.reload.mockRejectedValueOnce(new Error("offline"));
+      await begin(studio.render());
+      expect(studio.render().runs[0]).toMatchObject({ status: "failed", error: "offline" });
+      const paid = studio.post.mock.calls.length;
+      studio.render().retry(studio.render().runs[0]!.id);
+      await vi.waitFor(() => expect(studio.render().runs[0]!.status).toBe("done"));
+      expect(studio.post).toHaveBeenCalledTimes(paid);
+      expect(studio.announce.mock.lastCall![0]).toBeTruthy();
+    }
+  });
+
+  it("keeps a slow job in the list while newer ones finish", async () => {
+    const studio = table();
+    let finish!: (value: unknown) => void;
+    studio.post.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    const slow = studio.render().paintMap({ prompt: "", scene: { id: "scn_new", name: "Old bridge" } });
+    studio.post.mockResolvedValue({ memory: { id: "mem_1" } });
+    for (let count = 0; count < 10; count++) await studio.render().extractMemory("Notes");
+    expect(studio.render().runs.filter((run) => run.task === "memory")).toHaveLength(8);
+    expect(studio.render().runs.find((run) => run.task === "map")).toMatchObject({ status: "running" });
+    finish({ proposalId: "prop_1", proposalStatus: "pending" });
+    await slow;
+    expect(studio.render().runs.find((run) => run.task === "map")).toMatchObject({ status: "done", proposalIds: ["prop_1"] });
+  });
+
+  it("drops results that arrive after the campaign changed", async () => {
+    const studio = table();
+    let finish!: (value: unknown) => void;
+    studio.post.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    const work = studio.render().recapSession();
+    for (const item of studio.open) item.controller.abort();
+    studio.render().reset();
+    finish({ proposal: proposal(), memories: [] });
+    await work;
+    expect(studio.render().runs).toEqual([]);
+    expect(studio.announce).not.toHaveBeenCalled();
+  });
+});
+
+describe("AI Studio results", () => {
+  const show = (studio: Partial<AiStudio>, props: Partial<AiStudioCreateProps> = {}) => renderToStaticMarkup(<AiStudioCreate
+    studio={{ runs: [], draft: { task: "encounter", encounter: "A bridge", difficulty: "standard", withParty: true, withMap: true, map: "", token: "", memory: "" }, ...studio } as AiStudio}
+    ready autoApprove={false} tokens={[]} tokensWithoutArt={[]} selectToken={() => {}} party={[]} can={{ encounter: true, map: true, token: true, recap: true, memory: true }}
+    proposals={[]} memory={[]} canApply canRevert approveAndApply={() => {}} rejectProposal={() => {}} revertProposal={async () => {}} approveMemory={() => {}} openScene={() => {}} {...props} />);
+  const run = { id: "run", task: "encounter" as const, title: "Bridge toll", startedAt: 0, finishedAt: 61_000, status: "done" as const, steps: [{ id: "map", label: "Painting the map", state: "done" as const }], proposalIds: ["prop_1"], memoryIds: [],
+    encounter: { name: "Bridge toll", summary: "A troll wants gold.", sceneId: "scn_new", sceneName: "Old bridge", monsters: [{ name: "Troll", count: 2 }], objectives: [], difficulty: "hard" } };
+  const button = (html: string, name: string) => new RegExp(`<button[^>]*?( disabled="")?[^>]*>(?:<svg.*?</svg>)? ?${name}</button>`).exec(html);
+
+  it("offers the next decision beside the result", () => {
+    const review = show({ runs: [run] }, { proposals: [proposal()] });
+    expect(review).toContain("Ready to review");
+    expect(review).toContain("<b>2×</b> Troll");
+    expect(review).toContain("1:01");
+    expect(button(review, "Add to table and open")).toBeTruthy();
+    const applied = show({ runs: [run] }, { proposals: [{ ...proposal("applied"), inverseChangesJson: [{}], revertGuardsJson: [{}] } as unknown as Proposal] });
+    expect(applied).toContain("On your table");
+    expect(button(applied, "Open scene")).toBeTruthy();
+    expect(button(applied, "Undo")).toBeTruthy();
+    expect(show({ runs: [{ ...run, status: "failed", error: "No image came back", steps: [{ ...run.steps[0]!, state: "failed" }] }] }, { proposals: [proposal()] })).toMatch(/No image came back.*Add to table and open.*Paint the map again/);
+  });
+
+  it("lets a job go on after the sign-in screen was closed", () => {
+    expect(button(show({ runs: [{ ...run, status: "waiting", encounter: undefined, proposalIds: [] }] }), "Continue")).toBeTruthy();
+    expect(button(show({ runs: [run] }, { proposals: [proposal()] }), "Continue")).toBeNull();
+  });
+
+  it("only starts work that is set up, allowed and not already running", () => {
+    expect(button(show({}), "Draft Encounter")![1]).toBeUndefined();
+    expect(button(show({}, { ready: false }), "Draft Encounter")![0]).toContain("disabled");
+    expect(button(show({}, { can: { encounter: false, map: true, token: true, recap: true, memory: true } }), "Draft Encounter")![0]).toContain("disabled");
+    expect(button(show({ runs: [{ ...run, status: "running" }] }), "Working…")![0]).toContain("disabled");
+  });
+
+  it("lets a candidate memory be kept from its result", () => {
+    const fact = { id: "mem_1", text: "The key is under the fountain." } as AiMemoryFact;
+    expect(show({ runs: [{ ...run, task: "memory", encounter: undefined, proposalIds: [], memoryIds: ["mem_1"] }] }, { memory: [fact] })).toMatch(/fountain.*Remember this/);
+  });
+});

@@ -183,6 +183,8 @@ export interface Campaign extends Timestamps {
   eventSequence?: number;
   /** Campaign-scoped AI transmission and local-retention policy. Legacy rows use the conservative API defaults. */
   aiPolicy?: AiCampaignPolicy;
+  /** The AI model someone picked for this campaign. Undefined follows the server, then the provider's own default. */
+  aiModel?: string;
   /** Undefined preserves the legacy optional character-review workflow. */
   characterReviewPolicy?: DndCharacterReviewPolicy;
   /** Versioned campaign-level rules choices. Unknown toggle keys are preserved for installed systems. */

@@ -29,7 +29,7 @@ import { AnimatedMap } from "./animated-map.js";
 import { hasLampMotion, mapHasMotion, useBoardMotionPaused } from "./scene-motion.js";
 import { SceneWeatherLayer } from "./scene-weather.js";
 import { DaylightTint } from "./scene-daylight.js";
-import { BrickWall, ChevronLeft, ChevronRight, Circle, Crosshair, Eraser, Eye, Grip, Image as ImageIcon, Layers, Map as MapIcon, MapPin, Paintbrush, PencilLine, Pentagon, Plus, Ruler, Shapes, Swords, Trash2, Triangle, X, ZoomIn, ZoomOut, RefreshCw, Hand, RotateCcw, Boxes, ScrollText } from "lucide-react";
+import { BrickWall, ChevronLeft, ChevronRight, ChevronUp, Circle, Crosshair, Eraser, Eye, Grip, Image as ImageIcon, Layers, Map as MapIcon, MapPin, Paintbrush, PencilLine, PencilRuler, Pentagon, Plus, Ruler, Shapes, Swords, Trash2, Triangle, X, ZoomIn, ZoomOut, RefreshCw, Hand, RotateCcw, Boxes, ScrollText } from "lucide-react";
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from "react";
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -84,6 +84,8 @@ import { BoardAuras } from "./board-auras.js";
 import { auraLabel, displayAuras } from "./token-auras.js";
 import { safeLightCssColor } from "./light-color.js";
 import { t } from "./i18n.js";
+import { initialStoredPanelFlag, persistStoredPanelFlag } from "./startup-state.js";
+import { mapToolsHiddenStorageKey } from "./workspace-ui-constants.js";
 
 export { lightPolygonClassName, polygonPoints, visionPolygonClassName } from "./board-layers.js";
 
@@ -1876,13 +1878,22 @@ export function MapSelectionStatus(props: { selectedCount: number; onClear(): vo
 
 export function Toolbar(props: { onSelectTool: ToolAction; onCreateToken: ToolAction; onStartCombat: ToolAction; onRevealFog: ToolAction; onHideFog: ToolAction; onRevealFogPolygon: ToolAction; onToggleFogBrush(mode: FogMode): void; onToggleAnnotationTool(kind: ActiveAnnotationTool): void; onDeleteLatestAnnotation: ToolAction; onUndoScene: ToolAction; onUndoFog: ToolAction; onShowFogHistory: ToolAction; onMapMemory?: ToolAction; onSampleVisionPoint: ToolAction; onFogPresets?: ToolAction; onCyclePlayerVisionPreview: ToolAction; onEditGeometry?: ToolAction; onActionError(error: unknown): void; canCreateToken: boolean; canManageCombat: boolean; canRevealFog: boolean; canPreviewPlayerVision: boolean; playerVisionPreviewLabel?: string; activeFogBrushMode: FogMode | null; activeAnnotationTool: AnnotationTool; canUpdateScene: boolean; canAnnotate: boolean; canSketch?: boolean }) {
   const { ref: advancedToolsRef, close: closeAdvancedTools } = useBoardDisclosure<HTMLDetailsElement>();
+  const [toolsHidden, setToolsHidden] = useState(() => initialStoredPanelFlag(mapToolsHiddenStorageKey, false));
+  const toolsLabel = toolsHidden ? t("Show map tools") : t("Hide map tools");
+  const toggleTools = () => {
+    persistStoredPanelFlag(mapToolsHiddenStorageKey, !toolsHidden);
+    setToolsHidden(!toolsHidden);
+  };
   const runToolAction = (action: ToolAction, options: { closeAdvanced?: boolean } = {}) => {
     if (options.closeAdvanced) closeAdvancedTools();
     void Promise.resolve(action()).catch(props.onActionError);
   };
 
   return (
-    <div className="toolbar" role="group" aria-label={t("Map tools")}>
+    <div className="toolbar" role="group" aria-label={t("Map tools")} data-tools-hidden={toolsHidden || undefined}>
+      <button className={`map-tools-toggle${toolsHidden && (props.activeFogBrushMode || props.activeAnnotationTool) ? " active" : ""}`} type="button" aria-label={toolsLabel} title={toolsLabel} aria-expanded={!toolsHidden} onClick={toggleTools}>
+        {toolsHidden ? <PencilRuler size={17} aria-hidden="true" /> : <ChevronUp size={15} aria-hidden="true" />}
+      </button>
       <div className="toolbar-group" role="group" aria-label={t("Select and place")}>
         <span className="tool-group-label" aria-hidden="true">{t("Table")}</span>
         <button className={`tool ${props.activeFogBrushMode || props.activeAnnotationTool ? "" : "active"}`} title={t("Select (V)")} data-tooltip="Select · V" aria-label={t("Select")} aria-pressed={!props.activeFogBrushMode && !props.activeAnnotationTool} onClick={() => runToolAction(props.onSelectTool)}>

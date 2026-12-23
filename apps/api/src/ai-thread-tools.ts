@@ -41,6 +41,13 @@ import { cloneJsonValue } from "./stable-json.js";
 import type { StateStore } from "./store.js";
 import { compendiumEntriesForSystem, DEFAULT_SYSTEM_ID } from "./system-catalog.js";
 
+/** The scene a proposal creates, whether or not it has been applied yet. */
+function draftedScene(context: AiToolContext, proposalId: string): Pick<Scene, "id" | "name" | "metadata"> | undefined {
+  const proposal = context.state.proposals.find((item) => item.id === proposalId && item.campaignId === context.campaignId);
+  const scene = proposal?.changesJson.find((change) => change.entity === "scene" && change.action === "create" && typeof change.data.id === "string")?.data;
+  return scene ? { id: String(scene.id), name: String(scene.name ?? "AI"), metadata: isRecord(scene.metadata) ? scene.metadata : {} } : undefined;
+}
+
 export function createAiThreadTools(): AiToolDefinition[] {
   return [
     {
@@ -412,30 +419,48 @@ export function createAiThreadTools(): AiToolDefinition[] {
       name: "generate_map_asset",
       description: "Generate a map image asset and draft a pending proposal that stores it and applies it to the target scene background when a scene is available. Use asset-library-only output only when the user explicitly asks for a detached/library asset.",
       requiredPermissions: ["ai.proposeChanges", "scene.update"],
-      parameters: { type: "object", properties: { prompt: { type: "string", description: "Visual prompt for the generated battlemap." }, name: { type: "string", description: "Asset and proposal display name." }, sceneId: { type: "string", description: "Scene id that should receive this generated map as its background. In the agent panel this defaults to the selected scene when available." }, sourceAssetId: { type: "string", description: "Optional reference image asset id used as the visual style, composition, or sketch-layout source for the generated map." }, size: { type: "string", description: GENERATED_MAP_SIZE_DESCRIPTION, enum: ["auto", "1024x1024", "1536x1024", "1024x1536", "2048x2048", "2048x1152"] }, quality: { type: "string", description: "Requested render quality.", enum: ["auto", "low", "medium", "high"] }, outputFormat: { type: "string", description: "Requested raster output format.", enum: ["png", "jpeg", "webp"] } }, required: ["prompt"], additionalProperties: false },
+      parameters: { type: "object", properties: { prompt: { type: "string", description: "Visual prompt for the generated battlemap." }, name: { type: "string", description: "Asset and proposal display name." }, sceneId: { type: "string", description: "Scene id that should receive this generated map as its background. In the agent panel this defaults to the selected scene when available." }, proposalId: { type: "string", description: "Pending proposal that creates the scene which should receive this map. The map joins that proposal instead of a new one." }, sourceAssetId: { type: "string", description: "Optional reference image asset id used as the visual style, composition, or sketch-layout source for the generated map." }, size: { type: "string", description: GENERATED_MAP_SIZE_DESCRIPTION, enum: ["auto", "1024x1024", "1536x1024", "1024x1536", "2048x2048", "2048x1152"] }, quality: { type: "string", description: "Requested render quality.", enum: ["auto", "low", "medium", "high"] }, outputFormat: { type: "string", description: "Requested raster output format.", enum: ["png", "jpeg", "webp"] } }, required: ["prompt"], additionalProperties: false },
       async execute(input: unknown, context: AiToolContext): Promise<ProposalToolOutput | ToolErrorOutput> {
         const request = isRecord(input) ? input : {};
         const prompt = stringFromRecord(request, "prompt");
         if (!prompt) return toolError("invalid_tool_input", { message: "Prompt is required." });
-        const sceneId = stringFromRecord(request, "sceneId");
-        const scene = sceneId ? context.state.scenes.find((item) => item.id === sceneId && item.campaignId === context.campaignId) : undefined;
-        if (sceneId && !scene) return toolError("not_found", { entity: "scene", id: sceneId });
+        const draftId = stringFromRecord(request, "proposalId");
+        const drafted = draftId ? draftedScene(context, draftId) : undefined;
+        if (draftId && !drafted) return toolError("not_found", { entity: "proposal", id: draftId });
+        const sceneId = drafted?.id ?? stringFromRecord(request, "sceneId");
+        const targetScene = () => context.state.scenes.find((item) => item.id === sceneId && item.campaignId === context.campaignId);
+        let scene: Pick<Scene, "id" | "name" | "metadata"> | undefined = sceneId ? targetScene() : undefined;
+        if (sceneId && !scene && !drafted) return toolError("not_found", { entity: "scene", id: sceneId });
         const sourceAssetId = stringFromRecord(request, "sourceAssetId");
         const sourceAsset = sourceAssetId ? imageAssetForCampaign(context, sourceAssetId) : undefined;
         if (sourceAssetId && !sourceAsset) return toolError("not_found", { entity: "asset", id: sourceAssetId });
         const sourceImageUrl = sourceAsset ? await sourceImageUrlForInternalAgent(context, sourceAsset) : undefined;
         if (isToolErrorOutput(sourceImageUrl)) return sourceImageUrl;
-        const name = stringFromRecord(request, "name") ?? `${scene?.name ?? "AI"} Generated Map`;
+        const name = stringFromRecord(request, "name") ?? `${drafted?.name ?? scene?.name ?? "AI"} Generated Map`;
         const generated = await context.generateImageAsset({ kind: "map", prompt: gridlessMapGenerationPrompt(prompt), name, folder: "maps/generated", tags: ["ai", "generated", "map"], size: enumStringFromRecord(request, "size", ["auto", "1024x1024", "1536x1024", "1024x1536", "2048x2048", "2048x1152"]), quality: enumStringFromRecord(request, "quality", ["auto", "low", "medium", "high"]), outputFormat: enumStringFromRecord(request, "outputFormat", ["png", "jpeg", "webp"]), sourceImageUrl, sourceImageMimeType: sourceAsset?.mimeType });
         if (isToolErrorOutput(generated)) return generated;
         if (!isGeneratedImageAssetToolOutput(generated)) return toolError("image_generation_failed", { message: "Generated image asset output was invalid." });
         const changes: ProposalChange[] = [{ entity: "asset", action: "create", data: { ...generated.asset } }];
-        if (scene) {
-          changes.push({ entity: "scene", action: "update", id: scene.id, data: { backgroundAssetId: generated.asset.id, metadata: { ...scene.metadata, generatedBackgroundAssetId: generated.asset.id, generatedBackgroundPrompt: generated.sourcePrompt, generatedBackgroundAppliedToSceneId: scene.id } } });
+        const background = (target: Pick<Scene, "id" | "metadata">) => ({ backgroundAssetId: generated.asset.id, metadata: { ...target.metadata, generatedBackgroundAssetId: generated.asset.id, generatedBackgroundPrompt: generated.sourcePrompt, generatedBackgroundAppliedToSceneId: target.id } });
+        const result = { assetId: generated.asset.id, sceneId, sourceAssetId: sourceAsset?.id, provider: generated.provider, model: generated.model, revisedPrompt: generated.revisedPrompt };
+        // Painting takes a while. Read the draft again: someone may have edited, applied or rejected it meanwhile.
+        const current = draftId ? context.state.proposals.find((item) => item.id === draftId && item.campaignId === context.campaignId) : undefined;
+        if (draftId && current?.status === "pending" && context.reviseProposal) {
+          const revised = await context.reviseProposal({
+            proposalId: draftId,
+            changes: [...changes, ...current.changesJson.map((change) => change.entity === "scene" && change.action === "create" && change.data.id === sceneId
+              ? { ...change, data: { ...change.data, ...background(change.data as unknown as Scene) } } : change)],
+          });
+          if (!isToolErrorOutput(revised)) return { proposalId: draftId, title: current.title, changeCount: current.changesJson.length + 1, ...result };
+          if (revised.error !== "proposal_not_pending") return revised;
         }
+        // An approved draft can no longer change, but it may not be applied yet. Its
+        // map waits as its own proposal and still knows which scene it is for.
+        if (sceneId) scene = targetScene() ?? (current?.status === "approved" ? drafted : undefined);
+        if (scene) changes.push({ entity: "scene", action: "update", id: scene.id, data: background(scene) });
         const title = `Generated map: ${name}`;
         const proposalId = await context.createProposal({ title, summary: generated.revisedPrompt ?? prompt, changes });
-        return { proposalId, title, changeCount: changes.length, assetId: generated.asset.id, sceneId: scene?.id, sourceAssetId: sourceAsset?.id, provider: generated.provider, model: generated.model, revisedPrompt: generated.revisedPrompt };
+        return { proposalId, title, changeCount: changes.length, ...result, sceneId: scene?.id };
       },
     },
     {

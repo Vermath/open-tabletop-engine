@@ -188,7 +188,7 @@ The engine retains up to 1,000 eligible idempotency responses across the server.
 - `GET|POST /api/v1/campaigns/{campaignId}/ai/threads`
 - `GET /api/v1/campaigns/{campaignId}/ai/usage`
 - `GET|POST /api/v1/campaigns/{campaignId}/ai/evaluations`
-- `POST /api/v1/campaigns/{campaignId}/ai/encounter-design`
+- `POST /api/v1/campaigns/{campaignId}/ai/encounter-design` also requires `actor.create` and `token.create`, because a draft includes [monsters and tokens](../ai/overview.md#encounter-drafts)
 - `POST /api/v1/campaigns/{campaignId}/ai/generate-map-asset`
 - `POST /api/v1/campaigns/{campaignId}/ai/generate-token-asset`
 - `POST /api/v1/campaigns/{campaignId}/ai/session-recap`
@@ -1047,6 +1047,7 @@ Each source checks at most 32 nearest controlled player pieces on the listenerâ€
 - `POST /api/v1/admin/ai/sign-in` lets a server admin start signing the AI provider in. It returns `{ "signedIn": true }`, or `signedIn: false` with a link or device code in `codexAuth`. Poll the campaign sign-in endpoint below to learn when it is done.
 - `GET /api/v1/campaigns/{campaignId}/ai/policy` returns effective installation plus campaign policy to campaign readers.
 - `GET /api/v1/campaigns/{campaignId}/ai/sign-in` requires `ai.use` and returns `{ "signedIn": true | false }` for the AI provider's own account. Every AI action that calls the provider answers `428 codex_auth_required` while the provider is signed out, with a sign-in link or device code in `codexAuth` when the caller is a server admin. Poll this endpoint while someone finishes signing in: it never starts a sign-in, whereas repeating the action would replace their code.
+- `GET /api/v1/campaigns/{campaignId}/ai/models` requires `ai.use`. It lists the models the provider's account can use, the campaign's own pick (`selectedModel`) and the one the next request uses (`activeModel`). Change the pick with `aiModel` on `PATCH /api/v1/campaigns/{campaignId}`; `null` follows the recommended model again.
 - `PATCH /api/v1/campaigns/{campaignId}/ai/policy` requires `campaign.update`, `Idempotency-Key`, and `expectedRevision`. The request sets `enabled`, `contextScopes`, `providerTransmissionDisclosure`, and `retentionDays`.
 - `POST /api/v1/campaigns/{campaignId}/ai/privacy/preview` requires `campaign.update` and returns exact category counts without prompts, messages, tool inputs/outputs, or other hidden content.
 - `POST /api/v1/campaigns/{campaignId}/ai/privacy/prune` requires `campaign.update` and `Idempotency-Key`. It defaults to dry-run; deletion also requires `confirmation: "CLEAR_AI_OPERATIONAL_HISTORY"`. `mode` is `expired` or `all`, `before` bounds time, and `limit` is capped at 1,000 threads.

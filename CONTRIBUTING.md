@@ -62,6 +62,16 @@ pnpm gate:fast
 
 It runs the deployment wiring smoke and API contract package tests. It is intentionally smaller than `pnpm check` and the browser suites; release candidates still need the full gates.
 
+### What runs when
+
+`scripts/plan-release-smoke.mjs` picks the Release Smoke jobs for each change:
+
+- **Code, or anything it doesn't recognise:** every job. The browser journeys are split across six machines. Run one part with `pnpm e2e:journeys --shard=3/6`, or all of them with `pnpm e2e`.
+- **Only Markdown or images in `docs/`, or Markdown in the root folder:** the runtime checks, which read the deployment guides. The Docs Site workflow checks the pages.
+- **Merging a pull request:** nothing more, if its branch was up to date with `main` and every job passed. Otherwise the merge is tested like any other change.
+
+The run's summary says which rule applied. To run everything, open Release Smoke in the Actions tab and choose **Run workflow**.
+
 ### GitHub Actions costs
 
 Pull requests use standard Ubuntu runners. [GitHub covers standard runner time for public repositories](https://docs.github.com/en/billing/concepts/product-billing/github-actions). Check the separate storage allowances for artifacts and caches. A newer Release Smoke run on the same pull request cancels the earlier one. Download failed browser traces within one day. Pull request gate evidence and software bills of materials are retained for seven days. On `main`, traces last seven days and other release artifacts follow the repository policy.
