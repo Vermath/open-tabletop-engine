@@ -42,10 +42,10 @@ import type { StateStore } from "./store.js";
 import { compendiumEntriesForSystem, DEFAULT_SYSTEM_ID } from "./system-catalog.js";
 
 /** The scene a proposal creates, whether or not it has been applied yet. */
-function draftedScene(context: AiToolContext, proposalId: string): Pick<Scene, "id" | "name"> | undefined {
+function draftedScene(context: AiToolContext, proposalId: string): Pick<Scene, "id" | "name" | "metadata"> | undefined {
   const proposal = context.state.proposals.find((item) => item.id === proposalId && item.campaignId === context.campaignId);
   const scene = proposal?.changesJson.find((change) => change.entity === "scene" && change.action === "create" && typeof change.data.id === "string")?.data;
-  return scene ? { id: String(scene.id), name: String(scene.name ?? "AI") } : undefined;
+  return scene ? { id: String(scene.id), name: String(scene.name ?? "AI"), metadata: isRecord(scene.metadata) ? scene.metadata : {} } : undefined;
 }
 
 export function createAiThreadTools(): AiToolDefinition[] {
@@ -429,7 +429,7 @@ export function createAiThreadTools(): AiToolDefinition[] {
         if (draftId && !drafted) return toolError("not_found", { entity: "proposal", id: draftId });
         const sceneId = drafted?.id ?? stringFromRecord(request, "sceneId");
         const targetScene = () => context.state.scenes.find((item) => item.id === sceneId && item.campaignId === context.campaignId);
-        let scene = sceneId ? targetScene() : undefined;
+        let scene: Pick<Scene, "id" | "name" | "metadata"> | undefined = sceneId ? targetScene() : undefined;
         if (sceneId && !scene && !drafted) return toolError("not_found", { entity: "scene", id: sceneId });
         const sourceAssetId = stringFromRecord(request, "sourceAssetId");
         const sourceAsset = sourceAssetId ? imageAssetForCampaign(context, sourceAssetId) : undefined;
@@ -454,7 +454,9 @@ export function createAiThreadTools(): AiToolDefinition[] {
           if (!isToolErrorOutput(revised)) return { proposalId: draftId, title: current.title, changeCount: current.changesJson.length + 1, ...result };
           if (revised.error !== "proposal_not_pending") return revised;
         }
-        if (sceneId) scene = targetScene();
+        // An approved draft can no longer change, but it may not be applied yet. Its
+        // map waits as its own proposal and still knows which scene it is for.
+        if (sceneId) scene = targetScene() ?? (current?.status === "approved" ? drafted : undefined);
         if (scene) changes.push({ entity: "scene", action: "update", id: scene.id, data: background(scene) });
         const title = `Generated map: ${name}`;
         const proposalId = await context.createProposal({ title, summary: generated.revisedPrompt ?? prompt, changes });

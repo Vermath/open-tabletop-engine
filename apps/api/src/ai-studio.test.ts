@@ -313,4 +313,25 @@ describe("AI Studio", () => {
       expect(store.state.proposals.find((proposal) => proposal.id === map.proposalId)!.changesJson.map((change) => change.entity)).toEqual(["asset", "scene"]);
     } finally { finish(); await close(); }
   });
+
+  it("keeps the map with its scene when the draft is approved but not applied yet", async () => {
+    let finish!: () => void;
+    const { store, send, close } = table(design(), new Promise((resolve) => { finish = resolve; }));
+    try {
+      const result = (await send("POST", "campaigns/camp_demo/ai/encounter-design", { prompt: "A bridge" })).json() as DesignResult;
+      const painting = send("POST", "campaigns/camp_demo/ai/generate-map-asset", { prompt: "A bridge", proposalId: result.proposal.id });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      await send("POST", `proposals/${result.proposal.id}/approve`);
+      finish();
+      const map = (await painting).json();
+      expect(map).toMatchObject({ proposalStatus: "pending", sceneId: result.scene.id });
+      await send("POST", `proposals/${map.proposalId}/approve`);
+      const early = await send("POST", `proposals/${map.proposalId}/apply`);
+      expect(early.statusCode, early.body).toBeGreaterThanOrEqual(400);
+      expect((await send("POST", `proposals/${result.proposal.id}/apply`)).statusCode).toBe(200);
+      const applied = await send("POST", `proposals/${map.proposalId}/apply`);
+      expect(applied.statusCode, applied.body).toBe(200);
+      expect(store.state.scenes.find((scene) => scene.id === result.scene.id)).toMatchObject({ backgroundAssetId: map.assetId, metadata: { source: "ai_encounter_design" } });
+    } finally { finish(); await close(); }
+  });
 });
