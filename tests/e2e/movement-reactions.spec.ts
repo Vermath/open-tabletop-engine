@@ -54,10 +54,10 @@ test("a player reviews the exact step at risk, finds an affordable detour and un
     await expect(confirm).toBeDisabled();
     await avoid.click();
     await expect(avoid).toHaveAttribute("aria-pressed", "true");
-    await expect(panel).toContainText("29.14 / 30 ft");
+    await expect(panel).toContainText("25 / 30 ft");
     await expect(map.locator(".movement-exit")).toHaveCount(0);
     await expect(panel.getByRole("checkbox", { name: /reactions/ })).toHaveCount(0);
-    await budget.fill("25");
+    await budget.fill("24");
     await expect(panel.getByRole("alert")).toContainText("No visible route avoids reactions within budget");
     await expect(confirm).toBeDisabled();
     await budget.fill("30");
@@ -68,7 +68,7 @@ test("a player reviews the exact step at risk, finds an affordable detour and un
     const committed = await moving;
     expect(committed.ok(), await committed.text()).toBe(true);
     const { movementPlan } = committed.request().postDataJSON() as TokenMoveBatchRequest;
-    expect(movementPlan).toMatchObject({ avoidReactions: true, cost: 29.14 });
+    expect(movementPlan).toMatchObject({ avoidReactions: true, cost: 25 });
     expect(movementPlan).not.toHaveProperty("reviewedReactions");
     expect(movementPlan?.route.some(({ y }) => y === 275)).toBe(true);
     expect((await committed.json()).tokens).toMatchObject([{ id: scout.id, x: 350, y: 200 }]);

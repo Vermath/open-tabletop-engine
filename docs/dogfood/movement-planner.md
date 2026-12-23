@@ -45,7 +45,7 @@ During combat, a red exclamation mark on a planned route shows the first step th
 
 For a single D&D combatant on its turn, **Pause for reactions** lets the GM [check the route and resolve an attack](../api/opportunity-attacks.md) before anyone moves. While paused, **Close planner** or Escape keeps the pending request and any saved draft. Use **Reactions** to return or **Withdraw request** if the GM is away. After review, confirm the move separately. Undoing a move leaves the reaction in place.
 
-Choose **Avoid reactions** to look for the cheapest route that skips those exits. For example, a scout's straight 25-foot run past a guard might become a 29.14-foot detour. It's still possible to approach the guard, stay nearby or finish next to them. If there's no affordable route, try a different destination, use Dash if allowed or turn avoidance off and review the original risks. In a group, every piece must have an affordable route.
+Choose **Avoid reactions** to look for the cheapest route that skips those exits. For example, a scout can swing one square wide of a guard instead of running straight past. On a square grid that often costs no extra movement. It's still possible to approach the guard, stay nearby or finish next to them. If there's no affordable route, try a different destination, use Dash if allowed or turn avoidance off and review the original risks. In a group, every piece must have an affordable route.
 
 Reach here means within one and a half grid units of the other piece's centre on the map, including diagonal neighbors on a square grid, and at most 7.5 feet apart vertically. A raven flying 20 feet above a guard skips that warning. Elevation stays constant along the route. It leaves terrain costs and wall checks unchanged.
 
@@ -53,9 +53,9 @@ The check compares friendly and hostile pieces on the player layer that you can 
 
 ## Reading the cost
 
-On a square grid, each ordinary straight step costs 5 feet. A diagonal costs about 7.07 feet. A 10-foot stretch with its middle 4 feet in deep mud costs 14 feet. Overlapping patches of mud count once. The planner and ruler use the same measurements. The budget check uses the full distance before rounding the display.
+On a square grid, each ordinary straight step costs 5 feet. A diagonal step also costs 5 feet, and when several routes cost the same the planner draws the shortest one. A 10-foot stretch with its middle 4 feet in deep mud costs 14 feet. Overlapping patches of mud count once. The planner and ruler use the same measurements. The budget check uses the full distance before rounding the display.
 
-Hex maps follow the six neighboring cells. Isometric and dimetric maps measure along the projected grid. All grids honor calibration. Gridless maps use scene pixels with a starting budget of six token widths or heights, whichever is smaller. On those maps the planner checks a direct line to the exact destination and uses nearby sample points for detours, so an unusually narrow gap can be missed.
+Hex maps follow the six neighboring cells. Isometric and dimetric maps count cells along the projected grid, with diagonals at 5 feet too. All grids honor calibration. Gridless maps use scene pixels with a starting budget of six token widths or heights, whichever is smaller. On those maps the planner checks a direct line to the exact destination and uses nearby sample points for detours, so an unusually narrow gap can be missed.
 
 The planner checks the whole token against blocking walls and closed doors. Open doors allow passage. Paths for players stay in current sight, including through lit areas and around lowered roofs. A very large or detailed search can exceed the calculation limit. Try a smaller allowance or split the trip.
 

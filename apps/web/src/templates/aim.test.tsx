@@ -1,4 +1,4 @@
-import { gridPathLength, seedState, templateTargets, type Scene, type SceneAnnotation } from "@open-tabletop/core";
+import { gridAreaLength, seedState, templateTargets, type Scene, type SceneAnnotation } from "@open-tabletop/core";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { aimArea, blankTemplate, brushFromArea, examples, hasUnmodeledMixedDamageType, templateFields } from "./aim.js";
@@ -45,7 +45,7 @@ describe("template controls", () => {
     const projected = { ...scene, gridType };
     for (const raw of [[origin], [origin, { x: 424, y: 410 }]]) {
       const { points, radius } = aimArea(projected, examples.Burst, raw);
-      expect(gridPathLength(projected, points[0]!, points[1]!)).toBeCloseTo(radius);
+      expect(gridAreaLength(projected, points[0]!, points[1]!)).toBeCloseTo(radius);
       expect(radius).toBe(150);
     }
   });
@@ -54,7 +54,7 @@ describe("template controls", () => {
     const corner = { x: scene.width, y: 0 };
     const { points, radius } = aimArea(scene, { ...examples.Burst, snap: false }, [corner, { x: corner.x + 1, y: -1 }]);
     expect(points[0]).toEqual(corner);
-    expect(gridPathLength(scene, points[0]!, points[1]!)).toBe(radius);
+    expect(gridAreaLength(scene, points[0]!, points[1]!)).toBe(radius);
   });
 
   it("uses raw pixels without snapping on a gridless scene", () => {

@@ -27,7 +27,7 @@ describe("marching order", () => {
     expect(group.map(({ route }) => route?.cost)).toEqual([15, 15]);
     const line = plan("single-file");
     expect(line.map(({ route }) => route?.points.at(-1))).toEqual([{ x: 225, y: 125 }, { x: 175, y: 125 }]);
-    expect(line.map(({ route }) => route?.cost)).toEqual([12.07, 12.07]);
+    expect(line.map(({ route }) => route?.cost)).toEqual([10, 10]);
     const short = plan("single-file", [ally, rear], { x: 175, y: 125 });
     expect(short.map(({ route }) => route?.points.at(-1))).toEqual([tokenCenter(leader), tokenCenter(ally)]);
     expect(() => followerRanges(scene, Array(6).fill(ally), 20, false)).toThrow();
@@ -36,11 +36,11 @@ describe("marching order", () => {
   it("prices each member's terrain independently and denies a formation that cannot fit through a gate", () => {
     const walls = [{ id: "gate", x1: 200, x2: 200, y1: 150, y2: 550, blocksVision: true }];
     const map = { ...scene, walls };
-    expect(plan("formation", [ally], end, map, 15)[0]?.issue).toBe("unavailable");
-    expect(plan("formation", [ally], end, map, 30)[0]?.route!.cost).toBeGreaterThan(15);
-    expect(plan("single-file", [ally], end, map, 15)[0]?.route!.cost).toBeLessThanOrEqual(15);
+    expect(plan("formation", [rear], end, map, 15)[0]?.issue).toBe("unavailable");
+    expect(plan("formation", [rear], end, map, 30)[0]?.route!.cost).toBeGreaterThan(15);
+    expect(plan("single-file", [rear], end, map, 15)[0]?.route!.cost).toBeLessThanOrEqual(15);
     const mud = createTimestamped("mud", { sceneId: scene.id, createdByUserId: "gm", label: "Ditch",
-      points: [{ x: 150, y: 150 }, { x: 250, y: 150 }, { x: 250, y: 200 }, { x: 150, y: 200 }] });
+      points: [{ x: 150, y: 100 }, { x: 250, y: 100 }, { x: 250, y: 250 }, { x: 150, y: 250 }] });
     const detour = plan("formation", [ally, { ...rear, y: 250 }], end, { ...scene, difficultTerrain: [mud] });
     expect(detour[0]?.route!.cost).toBeGreaterThan(15);
     expect(detour[1]?.route!.cost).toBe(15);

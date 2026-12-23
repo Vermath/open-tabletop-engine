@@ -1,4 +1,4 @@
-import { gridPathLength, gridTranslation, isProjectedGrid, sceneGridSize } from "./scene-grid.js";
+import { gridAreaLength, gridTranslation, isProjectedGrid, sceneGridSize } from "./scene-grid.js";
 import type { Scene, SceneAnnotation, SceneAnnotationGroupRequest, SceneTemplateShape, Token, VisionPoint } from "./types.js";
 import { distanceToSegment, tokenCenter } from "./vision.js";
 
@@ -120,7 +120,7 @@ function projectedCircle(scene: MapGrid, shape?: SceneTemplateShape) {
 
 export function templateSpan(scene: MapGrid | undefined, shape: SceneTemplateShape | undefined, start: VisionPoint, end: VisionPoint): number {
   return scene && projectedCircle(scene, shape)
-    ? gridPathLength(scene, start, end)
+    ? gridAreaLength(scene, start, end)
     : Math.round(Math.hypot(end.x - start.x, end.y - start.y));
 }
 
@@ -171,7 +171,7 @@ export function templateTargets<T extends Footprint>(scene: MapGrid & Pick<Scene
     if (shape === "line") return !!end && distanceToSegment(center, start, end) <= Math.max(scene.gridSize / 2, 1) + reach;
     if (shape === "cone") return !!cone && touchesCone(center, reach, cone);
     // Projected areas select centre cells plus a larger figure's overhang.
-    if (projected) return gridPathLength(scene, start, center) <= radius + Math.max(0, reach - scene.gridSize / 2) + 1e-7;
+    if (projected) return gridAreaLength(scene, start, center) <= radius + Math.max(0, reach - scene.gridSize / 2) + 1e-7;
     return Math.hypot(center.x - start.x, center.y - start.y) <= radius + reach;
   });
 }

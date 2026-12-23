@@ -92,7 +92,7 @@ describe("reviewed marching order", () => {
     };
     const reviewed = party(true);
     expect(reviewed.movementPlan.cost).toBe(25);
-    expect(reviewed.movementPlan.group.followers[0]?.cost).toBe(29.14);
+    expect(reviewed.movementPlan.group.followers[0]?.cost).toBe(25);
     expect((await post(party(false))).statusCode).toBe(400);
     expect((await post(reviewed)).statusCode).toBe(200);
   });
@@ -226,7 +226,7 @@ describe("reviewed movement", () => {
     expect(directResult.body).not.toMatch(/spear|hidden-ambusher/);
     const natural = movementRange(scene, token, settings, undefined, [enemy]).routeTo(end)!;
     const avoid = { ...command, movementPlan: { ...settings, route: natural.points, cost: natural.cost } };
-    expect(natural.cost).toBe(29.14);
+    expect(natural.cost).toBe(25);
     expect((await post(avoid, gm)).statusCode).toBe(400);
     expect((await post({ ...avoid, movementPlan: { ...avoid.movementPlan, avoidReactions: 1 } })).statusCode).toBe(400);
     const foe = () => store.state.tokens.find((piece) => piece.id === enemy.id)!;
@@ -244,7 +244,7 @@ describe("reviewed movement", () => {
   it("commits the checked wall detour once, records the route and returns an exact guarded inverse", async () => {
     scene.walls = [{ id: "door", kind: "door", x1: 150, x2: 150, y1: 50, y2: 150, blocksVision: false, blocksMovement: true }];
     const command = prepare(target, { budget: 10, dash: true, via: [{ x: 125, y: 175 }] });
-    expect(command.movementPlan.cost).toBe(19.14);
+    expect(command.movementPlan.cost).toBe(15);
     const key = crypto.randomUUID();
     const result = await post(command, player, key);
     expect(result.statusCode, result.body).toBe(200);

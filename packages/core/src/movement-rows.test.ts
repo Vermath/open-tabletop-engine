@@ -76,8 +76,8 @@ describe("local movement candidates", () => {
   });
 
   it("fits a full sixty-foot move under the existing work limit even with detailed light and sight", () => {
-    const eye: VisionPolygon = { id: "eye", source: "token", sourceId: "scout", points: ring(750, 680) };
-    const light: VisionPolygon = { ...eye, id: "light", source: "light", points: ring(750, 675) };
+    const eye: VisionPolygon = { id: "eye", source: "token", sourceId: "scout", points: ring(750, 905) };
+    const light: VisionPolygon = { ...eye, id: "light", source: "light", points: ring(750, 900) };
     const dash = { ...options, dash: true };
     const range = movementRange({ ...scene, visibilityMode: "dynamic" }, token, dash, { fogActive: true, polygons: [eye, light] });
     expect(range.issue).toBeUndefined();
