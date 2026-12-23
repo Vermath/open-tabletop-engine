@@ -316,6 +316,11 @@ export function emailWebhookUrl(): string | undefined {
   return process.env.OTTE_EMAIL_WEBHOOK_URL?.trim() || undefined;
 }
 
+/** Without a delivery address, messages such as reset links wait here and never leave the server. */
+export function emailDeliveryConfigured(): boolean {
+  return emailWebhookUrl() !== undefined;
+}
+
 export function emailWebhookTimeoutMs(): number {
   const value = Number(process.env.OTTE_EMAIL_WEBHOOK_TIMEOUT_MS);
   return Number.isFinite(value) ? Math.max(500, Math.min(30_000, value)) : 5_000;

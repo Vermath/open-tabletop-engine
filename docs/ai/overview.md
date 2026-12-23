@@ -67,7 +67,7 @@ Providers may return citation claims only as structured event metadata. The API 
 
 ## Policy and retention
 
-Installation policy uses `OTTE_AI_ENABLED`, `OTTE_AI_CONTEXT_SCOPES` (`public`, `gm_private`, or both), `OTTE_AI_RETENTION_DAYS`, and `OTTE_AI_PROVIDER_TRANSMISSION_DISCLOSURE`. Development keeps legacy campaigns compatible. Production requires an explicit safe posture: either set `OTTE_AI_ENABLED=false`, or enable AI and configure all policy values. Provider calls fail closed if installation or campaign policy is disabled, unsafe, or the requested scope exceeds policy.
+Installation policy uses `OTTE_AI_ENABLED`, `OTTE_AI_CONTEXT_SCOPES` (`public`, `gm_private`, or both), `OTTE_AI_RETENTION_DAYS`, and `OTTE_AI_PROVIDER_TRANSMISSION_DISCLOSURE`. Development keeps legacy campaigns compatible. Production AI stays off until a server admin makes an explicit choice, either in the setup wizard (`PATCH /api/v1/admin/ai/policy`) or with these variables. A variable wins over the saved choice for its own field, and an unreadable value keeps AI off. Provider calls fail closed if installation or campaign policy is disabled, unsafe, or the requested scope exceeds policy.
 
 Campaign readers can inspect effective policy. Only a caller with `campaign.update` can change campaign policy, and updates require an optimistic revision plus an idempotency key. The UI exposes enable/disable, context scopes, transmission disclosure, local retention, count-only preview, and confirmed local-history clearing.
 

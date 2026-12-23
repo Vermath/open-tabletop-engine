@@ -41,6 +41,17 @@ function setup(): Input {
 const ids = (input: Input) => paletteDestinations(input).map((command) => command.id);
 
 describe("tool discovery", () => {
+  it("offers the setup wizard only to someone who can change the table", () => {
+    const openSetupWizard = vi.fn();
+    expect(ids({ ...setup(), openSetupWizard })).not.toContain("tool:setup-wizard");
+    const gm = { ...player, permissions: [...player.permissions, "campaign.update" as const] };
+    expect(ids({ ...setup(), seat: gm })).not.toContain("tool:setup-wizard");
+    const command = filterPaletteCommands(paletteDestinations({ ...setup(), seat: gm, openSetupWizard }), "turn on AI")[0]!;
+    expect(command.id).toBe("tool:setup-wizard");
+    command.open!();
+    expect(openSetupWizard).toHaveBeenCalledOnce();
+  });
+
   it("matches common use cases and opens controls without submitting a roll, download or action", () => {
     const input = setup();
     const commands = paletteDestinations(input);

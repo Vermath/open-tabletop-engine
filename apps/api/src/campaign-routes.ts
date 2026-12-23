@@ -32,9 +32,8 @@ import {
 import { campaignSearchResults, normalizeCampaignSearchTypes } from "./campaign-search.js";
 import { buildCampaignSnapshot, characterOfferIsAuthorized } from "./campaign-snapshot.js";
 import { broadcastCardDeckChanges } from "./card-deck-routes.js";
-import { createTemplateItems } from "./character-portability.js";
 import { initialDeclarativeBinding } from "./declarative-system-host.js";
-import { buildEmberVaultStarter, stageVaultAssets } from "./demo-presentation.js";
+import { stageEmberVaultStarter } from "./demo-presentation.js";
 import { migrateDnd5eSrdStoredArmorClassIntent } from "./dnd-armor-class-intent.js";
 import { normalizedEncounterThreatSelections } from "./encounter-selections.js";
 import {
@@ -103,20 +102,10 @@ export function registerCampaignRoutes(
     const starterEvents: EngineEvent[] = [];
     if (body.starterAdventure === "ember-vault") {
       if (campaign.defaultSystemId !== DND_5E_SRD_SYSTEM_ID) return badRequest(reply, "Ember Vault requires the D&D 5.5e SRD rules system");
-      const staged = new MemoryStateStore(emptyState());
       // Request finalization rolls back staged files and domain records on failure or disconnect.
-      const { writer, transaction } = stageVaultAssets(assetStorage);
-      Reflect.set(request, archiveImportAssetRestoreSymbol, transaction);
-      const scene = await buildEmberVaultStarter(staged, campaign, (id, name, bytes) => ingestVaultAsset(staged, writer, id, name, bytes, "starter"), createTemplateItems);
-      appendSceneActivationHistory(scene, { activatedAt: scene.createdAt, activatedByUserId: userId, deactivatedSceneIds: [], source: "create" });
-      store.state.assets.push(...staged.state.assets);
-      store.state.scenes.push(scene);
-      store.state.tokens.push(...staged.state.tokens);
-      store.state.actors.push(...staged.state.actors);
-      store.state.items.push(...staged.state.items);
-      migrateDnd5eSrdStoredArmorClassIntent(store.state, { actorIds: staged.state.actors.map((actor) => actor.id), initiatedByUserId: userId });
-      store.state.encounters.push(...staged.state.encounters);
-      store.state.handouts.push(...staged.state.handouts);
+      const adventure = await stageEmberVaultStarter(assetStorage, campaign, userId, ingestVaultAsset, (transaction) => Reflect.set(request, archiveImportAssetRestoreSymbol, transaction));
+      adventure.publish(store);
+      const { scene } = adventure;
       starterEvents.push(createEvent({ campaignId: campaign.id, type: "scene.created", targetId: scene.id, payload: scene }));
     } else if (body.starterContent === true) {
       const activatedAt = nowIso();

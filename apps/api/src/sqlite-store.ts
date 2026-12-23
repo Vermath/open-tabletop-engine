@@ -1761,6 +1761,7 @@ type SqliteRestoreRecoveryFence = Pick<
   | "campaignWebhookDeliveries"
   | "pushSubscriptions"
   | "pushKeys"
+  | "aiInstallationPolicies"
   | "jobs"
   | "auditLogs"
 > & {
@@ -1795,6 +1796,7 @@ function captureRestoreRecoveryFence(
     campaignWebhookDeliveries: state.campaignWebhookDeliveries,
     pushSubscriptions: state.pushSubscriptions,
     pushKeys: state.pushKeys,
+    aiInstallationPolicies: state.aiInstallationPolicies,
     jobs: state.jobs,
     auditLogs: state.auditLogs,
     campaignSecurity: state.campaigns.map((campaign) => ({
@@ -1872,6 +1874,7 @@ function reconcileRestoredState(
   state.passwordResetTokens = [];
   state.pushSubscriptions = structuredClone(fence.pushSubscriptions);
   state.pushKeys = structuredClone(fence.pushKeys);
+  state.aiInstallationPolicies = structuredClone(fence.aiInstallationPolicies);
   state.scimGroups = structuredClone(fence.scimGroups);
   state.scimGroupRoleMappings = structuredClone(fence.scimGroupRoleMappings);
   state.organizations = structuredClone(fence.organizations);

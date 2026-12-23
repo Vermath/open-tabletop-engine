@@ -541,6 +541,7 @@ function requestUsesPhasedAiMutation(request: FastifyRequest): boolean {
   if (request.method.toUpperCase() !== "POST") return false;
   const path = request.url.split("?")[0] ?? request.url;
   return [
+    /^\/api\/v1\/admin\/ai\/sign-in$/,
     /^\/api\/v1\/campaigns\/[^/]+\/content-imports\/pdf\/ai$/,
     /^\/api\/v1\/campaigns\/[^/]+\/ai\/(?:threads|memory\/extract|session-recap|encounter-design|generate-map-asset|generate-token-asset)$/,
   ].some((pattern) => pattern.test(path));

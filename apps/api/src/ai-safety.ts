@@ -2,7 +2,9 @@ import type {
   AiCampaignPolicy,
   AiContextScope,
   AiSourceReference,
-  Campaign
+  Campaign,
+  EngineState,
+  StoredAiInstallationPolicy
 } from "@open-tabletop/core";
 import type { AiProvider } from "@open-tabletop/ai-core";
 
@@ -16,6 +18,10 @@ export interface AiInstallationPolicy {
   providerTransmissionDisclosure: string;
   retentionDays: number;
   explicitlyConfigured: boolean;
+  /** What OTTE_AI_ENABLED says, or null when a server admin decides in the app. */
+  environmentEnabled: boolean | null;
+  /** Counts the admin's saved choices. Zero means nobody has made one. */
+  revision: number;
   readinessIssues: string[];
 }
 
@@ -59,13 +65,17 @@ export function aiProviderConfiguration(provider: Pick<AiProvider, "id" | "label
 
 export function resolveAiInstallationPolicy(
   env: NodeJS.ProcessEnv = process.env,
-  nodeEnv = env.NODE_ENV
+  nodeEnv = env.NODE_ENV,
+  saved?: StoredAiInstallationPolicy
 ): AiInstallationPolicy {
   const production = nodeEnv === "production";
-  const enabledValue = parseBoolean(env.OTTE_AI_ENABLED);
-  const contextScopes = parseContextScopes(env.OTTE_AI_CONTEXT_SCOPES);
-  const retentionDays = parseRetentionDays(env.OTTE_AI_RETENTION_DAYS);
-  const disclosure = env.OTTE_AI_PROVIDER_TRANSMISSION_DISCLOSURE?.trim();
+  // A variable that is set always wins, even a mistyped one: falling back would widen what the operator asked for.
+  const chosen = <T>(raw: string | undefined, parse: (value: string | undefined) => T | undefined, savedValue: T | undefined) =>
+    raw?.trim() ? parse(raw) : savedValue;
+  const enabledValue = chosen(env.OTTE_AI_ENABLED, parseBoolean, saved?.enabled);
+  const contextScopes = chosen(env.OTTE_AI_CONTEXT_SCOPES, parseContextScopes, saved?.contextScopes);
+  const retentionDays = chosen(env.OTTE_AI_RETENTION_DAYS, parseRetentionDays, saved?.retentionDays);
+  const disclosure = env.OTTE_AI_PROVIDER_TRANSMISSION_DISCLOSURE?.trim() || saved?.providerTransmissionDisclosure;
   const explicitlyConfigured = enabledValue === false || (
     enabledValue !== undefined &&
     contextScopes !== undefined &&
@@ -86,13 +96,20 @@ export function resolveAiInstallationPolicy(
     providerTransmissionDisclosure: disclosure ?? DEFAULT_AI_PROVIDER_DISCLOSURE,
     retentionDays: retentionDays ?? 30,
     explicitlyConfigured,
+    environmentEnabled: env.OTTE_AI_ENABLED?.trim() ? enabledValue ?? false : null,
+    revision: saved?.revision ?? 0,
     readinessIssues
   };
 }
 
+/** The installation policy in force: the environment first, then what a server admin saved. */
+export function installationAiPolicy(state: Pick<EngineState, "aiInstallationPolicies">): AiInstallationPolicy {
+  return resolveAiInstallationPolicy(process.env, process.env.NODE_ENV, state.aiInstallationPolicies[0]);
+}
+
 export function resolveEffectiveAiPolicy(
   campaign: Campaign,
-  installation = resolveAiInstallationPolicy(),
+  installation: AiInstallationPolicy,
   nodeEnv = process.env.NODE_ENV
 ): EffectiveAiPolicy {
   const legacyDefault = campaign.aiPolicy === undefined;

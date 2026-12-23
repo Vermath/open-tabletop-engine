@@ -12592,6 +12592,8 @@ describe("api", () => {
       { method: "POST", url: "/api/v1/admin/ai/tool-calls/retry", payload: { dryRun: true }, headers: { "idempotency-key": "app-test-admin-ai-602387" } },
       { method: "GET", url: "/api/v1/admin/ai/evaluations" },
       { method: "GET", url: "/api/v1/admin/ai/policy" },
+      { method: "PATCH", url: "/api/v1/admin/ai/policy", headers: { "idempotency-key": "auth-matrix-admin-ai-policy" }, payload: { expectedRevision: 0, enabled: true, contextScopes: ["public", "gm_private"], retentionDays: 30, providerTransmissionDisclosure: "Context may be sent." } },
+      { method: "POST", url: "/api/v1/admin/ai/sign-in" },
       { method: "GET", url: "/api/v1/admin/plugins/reviews" },
       { method: "PATCH", url: "/api/v1/admin/plugins/reviews/example-macro-plugin", headers: { "idempotency-key": "auth-matrix-admin-plugin-review" }, payload: { status: "approved", expectedUpdatedAt: "2026-05-01T00:00:00.000Z" } },
       { method: "POST", url: "/api/v1/admin/plugins/registry/sync", headers: { "idempotency-key": "auth-matrix-admin-plugin-registry-sync" }, payload: { expectedRegistryRevision: `sha256:${"0".repeat(64)}` } },

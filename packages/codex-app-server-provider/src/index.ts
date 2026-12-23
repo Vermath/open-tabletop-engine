@@ -4,6 +4,8 @@ import { permissionFilteredContextForProvider, type AiMessage, type AiProvider, 
 export interface JsonRpcTransport {
   /** Whether the account behind the transport is signed in, for transports that have one. */
   signedIn?(signal?: AbortSignal): Promise<boolean>;
+  /** Starts a sign-in for that account, or returns nothing when it is signed in. */
+  startSignIn?(signal?: AbortSignal): Promise<CodexAppServerLoginStart | undefined>;
   request<TResponse>(method: string, params: unknown): Promise<TResponse>;
 }
 
@@ -243,6 +245,10 @@ export class CodexAppServerProvider implements AiProvider {
   async signedIn(signal?: AbortSignal): Promise<boolean> {
     return await this.options.transport.signedIn?.(signal) ?? true;
   }
+
+  async startSignIn(signal?: AbortSignal): Promise<CodexAppServerLoginStart | undefined> {
+    return await this.options.transport.startSignIn?.(signal);
+  }
 }
 
 function isCodexStreamingTurnTransport(transport: JsonRpcTransport): transport is CodexStreamingTurnTransport {
@@ -283,6 +289,14 @@ export class CodexAppServerWebSocketTransport implements JsonRpcTransport {
 
   /** Reads the account without starting a sign-in: a new one would replace the code someone is typing. */
   async signedIn(signal?: AbortSignal): Promise<boolean> {
+    return await this.withAccount(codexAccountSignedIn, signal);
+  }
+
+  async startSignIn(signal?: AbortSignal): Promise<CodexAppServerLoginStart | undefined> {
+    return await this.withAccount(async (rpc) => await codexAccountSignedIn(rpc) ? undefined : await this.startLogin(rpc, this.options.loginType ?? "chatgpt"), signal);
+  }
+
+  private async withAccount<T>(ask: (rpc: CodexAccountRpc) => Promise<T>, signal?: AbortSignal): Promise<T> {
     const socket = await this.connect(signal);
     const rpc = new CodexAppServerRpc(socket, { requestTimeoutMs: this.requestTimeoutMs, turnTimeoutMs: this.turnTimeoutMs, tools: [] });
     const stop = () => socket.close(4000, "OpenTabletop sign-in check stopped");
@@ -293,7 +307,7 @@ export class CodexAppServerWebSocketTransport implements JsonRpcTransport {
         capabilities: { experimentalApi: true }
       });
       rpc.notify("initialized");
-      return await codexAccountSignedIn(rpc);
+      return await ask(rpc);
     } finally {
       signal?.removeEventListener("abort", stop);
       socket.close();
@@ -650,6 +664,9 @@ async function spawnCodexAppServerCandidate(
   dependencies: CodexAppServerStartDependencies
 ): Promise<void> {
   const output: string[] = [];
+  // Codex refuses to start when this folder is missing, as it is on a new volume. It holds the account, so keep it private.
+  const codexHome = process.env.CODEX_HOME?.trim();
+  if (codexHome) await (await import("node:fs/promises")).mkdir(codexHome, { recursive: true, mode: 0o700 });
   const child = spawn(candidate.command, ["app-server", "--listen", listenUrl], {
     stdio: ["ignore", "pipe", "pipe"],
     windowsHide: true,

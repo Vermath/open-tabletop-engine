@@ -4,6 +4,9 @@ All notable OpenTabletop Engine release-track changes are recorded here. Release
 
 ## Unreleased
 
+- Meet Thistlewick, the [setup wizard](docs/dogfood/first-run-gm-guide.md#create-your-account-and-campaign). On a new server he creates your account, opens your first map, turns on AI, signs in to OpenAI and makes invite links. He talks, and you can mute him.
+- Server admins can turn on AI from the table, with no environment variables. AI Studio notices the change without a reload.
+- Codex creates its own settings folder, so a `CODEX_HOME` that doesn't exist yet no longer stops AI.
 - A diagonal square counts as 5 feet for moves, the ruler, planned routes and spell range. Round areas keep their shape.
 - Everyone in the Ember Vault starts inside a square, so the first step reads 5 feet instead of 7.
 - Hide the banner, or clear everything but the map, on any screen. Phones and small tablets keep their tools off the map.

@@ -1,3 +1,4 @@
+import { createFirstOwner } from "./first-owner.js";
 import { expectCurrentCampaign } from "./table-seats.js";
 import { routeOnce } from "./route-once.js";
 import { Buffer } from "node:buffer";
@@ -95,12 +96,7 @@ test("clean deployment routes to owner bootstrap and opens the starter campaign"
   await startEmailWebhook();
   await page.goto("/");
 
-  await expect(page.getByRole("heading", { name: "Create Owner" })).toBeVisible();
-  await page.getByRole("textbox", { name: "Owner email" }).fill("owner.e2e@example.test");
-  await page.getByRole("textbox", { name: "Owner display name" }).fill("Bootstrap Owner");
-  await page.getByLabel("Owner password").fill("correct horse");
-  await page.getByRole("textbox", { name: "Initial campaign name" }).fill("Bootstrap E2E Campaign");
-  await page.getByRole("button", { name: "Create" }).click();
+  await createFirstOwner(page, { campaign: "Bootstrap E2E Campaign", email: "owner.e2e@example.test", password: "correct horse", name: "Bootstrap Owner" });
 
   await expectCurrentCampaign(page, "Bootstrap E2E Campaign");
   let managePanel = await openManageCategory(page, "Campaign");

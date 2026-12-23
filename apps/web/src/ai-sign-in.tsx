@@ -44,17 +44,11 @@ interface AiSignInDialogProps {
   onSignedIn(): void;
 }
 
-export function AiSignInDialog({ campaignId, auth, onClose, onRestart, onSignedIn }: AiSignInDialogProps) {
-  const dialog = useRef<HTMLDialogElement>(null);
+/** Notices when the server's account is signed in. True once OpenAI's code has run out. */
+export function useAiSignInWait(campaignId: string, onSignedIn: () => void): boolean {
   const [expired, setExpired] = useState(false);
-  const [copied, setCopied] = useState<boolean>();
   const finish = useRef(onSignedIn);
   useLayoutEffect(() => { finish.current = onSignedIn; });
-  useLayoutEffect(() => {
-    const element = dialog.current;
-    element?.showModal();
-    return () => element?.close();
-  }, []);
 
   // Only asks whether the account is signed in. Repeating the AI action
   // instead would replace the code while someone is typing it.
@@ -89,10 +83,33 @@ export function AiSignInDialog({ campaignId, auth, onClose, onRestart, onSignedI
       document.removeEventListener("visibilitychange", returned);
     };
   }, [campaignId, expired]);
+  return expired;
+}
+
+/** The code to type on OpenAI's page, with a button that copies it. */
+export function AiSignInCode({ code, className = "ai-sign-in-code" }: { code: string; className?: string }) {
+  const [copied, setCopied] = useState<boolean>();
+  const copy = () => void Promise.resolve(navigator.clipboard?.writeText(code) ?? Promise.reject(new Error("No clipboard")))
+    .then(() => setCopied(true), () => setCopied(false));
+  return <div className={className}>
+    <span>{t("Enter this code on OpenAI's page")}</span>
+    <code>{code}</code>
+    <button className="ghost-button" type="button" onClick={copy}><Copy size={15} aria-hidden="true" /> {copied ? t("Copied") : t("Copy")}</button>
+    <small>{t("If OpenAI turns the code away, allow device codes in ChatGPT's security settings first.")}</small>
+    {copied === false && <small role="status">{t("Copying is blocked here. Type the code instead.")}</small>}
+  </div>;
+}
+
+export function AiSignInDialog({ campaignId, auth, onClose, onRestart, onSignedIn }: AiSignInDialogProps) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const expired = useAiSignInWait(campaignId, onSignedIn);
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    element?.showModal();
+    return () => element?.close();
+  }, []);
 
   const url = auth.authUrl ?? auth.verificationUrl;
-  const copy = () => void Promise.resolve(navigator.clipboard?.writeText(auth.userCode!) ?? Promise.reject(new Error("No clipboard")))
-    .then(() => setCopied(true), () => setCopied(false));
   return (
     <dialog ref={dialog} className="ai-sign-in" aria-labelledby="ai-sign-in-title" aria-modal="true" onKeyDown={(event) => event.stopPropagation()}
       onCancel={(event) => { event.preventDefault(); onClose(); }}>
@@ -107,12 +124,7 @@ export function AiSignInDialog({ campaignId, auth, onClose, onRestart, onSignedI
       </> : <>
         <p>{url ? t("AI features here use one ChatGPT account for the whole server. Sign in once and your request carries on by itself.")
           : t("AI features here use the server's ChatGPT account, and it is signed out. Ask a server admin to sign in.")}</p>
-        {auth.userCode && <div className="ai-sign-in-code">
-          <span>{t("Enter this code on OpenAI's page")}</span>
-          <code>{auth.userCode}</code>
-          <button className="ghost-button" type="button" onClick={copy}><Copy size={15} aria-hidden="true" /> {copied ? t("Copied") : t("Copy")}</button>
-          {copied === false && <small role="status">{t("Copying is blocked here. Type the code instead.")}</small>}
-        </div>}
+        {auth.userCode && <AiSignInCode code={auth.userCode} />}
         {url && <a className="primary-button" href={url} target="_blank" rel="noopener noreferrer">
           <ExternalLink size={16} aria-hidden="true" /> {t("Go to OpenAI sign-in")}
         </a>}

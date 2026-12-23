@@ -1,9 +1,11 @@
 import { readFile } from "node:fs/promises";
-import { createId, createTimestamped, emberVaultGeometry, emberVaultId, emberVaultLayout, normalizeHandout, nowIso, type Actor, type Campaign, type Encounter, type Handout, type Item, type MapAsset, type Scene, type Token } from "@open-tabletop/core";
+import { appendSceneActivationHistory, createId, createTimestamped, emptyState, emberVaultGeometry, emberVaultId, emberVaultLayout, normalizeHandout, nowIso, type Actor, type Campaign, type Encounter, type Handout, type Item, type MapAsset, type Scene, type Token } from "@open-tabletop/core";
 import { dnd5eSrdCharacterTemplate, dnd5eSrdMonsterActorData, type CharacterTemplate } from "@open-tabletop/system-sdk";
 import type { ArchiveAssetRestoreTransaction } from "./archive-asset-restore.js";
 import type { AssetStorage } from "./asset-storage.js";
-import type { StateStore } from "./store.js";
+import { createTemplateItems } from "./character-portability.js";
+import { migrateDnd5eSrdStoredArmorClassIntent } from "./dnd-armor-class-intent.js";
+import { MemoryStateStore, type StateStore } from "./store.js";
 
 type IngestDemoAsset = (campaignId: string, name: string, bytes: Buffer) => Promise<MapAsset>;
 
@@ -85,6 +87,35 @@ export async function buildEmberVaultStarter(
   encounter.systemId = campaign.defaultSystemId;
   encounter.threats = adversaries.map((monster) => ({ id: monster.threatId, count: 1 }));
   return scene;
+}
+
+/**
+ * Builds the adventure privately, files included, and returns the step that publishes it into the live state.
+ * Nothing is visible until then. `transaction` removes the files if it never happens.
+ */
+export async function stageEmberVaultStarter(
+  storage: Pick<AssetStorage, "put" | "delete">, campaign: Campaign, userId: string,
+  ingest: (target: StateStore, writer: Pick<AssetStorage, "put">, campaignId: string, name: string, bytes: Buffer, kind: "starter") => Promise<MapAsset>,
+  onTransaction: (transaction: ArchiveAssetRestoreTransaction) => void,
+) {
+  const staged = new MemoryStateStore(emptyState());
+  const { writer, transaction } = stageVaultAssets(storage);
+  onTransaction(transaction);
+  const scene = await buildEmberVaultStarter(staged, campaign, (id, name, bytes) => ingest(staged, writer, id, name, bytes, "starter"), createTemplateItems);
+  appendSceneActivationHistory(scene, { activatedAt: scene.createdAt, activatedByUserId: userId, deactivatedSceneIds: [], source: "create" });
+  return {
+    scene,
+    publish({ state }: StateStore) {
+      state.assets.push(...staged.state.assets);
+      state.scenes.push(scene);
+      state.tokens.push(...staged.state.tokens);
+      state.actors.push(...staged.state.actors);
+      state.items.push(...staged.state.items);
+      migrateDnd5eSrdStoredArmorClassIntent(state, { actorIds: staged.state.actors.map((actor) => actor.id), initiatedByUserId: userId });
+      state.encounters.push(...staged.state.encounters);
+      state.handouts.push(...staged.state.handouts);
+    },
+  };
 }
 
 function addAdventureHook(store: StateStore, campaign: Campaign) {

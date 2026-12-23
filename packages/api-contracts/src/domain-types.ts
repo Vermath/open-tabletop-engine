@@ -3403,6 +3403,12 @@ export interface AiCampaignPolicy {
   updatedAt?: string;
 }
 
+/** The AI choices a server admin has made for the whole installation. Never travels in an archive. */
+export interface StoredAiInstallationPolicy extends Timestamps, AiCampaignPolicy {
+  id: ID;
+  updatedAt: string;
+}
+
 export interface AiThreadAdvertisedTool {
   name: string;
   requiredPermissions: string[];
@@ -4107,6 +4113,7 @@ export interface EngineState {
   diceReviews: StoredDiceReview[];
   pushSubscriptions: StoredPushSubscription[];
   pushKeys: StoredPushKey[];
+  aiInstallationPolicies: StoredAiInstallationPolicy[];
   journals: JournalEntry[];
   handouts: Handout[];
   chat: ChatMessage[];

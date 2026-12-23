@@ -81,11 +81,14 @@ function codexAppServerAutoStartEnabled(): boolean {
   return process.env.NODE_ENV !== "test" && process.env.VITEST !== "true";
 }
 
-function codexAppServerLoginType(): "chatgpt" | "chatgptDeviceCode" {
-  const value = normalizedEnvValue(process.env.OTTE_CODEX_APP_SERVER_LOGIN_TYPE);
+/** OpenAI's browser link ends on this computer's own 127.0.0.1. Anyone signing in from elsewhere needs a code to type instead. */
+export function codexAppServerLoginType(env: NodeJS.ProcessEnv = process.env): "chatgpt" | "chatgptDeviceCode" {
+  const value = normalizedEnvValue(env.OTTE_CODEX_APP_SERVER_LOGIN_TYPE);
   if (value === "chatgptdevicecode" || value === "chatgpt-device-code" || value === "devicecode" || value === "device-code") return "chatgptDeviceCode";
   if (value === "chatgpt") return "chatgpt";
-  return isRailwayRuntime() ? "chatgptDeviceCode" : "chatgpt";
+  const address = trimmedEnvValue(env.OTTE_PUBLIC_URL) ?? trimmedEnvValue(env.OTTE_WEB_ORIGIN);
+  const host = address && URL.canParse(address) ? new URL(address).hostname : "localhost";
+  return isRailwayRuntime() || !["localhost", "127.0.0.1", "[::1]"].includes(host) ? "chatgptDeviceCode" : "chatgpt";
 }
 
 class UnavailableAiProvider implements AiProvider {

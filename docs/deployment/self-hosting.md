@@ -384,6 +384,8 @@ curl -X POST \
 
 ## AI policy and retention
 
-Production AI is fail-closed until installation policy is explicit. To keep AI off, set `OTTE_AI_ENABLED=false`. To enable it, also set `OTTE_AI_CONTEXT_SCOPES=public` or `public,gm_private`, a bounded `OTTE_AI_RETENTION_DAYS`, and user-facing `OTTE_AI_PROVIDER_TRANSMISSION_DISCLOSURE`. Review each campaign policy in AI Studio; a legacy campaign without reviewed policy remains disabled in production.
+Production AI is off until a server admin turns it on. The setup wizard asks on first startup. Open it again from **Set up AI** in AI Studio, or search for **Setup wizard** with **Find tools**. It saves the choice on the server and starts the OpenAI sign-in.
+
+You can set the policy with environment variables instead, and each one wins over the saved choice. To keep AI off, set `OTTE_AI_ENABLED=false`. To enable it, set `OTTE_AI_ENABLED=true` together with `OTTE_AI_CONTEXT_SCOPES=public` or `public,gm_private`, a bounded `OTTE_AI_RETENTION_DAYS`, and user-facing `OTTE_AI_PROVIDER_TRANSMISSION_DISCLOSURE`. Review each campaign policy in AI Studio; a legacy campaign without reviewed policy remains disabled in production.
 
 Use the campaign privacy preview before pruning local AI operational history. Pruning is bounded and preserves proposals, AI memory/canon, and aggregate audit. It does not request or verify deletion by Codex app-server or any upstream model provider; follow the provider/account retention controls separately.

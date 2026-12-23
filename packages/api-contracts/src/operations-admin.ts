@@ -420,7 +420,22 @@ export const adminOperations: Record<string, Partial<OpenApiOperation>> = {
   },
   "GET /api/v1/admin/ai/policy": {
     responses: {
-      "200": jsonResponse("Redacted installation AI policy and production readiness", { type: "object", additionalProperties: true }),
+      "200": jsonResponse("Redacted installation AI policy and production readiness", schemaRef("AiInstallationPolicy")),
+    },
+  },
+  "PATCH /api/v1/admin/ai/policy": {
+    description: "Records the server admin's AI choices for the whole installation. OTTE_AI_* environment variables that are set still win.",
+    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    requestBody: jsonRequestBody(schemaRef("AiPolicyUpdateRequest")),
+    responses: {
+      "200": jsonResponse("Updated installation AI policy", schemaRef("AiInstallationPolicy")),
+    },
+  },
+  "POST /api/v1/admin/ai/sign-in": {
+    description: "Starts a sign-in for the AI provider's own account, or reports that it is already signed in. A new sign-in replaces the code from an earlier one.",
+    responses: {
+      "200": jsonResponse("Already signed in, or the link and code that finish the sign-in", schemaRef("AiSignInStart")),
+      "502": jsonResponse("AI provider could not be reached", schemaRef("ErrorResponse")),
     },
   },
   "POST /api/v1/admin/ai/proposals/stale/reject": {

@@ -61,10 +61,14 @@ services:
       OTTE_ASSET_CLEANUP_CAMPAIGN_ID: ${OTTE_ASSET_CLEANUP_CAMPAIGN_ID:-}
       OTTE_ASSET_CLEANUP_USER_ID: ${OTTE_ASSET_CLEANUP_USER_ID:-system_asset_cleanup}
       OTTE_AI_PROVIDER: ${OTTE_AI_PROVIDER:-codex-app-server}
-      OTTE_AI_ENABLED: ${OTTE_AI_ENABLED:-false}
+      OTTE_AI_ENABLED: ${OTTE_AI_ENABLED:-}
       OTTE_AI_CONTEXT_SCOPES: ${OTTE_AI_CONTEXT_SCOPES:-public,gm_private}
       OTTE_AI_RETENTION_DAYS: ${OTTE_AI_RETENTION_DAYS:-30}
       OTTE_AI_PROVIDER_TRANSMISSION_DISCLOSURE: ${OTTE_AI_PROVIDER_TRANSMISSION_DISCLOSURE:-Permission-filtered campaign data in selected scopes is transmitted to the configured AI provider; local retention controls do not delete provider-held data.}
+      # The OpenAI sign-in lives here, so it has to be on a volume.
+      CODEX_HOME: ${CODEX_HOME:-/app/storage/codex}
+      # A browser link would end on the container's own 127.0.0.1, so ask for a code instead.
+      OTTE_CODEX_APP_SERVER_LOGIN_TYPE: ${OTTE_CODEX_APP_SERVER_LOGIN_TYPE:-chatgptDeviceCode}
       OTTE_CODEX_APP_SERVER_URL: ${OTTE_CODEX_APP_SERVER_URL:-}
       OTTE_CODEX_APP_SERVER_CWD: ${OTTE_CODEX_APP_SERVER_CWD:-}
       OTTE_CODEX_MODEL: ${OTTE_CODEX_MODEL:-}
