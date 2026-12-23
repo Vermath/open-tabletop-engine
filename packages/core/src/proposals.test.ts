@@ -1181,6 +1181,29 @@ describe("proposal domain semantics", () => {
     expect(appliedProposal.status).toBe("applied");
   });
 
+  it("undoes two stacked changes newest first, and still protects a later manual edit", () => {
+    const campaignId = "camp_demo";
+    let state = seedState();
+    const actorId = state.actors[0]!.id;
+    const originalName = state.actors[0]!.name;
+    const apply = (name: string) => {
+      const proposal = approvedProposal(campaignId, [{ entity: "actor", action: "update", id: actorId, data: { name } }]);
+      state.proposals.push(proposal);
+      state = applyProposal(state, proposal, "usr_demo_gm");
+      return proposal.id;
+    };
+    const undo = (id: string) => { state = revertProposal(state, state.proposals.find((item) => item.id === id)!, "usr_demo_gm"); };
+    const older = apply("First name");
+    const newer = apply("Second name");
+    expect(() => undo(older)).toThrow("changed after the proposal was applied");
+    undo(newer);
+    const edited = structuredClone(state);
+    edited.actors.find((item) => item.id === actorId)!.name = "Edited by hand";
+    expect(() => revertProposal(edited, edited.proposals.find((item) => item.id === older)!, "usr_demo_gm")).toThrow("changed after the proposal was applied");
+    undo(older);
+    expect(state.actors.find((item) => item.id === actorId)!.name).toBe(originalName);
+  });
+
   it("removes and reversibly restores saved encounter party references when deleting an actor", () => {
     const state = seedState();
     const actor = state.actors[0]!;

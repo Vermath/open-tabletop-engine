@@ -4,6 +4,11 @@ All notable OpenTabletop Engine release-track changes are recorded here. Release
 
 ## Unreleased
 
+- Shrink the sidebar to icons or drag it to any width, and fold away the map tools. Press `[` for the sidebar and `]` for the inspector. The table remembers your choice.
+- AI Studio shows each step while it works, then the result, with buttons to open it, undo it or try again.
+- AI encounter drafts come ready to run, with monsters and their stat blocks, enemies and party placed on a new scene, and a painted map.
+- AI uses OpenAI's latest flagship model by default. Pick another in AI Studio.
+- Auto-approve applies AI Studio results at once. Undo works on everything it applies, including new scenes.
 - Meet Thistlewick, the [setup wizard](docs/dogfood/first-run-gm-guide.md#create-your-account-and-campaign). On a new server he creates your account, opens your first map, turns on AI, signs in to OpenAI and makes invite links. He talks, and you can mute him.
 - Server admins can turn on AI from the table, with no environment variables. AI Studio notices the change without a reload.
 - Codex creates its own settings folder, so a `CODEX_HOME` that doesn't exist yet no longer stops AI.

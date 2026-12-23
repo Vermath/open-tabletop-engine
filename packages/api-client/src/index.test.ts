@@ -762,6 +762,7 @@ describe("OpenTabletopClient", () => {
       | "defaultSystemId"
       | "visibility"
       | "rulesProfile"
+      | "aiModel"
       | "expectedUpdatedAt"
     >();
     expectTypeOf<CampaignSearchResult["type"]>().toEqualTypeOf<
@@ -2793,6 +2794,7 @@ describe("OpenTabletopClient", () => {
         { idempotencyKey: "ai-evaluation-client" },
       ),
       client.aiSignIn(campaignId),
+      client.aiModels(campaignId),
       client.adminAiPolicy(),
       client.updateAdminAiPolicy(
         { expectedRevision: 0, enabled: true, contextScopes: ["public"], providerTransmissionDisclosure: "Context may be sent.", retentionDays: 30 },

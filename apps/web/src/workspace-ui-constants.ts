@@ -3,6 +3,8 @@ export const keyboardShortcutRows: ReadonlyArray<{ keys: string; label: string }
   { keys: "Tab", label: "Find links to the inspector, map and chat message field" },
   { keys: "Shift+Tab", label: "From the map or active inspector tab, find the return link" },
   { keys: "F", label: "Focus the battle map" },
+  { keys: "[", label: "Shrink or expand the sidebar" },
+  { keys: "]", label: "Hide or show the inspector" },
   { keys: "1–6", label: "Use a personal hotbar slot on the live map" },
   { keys: "Shift+1–3", label: "Switch hotbar to Play, Combat or Social" },
   { keys: "V", label: "Select tool" },
@@ -25,6 +27,7 @@ export const keyboardShortcutRows: ReadonlyArray<{ keys: string; label: string }
 
 export const bannerHiddenStorageKey = "otte:bannerHidden";
 export const mapDockOpenStorageKey = "otte:mapDockOpen";
+export const mapToolsHiddenStorageKey = "otte:mapToolsHidden";
 export const quickCreateOpenStorageKey = "otte:quickCreateOpen";
 
 export type TabletopWorkspaceMode = "live" | "prep" | "manage";

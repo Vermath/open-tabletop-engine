@@ -17,15 +17,6 @@ interface StructuredSessionRecap {
   prepSuggestions: string[];
 }
 
-interface StructuredEncounterDesign {
-  name: string;
-  summary: string;
-  difficulty: string;
-  sceneName: string;
-  objectives: string[];
-  complications: string[];
-}
-
 export function defaultMemoryExtractionSource(store: StateStore, campaignId: string, userId: string): string {
   const chat = store.state.chat
     .filter((message) => message.campaignId === campaignId && canReadChatMessage(store, userId, message))
@@ -186,24 +177,4 @@ export function sessionRecapMemoryCandidates(campaignId: string, userId: string,
   for (const loot of recap.lootGained) add("canon_fact", loot, "public", "Loot gained");
   for (const note of recap.characterNotes) add("character_goal", note, "gm_only");
   return candidates.slice(0, 100).map((candidate) => ({ ...candidate, createdBy: "ai", status: "candidate" }));
-}
-
-export function encounterDesignProviderPrompt(store: StateStore, campaignId: string, prompt: string, difficulty: string, partyActorIds: string[]): string {
-  void store;
-  void campaignId;
-  void partyActorIds;
-  return [`Design a playable ${difficulty} encounter using only the permission-filtered provider context.`, `GM brief: ${prompt}`, "Return JSON only with this exact shape:", '{"name":"encounter title","summary":"concise playable setup","difficulty":"difficulty label","sceneName":"prep scene title","objectives":["..."],"complications":["..."]}', "Use only the requested system-agnostic brief and visible campaign context. Do not claim that tokens or rules effects were created; this response becomes a reviewable proposal."].join("\n\n");
-}
-
-export function localEncounterDesign(prompt: string, difficulty: string, requestedSceneName?: string): StructuredEncounterDesign {
-  const name = "AI Draft Encounter";
-  return { name, summary: prompt, difficulty, sceneName: requestedSceneName ?? `${name} Scene`, objectives: ["Resolve the encounter objective described in the GM brief."], complications: [] };
-}
-
-export function parseStructuredEncounterDesign(providerOutput: string, fallback: { prompt: string; difficulty: string; sceneName?: string }): StructuredEncounterDesign {
-  const parsed = parseFirstJsonObject(providerOutput);
-  const record = isRecord(parsed) ? parsed : {};
-  const summary = boundedString(record.summary, 5_000) ?? fallback.prompt;
-  const name = boundedString(record.name, 160) ?? "AI Draft Encounter";
-  return { name, summary, difficulty: boundedString(record.difficulty, 40) ?? fallback.difficulty, sceneName: fallback.sceneName ?? boundedString(record.sceneName, 160) ?? `${name} Scene`, objectives: boundedStringArray(record.objectives, 20, 500), complications: boundedStringArray(record.complications, 20, 500) };
 }

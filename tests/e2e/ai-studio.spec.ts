@@ -1,0 +1,39 @@
+import { expect, test, type Page } from "@playwright/test";
+import { tableSeat } from "./table-seats.js";
+
+/** A signed-in server whose first draft waits until `finish` is called, so the page can be read while it works. */
+async function studioServer(page: Page) {
+  let finish = () => {};
+  const waiting = new Promise<void>((resolve) => { finish = resolve; });
+  const server = { finish, requests: [] as Record<string, unknown>[] };
+  await page.route(/\/ai\/policy$/, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), enabled: true, status: "enabled", readinessIssues: [], provider: { configured: true, status: "configured", message: "Ready" } } });
+  });
+  await page.route(/\/ai\/sign-in$/, (route) => route.fulfill({ json: { signedIn: true } }));
+  await page.route(/\/ai\/models$/, (route) => route.fulfill({ json: { selectedModel: null, activeModel: "flagship", models: [{ id: "flagship", name: "Flagship", description: "", isDefault: true }, { id: "quick", name: "Quick", description: "", isDefault: false }] } }));
+  await page.route(/\/ai\/encounter-design$/, async (route) => {
+    server.requests.push(route.request().postDataJSON() as Record<string, unknown>);
+    await waiting;
+    await route.fulfill({ status: 502, json: { error: "ai_provider_error", message: "The model stopped answering." } });
+  });
+  return server;
+}
+
+test("a draft shows what it is doing, and a failure stays on screen with a way to try again", async ({ page }) => {
+  const server = await studioServer(page);
+  await tableSeat(page, "gm");
+  await page.getByRole("button", { name: "AI Studio", exact: true }).click();
+  await expect(page.getByRole("combobox", { name: "AI model" })).toContainText("Latest from OpenAI (Flagship)");
+  await page.getByRole("textbox", { name: "What should happen?" }).fill("Goblins hold the bridge");
+  await page.getByRole("button", { name: "Draft Encounter", exact: true }).click();
+
+  await expect(page.getByText("Designing the encounter and choosing monsters")).toBeInViewport();
+  await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
+  server.finish();
+  const again = page.getByRole("button", { name: "Try again", exact: true });
+  await expect(again).toBeVisible();
+  await again.click();
+  await expect.poll(() => server.requests.length).toBe(2);
+  expect(server.requests[1]).toMatchObject({ prompt: "Goblins hold the bridge" });
+});

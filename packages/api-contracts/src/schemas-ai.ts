@@ -3,6 +3,8 @@ import {
   stringSchema,
 } from "./openapi-helpers.js";
 
+const approvalModeSchema = { type: "string", enum: ["manual", "auto"], description: "Auto applies the result at once when the caller has ai.applyChanges. Otherwise it waits for review." } as const;
+
 export const aiSchemas = {
   AiSourceReference: {
     type: "object",
@@ -253,7 +255,7 @@ export const aiSchemas = {
     properties: {
       prompt: stringSchema,
       surface: { type: "string", enum: ["agent_panel", "ai_studio"] },
-      approvalMode: { type: "string", enum: ["manual", "auto"] },
+      approvalMode: approvalModeSchema,
       model: stringSchema,
       reasoningEffort: {
         type: "string",
@@ -389,6 +391,21 @@ export const aiSchemas = {
       thread: schemaRef("AiThread"),
       assistantMessage: stringSchema,
       events: arrayOf(schemaRef("AiProviderEvent")),
+    },
+  },
+  AiModelList: {
+    type: "object",
+    additionalProperties: false,
+    required: ["models", "selectedModel", "activeModel"],
+    properties: {
+      models: arrayOf({
+        type: "object",
+        additionalProperties: false,
+        required: ["id", "name", "description", "isDefault"],
+        properties: { id: stringSchema, name: stringSchema, description: stringSchema, isDefault: { type: "boolean" } },
+      }),
+      selectedModel: { type: ["string", "null"], description: "The model this campaign asked for." },
+      activeModel: { type: ["string", "null"], description: "The model the next AI request uses. Null when only the provider knows." },
     },
   },
   AiSignInStatus: {
@@ -571,6 +588,7 @@ export const aiSchemas = {
     properties: {
       sourceText: stringSchema,
       visibility: { type: "string", enum: ["public", "gm_only"] },
+      approvalMode: approvalModeSchema,
       expectedUpdatedAt: dateTimeSchema,
     },
   },
@@ -614,6 +632,7 @@ export const aiSchemas = {
       sessionId: idSchema,
       transcript: stringSchema,
       manualNotes: stringSchema,
+      approvalMode: approvalModeSchema,
       expectedUpdatedAt: dateTimeSchema,
     },
   },
@@ -639,6 +658,7 @@ export const aiSchemas = {
       gridSize: { type: "number", exclusiveMinimum: 0 },
       worldId: idSchema,
       partyActorIds: { type: "array", uniqueItems: true, items: idSchema },
+      approvalMode: approvalModeSchema,
       expectedUpdatedAt: dateTimeSchema,
     },
   },
@@ -649,6 +669,10 @@ export const aiSchemas = {
     properties: {
       proposal: schemaRef("Proposal"),
       encounter: schemaRef("Encounter"),
+      scene: schemaRef("Scene"),
+      memory: schemaRef("AiMemoryFact"),
+      plan: { type: "object", additionalProperties: true, description: "What the roster costs against the party's budgets, and how hard that makes it." },
+      design: { type: "object", additionalProperties: true, description: "The encounter as designed, with `mapPrompt` ready for generate-map-asset." },
     },
   },
   AiGenerateMapAssetRequest: {
@@ -659,6 +683,8 @@ export const aiSchemas = {
       prompt: { type: "string", minLength: 1, maxLength: 10000 },
       name: stringSchema,
       sceneId: idSchema,
+      proposalId: { ...idSchema, description: "A pending proposal that creates a scene. The map joins it as that scene's background." },
+      approvalMode: approvalModeSchema,
       sourceAssetId: idSchema,
       size: { type: "string", enum: ["auto", "1024x1024", "1536x1024", "1024x1536", "2048x2048", "2048x1152"] },
       quality: { type: "string", enum: ["auto", "low", "medium", "high"] },
@@ -677,6 +703,7 @@ export const aiSchemas = {
       sourceAssetId: idSchema,
       reuseKey: stringSchema,
       reuseExisting: { type: "boolean" },
+      approvalMode: approvalModeSchema,
       size: { type: "string", enum: ["auto", "1024x1024", "2048x2048"] },
       quality: { type: "string", enum: ["auto", "low", "medium", "high"] },
       outputFormat: { type: "string", enum: ["png", "jpeg", "webp"] },
@@ -689,6 +716,7 @@ export const aiSchemas = {
     required: ["proposalId", "title", "changeCount"],
     properties: {
       proposalId: idSchema,
+      proposalStatus: { type: "string", enum: ["draft", "pending", "approved", "applied", "rejected", "reverted"] },
       title: stringSchema,
       changeCount: { type: "integer", minimum: 1 },
       assetId: idSchema,

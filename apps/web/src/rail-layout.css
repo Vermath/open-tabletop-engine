@@ -1,0 +1,48 @@
+.rail-toggle, .rail-resize-handle { display: none; }
+
+@media (min-width: 1041px) {
+  .shell { position: relative; }
+  .shell > .rail .brand-block { grid-template-columns: minmax(0, 1fr) repeat(3, auto); }
+  .shell > .rail .command-palette-trigger { order: 1; }
+  .rail .rail-toggle { display: inline-grid; place-items: center; min-width: 27px; width: 27px; min-height: 30px; height: 30px; background: transparent; border-color: transparent; }
+
+  .shell:not([data-table-focus="true"]) > .rail-resize-handle {
+    position: absolute;
+    z-index: 8;
+    inset-block: 0;
+    display: block;
+    width: 8px;
+    cursor: col-resize;
+    touch-action: none;
+  }
+  .rail-resize-handle::after { content: ""; position: absolute; inset: 0 3px; transition: background var(--motion-fast) ease-out; }
+  .rail-resize-handle:is(:hover, :focus-visible, :active)::after { background: var(--accent); }
+  .rail-resize-handle:focus-visible { outline: none; }
+
+  /* Icons and portraits only. Names stay available as tooltips and to screen readers. */
+  .shell[data-rail-slim="true"] { --sidebar-width: 60px !important; }
+  .shell[data-rail-slim="true"] > .rail { padding: 12px 8px; gap: 8px; overflow-x: hidden; scrollbar-width: none; }
+  .shell[data-rail-slim="true"] > .rail .brand-block { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; row-gap: 6px; }
+  .shell[data-rail-slim="true"] > .rail :is(
+    .brand-block > div:first-child, .rail-quick-actions > .icon-button, .command-palette-trigger :is(span, kbd),
+    .demo-mode-banner > span, .campaign-list span, .campaign-switcher > summary > :is(span, svg:last-child), .session-switcher,
+    .rail-utilities-heading, .rail-utility-label-full, .ai-agent-toggle-label, .desktop-host-panel,
+    .operator-heading, .party-label, .party-row > svg:not(.party-turn), .party-empty-state, .empty-state, .status
+  ) { display: none; }
+  .shell[data-rail-slim="true"] > .rail :is(
+    .command-palette-trigger, .campaign-list .nav-item, .campaign-switcher > summary, .workspace-mode-switcher .ghost-button,
+    .rail-utility, .ai-agent-toggle, .rail-tool-items > button
+  ) { display: flex; align-items: center; justify-content: flex-start; width: 44px; min-width: 0; height: 40px; min-height: 40px; margin-inline: auto; padding: 0 0 0 13px; gap: 24px; overflow: hidden; white-space: nowrap; }
+  .shell[data-rail-slim="true"] > .rail :is(.command-palette-trigger, .rail-utility, .ai-agent-toggle, .workspace-mode-switcher .ghost-button, .nav-item) svg { flex: none; }
+  .shell[data-rail-slim="true"] > .rail .command-palette-trigger { grid-column: 1; }
+  .shell[data-rail-slim="true"] > .rail .party-rail { padding: 8px 0 0; border-top: 1px solid var(--line); }
+  .shell[data-rail-slim="true"] > .rail .party-row { position: relative; display: grid; grid-template-columns: auto; place-content: center; width: 44px; margin-inline: auto; padding: 3px; }
+  .shell[data-rail-slim="true"] > .rail .party-turn { position: absolute; right: 0; bottom: 0; color: var(--accent-strong); }
+  .shell[data-rail-slim="true"] > .rail .campaign-switcher[open] > .campaign-list { position: absolute; left: 60px; z-index: 40; width: 240px; padding: 8px; border: 1px solid var(--line-strong); border-radius: var(--radius-m); background: var(--surface-1); box-shadow: var(--shadow-2); }
+  .shell[data-rail-slim="true"] > .rail .campaign-switcher[open] > .campaign-list .nav-item { width: 100%; height: auto; padding: 8px 10px; gap: 8px; white-space: normal; }
+  .shell[data-rail-slim="true"] > .rail .campaign-switcher[open] > .campaign-list span { display: inline; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rail-resize-handle::after { transition: none; }
+}

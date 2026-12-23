@@ -14,7 +14,7 @@ import {
 } from "./asset-operations.js";
 import { assetDeliveryAudit, createAssetReadAudit } from "./asset-read-audit.js";
 import {
-  assetRecordForRendition, assetUnavailable, canReadAssetRecord, persistUploadedMapAsset, readableAssetIdsForUser,
+  assetRecordForRendition, assetUnavailable, canReadAssetRecord, draftImageForReview, persistUploadedMapAsset, readableAssetIdsForUser,
   reusableUploadedAsset,
 } from "./asset-records.js";
 import type { AssetStorage } from "./asset-storage.js";
@@ -22,9 +22,10 @@ import { canAccessPreparedScenes } from "./campaign-record-access.js";
 import type { CampaignWebhookTransport } from "./campaign-webhooks.js";
 import { countBy } from "./collection-counts.js";
 import { inspectMapVideo } from "./map-video.js";
+import { proposalVisibleToUser } from "./proposal-changes.js";
 import { RealtimeHub } from "./realtime.js";
 import {
-  currentUserId, headersWithRequestSessionToken, realtimeClientAuthorizationIsCurrent, requireCampaignPermission,
+  currentUserId, headersWithRequestSessionToken, permissionsForUser, realtimeClientAuthorizationIsCurrent, requireCampaignPermission,
   requireCampaignPermissionForUser, requireTableDisplayAccess, requireUser, sessionFromRequest, userIdFromRequest,
 } from "./request-access.js";
 import type { EngineEventDispatchOptions } from "./request-durability.js";
@@ -181,13 +182,16 @@ export function registerAssetRoutes(
 
   app.post<{ Params: { assetId: string }; Body: { expiresInSeconds?: number; disposition?: "inline" | "attachment" } }>("/api/v1/assets/:assetId/delivery-url", async (request, reply) => {
     const body = request.body ?? {};
-    const asset = store.state.assets.find((item) => item.id === request.params.assetId);
+    const saved = store.state.assets.find((item) => item.id === request.params.assetId);
+    const draft = saved ? undefined : draftImageForReview(store, request.params.assetId);
+    const asset = saved ?? draft?.asset;
     if (!asset) return notFound(reply, "Asset not found");
     if (!isAssetDeliverable(asset)) return assetUnavailable(reply, asset);
     const allowed = requireCampaignPermission(store, reply, request.headers, asset.campaignId, "scene.read");
     if (allowed !== true) return allowed;
     const userId = currentUserId(store, request.headers)!;
-    if (!canReadAssetRecord(store, userId, asset)) return notFound(reply, "Asset not found");
+    const canRead = draft ? proposalVisibleToUser(store.state, userId, asset.campaignId, permissionsForUser(store, userId, asset.campaignId), draft.proposal) : canReadAssetRecord(store, userId, asset);
+    if (!canRead) return notFound(reply, "Asset not found");
     try {
       return signedAssetDelivery(asset, request.headers, body.expiresInSeconds, body.disposition);
     } catch (error) {
@@ -230,15 +234,18 @@ export function registerAssetRoutes(
         return badRequest(reply, "A table display uses only its authenticated display URL");
       }
     }
-    const asset = store.state.assets.find((item) => item.id === request.params.assetId);
-    if (!asset) return notFound(reply, "Asset not found");
     const accessMode = request.query.signature ? "signed" : "session";
+    // A draft's image has no record yet. Only the signed link its reviewer was given opens it.
+    const asset = store.state.assets.find((item) => item.id === request.params.assetId)
+      ?? (accessMode === "signed" ? draftImageForReview(store, request.params.assetId)?.asset : undefined);
+    if (!asset) return notFound(reply, "Asset not found");
     if (!isAssetDeliverable(asset)) {
       assetReadAudit.record(asset, { status: "unavailable", accessMode, reason: asset.lifecycle?.status === "deleted" ? "deleted" : "expired_or_deleted" });
       return assetUnavailable(reply, asset);
     }
     const signedAccess = isValidAssetSignature(asset.id, request.query.expiresAt, request.query.signature, request.query.disposition);
     if (!signedAccess) {
+      if (!store.state.assets.includes(asset)) return notFound(reply, "Asset not found");
       const userId = userIdFromRequest(store, request.url, request.headers);
       if (!userId) {
         assetReadAudit.record(asset, { status: "denied", accessMode, reason: "missing_session" });

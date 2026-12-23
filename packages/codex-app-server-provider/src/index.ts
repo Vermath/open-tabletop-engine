@@ -1,11 +1,13 @@
 import type { ChildProcess } from "node:child_process";
-import { permissionFilteredContextForProvider, type AiMessage, type AiProvider, type AiProviderEvent, type AiProviderRequest, type AiReasoningEffort, type AiToolParameterSchema, type PermissionFilteredContext } from "@open-tabletop/ai-core";
+import { permissionFilteredContextForProvider, type AiMessage, type AiProvider, type AiProviderEvent, type AiProviderModel, type AiProviderRequest, type AiReasoningEffort, type AiToolParameterSchema, type PermissionFilteredContext } from "@open-tabletop/ai-core";
 
 export interface JsonRpcTransport {
   /** Whether the account behind the transport is signed in, for transports that have one. */
   signedIn?(signal?: AbortSignal): Promise<boolean>;
   /** Starts a sign-in for that account, or returns nothing when it is signed in. */
   startSignIn?(signal?: AbortSignal): Promise<CodexAppServerLoginStart | undefined>;
+  /** The models that account can use, best first. */
+  listModels?(signal?: AbortSignal): Promise<AiProviderModel[]>;
   request<TResponse>(method: string, params: unknown): Promise<TResponse>;
 }
 
@@ -134,6 +136,7 @@ interface CodexProviderTurnStartParams {
   tools: CodexTransportTool[];
   context: PermissionFilteredContext;
   model?: string;
+  preferredModel?: string;
   reasoningEffort?: AiReasoningEffort;
   surface?: string;
   signal?: AbortSignal;
@@ -222,6 +225,7 @@ export class CodexAppServerProvider implements AiProvider {
       })),
       context: input.context,
       model: input.model,
+      preferredModel: input.preferredModel,
       reasoningEffort: input.reasoningEffort ?? this.options.reasoningEffort,
       surface: input.surface,
       signal: input.signal,
@@ -249,10 +253,45 @@ export class CodexAppServerProvider implements AiProvider {
   async startSignIn(signal?: AbortSignal): Promise<CodexAppServerLoginStart | undefined> {
     return await this.options.transport.startSignIn?.(signal);
   }
+
+  async listModels(signal?: AbortSignal): Promise<AiProviderModel[]> {
+    return await this.options.transport.listModels?.(signal) ?? [];
+  }
 }
 
 function isCodexStreamingTurnTransport(transport: JsonRpcTransport): transport is CodexStreamingTurnTransport {
   return typeof (transport as { streamTurn?: unknown }).streamTurn === "function";
+}
+
+interface CodexModelPage {
+  data?: Array<{ model?: unknown; displayName?: unknown; description?: unknown; hidden?: unknown; isDefault?: unknown }>;
+  nextCursor?: string | null;
+}
+
+/** Codex keeps this list current for the signed-in account, so nobody has to update a model name here. */
+async function codexModels(rpc: CodexAccountRpc): Promise<AiProviderModel[]> {
+  const models: AiProviderModel[] = [];
+  let cursor: string | null = null;
+  for (let page = 0; page < 10; page++) {
+    const result: CodexModelPage = await rpc.request<CodexModelPage>("model/list", { cursor });
+    for (const { model, displayName, description, hidden, isDefault } of result.data ?? []) {
+      if (typeof model !== "string" || !model || hidden === true) continue;
+      models.push({
+        id: model, name: typeof displayName === "string" && displayName ? displayName : model,
+        description: typeof description === "string" ? description : "", isDefault: isDefault === true
+      });
+    }
+    cursor = result.nextCursor ?? null;
+    if (!cursor) break;
+  }
+  return models;
+}
+
+/** A model someone chose months ago may be gone. Codex's own default is better than a failed request. */
+async function offeredCodexModel(rpc: CodexAccountRpc, preferred: string | undefined): Promise<string | undefined> {
+  if (!preferred) return undefined;
+  const models = await codexModels(rpc).catch(() => undefined);
+  return models ? models.find(({ id }) => id === preferred)?.id : preferred;
 }
 
 const sharedLoginMs = 10_000;
@@ -296,10 +335,14 @@ export class CodexAppServerWebSocketTransport implements JsonRpcTransport {
     return await this.withAccount(async (rpc) => await codexAccountSignedIn(rpc) ? undefined : await this.startLogin(rpc, this.options.loginType ?? "chatgpt"), signal);
   }
 
+  async listModels(signal?: AbortSignal): Promise<AiProviderModel[]> {
+    return await this.withAccount(codexModels, signal);
+  }
+
   private async withAccount<T>(ask: (rpc: CodexAccountRpc) => Promise<T>, signal?: AbortSignal): Promise<T> {
     const socket = await this.connect(signal);
     const rpc = new CodexAppServerRpc(socket, { requestTimeoutMs: this.requestTimeoutMs, turnTimeoutMs: this.turnTimeoutMs, tools: [] });
-    const stop = () => socket.close(4000, "OpenTabletop sign-in check stopped");
+    const stop = () => socket.close(4000, "OpenTabletop account check stopped");
     signal?.addEventListener("abort", stop, { once: true });
     try {
       await rpc.request("initialize", {
@@ -437,11 +480,13 @@ export class CodexAppServerWebSocketTransport implements JsonRpcTransport {
       if (input.signal?.aborted) throw codexTurnAbortError();
       await this.ensureSignedIn(rpc, input.providerLoginAllowed === true);
       if (input.signal?.aborted) throw codexTurnAbortError();
+      const model = input.model ?? await offeredCodexModel(rpc, input.preferredModel) ?? this.options.model ?? null;
+      if (input.signal?.aborted) throw codexTurnAbortError();
       const thread = await rpc.request<{ thread: { id: string } }>("thread/start", {
         cwd: this.options.cwd ?? null,
         approvalPolicy: "never",
         approvalsReviewer: null,
-        model: input.model ?? this.options.model ?? null,
+        model,
         modelProvider: this.options.modelProvider ?? null,
         serviceName: this.options.serviceName ?? "open-tabletop-engine",
         ephemeral: true,
@@ -456,7 +501,7 @@ export class CodexAppServerWebSocketTransport implements JsonRpcTransport {
       await rpc.request("turn/start", {
         threadId: thread.thread.id,
         input: codexTurnInput(input),
-        model: input.model ?? this.options.model ?? null,
+        model,
         effort: input.reasoningEffort ?? this.options.reasoningEffort ?? null,
         approvalPolicy: "never",
         sandboxPolicy: { type: "readOnly", networkAccess: false }

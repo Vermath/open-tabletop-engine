@@ -249,6 +249,16 @@ export interface AiProvider {
    * any earlier sign-in, so only a server admin may ask.
    */
   startSignIn?(signal?: AbortSignal): Promise<AiProviderSignIn | undefined>;
+  /** The models this provider's account can use, best first. Asking never starts a sign-in. */
+  listModels?(signal?: AbortSignal): Promise<AiProviderModel[]>;
+}
+
+export interface AiProviderModel {
+  id: string;
+  name: string;
+  description: string;
+  /** The model the provider uses when nobody picks one. */
+  isDefault: boolean;
 }
 
 export interface AiProviderSignIn {
@@ -265,6 +275,8 @@ export interface AiProviderRequest {
   tools: AiToolDefinition[];
   context: PermissionFilteredContext;
   model?: string;
+  /** Used when `model` is not set. A provider that no longer offers it falls back to its own default. */
+  preferredModel?: string;
   reasoningEffort?: AiReasoningEffort;
   surface?: string;
   signal?: AbortSignal;

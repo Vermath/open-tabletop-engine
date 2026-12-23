@@ -1,9 +1,13 @@
 import { browserUuid } from "./browser-uuid.js";
-import type { AiCampaignPolicy, AiContextScope, AiMemoryFact, AiThread, AiToolCall, MapAsset, Proposal, Token } from "@open-tabletop/core";
-import { Activity, Bot, Boxes, Check, Crosshair, FileText, Image as ImageIcon, Map as MapIcon, RefreshCw, RotateCcw, ScrollText, Shield, Swords, Timer, X } from "lucide-react";
+import { AiModelPicker } from "./ai-model-picker.js";
+import { AiStudioCreate, type AiStudioCreateProps } from "./ai-studio-create.js";
+import { ProposalAssetPreview, proposalAssetPreview, proposalAssetPreviews } from "./proposal-asset-preview.js";
+import "./ai-studio.css";
+import type { AiCampaignPolicy, AiContextScope, AiMemoryFact, AiThread, AiToolCall, Proposal } from "@open-tabletop/core";
+import { Activity, Check, FileText, RefreshCw, RotateCcw, Shield, Sparkles, Timer, X } from "lucide-react";
 import type React from "react";
 import { useEffect, useState } from "react";
-import { apiGet, apiPatch, apiPost, assetBlobUrl, type AiUsageSummary, type EncounterPlanInfo, type Snapshot } from "./api.js";
+import { apiGet, apiPatch, apiPost, type AiUsageSummary, type Snapshot } from "./api.js";
 import { aiPolicyChanged, aiStudioProviderActionAvailable, aiStudioReadiness, useAiStudioReadiness, type AiStudioReadiness, type AiStudioReadinessPolicy } from "./ai-readiness.js";
 import { t } from "./i18n.js";
 import { aiToolCallErrorCode } from "./admin-panel-utils.js";
@@ -11,23 +15,36 @@ import { MetricTile } from "./metric-tile.js";
 import { proposalQueueAction, proposalReviewActionLabel } from "./proposal-review.js";
 import { formatCost, formatDateTime, formatDuration, formatNumber, formatTime, recordValue, titleCaseLabel } from "./sheet-format.js";
 type AiPanelView = "create" | "review" | "memory" | "operations";
-type AiIntentId = "encounter" | "map" | "tokenBatch" | "selectedToken" | "recap" | "memory";
-
-interface AiGenerationJob {
-  id: string;
-  kind: "map" | "token" | "tokenBatch";
-  label: string;
-  detail?: string;
-}
 
 export { aiStudioProviderActionAvailable, aiStudioReadiness } from "./ai-readiness.js";
 export type { AiStudioReadiness, AiStudioReadinessPolicy } from "./ai-readiness.js";
 
-export function AiPanel(props: { campaignId?: string; /** Set in the local demo, which has no server to run AI on. */ onSignIn?(): void; /** Set for anyone who may turn AI on here. */ onSetUp?(): void; canManagePolicy: boolean; prompt: string; setPrompt(value: string): void; askAi(): void; mapPrompt: string; setMapPrompt(value: string): void; generateMapAsset(): void; tokenPrompt: string; setTokenPrompt(value: string): void; generateTokenAsset(): void; generateSceneTokenAssets(): void; generationJobs: AiGenerationJob[]; selectedSceneName?: string; selectedTokenId?: string; selectedTokenName?: string; tokenOptions: Token[]; selectToken(tokenId: string): void; tokenArtMissingCount: number; tokenArtPendingCount: number; replayAiThread(thread: AiThread): void; retryAiToolCall(toolCall: AiToolCall): void; recapSession(): void; extractMemory(): void; activeSystemName?: string; encounterPlan?: EncounterPlanInfo; planEncounter(): void; proposals: Proposal[]; records: ProposalRecordCollections; memory: AiMemoryFact[]; aiThreads: AiThread[]; aiUsage?: AiUsageSummary; aiToolCalls: AiToolCall[]; approveAndApply(proposal: Proposal): void; rejectProposal(proposal: Proposal): void; revertProposal(proposal: Proposal): Promise<void>; approveMemory(fact: AiMemoryFact): void; deleteMemory(fact: AiMemoryFact): void; canDraftEncounter: boolean; canPropose: boolean; canRecapSession: boolean; canApply: boolean; canRevert: boolean; canPlanEncounter: boolean; canGenerateMap: boolean; canGenerateToken: boolean; canGenerateTokenBatch: boolean }) {
+type AiPanelProps = Omit<AiStudioCreateProps, "ready" | "memory" | "autoApprove"> & {
+  campaignId?: string;
+  campaignUpdatedAt?: string;
+  /** Set in the local demo, which has no server to run AI on. */
+  onSignIn?(): void;
+  /** Set for anyone who may turn AI on here. */
+  onSetUp?(): void;
+  canManagePolicy: boolean;
+  approvalMode: "manual" | "auto";
+  setApprovalMode(mode: "manual" | "auto"): void;
+  onModelChanged(): void;
+  replayAiThread(thread: AiThread): void;
+  retryAiToolCall(toolCall: AiToolCall): void;
+  records: ProposalRecordCollections;
+  memory: AiMemoryFact[];
+  aiThreads: AiThread[];
+  aiUsage?: AiUsageSummary;
+  aiToolCalls: AiToolCall[];
+  deleteMemory(fact: AiMemoryFact): void;
+  canPropose: boolean;
+};
+
+export function AiPanel(props: AiPanelProps) {
   const readiness = useAiStudioReadiness(props.campaignId);
   const providerActionAvailable = (capabilityAvailable: boolean) => aiStudioProviderActionAvailable(capabilityAvailable, readiness);
   const [activeView, setActiveView] = useState<AiPanelView>("create");
-  const [activeIntent, setActiveIntent] = useState<AiIntentId>("encounter");
   const [proposalStatusFilter, setProposalStatusFilter] = useState<Proposal["status"] | "all">("all");
   const [proposalSearch, setProposalSearch] = useState("");
   const proposalSearchTerm = proposalSearch.trim().toLowerCase();
@@ -49,275 +66,46 @@ export function AiPanel(props: { campaignId?: string; /** Set in the local demo,
   const failedThreadCount = failedThreads.length;
   const failedToolCount = props.aiToolCalls.filter((call) => call.status === "failed").length;
   const operationsAttentionCount = failedThreadCount + retryableToolCalls.length + staleReviewCount;
-  const recentAssetProposals = props.proposals
-    .flatMap((proposal) => proposalAssetPreviews(proposal).map((asset) => ({ proposal, asset })))
-    .filter(({ proposal }) => proposal.status === "pending" || proposal.status === "approved")
-    .sort((left, right) => right.proposal.updatedAt.localeCompare(left.proposal.updatedAt))
-    .slice(0, 4);
-  const tokenArtStatus = props.tokenArtMissingCount === 0
-    ? `${formatNumber(props.tokenArtPendingCount)} pending`
-    : `${formatNumber(props.tokenArtMissingCount)} missing${props.tokenArtPendingCount > 0 ? ` / ${formatNumber(props.tokenArtPendingCount)} pending` : ""}`;
-  const tokenArtSummaryCount = props.tokenArtMissingCount > 0 ? props.tokenArtMissingCount : props.tokenArtPendingCount;
-  const tokenArtSummaryLabel = props.tokenArtMissingCount > 0 ? "missing art" : "pending art";
-  const isGeneratingMap = props.generationJobs.some((job) => job.kind === "map");
-  const isGeneratingSelectedToken = props.generationJobs.some((job) => job.kind === "token");
-  const isGeneratingTokenBatch = props.generationJobs.some((job) => job.kind === "tokenBatch");
-  const intentOptions = [
-    { id: "encounter", label: "Encounter + Scene", detail: "Draft a reviewable encounter and table setup.", icon: <Swords size={16} />, disabled: !providerActionAvailable(props.canDraftEncounter) },
-    { id: "map", label: "Generate Map", detail: "Create raster battlemap art for the selected scene.", icon: <MapIcon size={16} />, disabled: !providerActionAvailable(props.canGenerateMap) },
-    { id: "tokenBatch", label: "Missing Token Art", detail: "Generate art for every scene token missing imagery.", icon: <Boxes size={16} />, disabled: !providerActionAvailable(props.canGenerateTokenBatch) },
-    { id: "selectedToken", label: "Selected Token Art", detail: "Generate art for the currently selected token.", icon: <ImageIcon size={16} />, disabled: !providerActionAvailable(props.canGenerateToken) },
-    { id: "recap", label: "Session Recap", detail: "Draft a recap proposal from current session context.", icon: <ScrollText size={16} />, disabled: !providerActionAvailable(props.canRecapSession) },
-    { id: "memory", label: "Extract Memory", detail: "Queue campaign memory facts for review.", icon: <FileText size={16} />, disabled: !providerActionAvailable(props.canPropose) }
-  ] satisfies Array<{ id: AiIntentId; label: string; detail: string; icon: React.ReactNode; disabled: boolean }>;
-  const activeIntentOption = intentOptions.find((intent) => intent.id === activeIntent) ?? intentOptions[0]!;
-  const activeIntentClass = activeIntent === "tokenBatch" ? "token-batch" : activeIntent === "selectedToken" ? "selected-token" : activeIntent;
+  const ready = readiness.providerBackedActionsAvailable;
+  const views: Array<{ id: AiPanelView; label: string; icon: React.ReactNode; count?: number }> = [
+    { id: "create", label: t("Create"), icon: <Sparkles size={15} /> },
+    { id: "review", label: t("Review"), icon: <Check size={15} />, count: reviewCount },
+    { id: "memory", label: t("Memory"), icon: <FileText size={15} />, count: memoryPendingCount },
+    { id: "operations", label: t("Activity and privacy"), icon: <Activity size={15} />, count: operationsAttentionCount },
+  ];
   return (
     <div className="panel-stack ai-workspace">
-      <header className="ai-command-header">
-        <div>
-          <div className="section-title">Permissioned AI</div>
-          <h2>AI Workspace</h2>
+      {(props.onSignIn || !ready) && (
+        <div className={`ai-trust-note ai-availability-${props.onSignIn ? "sign-in" : readiness.statusClass}`} role="status" aria-label={t("AI availability")}>
+          <Shield size={15} />
+          {props.onSignIn
+            ? <span><strong>{t("Sign in to use AI.")}</strong> {t("This demo runs only in this tab. Leaving it resets the table.")}</span>
+            : <span><strong>{readiness.label}.</strong> {readiness.detail}</span>}
+          {props.onSignIn && <button className="primary-button" type="button" onClick={props.onSignIn}>{t("Go to sign-in")}</button>}
+          {!props.onSignIn && readiness.needsSetup && props.onSetUp && <button className="primary-button" type="button" onClick={props.onSetUp}>{t("Set up AI")}</button>}
         </div>
-        <div className="ai-status-strip" aria-label="AI status summary">
-          <span><strong>{formatNumber(reviewCount)}</strong> review</span>
-          <span><strong>{formatNumber(tokenArtSummaryCount)}</strong> {tokenArtSummaryLabel}</span>
-          <span><strong>{formatNumber(failedToolCount)}</strong> failed</span>
-        </div>
-      </header>
+      )}
 
-      <div className={`ai-trust-note ai-availability-${props.onSignIn ? "sign-in" : readiness.statusClass}`} role="status" aria-label="AI availability">
-        <Shield size={15} />
-        {props.onSignIn
-          ? <span><strong>{t("Sign in to use AI.")}</strong> {t("This demo runs only in this tab. Leaving it resets the table.")}</span>
-          : <span><strong>{readiness.label}.</strong> {readiness.detail}</span>}
-        {props.onSignIn && <button className="primary-button" type="button" onClick={props.onSignIn}>{t("Go to sign-in")}</button>}
-        {!props.onSignIn && readiness.needsSetup && props.onSetUp && <button className="primary-button" type="button" onClick={props.onSetUp}>{t("Set up AI")}</button>}
+      <div className="ai-studio-bar">
+        <nav className="ai-view-tabs" aria-label={t("AI Studio pages")}>
+          {views.map((view) => (
+            <button key={view.id} className={`tab ${activeView === view.id ? "active" : ""}`} type="button" aria-current={activeView === view.id ? "page" : undefined} onClick={() => setActiveView(view.id)}>
+              {view.icon} {view.label}{view.count ? <span className="ai-tab-count">{formatNumber(view.count)}</span> : null}
+            </button>
+          ))}
+        </nav>
+        {ready && props.campaignId && (
+          <div className="ai-studio-controls">
+            <AiModelPicker campaignId={props.campaignId} campaignUpdatedAt={props.campaignUpdatedAt} canChange={props.canManagePolicy} onChanged={props.onModelChanged} />
+            <label className="ai-studio-control ai-auto-approve">
+              <input type="checkbox" role="switch" checked={props.canApply && props.approvalMode === "auto"} disabled={!props.canApply} onChange={(event) => props.setApprovalMode(event.target.checked ? "auto" : "manual")} />
+              <span>{t("Auto-approve")}<small>{props.canApply ? t("Results go straight to the table, also from AI Agent") : t("You need permission to apply AI changes.")}</small></span>
+            </label>
+          </div>
+        )}
       </div>
 
-      <nav className="ai-view-tabs" aria-label="AI workspace views">
-        <button className={`tab ${activeView === "create" ? "active" : ""}`} type="button" onClick={() => setActiveView("create")}>
-          <Bot size={14} /> Create
-        </button>
-        <button className={`tab ${activeView === "review" ? "active" : ""}`} type="button" onClick={() => setActiveView("review")}>
-          <Check size={14} /> Review <span className="ai-tab-count">{formatNumber(reviewCount)}</span>
-        </button>
-        <button className={`tab ${activeView === "memory" ? "active" : ""}`} type="button" onClick={() => setActiveView("memory")}>
-          <FileText size={14} /> Memory <span className="ai-tab-count">{formatNumber(memoryPendingCount)}</span>
-        </button>
-        <button className={`tab ${activeView === "operations" ? "active" : ""}`} type="button" onClick={() => setActiveView("operations")}>
-          <Activity size={14} /> Ops <span className="ai-tab-count">{formatNumber(operationsAttentionCount)}</span>
-        </button>
-      </nav>
-
-      {props.generationJobs.length > 0 && (
-        <div className="ai-generation-strip" role="status" aria-live="polite">
-          {props.generationJobs.map((job) => (
-            <span key={job.id}>
-              <RefreshCw size={14} /> {job.label}{job.detail ? `: ${job.detail}` : ""}
-            </span>
-          ))}
-        </div>
-      )}
-
-      {activeView === "create" && (
-        <section className={`ai-view-panel ai-create-workflow ai-create-intent-${activeIntentClass}`} aria-label="AI creation workflow">
-          <section className="operator-section ai-intent-panel" aria-label="AI intent selection">
-            <div className="operator-heading">
-              <div>
-                <div className="section-title">Intent</div>
-                <p className="account-summary">Choose what Codex should prepare.</p>
-              </div>
-              <Bot size={16} />
-            </div>
-            <div className="ai-intent-grid">
-              {intentOptions.map((intent) => (
-                <button className={activeIntent === intent.id ? "ai-intent-card active" : "ai-intent-card"} disabled={intent.disabled} key={intent.id} type="button" onClick={() => setActiveIntent(intent.id)}>
-                  {intent.icon}
-                  <span>
-                    <strong>{intent.label}</strong>
-                    <small>{intent.detail}</small>
-                  </span>
-                </button>
-              ))}
-            </div>
-          </section>
-
-          <section className="operator-section ai-target-panel" aria-label="AI generation targets">
-            <div className="operator-heading">
-              <div>
-                <div className="section-title">Targets</div>
-                <p className="account-summary">{activeIntentOption.label}</p>
-              </div>
-              <Crosshair size={16} />
-            </div>
-            <div className="metric-grid">
-              <MetricTile label="Scene" value={props.selectedSceneName ?? "No scene"} />
-              <MetricTile label="Selected token" value={props.selectedTokenName ?? "No token"} />
-              <MetricTile label="Missing art" value={formatNumber(props.tokenArtMissingCount)} />
-              <MetricTile label="Pending art" value={formatNumber(props.tokenArtPendingCount)} />
-            </div>
-            <div className="ai-trust-note">
-              <Shield size={15} />
-              <span>Generated content is stored as asset/proposal work and does not mutate the campaign until review is applied.</span>
-            </div>
-          </section>
-
-          <section className="operator-section ai-prompt-card" aria-label="AI encounter tools">
-            <div className="operator-heading">
-              <div>
-                <div className="section-title">Encounter</div>
-                <p className="account-summary">Reviewable proposals only</p>
-              </div>
-              <Bot size={16} />
-            </div>
-            <label className="ai-field">
-              Prompt
-              <textarea aria-label="AI prompt" value={props.prompt} onChange={(event) => props.setPrompt(event.target.value)} />
-            </label>
-            <div className="button-row ai-action-row">
-              <button className="primary-button" type="button" onClick={props.askAi} disabled={!providerActionAvailable(props.canDraftEncounter)}>
-                <Bot size={16} /> Draft Encounter
-              </button>
-              <button className="ghost-button" type="button" onClick={props.recapSession} disabled={!providerActionAvailable(props.canRecapSession)}>
-                <ScrollText size={16} /> Recap Session
-              </button>
-              <button className="ghost-button" type="button" onClick={props.extractMemory} disabled={!providerActionAvailable(props.canPropose)}>
-                <FileText size={16} /> Extract Memory
-              </button>
-            </div>
-          </section>
-
-          <section className="operator-section ai-planning-panel" aria-label="AI encounter planning">
-            <div className="operator-heading">
-              <div>
-                <div className="section-title">Planning</div>
-                <p className="account-summary">{props.activeSystemName ? `${props.activeSystemName} encounter support` : "No active rules system"}</p>
-              </div>
-              <Swords size={16} />
-            </div>
-            <button className="ghost-button wide" type="button" onClick={props.planEncounter} disabled={!props.canPlanEncounter}>
-              <Swords size={16} /> Plan Encounter
-            </button>
-            {props.encounterPlan ? (
-              <div className="metric-grid">
-                <MetricTile label="Difficulty" value={`${titleCaseLabel(props.encounterPlan.difficulty)} encounter`} />
-                <MetricTile label="Threat" value={`${props.encounterPlan.threatBudget}/${props.encounterPlan.partyRating}`} />
-              </div>
-            ) : (
-              <div className="empty-state compact">No encounter plan generated in this session.</div>
-            )}
-          </section>
-
-          <section className="operator-section ai-assets-panel" aria-label="AI asset generation">
-            <div className="operator-heading">
-              <div>
-                <div className="section-title">Assets</div>
-                <p className="account-summary">Map and token art proposals</p>
-              </div>
-              <ImageIcon size={16} />
-            </div>
-            {recentAssetProposals.length > 0 && (
-              <section className="ai-generated-preview" aria-label="Recently generated asset previews">
-                <div className="operator-heading">
-                  <div>
-                    <div className="section-title">Generated Art</div>
-                    <p className="account-summary">Pending review, visible before applying</p>
-                  </div>
-                  <strong>{formatNumber(recentAssetProposals.length)}</strong>
-                </div>
-                <div className="ai-generated-preview-grid">
-                  {recentAssetProposals.map(({ proposal, asset }) => (
-                    <article className="ai-generated-preview-card" key={`${proposal.id}-${asset.id}`}>
-                      <ProposalAssetPreview asset={asset} />
-                      <div className="ai-generated-preview-meta">
-                        <span>{proposal.status}</span>
-                        <strong>{proposal.title}</strong>
-                      </div>
-                      <div className="button-row ai-action-row">
-                        <button className="ghost-button" type="button" onClick={() => props.approveAndApply(proposal)} disabled={!props.canApply}>
-                          <Check size={15} /> Apply
-                        </button>
-                        <button className="ghost-button" type="button" onClick={() => props.rejectProposal(proposal)} disabled={!props.canApply}>
-                          <X size={15} /> Reject
-                        </button>
-                      </div>
-                    </article>
-                  ))}
-                </div>
-              </section>
-            )}
-            <div className="ai-asset-grid">
-              <section className="ai-asset-task ai-map-asset-task" aria-label="Map generation">
-                <div className="operator-heading">
-                  <strong>Map</strong>
-                  <span>{props.selectedSceneName ?? "No scene"}</span>
-                </div>
-                <label className="ai-field">
-                  Prompt
-                  <textarea aria-label="AI map generation prompt" value={props.mapPrompt} onChange={(event) => props.setMapPrompt(event.target.value)} />
-                </label>
-                <button className="ghost-button wide" type="button" onClick={props.generateMapAsset} disabled={!providerActionAvailable(props.canGenerateMap)}>
-                  <MapIcon size={16} /> {isGeneratingMap ? "Generating Map" : "Generate Map"}
-                </button>
-              </section>
-
-              <section className="ai-asset-task ai-token-asset-task" aria-label="Token art generation">
-                <div className="operator-heading">
-                  <strong>Token Art</strong>
-                  <span>{tokenArtStatus}</span>
-                </div>
-                <label className="ai-field">
-                  Prompt
-                  <textarea aria-label="AI token generation prompt" value={props.tokenPrompt} onChange={(event) => props.setTokenPrompt(event.target.value)} />
-                </label>
-                <label className="ai-field">
-                  Target
-                  <select aria-label="AI token generation target" value={props.selectedTokenId ?? ""} onChange={(event) => props.selectToken(event.target.value)} disabled={props.tokenOptions.length === 0}>
-                    <option value="">No token</option>
-                    {props.tokenOptions.map((token) => (
-                      <option value={token.id} key={token.id}>
-                        {token.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <div className="ai-target-row">
-                  <span>Selected</span>
-                  <strong>{props.selectedTokenName ?? "No token"}</strong>
-                </div>
-                <div className="button-row ai-action-row">
-                  <button className="ghost-button" type="button" onClick={props.generateTokenAsset} disabled={!providerActionAvailable(props.canGenerateToken)}>
-                    <ImageIcon size={16} /> {isGeneratingSelectedToken ? "Generating Token Art" : "Generate Token Art"}
-                  </button>
-                  <button className="ghost-button" type="button" onClick={props.generateSceneTokenAssets} disabled={!providerActionAvailable(props.canGenerateTokenBatch)}>
-                    <Boxes size={16} /> {isGeneratingTokenBatch ? "Generating Missing Art" : "Generate Missing Art"}
-                  </button>
-                </div>
-              </section>
-            </div>
-          </section>
-
-          <section className="operator-section ai-review-toolbar" aria-label="AI proposal review queue">
-            <div className="operator-heading">
-              <div>
-                <div className="section-title">Review Queue</div>
-                <p className="account-summary">Pending and approved proposals</p>
-              </div>
-              <strong>{formatNumber(reviewCount)}</strong>
-            </div>
-            <div className="metric-grid">
-              <MetricTile label="Pending" value={formatNumber(pendingCount)} />
-              <MetricTile label="Approved" value={formatNumber(approvedCount)} />
-              <MetricTile label="Applied" value={formatNumber(appliedCount)} />
-              <MetricTile label="Rejected" value={formatNumber(rejectedCount)} />
-            </div>
-            <button className="ghost-button wide" type="button" onClick={() => setActiveView("review")}>
-              <Check size={16} /> Open Review
-            </button>
-          </section>
-        </section>
-      )}
+      {activeView === "create" && <AiStudioCreate {...props} autoApprove={props.approvalMode === "auto"} ready={ready} />}
 
       {activeView === "review" && (
         <section className="ai-view-panel" aria-label="AI proposal review queue">
@@ -685,79 +473,6 @@ function ProposalChangePreview(props: { change: ProposalChange; index: number; r
       )}
     </div>
   );
-}
-
-function ProposalAssetPreview(props: { asset: MapAsset }) {
-  const [deliveryUrl, setDeliveryUrl] = useState<string | undefined>(() => (props.asset.url.startsWith("/api/v1/assets/") ? undefined : assetBlobUrl(props.asset)));
-  const [previewFailed, setPreviewFailed] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    setPreviewFailed(false);
-    if (!props.asset.url.startsWith("/api/v1/assets/")) {
-      setDeliveryUrl(assetBlobUrl(props.asset));
-      return () => {
-        cancelled = true;
-      };
-    }
-    setDeliveryUrl(undefined);
-    apiPost<{ url: string; expiresAt: string }>(`/api/v1/assets/${props.asset.id}/delivery-url`, { expiresInSeconds: 300, disposition: "inline" })
-      .then((delivery) => {
-        if (!cancelled) setDeliveryUrl(delivery.url);
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setPreviewFailed(true);
-          setDeliveryUrl(undefined);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [props.asset.id, props.asset.url]);
-
-  return (
-    <figure className="proposal-asset-preview">
-      {deliveryUrl ? (
-        <img
-          src={deliveryUrl}
-          alt={`${props.asset.name} generated asset preview`}
-          onError={() => {
-            setPreviewFailed(true);
-            setDeliveryUrl(undefined);
-          }}
-        />
-      ) : (
-        <div className="proposal-asset-preview-placeholder">{previewFailed ? "Preview unavailable" : "Preparing preview"}</div>
-      )}
-      <figcaption>{props.asset.name} | {props.asset.mimeType} | {formatNumber(props.asset.sizeBytes)} bytes</figcaption>
-    </figure>
-  );
-}
-
-function proposalAssetPreview(change: ProposalChange): MapAsset | undefined {
-  if (change.entity !== "asset" || change.action !== "create") return undefined;
-  const data = change.data;
-  if (
-    typeof data.id !== "string" ||
-    typeof data.campaignId !== "string" ||
-    typeof data.name !== "string" ||
-    typeof data.url !== "string" ||
-    typeof data.mimeType !== "string" ||
-    typeof data.sizeBytes !== "number" ||
-    !isGeneratedAssetPreviewMime(data.mimeType)
-  ) {
-    return undefined;
-  }
-  return data as unknown as MapAsset;
-}
-
-function proposalAssetPreviews(proposal: Proposal): MapAsset[] {
-  return proposal.changesJson.map(proposalAssetPreview).filter((asset): asset is MapAsset => Boolean(asset));
-}
-
-function isGeneratedAssetPreviewMime(mimeType: string): boolean {
-  return mimeType === "image/png" || mimeType === "image/jpeg" || mimeType === "image/webp";
 }
 
 function ProposalExistingComparison(props: { change: ProposalChange; existing?: ProposalComparableRecord; entries: Array<[string, unknown]>; index: number }) {

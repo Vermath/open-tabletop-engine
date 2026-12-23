@@ -656,6 +656,35 @@ describe("CodexAppServerWebSocketTransport", () => {
     expect(sockets.map((socket) => socket.sent.some((message) => message.method === "account/login/start"))).toEqual([true, false]);
   });
 
+  it("lists the account's models and only uses a picked one while it is offered", async () => {
+    const models = [
+      [{ model: "gpt-9-flagship", displayName: "GPT-9 Flagship", description: "Most capable.", hidden: false, isDefault: true }, { model: "internal", hidden: true }],
+      [{ model: "gpt-9-mini", displayName: "GPT-9 Mini", description: "Faster.", hidden: false, isDefault: false }]
+    ];
+    const sockets: FakeCodexSocket[] = [];
+    const provider = new CodexAppServerProvider({
+      transport: new CodexAppServerWebSocketTransport({
+        url: "ws://codex.test", requestTimeoutMs: 1000, turnTimeoutMs: 1000,
+        webSocketFactory: () => { const socket = new FakeCodexSocket({ models }); sockets.push(socket); return socket; }
+      })
+    });
+    await expect(provider.listModels()).resolves.toEqual([
+      { id: "gpt-9-flagship", name: "GPT-9 Flagship", description: "Most capable.", isDefault: true },
+      { id: "gpt-9-mini", name: "GPT-9 Mini", description: "Faster.", isDefault: false }
+    ]);
+    const modelUsed = async (choice: { model?: string; preferredModel?: string }) => {
+      for await (const _event of provider.stream({ ...baseRequest, ...choice })) { /* run the turn */ }
+      const sent = sockets.at(-1)!.sent;
+      const [thread, turn] = ["thread/start", "turn/start"].map((method) => (sent.find((message) => message.method === method)!.params as { model: string | null }).model);
+      expect(turn).toBe(thread);
+      return thread;
+    };
+    await expect(modelUsed({ preferredModel: "gpt-9-mini" })).resolves.toBe("gpt-9-mini");
+    await expect(modelUsed({ preferredModel: "gpt-5.5" })).resolves.toBeNull();
+    await expect(modelUsed({ model: "operator-model" })).resolves.toBe("operator-model");
+    await expect(modelUsed({})).resolves.toBeNull();
+  });
+
   it("creates the folder that keeps the sign-in before starting Codex", async () => {
     const root = mkdtempSync(join(tmpdir(), "otte-codex-home-"));
     const home = join(root, "storage", "codex");
@@ -932,13 +961,19 @@ class FakeCodexSocket {
   toolResponse: unknown;
   private readonly listeners = new Map<string, Set<(event: { data?: unknown; reason?: string; message?: string }) => void>>();
 
-  constructor(private readonly options: { account?: unknown; toolCallParams?: Record<string, unknown> } = {}) {
+  constructor(private readonly options: { account?: unknown; models?: unknown[][]; toolCallParams?: Record<string, unknown> } = {}) {
     queueMicrotask(() => this.emit("open", {}));
   }
 
   send(data: string): void {
     const message = JSON.parse(data) as { id?: string | number; method?: string; params?: unknown; result?: unknown; error?: unknown };
     this.sent.push(message);
+    if (message.method === "model/list") {
+      const page = Number((message.params as { cursor?: string | null }).cursor ?? 0);
+      const pages = this.options.models ?? [];
+      this.emitMessage({ id: message.id, result: { data: pages[page] ?? [], nextCursor: page + 1 < pages.length ? String(page + 1) : null } });
+      return;
+    }
     if (message.result && message.id === 1) {
       this.toolResponse = message;
       this.emitMessage({

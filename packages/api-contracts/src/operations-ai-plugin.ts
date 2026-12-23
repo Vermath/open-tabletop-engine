@@ -22,6 +22,12 @@ export const aiPluginOperations: Record<string, Partial<OpenApiOperation>> = {
       "502": jsonResponse("AI provider could not be reached", schemaRef("ErrorResponse")),
     },
   },
+  "GET /api/v1/campaigns/{campaignId}/ai/models": {
+    responses: {
+      "200": jsonResponse("The models the AI provider's account can use, and which one this campaign uses", schemaRef("AiModelList")),
+      "502": jsonResponse("AI provider could not be reached", schemaRef("ErrorResponse")),
+    },
+  },
   "POST /api/v1/campaigns/{campaignId}/ai/privacy/preview": {
     requestBody: jsonRequestBody(schemaRef("AiPrivacyRequest")),
     responses: {

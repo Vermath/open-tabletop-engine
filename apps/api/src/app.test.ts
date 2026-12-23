@@ -237,7 +237,7 @@ function classifyMcpRouteSurface(method: string, path: string): { tools?: string
   }
   if (path.includes("/ai/session-recap") || path.includes("/ai/encounter-design")) return { tools: ["create_memory", "draft_encounter"] };
   if (path.includes("/ai/policy") || path.includes("/ai/privacy/")) return { excluded: "ai_campaign_governance" };
-  if (path.endsWith("/ai/sign-in")) return { excluded: "ai_provider_account" };
+  if (path.endsWith("/ai/sign-in") || path.endsWith("/ai/models")) return { excluded: "ai_provider_account" };
   if (path.includes("/ai/generate-map-asset")) return { tools: ["generate_map_asset"] };
   if (path.includes("/ai/generate-token-asset")) return { tools: ["generate_token_asset"] };
   if (path === "/api/v1/campaigns/{campaignId}/plugins/manage") return { excluded: "plugin_install_config_or_execution" };
@@ -12440,6 +12440,7 @@ describe("api", () => {
       { method: "GET", url: "/api/v1/campaigns/camp_demo/ai/threads" },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/ai/policy" },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/ai/sign-in" },
+      { method: "GET", url: "/api/v1/campaigns/camp_demo/ai/models" },
       { method: "PATCH", url: "/api/v1/campaigns/camp_demo/ai/policy", headers: { "idempotency-key": "auth-matrix-ai-policy" }, payload: { expectedRevision: 0, enabled: true, contextScopes: ["public", "gm_private"], providerTransmissionDisclosure: "Selected campaign context is transmitted to the configured provider.", retentionDays: 30 } },
       { method: "POST", url: "/api/v1/campaigns/camp_demo/ai/privacy/preview", payload: { limit: 100 } },
       { method: "POST", url: "/api/v1/campaigns/camp_demo/ai/privacy/prune", headers: { "idempotency-key": "auth-matrix-ai-privacy-prune" }, payload: { dryRun: true, confirmation: "CLEAR_AI_OPERATIONAL_HISTORY", limit: 100 } },
@@ -12773,6 +12774,7 @@ describe("api", () => {
       ["GET /api/v1/campaigns/{campaignId}/rollable-tables", "table roster requires dice rolling or campaign management"],
       ["GET /api/v1/campaigns/{campaignId}/ai/threads", "AI thread roster requires AI proposal permission"],
       ["GET /api/v1/campaigns/{campaignId}/ai/sign-in", "the AI sign-in check requires AI use"],
+      ["GET /api/v1/campaigns/{campaignId}/ai/models", "the AI model list requires AI use"],
       ["GET /api/v1/campaigns/{campaignId}/ai/usage", "AI usage requires AI proposal permission"],
       ["GET /api/v1/campaigns/{campaignId}/ai/evaluations", "AI evaluations require AI proposal permission"],
       ["GET /api/v1/campaigns/{campaignId}/ai/memory", "AI memory requires AI memory permission"],
@@ -20891,9 +20893,9 @@ registerCommand("/state", (input) => {
     expect(provider.requests).toHaveLength(1);
     expect(provider.requests[0]).toMatchObject({
       surface: "agent_panel",
-      model: "gpt-5.5",
       reasoningEffort: "high"
     });
+    expect(provider.requests[0]!.model).toBeUndefined();
     expect(provider.requests[0]!.messages[0]).toMatchObject({ role: "system", content: expect.stringContaining("capture_board_view") });
     expect(provider.requests[0]!.messages[0]).toMatchObject({ role: "system", content: expect.stringContaining("Do not put adversaries in the party") });
     expect(provider.requests[0]!.messages[0]).toMatchObject({ role: "system", content: expect.stringContaining("reuse existing campaign character actors") });
@@ -27609,7 +27611,7 @@ registerCommand("/state", (input) => {
         })
       })
     );
-    expect(encounterDraft.json().proposal.changesJson.map((change: { entity: string }) => change.entity)).toEqual(["encounter", "scene"]);
+    expect(encounterDraft.json().proposal.changesJson.map((change: { entity: string }) => change.entity)).toEqual(expect.arrayContaining(["encounter", "scene", "actor", "token"]));
     expect(encounterDraft.json().proposal.history).toEqual([
       expect.objectContaining({ action: "created", status: "pending", actorUserId: "usr_demo_gm", actorType: "ai", auditAction: "ai.proposal.created" })
     ]);

@@ -93,7 +93,9 @@ export function tableShortcut(event: BoardKeyboardEventLike, state: TableShortcu
   if (key === "?" && (!state.modal || state.modal === "help")) return "help";
   if (state.modal || state.commandPaletteOpen) return;
   if (key === "escape") return "escape";
+  if (key === "[") return "sidebar";
   if (state.workspaceMode !== "live" && state.workspaceMode !== "prep") return;
+  if (key === "]") return "inspector";
   if (key === "f") return "focus";
   if (key === "v") return "select";
   if (state.canReadScene && Object.hasOwn(readTools, key)) return readTools[key as keyof typeof readTools];

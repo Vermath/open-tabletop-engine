@@ -26,7 +26,7 @@ import { MAX_SCENE_LIGHTS, MAX_SCENE_WALLS } from "./scene-vision-budget.js";
 import type { StateStore } from "./store.js";
 import { defaultUserPreferences } from "./user-profile.js";
 
-export type CampaignPatchBody = Partial<Pick<Campaign, "name" | "description" | "defaultSystemId" | "visibility" | "rulesProfile">> & { expectedUpdatedAt?: unknown };
+export type CampaignPatchBody = Partial<Pick<Campaign, "name" | "description" | "defaultSystemId" | "visibility" | "rulesProfile" | "aiModel">> & { expectedUpdatedAt?: unknown };
 
 export interface UserProfilePatchBody {
   displayName?: unknown;
@@ -360,6 +360,11 @@ export function normalizeCampaignPatch(store: StateStore, rawBody: unknown): { o
     const rulesProfile = normalizeCampaignRulesProfile(rawBody.rulesProfile);
     if (!rulesProfile.ok) return rulesProfile;
     patch.rulesProfile = rulesProfile.value;
+  }
+  if ("aiModel" in rawBody) {
+    const aiModel = rawBody.aiModel === null ? undefined : normalizeBoundedText(rawBody.aiModel, 100);
+    if (rawBody.aiModel !== null && !aiModel) return { ok: false, error: "Campaign aiModel must be 1-100 characters, or null" };
+    patch.aiModel = aiModel;
   }
   return { ok: true, value: patch };
 }

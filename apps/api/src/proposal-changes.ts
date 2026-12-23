@@ -244,6 +244,12 @@ export function normalizeProposalChanges(changes: ProposalChange[], campaignId: 
     if (typeof data.createdAt !== "string") data.createdAt = nowIso();
     if (typeof data.updatedAt !== "string") data.updatedAt = data.createdAt;
 
+    if (change.entity === "scene") {
+      // Storage adds these lists. Without them here, undo would see the stored scene as edited.
+      if (!Array.isArray(data.difficultTerrain)) data.difficultTerrain = [];
+      if (!Array.isArray(data.coverOverrides)) data.coverOverrides = [];
+    }
+
     if (change.entity === "journal") {
       if (typeof data.visibility !== "string") data.visibility = "gm_only";
       if (!Array.isArray(data.visibleToUserIds)) data.visibleToUserIds = [];

@@ -351,6 +351,7 @@ export const endpointSpecs = [
   ["GET", "/api/v1/campaigns/{campaignId}/ai/policy"],
   ["PATCH", "/api/v1/campaigns/{campaignId}/ai/policy"],
   ["GET", "/api/v1/campaigns/{campaignId}/ai/sign-in"],
+  ["GET", "/api/v1/campaigns/{campaignId}/ai/models"],
   ["POST", "/api/v1/campaigns/{campaignId}/ai/privacy/preview"],
   ["POST", "/api/v1/campaigns/{campaignId}/ai/privacy/prune"],
   ["GET", "/api/v1/campaigns/{campaignId}/ai/usage"],

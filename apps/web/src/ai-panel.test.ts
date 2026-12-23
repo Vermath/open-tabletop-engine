@@ -56,13 +56,10 @@ describe("AI Studio availability", () => {
     expect(aiStudioProviderActionAvailable(true, available)).toBe(true);
   });
 
-  it("uses effective readiness for every provider-backed creation and replay control", () => {
+  it("hands effective readiness to every creation and replay control", () => {
     const source = readUiSource(resolve(__dirname, "ai-panel.tsx"), "utf8");
-    expect(source).toContain("disabled={!providerActionAvailable(props.canRecapSession)}");
-    expect(source).toContain("disabled={!providerActionAvailable(props.canGenerateMap)}");
-    expect(source).toContain("disabled={!providerActionAvailable(props.canGenerateToken)}");
-    expect(source).toContain("disabled={!providerActionAvailable(props.canGenerateTokenBatch)}");
-    expect(source).toContain("disabled={!providerActionAvailable(props.canDraftEncounter)}");
+    expect(source).toContain("const ready = readiness.providerBackedActionsAvailable;");
+    expect(source).toContain("ready={ready}");
     expect(source).toContain("disabled={!providerActionAvailable(props.canPropose)}");
   });
 });

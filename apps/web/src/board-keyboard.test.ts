@@ -69,6 +69,17 @@ describe("player preview keyboard isolation", () => {
   });
 });
 
+describe("side panel shortcuts", () => {
+  it("hides the sidebar anywhere, and the inspector only where there is one", () => {
+    const table = { previewOpen: false, workspaceMode: "live", commandPaletteOpen: false, canReadScene: true, canUpdateScene: true } as const;
+    expect(tableShortcut(event({ key: "[" }), table)).toBe("sidebar");
+    expect(tableShortcut(event({ key: "]" }), table)).toBe("inspector");
+    expect(tableShortcut(event({ key: "[" }), { ...table, workspaceMode: "manage" })).toBe("sidebar");
+    expect(tableShortcut(event({ key: "]" }), { ...table, workspaceMode: "manage" })).toBeUndefined();
+    expect(tableShortcut(event({ key: "[", target: { tagName: "INPUT" } }), table)).toBeUndefined();
+  });
+});
+
 describe("modal shortcut isolation", () => {
   const table = { previewOpen: false, workspaceMode: "live", commandPaletteOpen: false, canReadScene: true, canUpdateScene: true } as const;
 
