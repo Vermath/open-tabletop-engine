@@ -1197,6 +1197,7 @@ test("demo GM can reach campaign, scene, and tabletop controls", async ({ page }
   await openManageCategory(page, "Campaign");
   await expect(page.getByText("Campaign Settings")).toBeVisible();
   await expect(page.getByRole("textbox", { name: "Edit campaign name" })).toHaveValue("The Ember Vault");
+  await openDetails(page.locator("details.campaign-delete"));
   await expect(page.getByText(/is permanent\. It removes/).first()).toBeVisible();
   await expect(page.getByRole("button", { name: "Save Campaign", exact: true })).toBeEnabled();
   await expect(page.getByText("Campaign status: Active")).toBeVisible();

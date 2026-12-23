@@ -14430,15 +14430,20 @@ textarea:focus-visible, summary:focus-visible, a:focus-visible,
 .manage-card-grid > .account-box { padding: 16px; background: var(--surface-1); }
 .member-search { display: grid; gap: 6px; }
 .member-search input { min-height: 36px; padding-inline: 10px; }
-.manage-campaign-grid { grid-template-columns: minmax(0, 1fr) minmax(290px, 0.85fr); grid-template-rows: auto auto; max-width: 1080px; }
-.manage-campaign-grid > .campaign-create { grid-column: 1; grid-row: 2; }
-.manage-campaign-grid > .campaign-settings { grid-column: 1; grid-row: 1; padding: 0; border: 0; background: transparent; }
+.manage-campaign-grid { grid-template-columns: minmax(0, 1fr) minmax(290px, 0.85fr); grid-template-rows: auto auto auto auto 1fr; max-width: 1080px; }
+.manage-campaign-grid > .campaign-create { grid-column: 1; grid-row: 3; }
+.manage-campaign-grid > .campaign-settings { grid-column: 1; grid-row: 1 / span 2; padding: 0; border: 0; background: transparent; }
 .manage-campaign-grid > .campaign-settings > .section-title { color: var(--paper); font-family: var(--font-display); font-size: var(--type-heading); font-weight: 600; text-transform: none; letter-spacing: -0.015em; margin-bottom: 6px; }
 .manage-campaign-grid > .campaign-settings :is(input, select) { min-height: 40px; }
 .campaign-settings > .campaign-save { justify-self: start; min-height: 40px; padding-inline: 20px; }
 .campaign-settings .danger-zone { margin-top: 12px; padding-top: 16px; }
-.manage-campaign-grid > .campaign-duplicate-card { grid-column: 1; grid-row: 3; }
-.manage-campaign-grid > .first-session-setup { grid-column: 2; grid-row: 1 / span 2; }
+.manage-campaign-grid > .campaign-duplicate-card { grid-column: 1; grid-row: 4; }
+.manage-campaign-grid:has(> .first-session-setup) > .campaign-rules-profile { grid-column: 2; grid-row: 2 / span 4; }
+.campaign-settings > .ghost-button.wide { justify-self: start; width: auto; padding-inline: 16px; }
+.campaign-duplicate-card > summary > svg { vertical-align: -2px; margin-inline: 2px 6px; }
+.campaign-delete > summary { width: max-content; padding: 6px 0; color: var(--muted); font-size: var(--type-control); cursor: pointer; }
+.campaign-delete[open] > summary { color: var(--paper); }
+.manage-campaign-grid > .first-session-setup { grid-column: 2; grid-row: 1; }
 .manage-campaign-grid > :is(.account-box, form.account-box, section.account-box) { max-width: none; width: 100%; }
 .first-session-setup li button { padding: 9px 10px; border-color: var(--line); background: transparent; }
 .first-session-setup li.complete button { padding-block: 7px; background: transparent; border-color: transparent; color: var(--muted); }
@@ -14451,7 +14456,6 @@ textarea:focus-visible, summary:focus-visible, a:focus-visible,
 .lore-page-intro .lore-panel-heading .primary-button { min-height: 38px; padding-inline: 13px; white-space: nowrap; }
 .lore-page-intro .account-summary { font-size: var(--type-body); line-height: 1.5; max-width: 64ch; }
 .session-workspace, .handout-workspace { display: grid; gap: 20px; align-items: start; min-width: 0; }
-.session-workspace:has(.session-navigation:only-child .lore-empty-state) .session-navigation { width: min(100%, 560px); margin: 24px auto 0; }
 .session-navigation, .session-content, .handout-navigation, .handout-content { display: grid; align-content: start; gap: 12px; min-width: 0; }
 .lore-empty-state { display: grid; justify-items: start; align-content: center; gap: 9px; padding: 26px; min-height: 180px; border: 1px dashed var(--line); border-radius: var(--radius-m); background: var(--surface-0); }
 .empty-state.compact.lore-empty-state { border: 1px dashed var(--line); background: var(--surface-0); }
@@ -14484,6 +14488,11 @@ textarea:focus-visible, summary:focus-visible, a:focus-visible,
   .table-grid[data-content-workspace="true"]:not([data-scene-preview="true"]) .handout-navigation .lore-filter-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
+/* Before the first session there is nothing to list, so the invitation takes the page. */
+.table-grid[data-content-workspace] .session-workspace.session-workspace:has(> .session-navigation:only-child .lore-empty-state) { grid-template-columns: minmax(0, 560px); justify-content: center; padding-top: 24px; }
+.session-navigation:only-child:has(.lore-empty-state) > .lore-list-heading { display: none; }
+.session-navigation:only-child .lore-empty-state { justify-items: center; text-align: center; padding-block: 40px; }
+
 @media (min-width: 901px) and (max-width: 1040px) {
   .table-area > .toolbar { right: auto; bottom: auto; }
 }
@@ -14510,7 +14519,7 @@ textarea:focus-visible, summary:focus-visible, a:focus-visible,
   .table-grid[data-content-workspace="true"][data-scene-preview="true"] { grid-template-columns: minmax(220px, 0.7fr) minmax(350px, 1fr); }
   .manage-campaign-grid { grid-template-columns: minmax(0, 1fr); }
   .manage-campaign-grid > .campaign-settings { grid-column: 1; grid-row: 1; }
-  .manage-campaign-grid > .campaign-create, .manage-campaign-grid > .campaign-duplicate-card, .manage-campaign-grid > .first-session-setup { grid-column: 1; grid-row: auto; }
+  .manage-campaign-grid > .campaign-create, .manage-campaign-grid > .campaign-duplicate-card, .manage-campaign-grid > .first-session-setup, .manage-campaign-grid:has(> .first-session-setup) > .campaign-rules-profile { grid-column: 1; grid-row: auto; }
 }
 
 @media (max-width: 900px) {
@@ -14531,7 +14540,7 @@ textarea:focus-visible, summary:focus-visible, a:focus-visible,
   .toolbar .tool[data-tooltip]:is(:hover, :focus-visible)::after { display: none; }
   .manage-campaign-grid { grid-template-columns: minmax(0, 1fr); }
   .manage-campaign-grid > .campaign-settings { grid-column: 1; grid-row: 1; }
-  .manage-campaign-grid > .campaign-create, .manage-campaign-grid > .campaign-duplicate-card, .manage-campaign-grid > .first-session-setup { grid-column: 1; grid-row: auto; }
+  .manage-campaign-grid > .campaign-create, .manage-campaign-grid > .campaign-duplicate-card, .manage-campaign-grid > .first-session-setup, .manage-campaign-grid:has(> .first-session-setup) > .campaign-rules-profile { grid-column: 1; grid-row: auto; }
 }
 
 @media (max-width: 640px) {

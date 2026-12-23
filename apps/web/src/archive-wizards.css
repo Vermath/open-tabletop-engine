@@ -10,3 +10,8 @@
 .archive-contents > li:last-child svg { color: inherit; }
 .archive-report { display: grid; grid-column: 1 / -1; justify-items: start; gap: 10px; padding-top: 16px; border-top: 1px solid var(--line); }
 .archive-card > .import-status[hidden] { display: none; }
+.first-campaign-import .archive-import-wizard { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 16px; }
+.first-campaign-import .archive-import-wizard > * { grid-column: 1 / -1; }
+.first-campaign-import .archive-import-wizard > :is(h3, p) { grid-column: 1; }
+.first-campaign-import .archive-import-wizard > h3 { font-size: var(--type-title); }
+.first-campaign-import .archive-import-wizard > .primary-button { grid-column: 2; grid-row: 1 / span 2; }

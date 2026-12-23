@@ -33,7 +33,7 @@ test("Low Water imports as its own playable campaign with offered heroes and pau
       const review = gm.getByRole("dialog", { name: "Review archive import" });
       await expect(review).toContainText(title);
       await expect(review).toContainText("New independent campaign");
-      await review.getByRole("button", { name: "Apply reviewed import" }).click();
+      await review.getByRole("button", { name: "Import", exact: true }).click();
       await expectCurrentCampaign(gm, title);
       await expect(review).toBeHidden();
       const campaigns = await read<Campaign[]>(gm, "");

@@ -73,3 +73,30 @@ describe("a compendium page", () => {
     expect(html).not.toContain("Use this effect roll");
   });
 });
+
+describe("entries written for one campaign", () => {
+  const written = (type: CompendiumCatalogEntry["type"], data: Record<string, unknown>) =>
+    card({ ...byId("fireball"), id: "custom", type, name: "Custom", summary: "Short", data: { ...data, builderSchemaVersion: "1.0.0" } });
+
+  it("keeps the rules text of a monster's traits, actions and reactions", () => {
+    const html = written("monster", {
+      abilities: { strength: 14 }, armorClass: 13, hitPoints: 20,
+      traits: [{ name: "Ash Sense", description: "It smells smoke through walls." }],
+      actions: [{ name: "Cinder Claw", description: "The target also catches fire.", attackBonus: 5, damageFormula: "1d8+3" }],
+      reactions: [{ name: "Flare", description: "It blinds one attacker." }],
+      legendaryActions: [{ name: "Smoulder", description: "It moves half its speed." }],
+    });
+    for (const text of ["It smells smoke through walls.", "The target also catches fire.", "It blinds one attacker.", "It moves half its speed."]) expect(html).toContain(text);
+  });
+
+  it("shows a spell's full text, components and higher levels", () => {
+    const html = written("spell", { level: 1, castingTime: "1 minute", description: "Ash gathers into a door.", higherLevels: "The door is larger.",
+      components: { verbal: true, somatic: false, material: "a burnt key" }, saveAbility: "dexterity", manualAdjudication: "Where it opens." });
+    for (const text of ["1 minute", "Ash gathers into a door.", "The door is larger.", "V, M (a burnt key)", "Dexterity", "Where it opens."]) expect(html).toContain(text);
+  });
+
+  it("shows what a feature-based entry grants, and at which level", () => {
+    const html = written("item", { description: "A lantern that remembers.", features: [{ level: 3, name: "Recall", description: "It replays one voice." }] });
+    for (const text of ["A lantern that remembers.", "Level 3: Recall", "It replays one voice."]) expect(html).toContain(text);
+  });
+});

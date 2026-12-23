@@ -495,7 +495,7 @@ function WebhookEditor({
         <div>
           <div className="section-title" id="campaign-webhooks-title">Outbound Webhooks</div>
           <p className="account-summary">
-            Send signed, metadata-only campaign events to a receiver you control. Webhooks never accept inbound campaign mutations.
+            Tell another service you run when something happens in this campaign. It gets a signed notice without private text, and it can't change anything here.
           </p>
         </div>
         <button

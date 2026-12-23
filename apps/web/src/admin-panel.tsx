@@ -949,7 +949,7 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
 
       <section className="admin-section" aria-label="Auth setup">
         <div className="operator-heading">
-          <div className="section-title">Single sign-on</div>
+          <div className="section-title">Sign-in setup</div>
           <strong>{authOperations ? (authOperations.runtime.oidc.configured || authOperations.runtime.scim.configured ? "enterprise ready" : "local accounts") : "not loaded"}</strong>
         </div>
         {!authOperations ? (

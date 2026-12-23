@@ -738,7 +738,7 @@ test("clean deployment routes to owner bootstrap and opens the starter campaign"
   const assetIntegrity = page.getByRole("region", { name: "Asset integrity operations" });
   await expect(assetIntegrity).toBeVisible();
   await expect(assetIntegrity).toContainText("Missing E2E Asset");
-  await expect(assetIntegrity).toContainText("missing_asset_bytes");
+  await expect(assetIntegrity).toContainText("Some files are missing from storage");
   await expect(assetIntegrity.getByRole("button", { name: "Purge CDN" }).first()).toBeEnabled();
   await assetIntegrity.getByRole("button", { name: "Purge CDN" }).first().click();
   await expect.poll(() => assetCdnPurgeRequests).toBe(1);
@@ -771,9 +771,10 @@ test("clean deployment routes to owner bootstrap and opens the starter campaign"
   await emailOutbox.getByRole("button", { name: "Retry all" }).click();
   await expect.poll(() => emailWebhookDeliveries).toBeGreaterThan(failedDeliveryAttempts);
   await expect(emailOutbox).toContainText("delivered");
-  await expect(page.getByRole("region", { name: "Auth setup" })).toBeVisible();
-  await expect(page.getByText("Single sign-on")).toBeVisible();
-  await expect(page.getByText("Directory provisioning")).toBeVisible();
+  const authSetup = page.getByRole("region", { name: "Auth setup" });
+  await expect(authSetup).toBeVisible();
+  await expect(authSetup.getByText("Single sign-on", { exact: true })).toBeVisible();
+  await expect(authSetup.getByText("Directory provisioning", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Identity provider setup guides")).toContainText("Okta");
   await expect(page.getByLabel("Identity provider setup guides")).toContainText("Microsoft Entra ID");
   await expect(page.getByLabel("Identity provider setup guides")).toContainText("Google Workspace");
@@ -846,7 +847,7 @@ test("clean deployment routes to owner bootstrap and opens the starter campaign"
   await expectAdminUpdate(/^Synced 1 registr(?:y|ies) and imported 1 plugin packages?$/);
   const pluginReviews = page.getByRole("region", { name: "Plugin marketplace reviews" });
   await expect(pluginReviews).toBeVisible();
-  await expect(pluginReviews).toContainText("Plugin Reviews");
+  await expect(pluginReviews).toContainText("Plugin reviews");
   const reviewCard = pluginReviews.getByRole("article").filter({ hasText: "Example Macro Plugin" });
   await expect(reviewCard).toContainText("permissions");
   for (const [action, status] of [["Approve", "approved"], ["Reject", "rejected"], ["Reset", "pending"]] as const) {

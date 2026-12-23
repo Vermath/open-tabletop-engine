@@ -18,7 +18,7 @@ function speedText(value: unknown): string | undefined {
 }
 
 /** A trait or action as a book prints it: a bold name, then what it does. */
-function Feature({ row }: { row: Record<string, unknown> }) {
+export function Feature({ row }: { row: Record<string, unknown> }) {
   const save = recordValue(row.save);
   const attack = typeof row.attackBonus === "number" && t("{0} to hit", signed(row.attackBonus));
   const saving = stringValue(save.ability) && t("DC {0} {1} save", String(save.dc ?? "—"), words(String(save.ability)));
@@ -26,7 +26,7 @@ function Feature({ row }: { row: Record<string, unknown> }) {
     (save.success === "half" ? " " + t("(half on a success)") : "");
   const numbers = [attack, stringValue(row.range), saving, damage, stringValue(row.condition)].filter(Boolean).join(" · ");
   const recharge = stringValue(row.recharge);
-  const prose = [...stringArrayValue(row.effects) ?? [], stringValue(row.summary)].filter((text): text is string => Boolean(text) && !/^Use this effect roll/.test(text!));
+  const prose = [...stringArrayValue(row.effects) ?? [], stringValue(row.description) ?? stringValue(row.summary)].filter((text): text is string => Boolean(text) && !/^Use this effect roll/.test(text!));
   return <p className="stat-feature"><strong>{stringValue(row.name)}{recharge && <em> ({/^\d/.test(recharge) && !recharge.includes("/") ? t("Recharge {0}", recharge) : recharge})</em>}.</strong>
     {numbers && <span className="stat-feature-numbers"> {numbers}.</span>}{prose.length > 0 && " " + prose.join(" ")}</p>;
 }

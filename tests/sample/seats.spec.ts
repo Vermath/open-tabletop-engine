@@ -225,6 +225,7 @@ test("the map stays usable while drawing settings load and scene comparison wait
   expect(downloads).toEqual(["annotation-settings"]);
   await button("Manage").click();
   await page.getByRole("region", { name: "Manage workspace panel" }).getByRole("button", { name: /^Scenes\b/ }).click();
+  await page.locator(".scene-settings-more > summary", { hasText: "Compare and history" }).click();
   await expect(page.getByRole("region", { name: "Scene state comparison" })).toBeVisible();
   expect(downloads).toEqual(["annotation-settings", "scene-comparison-panel"]);
 });

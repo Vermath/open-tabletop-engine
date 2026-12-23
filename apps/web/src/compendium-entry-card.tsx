@@ -6,12 +6,12 @@ import {
 } from "lucide-react";
 import { useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import {
-  compendiumEntryLine, compendiumFacts, compendiumShelf, compendiumSummary, entryStatBlock, formatAmount, words, type StatBlocks,
+  campaignEntryText, compendiumEntryLine, compendiumFacts, compendiumShelf, compendiumSummary, entryStatBlock, formatAmount, words, type StatBlocks,
 } from "./compendium-entries.js";
 import { t } from "./i18n.js";
 import { isPlaceableMonster, MonsterPlacementButton } from "./monster-placement-button.js";
 import { recordValue, stringArrayValue, stringValue } from "./sheet-format.js";
-import { StatBlock } from "./stat-block.js";
+import { Feature, StatBlock } from "./stat-block.js";
 
 const creatureIcons: [RegExp, LucideIcon, string][] = [
   [/dragon/i, Flame, "red"], [/undead/i, Skull, "muted"], [/beast/i, PawPrint, "green"], [/plant/i, Leaf, "green"], [/ooze/i, Droplets, "teal"],
@@ -67,25 +67,33 @@ function areaText(value: unknown): string | undefined {
 const castingTimes = (value: string) => value === "action" ? t("Action") : value === "bonus" ? t("Bonus action") : value === "reaction" ? t("Reaction") : words(value);
 const formula = (value: unknown) => stringValue(value)?.replace(/@attributes\.(\w+)/g, (_, ability: string) => words(ability).slice(0, 3));
 
+/** Campaign spells list their components. Bundled ones only price them. */
+function componentText(value: unknown): string | undefined {
+  const { verbal, somatic, material } = recordValue(value);
+  const parts = [verbal === true && "V", somatic === true && "S", stringValue(material) && `M (${stringValue(material)})`].filter(Boolean);
+  return parts.length ? parts.join(", ") : undefined;
+}
+
 /** The short rows at the top of a spell or an item. */
 function entryRows(entry: CompendiumCatalogEntry): [string, string][] {
   const { data } = entry;
   const type = stringValue(data.damageType) ?? "";
   const rows: [string, string | false | undefined][] = entry.type === "spell" ? [
-    [t("Casting time"), stringValue(data.action) && castingTimes(stringValue(data.action)!)],
+    [t("Casting time"), stringValue(data.action) ? castingTimes(stringValue(data.action)!) : stringValue(data.castingTime)],
     [t("Range"), stringValue(data.range) && words(stringValue(data.range)!)],
     [t("Duration"), words(stringValue(data.duration) ?? "") + (data.concentration === true ? ` (${t("concentration")})` : "")],
     [t("Area"), areaText(data.area)],
     [t("Damage"), stringValue(data.damageFormula ?? data.damage) && `${formula(data.damageFormula ?? data.damage)} ${type}`.trim()],
     [t("Healing"), formula(data.healingFormula)],
-    [t("Saving throw"), saveText(data.save)],
+    [t("Saving throw"), saveText(data.save) ?? (stringValue(data.saveAbility) && words(stringValue(data.saveAbility)!))],
+    [t("Components"), componentText(data.components)],
     [t("Condition"), typeof data.condition === "string" && words(data.condition)],
     [t("At higher levels"), stringValue(data.upcastFormula) && t("+{0} for each level above", formula(data.upcastFormula)!)],
     [t("Triggers"), stringValue(data.trigger)],
     [t("Material"), typeof data.materialCostGp === "number" && (data.consumesMaterial === true ? t("Worth {0} gp, used up", formatAmount(data.materialCostGp)) : t("Worth {0} gp", formatAmount(data.materialCostGp)))],
     [t("Classes"), stringArrayValue(data.classes)?.map(words).join(", ")],
   ] : entry.type === "item" ? [
-    [t("Damage"), stringValue(data.damage) && `${data.damage} ${type}${stringValue(data.versatileDamage) ? ` (${t("{0} in two hands", String(data.versatileDamage))})` : ""}`.trim()],
+    [t("Damage"), stringValue(data.damage ?? data.damageFormula) && `${data.damage ?? data.damageFormula} ${type}${stringValue(data.versatileDamage) ? ` (${t("{0} in two hands", String(data.versatileDamage))})` : ""}`.trim()],
     [t("Armor class"), typeof data.armorBase === "number" && String(data.armorBase) + (data.dexBonus !== false ? " + Dex" + (typeof data.dexCap === "number" ? ` (${t("up to {0}", String(data.dexCap))})` : "") : "")],
     [t("Properties"), stringArrayValue(data.properties)?.map(words).join(", ")],
     [t("Mastery"), stringValue(data.mastery) && words(stringValue(data.mastery)!)],
@@ -108,6 +116,7 @@ export function CompendiumEntryCard({ entry, blocks, anchorId, cardRef, actors, 
   const [quantity, setQuantity] = useState(1);
   const block = entryStatBlock(entry, blocks);
   const summary = compendiumSummary(entry);
+  const written = campaignEntryText(entry);
   const rows = entryRows(entry);
   const facts = entry.type === "item" || entry.type === "condition" ? compendiumFacts(entry) : [];
   const cost = typeof entry.data.costGp === "number" && entry.data.costGp >= 0 ? entry.data.costGp : undefined;
@@ -129,6 +138,8 @@ export function CompendiumEntryCard({ entry, blocks, anchorId, cardRef, actors, 
       {summary && !block && <p className="compendium-card-summary">{summary}</p>}
       {block && <StatBlock block={block} />}
       {rows.length > 0 && <dl className="compendium-card-rows">{rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}
+      {written.paragraphs.map((text, index) => <p className="compendium-card-text" key={index}>{text}</p>)}
+      {written.features.length > 0 && <div className="stat-features">{written.features.map((row, index) => <Feature key={index} row={row} />)}</div>}
       {facts.length > 0 && <section className="compendium-card-facts" aria-label={t("What it does")}>
         <h5>{t("What it does")}</h5>
         <ul>{facts.map(({ label, value }) => <li key={label}><strong>{label}</strong>{value && <span>{value}</span>}</li>)}</ul>

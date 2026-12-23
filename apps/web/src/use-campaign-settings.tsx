@@ -302,7 +302,8 @@ export function useCampaignSettings(options: CampaignSettingsOptions) {
             <Boxes size={16} /> {selectedCampaign.archivedAt ? "Restore Campaign" : "Archive Campaign"}
           </button>
           {hasPermission("campaign.delete") && (
-            <div className="danger-zone">
+            <details className="danger-zone campaign-delete">
+              <summary>Delete this campaign</summary>
               <p className="account-summary">
                 Deleting this campaign is permanent. It removes {listCounts([
                   [campaignDeleteImpact.scenes, "scene"], [campaignDeleteImpact.assets, "asset"], [campaignDeleteImpact.actors, "actor"],
@@ -314,7 +315,7 @@ export function useCampaignSettings(options: CampaignSettingsOptions) {
               <button className="ghost-button wide danger-button" type="button" disabled={campaignDeleteConfirm !== selectedCampaign.name} onClick={() => deleteSelectedCampaign().catch(reportError)}>
                 <UserX size={16} /> Delete Campaign
               </button>
-            </div>
+            </details>
           )}
         </form>
         <details className="account-box campaign-duplicate-card">

@@ -191,3 +191,27 @@ export function compendiumFacts(entry: CompendiumCatalogEntry): { label: string;
     return found ? [kind ? { ...found, value: `${found.value} ${kind}` } : found] : [];
   });
 }
+
+/** The full text of an entry someone at the table wrote. Bundled entries say
+ * the same things through their summary, rows and facts. */
+export function campaignEntryText(entry: CompendiumCatalogEntry): { paragraphs: string[]; features: Record<string, unknown>[] } {
+  const { data } = entry;
+  if (!data.builderSchemaVersion) return { paragraphs: [], features: [] };
+  const description = stringValue(data.description);
+  const named = entry.type === "monster" ? [] : [data.traits, data.features, data.benefits, data.effects].flatMap((list) => Array.isArray(list) ? list : []);
+  const features = named.map((row) => typeof row === "string" ? { name: row } : recordValue(row)).filter((row) => stringValue(row.name))
+    .map((row) => typeof row.level === "number" ? { ...row, name: t("Level {0}", String(row.level)) + ": " + String(row.name) } : row);
+  const extra = (label: string, value: unknown) => {
+    const text = Array.isArray(value) ? stringArrayValue(value)?.join(", ") : stringValue(value);
+    return text ? [label + ": " + text] : [];
+  };
+  return {
+    paragraphs: [
+      ...(description && description !== entry.summary ? [description] : []),
+      ...extra(t("At higher levels"), data.higherLevels),
+      ...extra(t("Prerequisites"), data.prerequisites),
+      ...extra(t("Decided at the table"), data.manualAdjudication),
+    ],
+    features,
+  };
+}
