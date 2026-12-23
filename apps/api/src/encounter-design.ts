@@ -179,10 +179,27 @@ export interface EncounterCast {
   tokens: Token[];
 }
 
-/** Stat blocks and tokens for the roster, facing the party across the scene. */
-export function castEncounter(input: {
+interface EncounterCastInput {
   campaignId: string; userId: string; systemId: string; scene: Scene; monsters: EncounterDesignMonster[]; party: Actor[];
-}): EncounterCast {
+}
+
+/** The largest side a drafted scene may have, whoever chose its size. */
+export const maxEncounterSceneSide = 10_000;
+
+/** Stat blocks and tokens for the roster, facing the party. A scene too small to hold everyone grows until it does. */
+export function castEncounter(input: EncounterCastInput): EncounterCast {
+  const { scene } = input;
+  const everyone = input.party.length + input.monsters.reduce((total, monster) => total + monster.count, 0);
+  let cast = placeEncounter(input);
+  while (cast.tokens.length < everyone && Math.min(scene.width, scene.height) < maxEncounterSceneSide) {
+    const side = scene.width <= scene.height ? "width" : "height";
+    scene[side] = Math.min(maxEncounterSceneSide, scene[side] * 2);
+    cast = placeEncounter(input);
+  }
+  return cast;
+}
+
+function placeEncounter(input: EncounterCastInput): EncounterCast {
   const { campaignId, userId, systemId, scene } = input;
   const threats = new Map(threatsFor(systemId).map((threat) => [threat.id, threat]));
   const size = sceneGridSize(scene);
@@ -204,7 +221,7 @@ export function castEncounter(input: {
     return Array.from({ length: count }, (_, index) => ({ threat, cells, name: count > 1 ? `${threat.name} ${index + 1}` : threat.name }));
   }).sort((left, right) => right.cells - left.cells);
   for (const { threat, cells, name } of roster) {
-    const slot = placeNear(scene, { x: scene.width * 0.7, y: scene.height / 2 }, Math.min(cells, Math.floor(Math.min(scene.width, scene.height) / size)), taken);
+    const slot = placeNear(scene, { x: scene.width * 0.7, y: scene.height / 2 }, cells, taken);
     if (!slot) continue;
     const actor = createTimestamped("act", {
       campaignId, systemId, ownerUserId: userId, type: "monster", name, data: monsterActorData(systemId, threat), permissions: {},

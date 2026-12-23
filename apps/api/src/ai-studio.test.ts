@@ -172,8 +172,13 @@ describe("AI Studio", () => {
       const cramped = await send("POST", "campaigns/camp_demo/ai/encounter-design", { prompt: "A bridge", sceneWidth: 100, sceneHeight: 100, gridSize: 200 });
       expect(cramped.statusCode).toBe(400);
       expect(cramped.json().message).toBe("gridSize must not be larger than the scene");
-      const tight = drafted((await send("POST", "campaigns/camp_demo/ai/encounter-design", { prompt: "A bridge", sceneWidth: 200, sceneHeight: 200, gridSize: 200 })).json()).tokens;
-      expect(tight).toEqual([expect.objectContaining({ x: 0, y: 0, width: 200, height: 200 })]);
+      // One cell cannot hold two dozen goblins, so the scene grows until everyone it reports is on it.
+      const tight = (await send("POST", "campaigns/camp_demo/ai/encounter-design", { prompt: "A bridge", sceneWidth: 200, sceneHeight: 200, gridSize: 200 })).json() as DesignResult;
+      const { tokens } = drafted(tight);
+      expect(tokens).toHaveLength(24);
+      expect(new Set(tokens.map((token) => `${token.x},${token.y}`)).size).toBe(24);
+      expect(tokens.every((token) => Number(token.x) + 200 <= tight.scene.width && Number(token.y) + 200 <= tight.scene.height)).toBe(true);
+      expect(tight.scene.width * tight.scene.height).toBeLessThanOrEqual(200 * 200 * 64);
     } finally { await close(); }
   });
 
