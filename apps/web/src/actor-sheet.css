@@ -273,6 +273,7 @@
   background: var(--surface-2);
   color: var(--paper);
   font: 700 var(--type-heading)/1 var(--font-display);
+  font-variant-numeric: lining-nums;
 }
 .actor-core-statistics .ability-roll-actions {
   display: flex;

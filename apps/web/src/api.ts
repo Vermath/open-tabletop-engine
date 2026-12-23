@@ -1254,6 +1254,8 @@ export interface CharacterTemplateInfo {
   name: string;
   summary: string;
   actorType: string;
+  /** Starting values for this template. Shape depends on the rules system. */
+  data?: Record<string, unknown>;
   items: Array<{ entryId: string; quantity?: number }>;
 }
 

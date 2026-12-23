@@ -4,6 +4,7 @@ All notable OpenTabletop Engine release-track changes are recorded here. Release
 
 ## Unreleased
 
+- Rebuilt the character creator. It now fills the screen with one page per decision, a list of steps you can open in any order, and a live sheet that shows Armor Class, Hit Points, saves, attacks and skills as you choose. Classes, species, backgrounds, feats, skills, weapon masteries and spells explain what they do. Species, background and scores start on picks that suit the class.
 - Shrink the sidebar to icons or drag it to any width, and fold away the map tools. Press `[` for the sidebar and `]` for the inspector. The table remembers your choice.
 - AI Studio shows each step while it works, then the result, with buttons to open it, undo it or try again.
 - AI encounter drafts come ready to run, with monsters and their stat blocks, enemies and party placed on a new scene, and a painted map.

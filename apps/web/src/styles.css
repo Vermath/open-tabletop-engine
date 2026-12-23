@@ -1570,7 +1570,7 @@ a[href]:focus-visible,
   gap: 10px;
 }
 
-.combat-empty-state svg {
+.combat-empty-state > div:first-child svg {
   color: var(--brass);
 }
 
@@ -8320,6 +8320,7 @@ a:focus-visible {
 
 .dice-box input,
 .dice-box select {
+  padding-inline: 10px;
   border-color: var(--line);
   background: var(--surface-1);
   color: var(--paper);
@@ -10729,32 +10730,6 @@ a:focus-visible {
   color: var(--muted);
   font-size: var(--type-small);
   line-height: 1.45;
-}
-
-.standard-array-assignment select {
-  min-width: 72px;
-  margin-left: auto;
-}
-
-.standard-array-preview dl {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-  gap: 6px;
-  margin: 8px 0 0;
-}
-
-.standard-array-preview dl div {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 6px 8px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-s);
-}
-
-.standard-array-preview dt,
-.standard-array-preview dd {
-  margin: 0;
 }
 
 .creator-error {

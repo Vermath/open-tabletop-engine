@@ -1,3 +1,4 @@
+import { finishCreatorChoices, openCreatorStep } from "./creator-steps.js";
 import { createFirstOwner } from "./first-owner.js";
 import { abilityRoll, selectInspectorPanel } from "./inspector-navigation.js";
 import type { APIResponse, Browser, ConsoleMessage, Locator, Page, Request } from "@playwright/test";
@@ -86,24 +87,6 @@ async function selectPartyActor(page: Page, actorName: string): Promise<void> {
   await expect(actor).toHaveClass(/\bselected\b/);
 }
 
-async function satisfyCountedCheckboxGroups(dialog: Locator): Promise<void> {
-  const groups = dialog.locator("fieldset");
-  for (let groupIndex = 0; groupIndex < await groups.count(); groupIndex += 1) {
-    const group = groups.nth(groupIndex);
-    const legend = (await group.locator("legend").textContent()) ?? "";
-    const counts = legend.match(/\((\d+)\/(\d+)\)/);
-    if (!counts) continue;
-    let selected = Number(counts[1]);
-    const required = Number(counts[2]);
-    while (selected < required) {
-      const choice = group.locator('input[type="checkbox"]:not(:checked):not(:disabled)').first();
-      await expect(choice, `available choice for ${legend}`).toBeVisible();
-      await choice.check();
-      selected += 1;
-    }
-  }
-}
-
 async function checkCreatorChoice(dialog: Locator, label: string): Promise<void> {
   const choice = dialog.locator("label").filter({ hasText: label }).getByRole("checkbox").first();
   await expect(choice, `creator choice ${label}`).toBeVisible();
@@ -119,24 +102,20 @@ async function createPlayerBard(page: Page, input: { characterName: string; play
   await dialog.getByRole("button", { name: /Next/ }).click();
 
   await dialog.getByRole("radio").filter({ hasText: "Dwarf" }).click();
-  await satisfyCountedCheckboxGroups(dialog);
   await dialog.getByRole("button", { name: /Next/ }).click();
 
   await dialog.getByRole("radio").filter({ hasText: "Soldier" }).click();
+  await dialog.getByRole("button", { name: /Next/ }).click();
   // Assign Charisma 15 for two Inspiration uses and keep Dexterity 14
   // or higher so Dagger damage always changes the GM's target sheet.
   await dialog.getByLabel("Charisma standard array score").selectOption("15");
   await dialog.getByLabel("Dexterity standard array score").selectOption("14");
+  await openCreatorStep(dialog, "Spells");
   await checkCreatorChoice(dialog, "Dancing Lights");
   await checkCreatorChoice(dialog, "Vicious Mockery");
   await checkCreatorChoice(dialog, "Healing Word");
   await checkCreatorChoice(dialog, "Bane");
-  await satisfyCountedCheckboxGroups(dialog);
-  const backgroundTool = dialog.getByRole("combobox", { name: "Background tool proficiency" });
-  if (await backgroundTool.isVisible().catch(() => false)) await backgroundTool.selectOption({ index: 1 });
-  const finishBackground = dialog.getByRole("button", { name: /Next/ });
-  await expect(finishBackground, (await dialog.locator(".creator-validation").allTextContents()).join("\n")).toBeEnabled();
-  await finishBackground.click();
+  await finishCreatorChoices(dialog);
 
   await dialog.getByRole("textbox", { name: "Character name" }).fill(input.characterName);
   const owner = dialog.getByRole("combobox", { name: "Character owner" });

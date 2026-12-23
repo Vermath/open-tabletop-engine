@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { temporaryChat } from "./chat-fixture.js";
+import { openCreatorStep } from "./creator-steps.js";
 import { expectCurrentCampaign, watchForSentText } from "./table-seats.js";
 
 const button = (parent: Locator | Page, name: string) => parent.getByRole("button", { name, exact: true });
@@ -118,13 +119,17 @@ test("a phone player keeps a local draft, requests GM review, receives feedback 
     const feedback = review.getByRole("textbox", { name: "Note for the player" });
     await feedback.fill(note);
     // Rebuilding the choices should not clear the unsent note or allow approval.
-    await review.locator(".creator-steps").getByRole("button", { name: /Background$/ }).click();
+    await openCreatorStep(review, "Skills");
+    const learned = review.getByRole("checkbox", { name: /class skill/, checked: true }).first();
+    const skill = (await learned.getAttribute("aria-label"))!;
+    await learned.uncheck();
     await button(review, "Fill choices").click();
     await expect(feedback).toHaveValue(note);
     await expect(button(review, "Approve and create")).toBeDisabled();
     await button(review, "Undo suggestions").click();
-    await expect(review.getByRole("group", { name: "Background choices", exact: true })).toBeVisible();
-    await button(review, "Next").click();
+    await expect(review.getByRole("group", { name: "Skills choices", exact: true })).toBeVisible();
+    await review.getByRole("checkbox", { name: skill, exact: true }).check();
+    await openCreatorStep(review, "Finish");
     await expect(feedback).toHaveValue(note);
     await expect(button(review, "Approve and create")).toBeDisabled();
     const received = player.waitForResponse(async (response) =>

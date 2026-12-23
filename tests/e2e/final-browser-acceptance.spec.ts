@@ -1,3 +1,4 @@
+import { finishCreatorChoices, openCreatorStep, satisfyCountedCheckboxGroups } from "./creator-steps.js";
 import { expectEmberTable } from "./table-seats.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import type { Locator, Page } from "@playwright/test";
@@ -56,24 +57,6 @@ async function loginAsDemoGm(page: Page): Promise<void> {
   await expectEmberTable(page);
   const cookies = await page.context().cookies(apiBaseUrl);
   expect(cookies.some((cookie) => cookie.name === "otte_session" || cookie.name === "__Host-otte_session")).toBe(true);
-}
-
-async function satisfyCountedCheckboxGroups(dialog: Locator): Promise<void> {
-  const groups = dialog.locator("fieldset");
-  for (let groupIndex = 0; groupIndex < await groups.count(); groupIndex += 1) {
-    const group = groups.nth(groupIndex);
-    const legend = (await group.locator("legend").textContent()) ?? "";
-    const counts = legend.match(/\((\d+)\/(\d+)\)/);
-    if (!counts) continue;
-    let selected = Number(counts[1]);
-    const required = Number(counts[2]);
-    while (selected < required) {
-      const choice = group.locator('input[type="checkbox"]:not(:checked):not(:disabled)').first();
-      await expect(choice, `available choice for ${legend}`).toBeVisible();
-      await choice.check();
-      selected += 1;
-    }
-  }
 }
 
 async function openManageCategory(page: Page, categoryName: string): Promise<Locator> {
@@ -237,6 +220,7 @@ test.describe("final strict browser acceptance", () => {
     await creator.getByRole("radio").filter({ hasText: "Fighter" }).click();
     await creator.getByRole("button", { name: /Next/ }).click();
     await creator.getByRole("radio").filter({ hasText: "Orc" }).click();
+    await openCreatorStep(creator, "Skills");
     await satisfyCountedCheckboxGroups(creator);
     const checkedOriginChoices = await creator.locator('input[type="checkbox"]:checked').count();
     expect(checkedOriginChoices).toBeGreaterThan(0);
@@ -267,15 +251,15 @@ test.describe("final strict browser acceptance", () => {
     await recovery.getByRole("button", { name: "Resume saved draft" }).click();
 
     creator = page.getByRole("dialog", { name: "Character creator" });
-    await expect(creator.locator(".creator-step.active")).toContainText("Origin");
-    await expect(creator.getByRole("radio").filter({ hasText: "Orc" })).toHaveAttribute("aria-checked", "true");
+    await expect(creator.locator(".creator-step.active")).toContainText("Skills");
     await expect(creator.locator('input[type="checkbox"]:checked')).toHaveCount(checkedOriginChoices);
+    await openCreatorStep(creator, "Species");
+    await expect(creator.getByRole("radio").filter({ hasText: "Orc" })).toHaveAttribute("aria-checked", "true");
     await creator.getByRole("button", { name: /Next/ }).click();
 
     await creator.getByRole("radio").filter({ hasText: "Soldier" }).click();
-    const backgroundTool = creator.getByRole("combobox", { name: "Background tool proficiency" });
-    if (await backgroundTool.isVisible().catch(() => false)) await backgroundTool.selectOption({ index: 1 });
-    await satisfyCountedCheckboxGroups(creator);
+    await finishCreatorChoices(creator);
+    await openCreatorStep(creator, "Abilities");
 
     const abilities = ["Strength", "Dexterity", "Constitution", "Intelligence", "Wisdom", "Charisma"] as const;
     const scoreControls = abilities.map((ability) => creator.getByRole("combobox", { name: `${ability} standard array score` }));
@@ -291,7 +275,8 @@ test.describe("final strict browser acceptance", () => {
     expect(Object.values(finalAssignment).sort((left, right) => right - left)).toEqual([15, 14, 13, 12, 10, 8]);
 
     const plusTwo = await creator.getByRole("combobox", { name: "Plus two ability" }).inputValue();
-    const plusOne = await creator.getByRole("combobox", { name: "Plus one ability" }).inputValue();
+    // Let the live sheet settle, so the change below is the only request being counted.
+    await expect(creator.getByRole("region", { name: "Authoritative character sheet preview" })).toBeVisible();
     // A player can already aim at Create while the rules server is working.
     const previewInputs: unknown[] = [];
     let releasePreview!: () => void;
@@ -302,7 +287,10 @@ test.describe("final strict browser acceptance", () => {
       await holdPreview;
       await route.continue();
     });
-    await creator.getByRole("button", { name: /Next/ }).click();
+    const boost = creator.getByRole("combobox", { name: "Plus one ability" });
+    await boost.selectOption({ index: await boost.evaluate((select: HTMLSelectElement) => 1 - select.selectedIndex) });
+    const plusOne = await boost.inputValue();
+    await openCreatorStep(creator, "Finish");
     const name = creator.getByRole("textbox", { name: "Character name" });
     await name.fill(characterName + " draft");
     await expect.poll(() => previewInputs.length).toBe(1);

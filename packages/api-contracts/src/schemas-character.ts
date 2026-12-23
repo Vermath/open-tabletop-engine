@@ -275,7 +275,7 @@ export const characterSchemas = {
     type: "object",
     additionalProperties: false,
     required: ["id", "name", "level", "classes", "ritual", "source"],
-    properties: { id: idSchema, name: stringSchema, level: { type: "integer", enum: [0, 1] }, classes: arrayOf(idSchema), ritual: { type: "boolean" }, source: stringSchema },
+    properties: { id: idSchema, name: stringSchema, level: { type: "integer", enum: [0, 1] }, classes: arrayOf(idSchema), ritual: { type: "boolean" }, summary: stringSchema, school: stringSchema, castingTime: stringSchema, range: stringSchema, source: stringSchema },
   },
   Dnd5eSrdClassSpellChoice: {
     type: "object",

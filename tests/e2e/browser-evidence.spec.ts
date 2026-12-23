@@ -1,3 +1,4 @@
+import { finishCreatorChoices } from "./creator-steps.js";
 import { deleteTokenById, expectEmberTable } from "./table-seats.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { mkdtempSync } from "node:fs";
@@ -124,24 +125,6 @@ async function openActorDisclosure(page: Page, summaryText: string) {
   await openDetails(details);
 }
 
-async function satisfyCountedCheckboxGroups(dialog: Locator) {
-  const groups = dialog.locator("fieldset");
-  for (let groupIndex = 0; groupIndex < await groups.count(); groupIndex += 1) {
-    const group = groups.nth(groupIndex);
-    const legend = (await group.locator("legend").textContent()) ?? "";
-    const counts = legend.match(/\((\d+)\/(\d+)\)/);
-    if (!counts) continue;
-    let selected = Number(counts[1]);
-    const required = Number(counts[2]);
-    while (selected < required) {
-      const choice = group.locator('input[type="checkbox"]:not(:checked):not(:disabled)').first();
-      await expect(choice, `available choice for ${legend}`).toBeVisible();
-      await choice.check();
-      selected += 1;
-    }
-  }
-}
-
 async function createCharacterThroughWizard(page: Page, input: { className: string; speciesName: string; name: string }) {
   await page.getByRole("button", { name: "Open character creator" }).click();
   const dialog = page.getByRole("dialog", { name: "Character creator" });
@@ -151,23 +134,12 @@ async function createCharacterThroughWizard(page: Page, input: { className: stri
   await dialog.getByRole("button", { name: /Next/ }).click();
 
   await dialog.getByRole("radio").filter({ hasText: input.speciesName }).click();
-  await satisfyCountedCheckboxGroups(dialog);
-  const finishOrigin = dialog.getByRole("button", { name: /Next/ });
-  await expect(finishOrigin, (await dialog.locator(".creator-validation").allTextContents()).join("\n")).toBeEnabled();
-  await finishOrigin.click();
+  const next = dialog.getByRole("button", { name: /Next/ });
+  await next.focus();
+  await next.press("Enter");
 
   await dialog.getByRole("radio").filter({ hasText: "Soldier" }).click();
-  const backgroundTool = dialog.getByRole("combobox", { name: "Background tool proficiency" });
-  if (await backgroundTool.isVisible().catch(() => false)) {
-    const options = backgroundTool.locator("option");
-    expect(await options.count()).toBeGreaterThan(1);
-    await backgroundTool.selectOption({ index: 1 });
-  }
-  await satisfyCountedCheckboxGroups(dialog);
-  const finishBackground = dialog.getByRole("button", { name: /Next/ });
-  await expect(finishBackground, (await dialog.locator(".creator-validation").allTextContents()).join("\n")).toBeEnabled();
-  await finishBackground.focus();
-  await finishBackground.press("Enter");
+  await finishCreatorChoices(dialog);
 
   await dialog.getByRole("textbox", { name: "Character name" }).fill(input.name);
   await dialog.getByRole("button", { name: "Create character" }).click();

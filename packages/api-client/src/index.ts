@@ -1421,6 +1421,10 @@ export interface Dnd5eSrdSpellChoiceOptionInfo {
   level: 0 | 1;
   classes: string[];
   ritual: boolean;
+  summary?: string;
+  school?: string;
+  castingTime?: string;
+  range?: string;
   source: string;
 }
 
