@@ -49,7 +49,7 @@ In initiative, these spells draw themselves on the map and keep working after th
 
 Web, Grease, Entangle, Insect Plague and Ice Storm leave difficult terrain that **Plan move** and the ruler count. Square areas and Wall of Fire need a square grid.
 
-A spell with nothing to roll, such as Web, applies as soon as you choose **Cast**. The GM sees **Area saves** when a creature needs one. Spirit Guardians and Conjure Animals skip the caster, pieces on the same side and pieces the same player controls. Two neutral pieces are not on the same side, so set each piece’s disposition first. The GM can spare anyone in the review.
+A spell with nothing to roll, such as Web, applies as soon as you choose **Cast**. The GM sees **Area saves** when a creature needs one. Spirit Guardians and Conjure Animals skip the caster and pieces on the same side. Two neutral pieces only count as friends when the same player controls both, so set each piece’s disposition first. The GM can spare anyone in the review.
 
 The area ends with the caster’s concentration, when its time runs out, or when its summoned piece is removed. **Undo** takes back the area, the slot, the piece and any movement. Wall of Fire is opaque, but the game doesn’t change sight for it. Burning webs, breaking a creature free and wind on Cloudkill stay with the GM.
 

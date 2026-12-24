@@ -49,6 +49,8 @@ describe("spells that stay", () => {
     expect(alliedPieces(side("friendly"), side("hostile"))).toBe(false);
     expect(alliedPieces(side("neutral", ["a"]), side("neutral", ["b"]))).toBe(false);
     expect(alliedPieces(side("neutral", ["a"]), side("neutral", ["a", "b"]))).toBe(true);
+    // A GM who runs both sides hasn't made them friends.
+    expect(alliedPieces(side("friendly", ["gm"]), side("hostile", ["gm"]))).toBe(false);
   });
 
   it("burns along the wall and on its hot side only", () => {
