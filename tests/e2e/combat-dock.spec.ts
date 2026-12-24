@@ -158,7 +158,9 @@ test("a GM hands the monsters to the AI while starting a fight, and takes them b
     await selectInspectorPanel(gm, "Combat");
     const pilot = gm.getByRole("checkbox", { name: "Let the AI play the monsters" });
     await expect(pilot).toBeChecked();
-    await pilot.uncheck();
+    // The box follows the table, so it clears once the host has answered.
+    await pilot.click();
+    await expect(pilot).not.toBeChecked();
     await expect.poll(async () => (await (await gm.request.get(tableApi + "/campaigns/camp_demo/combats")).json() as Combat[]).find((row) => row.active)?.monsterPilot).toBeUndefined();
   } finally {
     const fights = await (await gm.request.get(tableApi + "/campaigns/camp_demo/combats")).json() as Combat[];

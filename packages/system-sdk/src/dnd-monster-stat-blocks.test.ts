@@ -9,7 +9,7 @@ describe("SRD mixed damage", () => {
         const parts = action.damageComponents;
         const label = `${id} ${action.name}`;
         const eligible = action.kind === "action" && typeof action.attackBonus === "number" &&
-          action.damageType?.includes("/") && action.damageType !== "slashing/origin" &&
+          action.damageType?.includes("/") &&
           !action.save && !action.condition && !action.effects && !action.recharge && !action.summary && !action.summaryMetadata;
         expect(Boolean(parts), label).toBe(Boolean(eligible));
         if (!parts) continue;
@@ -18,7 +18,7 @@ describe("SRD mixed damage", () => {
         count++;
       }
     }
-    expect(count).toBe(88);
+    expect(count).toBe(89);
   });
 
   it.each([

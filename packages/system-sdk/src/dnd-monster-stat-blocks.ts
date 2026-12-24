@@ -2672,11 +2672,11 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     skills: { athletics: 7, perception: 5, stealth: 5 },
     senses: ["Blindsight 10 ft.", "Darkvision 60 ft.", "Passive Perception 15"],
     languages: ["Common", "Draconic"],
-    traits: [{ name: "Draconic Origin", summary: "Choose Acid, Cold, Fire, Lightning, or Poison resistance and matching damage type." }],
+    traits: [{ name: "Draconic Origin", summary: "Resistance and matching damage type: Fire unless the GM changes it to Acid, Cold, Lightning, or Poison." }, { name: "Damage Resistances", summary: "Resistant to Fire damage." }],
     actions: [
       { name: "Multiattack", kind: "action", summary: "Makes two Claw attacks." },
-      { name: "Claw", kind: "action", attackBonus: 7, range: "reach 10 ft.", damageFormula: "1d4+4+2d6", damageType: "slashing/origin" },
-      { name: "Dragon's Breath", kind: "action", range: "30-foot cone", damageFormula: "8d6", damageType: "origin", save: { ability: "dexterity", dc: 14, success: "half" }, recharge: "5-6" },
+      { name: "Claw", kind: "action", attackBonus: 7, range: "reach 10 ft.", ...mixedDamage("slashing", "1d4+4", "fire", "2d6") },
+      { name: "Dragon's Breath", kind: "action", range: "30-foot cone", damageFormula: "8d6", damageType: "fire", save: { ability: "dexterity", dc: 14, success: "half" }, recharge: "5-6" },
       { name: "Leap", kind: "bonusAction", range: "Self", effects: ["Jumps up to 30 feet by spending 10 feet of movement."], summary: "Jumps up to 30 feet by spending 10 feet of movement.", summaryMetadata: true }
     ]
   },

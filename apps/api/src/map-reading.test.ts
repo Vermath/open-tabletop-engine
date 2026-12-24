@@ -1,8 +1,10 @@
 import type { AiProvider, AiProviderRequest } from "@open-tabletop/ai-core";
-import type { Scene } from "@open-tabletop/core";
+import { seedState, type Scene } from "@open-tabletop/core";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import { drawMapPicture, groundUnder, mapReadingPrompt, mapSquares, parseMapReading, readMapWithAi, savedMapReading, settleFootprint } from "./map-reading.js";
+import { scenePayloadForUser } from "./scene-payloads.js";
+import { MemoryStateStore } from "./store.js";
 
 const scene = { id: "s", campaignId: "camp", width: 500, height: 300, gridSize: 50, gridType: "square", backgroundAssetId: "map", metadata: {} } as unknown as Scene;
 /** Two banks, a river between them, and a bridge across the middle. */
@@ -47,6 +49,16 @@ describe("reading a battle map", () => {
     expect(savedMapReading(saved)).toEqual(reading);
     expect(savedMapReading({ ...saved, backgroundAssetId: "another" })).toBeUndefined();
     expect(savedMapReading({ ...saved, gridSize: 25 })).toBeUndefined();
+  });
+
+  it("keeps the notes from players, who would learn where enemies start", () => {
+    const store = new MemoryStateStore(seedState());
+    const place = store.state.scenes[0]!;
+    place.metadata = { ...place.metadata, mapReading: reading, mood: "grim" };
+    expect(scenePayloadForUser(store, "usr_demo_gm", place)).toMatchObject({ metadata: { mapReading: reading } });
+    const seen = scenePayloadForUser(store, "usr_demo_player", place);
+    expect(seen).toMatchObject({ metadata: { mood: "grim" } });
+    expect(JSON.stringify(seen)).not.toContain("mapReading");
   });
 
   it("draws the grid and the people onto the picture the model sees", async () => {

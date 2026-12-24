@@ -97,7 +97,6 @@ import { useSceneGeometry } from "./map-geometry/use-scene-geometry.js";
 import { roomKeyPermissions } from "@open-tabletop/core";
 import { useDungeonBuilder } from "./dungeon/control.js";
 import { sceneBackgroundChangePlan } from "./scene-background-calibration.js";
-import { ProfilePreferences } from "./profile-preferences.js";
 import { PushNotifications, usePushDevice } from "./push-notifications.js";
 import { TextSizePreference } from "./text-size.js";
 import { saveScenePin } from "./scene-pin-client.js";
@@ -126,6 +125,7 @@ import {
   LazyCombatPanel as CombatPanel,
   LazyJournalPanel as JournalPanel,
   useNotebookAccess,
+  LazyProfilePreferences as ProfilePreferences,
   LazyWorldAtlasPanel as WorldAtlasPanel,
   LazyHandoutLibraryPanel as HandoutLibraryPanel,
   LazySessionDeskPanel as SessionDeskPanel,
@@ -477,13 +477,16 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const selectedMapAsset = snapshot.assets.find((asset) => asset.id === selectedScene?.backgroundAssetId);
   const reviewer = !playerPreview.open && selectedScene?.campaignId === campaignId
     ? fireReviewer(currentMember, blankCanvasDemoOpen ? currentUserId : snapshot.session?.user.id, selectedScene, selectedMapAsset) : undefined;
+  const narrow = useMedia("(max-width: 640px)");
   const {
     selectedToken, selectedTokens, selectedSceneTokens, selectedTokenId, selectedTokenIds, selectedActorId,
     selectedBoardAsset, selectedBoardAssetId, selectedOverlay, setSelectedOverlay, activeTokenLayer, setActiveTokenLayer,
     battleMapZoom, zoomBattleMap, resetBattleMapZoom, selectSingleToken, selectActor, selectCanvasToken,
     selectCanvasTokens, clearTokenSelection, selectBoardBackgroundAsset, reconcileBoardSelection, restoreSeededSelection
   } = useBoardSelection({
-    campaignId, selectedScene, tokens: snapshot.tokens, assets: snapshot.assets, shortPhone,
+    campaignId, selectedScene, tokens: snapshot.tokens, assets: snapshot.assets,
+    // Tapping a foe must not cover the fight with its sheet.
+    keepMap: shortPhone || (narrow && snapshot.combats.some((combat) => combat.active)),
     setInspectorOpen, selectInspectorTab, setCanvasAssetId, setQuietStatus
   });
   const aiAgentSelectedAssetId = selectedToken?.imageAssetId ?? selectedBoardAsset?.id ?? selectedCanvasAsset?.id ?? selectedMapAsset?.id;
@@ -606,8 +609,15 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     setLastDndRulesUndo, setStatus, reportError
   });
   // A fight on a phone gets the whole screen. The sheet is a tap away.
-  const narrow = useMedia("(max-width: 640px)");
-  useEffect(() => { if (activeCombat && narrow) setInspectorOpen(false); }, [activeCombat?.id, narrow]);
+  const clearedFights = useRef(new Set<string>());
+  const clearForFight = useEffectEvent(() => {
+    // A refresh that was already on its way can drop a new fight for a moment. It has still begun only once.
+    if (!activeCombat || clearedFights.current.has(activeCombat.id)) return;
+    clearedFights.current.add(activeCombat.id);
+    if (narrow) setInspectorOpen(false);
+  });
+  // Only as it begins. Turning the phone must not close what someone is working on.
+  useEffect(() => clearForFight(), [activeCombat?.id]);
   const activeOrganization = snapshot.organizations.find((organization) => organization.id === activeOrganizationId);
   const canManageActiveOrganization = activeOrganization?.role === "owner" || activeOrganization?.role === "admin";
   const canManageCampaignSettings = hasPermission("campaign.update") || hasPermission("campaign.delete") || canManageActiveOrganization;
@@ -3414,7 +3424,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
             {activeManageCategory === "account" && (
               <div className="manage-card-grid">
                 {accountOpen && demoSessionPicker}
-                {profileUser && <ProfilePreferences key={profileUser.id} user={profileUser} sync={syncPreferences} localDemo={blankCanvasDemoOpen} onSave={saveProfilePreferences} />}
+                {profileUser && <DeferredPanel label={t("preferences")}><ProfilePreferences key={profileUser.id} user={profileUser} sync={syncPreferences} localDemo={blankCanvasDemoOpen} onSave={saveProfilePreferences} /></DeferredPanel>}
                 {profileUser && !blankCanvasDemoOpen && <PushNotifications key={"push:" + profileUser.id} push={pushDevice} />}
                 {deviceSeat && <DeferredPanel label={t("device storage")}>
                   <LazyDeviceStoragePanel key={JSON.stringify([campaignId, currentUserId, deviceSeat.id, deviceSeat.role, deviceSeat.createdAt])}
