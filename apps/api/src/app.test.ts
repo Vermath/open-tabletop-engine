@@ -212,10 +212,12 @@ function classifyMcpRouteSurface(method: string, path: string): { tools?: string
   if (path.includes("/dice-macros")) return method === "GET" ? { tools: ["read_dice_macro"] } : { tools: ["draft_dice_macro", "create_proposal"] };
   if (path.includes("/campaigns/{campaignId}/audio") || path.includes("/audio/{trackId}")) return { excluded: "audio_soundboard" };
   if (path.includes("/campaigns/{campaignId}/encounters") || path.includes("/encounters/{encounterId}")) return method === "GET" ? { tools: ["read_encounter"] } : { tools: ["draft_encounter", "create_proposal"] };
-  if (path.includes("/campaigns/{campaignId}/combats")) return method === "GET" ? { tools: ["read_combat"] } : { excluded: "direct_combat_start" };
+  if (path.includes("/campaigns/{campaignId}/combats")) return method === "GET" ? { tools: ["read_combat"] } : { tools: ["run_combat"] };
   if (path.includes("/combats/{combatId}/audit")) return { tools: ["read_combat"] };
   if (path.includes("/combats/{combatId}/actions")) return { tools: ["use_actor_action", "read_combat"] };
   if (path.includes("/combats/{combatId}/initiative")) return { tools: ["read_combat", "roll_dice"] };
+  if (path.endsWith("/combats/{combatId}/monster-pilot")) return { tools: ["run_combat"] };
+  if (path.endsWith("/combats/{combatId}/end-turn")) return { excluded: "human_turn_pacing" };
   if (path.includes("/combats/{combatId}/rewards")) return { excluded: "human_reward_approval" };
   if (path.includes("/combats/{combatId}/environment-mechanics")) return { excluded: "human_confirmed_environment_mechanics" };
   if (path.endsWith("/actions/{actionId}/defense")) return { excluded: "human_confirmed_rules_lifecycle" };

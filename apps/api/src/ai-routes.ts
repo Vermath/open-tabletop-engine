@@ -11,6 +11,7 @@ import {
 } from "@open-tabletop/core";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { createHash } from "node:crypto";
+import { AgentBoardWork, maxBoardFollowUps } from "./ai-board-work.js";
 import { type AiEvaluationInput, aiEvaluationSnapshot, createAiEvaluationRun, ensureAiEvaluations } from "./ai-evaluations.js";
 import { retryFailedAiToolCalls } from "./ai-operations.js";
 import { agentReasoningEffort, aiModelForCampaign, aiProviderRetryAttempts, codexAuthRequiredPayload, sendAiProviderFailure, sendAiSignInRequired, serverAiModel } from "./ai-providers.js";
@@ -74,11 +75,13 @@ export interface AiRouteDependencies {
   broadcastAiThreadState: (thread: AiThread, type: "ai.thread.started" | "ai.thread.updated") => void;
   activeAiThreadIds: Set<string>;
   aiToolRuntime: AiToolRuntime;
+  /** The pictures a tool's output points to, as data URLs for the model. */
+  toolPictures: (userId: string, output: unknown) => string[];
 }
 
 export function registerAiRoutes(
   app: FastifyInstance,
-  { store, aiProvider, broadcast, durableMutations, broadcastAiThreadState, activeAiThreadIds, aiToolRuntime }: AiRouteDependencies,
+  { store, aiProvider, broadcast, durableMutations, broadcastAiThreadState, activeAiThreadIds, aiToolRuntime, toolPictures }: AiRouteDependencies,
 ): void {
   /** `approvalMode: "auto"` applies the finished draft at once, for people who may apply AI changes themselves. */
   const wantsAutoApproval = (campaignId: string, userId: string, body: unknown): boolean =>
@@ -386,6 +389,10 @@ export function registerAiRoutes(
       thread.id,
       runGovernedToolMutation,
     );
+    // Someone who reviews every change also starts their own fights.
+    if (approvalMode === "auto" && permissions.includes("ai.applyChanges") && aiToolRuntime.runCombat) {
+      toolContext.runCombat = (input) => aiToolRuntime.runCombat!({ ...input, campaignId: request.params.campaignId, userId });
+    }
     let content = "";
     const events: AiProviderEvent[] = [];
     let providerEventsSeen = 0;
@@ -399,7 +406,16 @@ export function registerAiRoutes(
     // turn. It must never become public merely because the caller loses the
     // ability to read that context while the provider is running.
     const aiThreadRealtimeVisibility = aiThreadVisibility(thread);
+    const boardWork = new AgentBoardWork();
+    let followUps = 0;
+    /** Where this round's text starts. Earlier rounds keep theirs. */
+    let roundStart = 0;
     const executeAgentTool = async (toolName: string, input: unknown): Promise<AiToolExecutionResult> => {
+      const result = await runAgentTool(toolName, input);
+      if (!result.failed) boardWork.note(toolName, result.output, toolContext.state);
+      return result;
+    };
+    const runAgentTool = async (toolName: string, input: unknown): Promise<AiToolExecutionResult> => {
       const currentState = await runPhasedAiMutation(request, store, durableMutations, () => {
         const current = permissionsForUser(store, userId, request.params.campaignId);
         toolContext.permissions = current;
@@ -459,6 +475,16 @@ export function registerAiRoutes(
         const result = await executeAgentTool(toolName, input);
         return result.output;
       },
+      toolImages: (output) => toolPictures(userId, output),
+    };
+    const turnSucceeded = () => {
+      // A last look that found nothing to fix has nothing to tell the person.
+      if (roundStart > 0 && /^all set\W*$/i.test(content.slice(roundStart).trim())) content = content.slice(0, roundStart);
+      content = content.trimEnd();
+      recordAiResponseUsage(thread, content);
+      thread.assistantMessage = content;
+      thread.citationWarnings = aiCitationWarnings({ citations: thread.citations ?? [], requiresOpenRulesCitation: events.some((candidate) => candidate.type === "tool.completed" && candidate.toolName === "read_compendium") });
+      completeAiThread(thread, startedAtMs, retryAttempts, events.length, toolCallCount);
     };
     while (true) {
       try {
@@ -473,7 +499,7 @@ export function registerAiRoutes(
             broadcast(createEvent({ campaignId: thread.campaignId, type: "ai.message.delta", actorUserId: userId, targetId: thread.id, payload: { threadId: thread.id, delta: event.delta, content, visibility: aiThreadRealtimeVisibility } }));
           }
           if (event.type === "message.completed") {
-            if (!content) content = event.content;
+            if (content.length === roundStart) content += event.content;
             const citations = validateAiCitationClaims(event.citations, thread.sources ?? []);
             thread.citations = mergeAiCitations(thread.citations ?? [], citations);
             thread.citationWarnings = aiCitationWarnings({ citations: thread.citations, requiresOpenRulesCitation: event.requiresOpenRulesCitation === true || events.some((candidate) => candidate.type === "tool.completed" && candidate.toolName === "read_compendium") });
@@ -536,12 +562,28 @@ export function registerAiRoutes(
             appendProposalLifecycleEvents(event.output);
           }
         }
-        recordAiResponseUsage(thread, content);
-        thread.assistantMessage = content;
-        thread.citationWarnings = aiCitationWarnings({ citations: thread.citations ?? [], requiresOpenRulesCitation: events.some((candidate) => candidate.type === "tool.completed" && candidate.toolName === "read_compendium") });
-        completeAiThread(thread, startedAtMs, retryAttempts, events.length, toolCallCount);
+        if (surface === "agent_panel" && approvalMode === "auto" && followUps < maxBoardFollowUps && !turnAbortController.signal.aborted) {
+          refreshAiToolContextState(toolContext, store.state);
+          const followUp = await boardWork.followUp(toolContext, (output) => toolPictures(userId, output));
+          if (followUp) {
+            followUps += 1;
+            providerInput.messages = [...providerInput.messages, ...(content.slice(roundStart).trim() ? [{ role: "assistant" as const, content: content.slice(roundStart) }] : []), followUp];
+            if (content) content += "\n\n";
+            roundStart = content.length;
+            const checking: AiProviderEvent = { type: "activity.reported", message: "Checking the table and finishing what is missing", status: "started" };
+            events.push(checking);
+            broadcast(createEvent({ campaignId: thread.campaignId, type: "ai.activity.reported", actorUserId: userId, targetId: thread.id, payload: { threadId: thread.id, message: checking.message, status: checking.status, visibility: aiThreadRealtimeVisibility } }));
+            continue;
+          }
+        }
+        turnSucceeded();
         break;
       } catch (error) {
+        // The work itself is done and saved. Only the extra look at it failed.
+        if (followUps > 0 && !turnAbortController.signal.aborted) {
+          turnSucceeded();
+          break;
+        }
         if (turnAbortController.signal.aborted) {
           recordAiResponseUsage(thread, content);
           thread.assistantMessage = content;

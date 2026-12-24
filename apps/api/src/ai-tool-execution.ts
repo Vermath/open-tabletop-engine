@@ -10,7 +10,7 @@ export function aiToolAvailableToCaller(tool: AiToolDefinition, permissions: Per
   return tool.requiredPermissions.every((permission) => permissions.includes(permission));
 }
 
-export const AI_PERMISSION_SAFE_TOOL_NAMES = new Set(["list_proposals", "get_proposal", "apply_approved_proposal", "read_account", "read_workspace", "read_campaign", "read_world", "read_handout", "search_campaign", "read_campaign_session", "read_ai_activity", "search_memory", "read_chat", "read_roll", "read_journal", "read_board_state", "capture_board_view", "read_scene", "read_token", "read_asset", "read_combat", "read_encounter", "read_actor", "read_dice_macro", "read_fog_preset", "read_systems", "read_plugins", "read_content_imports", "read_compendium"]);
+export const AI_PERMISSION_SAFE_TOOL_NAMES = new Set(["list_proposals", "get_proposal", "apply_approved_proposal", "read_account", "read_workspace", "read_campaign", "read_world", "read_handout", "search_campaign", "read_campaign_session", "read_ai_activity", "search_memory", "read_chat", "read_roll", "read_journal", "read_board_state", "capture_board_view", "look_at_scene", "read_scene", "read_token", "read_asset", "read_combat", "read_encounter", "read_actor", "read_dice_macro", "read_fog_preset", "read_systems", "read_plugins", "read_content_imports", "read_compendium"]);
 
 export function aiToolPermissionSafe(tool: AiToolDefinition): boolean {
   return AI_PERMISSION_SAFE_TOOL_NAMES.has(tool.name);

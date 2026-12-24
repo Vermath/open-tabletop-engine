@@ -141,6 +141,7 @@ interface CodexProviderTurnStartParams {
   surface?: string;
   signal?: AbortSignal;
   executeTool?: (toolName: string, input: unknown) => Promise<unknown>;
+  toolImages?: (output: unknown) => string[];
   providerLoginAllowed?: boolean;
 }
 
@@ -230,6 +231,7 @@ export class CodexAppServerProvider implements AiProvider {
       surface: input.surface,
       signal: input.signal,
       executeTool: input.executeTool,
+      toolImages: input.toolImages,
       providerLoginAllowed: input.providerLoginAllowed
     };
     if (isCodexStreamingTurnTransport(this.options.transport)) {
@@ -454,6 +456,7 @@ export class CodexAppServerWebSocketTransport implements JsonRpcTransport {
       turnTimeoutMs: this.turnTimeoutMs,
       tools: input.tools,
       executeTool: input.executeTool,
+      toolImages: input.toolImages,
       onEvent
     });
     const abortTurn = () => socket.close(4000, "OpenTabletop agent turn stopped by user");
@@ -1240,7 +1243,7 @@ class CodexAppServerRpc {
 
   constructor(
     private readonly socket: CodexWebSocketLike,
-    private readonly options: { requestTimeoutMs: number; turnTimeoutMs: number; tools: CodexTransportTool[]; executeTool?: (toolName: string, input: unknown) => Promise<unknown>; onEvent?: (event: AiProviderEvent) => void }
+    private readonly options: { requestTimeoutMs: number; turnTimeoutMs: number; tools: CodexTransportTool[]; executeTool?: (toolName: string, input: unknown) => Promise<unknown>; toolImages?: (output: unknown) => string[]; onEvent?: (event: AiProviderEvent) => void }
   ) {
     this.socket.addEventListener("message", this.onMessage);
     this.socket.addEventListener("close", this.onClose);
@@ -1357,7 +1360,8 @@ class CodexAppServerRpc {
               {
                 type: "inputText",
                 text: JSON.stringify(output)
-              }
+              },
+              ...(this.options.toolImages?.(output) ?? []).map((imageUrl) => ({ type: "inputImage", imageUrl }))
             ]
           });
         } catch (error) {
@@ -1599,7 +1603,7 @@ function codexBaseInstructions(context: PermissionFilteredContext): string {
     "When asked to create or set up a scene, ensure the necessary creature and character tokens exist on that scene: create missing actor/token records with the available roster/token creation tool and generated art enabled, and place existing relevant tokens with the available token update tool instead of making duplicates.",
     "When an attached reference image or selected source asset is provided, pass it as sourceAssetId to generated map, token, and roster art tools so the source image is used for style, composition, or sketch layout unless the user asks otherwise.",
     "For multi-step work, stream brief user-facing progress updates as commentary when you inspect context, choose tools, wait on generated assets, recover from errors, or verify results. Keep updates concrete and concise. Do not reveal hidden chain-of-thought or raw private reasoning.",
-    "After any successful board-state mutation or applying an approved proposal that touches scene, token, asset, fog, wall, light, annotation, or combat state, call capture_board_view and read_board_state before your final success response. Compare the screenshot signal and structured board state. If visual capture is unavailable, use read_board_state and explicitly say visual verification was unavailable.",
+    "After any successful board-state mutation or applying an approved proposal that touches scene, token, asset, fog, wall, light, annotation, or combat state, look at the result before your final success response: call look_at_scene when it is available, otherwise capture_board_view, and fix anything that is wrong, such as creatures standing in water or tokens without art. If no picture is available, use read_board_state and explicitly say visual verification was unavailable.",
     "Do not use shell, filesystem, browser, plugin, or MCP tools for tabletop campaign state.",
     "",
     `Campaign id: ${context.campaignId}`
@@ -1611,7 +1615,7 @@ function codexTurnInput(input: CodexProviderTurnStartParams): Array<Record<strin
   for (const message of input.messages) {
     for (const part of message.parts ?? []) {
       if (part.type === "image_url") {
-        items.push({ type: "image", url: part.imageUrl });
+        items.push({ type: "image", url: part.imageUrl, ...(part.detail ? { detail: part.detail } : {}) });
       }
     }
   }

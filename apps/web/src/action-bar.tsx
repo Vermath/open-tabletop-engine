@@ -18,7 +18,7 @@ export interface ReadyAction {
   bonus: boolean;
 }
 
-const looks: Record<ActionLook, LucideIcon> = {
+export const lookIcons: Record<ActionLook, LucideIcon> = {
   melee: Swords, ranged: BowArrow, spell: Wand2, heal: HeartPulse, item: FlaskConical, other: Sparkles,
 };
 
@@ -101,7 +101,7 @@ export function ReadyActions({ actions, disabled, limit = 6, onRun, onMore }: {
   const shown = actions.length > limit ? actions.slice(0, limit - 1) : actions;
   return <div className="ready-actions" role="group" aria-label={t("Ready actions")}>
     {shown.map((action) => {
-      const Icon = looks[action.look];
+      const Icon = lookIcons[action.look];
       return <span className="ready-action" key={action.rollId} data-look={action.look}>
         <button type="button" disabled={disabled} onClick={() => onRun(action.rollId)}
           aria-label={[action.label, action.roll, action.bonus ? t("Bonus action") : ""].filter(Boolean).join(", ")}>

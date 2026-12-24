@@ -581,6 +581,27 @@ export const tableOperations: Record<string, Partial<OpenApiOperation>> = {
       "409": jsonResponse("A combat is already active or the idempotency key conflicts", schemaRef("ErrorResponse")),
     },
   },
+  "POST /api/v1/combats/{combatId}/end-turn": {
+    requestBody: jsonRequestBody({
+      type: "object", additionalProperties: false, required: ["expectedCombatantId"],
+      properties: { expectedCombatantId: { ...idSchema, description: "Whose turn is ending. Refused if the turn already moved on." } },
+    }),
+    responses: {
+      "200": jsonResponse("Combat on its next turn, with every due repeat save rolled", schemaRef("Combat")),
+      "409": jsonResponse("The turn already moved on, the fight is over, or play is paused", schemaRef("ErrorResponse")),
+      "422": jsonResponse("A due saving throw needs a person to settle it", schemaRef("ErrorResponse")),
+    },
+  },
+  "POST /api/v1/combats/{combatId}/monster-pilot": {
+    requestBody: jsonRequestBody({
+      type: "object", additionalProperties: false, required: ["enabled"],
+      properties: { enabled: { type: "boolean" }, style: { type: "string", enum: ["gentle", "fair", "tough"] } },
+    }),
+    responses: {
+      "200": jsonResponse("Combat with its monsters handed over or taken back", schemaRef("Combat")),
+      "409": jsonResponse("The fight is over or uses another rules system", schemaRef("ErrorResponse")),
+    },
+  },
   "PATCH /api/v1/combats/{combatId}": {
     requestBody: jsonRequestBody(schemaRef("CombatPatchRequest")),
     responses: {

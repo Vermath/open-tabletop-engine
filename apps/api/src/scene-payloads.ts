@@ -205,6 +205,11 @@ export function scenePayloadForUser(store: StateStore, userId: string, scene: Sc
     const { soundZones: _zones, ...visible } = result;
     result = visible;
   }
+  // The AI's notes on a map name hiding places and where enemies start.
+  if (isRecord(result.metadata) && "mapReading" in result.metadata && !canManageSceneSecrets(store, userId, scene.campaignId)) {
+    const { mapReading: _reading, ...metadata } = result.metadata;
+    result = { ...result, metadata };
+  }
   if (result.sceneMix !== undefined && !canManageSceneMix(store, userId, scene.campaignId)) {
     const { sceneMix: _mix, ...visible } = result;
     result = visible;

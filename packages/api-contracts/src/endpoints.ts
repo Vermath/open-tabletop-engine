@@ -337,6 +337,8 @@ export const endpointSpecs = [
   ["POST", "/api/v1/combats/{combatId}/actions/{actionId}/confirm"],
   ["POST", "/api/v1/combats/{combatId}/actions/{actionId}/reject"],
   ["POST", "/api/v1/combats/{combatId}/initiative/roll-npcs"],
+  ["POST", "/api/v1/combats/{combatId}/end-turn"],
+  ["POST", "/api/v1/combats/{combatId}/monster-pilot"],
   ["PATCH", "/api/v1/combats/{combatId}"],
   ["PATCH", "/api/v1/combats/{combatId}/combatants/{combatantId}"],
   ["DELETE", "/api/v1/combats/{combatId}"],

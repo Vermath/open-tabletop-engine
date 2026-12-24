@@ -325,7 +325,7 @@ function pluginTokenMoveBridgeFailure(failure: TokenMoveBatchCommandFailure): Pl
 
 export function commitPluginBridgeTokenMoves(store: StateStore, campaignId: string, plugin: LoadedPlugin, tokenMoves: PreparedPluginBridgeTokenMove[], trigger: PluginBridgeTrigger): EngineEvent[] {
   return tokenMoves.map(({ requestId, prepared }) => {
-    const committed = commitPreparedTokenMoveBatchCommand(prepared, (floor, travellers, checked) => rememberSceneSight(store, floor, travellers, checked));
+    const committed = commitPreparedTokenMoveBatchCommand(prepared, (floor, travellers, checked) => rememberSceneSight(store, floor, travellers, checked), store.state.combats);
     store.state.auditLogs.push(createTimestamped("audit", {
       campaignId,
       actorUserId: plugin.id,

@@ -30,11 +30,12 @@ import {
   dndCharacterApprovalConflict, type DndCombatTurnProgression, isForwardCombatTurnProgression, previewDndCombatTurnProgression,
   requireCombatMechanicMutationGuard, syncCombatantToActorSheet, validateCombatantSurpriseInputs,
 } from "./combat-rules.js";
-import { observeZoneTurnEnd, observeZoneTurnStart } from "./combat-zone-observation.js";
+import { commitCombatChange } from "./combat-turn.js";
 import { dndCharacterIsApproved } from "./dnd-character-review.js";
 import { type LegendaryInput, planLegendaryUse } from "./dnd-legendary-combat.js";
 import { checkMonsterRecharge } from "./dnd-monster-recharge.js";
 import { rewardedData } from "./encounter-reward-plan.js";
+import { canRunPilot, monsterPilotStyles } from "./monster-pilot.js";
 import { type ListPaginationQuery, normalizeListPagination, paginateList } from "./list-pagination.js";
 import { actionMoment, momentViewers, type ShowMoment } from "./map-moments.js";
 import { applyPendingCombatAction } from "./pending-combat-action.js";
@@ -277,6 +278,11 @@ export function registerCombatRoutes(
     if (body.manualTurnOrder !== undefined && typeof body.manualTurnOrder !== "boolean") {
       return badRequest(reply, "manualTurnOrder must be a boolean");
     }
+    const pilotStyle = monsterPilotStyles.find((style) => style === body.monsterPilot);
+    if (body.monsterPilot !== undefined && !pilotStyle) return badRequest(reply, "monsterPilot must be gentle, fair or tough");
+    if (pilotStyle && (campaign.defaultSystemId !== DND_5E_SRD_SYSTEM_ID || !canRunPilot(store, userId, campaign.id))) {
+      return forbidden(reply, "The AI can run monsters for a GM of a D&D campaign.");
+    }
 
     const manualTurnOrder = body.manualTurnOrder === true;
     const surpriseInitiativeEnabled = campaignSurpriseEnabled(campaign);
@@ -346,7 +352,7 @@ export function registerCombatRoutes(
       combatants.push(applyCombatantRulesAutomation({ id: `cmbt_${token.id}`, tokenId: token.id, ...(token.actorId ? { actorId: token.actorId } : {}), ...(hidden ? { hidden: true } : {}), ...(surprised ? { surprised: true } : {}), name: token.name, initiative, defeated: false, readiness: "normal", conditions: token.conditions?.map((condition) => condition.name) ?? [], deathSaveSuccesses: 0, deathSaveFailures: 0, ...(resource ? { resourceKey: resource.key, resourceLabel: resource.label } : {}), resourceUsed: false }));
     }
 
-    const combat = createTimestamped("cmb", { campaignId: campaign.id, ...(encounter ? { encounterId: encounter.id } : {}), active: true, round: 1, turnIndex: 0, manualTurnOrder, combatants: orderedCombatants(combatants, manualTurnOrder) }) satisfies Combat;
+    const combat = createTimestamped("cmb", { campaignId: campaign.id, ...(encounter ? { encounterId: encounter.id } : {}), active: true, round: 1, turnIndex: 0, manualTurnOrder, ...(pilotStyle && { monsterPilot: { userId, style: pilotStyle } }), combatants: orderedCombatants(combatants, manualTurnOrder) }) satisfies Combat;
     store.state.combats.push(combat);
     const notifyRecharges = checkMonsterRecharge(store, userId, combat);
     dispatchRuleTurn({ store, broadcast }, combat);
@@ -431,11 +437,6 @@ export function registerCombatRoutes(
     if (request.body.expectedUpdatedAt !== undefined && request.body.expectedUpdatedAt !== combat.updatedAt) {
       return staleWriteConflict(reply, { resourceType: "combat", resourceId: combat.id, expectedUpdatedAt: request.body.expectedUpdatedAt, currentUpdatedAt: combat.updatedAt, current: combatPayloadForUser(store, userId, combat) });
     }
-    const before = combatAuditSummary(combat);
-    const wasActive = combat.active;
-    const previousRound = combat.round;
-    const previousCombatant = combat.combatants[combat.turnIndex];
-    const previousActorId = previousCombatant?.actorId;
     const mutablePatch = combatPatchFromBody(request.body);
     const campaign = store.state.campaigns.find((candidate) => candidate.id === combat.campaignId)!;
     if (mutablePatch.combatants) {
@@ -465,7 +466,7 @@ export function registerCombatRoutes(
       return badRequest(reply, "Update combatants and change the turn in separate requests so combat rules resolve against one turn order");
     }
     const changedAt = nextRevisionTimestamp(combat.updatedAt);
-    let nextCombat: Combat = { ...combat, ...mutablePatch, manualTurnOrder, combatants: nextCombatants, turnIndex: nextTurnIndex, round: requestedRound, updatedAt: changedAt };
+    const nextCombat: Combat = { ...combat, ...mutablePatch, manualTurnOrder, combatants: nextCombatants, turnIndex: nextTurnIndex, round: requestedRound, updatedAt: changedAt };
     // Reindexing a roster (or removing its active member) does not end a turn.
     const forwardTurnProgression = !combatantsChanged && isForwardCombatTurnProgression(combat, nextCombat);
     if (combat.legendaryActionPrompts?.length && !forwardTurnProgression && (
@@ -478,41 +479,14 @@ export function registerCombatRoutes(
     if (request.body.saveOutcomes !== undefined && !forwardTurnProgression) {
       return badRequest(reply, "saveOutcomes may only be supplied while advancing the combat turn or round");
     }
-    let rulesProgression: DndCombatTurnProgression | undefined;
-    let notifyRecharges: ReturnType<typeof checkMonsterRecharge>;
-    let updatedActors: Actor[] = [];
     if (forwardTurnProgression) {
       const actorAllowed = requireCampaignPermission(store, reply, request.headers, combat.campaignId, "actor.update");
       if (actorAllowed !== true) return actorAllowed;
-      rulesProgression = previewDndCombatTurnProgression(store, combat, nextCombat, changedAt, saveOutcomes.value);
-      if (!rulesProgression.canApply) {
-        return reply.code(422).send({ error: "combat_progression_outcomes_required", message: "Resolve every due repeat save before advancing combat.", phases: rulesProgression.results.map((result) => result.phase), events: rulesProgression.results.flatMap((result) => result.events), unresolvedEventIds: rulesProgression.results.flatMap((result) => result.unresolvedEventIds), canApply: false, combatUpdatedAt: combat.updatedAt });
-      }
-      nextCombat = rulesProgression.combat;
-      notifyRecharges = checkMonsterRecharge(store, userId, nextCombat, rulesProgression.actors);
-      updatedActors = rulesProgression.actors.flatMap((nextActor) => {
-        const actor = store.state.actors.find((candidate) => candidate.id === nextActor.id && candidate.campaignId === combat.campaignId);
-        if (!actor || stableJson(actor.data) === stableJson(nextActor.data)) return [];
-        actor.data = structuredClone(nextActor.data);
-        // An independent sheet edit may already be at or ahead of the combat revision.
-        actor.updatedAt = Date.parse(actor.updatedAt) >= Date.parse(changedAt) ? nextRevisionTimestamp(actor.updatedAt) : changedAt;
-        return [actor];
-      });
     }
-    Object.assign(combat, nextCombat);
-    if (forwardTurnProgression || combatantsChanged || !combat.active) expireRuleModifiers(
-      { store, broadcast }, combat, forwardTurnProgression ? { round: previousRound, actorId: previousActorId } : undefined,
-    );
-    if (forwardTurnProgression) {
-      observeZoneTurnEnd(store, combat, previousRound, previousCombatant);
-      observeZoneTurnStart(store, combat);
-    }
-    dispatchRuleTurn({ store, broadcast }, combat, wasActive ? { round: previousRound, actorId: previousActorId, advanced: forwardTurnProgression } : undefined);
-    appendServerAuditLog(store, userId, { campaignId: combat.campaignId, action: combat.active ? (combat.round !== previousRound ? "combat.roundAdvanced" : "combat.updated") : "combat.ended", targetType: "combat", targetId: combat.id, before, after: { ...combatAuditSummary(combat), ...(rulesProgression ? { rulesProgression: { phases: rulesProgression.results.map((result) => result.phase), actorIds: updatedActors.map((actor) => actor.id), eventIds: rulesProgression.results.flatMap((result) => result.events.map((event) => event.id)) } } : {}) } });
-    store.save();
-    for (const actor of updatedActors) broadcastActorUpdated(broadcast, actor);
-    notifyRecharges?.(broadcast);
-    broadcast(createEvent({ campaignId: combat.campaignId, type: combat.active ? (combat.round !== previousRound ? "combat.roundAdvanced" : "combat.turnChanged") : "combat.ended", targetId: combat.id, payload: combat }));
+    const blocked = commitCombatChange({ store, broadcast }, userId, combat, nextCombat, {
+      changedAt, forward: forwardTurnProgression, combatantsChanged, saveOutcomes: saveOutcomes.value,
+    });
+    if (blocked) return reply.code(422).send(blocked);
     return combatPayloadForUser(store, userId, combat);
   });
 

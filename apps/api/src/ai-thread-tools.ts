@@ -2,11 +2,13 @@ import type { AiBoardCaptureResult, AiToolContext, AiToolDefinition } from "@ope
 import {
   aiMemoryFactStatus, createTimestamped, type Encounter, type JournalEntry, type ProposalChange, type Scene, type Token,
 } from "@open-tabletop/core";
+import { draftActorTokenRosterChanges } from "./ai-actor-roster.js";
+import { draftWholeEncounter, lookAtScene, paintDraftedCreature } from "./ai-encounter-tools.js";
 import {
   createAiEncounterScene, DRAFT_SCENE_GRID_SIZE_DESCRIPTION, DRAFT_SCENE_HEIGHT_DESCRIPTION, DRAFT_SCENE_WIDTH_DESCRIPTION,
-  GENERATED_MAP_SIZE_DESCRIPTION,
+  GENERATED_MAP_SIZE_DESCRIPTION, tokenCoordinatesFromGridCenter,
 } from "./ai-scene-drafts.js";
-import { draftActorTokenRosterChanges, sourceImageUrlForInternalAgent } from "./ai-tool-context.js";
+import { mapReadingForScene, pictureOfScene, sourceImageUrlForInternalAgent } from "./ai-tool-context.js";
 import {
   actorReadToolSummary, draftAiEditLayerApplyToolOutput, draftDiceMacroToolOutput, draftFogPresetToolOutput,
   readAccountToolOutput, readAiActivityToolOutput, readBoardStateToolOutput, readCampaignSessionToolOutput,
@@ -33,6 +35,8 @@ import {
   canReadChatMessage, canReadDiceRoll, canReadEncounter, canReadJournalEntry, readableScenesForUser,
 } from "./campaign-record-access.js";
 import { combatPayloadForUser } from "./combat-payloads.js";
+import { settleTokens } from "./encounter-design.js";
+import { type Footprint, groundUnder, markPoint, settleFootprint } from "./map-reading.js";
 import { blockedAgentProposalChange, isProposalChange, missingProposalChangePermission } from "./proposal-changes.js";
 import { normalizeAssetFolder, normalizeAssetTags, tokenLayer } from "./request-patches.js";
 import { booleanFromRecord, isRecord, numberFromRecord, stringFromRecord } from "./route-input.js";
@@ -42,10 +46,23 @@ import type { StateStore } from "./store.js";
 import { compendiumEntriesForSystem, DEFAULT_SYSTEM_ID } from "./system-catalog.js";
 
 /** The scene a proposal creates, whether or not it has been applied yet. */
-function draftedScene(context: AiToolContext, proposalId: string): Pick<Scene, "id" | "name" | "metadata"> | undefined {
+function draftedScene(context: AiToolContext, proposalId: string): Scene | undefined {
   const proposal = context.state.proposals.find((item) => item.id === proposalId && item.campaignId === context.campaignId);
   const scene = proposal?.changesJson.find((change) => change.entity === "scene" && change.action === "create" && typeof change.data.id === "string")?.data;
-  return scene ? { id: String(scene.id), name: String(scene.name ?? "AI"), metadata: isRecord(scene.metadata) ? scene.metadata : {} } : undefined;
+  return scene ? { ...(scene as unknown as Scene), name: String(scene.name ?? "AI"), metadata: isRecord(scene.metadata) ? scene.metadata : {} } : undefined;
+}
+
+const maxPlacements = 100;
+
+function sceneHasFight(context: AiToolContext, sceneId: string): boolean {
+  const here = new Set(context.state.tokens.filter((token) => token.sceneId === sceneId).map((token) => token.id));
+  return context.state.combats.some((combat) => combat.active && combat.campaignId === context.campaignId && combat.combatants.some((combatant) => combatant.tokenId && here.has(combatant.tokenId)));
+}
+
+/** A scene this caller may read. Tools that show every token are for people who run the table. */
+function sceneForTool(context: AiToolContext, sceneId: string | undefined): Scene | undefined {
+  const readable = readableScenesForUser(readOnlyToolStore(context), context.userId, context.campaignId);
+  return sceneId ? readable.find((item) => item.id === sceneId) : (readable.find((item) => item.active) ?? readable[0]);
 }
 
 export function createAiThreadTools(): AiToolDefinition[] {
@@ -305,25 +322,24 @@ export function createAiThreadTools(): AiToolDefinition[] {
     },
     {
       name: "draft_encounter",
-      description: "Draft a pending encounter proposal and a companion scene for GM approval.",
-      requiredPermissions: ["ai.proposeChanges", "campaign.update", "scene.create"],
-      parameters: { type: "object", properties: { name: { type: "string", description: "Encounter name." }, summary: { type: "string", description: "What happens in the encounter." }, difficulty: { type: "string", description: "Estimated encounter difficulty.", enum: ["easy", "medium", "hard", "deadly"] }, sceneName: { type: "string", description: "Optional companion scene name." }, sceneWidth: { type: "number", description: "Optional companion scene width in tabletop units." }, sceneHeight: { type: "number", description: "Optional companion scene height in tabletop units." }, gridSize: { type: "number", description: "Optional companion scene grid size in tabletop units." } }, required: ["name", "summary"], additionalProperties: false },
-      async execute(input: unknown, context: AiToolContext): Promise<ProposalToolOutput> {
-        const request = isRecord(input) ? input : {};
-        const name = stringFromRecord(request, "name") ?? "AI Draft Encounter";
-        const summary = stringFromRecord(request, "summary") ?? "AI drafted encounter.";
-        const difficulty = enumStringFromRecord(request, "difficulty", ["easy", "medium", "hard", "deadly"]);
-        const encounter = createTimestamped("enc", { campaignId: context.campaignId, name, summary, tokenIds: [], difficulty }) satisfies Encounter;
-        const scene = createAiEncounterScene({ state: context.state, campaignId: context.campaignId, encounterId: encounter.id, encounterName: name, summary, name: stringFromRecord(request, "sceneName"), width: numberFromRecord(request, "sceneWidth", 100, 10000), height: numberFromRecord(request, "sceneHeight", 100, 10000), gridSize: numberFromRecord(request, "gridSize", 10, 200) });
-        const proposalId = await context.createProposal({
-          title: `Encounter: ${name}`,
-          summary: `${summary} Includes new scene: ${scene.name}.`,
-          changes: [
-            { entity: "encounter", action: "create", data: { ...encounter } },
-            { entity: "scene", action: "create", data: { ...scene } },
-          ],
-        });
-        return { proposalId, title: `Encounter: ${name}`, changeCount: 2 };
+      description: "Build a complete encounter in one proposal: a new scene with a painted map, monsters with stat blocks and art, the party's tokens, and everyone standing where the map has room. Choose monsters by id from read_compendium or let the budget choose. This is the tool for any request to make a fight, ambush or battle.",
+      requiredPermissions: ["ai.proposeChanges", "campaign.update", "scene.create", "actor.create", "token.create"],
+      parameters: { type: "object", properties: {
+        name: { type: "string", description: "Encounter name." },
+        summary: { type: "string", description: "What happens in the encounter." },
+        difficulty: { type: "string", description: "Estimated encounter difficulty. Leave it out for a fair fight the party should win.", enum: ["easy", "medium", "hard", "deadly"] },
+        monsters: { type: "array", description: "Who the party meets. Leave it out to have monsters chosen from the summary and the party's level.", items: { type: "object", properties: { id: { type: "string", description: "Stat block id or name, such as goblin-warrior." }, count: { type: "number", description: "How many." } }, required: ["id"], additionalProperties: false } },
+        partyActorIds: { type: "array", description: "Characters who take part. Leave it out for the whole party; pass an empty array for none.", items: { type: "string" } },
+        mapPrompt: { type: "string", description: "What the top-down battle map shows: terrain, cover, entrances, light, and open ground on both sides of the main feature." },
+        generateArt: { type: "boolean", description: "Paint the map and the monsters. In the agent panel this is on unless you turn it off." },
+        objectives: { type: "array", description: "What the party can achieve.", items: { type: "string" } },
+        sceneName: { type: "string", description: "Optional companion scene name." },
+        sceneWidth: { type: "number", description: "Optional companion scene width in tabletop units." },
+        sceneHeight: { type: "number", description: "Optional companion scene height in tabletop units." },
+        gridSize: { type: "number", description: "Optional companion scene grid size in tabletop units." },
+      }, required: ["name", "summary"], additionalProperties: false },
+      async execute(input: unknown, context: AiToolContext): Promise<ProposalToolOutput | ToolErrorOutput> {
+        return draftWholeEncounter(context, isRecord(input) ? input : {});
       },
     },
     {
@@ -388,6 +404,44 @@ export function createAiThreadTools(): AiToolDefinition[] {
       },
     },
     {
+      name: "place_tokens",
+      description: "Move tokens to cells of a scene, all in one proposal. Columns and rows are the numbers around the picture from look_at_scene. Tokens settle on the nearest free cell with solid ground.",
+      requiredPermissions: ["ai.proposeChanges", "scene.update", "token.update"],
+      parameters: { type: "object", properties: {
+        sceneId: { type: "string", description: "Scene the tokens are on. Defaults to the active scene." },
+        placements: { type: "array", description: "Where each token goes. The cell is the one its middle stands on.", items: { type: "object", properties: { tokenId: { type: "string", description: "Token id." }, column: { type: "number", description: "Column number." }, row: { type: "number", description: "Row number." }, allowHazard: { type: "boolean", description: "True for creatures that swim or fly over what others cannot stand on." } }, required: ["tokenId", "column", "row"], additionalProperties: false } },
+      }, required: ["placements"], additionalProperties: false },
+      async execute(input: unknown, context: AiToolContext): Promise<ProposalToolOutput | ToolErrorOutput> {
+        const request = isRecord(input) ? input : {};
+        const scene = sceneForTool(context, stringFromRecord(request, "sceneId"));
+        if (!scene) return toolError("not_found", { entity: "scene", id: stringFromRecord(request, "sceneId") ?? "active" });
+        const placements = (Array.isArray(request.placements) ? request.placements : []).filter(isRecord).slice(0, maxPlacements);
+        const standing = context.state.tokens.filter((token) => token.sceneId === scene.id && tokenLayer(token) !== "map");
+        const moving = new Map<string, { token: Token; column: number; row: number; allowHazard: boolean }>();
+        for (const placement of placements) {
+          const tokenId = stringFromRecord(placement, "tokenId") ?? "";
+          const token = standing.find((item) => item.id === tokenId);
+          if (!token) return toolError("not_found", { entity: "token", id: tokenId });
+          moving.set(token.id, { token, column: Math.floor(Number(placement.column)), row: Math.floor(Number(placement.row)), allowHazard: placement.allowHazard === true });
+        }
+        if (!moving.size) return toolError("empty_change", { entity: "token", id: "" });
+        const reading = await mapReadingForScene(context, scene);
+        const taken: Footprint[] = standing.filter((token) => !moving.has(token.id));
+        const settled: string[] = [];
+        const changes = [...moving.values()].map(({ token, column, row, allowHazard }): ProposalChange => {
+          const center = markPoint(scene, { column, row });
+          const wanted = { ...tokenCoordinatesFromGridCenter(scene, token.width, token.height, center.x, center.y), width: token.width, height: token.height };
+          const spot = settleFootprint(scene, wanted, taken, reading, allowHazard);
+          taken.push(spot);
+          if (spot.x !== wanted.x || spot.y !== wanted.y) settled.push(token.name);
+          return { entity: "token", action: "update", id: token.id, data: { x: spot.x, y: spot.y } };
+        });
+        const title = `Place tokens on ${scene.name}`;
+        const proposalId = await context.createProposal({ title, summary: `Move ${changes.length} ${changes.length === 1 ? "token" : "tokens"} on ${scene.name}.`, changes });
+        return { proposalId, title, changeCount: changes.length, sceneId: scene.id, ...(settled.length ? { movedToClearGround: settled } : {}) };
+      },
+    },
+    {
       name: "draft_actor_token_roster",
       description: "Draft a pending proposal that creates character sheets, monster actors, and linked tokens directly on the target scene for GM approval.",
       requiredPermissions: ["ai.proposeChanges", "actor.create", "actor.update", "token.create"],
@@ -401,7 +455,7 @@ export function createAiThreadTools(): AiToolDefinition[] {
           sourceAssetId: { type: "string", description: "Optional reference image asset id used as the visual style, composition, or sketch-layout source for generated roster art." },
           artQuality: { type: "string", description: "Requested roster art render quality.", enum: ["auto", "low", "medium", "high"] },
           artOutputFormat: { type: "string", description: "Requested roster art raster output format.", enum: ["png", "jpeg", "webp"] },
-          actors: { type: "array", description: "Actors to create or reuse. To place an existing party member, pass actorId or existingActorId with token settings; otherwise exact-name matches for existing character actors are reused unless createNew is true. Each new actor may include ref, name, systemId, templateId, threatId, data, type, ownerUserId, and optional token settings. Token x/y or centerX/centerY are interpreted as desired grid-cell centers; token width/height values 1-8 are interpreted as grid-cell footprints.", items: { type: "object", additionalProperties: true } },
+          actors: { type: "array", description: "Actors to create or reuse. To place an existing party member, pass actorId or existingActorId with token settings; otherwise exact-name matches for existing character actors are reused unless createNew is true. Each new actor may include ref, name, systemId, templateId, threatId, data, type, ownerUserId, and optional token settings. Give each token a column and row as numbered in look_at_scene, or x/y or centerX/centerY as desired grid-cell centers; token width/height values 1-8 are interpreted as grid-cell footprints. A token without a position stands with its side. Nobody is placed on another creature, in water, over a drop or inside a wall unless token.allowHazard is true, for creatures that swim or fly.", items: { type: "object", additionalProperties: true } },
         },
         required: ["actors"],
         additionalProperties: false,
@@ -412,7 +466,7 @@ export function createAiThreadTools(): AiToolDefinition[] {
         if (isToolErrorOutput(draft)) return draft;
         const proposalTitle = `Roster: ${draft.title}`;
         const proposalId = await context.createProposal({ title: proposalTitle, summary: draft.summary, changes: draft.changes });
-        return { proposalId, title: proposalTitle, changeCount: draft.changes.length, sceneId: draft.sceneId, actorCount: draft.actorCount, reusedActorCount: draft.reusedActorCount, tokenCount: draft.tokenCount, itemCount: draft.itemCount, sourceAssetId: stringFromRecord(request, "sourceAssetId") };
+        return { proposalId, title: proposalTitle, changeCount: draft.changes.length, sceneId: draft.sceneId, actorCount: draft.actorCount, reusedActorCount: draft.reusedActorCount, tokenCount: draft.tokenCount, itemCount: draft.itemCount, sourceAssetId: stringFromRecord(request, "sourceAssetId"), ...(draft.missingArt.length ? { missingArt: draft.missingArt, artProblem: draft.artProblem } : {}), ...(draft.movedToClearGround.length ? { movedToClearGround: draft.movedToClearGround } : {}) };
       },
     },
     {
@@ -429,7 +483,7 @@ export function createAiThreadTools(): AiToolDefinition[] {
         if (draftId && !drafted) return toolError("not_found", { entity: "proposal", id: draftId });
         const sceneId = drafted?.id ?? stringFromRecord(request, "sceneId");
         const targetScene = () => context.state.scenes.find((item) => item.id === sceneId && item.campaignId === context.campaignId);
-        let scene: Pick<Scene, "id" | "name" | "metadata"> | undefined = sceneId ? targetScene() : undefined;
+        let scene: Scene | undefined = sceneId ? targetScene() : undefined;
         if (sceneId && !scene && !drafted) return toolError("not_found", { entity: "scene", id: sceneId });
         const sourceAssetId = stringFromRecord(request, "sourceAssetId");
         const sourceAsset = sourceAssetId ? imageAssetForCampaign(context, sourceAssetId) : undefined;
@@ -440,27 +494,48 @@ export function createAiThreadTools(): AiToolDefinition[] {
         const generated = await context.generateImageAsset({ kind: "map", prompt: gridlessMapGenerationPrompt(prompt), name, folder: "maps/generated", tags: ["ai", "generated", "map"], size: enumStringFromRecord(request, "size", ["auto", "1024x1024", "1536x1024", "1024x1536", "2048x2048", "2048x1152"]), quality: enumStringFromRecord(request, "quality", ["auto", "low", "medium", "high"]), outputFormat: enumStringFromRecord(request, "outputFormat", ["png", "jpeg", "webp"]), sourceImageUrl, sourceImageMimeType: sourceAsset?.mimeType });
         if (isToolErrorOutput(generated)) return generated;
         if (!isGeneratedImageAssetToolOutput(generated)) return toolError("image_generation_failed", { message: "Generated image asset output was invalid." });
+        // Look at the finished map before anyone is put on it.
+        const lookedAt = targetScene() ?? drafted;
+        const reading = lookedAt && await mapReadingForScene(context, lookedAt, generated.asset);
         const changes: ProposalChange[] = [{ entity: "asset", action: "create", data: { ...generated.asset } }];
-        const background = (target: Pick<Scene, "id" | "metadata">) => ({ backgroundAssetId: generated.asset.id, metadata: { ...target.metadata, generatedBackgroundAssetId: generated.asset.id, generatedBackgroundPrompt: generated.sourcePrompt, generatedBackgroundAppliedToSceneId: target.id } });
-        const result = { assetId: generated.asset.id, sceneId, sourceAssetId: sourceAsset?.id, provider: generated.provider, model: generated.model, revisedPrompt: generated.revisedPrompt };
-        // Painting takes a while. Read the draft again: someone may have edited, applied or rejected it meanwhile.
-        const current = draftId ? context.state.proposals.find((item) => item.id === draftId && item.campaignId === context.campaignId) : undefined;
-        if (draftId && current?.status === "pending" && context.reviseProposal) {
+        const background = (target: Pick<Scene, "id" | "metadata">) => ({ backgroundAssetId: generated.asset.id, metadata: { ...target.metadata, generatedBackgroundAssetId: generated.asset.id, generatedBackgroundPrompt: generated.sourcePrompt, generatedBackgroundAppliedToSceneId: target.id, ...(reading ? { mapReading: reading } : {}) } });
+        const result = { assetId: generated.asset.id, sceneId, sourceAssetId: sourceAsset?.id, provider: generated.provider, model: generated.model, revisedPrompt: generated.revisedPrompt, ...(reading ? { mapSquares: reading.rows } : {}) };
+        // Painting takes a while. Someone may have edited, applied or rejected the draft meanwhile, or painted its monsters.
+        if (draftId && context.reviseProposal) {
           const revised = await context.reviseProposal({
             proposalId: draftId,
-            changes: [...changes, ...current.changesJson.map((change) => change.entity === "scene" && change.action === "create" && change.data.id === sceneId
-              ? { ...change, data: { ...change.data, ...background(change.data as unknown as Scene) } } : change)],
+            changes: (current) => {
+              const draftedTokens = current.filter((change) => change.entity === "token" && change.action === "create" && change.data.sceneId === sceneId).map((change) => change.data as unknown as Token);
+              const settled = new Map(reading && drafted ? settleTokens(drafted, draftedTokens, reading).map((token) => [token.id, token]) : []);
+              return [...changes, ...current.map((change) => {
+                if (change.action !== "create") return change;
+                if (change.entity === "scene" && change.data.id === sceneId) return { ...change, data: { ...change.data, ...background(change.data as unknown as Scene) } };
+                const token = change.entity === "token" ? settled.get(String(change.data.id)) : undefined;
+                return token ? { ...change, data: { ...change.data, x: token.x, y: token.y } } : change;
+              })];
+            },
           });
-          if (!isToolErrorOutput(revised)) return { proposalId: draftId, title: current.title, changeCount: current.changesJson.length + 1, ...result };
+          if (!isToolErrorOutput(revised)) return { proposalId: draftId, title: context.state.proposals.find((item) => item.id === draftId)?.title ?? name, changeCount: 1, ...result };
           if (revised.error !== "proposal_not_pending") return revised;
         }
         // An approved draft can no longer change, but it may not be applied yet. Its
         // map waits as its own proposal and still knows which scene it is for.
+        const current = draftId ? context.state.proposals.find((item) => item.id === draftId && item.campaignId === context.campaignId) : undefined;
         if (sceneId) scene = targetScene() ?? (current?.status === "approved" ? drafted : undefined);
         if (scene) changes.push({ entity: "scene", action: "update", id: scene.id, data: background(scene) });
+        const movedTokens: string[] = [];
+        // A new map can put a river under someone, so they step aside. During a fight their place matters, so they stay.
+        if (scene && reading && context.permissions.includes("token.update") && !sceneHasFight(context, scene.id)) {
+          const standing = context.state.tokens.filter((token) => token.sceneId === scene!.id && tokenLayer(token) !== "map");
+          const stranded = standing.filter((token) => groundUnder(scene!, reading, token) !== "clear");
+          for (const token of settleTokens(scene, stranded, reading, standing.filter((item) => !stranded.includes(item)))) {
+            changes.push({ entity: "token", action: "update", id: token.id, data: { x: token.x, y: token.y } });
+            movedTokens.push(token.name);
+          }
+        }
         const title = `Generated map: ${name}`;
         const proposalId = await context.createProposal({ title, summary: generated.revisedPrompt ?? prompt, changes });
-        return { proposalId, title, changeCount: changes.length, ...result, sceneId: scene?.id };
+        return { proposalId, title, changeCount: changes.length, ...result, sceneId: scene?.id, ...(movedTokens.length ? { movedToClearGround: movedTokens } : {}) };
       },
     },
     {
@@ -473,6 +548,8 @@ export function createAiThreadTools(): AiToolDefinition[] {
           prompt: { type: "string", description: "Visual prompt for the generated token art." },
           name: { type: "string", description: "Asset and proposal display name." },
           tokenId: { type: "string", description: "Token id that should receive this generated art. In the agent panel this defaults to the selected token when available, and the linked actor is updated too." },
+          proposalId: { type: "string", description: "Drafted encounter whose creatures should receive this art. Use it with threatId." },
+          threatId: { type: "string", description: "Which kind of creature in that draft the art shows. All of them share it." },
           sourceAssetId: { type: "string", description: "Optional reference image asset id used as the visual style, composition, or sketch-layout source for the generated token art." },
           reuseKey: { type: "string", description: "Optional stable creature or character art reuse key. Matching generated token art is reused before creating new art." },
           reuseExisting: { type: "boolean", description: "When false, always generate new art even if reusable art exists." },
@@ -487,6 +564,8 @@ export function createAiThreadTools(): AiToolDefinition[] {
         const request = isRecord(input) ? input : {};
         const prompt = stringFromRecord(request, "prompt");
         if (!prompt) return toolError("invalid_tool_input", { message: "Prompt is required." });
+        const draftId = stringFromRecord(request, "proposalId");
+        if (draftId) return paintDraftedCreature(context, request, prompt, draftId);
         const tokenId = stringFromRecord(request, "tokenId");
         const token = tokenId ? tokenForCampaign(context, tokenId) : undefined;
         if (tokenId && !token) return toolError("not_found", { entity: "token", id: tokenId });
@@ -761,6 +840,18 @@ export function createAiThreadTools(): AiToolDefinition[] {
       },
     },
     {
+      name: "look_at_scene",
+      description: "See a scene: a picture of its map with numbered columns and rows and every token as a numbered ring, plus who each ring is, what they stand on, and who has no art. Works without a connected browser. Use it before placing anyone on a map and again when you are done.",
+      requiredPermissions: ["scene.read", "token.read", "scene.update"],
+      parameters: { type: "object", properties: { sceneId: { type: "string", description: "Scene to look at. Defaults to the active scene." } }, additionalProperties: false },
+      async execute(input: unknown, context: AiToolContext): Promise<Record<string, unknown> | ToolErrorOutput> {
+        const sceneId = stringFromRecord(isRecord(input) ? input : {}, "sceneId");
+        const scene = sceneForTool(context, sceneId);
+        if (!scene) return toolError("not_found", { entity: "scene", id: sceneId ?? "active" });
+        return lookAtScene(context, scene);
+      },
+    },
+    {
       name: "read_scene",
       description: "Read safe scene structure visible to the caller, including map dimensions, grid, fog/wall/light counts, and bounded geometry samples.",
       requiredPermissions: ["scene.read"],
@@ -1000,6 +1091,24 @@ export function createAiThreadTools(): AiToolDefinition[] {
         const useFreeResource = booleanFromRecord(request, "useFreeResource") ?? false;
         const visibility = rollVisibilityFromRecord(request, "visibility", "public");
         return context.useActorAction({ actorId, actionRollId, actionName, targetActorId, applyEffect, saveOutcomes, spellSlotLevel, resourceAmount, useFreeResource, visibility });
+      },
+    },
+    {
+      name: "run_combat",
+      description: "Start a fight on a scene with the server playing the monsters, or hand the monsters of a running fight over (monsters_on) or back to the GM (monsters_off). The monsters then take their own turns: they move, attack, roll and speak without further tool calls. Use it only when the person asks to start or run a fight.",
+      requiredPermissions: ["ai.proposeChanges", "combat.manage", "actor.update", "token.move", "dice.roll"],
+      parameters: { type: "object", properties: {
+        action: { type: "string", description: "What to do.", enum: ["start", "monsters_on", "monsters_off"] },
+        sceneId: { type: "string", description: "Scene to fight on. Defaults to the one on the table." },
+        tokenIds: { type: "array", description: "Who takes part. Leave it out for everyone on the scene with a sheet or stat block.", items: { type: "string" } },
+        style: { type: "string", description: "How hard the monsters try: gentle for new players, fair for a tense fight sensible players win, tough to play for keeps. Fair unless asked.", enum: ["gentle", "fair", "tough"] },
+      }, required: ["action"], additionalProperties: false },
+      async execute(input: unknown, context: AiToolContext): Promise<unknown> {
+        const request = isRecord(input) ? input : {};
+        const action = enumStringFromRecord(request, "action", ["start", "monsters_on", "monsters_off"] as const);
+        if (!action) return toolError("invalid_tool_input", { message: "action is required." });
+        if (!context.runCombat) return toolError("approval_required", { message: "The person reviews every change themselves. Ask them to start the fight from the Combat panel and choose AI monsters there." });
+        return context.runCombat({ action, sceneId: stringFromRecord(request, "sceneId"), tokenIds: stringArrayFromRecord(request, "tokenIds"), style: enumStringFromRecord(request, "style", ["gentle", "fair", "tough"] as const) });
       },
     },
     {

@@ -3,7 +3,9 @@ import {
   type Actor, createTimestamped, type Encounter, type ProposalChange, type Scene, sceneGridSize, type Token,
 } from "@open-tabletop/core";
 import { DND_5E_SRD_SYSTEM_ID, dnd5eSrdMonsterActorData, type EncounterPlan, type EncounterThreat } from "@open-tabletop/system-sdk";
+import { tokenCoordinatesFromGridCenter } from "./ai-scene-drafts.js";
 import { boundedString, boundedStringArray, parseFirstJsonObject } from "./app-values.js";
+import { type Footprint, type MapReading, markPoint, settleFootprint } from "./map-reading.js";
 import { isRecord } from "./route-input.js";
 import { encounterPlanForSystem, encounterThreatsForSystem, hasSystemRuntimeCapability } from "./system-catalog.js";
 
@@ -24,7 +26,7 @@ export interface StructuredEncounterDesign {
   mapSize: "standard" | "large";
 }
 
-interface EncounterDesignBrief {
+export interface EncounterDesignBrief {
   prompt: string;
   difficulty: string;
   sceneName?: string;
@@ -34,6 +36,18 @@ interface EncounterDesignBrief {
 
 const maxMonsters = 24;
 const maxMonsterKinds = 6;
+/** What the picture of each kind of monster should show, for the art that goes on its token. */
+export function monsterArtPrompt(systemId: string, threatId: string, setting: string): string {
+  const threat = threatsFor(systemId).find((item) => item.id === threatId);
+  const look = threat ? [threat.name, threat.data?.size, threat.data?.type].filter((part) => typeof part === "string" && part).join(", ") : threatId;
+  return [
+    `Token portrait of one creature: ${look}.`,
+    ...(threat?.summary ? [threat.summary.slice(0, 300)] : []),
+    `It belongs in this place: ${setting.slice(0, 400)}`,
+    "Head and shoulders or full body, facing the viewer, centered, readable at a small size, with a plain dark background. No text, border or grid.",
+  ].join("\n");
+}
+
 const cellSizes: Record<string, number> = { Large: 2, Huge: 3, Gargantuan: 4 };
 
 function threatsFor(systemId: string): EncounterThreat[] {
@@ -71,7 +85,7 @@ export function encounterDesignProviderPrompt(brief: EncounterDesignBrief): stri
     `GM brief: ${brief.prompt}`,
     ...roster,
     "Return JSON only with this exact shape:",
-    '{"name":"encounter title","summary":"concise playable setup","difficulty":"difficulty label","sceneName":"prep scene title","objectives":["..."],"complications":["..."],"monsters":[{"id":"id from the list","count":1}],"mapPrompt":"what a top-down battle map of this place shows: terrain, cover, entrances, light. No creatures, text or grid","mapSize":"standard or large"}',
+    '{"name":"encounter title","summary":"concise playable setup","difficulty":"difficulty label","sceneName":"prep scene title","objectives":["..."],"complications":["..."],"monsters":[{"id":"id from the list","count":1}],"mapPrompt":"what a top-down battle map of this place shows: terrain, cover, entrances, light, and open ground on both sides of the main feature where the two sides can stand. No creatures, text or grid","mapSize":"standard or large"}',
     "Use only the requested brief and visible campaign context. The host adds the stat blocks, places the monsters and has the map painted; this response becomes a reviewable proposal.",
   ].join("\n\n");
 }
@@ -103,6 +117,14 @@ export function parseStructuredEncounterDesign(providerOutput: string, brief: En
   };
 }
 
+/** "goblins" means the plainest goblin there is, not no goblin at all. */
+function threatByWords(wanted: string, threats: EncounterThreat[]): EncounterThreat | undefined {
+  const words = wanted.split(/[^a-z]+/).filter((word) => word.length > 2).map((word) => word.replace(/s$/, ""));
+  if (!words.length) return undefined;
+  return threats.filter((item) => words.every((word) => item.name.toLowerCase().split(/[^a-z]+/).some((part) => part.replace(/s$/, "") === word)))
+    .sort((left, right) => left.budget - right.budget || left.id.localeCompare(right.id))[0];
+}
+
 /** Keeps the monsters that exist in the rules, matched by id or by name. */
 function listedMonsters(value: unknown, threats: EncounterThreat[]): EncounterDesignMonster[] {
   if (!Array.isArray(value)) return [];
@@ -111,7 +133,7 @@ function listedMonsters(value: unknown, threats: EncounterThreat[]): EncounterDe
   for (const entry of value) {
     if (!isRecord(entry) || !room) continue;
     const wanted = (boundedString(entry.id, 160) ?? boundedString(entry.name, 160) ?? "").toLowerCase();
-    const threat = threats.find((item) => item.id === wanted) ?? threats.find((item) => item.name.toLowerCase() === wanted);
+    const threat = threats.find((item) => item.id === wanted) ?? threats.find((item) => item.name.toLowerCase() === wanted) ?? threatByWords(wanted, threats);
     if (!threat || (!counts.has(threat.id) && counts.size >= maxMonsterKinds)) continue;
     const asked = typeof entry.count === "number" && Number.isFinite(entry.count) ? Math.floor(entry.count) : 1;
     const count = Math.min(room, Math.max(1, asked));
@@ -148,8 +170,6 @@ function monsterActorData(systemId: string, threat: EncounterThreat): Record<str
     monster: { threatId: threat.id, role: threat.role, summary: threat.summary, statBlock: structuredClone(threat.data ?? {}) },
   };
 }
-
-interface Footprint { x: number; y: number; width: number; height: number }
 
 /** How far from its mark a creature may stand, in cells. Keeps a huge scene with a tiny grid quick to search. */
 const placementReach = 40;
@@ -234,6 +254,37 @@ function placeEncounter(input: EncounterCastInput): EncounterCast {
     if (slot) addToken(actor, slot, "friendly");
   }
   return { actors, tokens };
+}
+
+/** Moves drafted tokens to where the painted map has room for them: each side by its own mark, big creatures first. */
+export function settleTokens<T extends Pick<Token, "x" | "y" | "width" | "height" | "disposition" | "metadata">>(scene: Scene, tokens: T[], reading: MapReading, taken: Footprint[] = []): T[] {
+  const occupied = [...taken];
+  const placed = new Map<T, Footprint>();
+  for (const token of [...tokens].sort((left, right) => right.width * right.height - left.width * left.height)) {
+    const mark = token.metadata.source === "ai_encounter_design" ? (token.disposition === "hostile" ? reading.enemies : reading.party) : undefined;
+    const center = mark && markPoint(scene, mark);
+    const at = center ? tokenCoordinatesFromGridCenter(scene, token.width, token.height, center.x, center.y) : { x: token.x, y: token.y };
+    const spot = settleFootprint(scene, { ...at, width: token.width, height: token.height }, occupied, reading);
+    occupied.push(spot);
+    placed.set(token, spot);
+  }
+  return tokens.map((token) => ({ ...token, x: placed.get(token)!.x, y: placed.get(token)!.y }));
+}
+
+/** A picture on every creature it belongs to, and on their tokens. */
+export function withTokenArt(changes: ProposalChange[], actorIds: ReadonlySet<string>, imageAssetId: string): ProposalChange[] {
+  return changes.map((change) => {
+    if (change.action !== "create") return change;
+    const mine = change.entity === "actor" ? actorIds.has(String(change.data.id)) : change.entity === "token" && actorIds.has(String(change.data.actorId));
+    return mine ? { ...change, data: { ...change.data, imageAssetId } } : change;
+  });
+}
+
+/** The stat block a drafted creature came from. Creatures of one kind share it, and so share their picture. */
+export function draftedThreatId(change: ProposalChange): string | undefined {
+  if (change.entity !== "actor" || change.action !== "create" || !isRecord(change.data.data)) return undefined;
+  const { monster } = change.data.data;
+  return isRecord(monster) && typeof monster.threatId === "string" ? monster.threatId : undefined;
 }
 
 export function encounterProposalChanges(encounter: Encounter, scene: Scene, cast: EncounterCast): ProposalChange[] {

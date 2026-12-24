@@ -31,7 +31,7 @@ import { appendServerAuditLog } from "./server-audit.js";
 import type { StateStore } from "./store.js";
 import { applyTokenFaceChange, canManageTokenFaces, storeTokenFaces, validTokenFaces } from "./token-faces.js";
 import { canEditLamp, canUseLamp, isLampPatch, lampPatch } from "./token-lamp.js";
-import { commitPreparedTokenMoveBatchCommand, prepareTokenMoveBatchCommand } from "./token-move-command.js";
+import { commitPreparedTokenMoveBatchCommand, prepareTokenMoveBatchCommand, turnMovementPatch } from "./token-move-command.js";
 
 export interface TokenRouteDependencies {
   store: StateStore;
@@ -156,7 +156,7 @@ export function registerTokenRoutes(
 
     const movedTokens = prepared.value.changes.map(({ token, x, y }) => ({ ...token, x, y }));
     if (exceedsSceneVisionBudget(scene.walls, scene.lights, store.state.tokens, scene.id, movedTokens)) throw new SceneVisionBudgetError();
-    const committed = commitPreparedTokenMoveBatchCommand(prepared.value, (floor, travellers, checked) => rememberSceneSight(store, floor, travellers, checked));
+    const committed = commitPreparedTokenMoveBatchCommand(prepared.value, (floor, travellers, checked) => rememberSceneSight(store, floor, travellers, checked), store.state.combats);
     observeZoneMoves(store, scene, prepared.value);
     appendServerAuditLog(store, userId, {
       campaignId,
@@ -289,7 +289,7 @@ export function registerTokenRoutes(
     const zoneStep = displaced && store.state.combatZones.length && !linksChanged
       ? { tokenId: token.id, x: token.x, y: token.y, updatedAt: token.updatedAt } : undefined;
     if (displaced) rememberSceneSight(store, scene, [token]);
-    Object.assign(token, patch, { updatedAt: nextRevisionTimestamp(token.updatedAt) });
+    Object.assign(token, patch, displaced && turnMovementPatch(store.state.combats, scene, token, candidate), { updatedAt: nextRevisionTimestamp(token.updatedAt) });
     if (request.body.actorId === null) delete token.actorId;
     if (request.body.imageAssetId === null) delete token.imageAssetId;
     if (displaced) rememberSceneSight(store, scene, [token]);

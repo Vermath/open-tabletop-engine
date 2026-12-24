@@ -101,7 +101,8 @@ export interface AiToolContext {
     proposalId: string;
     title?: string;
     summary?: string;
-    changes?: ProposalChange[];
+    /** A function edits the changes as they are when the revision is saved, so two revisions at once both count. */
+    changes?: ProposalChange[] | ((current: ProposalChange[]) => ProposalChange[]);
   }): Promise<unknown>;
   applyApprovedProposal?(input: { proposalId: string }): Promise<unknown>;
   createMemory(input: {
@@ -149,6 +150,13 @@ export interface AiToolContext {
     recipientUserIds: string[];
   }): Promise<unknown>;
   targetToken?(input: { tokenId: string; targeted: boolean }): Promise<unknown>;
+  /** Only offered when the person lets the assistant act without review. */
+  runCombat?(input: {
+    action: "start" | "monsters_on" | "monsters_off";
+    sceneId?: string;
+    tokenIds?: string[];
+    style?: "gentle" | "fair" | "tough";
+  }): Promise<Record<string, unknown>>;
   useActorAction(input: {
     actorId: string;
     actionRollId?: string;
@@ -281,6 +289,12 @@ export interface AiProviderRequest {
   surface?: string;
   signal?: AbortSignal;
   executeTool?: (toolName: string, input: unknown) => Promise<unknown>;
+  /**
+   * The pictures that belong to a tool's output, as data URLs. A link in the
+   * output is only text to the model, so providers that can show images attach
+   * these to the tool's result.
+   */
+  toolImages?: (output: unknown) => string[];
   /**
    * Whether this caller may start the provider's own interactive sign-in. Provider
    * sign-in binds server-wide credentials, so hosts should only allow it for

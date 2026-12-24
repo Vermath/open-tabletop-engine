@@ -4109,7 +4109,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     ],
     actions: [
       { name: "Bite", kind: "action", attackBonus: 6, range: "reach 5 ft.", damageFormula: "2d6+4", damageType: "piercing", condition: "Prone", summary: "If the target is a Large or smaller creature, it has the Prone condition.", summaryMetadata: true },
-      { name: "Cold Breath", kind: "action", recharge: "5-6", range: "15-foot Cone", damageFormula: "4d8", damageType: "cold", save: { ability: "constitution", dc: 12 }, summary: "Constitution save; failure takes Cold damage, success half.", summaryMetadata: true }
+      { name: "Cold Breath", kind: "action", recharge: "5-6", range: "15-foot Cone", damageFormula: "4d8", damageType: "cold", save: { ability: "constitution", dc: 12, success: "half" }, summary: "Constitution save; failure takes Cold damage, success half.", summaryMetadata: true }
     ]
   },
   worg: {

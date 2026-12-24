@@ -2682,6 +2682,19 @@ export interface Combat extends Timestamps {
   effectScheduleEvents?: RulesEffectScheduleEvent[];
   /** Reviewed legendary actions and, for the DM, any closing window before the next actor resets. */
   legendaryActionPrompts?: CombatLegendaryActionPrompt[];
+  /** The server plays every creature no person plays, as the GM who asked for it. */
+  monsterPilot?: MonsterPilot;
+}
+
+/** How hard the monsters try. All three follow the rules and never touch the dice. */
+export type MonsterPilotStyle = "gentle" | "fair" | "tough";
+
+export interface MonsterPilot {
+  /** Whose permissions it uses. It stops the moment they lose them. */
+  userId: ID;
+  style: MonsterPilotStyle;
+  /** Why it stopped, in plain words. The GM can fix it and carry on. */
+  problem?: string;
 }
 
 export interface CombatLegendaryActionPrompt extends Timestamps {

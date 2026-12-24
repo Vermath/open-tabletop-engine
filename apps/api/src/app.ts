@@ -248,6 +248,8 @@ import { registerActorRoutes } from "./actor-routes.js";
 import { registerItemRoutes } from "./item-routes.js";
 import { registerAssetRoutes } from "./asset-routes.js";
 import { registerCombatRoutes } from "./combat-routes.js";
+import { registerCombatTurnRoutes } from "./combat-turn.js";
+import { createMonsterPilot, type MonsterPilotService, registerMonsterPilotRoutes } from "./monster-pilot.js";
 import { registerContentImportRoutes } from "./content-import-routes.js";
 import { registerProposalRoutes } from "./proposal-routes.js";
 import { registerAiRoutes } from "./ai-routes.js";
@@ -276,6 +278,8 @@ export interface BuildAppOptions {
   assetScannerTransport?: CampaignWebhookTransport;
   assetCdnPurgeTransport?: CampaignWebhookTransport;
   pushTransport?: PushTransport;
+  /** Milliseconds between a monster's actions. Tests use 0. */
+  monsterBeatMs?: number;
 }
 
 export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
@@ -613,7 +617,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     campaign.eventSequence = sequence;
     return { ...event, sequence };
   };
+  let monsterPilot: MonsterPilotService | undefined;
   const broadcast = (event: EngineEvent, options: EngineEventDispatchOptions = {}): void => {
+    monsterPilot?.notice(event);
     const currentScope = mutationEventScopes.getStore();
     const dispatchScope = currentScope?.active && (!options.background || !currentScope.request) ? currentScope : undefined;
     const bufferedEvent = { event: structuredClone(event), excludedPluginIds: options.excludedPluginIds, refreshFor: options.refreshFor };
@@ -673,7 +679,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   const pendingBoardCaptures = new Map<string, PendingBoardCapture>();
   const storedBoardCaptures = new Map<string, StoredBoardCapture>();
   const activeAiThreadIds = new Set<string>();
-  const aiToolRuntime: AiToolRuntime = { imageAssetGenerator, assetStorage, maxAssetBytes, requestBoardCapture, broadcast };
+  const aiToolRuntime: AiToolRuntime = { imageAssetGenerator, assetStorage, maxAssetBytes, requestBoardCapture, broadcast, aiProvider, keepPicture: keepBoardPicture };
   const pluginRegistry = options.pluginRegistry ?? loadPluginRegistry({ pluginRoot: options.pluginRoot });
   const app = Fastify({
     logger: createRequestLoggerOptions(options.requestLogStream),
@@ -681,6 +687,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     routerOptions: { maxParamLength: 512 }
   });
   registerOpenApiRuntimeValidation(app);
+  monsterPilot = createMonsterPilot({ app, store, broadcast, durableMutations, aiProvider, beatMs: options.monsterBeatMs });
+  aiToolRuntime.runCombat = monsterPilot.runCombat;
+  app.addHook("onReady", async () => { monsterPilot?.resume(); });
+  app.addHook("preClose", async () => { monsterPilot?.close(); });
   app.addHook("preValidation", async (request, reply) => {
     if (request.method.toUpperCase() !== "POST" || (request.url.split("?")[0] ?? request.url) !== "/api/v1/auth/login") return;
     const decision = loginAttemptThrottle.consume({ account: loginThrottleAccount(request.body), network: authenticationClientIp(request) });
@@ -938,14 +948,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       pending.resolve(result);
       return result;
     }
-    pruneExpiredBoardCaptures();
-    const captureId = createId("cap");
-    const token = randomBytes(24).toString("base64url");
-    const createdAt = nowIso();
-    const expiresAt = new Date(Date.now() + boardCaptureTtlMs()).toISOString();
-    const capture: StoredBoardCapture = { id: captureId, token, campaignId: pending.campaignId, userId, sceneId: request.body?.sceneId ?? pending.sceneId, body: decoded, width: integerFromUnknown(request.body?.width, 1, 20000), height: integerFromUnknown(request.body?.height, 1, 20000), createdAt, expiresAt };
-    storedBoardCaptures.set(captureId, capture);
-    const result: AiBoardCaptureResult = { status: "captured", captureId, imageUrl: `${apiBaseUrlForInternalAgent()}/api/v1/agent/board-captures/${captureId}?token=${encodeURIComponent(token)}`, expiresAt, sceneId: capture.sceneId, width: capture.width, height: capture.height, mimeType: "image/png" };
+    const result = keepBoardPicture({ campaignId: pending.campaignId, userId, sceneId: request.body?.sceneId ?? pending.sceneId, body: decoded, width: integerFromUnknown(request.body?.width, 1, 20000), height: integerFromUnknown(request.body?.height, 1, 20000) });
     pending.resolve(result);
     return result;
   });
@@ -1360,12 +1363,14 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   registerEncounterRoutes(app, contentRoutes);
 
   registerCombatRoutes(app, { store, broadcast, showMoment, sightForRequest });
+  registerCombatTurnRoutes(app, { store, broadcast });
+  registerMonsterPilotRoutes(app, { store, broadcast });
 
   registerProposalRoutes(app, { store, broadcast, pluginRegistry, assetStorage, uploadDir });
 
   registerContentImportRoutes(app, { store, broadcast, pdfTextExtractor, durableMutations, aiProvider, broadcastAiThreadState, activeAiThreadIds });
 
-  registerAiRoutes(app, { store, aiProvider, broadcast, durableMutations, broadcastAiThreadState, activeAiThreadIds, aiToolRuntime });
+  registerAiRoutes(app, { store, aiProvider, broadcast, durableMutations, broadcastAiThreadState, activeAiThreadIds, aiToolRuntime, toolPictures });
 
   registerCampaignPluginRoutes(app, { store, pluginRegistry, requireCampaignPermission, requireUser, broadcast });
 
@@ -1998,6 +2003,22 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       pendingBoardCaptures.set(requestId, { ...input, resolve, timer });
       broadcast(createEvent({ campaignId: input.campaignId, type: "agent.boardCaptureRequested", actorUserId: input.userId, targetId: input.sceneId, payload: { requestId, userId: input.userId, sceneId: input.sceneId, expiresAt } }));
     });
+  }
+
+  function keepBoardPicture(input: Pick<StoredBoardCapture, "campaignId" | "userId" | "sceneId" | "body" | "width" | "height">): AiBoardCaptureResult {
+    pruneExpiredBoardCaptures();
+    const id = createId("cap");
+    const token = randomBytes(24).toString("base64url");
+    const expiresAt = new Date(Date.now() + boardCaptureTtlMs()).toISOString();
+    storedBoardCaptures.set(id, { ...input, id, token, createdAt: nowIso(), expiresAt });
+    return { status: "captured", captureId: id, imageUrl: `${apiBaseUrlForInternalAgent()}/api/v1/agent/board-captures/${id}?token=${encodeURIComponent(token)}`, expiresAt, sceneId: input.sceneId, width: input.width, height: input.height, mimeType: "image/png" };
+  }
+
+  /** The pictures a tool's output points to, for the model to look at. Only what the same person asked for. */
+  function toolPictures(userId: string, output: unknown): string[] {
+    const captureId = isRecord(output) ? output.captureId : undefined;
+    const capture = typeof captureId === "string" ? storedBoardCaptures.get(captureId) : undefined;
+    return capture?.userId === userId ? [`data:image/png;base64,${capture.body.toString("base64")}`] : [];
   }
 
   function pruneExpiredBoardCaptures(): void {

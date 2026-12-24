@@ -18,6 +18,7 @@ export const deferredPanelImporters = {
   campaignPeople: () => import("./campaign-people-panels.js"),
   sceneDelegation: () => import("./scene-delegation-panel.js"),
   setupWizard: () => import("./setup-wizard.js"),
+  combatDock: () => import("./combat-dock.js"),
   combatSetup: () => import("./combat-setup-dialog.js"),
   encounters: () => import("./encounter-builder.js"),
   combat: () => import("./combat-panel.js"),
@@ -107,6 +108,7 @@ export const LazyOrganizationInviteRoster = lazy(async () => ({ default: (await 
 export const LazySceneComparisonPanel = lazy(async () => ({ default: (await deferredPanelImporters.sceneComparison()).SceneComparisonPanel }));
 export const LazySceneDelegationPanel = lazy(async () => ({ default: (await deferredPanelImporters.sceneDelegation()).SceneDelegationPanel }));
 export const LazySetupWizard = lazy(deferredPanelImporters.setupWizard);
+export const LazyCombatDock = lazy(deferredPanelImporters.combatDock);
 export const LazyCombatSetupDialog = lazy(async () => ({ default: (await deferredPanelImporters.combatSetup()).CombatSetupDialog }));
 export const LazyDeviceStoragePanel = lazy(async () => ({ default: (await deferredPanelImporters.deviceStorage()).DeviceStoragePanel }));
 export const LazyEncounterBuilderDialog = lazy(async () => ({ default: (await deferredPanelImporters.encounters()).EncounterBuilderDialog }));

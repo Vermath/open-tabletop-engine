@@ -1,3 +1,4 @@
+import type { MonsterPilotStyle } from "@open-tabletop/api-contracts";
 import type { Actor, Token } from "@open-tabletop/core";
 import { canReadActorSheet } from "./actor-rails.js";
 import type { CampaignMemberInfo } from "./api.js";
@@ -15,6 +16,8 @@ export interface CombatSetupSelection {
 }
 
 export interface CombatSetupSubmission extends CombatSetupSelection {
+  /** Have the AI play every creature no person plays, this hard. */
+  monsterPilot?: MonsterPilotStyle;
   idempotencyKey: string;
 }
 
