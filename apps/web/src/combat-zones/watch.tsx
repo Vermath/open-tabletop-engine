@@ -1,10 +1,10 @@
-import type { CombatZoneReview, CombatZoneTiming } from "@open-tabletop/api-contracts";
-import { sweepMoonbeam, tokenCenter, type Combat, type Scene, type SceneAnnotation, type VisionPoint } from "@open-tabletop/core";
+import type { CombatZoneReview, CombatZoneSpell, CombatZoneTiming } from "@open-tabletop/api-contracts";
+import { spellZoneRule, sweepMoonbeam, tokenCenter, type Combat, type Scene, type SceneAnnotation, type VisionPoint } from "@open-tabletop/core";
 import { useMemo, useState } from "react";
-import { coverLabel } from "../area-spells/choices.js";
+import { coverLabel, lingeringRules } from "../area-spells/choices.js";
 import { SpellMap } from "../area-spells/map.js";
 import { AreaContact, type ZoneActions } from "./contact.js";
-import { BeamMark } from "./markers.js";
+import { BeamMark, ZoneMark } from "./markers.js";
 
 const timingLabel = { both: "Entry or turn end", enter: "Entry only", end: "Turn end only" };
 const duration = "Watches and pending saves stay on this server. Restart watches after importing a campaign.";
@@ -39,13 +39,15 @@ export function WatchTemplateForm({ area, scene, combat, busy, send }: Pick<Zone
 }
 
 export function Watch(props: ZoneActions & {
-  review: CombatZoneReview; point?: VisionPoint; scene: Scene; combat: Combat;
+  review: CombatZoneReview; point?: VisionPoint; spell?: CombatZoneSpell; scene: Scene; combat: Combat;
 }) {
-  const { review, scene, combat, table, name, version, busy, send, point } = props;
+  const { review, scene, combat, table, name, version, busy, send, point, spell } = props;
   const { source, pending, half, damageType, formula, ability, dc, label } = review;
   const event = pending[0];
   const { snapshot, seat, visionStore } = table;
   const beam = source.kind === "moonbeam" ? source : undefined;
+  const cast = source.kind === "hazard" ? undefined : source;
+  const rule = spell && spellZoneRule(spell.id);
   const caster = beam && snapshot.actors.find(row => row.id === beam.casterId);
   const turn = combat.combatants[combat.turnIndex];
   const move = !event && beam && caster && point && !turn?.defeated && turn?.actorId === caster.id &&
@@ -59,7 +61,7 @@ export function Watch(props: ZoneActions & {
   return <div className="spell-layout">
     <SpellMap scene={scene} snapshot={snapshot} visionStore={visionStore} userId={seat.userId}
       origin={point} point={target} choose={move && !busy ? setAim : undefined} overlay={<>
-        {beam && point && <BeamMark point={point} scene={scene} shared={beam.shared} />}
+        {point && cast && <ZoneMark scene={scene} tokens={snapshot.tokens} zone={{ id: version.id, sceneId: scene.id, point, spell, review }} />}
         {target && point && <>
           <line x1={point.x} y1={point.y} x2={target.x} y2={target.y} stroke="var(--brass)" strokeDasharray="6 4" />
           <BeamMark point={target} scene={scene} shared />
@@ -75,14 +77,15 @@ export function Watch(props: ZoneActions & {
     <div className="spell-sidebar">
       <header>
         <strong><bdi>{label}</bdi></strong>
-        <span>{formula} {damageType} · DC {dc} {ability} · Save for {half ? "half" : "none"}</span>
-        {beam && <span><bdi>{name(beam.casterId)}</bdi> · Concentration · Through round {beam.expiresAtRound - 1}</span>}
+        {ability === "automatic" ? formula !== "0" && <span>{formula} {damageType} · No save</span>
+          : <span>{formula !== "0" && formula + " " + damageType + " · "}DC {dc} {ability}{review.condition ? " or " + review.condition : " · Save for " + (half ? "half" : "none")}</span>}
+        {cast && <span><bdi>{name(cast.casterId)}</bdi>{(beam || rule?.concentration) && " · Concentration"} · Through round {cast.expiresAtRound - 1}</span>}
         {source.kind === "hazard" && <span>{timingLabel[source.timing]}</span>}
       </header>
       {review.overflow && <p role="alert">Too many contacts. Check missed saves manually before continuing.</p>}
       {event ? <AreaContact key={event.id} {...props} event={event} />
-        : <small>Watching for new contacts. Review each save before applying damage.</small>}
-      {beam && <>
+        : <small>{spell ? lingeringRules(spell.id) : "Watching for new contacts. Review each save before applying damage."}</small>}
+      {cast && <>
         {move && caster && <fieldset className="spell-inputs" disabled={busy}>
           <label>Move beam toward
             <select value="" onChange={e => {
@@ -103,20 +106,23 @@ export function Watch(props: ZoneActions & {
               () => setAim(undefined))}>Move beam · Magic action</button>
         </fieldset>}
         <button type="button" className="ghost-button" disabled={busy}
-          onClick={() => send({ ...version, action: "share", shared: !beam.shared })}>
-          {beam.shared ? "Hide beam from players" : "Show beam on map"}
+          onClick={() => send({ ...version, action: "share", shared: !cast.shared })}>
+          {cast.shared ? "Hide " + (beam ? "beam" : "area") + " from players" : "Show " + (beam ? "beam" : "area") + " on map"}
         </button>
-        <small>Sharing sends this position and later moves to everyone with map access, even in fog. Saves stay with the GM.</small>
-        <small>Move on the caster’s later turns. End concentration on their sheet to stop. Rule dim light and shape-shifting at the table.</small>
+        <small>{beam ? "Sharing sends this position and later moves to everyone with map access, even in fog. Saves stay with the GM."
+          : "Players see the area once they can see that part of the map. Saves stay with the GM."}</small>
+        {beam ? <small>Move on the caster’s later turns. End concentration on their sheet to stop. Rule dim light and shape-shifting at the table.</small>
+          : rule?.concentration && <small>End concentration on the caster’s sheet to stop.</small>}
       </>}
-      {source.kind === "hazard" && (confirm ? <>
-        <p>Stop prompts and discard {pending.length} pending contacts? The template stays on the map.</p>
+      {(source.kind === "hazard" || (spell && !rule?.concentration)) && (confirm ? <>
+        <p>{spell ? "Take this area off the map and discard " + pending.length + " pending contacts?"
+          : "Stop prompts and discard " + pending.length + " pending contacts? The template stays on the map."}</p>
         <div className="spell-buttons">
           <button className="ghost-button" type="button" disabled={busy} onClick={() => setConfirm(false)}>Keep watching</button>
           <button className="primary-button" type="button" disabled={busy}
             onClick={() => send({ ...version, action: "disarm" })}>Confirm stop</button>
         </div>
-      </> : <button type="button" className="ghost-button" disabled={busy} onClick={() => setConfirm(true)}>Stop watching</button>)}
+      </> : <button type="button" className="ghost-button" disabled={busy} onClick={() => setConfirm(true)}>{spell ? "Remove area" : "Stop watching"}</button>)}
       <small>{duration}</small>
     </div>
   </div>;

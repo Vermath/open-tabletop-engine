@@ -5,7 +5,8 @@ import { useDevicePreference } from "../device-preference.js";
 import { devicePreferenceKeyForSeat, localDraftKeyForSeat } from "../table-seat.js";
 import { useDeviceDraft } from "../use-device-draft.js";
 import { slotLabel } from "../sheet-format.js";
-import { blockedPoint, chosenCounters, isAutomation, reviewProblem, type Automation, type Counter } from "./choices.js";
+import { SpellPreview } from "./preview.js";
+import { blockedPoint, chosenCounters, isAutomation, lingeringRules, reviewProblem, type Automation, type Counter } from "./choices.js";
 import { allocationTargets, AllocationOverlay } from "./allocation.js";
 import { SpellMap } from "./map.js";
 import { SpellOutcome } from "./outcome.js";
@@ -104,16 +105,17 @@ export function SpellReview(props: Props) {
 
   return <div className="spell-layout">
     {showMap ? <SpellMap scene={scene} caster={caster} snapshot={snapshot} visionStore={table.visionStore}
-      userId={table.seat.userId} point={profile.pointLimit ? undefined : aim.point} pattern={!!profile.pointLimit} estimate={areaSpellMap(scene, caster, profile, aim.point, snapshot.tokens, aim.morePoints)}
-      overlay={aim.assignments && <AllocationOverlay caster={caster} targets={targets} />} />
+      userId={table.seat.userId} point={profile.pointLimit ? undefined : aim.point} pattern={!!profile.pointLimit} estimate={areaSpellMap(scene, caster, profile, aim.point, snapshot.tokens, aim.morePoints, aim)}
+      overlay={aim.assignments ? <AllocationOverlay caster={caster} targets={targets} />
+        : <SpellPreview scene={scene} caster={caster} profile={profile} tokens={snapshot.tokens} aim={aim} damageType={review.damageType} />} />
       : <p role="status">{!valid ? "This cast is out of date." : "Open " + location?.name + " to see the placement."}</p>}
     <div className="spell-sidebar">
       <header>
         <strong><bdi>{entry.spellName}</bdi> · <bdi>{name(review.casterId)}</bdi></strong>
         <span>{slotLabel(aim.slot)}{review.inCombat ? " + Action" : " · outside initiative"}</span>
-        <span>{review.components?.map(part => part.formula + " " + part.damageType).join(" + ") ??
+        {review.formula === "0" ? review.ability !== "automatic" && <span>DC {review.dc} {review.ability}</span> : <span>{review.components?.map(part => part.formula + " " + part.damageType).join(" + ") ??
           review.formula + " " + review.damageType}{review.directed
-          ? " per " + review.directed.unit : " · DC " + review.dc + " " + review.ability}</span>
+          ? " per " + review.directed.unit : " · DC " + review.dc + " " + review.ability}</span>}
         <span>{review.range ? +review.distance.toFixed(1) + " / " + review.range + " ft" : "From caster"}
           {review.blocked && " · blocked aim"}{review.obscured && " · obscured sight"}
           {review.distance > review.range + 1e-7 && " · out of range"}</span>
@@ -123,6 +125,7 @@ export function SpellReview(props: Props) {
         {review.components ? "the first damage type above" : "the first damaging roll"}. Include it in any manual total.</small>}
       {profile?.reminder && <small>{profile.reminder}</small>}
       {profile?.id === "moonbeam" && <small>Starts concentration. The GM tracks new saves under Areas. The beam stays private until shared.</small>}
+      {profile?.zone && <small>{lingeringRules(profile.id)}</small>}
       {locked ? <>
         <p role="alert">{review.manualReason ?? "The map, caster, spell or targets changed. Cancel this request and aim again."}</p>
         <button className="ghost-button" type="button" disabled={busy} onClick={() => send({ action: "cancel", ...version })}>Cancel spell</button>

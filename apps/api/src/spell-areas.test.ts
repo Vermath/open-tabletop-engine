@@ -251,8 +251,8 @@ describe("areas that stay on the map", () => {
     const t = await fight();
     await t.cast("grease", { point: { x: 550, y: 350 } });
     const receipt = await t.success(gm, roll(await t.pending(), { note: "Table saves", targets: [
-      { actorId: "guard", save: "failure" }, { actorId: "immune", save: "success" }, { actorId: "act_secret", exclude: true },
-    ].filter(row => ["guard", "immune"].includes(row.actorId)) }, true));
+      { actorId: "guard", save: "failure" }, { actorId: "immune", save: "success" },
+    ] }, true));
     expect(receipt.result?.impacts.find(row => row.actorId === "guard")).toMatchObject({ condition: "prone" });
     expect(conditions(t.guard.actor)).toEqual(["prone"]);
     expect(t.combat().combatants[1]!.conditions).toContain("prone");

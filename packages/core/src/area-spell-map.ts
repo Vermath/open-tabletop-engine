@@ -2,7 +2,7 @@ import { dnd5eSpellUsesAttack } from "@open-tabletop/api-contracts/dnd-spells";
 import type { AreaSpellAim, AreaSpellCover, AreaSpellUnit } from "@open-tabletop/api-contracts";
 import { spellCube } from "./area-spell-pattern.js";
 export { spellPatternPoint, spellPatternProblem } from "./area-spell-pattern.js";
-import { spellZoneRegion, spellZoneRule, stayingSpellProfile, wallAreaPoints, type SpellZoneRule } from "./spell-zones.js";
+import { alliedPieces, spellZoneRegion, spellZoneRule, stayingSpellProfile, wallAreaPoints, type SpellZoneRule } from "./spell-zones.js";
 import { templateTargets } from "./annotation-geometry.js";
 import { checkFire } from "./firing-lines.js";
 import { gridAreaLength, isProjectedGrid, sceneGridSize } from "./scene-grid.js";
@@ -278,7 +278,7 @@ function emanationMap(scene: SpellScene, caster: Token, profile: AreaSpellProfil
   const { radius } = region.shape;
   const area = { templateShape: "circle" as const, points: [center, { x: center.x + radius, y: center.y }], radius, polygon: undefined };
   const inside = tokens.filter(token => token.sceneId === scene.id && token.layer !== "map" && !!token.actorId &&
-    (!profile.zone?.sparesAllies || token.disposition !== caster.disposition) && region.touches(token));
+    (!profile.zone?.sparesAllies || !alliedPieces(token, caster)) && region.touches(token));
   const seen = checkFire(scene, center, inside);
   return {
     area, footprints: [area], distance: 0, blocked: false, obscured: false, outOfRange: false,

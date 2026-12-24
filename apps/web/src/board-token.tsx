@@ -1,5 +1,5 @@
 import type { Token, TokenLayer } from "@open-tabletop/core";
-import { LockKeyhole } from "lucide-react";
+import { LockKeyhole, PawPrint, Sword } from "lucide-react";
 import { conditionIcons } from "./status-icons.js";
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import { memo, useId } from "react";
@@ -51,6 +51,8 @@ export interface BoardTokenProps {
   actionTarget?: boolean;
   disposition: Token["disposition"];
   imageUrl: string | undefined;
+  /** Sign for a piece that a spell put on the map. */
+  glyph?: "sword" | "paw";
   selected: boolean;
   primarySelected: boolean;
   targeted: boolean;
@@ -143,7 +145,7 @@ export const BoardToken = memo(function BoardToken(props: BoardTokenProps) {
     >
       <span className="token-visual" style={{ transform: `rotate(${props.rotation}deg)` }} aria-hidden="true">
         {props.imageUrl && <img className="token-image" key={props.imageUrl} src={props.imageUrl} onError={(event) => { event.currentTarget.hidden = true; }} alt="" draggable={false} />}
-        <span className="token-label">{props.name.slice(0, 2).toUpperCase()}</span>
+        <span className="token-label">{props.glyph === "sword" ? <Sword /> : props.glyph === "paw" ? <PawPrint /> : props.name.slice(0, 2).toUpperCase()}</span>
       </span>
       <span className="token-nameplate" aria-hidden="true" ref={props.primarySelected && !props.readOnly ? watchPhoneName : undefined}>
         {props.name}

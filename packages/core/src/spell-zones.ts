@@ -121,6 +121,13 @@ export function stayingSpellProfile(id: string, data: Record<string, unknown>): 
   };
 }
 
+/** On the same side of the fight. Two neutral pieces only count as friends when
+ * someone plays both, so an unmarked bystander still gets asked about. */
+export function alliedPieces(a: Token, b: Token): boolean {
+  return a.id === b.id || (a.disposition === b.disposition && a.disposition !== "neutral") ||
+    !!a.ownerUserIds?.some((id) => b.ownerUserIds?.includes(id));
+}
+
 type MapGrid = Pick<Scene, "id" | "gridType" | "gridSize" | "gridOrigin">;
 
 /** Enough to draw the area. The rules below decide who is in it. */

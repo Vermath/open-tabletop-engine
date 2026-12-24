@@ -1,6 +1,6 @@
 import type { CombatZoneHit, StoredCombatZone, StoredZoneTrigger } from "@open-tabletop/api-contracts";
 import {
-  checkFire, createId, createTimestamped, crossesZone, estimateSpellCover, moonbeamArea, sceneGridSize, spellZoneRegion, spellZoneRule,
+  alliedPieces, checkFire, createId, createTimestamped, crossesZone, estimateSpellCover, moonbeamArea, sceneGridSize, spellZoneRegion, spellZoneRule,
   sweptByZone, templateTargets, tokenCenter, tokenElevation, zoneEntry,
   type Combat, type DndRulesMutation, type Scene, type Token, type VisionPoint,
 } from "@open-tabletop/core";
@@ -111,7 +111,8 @@ const spellHit = (token: Token): CombatZoneHit => ({ actorId: token.actorId!, to
 /** The caster picks who the guardians and the pack leave alone. Their own side is the sensible default,
  * and the GM can still spare or add someone in the review. */
 const spared = (zone: StoredCombatZone, anchor: Token | undefined, token: Token) =>
-  !!spellZoneRule(zone.spell!.id)?.sparesAllies && !!anchor && token.disposition === anchor.disposition;
+  !!spellZoneRule(zone.spell!.id)?.sparesAllies && !!anchor &&
+  (alliedPieces(token, anchor) || (zone.source.kind === "spell" && token.actorId === zone.source.casterId));
 
 function zoneRegion(scene: Scene, zone: StoredCombatZone, { anchor }: Pick<Frame, "anchor">, center = anchor ? tokenCenter(anchor) : zone.point!) {
   return spellZoneRegion(scene, zone.spell!, center, anchor);

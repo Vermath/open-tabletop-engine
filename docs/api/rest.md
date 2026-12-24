@@ -985,6 +985,10 @@ The server accepts 2–64 finite scene points with at least two distinct positio
 
 Successful messages use the `table.signal` channel with server-assigned `id`, `campaignId`, `userId`, `displayName` and a reconstructed `signal`. Display only messages matching the current campaign and scene. The web app removes sketches after 12 seconds. They have no event replay or storage. Rejections use `table.signal.rejected` and a reason of `wait` or `unavailable`.
 
+### Spell and attack animations
+
+When an attack, spell or healing roll with a map target is applied, the server sends a message on the `table.moment` channel of the campaign socket, with `id`, `campaignId` and `moment`. A moment has a `kind`, a `look` that picks the colors, the `sceneId`, an optional starting point `from`, and `marks` and `areas` in scene pixels. Each seat receives only the pieces and places it can already see. Moments carry no names or numbers, are never stored, and have no replay. Clients can ignore them.
+
 For [saved drawings](../dogfood/tactical-sketches.md), use the scene annotations routes with `kind: "drawing"`, `points`, `color`, optional `label`, `layer`, `groupLabel` and `visibility`. Saves require `scene.update` plus `token.reveal` for GM-only visibility.
 
 ## Soundboard and scene cues

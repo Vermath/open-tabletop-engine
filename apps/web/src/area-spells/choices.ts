@@ -1,11 +1,30 @@
 import type {
   AreaSpellCover, AreaSpellOffer, AreaSpellReview, AreaSpellRulings, AreaSpellSlot, AreaSpellTarget, AreaSpellTargetRuling,
 } from "@open-tabletop/api-contracts";
-import type { Actor, Item } from "@open-tabletop/core";
-import { dnd5eSpellUsesAttack } from "@open-tabletop/api-contracts/dnd-spells";
+import { spellZoneRule, type Actor, type Item } from "@open-tabletop/core";
 import { actorActionResourcePlan } from "../actor-action-resources.js";
 import { slotLabel } from "../sheet-format.js";
-import type { SpellLaunch } from "./launcher.js";
+import { mapSpellRollId, type SpellLaunch } from "./launcher.js";
+
+const lengths: Record<number, string> = { 10: "1 minute", 100: "10 minutes", 600: "1 hour" };
+
+/** What the table can expect from a spell that stays, in one breath. */
+export function lingeringRules(spellId: string): string | undefined {
+  const rule = spellZoneRule(spellId);
+  if (!rule) return;
+  const moments = [rule.triggers.includes("entry") && "enters", rule.triggers.includes("start") && "starts a turn there",
+    rule.triggers.includes("end") && "ends a turn there"].filter(Boolean);
+  return [
+    rule.untilNextTurn ? "In initiative it stays until the end of the caster’s next turn."
+      : (rule.concentration ? "Concentration, up to " : "Lasts ") + (lengths[rule.rounds] ?? rule.rounds + " rounds") + ".",
+    moments.length > 0 && "The GM is asked to resolve it when a creature " +
+      (moments.length > 1 ? moments.slice(0, -1).join(", ") + " or " + moments.at(-1) : moments[0]) + ".",
+    rule.terrain && "The ground inside is difficult terrain.",
+    rule.follows === "caster" && "It moves with the caster.",
+    rule.follows === "summon" && "Drag its piece to move it.",
+    rule.drift && "It rolls " + rule.drift + " ft away from the caster at the start of each of their turns.",
+  ].filter(Boolean).join(" ");
+}
 
 export type Automation = "review" | "fast" | "manual";
 
@@ -19,7 +38,7 @@ export const coverLabel: Record<AreaSpellCover, string> = {
 
 export function spellCosts(actor: Actor, spell: Item, launch: SpellLaunch) {
   if (spell.data.level === 0) return [{ slot: 0, label: slotLabel(0), empty: false }];
-  const plan = actorActionResourcePlan(actor, [spell], "spell-" + spell.id + (dnd5eSpellUsesAttack(spell.data) ? "-attack" : "-damage"), true, undefined, undefined, launch.quickRoll);
+  const plan = actorActionResourcePlan(actor, [spell], mapSpellRollId(spell), true, undefined, undefined, launch.quickRoll);
   if (plan.control?.kind !== "cast") return [];
   return plan.control.choices.flatMap(({ value, label, pool }): Array<{ slot: AreaSpellSlot; label: string; empty: boolean }> => {
     if (value !== "pact" && value !== "feature" && !/^[1-9]$/.test(value)) return [];
@@ -103,9 +122,10 @@ export function reviewProblem(review: AreaSpellReview, rulings: AreaSpellRulings
       }
     }
     if (!interrupted && !review.directed) {
-      if (review.components ? review.components.some(part => !rulings.components?.some(row => row.damageType === part.damageType))
-        : rulings.damage === undefined) return "Enter shared damage from your dice.";
-      if (review.targets.some(target => {
+      const harmless = review.formula === "0", automatic = review.ability === "automatic";
+      if (!harmless && (review.components ? review.components.some(part => !rulings.components?.some(row => row.damageType === part.damageType))
+        : rulings.damage === undefined)) return "Enter shared damage from your dice.";
+      if (!automatic && review.targets.some(target => {
         const row = targets.find(choice => choice.actorId === target.actorId) ?? { actorId: target.actorId };
         return !target.automaticFailure && !skippedTarget(target, row) && !row.save;
       })) return "Choose a save outcome for every affected creature.";

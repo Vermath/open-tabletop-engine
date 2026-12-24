@@ -1,10 +1,11 @@
 import type { CombatZone, CombatZoneReview } from "@open-tabletop/api-contracts";
-import { createTimestamped, seedState, type Combat, type SceneAnnotation } from "@open-tabletop/core";
+import { createTimestamped, seedState, type Combat, type SceneAnnotation, type Token } from "@open-tabletop/core";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { rulingProblem } from "../area-spells/choices.js";
 import { CombatZoneTable, WatchedAreas, WatchTemplate } from "./launcher.js";
-import { ZoneMarks } from "./markers.js";
+import { summonGlyphs, ZoneMarks } from "./markers.js";
+import { ZoneArt } from "./zone-art.js";
 import { WatchTemplateForm } from "./watch.js";
 
 const scene = seedState().scenes[0]!;
@@ -62,5 +63,32 @@ describe("ongoing area controls", () => {
     const mark = render({ ...beam, review: gm });
     expect(mark).toContain("stroke-dasharray");
     expect(mark).not.toMatch(/secret|private|Hidden spell|4d10|radiant/i);
+  });
+
+  it("draws every lingering spell the same way each time, and only dashes one that players cannot see", () => {
+    const square = { ...scene, gridType: "square" as const, walls: [] };
+    const spells = ["web", "entangle", "grease", "cloudkill", "insect-plague", "ice-storm"];
+    const pictures = spells.map(id => renderToStaticMarkup(<ZoneArt scene={square} spell={{ id }} point={point} />).replace(/_R[^"_)]*_/g, ""));
+    expect(new Set(pictures).size).toBe(spells.length);
+    pictures.forEach((picture, i) => {
+      expect(picture).toContain('data-spell-zone="' + spells[i] + '"');
+      expect(picture).not.toMatch(/NaN|undefined|Infinity/);
+      expect(renderToStaticMarkup(<ZoneArt scene={square} spell={{ id: spells[i]! }} point={point} />).replace(/_R[^"_)]*_/g, "")).toBe(picture);
+    });
+    const wall = { id: "wall-of-fire", end: { x: point.x + 300, y: point.y } };
+    expect(renderToStaticMarkup(<ZoneArt scene={square} spell={wall} point={point} />)).not.toContain('stroke-dasharray="7 4"');
+    expect(renderToStaticMarkup(<ZoneArt scene={square} spell={wall} point={point} shared={false} />)).toContain('stroke-dasharray="7 4"');
+    expect(renderToStaticMarkup(<ZoneArt scene={square} spell={{ id: "wall-of-fire", ring: true }} point={point} />)).toContain("<circle");
+  });
+
+  it("keeps an area on the piece it follows, and draws nothing when this seat cannot see that piece", () => {
+    const piece = { id: "pack", sceneId: scene.id, x: 100, y: 100, width: 100, height: 100 } as Token;
+    const zone: CombatZone = { sceneId: scene.id, id: "zone", point, spell: { id: "conjure-animals", anchorTokenId: piece.id } };
+    const render = (tokens: Token[], frame?: () => Token) => renderToStaticMarkup(<ZoneMarks scene={scene} zones={[zone]} tokens={tokens} frame={frame} />);
+    expect(render([piece])).toContain('cx="150" cy="150"');
+    expect(render([piece], () => ({ ...piece, x: 300 }))).toContain('cx="350" cy="150"');
+    expect(render([])).not.toContain("data-spell-zone");
+    expect([...summonGlyphs([zone, { ...zone, id: "w", spell: { id: "spiritual-weapon", anchorTokenId: "blade" } },
+      { ...zone, id: "g", spell: { id: "spirit-guardians", anchorTokenId: "cleric" } }])]).toEqual([["pack", "paw"], ["blade", "sword"]]);
   });
 });

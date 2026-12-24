@@ -52,6 +52,7 @@
   font-size: var(--type-initials);
   text-overflow: clip;
 }
+.scene-board .token-label > svg { display: block; width: 56cqi; height: 56cqi; }
 .scene-board .token:is(.selected, :focus-visible) .token-nameplate,
 .scene-board[data-show-token-names] .token .token-nameplate { opacity: 1; }
 

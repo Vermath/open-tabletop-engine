@@ -11,9 +11,9 @@ import "../area-spells/spell.css";
 interface Props { table: CastTable; annotationId?: string; close(): void }
 
 const feedback: Record<CombatZoneReceipt["status"], string> = {
-  armed: "Watching this area.", disarmed: "Watch stopped. The template stays on the map.",
-  updated: "Beam visibility updated.", moved: "Beam moved. One Magic action spent.",
-  skipped: "Contact skipped. No damage applied.", reviewed: "Saves ready to check.", applied: "Results applied.",
+  armed: "Watching this area.", disarmed: "Done. This area no longer asks for anything.",
+  updated: "Visibility updated.", moved: "Beam moved. One Magic action spent.",
+  skipped: "Contact skipped. No damage applied.", reviewed: "Results ready to check.", applied: "Results applied.",
 };
 
 export default function CombatZoneDialog({ table, annotationId, close }: Props) {
@@ -64,7 +64,7 @@ export default function CombatZoneDialog({ table, annotationId, close }: Props) 
     {done ? <div className="spell-page">
       {applied && last?.review && first && <>
         <h3><bdi>{last.review.label}</bdi></h3>
-        <SpellOutcome result={applied} review={{ targets: first.targets, damageType: last.review.damageType }} applied name={name} />
+        <SpellOutcome result={applied} review={{ targets: first.targets, damageType: last.review.damageType, formula: last.review.formula }} applied name={name} />
         {last.receipt.undo && <small>Undo is available from the tabletop.</small>}
       </>}
       {next && !busy && <button type="button" className="ghost-button" onClick={() => {
@@ -75,7 +75,7 @@ export default function CombatZoneDialog({ table, annotationId, close }: Props) 
     </div> : combat && scene && area ? <div className="spell-page">
       <WatchTemplateForm area={area} scene={scene} combat={combat} send={send} busy={busy} />
     </div> : combat && scene && zone?.review && zone.review.combatId === combat.id ?
-      <Watch key={zone.id} scene={scene} combat={combat} review={zone.review} point={zone.point} table={table} name={name}
+      <Watch key={zone.id} scene={scene} combat={combat} review={zone.review} point={zone.point} spell={zone.spell} table={table} name={name}
         version={{ id: zone.id, expectedUpdatedAt: zone.review.updatedAt,
           expectedCombatUpdatedAt: combat.updatedAt, expectedSceneUpdatedAt: scene.updatedAt }} busy={busy} send={send} />
     : !busy && <p role="status">The area or its combat is no longer available.</p>}

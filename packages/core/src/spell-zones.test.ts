@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { areaSpellMap, areaSpellProfile } from "./area-spell-map.js";
 import { spellPatternPoint, spellPatternProblem } from "./area-spell-pattern.js";
 import { pushedAway, spellPlacement } from "./spell-movement.js";
-import { crossesZone, spellZoneRegion, stayingSpellProfile, sweptByZone, zoneTerrain } from "./spell-zones.js";
+import { alliedPieces, crossesZone, spellZoneRegion, stayingSpellProfile, sweptByZone, zoneTerrain } from "./spell-zones.js";
 import type { Scene, Token, VisionPoint } from "./types.js";
 
 const scene = { id: "map", gridType: "square", gridSize: 50, width: 1200, height: 800, walls: [], updatedAt: "" } as unknown as Scene;
@@ -41,6 +41,14 @@ describe("spells that stay", () => {
     expect([650, 700, 750].map(x => reach(large, x))).toEqual([true, true, false]);
     expect(reach(small, 500)).toBe(true); // Someone sharing the square.
     expect(spellZoneRegion(scene, { id: "spirit-guardians" }, at(0, 0))).toBeUndefined();
+  });
+
+  it("leaves the caster's own side alone, and never assumes that a neutral stranger is on it", () => {
+    const side = (disposition: Token["disposition"], ownerUserIds: string[] = []) => token(disposition + ownerUserIds, 0, 0, 50, { disposition, ownerUserIds });
+    expect(alliedPieces(side("friendly", ["a"]), side("friendly", ["b"]))).toBe(true);
+    expect(alliedPieces(side("friendly"), side("hostile"))).toBe(false);
+    expect(alliedPieces(side("neutral", ["a"]), side("neutral", ["b"]))).toBe(false);
+    expect(alliedPieces(side("neutral", ["a"]), side("neutral", ["a", "b"]))).toBe(true);
   });
 
   it("burns along the wall and on its hot side only", () => {

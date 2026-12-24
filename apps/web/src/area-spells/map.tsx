@@ -23,9 +23,11 @@ type Marker = {
   choose?(point: VisionPoint): void;
   assign?(point: VisionPoint): void;
   pattern?: boolean;
+  /** Several areas in one cast carry their number. */
+  numbered?: boolean;
 };
 
-function Shape({ scene, point, estimate, caster, pattern }: Marker & { scene: Scene }) {
+function Shape({ scene, point, estimate, caster, pattern, numbered = pattern }: Marker & { scene: Scene }) {
   const origin = tokenCenter(caster);
   const cell = scene.gridSize;
   const source = <circle cx={origin.x} cy={origin.y} r={Math.max(caster.width, caster.height) * .6}
@@ -52,7 +54,7 @@ function Shape({ scene, point, estimate, caster, pattern }: Marker & { scene: Sc
             <line x1={start.x} y1={start.y} x2={end.x} y2={end.y} />
           </>}
           {polygon && <polygon points={polygon.map(v => v.x + "," + v.y).join(" ")} />}
-          {pattern && <g fillOpacity="1" stroke="none">
+          {numbered && <g fillOpacity="1" stroke="none">
             <circle cx={start.x} cy={start.y} r={cell / 4} fill="var(--color-black)" />
             <text x={start.x} y={start.y} dy=".35em" textAnchor="middle" fontSize={cell / 3} fill="var(--color-white)">{index + 1}</text>
           </g>}

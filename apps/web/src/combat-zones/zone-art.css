@@ -1,0 +1,35 @@
+/* Areas a spell leaves on the map. They move slowly, and hold still for
+   anyone who asked for less motion or whose map is off screen. */
+.zone-art :is(.zone-breathe, .zone-sway, .zone-flicker, .zone-drift, .zone-turn, .zone-turn-back) { transform-box: fill-box; transform-origin: center; }
+.zone-art .zone-sway, .zone-art .zone-flicker { transform-origin: bottom center; }
+/* Thick strokes are part of the drawing and grow with the map. */
+.zone-art .zone-solid.zone-solid { vector-effect: none; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduced-motion="true"]) .zone-art {
+    --zone-pace: var(--duration-status-pulse);
+  }
+  :root:not([data-reduced-motion="true"]) .zone-art .zone-breathe {
+    animation: zone-breathe calc(var(--zone-pace) * 2) ease-in-out calc(var(--zone-pace) * 2 * var(--beat, 0)) infinite;
+  }
+  :root:not([data-reduced-motion="true"]) .zone-art .zone-sway {
+    animation: zone-sway calc(var(--zone-pace) * 2) ease-in-out calc(var(--zone-pace) * 2 * var(--beat, 0)) infinite alternate;
+  }
+  :root:not([data-reduced-motion="true"]) .zone-art .zone-flicker {
+    animation: zone-flicker calc(var(--zone-pace) * .5) ease-in-out calc(var(--zone-pace) * var(--beat, 0)) infinite alternate;
+  }
+  :root:not([data-reduced-motion="true"]) .zone-art .zone-drift {
+    animation: zone-drift calc(var(--zone-pace) * 5) ease-in-out calc(var(--zone-pace) * 5 * var(--beat, 0)) infinite alternate;
+  }
+  :root:not([data-reduced-motion="true"]) .zone-art .zone-turn {
+    animation: zone-turn calc(var(--zone-pace) * 12 * var(--pace, 1)) linear infinite;
+  }
+  :root:not([data-reduced-motion="true"]) .zone-art .zone-turn-back {
+    animation: zone-turn calc(var(--zone-pace) * 18 * var(--pace, 1)) linear infinite reverse;
+  }
+  :root [data-still] .zone-art * { animation-play-state: paused; }
+}
+@keyframes zone-breathe { 0%, 100% { opacity: 1; } 50% { opacity: .68; } }
+@keyframes zone-sway { from { transform: rotate(-5deg); } to { transform: rotate(6deg); } }
+@keyframes zone-flicker { from { transform: scale(1, .84); } to { transform: scale(.88, 1.12); } }
+@keyframes zone-drift { from { transform: translate(-7%, 4%) scale(.94); } to { transform: translate(8%, -5%) scale(1.1); } }
+@keyframes zone-turn { to { transform: rotate(360deg); } }

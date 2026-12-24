@@ -71,8 +71,12 @@ test("a player requests an owl, the GM reviews placement and the caster controls
     await expect(panel(player)).toContainText("No controlled-creature lifecycles yet");
     await reviewOwl(page, token.id);
     const editor = panel(page);
+    // The owl starts beside its caster, and a square the GM picks instead stays picked.
+    const across = editor.getByRole("spinbutton", { name: "Token X" });
+    await expect(across).toHaveValue("300");
+    await across.fill("500");
     await editor.getByRole("button", { name: /Set position beside The bookkeeper/ }).click();
-    await expect(editor.getByRole("spinbutton", { name: "Token X" })).toHaveValue("300");
+    await expect(across).toHaveValue("300");
     await editor.getByRole("button", { name: "Preview lifecycle" }).click();
     await expect(editor.getByText("Ready to confirm", { exact: true })).toBeVisible();
     if (process.env.OTTE_E2E_EVIDENCE) await page.screenshot({ path: info.outputPath("familiar-review.png") });

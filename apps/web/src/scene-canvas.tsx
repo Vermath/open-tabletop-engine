@@ -1,5 +1,5 @@
 import type { ActionMapPick } from "./action-map-target.js";
-import { ZoneMarks } from "./combat-zones/markers.js";
+import { summonGlyphs, ZoneMarks } from "./combat-zones/markers.js";
 import { frameOnBoard, type BoardFrame } from "./board-framing.js";
 import { ProjectedGridOverlay, templateSpan } from "./projected-grid.js";
 import type { GridAlignment } from "./grid-alignment.js";
@@ -41,7 +41,7 @@ import { activeSceneAnnotations, nextAnnotationExpiryMs, pingAnnotationTtlSecond
 import { actorConditionLabels } from "./actor-sheet-data.js";
 import { HitNumbers, MomentWords } from "./hit-numbers.js";
 import { actorHealth, canShowVitals } from "./actor-rails.js";
-import { templateTargets, tokenCenter } from "@open-tabletop/core";
+import { templateTargets, tokenCenter, zoneTerrain } from "@open-tabletop/core";
 export { tokenCenter };
 import { aimArea, type TemplateBrush } from "./templates/aim.js";
 import { errorMessage, formatNumber, titleCaseLabel } from "./sheet-format.js";
@@ -417,6 +417,12 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   );
   const boardTokenById = useMemo(() => new Map(tokens.map((token) => [token.id, token])), [tokens]);
   const orderedActiveLayerTokens = useMemo(() => orderedTokens.filter((token) => activeLayerTokenIds.has(token.id)), [orderedTokens, activeLayerTokenIds]);
+  const summons = useMemo(() => summonGlyphs(props.combatZones), [props.combatZones]);
+  // Webs and ice cost the same extra movement here as they do on the server.
+  const walkedScene = useMemo(() => {
+    const slow = zoneTerrain(props.scene, props.combatZones ?? []);
+    return slow.length ? { ...props.scene, difficultTerrain: [...props.scene.difficultTerrain ?? [], ...slow] } : props.scene;
+  }, [props.scene, props.combatZones]);
   const auraTokens = useMemo(() => orderedTokens.filter((token) => token.auras?.length), [orderedTokens]);
   const selectedTokenIdSet = useMemo(() => new Set(props.selectedTokenIds), [props.selectedTokenIds]);
   const selectedViewportToken = boardTokenById.get(props.selectedTokenId);
@@ -1597,7 +1603,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
           />
         );
       })}
-      {props.combatZones?.length ? <ZoneMarks scene={props.scene} zones={props.combatZones} /> : null}
+      {props.combatZones?.length ? <ZoneMarks scene={props.scene} zones={props.combatZones} tokens={tokens} frame={renderedTokenFrame} motion={tokenMotion} still={motionPaused} /> : null}
       <BoardLightingLayer width={props.scene.width} height={props.scene.height} polygons={lightPolygons} lights={sceneLights} animateLamps={lampMotion && !motionPaused} />
       <BoardDarknessLayer
         width={props.scene.width}
@@ -1764,6 +1770,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
             activeLayer={activeLayerToken}
             actionTarget={props.actionPick?.targets.has(token.id)}
             disposition={token.disposition}
+            glyph={summons.get(token.id)}
             imageUrl={tokenImageAsset ? assetBlobUrl(tokenImageAsset) : undefined}
             selected={selected}
             primarySelected={props.selectedTokenId === token.id}
@@ -1825,11 +1832,11 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
       key={[menuScope, props.scene.backgroundAssetId, props.scene.width, props.scene.height, props.canShareRuler].join(":")}
       tokens={props.visionPreviewLabel ? undefined : paintedTokens} selected={props.selectedTokenId}
       seat={props.visionPreviewLabel ? undefined : authorSeat}
-      scene={props.scene} board={boardRef.current} pixel={drawingPixel} pointer={stroke}
+      scene={walkedScene} board={boardRef.current} pixel={drawingPixel} pointer={stroke}
       origin={keyboardCursor} announce={setKeyboardStatus}
       table={props.canShareRuler && !props.visionPreviewLabel && props.tableSignals?.userId === props.boardCurrentUserId ? props.tableSignals : undefined} />}
     {plannerRole && plannerToken && boardRef.current && <DeferredPanel label={t("movement planner")}>
-      <LazyMovementPlanner key={menuScope} board={boardRef.current} scene={props.scene}
+      <LazyMovementPlanner key={menuScope} board={boardRef.current} scene={walkedScene}
         deviceSeat={props.deviceSeat}
         userId={props.boardCurrentUserId} actors={actorById} tokens={tokens}
         order={plannedIds} setOrder={setPlannedIds} eligible={eligibleMovers}

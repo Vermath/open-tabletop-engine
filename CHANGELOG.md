@@ -4,6 +4,10 @@ All notable OpenTabletop Engine release-track changes are recorded here. Release
 
 ## Unreleased
 
+- Spells play on the map. Rays, bursts, blades and healing each have their own animation, in the color of their damage. Reduced motion is respected.
+- [More spells run themselves](docs/api/area-spells.md#spells-that-stay-on-the-map). Web, Entangle, Grease, Spirit Guardians, Wall of Fire, Cloudkill, Insect Plague and Ice Storm stay on the map and ask for saves at the right moment. Misty Step moves you, and Conjure Animals and Spiritual Weapon place a piece you can drag.
+- Ray of Frost slows, Thunderwave pushes, and Guiding Bolt, Chill Touch, Shocking Grasp and Ray of Sickness [apply their extra effects](docs/api/area-spells.md#effects-that-follow-a-hit).
+- A new familiar starts in a free square beside its caster.
 - The live table puts the map first. An action bar shows what your character can do right now, and rarely used map tools sit behind one button.
 - Hits land. Damage and healing float off tokens whose health you can already see, a banner announces rounds and turns, and natural 20s and 1s get their own light and sound. Reduced motion is respected.
 - The Compendium reads like a rulebook, with full stat blocks, spell cards and quick filters. Place a monster on the map straight from its page.
