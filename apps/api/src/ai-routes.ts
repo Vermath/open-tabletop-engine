@@ -564,7 +564,8 @@ export function registerAiRoutes(
         }
         if (surface === "agent_panel" && approvalMode === "auto" && followUps < maxBoardFollowUps && !turnAbortController.signal.aborted) {
           refreshAiToolContextState(toolContext, store.state);
-          const followUp = await boardWork.followUp(toolContext, (output) => toolPictures(userId, output));
+          // The work is done and saved. Failing to look it over must not fail the turn.
+          const followUp = await boardWork.followUp(toolContext, (output) => toolPictures(userId, output)).catch(() => undefined);
           if (followUp) {
             followUps += 1;
             providerInput.messages = [...providerInput.messages, ...(content.slice(roundStart).trim() ? [{ role: "assistant" as const, content: content.slice(roundStart) }] : []), followUp];

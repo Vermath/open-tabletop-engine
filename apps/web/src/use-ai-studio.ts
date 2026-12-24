@@ -48,6 +48,8 @@ export interface AiEncounterRequest {
   difficulty: AiEncounterDifficulty;
   partyActorIds: string[];
   withMap: boolean;
+  /** Paint one portrait for each kind of monster. */
+  withArt: boolean;
 }
 
 interface JobTools {
@@ -83,12 +85,13 @@ export interface AiStudioDraft {
   difficulty: AiEncounterDifficulty;
   withParty: boolean;
   withMap: boolean;
+  withArt: boolean;
   map: string;
   token: string;
   memory: string;
 }
 
-const emptyDraft: AiStudioDraft = { task: "encounter", encounter: "", difficulty: "standard", withParty: true, withMap: true, map: "", token: "", memory: "" };
+const emptyDraft: AiStudioDraft = { task: "encounter", encounter: "", difficulty: "standard", withParty: true, withMap: true, withArt: true, map: "", token: "", memory: "" };
 const runsKept = 8;
 /** Drops the oldest results, but never a job that is still going or waiting for a sign-in. */
 const recentRuns = (runs: AiStudioRun[]) => runs.filter((run, index) => index < runsKept || run.status === "running" || run.status === "waiting");
@@ -217,13 +220,15 @@ export function useAiStudio(context: AiStudioContext) {
 
   function draftEncounter(input: AiEncounterRequest) {
     let drafted: EncounterDraft | undefined;
-    let painted = false;
+    let painted = !input.withMap;
+    const portraits = new Map<string, string>();
     return start({
       task: "encounter",
       title: t("Encounter"),
       steps: [
         { id: "design", label: t("Designing the encounter and choosing monsters") },
-        ...(input.withMap ? [{ id: "map", label: t("Painting the map") }] : []),
+        ...(input.withMap ? [{ id: "map", label: t("Painting the map and finding safe ground") }] : []),
+        ...(input.withArt ? [{ id: "art", label: t("Painting the monsters") }] : []),
       ],
       async work({ request, isCurrent, step, update, addResults }) {
         const { autoApprove } = latest.current;
@@ -231,11 +236,12 @@ export function useAiStudio(context: AiStudioContext) {
           step("design", "active");
           drafted = await post<EncounterDraft>(request, "encounter-design", {
             prompt: input.prompt, difficulty: input.difficulty, partyActorIds: input.partyActorIds,
-            // With a map on the way, both are applied together, so one undo takes back both.
-            approvalMode: autoApprove && !input.withMap ? "auto" : "manual",
+            // Everything is applied together at the end, so one undo takes it all back.
+            approvalMode: autoApprove && !input.withMap && !input.withArt ? "auto" : "manual",
           });
           const creatures = drafted.design.monsters.reduce((total, monster) => total + monster.count, 0);
           step("design", "done", creatures === 1 ? t("1 enemy placed") : creatures ? t("{0} enemies placed", creatures) : t("No enemies to place"));
+          if (input.withArt) for (const { id } of drafted.design.monsters) portraits.set(id, drafted.plan?.threats.find((threat) => threat.id === id)?.name ?? id);
           update({
             title: drafted.encounter.name,
             encounter: {
@@ -245,24 +251,44 @@ export function useAiStudio(context: AiStudioContext) {
           });
           addResults({ proposalId: drafted.proposal.id, memoryId: drafted.memory?.id });
         }
-        if (input.withMap && !painted && isCurrent()) {
-          step("map", "active");
+        const { proposal, scene, design } = drafted;
+        const status = () => latest.current.snapshotRef.current.proposals.find((item) => item.id === proposal.id)?.status;
+        const failures: unknown[] = [];
+        if (input.withArt && !portraits.size) step("art", "done");
+        if (!painted || portraits.size) {
           await latest.current.reload(request.campaignId);
-          try {
-            const map = await post<ArtResult>(request, "generate-map-asset", { ...mapArt, prompt: drafted.design.mapPrompt, name: t("{0} map", drafted.scene.name).slice(0, 160), proposalId: drafted.proposal.id });
+          if (!isCurrent()) return "";
+          // Until the draft is applied, art joins it. Afterwards it goes straight to the table.
+          const approvalMode = status() === "applied" ? undefined : "manual";
+          const paintMap = async () => {
+            step("map", "active");
+            addResults(await post<ArtResult>(request, "generate-map-asset", { ...mapArt, approvalMode, prompt: design.mapPrompt, name: t("{0} map", scene.name).slice(0, 160), proposalId: proposal.id }));
             painted = true;
-            addResults(map);
-          } catch (error) {
-            // The encounter is ready without its map, so automatic mode still delivers it.
-            await applyIfAutomatic(request, drafted.proposal.id);
-            throw error;
-          } finally {
-            if (autoApprove && isCurrent()) await keepMemory(request, drafted.memory);
-          }
+            step("map", "done");
+          };
+          const kinds = design.monsters.length;
+          const progress = () => step("art", portraits.size ? "active" : "done", kinds > 1 ? t("{0} of {1}", kinds - portraits.size, kinds) : undefined);
+          const paintMonster = async (threatId: string, name: string) => {
+            addResults(await post<ArtResult>(request, "generate-token-asset", { ...tokenArt, approvalMode, name: t("{0} token", name).slice(0, 160), proposalId: proposal.id, threatId }));
+            portraits.delete(threatId);
+            progress();
+          };
+          if (input.withArt) progress();
+          const failed = (id: string) => (error: unknown) => { failures.push(error); step(id, "failed"); };
+          await Promise.all([
+            ...(painted ? [] : [paintMap().catch(failed("map"))]),
+            ...[...portraits].map(([threatId, name]) => paintMonster(threatId, name).catch(failed("art"))),
+          ]);
+          if (portraits.size) step("art", "failed");
+          await latest.current.reload(request.campaignId);
+          // The encounter is ready even without some of its art, so automatic mode still delivers it.
+          await applyIfAutomatic(request, proposal.id);
+          if (autoApprove && isCurrent()) await keepMemory(request, drafted.memory);
         }
         await latest.current.reload(request.campaignId);
-        const applied = latest.current.snapshotRef.current.proposals.find((proposal) => proposal.id === drafted!.proposal.id)?.status === "applied";
-        return applied ? t("{0} is ready on its own scene", drafted.encounter.name) : t("{0} is ready to review", drafted.encounter.name);
+        // Trying again paints only what is missing.
+        if (failures.length) throw failures[0];
+        return status() === "applied" ? t("{0} is ready on its own scene", drafted.encounter.name) : t("{0} is ready to review", drafted.encounter.name);
       },
     });
   }

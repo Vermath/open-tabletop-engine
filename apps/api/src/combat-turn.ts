@@ -15,6 +15,7 @@ import { checkMonsterRecharge } from "./dnd-monster-recharge.js";
 import { rollFormulaWithFairness } from "./fair-dice.js";
 import { requireUser } from "./request-access.js";
 import type { EngineEventDispatchOptions } from "./request-durability.js";
+import { opaqueHeaderText } from "./route-input.js";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
 import { badRequest, conflict, forbidden, notFound } from "./route-errors.js";
 import { appendServerAuditLog } from "./server-audit.js";
@@ -159,6 +160,7 @@ export function registerCombatTurnRoutes(app: FastifyInstance, runtime: TurnRunt
     if (typeof userId !== "string") return userId;
     const combat = store.state.combats.find((row) => row.id === request.params.combatId);
     if (!combat || !canCampaign(store, userId, combat.campaignId, "campaign.read")) return notFound(reply, "Combat not found");
+    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Ending a turn requires an Idempotency-Key header");
     if (!combat.active) return conflict(reply, "This fight is over.");
     const current = combat.combatants[combat.turnIndex];
     const expected = request.body?.expectedCombatantId;

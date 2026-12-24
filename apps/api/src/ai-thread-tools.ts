@@ -322,13 +322,13 @@ export function createAiThreadTools(): AiToolDefinition[] {
     },
     {
       name: "draft_encounter",
-      description: "Build a complete encounter in one proposal: a new scene with a painted map, monsters with stat blocks and art, the party's tokens, and everyone standing where the map has room. Choose monsters by id from read_compendium or let the budget choose. This is the tool for any request to make a fight, ambush or battle.",
+      description: "Build a complete encounter in one proposal: a new scene with a painted map, monsters with stat blocks and art, the party's tokens, and everyone standing where the map has room. Choose monsters that fit the story by id from read_compendium. This is the tool for any request to make a fight, ambush or battle.",
       requiredPermissions: ["ai.proposeChanges", "campaign.update", "scene.create", "actor.create", "token.create"],
       parameters: { type: "object", properties: {
         name: { type: "string", description: "Encounter name." },
         summary: { type: "string", description: "What happens in the encounter." },
         difficulty: { type: "string", description: "Estimated encounter difficulty. Leave it out for a fair fight the party should win.", enum: ["easy", "medium", "hard", "deadly"] },
-        monsters: { type: "array", description: "Who the party meets. Leave it out to have monsters chosen from the summary and the party's level.", items: { type: "object", properties: { id: { type: "string", description: "Stat block id or name, such as goblin-warrior." }, count: { type: "number", description: "How many." } }, required: ["id"], additionalProperties: false } },
+        monsters: { type: "array", description: "Who the party meets. Name monsters that suit the story; read_compendium lists them. Without them, the host picks one kind from the summary and the party's level.", items: { type: "object", properties: { id: { type: "string", description: "Stat block id or name, such as goblin-warrior." }, count: { type: "number", description: "How many." } }, required: ["id"], additionalProperties: false } },
         partyActorIds: { type: "array", description: "Characters who take part. Leave it out for the whole party; pass an empty array for none.", items: { type: "string" } },
         mapPrompt: { type: "string", description: "What the top-down battle map shows: terrain, cover, entrances, light, and open ground on both sides of the main feature." },
         generateArt: { type: "boolean", description: "Paint the map and the monsters. In the agent panel this is on unless you turn it off." },
@@ -545,7 +545,7 @@ export function createAiThreadTools(): AiToolDefinition[] {
       parameters: {
         type: "object",
         properties: {
-          prompt: { type: "string", description: "Visual prompt for the generated token art." },
+          prompt: { type: "string", description: "Visual prompt for the generated token art. Leave it out with a threatId to paint the creature as its stat block describes it." },
           name: { type: "string", description: "Asset and proposal display name." },
           tokenId: { type: "string", description: "Token id that should receive this generated art. In the agent panel this defaults to the selected token when available, and the linked actor is updated too." },
           proposalId: { type: "string", description: "Drafted encounter whose creatures should receive this art. Use it with threatId." },
@@ -557,15 +557,15 @@ export function createAiThreadTools(): AiToolDefinition[] {
           quality: { type: "string", description: "Requested render quality.", enum: ["auto", "low", "medium", "high"] },
           outputFormat: { type: "string", description: "Requested raster output format.", enum: ["png", "jpeg", "webp"] },
         },
-        required: ["prompt"],
+        required: [],
         additionalProperties: false,
       },
       async execute(input: unknown, context: AiToolContext): Promise<ProposalToolOutput | ToolErrorOutput> {
         const request = isRecord(input) ? input : {};
         const prompt = stringFromRecord(request, "prompt");
-        if (!prompt) return toolError("invalid_tool_input", { message: "Prompt is required." });
         const draftId = stringFromRecord(request, "proposalId");
-        if (draftId) return paintDraftedCreature(context, request, prompt, draftId);
+        if (!prompt && !draftId) return toolError("invalid_tool_input", { message: "Prompt is required." });
+        if (draftId || !prompt) return paintDraftedCreature(context, request, prompt, draftId ?? "");
         const tokenId = stringFromRecord(request, "tokenId");
         const token = tokenId ? tokenForCampaign(context, tokenId) : undefined;
         if (tokenId && !token) return toolError("not_found", { entity: "token", id: tokenId });

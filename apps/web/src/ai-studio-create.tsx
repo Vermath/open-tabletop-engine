@@ -29,7 +29,7 @@ export function AiStudioCreate(props: AiStudioCreateProps) {
   const { studio, scene, party } = props;
   const { draft, editDraft } = studio;
   const tasks: Array<{ id: AiStudioTask; label: string; detail: string; icon: ReactNode }> = [
-    { id: "encounter", label: t("Encounter"), detail: t("A scene, a map and enemies, ready to run"), icon: <Swords size={18} /> },
+    { id: "encounter", label: t("Encounter"), detail: t("A scene, a map and painted enemies, ready to run"), icon: <Swords size={18} /> },
     { id: "map", label: t("Battle map"), detail: scene ? t("Paint a map for {0}", scene.name) : t("Open a scene first"), icon: <MapIcon size={18} /> },
     { id: "token", label: t("Token art"), detail: t("Portraits for the tokens on this scene"), icon: <ImageIcon size={18} /> },
     { id: "recap", label: t("Session recap"), detail: t("Write up what happened"), icon: <ScrollText size={18} /> },
@@ -57,7 +57,7 @@ export function AiStudioCreate(props: AiStudioCreateProps) {
         {draft.task === "encounter" && (
           <form className="ai-task-form" aria-label={t("Encounter")} onSubmit={(event) => {
             event.preventDefault();
-            void studio.draftEncounter({ prompt: draft.encounter.trim(), difficulty: draft.difficulty, withMap: draft.withMap && props.can.map, partyActorIds: draft.withParty ? party.map((actor) => actor.id) : [] });
+            void studio.draftEncounter({ prompt: draft.encounter.trim(), difficulty: draft.difficulty, withMap: draft.withMap && props.can.map, withArt: draft.withArt && props.can.token, partyActorIds: draft.withParty ? party.map((actor) => actor.id) : [] });
           }}>
             <h2>{t("What should happen?")}</h2>
             <textarea aria-label={t("What should happen?")} rows={4} maxLength={10_000} value={draft.encounter} placeholder={t("Describe the place, the enemies or the mood. A sentence is enough.")} onChange={(event) => editDraft({ encounter: event.target.value })} />
@@ -66,7 +66,8 @@ export function AiStudioCreate(props: AiStudioCreateProps) {
               <legend>{t("Difficulty")}</legend>
               {difficulties().map((level) => <label key={level.id}><input type="radio" name="ai-difficulty" checked={draft.difficulty === level.id} onChange={() => editDraft({ difficulty: level.id })} />{level.label}</label>)}
             </fieldset>
-            <label className="ai-check"><input type="checkbox" checked={draft.withMap && props.can.map} disabled={!props.can.map} onChange={(event) => editDraft({ withMap: event.target.checked })} /><span>{t("Paint a map")}<small>{t("Drafting takes longer with a map")}</small></span></label>
+            <label className="ai-check"><input type="checkbox" checked={draft.withMap && props.can.map} disabled={!props.can.map} onChange={(event) => editDraft({ withMap: event.target.checked })} /><span>{t("Paint a map")}<small>{t("Everyone is placed on solid ground once it is painted")}</small></span></label>
+            <label className="ai-check"><input type="checkbox" checked={draft.withArt && props.can.token} disabled={!props.can.token} onChange={(event) => editDraft({ withArt: event.target.checked })} /><span>{t("Paint the monsters")}<small>{t("One portrait for each kind, on every token")}</small></span></label>
             <label className="ai-check"><input type="checkbox" checked={draft.withParty && party.length > 0} disabled={!party.length} onChange={(event) => editDraft({ withParty: event.target.checked })} /><span>{t("Place the party too")}<small>{party.length ? party.map((actor) => actor.name).join(", ") : t("There are no characters yet")}</small></span></label>
             <Submit text={label("encounter", t("Draft Encounter"))} disabled={blocked("encounter") || !draft.encounter.trim()} note={outcome} />
           </form>

@@ -12411,6 +12411,8 @@ describe("api", () => {
       { method: "PATCH", url: "/api/v1/combats/cmb_auth_matrix", payload: { round: 2 } },
       { method: "PATCH", url: "/api/v1/combats/cmb_auth_matrix/combatants/cmbt_auth_matrix", headers: { "idempotency-key": "auth-matrix-combatant" }, payload: { initiative: 13, expectedUpdatedAt: authMatrixCombat.updatedAt } },
       { method: "POST", url: "/api/v1/combats/cmb_auth_matrix/initiative/roll-npcs" },
+      { method: "POST", url: "/api/v1/combats/cmb_auth_matrix/end-turn", headers: { "idempotency-key": "auth-matrix-end-turn" }, payload: { expectedCombatantId: "cmbt_auth_matrix" } },
+      { method: "POST", url: "/api/v1/combats/cmb_auth_matrix/monster-pilot", headers: { "idempotency-key": "auth-matrix-monster-pilot" }, payload: { enabled: true } },
       {
         method: "POST",
         url: "/api/v1/combats/cmb_auth_matrix/actions/cact_auth_matrix_confirm/confirm",
@@ -13194,6 +13196,8 @@ describe("api", () => {
       ["PATCH /api/v1/chat/messages/{messageId}/moderation", 200],
       ["POST /api/v1/campaigns/{campaignId}/combats/start", 409],
       ["POST /api/v1/combats/{combatId}/initiative/roll-npcs", 400],
+      ["POST /api/v1/combats/{combatId}/end-turn", 409], // An earlier request in this matrix ended the fight.
+      ["POST /api/v1/combats/{combatId}/monster-pilot", 409],
       ["POST /api/v1/proposals/{proposalId}/apply", 409],
       ["POST /api/v1/proposals/{proposalId}/revert", 409],
       ["DELETE /api/v1/campaign-sessions/{sessionId}", 409],
@@ -20849,7 +20853,7 @@ registerCommand("/state", (input) => {
     const gmContext = provider.requests[1]!.context;
     expect(gmContext.publicSummary).toContain("Session Hook");
     expect(gmContext.gmSecrets.some((secret) => secret.includes("founder's oath"))).toBe(true);
-    expect(provider.requests[1]!.tools.map((tool) => tool.name)).toEqual(["create_proposal", "list_proposals", "get_proposal", "revise_proposal", "apply_approved_proposal", "read_account", "read_workspace", "read_campaign", "read_world", "read_handout", "search_campaign", "read_campaign_session", "read_ai_activity", "read_dice_macro", "draft_dice_macro", "read_fog_preset", "draft_fog_preset", "read_systems", "read_plugins", "read_content_imports", "send_chat_message", "target_token", "draft_ai_edit_layer_apply", "draft_encounter", "draft_journal_entry", "draft_scene", "draft_token_update", "draft_actor_token_roster", "generate_map_asset", "generate_token_asset", "modify_asset_image", "draft_actor_update", "create_memory", "search_memory", "read_chat", "read_roll", "read_journal", "read_board_state", "capture_board_view", "read_scene", "read_token", "read_asset", "read_combat", "read_encounter", "read_actor", "roll_dice", "use_actor_action", "read_compendium"]);
+    expect(provider.requests[1]!.tools.map((tool) => tool.name)).toEqual(["create_proposal", "list_proposals", "get_proposal", "revise_proposal", "apply_approved_proposal", "read_account", "read_workspace", "read_campaign", "read_world", "read_handout", "search_campaign", "read_campaign_session", "read_ai_activity", "read_dice_macro", "draft_dice_macro", "read_fog_preset", "draft_fog_preset", "read_systems", "read_plugins", "read_content_imports", "send_chat_message", "target_token", "draft_ai_edit_layer_apply", "draft_encounter", "draft_journal_entry", "draft_scene", "draft_token_update", "place_tokens", "draft_actor_token_roster", "generate_map_asset", "generate_token_asset", "modify_asset_image", "draft_actor_update", "create_memory", "search_memory", "read_chat", "read_roll", "read_journal", "read_board_state", "capture_board_view", "look_at_scene", "read_scene", "read_token", "read_asset", "read_combat", "read_encounter", "read_actor", "roll_dice", "use_actor_action", "run_combat", "read_compendium"]);
     expect(store.state.chat.find((message) => message.body === "Captured response 2")?.visibility).toBe("gm_only");
 
     const playerChat = await app.inject({
@@ -21518,17 +21522,8 @@ registerCommand("/state", (input) => {
     expect(rosterProposal).toBeDefined();
     expect(rosterProposal.changesJson.filter((change) => change.entity === "actor" && change.action === "create")).toHaveLength(0);
     expect(rosterProposal.changesJson.filter((change) => change.entity === "item" && change.action === "create")).toHaveLength(0);
-    const tokenCreate = rosterProposal.changesJson.find((change) => change.entity === "token" && change.action === "create")!;
-    expect(tokenCreate.data).toEqual(
-      expect.objectContaining({
-        actorId: "act_valen",
-        name: "Valen Ash",
-        sceneId: "scn_vault_entry",
-        layer: "player",
-        disposition: "friendly",
-        ownerUserIds: ["usr_demo_player"]
-      })
-    );
+    // Valen already stands on this scene, so the token moves. A second one would put them in two places.
+    expect(rosterProposal.changesJson).toEqual([expect.objectContaining({ entity: "token", action: "update", id: "tok_valen", data: { x: 100, y: 100 } })]);
     expect(store.state.actors.filter((actor) => actor.name === "Valen Ash")).toHaveLength(1);
     const rosterToolCall = store.state.aiToolCalls.find((call) => call.toolName === "draft_actor_token_roster");
     expect(rosterToolCall?.output).toEqual(expect.objectContaining({ reusedActorCount: 1, tokenCount: 1 }));
@@ -24341,14 +24336,14 @@ registerCommand("/state", (input) => {
           })
         ],
         toolCatalog: expect.objectContaining({
-          toolCount: 48,
-          permissionSafeToolCount: 29,
-          proposalGatedToolCount: 19,
+          toolCount: 51,
+          permissionSafeToolCount: 30,
+          proposalGatedToolCount: 21,
           failClosedToolCount: 0,
           actionRequired: false,
           actionReasons: [],
           remediation: "All provider-visible AI tools are either proposal-gated or explicitly permission-safe.",
-          permissionSafeAllowlist: ["apply_approved_proposal", "capture_board_view", "get_proposal", "list_proposals", "read_account", "read_actor", "read_ai_activity", "read_asset", "read_board_state", "read_campaign", "read_campaign_session", "read_chat", "read_combat", "read_compendium", "read_content_imports", "read_dice_macro", "read_encounter", "read_fog_preset", "read_handout", "read_journal", "read_plugins", "read_roll", "read_scene", "read_systems", "read_token", "read_workspace", "read_world", "search_campaign", "search_memory"],
+          permissionSafeAllowlist: ["apply_approved_proposal", "capture_board_view", "get_proposal", "list_proposals", "look_at_scene", "read_account", "read_actor", "read_ai_activity", "read_asset", "read_board_state", "read_campaign", "read_campaign_session", "read_chat", "read_combat", "read_compendium", "read_content_imports", "read_dice_macro", "read_encounter", "read_fog_preset", "read_handout", "read_journal", "read_plugins", "read_roll", "read_scene", "read_systems", "read_token", "read_workspace", "read_world", "search_campaign", "search_memory"],
           tools: expect.arrayContaining([
             expect.objectContaining({
               name: "draft_scene",
@@ -25811,6 +25806,10 @@ registerCommand("/state", (input) => {
 
       async *stream(input: AiProviderRequest): AsyncIterable<AiProviderEvent> {
         this.requests.push(input);
+        if (this.requests.length > 1) {
+          yield { type: "message.completed", content: "All set." };
+          return;
+        }
         const executeTool = input.executeTool;
         if (!executeTool) throw new Error("executeTool unavailable");
         const sceneInput = { name: "One-Turn Clearing", width: 900, height: 700, gridSize: 50 };
@@ -26442,7 +26441,7 @@ registerCommand("/state", (input) => {
       payload: { prompt: "Read the compendium, remember a key, draft an encounter, and roll dice.", expectedUpdatedAt: gmStore.state.campaigns.find((campaign) => campaign.id === "camp_demo")!.updatedAt }
     });
     expect(gmThread.statusCode).toBe(200);
-    expect(gmProvider.requests[0]!.tools.map((tool) => tool.name)).toEqual(["create_proposal", "list_proposals", "get_proposal", "revise_proposal", "apply_approved_proposal", "read_account", "read_workspace", "read_campaign", "read_world", "read_handout", "search_campaign", "read_campaign_session", "read_ai_activity", "read_dice_macro", "draft_dice_macro", "read_fog_preset", "draft_fog_preset", "read_systems", "read_plugins", "read_content_imports", "send_chat_message", "target_token", "draft_ai_edit_layer_apply", "draft_encounter", "draft_journal_entry", "draft_scene", "draft_token_update", "draft_actor_token_roster", "generate_map_asset", "generate_token_asset", "modify_asset_image", "draft_actor_update", "create_memory", "search_memory", "read_chat", "read_roll", "read_journal", "read_board_state", "capture_board_view", "read_scene", "read_token", "read_asset", "read_combat", "read_encounter", "read_actor", "roll_dice", "use_actor_action", "read_compendium"]);
+    expect(gmProvider.requests[0]!.tools.map((tool) => tool.name)).toEqual(["create_proposal", "list_proposals", "get_proposal", "revise_proposal", "apply_approved_proposal", "read_account", "read_workspace", "read_campaign", "read_world", "read_handout", "search_campaign", "read_campaign_session", "read_ai_activity", "read_dice_macro", "draft_dice_macro", "read_fog_preset", "draft_fog_preset", "read_systems", "read_plugins", "read_content_imports", "send_chat_message", "target_token", "draft_ai_edit_layer_apply", "draft_encounter", "draft_journal_entry", "draft_scene", "draft_token_update", "place_tokens", "draft_actor_token_roster", "generate_map_asset", "generate_token_asset", "modify_asset_image", "draft_actor_update", "create_memory", "search_memory", "read_chat", "read_roll", "read_journal", "read_board_state", "capture_board_view", "look_at_scene", "read_scene", "read_token", "read_asset", "read_combat", "read_encounter", "read_actor", "roll_dice", "use_actor_action", "run_combat", "read_compendium"]);
     expect(gmProvider.requests[0]!.tools.find((tool) => tool.name === "draft_encounter")?.parameters?.required).toEqual(["name", "summary"]);
     expect(gmProvider.requests[0]!.tools.find((tool) => tool.name === "draft_token_update")?.requiredPermissions).toEqual(["ai.proposeChanges", "token.update"]);
     expect(gmProvider.requests[0]!.tools.find((tool) => tool.name === "generate_map_asset")?.requiredPermissions).toEqual(["ai.proposeChanges", "scene.update"]);
@@ -26649,7 +26648,7 @@ registerCommand("/state", (input) => {
             ]
           })
         }),
-        expect.objectContaining({ type: "tool.completed", toolName: "draft_encounter", output: expect.objectContaining({ proposalId: expect.any(String), changeCount: 2 }) }),
+        expect.objectContaining({ type: "tool.completed", toolName: "draft_encounter", output: expect.objectContaining({ proposalId: expect.any(String), partyTokenCount: 2, monsters: [expect.objectContaining({ count: expect.any(Number) })] }) }),
         expect.objectContaining({ type: "tool.completed", toolName: "draft_journal_entry", output: expect.objectContaining({ proposalId: expect.any(String), changeCount: 1 }) }),
         expect.objectContaining({ type: "tool.completed", toolName: "draft_scene", output: expect.objectContaining({ proposalId: expect.any(String), changeCount: 1 }) }),
         expect.objectContaining({ type: "tool.completed", toolName: "draft_token_update", output: expect.objectContaining({ proposalId: expect.any(String), changeCount: 1 }) }),
@@ -26677,9 +26676,9 @@ registerCommand("/state", (input) => {
     }
     expect(gmStore.state.aiMemory.some((fact) => fact.text === "The moon key opens the observatory.")).toBe(true);
     const encounterProposal = gmStore.state.proposals.find((proposal) => proposal.title === "Encounter: Mirror Knight");
-    expect(encounterProposal?.changesJson.map((change) => change.entity)).toEqual(["encounter", "scene"]);
-    expect(encounterProposal?.changesJson[0]).toEqual(expect.objectContaining({ entity: "encounter", action: "create" }));
-    expect(encounterProposal?.changesJson[1]).toEqual(
+    expect(new Set(encounterProposal?.changesJson.map((change) => change.entity))).toEqual(new Set(["encounter", "scene", "actor", "token"]));
+    expect(encounterProposal?.changesJson).toContainEqual(expect.objectContaining({ entity: "encounter", action: "create" }));
+    expect(encounterProposal?.changesJson).toContainEqual(
       expect.objectContaining({
         entity: "scene",
         action: "create",
@@ -27040,7 +27039,7 @@ registerCommand("/state", (input) => {
       }
     }
 
-    const permissionSafeTools = new Set(["list_proposals", "get_proposal", "apply_approved_proposal", "read_account", "read_workspace", "read_campaign", "read_world", "read_handout", "search_campaign", "read_campaign_session", "read_ai_activity", "read_dice_macro", "read_fog_preset", "read_systems", "read_plugins", "read_content_imports", "search_memory", "read_chat", "read_roll", "read_journal", "read_board_state", "capture_board_view", "read_scene", "read_token", "read_asset", "read_combat", "read_encounter", "read_actor", "read_compendium"]);
+    const permissionSafeTools = new Set(["list_proposals", "get_proposal", "apply_approved_proposal", "read_account", "read_workspace", "read_campaign", "read_world", "read_handout", "search_campaign", "read_campaign_session", "read_ai_activity", "read_dice_macro", "read_fog_preset", "read_systems", "read_plugins", "read_content_imports", "search_memory", "read_chat", "read_roll", "read_journal", "read_board_state", "capture_board_view", "look_at_scene", "read_scene", "read_token", "read_asset", "read_combat", "read_encounter", "read_actor", "read_compendium"]);
     const provider = new ToolPolicyProvider();
     const store = new MemoryStateStore();
     store.state.users.push(
@@ -27114,7 +27113,7 @@ registerCommand("/state", (input) => {
       const gmTools = provider.requests[0]!.tools;
       const assistantTools = provider.requests[1]!.tools;
       const playerTools = provider.requests[2]!.tools;
-      expect(gmTools.map((tool) => tool.name)).toEqual(["create_proposal", "list_proposals", "get_proposal", "revise_proposal", "apply_approved_proposal", "read_account", "read_workspace", "read_campaign", "read_world", "read_handout", "search_campaign", "read_campaign_session", "read_ai_activity", "read_dice_macro", "draft_dice_macro", "read_fog_preset", "draft_fog_preset", "read_systems", "read_plugins", "read_content_imports", "send_chat_message", "target_token", "draft_ai_edit_layer_apply", "draft_encounter", "draft_journal_entry", "draft_scene", "draft_token_update", "draft_actor_token_roster", "generate_map_asset", "generate_token_asset", "modify_asset_image", "draft_actor_update", "create_memory", "search_memory", "read_chat", "read_roll", "read_journal", "read_board_state", "capture_board_view", "read_scene", "read_token", "read_asset", "read_combat", "read_encounter", "read_actor", "roll_dice", "use_actor_action", "read_compendium"]);
+      expect(gmTools.map((tool) => tool.name)).toEqual(["create_proposal", "list_proposals", "get_proposal", "revise_proposal", "apply_approved_proposal", "read_account", "read_workspace", "read_campaign", "read_world", "read_handout", "search_campaign", "read_campaign_session", "read_ai_activity", "read_dice_macro", "draft_dice_macro", "read_fog_preset", "draft_fog_preset", "read_systems", "read_plugins", "read_content_imports", "send_chat_message", "target_token", "draft_ai_edit_layer_apply", "draft_encounter", "draft_journal_entry", "draft_scene", "draft_token_update", "place_tokens", "draft_actor_token_roster", "generate_map_asset", "generate_token_asset", "modify_asset_image", "draft_actor_update", "create_memory", "search_memory", "read_chat", "read_roll", "read_journal", "read_board_state", "capture_board_view", "look_at_scene", "read_scene", "read_token", "read_asset", "read_combat", "read_encounter", "read_actor", "roll_dice", "use_actor_action", "run_combat", "read_compendium"]);
 
       for (const tool of gmTools) {
         expect(tool.requiredPermissions.length, `${tool.name} should declare required permissions`).toBeGreaterThan(0);
@@ -27127,7 +27126,7 @@ registerCommand("/state", (input) => {
         if (!advertisedTool.permissionSafe) expect(advertisedTool.requiredPermissions).toContain("ai.proposeChanges");
       }
 
-      expect(assistantTools.map((tool) => tool.name)).toEqual(["create_proposal", "list_proposals", "get_proposal", "revise_proposal", "read_account", "read_workspace", "read_campaign", "read_world", "read_handout", "search_campaign", "read_ai_activity", "read_dice_macro", "read_systems", "send_chat_message", "target_token", "draft_ai_edit_layer_apply", "draft_journal_entry", "draft_scene", "draft_token_update", "draft_actor_token_roster", "generate_map_asset", "generate_token_asset", "modify_asset_image", "draft_actor_update", "create_memory", "search_memory", "read_chat", "read_roll", "read_journal", "read_board_state", "capture_board_view", "read_scene", "read_token", "read_asset", "read_combat", "read_encounter", "read_actor", "roll_dice", "use_actor_action", "read_compendium"]);
+      expect(assistantTools.map((tool) => tool.name)).toEqual(["create_proposal", "list_proposals", "get_proposal", "revise_proposal", "read_account", "read_workspace", "read_campaign", "read_world", "read_handout", "search_campaign", "read_ai_activity", "read_dice_macro", "read_systems", "send_chat_message", "target_token", "draft_ai_edit_layer_apply", "draft_journal_entry", "draft_scene", "draft_token_update", "place_tokens", "draft_actor_token_roster", "generate_map_asset", "generate_token_asset", "modify_asset_image", "draft_actor_update", "create_memory", "search_memory", "read_chat", "read_roll", "read_journal", "read_board_state", "capture_board_view", "look_at_scene", "read_scene", "read_token", "read_asset", "read_combat", "read_encounter", "read_actor", "roll_dice", "use_actor_action", "run_combat", "read_compendium"]);
       expect(assistantTools.map((tool) => tool.name)).not.toContain("draft_encounter");
       for (const tool of assistantTools) {
         expect(tool.requiredPermissions.every((permission) => permissionsForRole("assistant_gm").includes(permission))).toBe(true);

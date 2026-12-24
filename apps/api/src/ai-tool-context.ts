@@ -528,7 +528,9 @@ export async function pictureOfScene(context: AiToolContext, scene: Scene, token
   if (!keepPicture) return { status: "board_capture_unavailable", reason: "Pictures are not configured for this AI tool context.", sceneId: scene.id };
   const asset = context.state.assets.find((item) => item.id === scene.backgroundAssetId && item.campaignId === context.campaignId);
   const map = asset?.mimeType.startsWith("image/") ? await assetBytes?.(asset) : undefined;
-  return keepPicture(await drawMapPicture(scene, map, tokens), scene.id);
+  // A damaged map is no reason to see nothing. The grid and the tokens still help.
+  const picture = await drawMapPicture(scene, map, tokens).catch(() => map ? drawMapPicture(scene, undefined, tokens) : undefined);
+  return picture ? keepPicture(picture, scene.id) : { status: "board_capture_unavailable", reason: "This scene could not be drawn.", sceneId: scene.id };
 }
 
 export async function sourceImageUrlForInternalAgent(context: AiToolContext, asset: MapAsset): Promise<string | ToolErrorOutput> {

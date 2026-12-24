@@ -32,7 +32,7 @@ import { createUserSession, requireCampaignPermission, requireUser } from "./req
 import type { DurableMutationCoordinator, EngineEventDispatchOptions } from "./request-durability.js";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
 import { badRequest, conflict, notFound } from "./route-errors.js";
-import { isRecord } from "./route-input.js";
+import { isRecord, opaqueHeaderText } from "./route-input.js";
 import { appendServerAuditLog } from "./server-audit.js";
 import type { StateStore } from "./store.js";
 import { systemQuickRolls } from "./system-catalog.js";
@@ -648,6 +648,7 @@ export function registerMonsterPilotRoutes(app: FastifyInstance, { store, broadc
       const allowed = requireCampaignPermission(store, reply, request.headers, combat.campaignId, permission);
       if (allowed !== true) return allowed;
     }
+    if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Handing over the monsters requires an Idempotency-Key header");
     const { enabled, style } = request.body ?? {};
     if (typeof enabled !== "boolean") return badRequest(reply, "enabled must be a boolean");
     if (style !== undefined && !monsterPilotStyles.some((row) => row === style)) return badRequest(reply, "style must be gentle, fair or tough");

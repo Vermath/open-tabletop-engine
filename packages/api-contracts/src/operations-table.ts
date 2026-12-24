@@ -582,6 +582,7 @@ export const tableOperations: Record<string, Partial<OpenApiOperation>> = {
     },
   },
   "POST /api/v1/combats/{combatId}/end-turn": {
+    parameters: [{ name: "Idempotency-Key", in: "header", required: true, schema: { type: "string", minLength: 1 } }],
     requestBody: jsonRequestBody({
       type: "object", additionalProperties: false, required: ["expectedCombatantId"],
       properties: { expectedCombatantId: { ...idSchema, description: "Whose turn is ending. Refused if the turn already moved on." } },
@@ -593,6 +594,7 @@ export const tableOperations: Record<string, Partial<OpenApiOperation>> = {
     },
   },
   "POST /api/v1/combats/{combatId}/monster-pilot": {
+    parameters: [{ name: "Idempotency-Key", in: "header", required: true, schema: { type: "string", minLength: 1 } }],
     requestBody: jsonRequestBody({
       type: "object", additionalProperties: false, required: ["enabled"],
       properties: { enabled: { type: "boolean" }, style: { type: "string", enum: ["gentle", "fair", "tough"] } },

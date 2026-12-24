@@ -22,7 +22,7 @@ import { booleanFromRecord, numberFromRecord, stringFromRecord } from "./route-i
 import { visibleTokensForUser } from "./scene-sight.js";
 
 /** Paints one kind of creature in an encounter draft and puts the picture on all of them, also when the draft has just been applied. */
-export async function paintDraftedCreature(context: AiToolContext, request: Record<string, unknown>, prompt: string, proposalId: string): Promise<ProposalToolOutput | ToolErrorOutput> {
+export async function paintDraftedCreature(context: AiToolContext, request: Record<string, unknown>, wanted: string | undefined, proposalId: string): Promise<ProposalToolOutput | ToolErrorOutput> {
   const proposal = context.state.proposals.find((item) => item.id === proposalId && item.campaignId === context.campaignId);
   if (!proposal) return toolError("not_found", { entity: "proposal", id: proposalId });
   const threatId = stringFromRecord(request, "threatId");
@@ -31,6 +31,8 @@ export async function paintDraftedCreature(context: AiToolContext, request: Reco
   const actorIds = new Set(creatures.map((actor) => actor.id));
   const reuseKey = normalizeTokenArtReuseKey(threatId);
   const known = booleanFromRecord(request, "reuseExisting") === false || !reuseKey ? undefined : reusableTokenArtAsset(context, reuseKey);
+  const scene = proposal.changesJson.find((change) => change.entity === "scene" && change.action === "create")?.data;
+  const prompt = wanted ?? monsterArtPrompt(creatures[0]!.systemId, threatId, [scene?.name, proposal.summary].filter(Boolean).join(". "));
   const kind = creatures[0]!.name.replace(/\s+\d+$/, "");
   const name = stringFromRecord(request, "name") ?? `${kind} token`;
   const painted = known ? { asset: known } : await paintTokenArt(context, {
@@ -149,11 +151,15 @@ export interface BoardCheck {
   badlyPlaced: Array<{ token: Token; ground: "hazard" | "solid" }>;
 }
 
-/** What is plainly unfinished about a set of tokens: no picture, or no floor. */
+/** What is plainly unfinished about a set of tokens: a creature of the GM's without a picture, or anyone without a floor. */
 export function checkBoard(state: AiToolContext["state"], scene: Scene, tokens: Token[], reading: MapReading | undefined): BoardCheck {
   const actors = new Map(state.actors.map((actor) => [actor.id, actor]));
   return {
-    withoutArt: tokens.filter((token) => !token.imageAssetId && !(token.actorId && actors.get(token.actorId)?.imageAssetId)),
+    withoutArt: tokens.filter((token) => {
+      const actor = token.actorId ? actors.get(token.actorId) : undefined;
+      // How a character looks is up to its player.
+      return !token.imageAssetId && !actor?.imageAssetId && actor?.type !== "character";
+    }),
     badlyPlaced: reading ? tokens.flatMap((token) => {
       const ground = groundUnder(scene, reading, token);
       return ground === "clear" ? [] : [{ token, ground }];
@@ -174,7 +180,7 @@ export async function lookAtScene(context: AiToolContext, scene: Scene): Promise
     tokens: tokens.map((token, index) => ({
       ring: index + 1, tokenId: token.id, name: token.name, disposition: token.disposition, hidden: token.hidden,
       column: Math.floor((token.x + token.width / 2 - squares.x) / squares.size), row: Math.floor((token.y + token.height / 2 - squares.y) / squares.size),
-      hasArt: !check.withoutArt.includes(token), ...(reading ? { standsOn: groundWords[groundUnder(scene, reading, token)] } : {}),
+      hasArt: Boolean(token.imageAssetId ?? context.state.actors.find((actor) => actor.id === token.actorId)?.imageAssetId), ...(reading ? { standsOn: groundWords[groundUnder(scene, reading, token)] } : {}),
     })),
     ...(reading ? { mapSquares: reading.rows, mapLegend: '"." can be stood on, "~" is water, a drop or fire, "#" is solid' } : {}),
   };

@@ -39,7 +39,7 @@ const maxMonsterKinds = 6;
 /** What the picture of each kind of monster should show, for the art that goes on its token. */
 export function monsterArtPrompt(systemId: string, threatId: string, setting: string): string {
   const threat = threatsFor(systemId).find((item) => item.id === threatId);
-  const look = threat ? [threat.name, threat.data?.size, threat.data?.type].filter((part) => typeof part === "string" && part).join(", ") : threatId;
+  const look = threat ? [threat.name, threat.data?.size, threat.data?.creatureType ?? threat.data?.type].filter((part) => typeof part === "string" && part).join(", ") : threatId;
   return [
     `Token portrait of one creature: ${look}.`,
     ...(threat?.summary ? [threat.summary.slice(0, 300)] : []),
@@ -149,8 +149,11 @@ function suggestedMonsters(brief: EncounterDesignBrief): EncounterDesignMonster[
   if (!threats.length) return [];
   const budget = targetBudget(brief, threats);
   const words = new Set((brief.prompt.toLowerCase().match(/[a-z]{4,}/g) ?? []).flatMap((word) => word.endsWith("s") ? [word, word.slice(0, -1)] : [word]));
+  const mentions = (text: unknown) => typeof text === "string" ? new Set(text.toLowerCase().split(/[^a-z]+/).filter((word) => words.has(word))).size : 0;
   const score = (threat: EncounterThreat) =>
-    threat.name.toLowerCase().split(/[^a-z]+/).filter((word) => words.has(word)).length * 4 +
+    mentions(threat.name) * 4 + mentions(threat.data?.creatureType) * 2 + Math.min(2, mentions(threat.summary)) +
+    // With nothing to go on, people and things that guard places suit most stories better than wildlife.
+    (/humanoid|undead|construct/i.test(String(threat.data?.creatureType ?? "")) ? 1 : 0) +
     (words.has(threat.role) ? 1 : 0) - Math.abs(Math.log2(Math.max(1, threat.budget) * 3 / Math.max(1, budget))) / 4;
   const affordable = threats.filter((threat) => threat.budget > 0 && threat.budget <= budget);
   const choices = affordable.length ? affordable : [...threats].sort((left, right) => left.budget - right.budget).slice(0, 1);
