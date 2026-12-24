@@ -56,6 +56,7 @@ export const deferredPanelImporters = {
   controlledCreatures: () => import("./controlled-creatures-panel.js"),
   characterImport: () => import("./character-import-dialog.js"),
   characterCreator: () => import("./character-creator-dialog.js"),
+  characterArt: () => import("./character-art.js"),
   advancement: () => import("./advancement-flow.js"),
   dndCharacterReview: () => import("./dnd-character-review-panel.js"),
   dndCustomContent: () => import("./dnd-custom-content-panel.js"),
@@ -142,6 +143,7 @@ export const LazyUniversalVttImportPanel = lazy(async () => ({ default: (await d
 export const LazyControlledCreaturesPanel = lazy(async () => ({ default: (await deferredPanelImporters.controlledCreatures()).ControlledCreaturesPanel }));
 export const LazyCharacterImportDialog = lazy(async () => ({ default: (await deferredPanelImporters.characterImport()).CharacterImportDialog }));
 export const LazyCharacterCreatorDialog = lazy(async () => ({ default: (await deferredPanelImporters.characterCreator()).CharacterCreatorDialog }));
+export const LazyCharacterArtDialog = lazy(async () => ({ default: (await deferredPanelImporters.characterArt()).CharacterArtDialog }));
 export const LazyAdvancementFlow = lazy(async () => ({ default: (await deferredPanelImporters.advancement()).AdvancementFlow }));
 export const LazyDndCharacterReviewPanel = lazy(async () => ({ default: (await deferredPanelImporters.dndCharacterReview()).DndCharacterReviewPanel }));
 export const LazyDndCustomContentPanel = lazy(async () => ({ default: (await deferredPanelImporters.dndCustomContent()).DndCustomContentPanel }));

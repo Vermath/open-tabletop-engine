@@ -12305,6 +12305,8 @@ describe("api", () => {
       { method: "POST", url: "/api/v1/campaigns/camp_demo/actors", payload: { name: "No Auth Actor" } },
       { method: "GET", url: "/api/v1/actors/act_valen" },
       { method: "PATCH", url: "/api/v1/actors/act_valen", payload: { name: "No Auth Actor Rename" } },
+      { method: "POST", url: "/api/v1/actors/act_valen/art", headers: { "idempotency-key": "auth-matrix-actor-art", "content-type": "image/png" }, payload: Buffer.from("not a picture") },
+      { method: "PUT", url: "/api/v1/actors/act_valen/art", headers: { "idempotency-key": "auth-matrix-actor-art-pick" }, payload: { imageAssetId: null } },
       { method: "POST", url: "/api/v1/actors/act_valen/concentration/end", headers: { "idempotency-key": "auth-matrix-concentration-preview" }, payload: { prepare: true } },
       { method: "DELETE", url: `/api/v1/actors/${authMatrixDeleteActor.id}` },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/items" },
@@ -13196,6 +13198,7 @@ describe("api", () => {
       ["PATCH /api/v1/chat/messages/{messageId}/moderation", 200],
       ["POST /api/v1/campaigns/{campaignId}/combats/start", 409],
       ["POST /api/v1/combats/{combatId}/initiative/roll-npcs", 400],
+      ["POST /api/v1/actors/{actorId}/art", 400], // The sample file is not a picture.
       ["POST /api/v1/combats/{combatId}/end-turn", 409], // An earlier request in this matrix ended the fight.
       ["POST /api/v1/combats/{combatId}/monster-pilot", 409],
       ["POST /api/v1/proposals/{proposalId}/apply", 409],

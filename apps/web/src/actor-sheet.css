@@ -68,6 +68,21 @@
   object-fit: cover;
   border-radius: inherit;
 }
+/* The portrait on a sheet is the way in. */
+.actor-portrait-edit { position: relative; flex: none; padding: 0; border: 0; border-radius: 50%; background: none; color: inherit; cursor: pointer; }
+.actor-portrait-edit-mark {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--accent-strong);
+}
 .actor-identity-copy { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .actor-identity .section-title,
 .actor-sheet-title .section-title { color: var(--actor-accent, var(--accent-strong)); line-height: 1.2; }

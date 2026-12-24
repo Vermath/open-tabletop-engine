@@ -3596,6 +3596,18 @@ export async function apiUploadAsset(input: { campaignId: string; sceneId?: stri
   return readApiJson<{ asset: MapAsset; scene?: Scene }>(response);
 }
 
+/** Gives a character a picture: a file from this device, one already in the campaign, or none. */
+export async function apiActorArt(actorId: string, picture: File | string | null, options: { idempotencyKey: string; signal?: AbortSignal }) {
+  const file = picture instanceof File ? picture : undefined;
+  const response = await apiFetch(`${baseUrl}/api/v1/actors/${encodeURIComponent(actorId)}/art`, {
+    method: file ? "POST" : "PUT",
+    headers: { ...mutationHeaders(options), ...(file ? { "content-type": assetFileType(file) } : {}), ...(await sessionHeaders()) },
+    body: file ?? JSON.stringify({ imageAssetId: picture }),
+    signal: options.signal
+  });
+  return readApiJson<{ actor: Actor; asset?: MapAsset; tokenCount: number }>(response);
+}
+
 export async function verifyDiceRoll(campaignId: string, rollId: string, signal?: AbortSignal): Promise<DiceRollVerification> {
   return apiGet<DiceRollVerification>(`/api/v1/campaigns/${encodeURIComponent(campaignId)}/rolls/${encodeURIComponent(rollId)}/verify`, { signal });
 }

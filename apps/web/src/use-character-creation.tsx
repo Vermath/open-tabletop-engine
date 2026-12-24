@@ -10,7 +10,8 @@ import { systemEncounterThreatId } from "./system-actions.js";
 import type { CharacterCreateInput, CharacterCreatorRulesPreview, CharacterOriginsInfo, CharacterPreviewInput } from "./character-creator-dialog.js";
 import type { CharacterImportOutcome } from "./character-import-dialog.js";
 import type { CharacterImportDraft } from "@open-tabletop/api-contracts";
-import { DeferredPanel, LazyCharacterCreatorDialog, LazyCharacterImportDialog } from "./deferred-panels.js";
+import type { CharacterArtContext } from "./character-art.js";
+import { DeferredPanel, LazyCharacterArtDialog, LazyCharacterCreatorDialog, LazyCharacterImportDialog } from "./deferred-panels.js";
 import { errorMessage } from "./sheet-format.js";
 import type { ActorRecords } from "./use-actor-records.js";
 import type { RefreshWorkspace, WorkspaceRequests, WorkspaceSelection } from "./use-workspace-requests.js";
@@ -48,6 +49,7 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
   const [importedActor, setImportedActor] = useState<ActorResult>();
   const [createdMonster, setCreatedMonster] = useState<ActorResult>();
   const [characterCreatorOpen, setCharacterCreatorOpen] = useState(false);
+  const [artActorId, setArtActorId] = useState<string>();
   const [plannerKey, setPlannerKey] = useState<string>();
   const [characterOrigins, setCharacterOrigins] = useState<CharacterOriginsInfo | undefined>(undefined);
   const seat = options.deviceSeat;
@@ -153,7 +155,7 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
   }
 
   async function createCharacterFromCreator(template: CharacterTemplateInfo, input: CharacterCreateInput,
-    attempt: Pick<CollectionCreation, "idempotencyKey" | "replayOnly">, sourcePlanId?: string, onAccepted?: () => boolean) {
+    attempt: Pick<CollectionCreation, "idempotencyKey" | "replayOnly">, sourcePlanId?: string, onAccepted?: () => boolean, dress?: (actor: Actor) => void) {
     const request = currentWorkspaceRequestIdentity();
     if (request.campaignId !== campaignId || request.userId !== currentUserId) throw new Error("The table changed. Reopen the creator.");
     if (plannerKey && (!gm || !sourcePlanId || plannerKey !== planKey)) throw new Error("Reopen character plans to review this choice.");
@@ -168,6 +170,7 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
     // Even when quota prevented saving the larger pending record, retire the
     // bound draft as soon as the host confirms creation, before the next read.
     const cleared = onAccepted?.();
+    dress?.(created.actor);
     if (!workspaceIdentityIsCurrent(request)) return;
     const successStatus = `${created.actor.name} joined the party` +
       (cleared === false ? ". Check the party before using any remaining browser draft" : "");
@@ -252,9 +255,13 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
     await quickCreate(system.id, "monsters", { threatId: systemEncounterThreatId(system.id) });
   }
 
-  function renderCharacterDialogs() {
+  function renderCharacterDialogs(art?: CharacterArtContext) {
+    const artActor = art && snapshot.actors.find((actor) => actor.id === artActorId && actor.campaignId === campaignId);
     return (
       <>
+        {artActor && <DeferredPanel label={t("character picture")}>
+          <LazyCharacterArtDialog key={artActor.id} context={art} actor={artActor} onClose={() => setArtActorId(undefined)} />
+        </DeferredPanel>}
         {characterCreatorOpen && (!plannerKey || plannerKey === planKey) && (
           <DeferredPanel label={t("character creator")}>
             <LazyCharacterCreatorDialog
@@ -268,6 +275,7 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
               members={snapshot.members}
               currentUserId={currentUserId}
               onClose={() => setCharacterCreatorOpen(false)}
+              art={art}
               onCreate={createCharacterFromCreator}
               onPreview={characterOrigins ? previewCharacterFromCreator : undefined}
               onRollScores={characterOrigins && options.deviceSeat?.permissions.includes("dice.roll") ? rollAbilityScores : undefined}
@@ -297,6 +305,6 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
   return {
     importedActor: currentActor(importedActor), createdMonster: currentActor(createdMonster),
     setCharacterCreatorOpen, setCharacterImportOpen, openCharacterCreator, planLauncher, planButton,
-    createCharacterFromTemplate, createSystemMonster, renderCharacterDialogs
+    createCharacterFromTemplate, createSystemMonster, renderCharacterDialogs, openArt: (actor: Actor) => setArtActorId(actor.id)
   };
 }

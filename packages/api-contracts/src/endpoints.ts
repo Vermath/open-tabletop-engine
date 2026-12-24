@@ -262,6 +262,8 @@ export const endpointSpecs = [
   ["POST", "/api/v1/campaigns/{campaignId}/actors"],
   ["GET", "/api/v1/actors/{actorId}"],
   ["PATCH", "/api/v1/actors/{actorId}"],
+  ["POST", "/api/v1/actors/{actorId}/art"],
+  ["PUT", "/api/v1/actors/{actorId}/art"],
   ["POST", "/api/v1/actors/{actorId}/concentration/end"],
   ["DELETE", "/api/v1/actors/{actorId}"],
   ["GET", "/api/v1/campaigns/{campaignId}/actors/{actorId}/calculation-overrides"],

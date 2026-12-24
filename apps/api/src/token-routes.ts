@@ -108,7 +108,8 @@ export function registerTokenRoutes(
       ...(request.body.visionCone !== undefined ? { visionCone: request.body.visionCone } : {}),
       ...(request.body.lamp ? { lamp: { ...request.body.lamp } } : {}),
       disposition: request.body.disposition ?? "neutral",
-      imageAssetId: request.body.imageAssetId,
+      // A character already has a face. Their token should show it.
+      imageAssetId: request.body.imageAssetId ?? (validTokenArt(store, userId, campaignId, linkedActor?.imageAssetId) ? linkedActor?.imageAssetId : undefined),
       ownerUserIds: defaultOwnerUserIds,
       notes: "",
       conditions: [],

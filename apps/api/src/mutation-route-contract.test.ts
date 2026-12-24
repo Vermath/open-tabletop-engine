@@ -151,6 +151,12 @@ const SPECIALIZED_ROUTE_EVIDENCE: ReadonlyArray<{ pattern: RegExp; helper?: stri
     evidence: ["idempotency-key", "requireExpectedRevision"]
   },
   {
+    // A picture touches nothing the rules use, so damage taken meanwhile never blocks it. The last picture wins.
+    pattern: /^(?:POST|PUT) \/api\/v1\/actors\/:actorId\/art$/,
+    helper: "artist",
+    evidence: ["canUpdateActorForUser", "idempotency-key"]
+  },
+  {
     // A hit or a condition never makes ending a turn stale. Only a different turn does.
     pattern: /^POST \/api\/v1\/combats\/:combatId\/end-turn$/,
     evidence: ["idempotency-key", "expectedCombatantId", "current?.id !== expected"]
@@ -252,7 +258,7 @@ describe("non-AI mutation route contract", () => {
   const centralDescriptors = extractCentralGuardDescriptors(readFileSync(new URL("./request-durability.ts", import.meta.url), "utf8"));
 
   it("keeps the current mutation inventory explicit and classified", () => {
-    expect(routes).toHaveLength(303);
+    expect(routes).toHaveLength(305);
     for (const { name, mutations } of routeSources) {
       expect(routes.filter((route) => route.sourceName === name), name).toHaveLength(mutations);
     }

@@ -15,6 +15,7 @@ const inventory = {
   "campaign-member-routes.ts": [4, 6],
   "campaign-routes.ts": [8, 7],
   "combat-routes.ts": [2, 17],
+  "character-art-routes.ts": [0, 2],
   "combat-turn.ts": [0, 1],
   "monster-pilot.ts": [0, 1],
   "content-import-routes.ts": [2, 5],

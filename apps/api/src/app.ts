@@ -146,6 +146,7 @@ import { registerSceneDelegationRoutes } from "./scene-delegation-routes.js";
 import { exceedsSceneVisionBudget, SceneVisionBudgetError } from "./scene-vision-budget.js";
 import { registerUniversalVttImportRoute } from "./universal-vtt-import.js";
 import { registerPageClipRoutes } from "./page-clip-routes.js";
+import { registerCharacterArtRoutes } from "./character-art-routes.js";
 import { registerLibraryCopyRoutes } from "./library-copy-routes.js";
 import type { ImageImportDependencies } from "./asset-upload.js";
 import { registerAreaSpellRoutes } from "./area-spell-routes.js";
@@ -1173,6 +1174,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   };
   registerUniversalVttImportRoute(app, imageImports);
   registerPageClipRoutes(app, imageImports);
+  registerCharacterArtRoutes(app, imageImports);
   registerLibraryCopyRoutes(app, imageImports);
 
   registerSceneDelegationRoutes(app, {

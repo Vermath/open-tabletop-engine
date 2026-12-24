@@ -267,6 +267,37 @@ export const tableOperations: Record<string, Partial<OpenApiOperation>> = {
       ),
     },
   },
+  "POST /api/v1/actors/{actorId}/art": {
+    description: "Uploads a picture for a character. It appears on the sheet and on every token that has no picture of its own.",
+    parameters: [{ name: "Idempotency-Key", in: "header", required: true, schema: { type: "string", minLength: 1 } }],
+    requestBody: {
+      required: true,
+      description: "Raw picture bytes. Pictures are turned upright, scaled to 1024 pixels and stripped of metadata.",
+      content: Object.fromEntries(["image/png", "image/jpeg", "image/webp", "image/gif"].map((type) => [type, { schema: { type: "string", format: "binary" } }])),
+    },
+    responses: {
+      "200": jsonResponse("The character wearing the picture, and how many of its tokens changed", {
+        type: "object", required: ["actor", "tokenCount"],
+        properties: { actor: schemaRef("Actor"), asset: schemaRef("MapAsset"), tokenCount: { type: "integer", minimum: 0 } },
+      }),
+      "403": jsonResponse("This is not your character", schemaRef("ErrorResponse")),
+    },
+  },
+  "PUT /api/v1/actors/{actorId}/art": {
+    description: "Gives a character a picture that is already in the campaign, or takes its picture away with null.",
+    parameters: [{ name: "Idempotency-Key", in: "header", required: true, schema: { type: "string", minLength: 1 } }],
+    requestBody: jsonRequestBody({
+      type: "object", additionalProperties: false, required: ["imageAssetId"],
+      properties: { imageAssetId: { type: ["string", "null"], minLength: 1 } },
+    }),
+    responses: {
+      "200": jsonResponse("The character wearing the picture, and how many of its tokens changed", {
+        type: "object", required: ["actor", "tokenCount"],
+        properties: { actor: schemaRef("Actor"), asset: schemaRef("MapAsset"), tokenCount: { type: "integer", minimum: 0 } },
+      }),
+      "403": jsonResponse("This is not your character", schemaRef("ErrorResponse")),
+    },
+  },
   "PATCH /api/v1/actors/{actorId}": {
     requestBody: jsonRequestBody(schemaRef("ActorPatchRequest")),
     responses: {

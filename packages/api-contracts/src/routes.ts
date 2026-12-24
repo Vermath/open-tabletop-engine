@@ -258,6 +258,7 @@ export const routes = {
   actors: (campaignId: string) =>
     `/api/v1/campaigns/${pathPart(campaignId)}/actors`,
   actor: (actorId: string) => `/api/v1/actors/${pathPart(actorId)}`,
+  actorArt: (actorId: string) => `/api/v1/actors/${pathPart(actorId)}/art`,
   actorCalculationOverrides: (campaignId: string, actorId: string) =>
     `/api/v1/campaigns/${pathPart(campaignId)}/actors/${pathPart(actorId)}/calculation-overrides`,
   calculationOverrideClear: (overrideId: string) =>
