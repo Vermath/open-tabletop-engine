@@ -6,7 +6,7 @@ import {
   type EngineEvent, type Item, nowIso,
 } from "@open-tabletop/core";
 import {
-  combatEnvironmentMechanicDue, DND_5E_SRD_SYSTEM_ID, dnd5eSrdCompendiumEntry, evaluateDnd5eSrdEffectSchedules,
+  combatEnvironmentMechanicDue, DND_5E_SRD_SYSTEM_ID, dnd5eSrdActionItem, dnd5eSrdCompendiumEntry, evaluateDnd5eSrdEffectSchedules,
   previewDnd5eSrdSpellHelper,
 } from "@open-tabletop/system-sdk";
 import type { FastifyInstance } from "fastify";
@@ -30,12 +30,13 @@ import {
   dndCharacterApprovalConflict, type DndCombatTurnProgression, isForwardCombatTurnProgression, previewDndCombatTurnProgression,
   requireCombatMechanicMutationGuard, syncCombatantToActorSheet, validateCombatantSurpriseInputs,
 } from "./combat-rules.js";
-import { observeZoneTurnEnd } from "./combat-zone-observation.js";
+import { observeZoneTurnEnd, observeZoneTurnStart } from "./combat-zone-observation.js";
 import { dndCharacterIsApproved } from "./dnd-character-review.js";
 import { type LegendaryInput, planLegendaryUse } from "./dnd-legendary-combat.js";
 import { checkMonsterRecharge } from "./dnd-monster-recharge.js";
 import { rewardedData } from "./encounter-reward-plan.js";
 import { type ListPaginationQuery, normalizeListPagination, paginateList } from "./list-pagination.js";
+import { actionMoment, momentViewers, type ShowMoment } from "./map-moments.js";
 import { applyPendingCombatAction } from "./pending-combat-action.js";
 import { dndRulesMutationUndoDescriptor, rememberRulesMutation, settleCombatActions } from "./recent-history.js";
 import { requireCampaignPermission, requireCampaignPermissionForUser, requireUser } from "./request-access.js";
@@ -55,6 +56,7 @@ import type { RulesTokenVisibility } from "./rules-review-seat.js";
 import { createCreatureSight } from "./scene-sight.js";
 import { appendServerAuditLog } from "./server-audit.js";
 import { hashStableJson, stableJson } from "./stable-json.js";
+import { spendAttackRiders } from "./spell-aftermath.js";
 import type { StateStore } from "./store.js";
 import { defenseParticipantsCurrent } from "./strike-defense.js";
 import { dispatchResolvedAction, dispatchRuleTurn, reactionSpellEvents } from "./table-rule-actions.js";
@@ -64,12 +66,13 @@ import { pendingWeaponTargetConflict } from "./weapon-targeting.js";
 export interface CombatRouteDependencies {
   store: StateStore;
   broadcast: (event: EngineEvent, options?: EngineEventDispatchOptions) => void;
+  showMoment: ShowMoment;
   sightForRequest: () => { sight: ReturnType<typeof createCreatureSight>; visible: RulesTokenVisibility };
 }
 
 export function registerCombatRoutes(
   app: FastifyInstance,
-  { store, broadcast, sightForRequest }: CombatRouteDependencies,
+  { store, broadcast, showMoment, sightForRequest }: CombatRouteDependencies,
 ): void {
   app.get<{ Params: { campaignId: string } }>("/api/v1/campaigns/:campaignId/combats", async (request, reply) => {
     const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "campaign.read");
@@ -180,11 +183,15 @@ export function registerCombatRoutes(
     if (changedPath) return conflict(reply, changedPath);
     const applied = applyPendingCombatAction(store, userId, combat, action);
     if ("error" in applied) return applied.conflict ? conflict(reply, applied.error) : badRequest(reply, applied.error);
+    const riders = isRulesActionResolutionResult(action.resolution)
+      ? spendAttackRiders(store, combat.campaignId, action.resolution.action.metadata, action.targetActorIds) : undefined;
+    for (const actor of riders?.actors ?? []) if (!applied.updatedActors.includes(actor)) applied.updatedActors.push(actor);
     for (const root of actorRoots) root.afterRevision = store.state.actors.find((candidate) => candidate.id === root.actorId)!.updatedAt;
     for (const root of itemRoots) root.afterRevision = store.state.items.find((candidate) => candidate.id === root.itemId)!.updatedAt;
     const mutation = rememberRulesMutation(store.state, {
       campaignId: combat.campaignId, kind: "action", preparedPreviewKey: action.preparedPreviewKey, committedByUserId: userId,
       roots: { actors: actorRoots, items: itemRoots, combat: { combatId: combat.id, before: combatBefore, afterRevision: combat.updatedAt } },
+      ...(riders?.spent.length && { spentRiders: riders.spent }),
     });
     appendServerAuditLog(store, userId, { campaignId: combat.campaignId, action: "dnd.rulesMutationCommitted", targetType: "combat", targetId: combat.id, after: { rulesMutationId: mutation.id, preparedPreviewKey: mutation.preparedPreviewKey, actionId: action.id, ...(action.continuationId ? { continuationId: action.continuationId } : {}), ...(action.criticalOutcomes?.length ? { criticalOutcomes: action.criticalOutcomes } : {}) } });
     const source = store.state.actors.find((row) => row.campaignId === combat.campaignId && row.id === action.actorId);
@@ -193,6 +200,11 @@ export function registerCombatRoutes(
       const reactions = action.defense?.choice === "shield" && typeof defenseRollId === "string"
         ? reactionSpellEvents(combat.campaignId, mutation.id, action.defense.actorId, action.defense.actorId, "Shield", defenseRollId)
         : [];
+      showMoment(actionMoment(store, {
+        campaignId: combat.campaignId, source, targetActorIds: action.targetActorIds, resolution: action.resolution,
+        item: dnd5eSrdActionItem(source, actorItems(store, source), action.resolution.rollId),
+        viewers: momentViewers(store, combat.campaignId, action.requestedByUserId, action.rolls[0]?.visibility),
+      }));
       dispatchResolvedAction({ store, broadcast }, { source, eventId: mutation.id, targetActorIds: action.targetActorIds, resolution: action.resolution }, reactions);
     }
     settleCombatActions(combat);
@@ -491,7 +503,10 @@ export function registerCombatRoutes(
     if (forwardTurnProgression || combatantsChanged || !combat.active) expireRuleModifiers(
       { store, broadcast }, combat, forwardTurnProgression ? { round: previousRound, actorId: previousActorId } : undefined,
     );
-    if (forwardTurnProgression) observeZoneTurnEnd(store, combat, previousRound, previousCombatant);
+    if (forwardTurnProgression) {
+      observeZoneTurnEnd(store, combat, previousRound, previousCombatant);
+      observeZoneTurnStart(store, combat);
+    }
     dispatchRuleTurn({ store, broadcast }, combat, wasActive ? { round: previousRound, actorId: previousActorId, advanced: forwardTurnProgression } : undefined);
     appendServerAuditLog(store, userId, { campaignId: combat.campaignId, action: combat.active ? (combat.round !== previousRound ? "combat.roundAdvanced" : "combat.updated") : "combat.ended", targetType: "combat", targetId: combat.id, before, after: { ...combatAuditSummary(combat), ...(rulesProgression ? { rulesProgression: { phases: rulesProgression.results.map((result) => result.phase), actorIds: updatedActors.map((actor) => actor.id), eventIds: rulesProgression.results.flatMap((result) => result.events.map((event) => event.id)) } } : {}) } });
     store.save();

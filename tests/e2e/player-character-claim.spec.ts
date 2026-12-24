@@ -33,7 +33,7 @@ test("an invited player claims a GM-prepared character, reconnects to its token 
     await expect(manage.getByRole("button", { name: "Withdraw " + name, exact: true })).toBeVisible();
     await manage.getByRole("textbox", { name: "Invite email", exact: true }).fill(email);
     await manage.getByRole("combobox", { name: "Invite role" }).selectOption("player");
-    await manage.getByRole("button", { name: "Invite", exact: true }).click();
+    await manage.getByRole("button", { name: "Create invite link" }).click();
     const invite = await manage.locator('input[aria-label="Invite token"][readonly]').inputValue();
 
     const player = await context.newPage();

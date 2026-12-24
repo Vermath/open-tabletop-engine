@@ -1,67 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
-import { castFitsScene, type MapCast, type Scene, type VisionPoint } from "@open-tabletop/core";
+import type { Scene, VisionPoint } from "@open-tabletop/core";
 import { SharedSpotlight } from "./map-views.js";
 import { scenePointFromClient } from "./board-geometry.js";
-import { castColors, castSeed, paintSpell } from "./spell-painter.js";
+import { castColors } from "./moment-colors.js";
 import type { Aim, TableSignals } from "./table-signals.js";
 
 type Board = Pick<Scene, "id" | "width" | "height" | "gridSize">;
-interface Cast { signal: MapCast; seed: number; start: number }
-
-function subscribeToCasts(table: TableSignals, canvas: HTMLCanvasElement, board: Board, still: boolean) {
-  const duration = still ? 2000 : 1450;
-  let casts: Cast[] = [];
-  let frame: number | undefined;
-  let timeout: number | undefined;
-  function clear() {
-    casts = [];
-    if (frame !== undefined) cancelAnimationFrame(frame);
-    if (timeout !== undefined) window.clearTimeout(timeout);
-    frame = timeout = undefined;
-    canvas.width = canvas.height = 1;
-    delete canvas.dataset.cast;
-  }
-  function draw() {
-    frame = undefined;
-    const now = performance.now();
-    casts = casts.filter(({ start }) => now - start < duration);
-    const last = casts.at(-1);
-    if (!last || document.hidden || !canvas.clientWidth || !canvas.clientHeight) return clear();
-    const scale = Math.min(2, window.devicePixelRatio || 1, 2048 / Math.max(canvas.clientWidth, canvas.clientHeight));
-    const width = Math.max(1, Math.round(canvas.clientWidth * scale));
-    const height = Math.max(1, Math.round(canvas.clientHeight * scale));
-    if (canvas.width !== width) canvas.width = width;
-    if (canvas.height !== height) canvas.height = height;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return clear();
-    ctx.setTransform(width / board.width, 0, 0, height / board.height, 0, 0);
-    ctx.clearRect(0, 0, board.width, board.height);
-    const pixel = board.width / canvas.clientWidth;
-    const size = Math.min(102 * pixel, Math.max(36 * pixel, board.gridSize * 1.5));
-    for (const { signal, seed, start } of casts) {
-      paintSpell(ctx, signal, seed, still ? .55 : (now - start) / duration, size);
-    }
-    canvas.dataset.cast = last.signal.effect;
-    if (!still) frame = requestAnimationFrame(draw);
-    else {
-      if (timeout !== undefined) window.clearTimeout(timeout);
-      timeout = window.setTimeout(draw, Math.ceil(duration + casts[0]!.start - now));
-    }
-  }
-  const unsubscribe = table.subscribe((event) => {
-    if (!event) return clear();
-    if (event.signal.kind !== "effect" || !castFitsScene(event.signal, board)) return;
-    casts = [...casts.slice(-3), { signal: event.signal, seed: castSeed(event.id), start: performance.now() }];
-    if (frame === undefined) draw();
-  });
-  document.addEventListener("visibilitychange", clear);
-  return () => {
-    unsubscribe();
-    document.removeEventListener("visibilitychange", clear);
-    clear();
-  };
-}
 
 function CastTarget({ table, board, aim }: { table: TableSignals; board: Board; aim: Aim }) {
   const spotlight = aim.effect === "spotlight";
@@ -163,7 +108,13 @@ export function MapEffects({ table, scene, still }: { table: TableSignals; scene
   const { aim } = useSyncExternalStore(table.observe, table.state, table.state);
   const { id, width, height, gridSize } = scene;
   useEffect(() => {
-    if (ref.current) return subscribeToCasts(table, ref.current, { id, width, height, gridSize }, still);
+    // The painters arrive just after the map. Without them the table still plays, only plainer.
+    let stop: (() => void) | undefined;
+    let left = false;
+    void import("./map-effects-canvas.js").then(({ subscribeToCasts }) => {
+      if (!left && ref.current) stop = subscribeToCasts(table, ref.current, { id, width, height, gridSize }, still);
+    }, () => undefined);
+    return () => { left = true; stop?.(); };
   }, [table, id, width, height, gridSize, still]);
   return <>
     <canvas className="signal-layer" width={1} height={1} ref={ref} aria-hidden="true" data-still={still || undefined}/>

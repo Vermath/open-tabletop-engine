@@ -26,6 +26,15 @@ function spell(id: string, data: Record<string, unknown> = {}): Item {
 }
 const healing = spell("healing-word");
 const action = "spell-healing-word-healing";
+it("strikes with a weapon that is already out for free, at the level that called it up", () => {
+  const weapon = { ...healing, id: "blade", data: { compendiumId: "spiritual-weapon", level: 2, prepared: true, concentration: true } };
+  const held = { ...actor, data: { ...actor.data, rulesEngine: { concentration: { rollId: "spell-blade-attack", castLevel: 4 } } } };
+  expect(actorActionResourcePlan(held, [weapon], "spell-blade-attack", true, "2")).toEqual({
+    input: { spellSlotLevel: 4 }, control: { kind: "fixed", label: "Level 4 · already out · no slot" },
+  });
+  expect(actorActionResourcePlan(actor, [weapon], "spell-blade-attack", true).control?.kind).toBe("cast");
+});
+
 const cast = (value?: string, consume = true) => actorActionResourcePlan(actor, [healing], action, consume, value);
 const render = (plan: ActorResourcePlan, consume = true) =>
   renderToStaticMarkup(<ActorActionCost plan={plan} consume={consume} disabled={false} onChange={vi.fn()} />);

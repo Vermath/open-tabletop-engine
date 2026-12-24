@@ -108,6 +108,7 @@ import { PRESENTATION_TTL_MS, type RealtimePresentation } from "@open-tabletop/c
 import { RealtimeHub, type RealtimeClient } from "./realtime.js";
 import { TableCalls } from "./table-calls.js";
 import { tableCallConfig } from "./table-call-config.js";
+import { deliverMoment, freezeMoment, type ShowMoment } from "./map-moments.js";
 import { receiveTableSignal } from "./table-signals.js";
 import { createRequestLoggerOptions, type RequestLogStream } from "./request-logging.js";
 import { FileStateStore, MemoryStateStore, claimFreshDemoState, demoSeedEnabled, type StateStore } from "./store.js";
@@ -187,9 +188,10 @@ import {
 import { normalizeTokenLayerPatch, tokenLayer } from "./request-patches.js";
 import {
   canMoveToken, canReadHiddenTokens, createCreatureSight, createSceneReadCache, createTokenVisibilityCache, detectionOwnerSight,
-  isTokenVisibleToUser, mapCastAudience, movementContextForUser, type TokenVisibilityCache, visibleTokensForUser,
+  isTokenVisibleToUser, mapCastAudience, type TokenVisibilityCache, visibleTokensForUser,
   visionSnapshotForUser,
 } from "./scene-sight.js";
+import { movementContextForUser } from "./movement-context.js";
 import { canReadAssetRecord, persistUploadedMapAsset, reusableUploadedAsset, validTokenArt } from "./asset-records.js";
 import {
   activateSceneForCampaignSession, captureSceneEditSnapshot, projectSceneResponseForUser, reviewArchiveScenes,
@@ -471,11 +473,13 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     let settled = false;
     let inheritedEvents: BufferedEngineEvent[] = [];
     let committedEvents: BufferedEngineEvent[] = [];
+    let inheritedMoments: MutationEventScope["moments"] = [];
     const dispatches: PreparedCampaignWebhookDispatch[] = [];
     const scope: MutationEventScope = {
       request,
       active: true,
       events: [],
+      moments: [],
       manual: [],
       fork: () => createMutationEventScope(request, scope),
       prepare: () => {
@@ -485,6 +489,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         // Preserve earlier checkpoint events until this phase actually commits.
         // Removing exact identities cannot erase a concurrent producer's events.
         inheritedEvents = parent?.events.slice() ?? [];
+        inheritedMoments = parent?.moments.slice() ?? [];
         const events = [...inheritedEvents, ...scope.events];
         committedEvents = events.map(({ event, ...options }) => ({ event: sequenceAuthoritativeEvent(event), ...options }));
         dispatches.push(...scope.manual.splice(0));
@@ -503,6 +508,14 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
           parent.events = parent.events.filter((event) => !committed.has(event));
         }
         scope.events.length = 0;
+        if (parent) parent.moments = parent.moments.filter((moment) => !inheritedMoments.includes(moment));
+        for (const show of [...inheritedMoments, ...scope.moments.splice(0)]) {
+          try {
+            show();
+          } catch (error) {
+            app.log.error(error, "Map animation failed");
+          }
+        }
         // Transport failures cannot roll back a committed mutation or make its
         // idempotency key execute twice.
         for (const dispatch of dispatches) scheduleWebhookDispatch(dispatch);
@@ -520,6 +533,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         scope.active = false;
         pendingWebhookDeliveryCount = Math.max(0, pendingWebhookDeliveryCount - [...dispatches, ...scope.manual].reduce((sum, dispatch) => sum + dispatch.deliveries.length, 0));
         scope.events.length = 0;
+        scope.moments.length = 0;
         scope.manual.length = 0;
       },
     };
@@ -617,6 +631,14 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       throw error;
     }
     scope.publish();
+  };
+  const showMoment: ShowMoment = (draft) => {
+    const frozen = draft && freezeMoment(store, draft);
+    if (!frozen) return;
+    const show = () => deliverMoment(hub, store, frozen, (seat) => realtimeClientAuthorizationIsCurrent(store, seat));
+    const scope = mutationEventScopes.getStore();
+    if (scope?.active) scope.moments.push(show);
+    else show();
   };
   const broadcastAiThreadState = (thread: AiThread, type: "ai.thread.started" | "ai.thread.updated") => {
     const visibility = aiThreadVisibility(thread);
@@ -1093,9 +1115,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const visible: RulesTokenVisibility = (source, viewer, table, token) => isTokenVisibleToUser(source, viewer, table, token, undefined, cache);
     return { sight: createCreatureSight(store, cache), visible };
   }
-  registerAreaSpellRoutes(app, { store, broadcast, currentUserId, requireCampaignPermission, sightForRequest });
-  registerCombatZoneRoutes(app, { store, broadcast, currentUserId, requireCampaignPermission });
-  registerOpportunityAttackRoutes(app, { store, broadcast, currentUserId, requireCampaignPermission, sightForRequest, canMoveToken, movementContextForUser });
+  registerAreaSpellRoutes(app, { store, broadcast, showMoment, currentUserId, requireCampaignPermission, sightForRequest });
+  registerCombatZoneRoutes(app, { store, broadcast, showMoment, currentUserId, requireCampaignPermission });
+  registerOpportunityAttackRoutes(app, { store, broadcast, showMoment, currentUserId, requireCampaignPermission, sightForRequest, canMoveToken, movementContextForUser });
   registerPartyRollRoutes(app, {
     store, broadcast, nextRevisionTimestamp,
     requirePermission: (reply, headers, campaignId, permission) => requireCampaignPermission(store, reply, headers, campaignId, permission),
@@ -1337,7 +1359,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
 
   registerEncounterRoutes(app, contentRoutes);
 
-  registerCombatRoutes(app, { store, broadcast, sightForRequest });
+  registerCombatRoutes(app, { store, broadcast, showMoment, sightForRequest });
 
   registerProposalRoutes(app, { store, broadcast, pluginRegistry, assetStorage, uploadDir });
 
@@ -1655,7 +1677,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
 
   registerActorRulesRoutes(app, { store, broadcast });
 
-  registerActorRollRoutes(app, { store, broadcast, sightForRequest });
+  registerActorRollRoutes(app, { store, broadcast, showMoment, sightForRequest });
 
   registerSystemInstallRoutes(app, { store, requireCampaignPermission, requireServerAdmin: adminRoutes.requireServerAdmin });
 

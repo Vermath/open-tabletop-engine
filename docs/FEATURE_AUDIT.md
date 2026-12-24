@@ -9,7 +9,7 @@ The July sections below are historical records of earlier revisions. These areas
 | Token groups | One command checks every token's permission and moves all or none. |
 | Critical hits and recovery | The critical result reaches damage. Healing from 0 HP restores the combatant. |
 | Combat panel | The GM can apply damage, healing and temporary HP, and add or remove combatants. |
-| Spells | [Reviewed casting](api/live-spells.md) covers healing, automatic damage, conditions and area saves. Terrain and unusual effects stay with the GM. |
+| Spells | [Reviewed casting](api/live-spells.md) covers healing, automatic damage, conditions and area saves. [Lingering areas](api/area-spells.md#spells-that-stay-on-the-map), pushes, short teleports and simple summons also run on the map. Illusions and judgment calls stay with the GM. |
 | Dice | Reviewed rolls are held until used, and the GM can see [unused reviews](api/dice-fairness.md). |
 | Chat and handouts | Whispers, illustrated handouts, notes and drafts are recoverable. |
 | Remote play | Shared tables [keep their address](deployment/desktop-hosting.md) through disconnects and restarts. Expired tables are deleted. |

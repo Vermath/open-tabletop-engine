@@ -1,4 +1,5 @@
 import type { AreaSpell } from "@open-tabletop/api-contracts";
+import { dnd5eSpellUsesAttack } from "@open-tabletop/api-contracts/dnd-spells";
 import "./launcher.css";
 import { areaSpellProfile, type Item } from "@open-tabletop/core";
 import { Crosshair, Shield, WandSparkles } from "lucide-react";
@@ -16,6 +17,12 @@ export const SpellTable = createContext<{
   replies: number;
   open(spell?: SpellLaunch): void;
 } | undefined>(undefined);
+
+/** The sheet action that a map cast stands in for. Webs and teleports have an
+ * effect but nothing to roll. */
+export function mapSpellRollId(item: Item): string {
+  return "spell-" + item.id + (dnd5eSpellUsesAttack(item.data) ? "-attack" : areaSpellProfile(item)?.harmless ? "-effect" : "-damage");
+}
 
 /** The normal action still rolls against a single target. Only the dedicated
  * map workflow asks the GM to review a whole cast and spend its resources. */

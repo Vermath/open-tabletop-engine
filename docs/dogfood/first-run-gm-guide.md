@@ -36,7 +36,7 @@ If **Campaign** is unavailable, ask the server administrator to confirm your wor
 
 ## Invite one player
 
-Select the campaign, then open **Manage → People → Invite someone**. Enter the player's email, select **Player**, choose **Invite**, then **Copy link**. Share the link yourself and ask the player to complete **Accept Invite**. Create a separate invitation for each player.
+Select the campaign, then open **Manage → People → Invite someone**. Choose **Player** and **Create invite link**, then **Copy link**. Send it yourself in a text or chat, because the app doesn’t email it, and ask the player to complete **Accept Invite**. Create a separate invitation for each player.
 
 Check that the player appears in the campaign members list. The [invite and session guide](./invite-session-guide.md) covers [replacing a lost starter invite](./invite-session-guide.md#replace-a-lost-starter-invite), existing accounts, desktop sharing, expired invites, and returning to the table.
 

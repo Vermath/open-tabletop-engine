@@ -20,9 +20,56 @@ const cues: Record<InterfaceCue, readonly (readonly [frequency: number, delay: n
   healed: [[494, 0, 0.12], [622, 0.07, 0.24]],
 };
 
+/** One layer of a map sound. Noise gives a whoosh or a crackle, a tone gives it a body. */
+export interface SoundLayer { wave: OscillatorType | "noise"; from: number; to: number; at: number; lasts: number; level: number }
+
+function noise(audio: AudioContext, seconds: number) {
+  const buffer = audio.createBuffer(1, Math.max(1, Math.ceil(audio.sampleRate * seconds)), audio.sampleRate);
+  const samples = buffer.getChannelData(0);
+  for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+  const source = audio.createBufferSource();
+  source.buffer = buffer;
+  return source;
+}
+
 export function createInterfaceSoundPlayer(createContext: () => AudioContext) {
   let context: AudioContext | undefined;
   return {
+    layers(layers: readonly SoundLayer[], volume: number) {
+      if (volume <= 0 || !layers.length) return;
+      context ??= createContext();
+      const audio = context;
+      void audio.resume().catch(() => undefined);
+      for (const { wave, from, to, at: delay, lasts, level } of layers) {
+        const at = audio.currentTime + 0.01 + delay;
+        const gain = audio.createGain();
+        gain.gain.setValueAtTime(0.0001, at);
+        gain.gain.exponentialRampToValueAtTime(Math.max(0.0001, volume * 0.13 * level), at + Math.min(0.02, lasts / 3));
+        gain.gain.exponentialRampToValueAtTime(0.0001, at + lasts);
+        gain.connect(audio.destination);
+        let source: AudioScheduledSourceNode;
+        let filter: BiquadFilterNode | undefined;
+        if (wave === "noise") {
+          filter = audio.createBiquadFilter();
+          filter.type = "bandpass";
+          filter.Q.value = 0.9;
+          filter.frequency.setValueAtTime(from, at);
+          filter.frequency.exponentialRampToValueAtTime(to, at + lasts);
+          source = noise(audio, lasts);
+          source.connect(filter).connect(gain);
+        } else {
+          const oscillator = audio.createOscillator();
+          oscillator.type = wave;
+          oscillator.frequency.setValueAtTime(from, at);
+          oscillator.frequency.exponentialRampToValueAtTime(to, at + lasts);
+          oscillator.connect(gain);
+          source = oscillator;
+        }
+        source.onended = () => { source.disconnect(); filter?.disconnect(); gain.disconnect(); };
+        source.start(at);
+        source.stop(at + lasts);
+      }
+    },
     play(cue: InterfaceCue, volume: number, allowed: boolean) {
       if (!allowed || volume <= 0) return;
       context ??= createContext();
@@ -103,11 +150,12 @@ export function useInterfaceSounds(input: {
       },
     });
   }
-  const play = useRef((cue: InterfaceCue) => {
+  const play = useRef((cue: InterfaceCue | readonly SoundLayer[]) => {
     const { settings, muted, masterVolume } = latest.current;
     if (!settings.enabled || muted || document.hidden || !navigator.userActivation?.hasBeenActive || !window.AudioContext) return;
     player.current ??= createInterfaceSoundPlayer(() => new window.AudioContext());
-    player.current.play(cue, settings.volume * masterVolume, true);
+    if (typeof cue === "string") player.current.play(cue, settings.volume * masterVolume, true);
+    else player.current.layers(cue, settings.volume * masterVolume);
   }).current;
   useEffect(() => () => { player.current?.close(); }, []);
 

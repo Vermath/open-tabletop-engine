@@ -36,6 +36,15 @@ describe("the action bar", () => {
     expect(actions.slice(0, 2).map((action) => action.label)).toEqual(["Longsword", "Scorching Ray"]);
   });
 
+  it("puts up the web itself, not what happens if it burns", () => {
+    const web = { ...sword, id: "itm_web", type: "spell", name: "Web",
+      data: { level: 2, prepared: true, concentration: true, secondaryDamageFormula: "2d4" } } as unknown as Item;
+    const webSheet = { ...sheet, quickRolls: [{ id: "spell-itm_web-secondary-damage", label: "Web Secondary Damage", formula: "2d4" },
+      { id: "spell-itm_web-effect", label: "Web Effect", formula: "0" }, ...sheet.quickRolls] };
+    expect(readyActions(actor, [web], webSheet, true).filter((action) => action.look === "spell"))
+      .toEqual([expect.objectContaining({ rollId: "spell-itm_web-effect", label: "Web", roll: undefined })]);
+  });
+
   it("offers nothing from a sheet that is out of date", () => {
     expect(readyActions(actor, [sword], { ...sheet, actorUpdatedAt: "earlier" }, true)).toEqual([]);
     expect(readyActions(actor, [sword], undefined, true)).toEqual([]);

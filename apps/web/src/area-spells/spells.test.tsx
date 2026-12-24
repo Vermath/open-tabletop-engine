@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { dnd5eSrdCompendiumEntry } from "../../../../packages/system-sdk/src/index.js";
 import { actorActionOptions } from "../actor-sheet-data.js";
 import { aimToken, allocate, allocationTargets } from "./allocation.js";
-import { chosenCounters, isAutomation, replaceTarget, reviewProblem, spellCosts } from "./choices.js";
+import { chosenCounters, isAutomation, lingeringRules, replaceTarget, reviewProblem, spellCosts } from "./choices.js";
 import { AreaSpellLauncher, PendingAreaSpells, SpellTable } from "./launcher.js";
 import { SpellOutcome } from "./outcome.js";
 import { eligibleShields, SpellInvitations } from "./reactions.js";
@@ -133,6 +133,33 @@ describe("tabletop area spells", () => {
     expect(text).toContain("6 fire · resistance → 3");
     expect(text).toContain("Blinded · repeat CON save");
     expect(text).toContain("Track Blinded manually");
+  });
+
+  it("says what a spell that stays will do, and counts who it caught when there is no damage", () => {
+    expect(lingeringRules("web")).toBe("Concentration, up to 1 hour. The GM is asked to resolve it when a creature enters or starts a turn there. The ground inside is difficult terrain.");
+    expect(lingeringRules("spirit-guardians")).toContain("It moves with the caster.");
+    expect(lingeringRules("fireball")).toBeUndefined();
+    const impact = { hpBefore: 40, hpAfter: 40, incoming: 0, damage: 0, absorbed: 0, cover: "none" as const, defense: "normal" };
+    const save = { total: 9, dc: 15, passed: false, formula: "1d20" };
+    const web = { ...review, formula: "0", targets: [target, { ...target, actorId: "off" }, { ...target, actorId: "ooze" }] };
+    const text = renderToStaticMarkup(<SpellOutcome name={s => s} review={web} applied result={{ countered: false, attempts: [], damage: 0, impacts: [
+      { ...impact, actorId: "ward", save, condition: "restrained", note: "Breaks free" },
+      { ...impact, actorId: "off", save: { ...save, total: 18, passed: true } },
+      { ...impact, actorId: "ooze", save, condition: "immune" },
+    ] }} />);
+    expect(text).toContain("1 caught · 2 got away");
+    expect(text).toContain("Breaks free");
+    expect(text).toContain("Immune to the condition");
+    expect(text).not.toMatch(/ HP|incoming/);
+  });
+
+  it("opens spells that only have an effect, with their slots", () => {
+    const button = renderToStaticMarkup(<SpellTable.Provider value={{ pending: 0, replies: 0, open: vi.fn() }}>
+      {["web", "misty-step", "spiritual-weapon"].map(id => <AreaSpellLauncher key={id} item={learn(id)} />)}
+    </SpellTable.Provider>);
+    expect(button.match(/Cast on map/g)).toHaveLength(3);
+    expect(spellCosts(caster, learn("web"), { itemId: "web" }).map(row => row.slot)).toContain(4);
+    expect(reviewProblem({ ...review, formula: "0", targets: [{ ...target, automaticFailure: true }] }, { note: "Table dice" }, "manual")).toBeUndefined();
   });
 
   it("allows a physical zero, honors automatic failures and does not require a damage amount for a stopped cast", () => {

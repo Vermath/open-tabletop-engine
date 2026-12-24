@@ -3239,41 +3239,6 @@ a[href]:focus-visible,
   }
 }
 
-.production-readiness {
-  display: grid;
-  gap: 10px;
-}
-
-.readiness-checklist {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.readiness-check {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: start;
-  gap: 8px;
-  min-width: 0;
-  padding: 9px;
-  border: 1px solid var(--surface-2);
-  border-radius: var(--radius-s);
-  background: var(--surface-0);
-}
-
-.readiness-check strong {
-  color: var(--paper);
-  font-size: var(--type-small);
-}
-
-.readiness-check p {
-  margin: 3px 0 0;
-  overflow-wrap: anywhere;
-  color: var(--muted);
-  font-size: var(--type-small);
-}
-
 .admin-meta,
 .admin-actions {
   display: flex;
@@ -12357,6 +12322,11 @@ a:focus-visible {
   font-size: var(--type-small);
   text-align: center;
 }
+
+.invite-how { margin: 0; color: var(--muted); font-size: var(--type-body); }
+.invite-field { display: grid; gap: 4px; }
+.invite-field > span { color: var(--paper); font-size: var(--type-small); font-weight: 600; }
+.invite-field > span > small { color: var(--muted); font-weight: 400; }
 
 .invite-link-row {
   display: grid;

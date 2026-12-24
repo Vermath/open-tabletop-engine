@@ -1321,6 +1321,12 @@ export interface DndRulesMutation extends Timestamps {
   roots: DndRulesMutationRoots;
   /** Inverse also needs a current, server-only combat zone revision. */
   combatZoneChange?: true;
+  /** Pieces the rules moved. Undo puts each one back unless it has moved since. */
+  tokenMoves?: Array<{ tokenId: ID; x: number; y: number; afterRevision: string }>;
+  /** Saves those moves asked for in areas on the map. Undo withdraws the ones still waiting. */
+  zoneContacts?: Array<{ zoneId: ID; contactIds: ID[]; seen: Array<{ round: number; turn: ID; actorId: ID }> }>;
+  /** One-attack bonuses this attack used up on its targets. Undo gives them back. */
+  spentRiders?: Array<{ actorId: ID; effect: Record<string, unknown> }>;
   /** Private guard for linked automation. A verified inverse can restore a root at a new revision. */
   tableEffects?: { outstanding: number; actors: Array<{ actorId: ID; updatedAt: string }>; combatUpdatedAt?: string };
   undoneAt?: string;

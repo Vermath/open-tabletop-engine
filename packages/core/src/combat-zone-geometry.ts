@@ -1,5 +1,5 @@
 import { templateConePointList, templateTargets } from "./annotation-geometry.js";
-import { estimateSpellCover, moonbeamProfile } from "./area-spell-map.js";
+import { estimateSpellCover, moonbeamProfile } from "./area-spell-profile.js";
 import { checkFire } from "./firing-lines.js";
 import { gridAreaLength, gridPathLength, isProjectedGrid, sceneGridSize } from "./scene-grid.js";
 import { FEET_PER_CELL, segmentIntersectionParameter, tokenElevation } from "./tactical.js";

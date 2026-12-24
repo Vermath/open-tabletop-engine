@@ -203,6 +203,13 @@ export function ControlledCreaturesPanel({ campaignId, currentUserId, actors, it
     return leaders;
   }, [entries]);
 
+  // Start a new companion beside its caster. A position someone has already chosen is left alone.
+  const untouched = Boolean(effectiveHandoff) && draft.tokenX === 0 && draft.tokenY === 0;
+  const beside = untouched && adjacent ? adjacent : undefined;
+  useEffect(() => {
+    if (beside) setDraft((current) => ({ ...current, ...beside }));
+  }, [beside?.sceneId, beside?.tokenX, beside?.tokenY, beside?.tokenSize]);
+
   function updateDraft(patch: Partial<LifecycleDraft>): void {
     setDraft((current) => ({ ...current, ...patch }));
     setPreview(undefined);
@@ -498,7 +505,7 @@ export function ControlledCreaturesPanel({ campaignId, currentUserId, actors, it
         <fieldset disabled={Boolean(pending)}>
           <legend>{forms ? "Review companion" : "Prepare a reviewed lifecycle"}</legend>
           {forms && <CompanionFields forms={forms} draft={draft} change={updateDraft} />}
-          {adjacent && scene && <button className="ghost-button small" type="button" onClick={() => updateDraft(adjacent)}>
+          {adjacent && scene && (adjacent.tokenX !== draft.tokenX || adjacent.tokenY !== draft.tokenY || adjacent.sceneId !== draft.sceneId) && <button className="ghost-button small" type="button" onClick={() => updateDraft(adjacent)}>
             Set position beside {sourceName} on {scene.name}
           </button>}
           {!(requestOnly && effectiveHandoff) && <div className="form-grid two-column">

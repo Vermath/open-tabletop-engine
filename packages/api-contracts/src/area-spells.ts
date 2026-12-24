@@ -14,6 +14,10 @@ export interface AreaSpellAim {
   point: VisionPoint;
   /** Additional impact centers for multi-point spells. */
   morePoints?: VisionPoint[];
+  /** Wall of Fire can close into a ring around the point. */
+  ring?: true;
+  /** Turn the burning side of a wall the other way. */
+  flip?: true;
   slot: AreaSpellSlot;
   /** Ordered allocations for a directed spell. Every token must be visible to the requesting player. */
   assignments?: Array<{ tokenId: ID; expectedUpdatedAt: string; count: number }>;
@@ -84,7 +88,7 @@ export interface AreaSpellTarget {
   clear: number;
   visible: boolean;
   saveFormula?: string;
-  strike?: { count: number; distance: number; ac?: number; formula?: string; immune?: boolean; shielded?: boolean; threatened?: boolean };
+  strike?: { count: number; distance: number; ac?: number; formula?: string; laterFormula?: string; immune?: boolean; shielded?: boolean; threatened?: boolean };
   automaticFailure?: boolean;
   ignoresPartialCover?: boolean;
   evasion?: boolean;
@@ -106,7 +110,11 @@ export interface AreaSpellImpact {
   incoming: number;
   defense: string;
   components?: Array<AreaSpellDamage & { defense: string; adjustedAmount: number }>;
-  condition?: "blinded" | "immune" | "manual";
+  condition?: AreaSpellCondition;
+  /** What else the spell did to this creature, ready to read out. */
+  note?: string;
+  /** Top left corner after a forced move, in scene pixels. */
+  pushed?: { feet: number; x: number; y: number };
   damage: number;
   hpBefore: number;
   hpAfter: number;
@@ -117,6 +125,8 @@ export interface AreaSpellImpact {
   concentration?: AreaSpellCheck;
   linkedActorIds?: ID[];
 }
+
+export type AreaSpellCondition = "blinded" | "restrained" | "prone" | "immune" | "manual";
 
 export type AreaSpellUnit = "attack" | "ray" | "beam" | "dart";
 
@@ -220,6 +230,7 @@ const commonAim = {
 const aim = object({
   ...commonAim, morePoints: { ...array(object({ x: numeric, y: numeric }), 9), minItems: 1 },
   assignments: { ...array(object({ tokenId: id, expectedUpdatedAt: date, count: integer(1, 11) }), 11), minItems: 1 },
+  ring: { const: true }, flip: { const: true },
 }, Object.keys(commonAim));
 const cover = choice("none", "half", "three-quarters", "total");
 const save = choice("success", "failure");
@@ -247,7 +258,8 @@ const impact = object({
   actorId: id, strikeIndex: index, save: check, cover, incoming: numeric, defense: text(80), damage: numeric,
   hpBefore: numeric, hpAfter: numeric, absorbed: numeric, lifeState: text(80), deathSaveFailures: numeric,
   components: array(object({ ...component, adjustedAmount: numeric, defense: text(80) }), 2),
-  condition: choice("blinded", "immune", "manual"),
+  condition: choice("blinded", "restrained", "prone", "immune", "manual"), note: text(300),
+  pushed: object({ feet: numeric, x: numeric, y: numeric }),
   massiveDamage: flag, concentration: check, linkedActorIds: { type: "array", items: id },
 }, ["actorId", "cover", "incoming", "defense", "damage", "hpBefore", "hpAfter", "absorbed"]);
 const result = object({
@@ -264,7 +276,7 @@ const review = {
   targets: array(object({
     actorId: id, tokenId: id, cover, clear: integer(0, 5), visible: flag,
     saveFormula: text(512), automaticFailure: flag, ignoresPartialCover: flag, evasion: flag, sculpt: flag,
-    strike: object({ count: index, distance: numeric, ac: numeric, formula: text(512), immune: flag, shielded: flag, threatened: flag }, ["count", "distance"]),
+    strike: object({ count: index, distance: numeric, ac: numeric, formula: text(512), laterFormula: text(512), immune: flag, shielded: flag, threatened: flag }, ["count", "distance"]),
   }, ["actorId", "tokenId", "cover", "clear", "visible"])),
   counters: array(gmOffer, 16),
 };

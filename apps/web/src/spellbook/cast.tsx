@@ -1,10 +1,9 @@
-import { dnd5eSpellUsesAttack } from "@open-tabletop/api-contracts/dnd-spells";
 import { ArrowRight } from "lucide-react";
 import { useState } from "react";
 import { actionPreviewContinuationSelection, actionPreviewContinuationTickets } from "../action-preview-state.js";
 import { ActorActionCost } from "../actor-action-cost.js";
 import { actorActionResourcePlan } from "../actor-action-resources.js";
-import { AreaSpellLauncher } from "../area-spells/launcher.js";
+import { AreaSpellLauncher, mapSpellRollId } from "../area-spells/launcher.js";
 import { recordValue, stringValue } from "../sheet-format.js";
 import type { BookSpell } from "./actions.js";
 import type { SpellbookProps } from "./launcher.js";
@@ -41,7 +40,7 @@ export function SpellCast({ actor, row, consume, combat, targetActorId, onAction
   const empty = consume && control?.selected.pool?.current === 0;
   const canSwitch = control?.choices.some((cost) => cost.pool ? cost.pool.current > 0 : cost.input.ritualCast);
   const upcast = !tickets.length && scaling(row, action.label);
-  const mapRoll = actions.find(({ roll: option }) => option.id === "spell-" + item.id + (dnd5eSpellUsesAttack(item.data) ? "-attack" : "-damage"))?.roll;
+  const mapRoll = actions.find(({ roll: option }) => option.id === mapSpellRollId(item))?.roll;
   return <div className="book-cast">
     <div className="book-actions" role="group" aria-label="Spell action">
       {actions.map((option) => <button key={option.roll.id} type="button"

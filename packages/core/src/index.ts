@@ -1,6 +1,8 @@
 export * from "./annotation-geometry.js";
 export * from "./area-spell-map.js";
 export * from "./combat-zone-geometry.js";
+export * from "./spell-zones.js";
+export * from "./spell-movement.js";
 export { checkFire, type FiringLine, type Mode as FiringMode, type Hit as FiringHit, type Ray as FiringRay } from "./firing-lines.js";
 export * from "./board-art.js";
 export * from "./character-portability.js";
@@ -12,6 +14,7 @@ export * from "./door-visibility.js";
 export * from "./foundry-world.js";
 export * from "./ids.js";
 export * from "./map-ambience.js";
+export * from "./map-moments.js";
 export * from "./movement-geometry.js";
 export * from "./movement-group.js";
 export * from "./movement-planner.js";

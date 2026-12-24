@@ -5,7 +5,7 @@ import {
 } from "@open-tabletop/core";
 import {
   dnd5eInventoryMetadata, dnd5eSrdCharacterLevel, dnd5eSrdFormulaOverride, dnd5eSrdItemModifiersAreActive, dnd5eSrdShieldActive,
-  dnd5eSrdShieldSpell, dnd5eSrdTargetArmorClass, resolveDnd5eSrdAction, type QuickRoll,
+  dnd5eSrdShieldSpell, dnd5eSrdTargetArmorClass, resolveDnd5eSrdAction, withoutSpentDnd5eRiders, type QuickRoll,
 } from "@open-tabletop/system-sdk";
 import { calculationOverrideContextForActor } from "./actor-runtime.js";
 import { spellReactionSeat, type InvitedSeat, type SpellVisibility } from "./area-spell-access.js";
@@ -135,12 +135,18 @@ export function directedSpellTargets(input: Allocation) {
       count: assignment.count, distance: distanceFt, ...(shielded && { shielded }), ...(immune && { immune }),
     };
     if (!darts) {
-      const target = { actor, items, weaponTargeting: { distanceFt, ...views, threatened, coverBonus: cover.bonus } };
-      const preview = resolveDnd5eSrdAction({
-        actor: caster, items: casterItems, combat, now, roll, targets: [target], options: { commit: false },
-      });
-      if (preview.blocked || !preview.rolls[0]) throw new AreaSpellError("Review the caster's attack on the sheet.");
-      strike.formula = preview.rolls[0].formula;
+      const attack = (defender: Actor) => {
+        const target = { actor: defender, items, weaponTargeting: { distanceFt, ...views, threatened, coverBonus: cover.bonus } };
+        const preview = resolveDnd5eSrdAction({
+          actor: caster, items: casterItems, combat, now, roll, targets: [target], options: { commit: false },
+        });
+        if (preview.blocked || !preview.rolls[0]) throw new AreaSpellError("Review the caster's attack on the sheet.");
+        return preview.rolls[0].formula;
+      };
+      strike.formula = attack(actor);
+      // The first ray uses up what Guiding Bolt left on the target.
+      const spent = withoutSpentDnd5eRiders(actor.data);
+      if (spent !== actor.data && assignment.count > 1) strike.laterFormula = attack({ ...actor, data: spent });
       strike.ac = dnd5eSrdTargetArmorClass({ actor, items }, actor, combat);
       if (threatened) strike.threatened = true;
     }

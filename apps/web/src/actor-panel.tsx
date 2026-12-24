@@ -1,5 +1,4 @@
 import { weaponStrikeOption } from "./weapon-strike.js";
-import { dnd5eSpellUsesAttack } from "@open-tabletop/api-contracts/dnd-spells";
 import { dnd5eAbilities, type Dnd5eSrdSpellClass } from "@open-tabletop/api-contracts/domain-types";
 import { useFocusAfterRender } from "./use-focus-after-render.js";
 import { SpellbookLauncher } from "./spellbook/launcher.js";
@@ -55,7 +54,7 @@ import { useTableRecharge } from "./actor-recharge.js";
 import { useWeaponPath } from "./actor-weapon-map.js";
 import { actorActionResourcePlan, type ActorResourceDraft } from "./actor-action-resources.js";
 import { ActorActionCost } from "./actor-action-cost.js";
-import { AreaSpellLauncher } from "./area-spells/launcher.js";
+import { AreaSpellLauncher, mapSpellRollId } from "./area-spells/launcher.js";
 import { actionRollDisplay, ActionRollPreview, StatisticRollButton, StatisticRollReason } from "./actor-roll-mode.js";
 import { actionPreviewContinuationMetadata, actionPreviewContinuationSelection, actionPreviewContinuationTickets, actorActionDraftForScope, actorActionDraftScopeKey, actorActionTargets, actorActionPreviewRevisions, actionPreviewForFingerprint, actionPreviewIsReady, actionPreviewStatusMessage, createActionPreviewFingerprint, initialActorActionDraft, initialActionPreviewState, reduceActionPreviewState, scheduleActionPreview, type ActionPreviewContinuationTicket } from "./action-preview-state.js";
 import { ActionPreviewCommitButton, ActionPreviewUseButton } from "./action-preview-binding.js";
@@ -1132,7 +1131,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
       {!actionContinuationSelectionRequired && <ActorActionCost plan={resourcePlan}
         consume={actionConsumeResources} disabled={!props.canUseAction} onChange={selectActionResource} />}
       {props.canUseAction && previewAction && !availableActionContinuations.length && <AreaSpellLauncher
-        item={actorItems.find((item) => previewAction.rollId === "spell-" + item.id + (dnd5eSpellUsesAttack(item.data) ? "-attack" : "-damage"))}
+        item={actorItems.find((item) => item.type === "spell" && previewAction.rollId === mapSpellRollId(item))}
         slot={resourcePlan.control?.kind === "cast" ? resourcePlan.control.selected.value : undefined}
         quickRoll={selectedQuickRoll} />}
     </div>

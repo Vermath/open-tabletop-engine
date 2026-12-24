@@ -36,6 +36,8 @@ export default function AreaSpellDialog({ table, pending, launch, close }: Props
   }, []);
 
   const { busy, error, setError, send } = useRulesReviewCommand<AreaSpellCommand, AreaSpellReceipt>(table, "area-spells", receipt => {
+    // Nothing to read afterwards: the map already shows a teleport or a new web.
+    if (receipt.status === "applied" && aiming) return close();
     select(receipt.id);
     if (receipt.status === "applied" || receipt.status === "countered" || receipt.status === "cancelled") {
       setDone({ receipt, entry });

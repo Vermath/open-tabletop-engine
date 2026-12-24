@@ -4361,7 +4361,7 @@ test("player can accept an invite from a private browser session", async ({ brow
   await openManageCategory(page, "People");
 
   await page.getByRole("textbox", { name: "Invite email", exact: true }).fill("e2e.invited@example.test");
-  await page.getByRole("button", { name: "Invite", exact: true }).click();
+  await page.getByRole("button", { name: "Create invite link" }).click();
   const createdInviteToken = page.locator('input[aria-label="Invite token"][readonly]');
   await expect(createdInviteToken).toHaveValue(/^oti_/);
   const inviteToken = await createdInviteToken.inputValue();

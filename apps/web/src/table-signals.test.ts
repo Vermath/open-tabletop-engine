@@ -27,6 +27,31 @@ describe("one-shot controls", () => {
     expect(send).toHaveBeenCalledExactlyOnceWith(message.signal);
   });
 
+  it("plays a resolved blow once, and never for a muted, resyncing or different table", () => {
+    const table = createTableSignals("camp", "user", vi.fn());
+    const listener = vi.fn();
+    const stop = table.subscribeMoments(listener);
+    const moment = { kind: "swing", look: "steel", sceneId: "s", marks: [{ at: { x: 1, y: 1 }, size: 50, result: "hit" }] };
+    const message = { channel: "table.moment", campaignId: "camp", id: "fx", moment };
+    expect(table.receive(message)).toBe(true);
+    table.connect(() => true);
+    table.receive(message, true);
+    table.receive({ ...message, campaignId: "other" });
+    table.receive({ ...message, moment: { ...moment, look: "glitter" } });
+    table.mute(true);
+    table.receive(message);
+    table.mute(false);
+    expect(listener).not.toHaveBeenCalled();
+    expect(table.landsIn("s")).toBe(0);
+    expect(table.receive(message)).toBe(true);
+    expect(listener.mock.calls).toEqual([[message]]);
+    expect(table.landsIn("s")).toBeGreaterThan(0);
+    expect(table.landsIn("elsewhere")).toBe(0);
+    stop();
+    table.receive(message);
+    expect(listener).toHaveBeenCalledOnce();
+  });
+
   it("never queues feedback through a reconnect, resync, mute or new identity", () => {
     const status = vi.fn();
     const table = createTableSignals("camp", "user", status);

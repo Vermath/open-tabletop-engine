@@ -1,7 +1,7 @@
 import {
   MAX_MOVEMENT_POINTS, MAX_MOVEMENT_REACTIONS, MAX_MOVEMENT_STOPS, MAX_MOVEMENT_GROUP,
   followerRanges, followerRoutes, maxMovementBudget, movementRange, movementReactions, type MovementRoute, type MovementVision,
-  type Scene, type Token, type TokenMovementPlan, type VisionPoint,
+  type DifficultTerrainRegion, type Scene, type Token, type TokenMovementPlan, type VisionPoint,
 } from "@open-tabletop/core";
 
 export interface MovementContext {
@@ -9,6 +9,8 @@ export interface MovementContext {
   vision?: MovementVision;
   /** Supplied during combat only. Already filtered to the current seat. */
   combatTokens?: Token[];
+  /** Ground slowed by spells this seat can see. */
+  terrain?: DifficultTerrainRegion[];
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -96,7 +98,8 @@ export function validateTokenMovementPlan(
       return { error: "Keep the entire token on the map." };
     }
   }
-  const { vision, combatTokens } = context();
+  const { vision, combatTokens, terrain } = context();
+  if (terrain?.length) scene = { ...scene, difficultTerrain: [...(scene.difficultTerrain ?? []), ...terrain] };
   const avoid = plan.avoidReactions ? combatTokens : undefined;
   const route = movementRange(scene, leader.token, plan, vision, avoid).routeTo(destination(leader));
   if (!route) return { error: unavailable };

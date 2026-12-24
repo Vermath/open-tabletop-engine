@@ -13,6 +13,7 @@ import { observeZoneMoves } from "./combat-zone-observation.js";
 import { dndCharacterIsApproved } from "./dnd-character-review.js";
 import { currentUserId, requireCampaignPermission, requireUser } from "./request-access.js";
 import type { EngineEventDispatchOptions } from "./request-durability.js";
+import { movementContextForUser } from "./movement-context.js";
 import {
   normalizeTokenLayerPatch, normalizeTokenMovePatch, normalizeTokenTabletopPatch, normalizeTokenTransformPatch,
   normalizeTokenVisionPatch, rejectTokenTabletopPatch, tokenLayer, tokenMoveOnlyPatch, type TokenPatchBody, tokenPatchFromBody,
@@ -23,7 +24,7 @@ import { badRequest, conflict, forbidden, notFound } from "./route-errors.js";
 import { opaqueHeaderText } from "./route-input.js";
 import { detachMapReferences } from "./scene-level-mutations.js";
 import {
-  canMoveToken, canReadHiddenTokens, isTokenVisibleToUser, movementContextForUser, rememberSceneSight, visibleTokensForUser,
+  canMoveToken, canReadHiddenTokens, isTokenVisibleToUser, rememberSceneSight, visibleTokensForUser,
 } from "./scene-sight.js";
 import { exceedsSceneVisionBudget, SceneVisionBudgetError } from "./scene-vision-budget.js";
 import { appendServerAuditLog } from "./server-audit.js";

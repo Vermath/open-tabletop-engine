@@ -1,5 +1,6 @@
 import type { EngineEvent, PermissionName } from "@open-tabletop/core";
 import type { FastifyReply, FastifyRequest } from "fastify";
+import type { ShowMoment } from "./map-moments.js";
 import type { StateStore } from "./store.js";
 
 type Headers = FastifyRequest["headers"];
@@ -25,6 +26,9 @@ export type RequireCampaignPermissionForUser = (
 export interface AuthenticatedCampaignRoutes extends CampaignRouteDependencies {
   requireUser: RequireUser;
 }
+
+/** Routes whose results are also played on the map. */
+export interface MomentRouteDependencies { showMoment: ShowMoment }
 
 /** Campaign records with actor identity and active organization checks. */
 export interface ContentRouteDependencies extends AuthenticatedCampaignRoutes {

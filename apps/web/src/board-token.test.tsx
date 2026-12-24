@@ -120,10 +120,19 @@ describe("board token", () => {
     expect(render({ conditions: JSON.stringify(['Odd "name", with, commas']) })).toContain("Odd &quot;name&quot;, with, commas");
   });
 
+  it("lets the worst condition color the piece, and fades one nobody should see clearly", () => {
+    const mixed = render({ conditions: JSON.stringify(["Marked", "Poisoned", "Restrained", "Invisible"]) });
+    expect(mixed).toContain('data-affliction="restrained"');
+    expect(mixed).toContain('data-invisible="true"');
+    expect(mixed).toContain("--affliction:orange");
+    expect(mixed).toMatch(/data-icon="" style="--tone:limegreen" title="Poisoned"/);
+    expect(render({ conditions: JSON.stringify(["Marked", "Exhaustion 2"]) })).not.toMatch(/data-affliction|data-invisible|--affliction/);
+  });
+
   it("uses distinct icons for charmed, stunned, grappled and restrained", () => {
     const icons = (conditions: string[]) => render({ conditions: JSON.stringify(conditions) });
-    expect(icons(["Charmed", "Stunned"])).toMatch(/title="Charmed"><svg[^>]+lucide-sparkles.*title="Stunned"><svg[^>]+lucide-zap/);
-    expect(icons(["Grappled", "Restrained"])).toMatch(/title="Grappled"><svg[^>]+lucide-link.*title="Restrained"><svg[^>]+lucide-lock-keyhole/);
+    expect(icons(["Charmed", "Stunned"])).toMatch(/title="Stunned"><svg[^>]+lucide-zap.*title="Charmed"><svg[^>]+lucide-sparkles/);
+    expect(icons(["Grappled", "Restrained"])).toMatch(/title="Restrained"><svg[^>]+lucide-lock-keyhole.*title="Grappled"><svg[^>]+lucide-link/);
   });
 
   it("describes measured auras and deduplicates the same map and actor label", () => {

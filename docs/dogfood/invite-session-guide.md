@@ -5,8 +5,8 @@ Players need a browser and the table address from their GM. They do not need to 
 ## GM: create and share an invitation
 
 1. Select the intended campaign and open **Manage → People**.
-2. Under **Invites**, enter the player's email. Choose **Player** for an ordinary participant. **Observer**, **Assistant GM**, and **GM** grant different access; choose them only for those table roles.
-3. Choose **Invite**, then **Copy link**. Send the copied link to that player yourself. Creating a link does not mean the player has received or accepted it.
+2. Under **Invite someone**, choose **Player** for an ordinary participant. **Observer**, **Assistant GM**, and **GM** grant different access; choose them only for those table roles. To stop anyone else from using the link, fill in **Only for this email**.
+3. Choose **Create invite link**, then **Copy link**, or **Share** on a phone. Send the link to that player yourself in a text or chat. The app doesn’t email it.
 4. Create a separate invitation for each player. After acceptance, check the campaign members list and the player's role.
 
 Use the address of your running server. A link beginning with `localhost` or `127.0.0.1` works only on the computer hosting that address. Ask the server administrator for its player-facing address if the copied link is local.
@@ -15,7 +15,7 @@ Use the address of your running server. A link beginning with `localhost` or `12
 
 If setup stopped after you requested a starter invite, choose **Retry Campaign Setup**. The server may have saved the invitation even if its one-time link never reached you.
 
-As campaign GM, you can replace a lost link without workspace admin access. In **Manage → People → Invite someone**, search for the player’s email and check the campaign and role. On the matching **pending** row, choose **Revoke invite** and wait for **revoked**. Enter the email and role again, choose **Invite**, then **Copy link** and send the new link privately. If the player already accepted, ask them to sign in instead.
+As campaign GM, you can replace a lost link without workspace admin access. In **Manage → People → Invite someone**, search for the player’s email and check the campaign and role. On the matching **pending** row, choose **Revoke invite** and wait for **revoked**. Enter the role and any email again, choose **Create invite link**, then **Copy link** and send the new link privately. If the player already accepted, ask them to sign in instead.
 
 ### Desktop hosts
 

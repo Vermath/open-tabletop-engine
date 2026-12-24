@@ -210,7 +210,7 @@ test("clean deployment routes to owner bootstrap and opens the starter campaign"
   managePanel = await openManageCategory(page, "People");
   await managePanel.getByRole("textbox", { name: "Invite email", exact: true }).fill("revoked-invite.e2e@example.test");
   await managePanel.getByRole("combobox", { name: "Invite role" }).selectOption("observer");
-  await managePanel.getByRole("button", { name: "Invite", exact: true }).click();
+  await managePanel.getByRole("button", { name: "Create invite link" }).click();
   const organizationInviteRoster = managePanel.getByLabel("Organization invite roster");
   const revokedInviteRow = organizationInviteRoster.locator(".operator-row", { hasText: "revoked-invite.e2e@example.test" });
   await expect(revokedInviteRow).toContainText("pending");
@@ -225,7 +225,7 @@ test("clean deployment routes to owner bootstrap and opens the starter campaign"
   await expect(organizationInviteRoster).not.toContainText("revoked-invite.e2e@example.test");
   await managePanel.getByRole("textbox", { name: "Invite email", exact: true }).fill("side-invite.e2e@example.test");
   await managePanel.getByRole("combobox", { name: "Invite role" }).selectOption("player");
-  await managePanel.getByRole("button", { name: "Invite", exact: true }).click();
+  await managePanel.getByRole("button", { name: "Create invite link" }).click();
   const sideInviteRow = organizationInviteRoster.locator(".operator-row", { hasText: "side-invite.e2e@example.test" });
   await expect(sideInviteRow).toContainText("pending");
   managePanel = await openManageCategory(page, "Account");

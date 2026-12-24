@@ -53,6 +53,7 @@ export function readyActions(actor: Actor, items: Item[], sheet: HotbarSheet | u
     // A spell is one button. Its extra dice and effects are on the sheet.
     if (caster) {
       if (cast.has(caster.id)) return [];
+      if (rollId.endsWith("-secondary-damage") && options.some((other) => other.rollId === `spell-${caster.id}-effect`)) return [];
       cast.add(caster.id);
     }
     const range = `${facts?.weaponKind ?? ""} ${facts?.range ?? ""}`;

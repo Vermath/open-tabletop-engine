@@ -4,7 +4,7 @@ import { Flame, Heart, Laugh, Leaf, Lightbulb, Orbit, PartyPopper, Skull, Snowfl
 import { mapEffects, tableReactions, type LiveTableSignal, type MapEffect, type TableReaction } from "@open-tabletop/core";
 import { MapViews } from "./map-views.js";
 import type { TableSignals } from "./table-signals.js";
-import { castColors } from "./spell-painter.js";
+import { castColors } from "./moment-colors.js";
 import "./table-effects.css";
 
 const reactions = {

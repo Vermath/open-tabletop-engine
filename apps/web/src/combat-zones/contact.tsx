@@ -17,7 +17,7 @@ export interface ZoneActions {
   version: Version & { id: string; expectedUpdatedAt: string };
 }
 
-const cause = { entry: "Entered area", end: "Turn ended in area", beam: "Beam moved over creature" };
+const cause = { entry: "Entered area", start: "Turn started in area", end: "Turn ended in area", beam: "Beam moved over creature" };
 
 export function AreaContact({ table, version, review, event, name, send, busy }: ZoneActions & {
   event: CombatZoneTrigger;
@@ -33,21 +33,22 @@ export function AreaContact({ table, version, review, event, name, send, busy }:
   const problem = rulingProblem(rulings);
   const command = { ...version, triggerId: event.id };
   const targets = { ...review, targets: event.targets };
+  const contact = review.ability === "automatic" ? "damage" : "saves";
   const accept = () => { edit(false); device.reset(""); };
   const skip = <button type="button" className="ghost-button" disabled={busy}
     onClick={() => send({ ...command, action: "skip" }, accept)}>Skip this contact</button>;
 
   return <>
-    <h3>{cause[event.cause]} · Round {event.round}</h3>
+    <h3>{event.cause === "beam" && review.source.kind === "spell" ? "The area reached them" : cause[event.cause]} · Round {event.round}</h3>
     {review.pending.length > 1 && <small>{review.pending.length - 1} more waiting after this contact.</small>}
     {event.result && !editing ? <>
       <SpellOutcome review={targets} applied={false} name={name} result={event.result} />
       {event.rulings?.note && <p>GM note · <bdi>{event.rulings.note}</bdi></p>}
-      <button type="button" className="ghost-button" disabled={busy} onClick={() => edit(true)}>Adjust or refresh saves</button>
+      <button type="button" className="ghost-button" disabled={busy} onClick={() => edit(true)}>Adjust or refresh {contact}</button>
       <div className="spell-buttons">
         {skip}
         <button type="button" className="primary-button" disabled={busy}
-          onClick={() => send({ ...command, action: "apply" }, accept)}>Apply saves</button>
+          onClick={() => send({ ...command, action: "apply" }, accept)}>Apply {contact}</button>
       </div>
     </> : <form onSubmit={submit => {
       submit.preventDefault();
@@ -62,7 +63,7 @@ export function AreaContact({ table, version, review, event, name, send, busy }:
         {problem && <p role="status">{problem}</p>}
         <div className="spell-buttons">
           {skip}
-          <button type="submit" className="primary-button" disabled={!!problem}>{editing ? "Update saves" : "Review saves"}</button>
+          <button type="submit" className="primary-button" disabled={!!problem}>{(editing ? "Update " : "Review ") + contact}</button>
         </div>
       </fieldset>
     </form>}

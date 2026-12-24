@@ -73,4 +73,8 @@
   .manage-scene-side { scroll-margin-top: 12px; }
   .scene-gallery { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
   .scene-card-label { padding-inline: 10px; }
+  /* What is picked, then where it goes, then copies. Each on a line of its own. */
+  .scene-gallery-picks[data-picked] > strong { flex: 1 1 auto; }
+  .scene-gallery-picks[data-picked] > input { flex: 1 1 55%; }
+  .scene-gallery-picks[data-picked] > .ghost-button { flex: 1 1 auto; min-height: 40px; }
 }

@@ -1,6 +1,7 @@
 import { ChevronRight, Compass, Maximize2, Minimize2, Swords } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { TableDisplayBoard } from "@open-tabletop/api-contracts";
+import { SceneCurtain } from "./scene-curtain.js";
 import { ReadOnlyBoard } from "./table-display-board.js";
 import { defaultDisplayView, displayFrame, displayReady, type DisplayMessage, type DisplayReport, type DisplayState, type DisplayView, type DisplayViewport } from "./table-display.js";
 import "./table-styles.css";
@@ -100,6 +101,7 @@ export function TableDisplayScreen() {
         : <DisplayNotice title={state.status === "waiting" ? "Waiting for a scene" :
           state.status === "closed" ? "Display disconnected" : state.status === "offline" ? "Reconnecting…" : "Connecting…"}
           detail={state.status === "closed" ? "Open Table display from the GM window." : undefined} />}
+    {!view.curtain && <SceneCurtain scene={state.board?.scene} scope="display" />}
     {state.status !== "closed" && <button className="ghost-button table-display-fullscreen" type="button"
       aria-keyshortcuts="F" onDoubleClick={(event) => event.stopPropagation()} onClick={() => void fullscreen()}>
       {size.fullscreen ? <Minimize2 size={17} /> : <Maximize2 size={17} />}

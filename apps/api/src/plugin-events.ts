@@ -22,7 +22,8 @@ import { diceRollFromRealtimeEvent, journalEntryFromRealtimeEvent, proposalFromR
 import { tokenLayer } from "./request-patches.js";
 import { errorMessage } from "./route-errors.js";
 import { isRecord, stringFromRecord } from "./route-input.js";
-import { canMoveToken, isTokenVisibleToUser, movementContextForUser, rememberSceneSight } from "./scene-sight.js";
+import { movementContextForUser } from "./movement-context.js";
+import { canMoveToken, isTokenVisibleToUser, rememberSceneSight } from "./scene-sight.js";
 import type { StateStore } from "./store.js";
 import {
   commitPreparedTokenMoveBatchCommand, type PreparedTokenMoveBatchCommand, prepareTokenMoveBatchCommand,

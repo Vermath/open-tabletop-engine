@@ -20,7 +20,7 @@ test("owner changes an invited member role and removal revokes that live session
   let people = await openPeople(page);
   await people.getByRole("textbox", { name: "Invite email", exact: true }).fill(email);
   await people.getByRole("combobox", { name: "Invite role" }).selectOption("player");
-  await people.getByRole("button", { name: "Invite", exact: true }).click();
+  await people.getByRole("button", { name: "Create invite link" }).click();
   const inviteToken = await people.locator('input[aria-label="Invite token"][readonly]').inputValue();
 
   const playerContext = await browser.newContext();

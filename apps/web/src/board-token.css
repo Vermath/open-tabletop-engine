@@ -52,6 +52,7 @@
   font-size: var(--type-initials);
   text-overflow: clip;
 }
+.scene-board .token-label > svg { display: block; width: 56cqi; height: 56cqi; }
 .scene-board .token:is(.selected, :focus-visible) .token-nameplate,
 .scene-board[data-show-token-names] .token .token-nameplate { opacity: 1; }
 
@@ -83,8 +84,34 @@
 }
 
 .scene-board .token-conditions { top: calc(100% + 5px); }
-.scene-board .token-condition-chip { min-width: 20px; padding-inline: 4px; }
+.scene-board .token-condition-chip { min-width: 22px; padding-inline: 4px; }
 .scene-board .token-condition-chip svg { vertical-align: middle; }
+/* An icon on its own colour reads from across the table. */
+.scene-board .token-condition-chip[data-icon] {
+  --chip: var(--tone, var(--accent-strong));
+  display: grid;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  place-items: center;
+  border: 2px solid var(--ink);
+  background: var(--chip);
+  color: var(--color-black);
+}
+/* The piece itself changes too: a coloured rim, a fading outline or a lifeless grey. */
+.scene-board .token[data-affliction] .token-visual::after {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 2px var(--affliction), inset 0 0 12px 1px color-mix(in srgb, var(--affliction) 75%, transparent);
+  content: "";
+}
+.scene-board .token[data-invisible]:not(.selected) { border-style: dashed; }
+.scene-board .token[data-invisible] :is(.token-image, .token-label) { opacity: .42; }
+.scene-board .token:is([data-affliction="petrified"], [data-affliction="unconscious"], [data-affliction="dead"]) :is(.token-image, .token-label) {
+  filter: grayscale(0.9) brightness(0.65);
+}
 /* At overview scale keep the count legible and leave neighbouring tokens clickable. */
 @container board-piece (width < 38px) {
   /* Leave the full drag targets in place while opening the corners around small portraits. */
@@ -107,6 +134,9 @@
   .scene-board .token-resize-corner.handle-sw::after { rotate: 270deg; }
   .scene-board .token .token-conditions { top: calc(100% + 3px); max-width: none; }
   .scene-board .token .token-condition-chip { display: none; }
+  .scene-board .token .token-conditions { gap: 1px; }
+  .scene-board .token .token-condition-chip[data-icon]:first-child { display: grid; width: 18px; min-width: 18px; height: 18px; border-width: 1px; }
+  .scene-board .token .token-conditions[data-count="1"]:has(> [data-icon])::after { display: none; }
   .scene-board .token .token-conditions::after {
     content: attr(data-count);
     min-width: 16px;

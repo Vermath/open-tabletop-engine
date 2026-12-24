@@ -1,6 +1,6 @@
 import type { Token, TokenLayer } from "@open-tabletop/core";
-import { LockKeyhole } from "lucide-react";
-import { conditionIcons } from "./status-icons.js";
+import { LockKeyhole, PawPrint, Sword } from "lucide-react";
+import { conditionIcons, conditionTone, worstCondition } from "./status-icons.js";
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import { memo, useId } from "react";
 import { boardRenderCounts } from "./board-render-counts.js";
@@ -51,6 +51,8 @@ export interface BoardTokenProps {
   actionTarget?: boolean;
   disposition: Token["disposition"];
   imageUrl: string | undefined;
+  /** Sign for a piece that a spell put on the map. */
+  glyph?: "sword" | "paw";
   selected: boolean;
   primarySelected: boolean;
   targeted: boolean;
@@ -95,6 +97,9 @@ export const BoardToken = memo(function BoardToken(props: BoardTokenProps) {
     .filter((entry): entry is string => typeof entry === "string" && entry.length > 0);
   const conditionEntries = rawConditions.length > 1
     ? [...new Map(rawConditions.map((label) => [label.toLowerCase(), label])).values()] : rawConditions;
+  const affliction = worstCondition(conditionEntries);
+  // The worst comes first, because a small piece only has room for one.
+  const chips = affliction ? [...conditionEntries].sort((a, b) => Number(b.toLowerCase() === affliction) - Number(a.toLowerCase() === affliction)) : conditionEntries;
   const descriptionId = useId();
   const health = props.showVitals && hpRatio !== undefined ? Math.round(hpRatio * 100) + "%" : undefined;
   const summary = [
@@ -115,6 +120,8 @@ export const BoardToken = memo(function BoardToken(props: BoardTokenProps) {
       data-turn-state={props.turnState}
       data-token-id={id}
       data-action-target={props.actionTarget}
+      data-affliction={affliction}
+      data-invisible={conditionEntries.some((entry) => entry.toLowerCase() === "invisible") || undefined}
       data-phone-name={phoneName}
       aria-haspopup={picking || props.readOnly ? undefined : "menu"}
       style={{
@@ -124,6 +131,7 @@ export const BoardToken = memo(function BoardToken(props: BoardTokenProps) {
         height: `${position.height}%`,
         pointerEvents: props.calibrationActive ? "none" : undefined,
         "--token-tint": tokenTint(id),
+        ...(affliction && { "--affliction": conditionTone(affliction) }),
       } as CSSProperties}
       aria-label={props.actionTarget ? `Target ${props.name}` : `${props.layerLabel} token ${props.name}${props.elevation !== 0 ? ` at ${formatNumber(Math.abs(props.elevation))} feet ${props.elevation > 0 ? "above" : "below"} ground` : ""}${turnStateLabel ? `, ${turnStateLabel}` : ""}`}
       aria-pressed={props.selected}
@@ -143,7 +151,7 @@ export const BoardToken = memo(function BoardToken(props: BoardTokenProps) {
     >
       <span className="token-visual" style={{ transform: `rotate(${props.rotation}deg)` }} aria-hidden="true">
         {props.imageUrl && <img className="token-image" key={props.imageUrl} src={props.imageUrl} onError={(event) => { event.currentTarget.hidden = true; }} alt="" draggable={false} />}
-        <span className="token-label">{props.name.slice(0, 2).toUpperCase()}</span>
+        <span className="token-label">{props.glyph === "sword" ? <Sword /> : props.glyph === "paw" ? <PawPrint /> : props.name.slice(0, 2).toUpperCase()}</span>
       </span>
       <span className="token-nameplate" aria-hidden="true" ref={props.primarySelected && !props.readOnly ? watchPhoneName : undefined}>
         {props.name}
@@ -163,9 +171,11 @@ export const BoardToken = memo(function BoardToken(props: BoardTokenProps) {
       {(isCurrentTurn || isNextTurn) && <span className={`token-turn-ring ${isCurrentTurn ? "current" : "next"}`} aria-hidden="true" />}
       {conditionEntries.length > 0 ? (
         <span className="token-conditions" aria-hidden="true" title={conditionEntries.join(", ")} data-count={conditionEntries.length}>
-          {conditionEntries.slice(0, 3).map((condition, index) => {
+          {chips.slice(0, 3).map((condition, index) => {
             const Icon = conditionIcons.get(condition.toLowerCase());
-            return <small className="token-condition-chip" key={index} title={condition}>{Icon ? <Icon size={12} /> : condition}</small>;
+            const tone = conditionTone(condition);
+            return <small className="token-condition-chip" key={index} data-icon={Icon ? "" : undefined}
+              style={tone ? { "--tone": tone } as CSSProperties : undefined} title={condition}>{Icon ? <Icon size={14} strokeWidth={2.4} /> : condition}</small>;
           })}
           {conditionEntries.length > 3 && <small className="token-condition-chip overflow">+{conditionEntries.length - 3}</small>}
         </span>

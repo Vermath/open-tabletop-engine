@@ -2,11 +2,12 @@ import type { AreaSpellCover, AreaSpellResult, AreaSpellReview, AreaSpellRulings
 import type { Actor, StoredAreaSpell } from "@open-tabletop/core";
 import {
   dnd5eSrdCloseHitsCritical, dnd5eSrdCoverBonus, dnd5eSrdCriticalDamageFormula, dnd5eSrdCriticalHitsBecomeNormalHits,
-  dnd5eSrdNaturalD20FromRollTerms, dnd5eSrdResolvedAttacks, previewDnd5eSrdSpellHelper,
+  dnd5eSrdNaturalD20FromRollTerms, dnd5eSrdResolvedAttacks, previewDnd5eSrdSpellHelper, withoutSpentDnd5eRiders,
 } from "@open-tabletop/system-sdk";
 import { AreaSpellError, fallen, spellImpact, validateSpellSheet } from "./area-spell-actions.js";
 import type { AreaSpellContext } from "./area-spell-context.js";
 import type { AreaResolution, castDice } from "./area-spell-resolution.js";
+import { applySpellRider } from "./spell-aftermath.js";
 import { resolveDamageBatch, type DamageBatchHit } from "./dnd-damage-batch.js";
 import type { StateStore } from "./store.js";
 
@@ -123,7 +124,7 @@ export function resolveSpellStrikes({ store, entry, context, rulings, now, rolls
       let missed = false;
       let shieldsHit = darts;
       if (!darts) {
-        const formula = assignment.formula!;
+        const formula = index > 1 ? assignment.laterFormula ?? assignment.formula! : assignment.formula!;
         const attack = override?.natural === undefined ? rolls.recordRoll("attack:" + key, caster, formula, label + " attack") : undefined;
         const natural = attack ? dnd5eSrdNaturalD20FromRollTerms(attack.terms) : override!.natural;
         if (!natural) throw new AreaSpellError("Choose an attack with one kept d20.");
@@ -140,6 +141,11 @@ export function resolveSpellStrikes({ store, entry, context, rulings, now, rolls
         if (!missed && usingShield) strike.ac = baseAC + 5;
         shieldsHit = !missed && usingShield && outcome(baseAC + 5).outcome === "miss";
         critical = initial.finalCritical && !shieldsHit;
+      }
+      if (!darts) {
+        const struck = changed.get(actorId) ?? actor;
+        const data = withoutSpentDnd5eRiders(struck.data);
+        if (data !== struck.data) changed.set(actorId, { ...struck, data });
       }
       if (!missed && defenders.has(actorId) && !reactors.has(actorId) && !eligible.includes(actorId)) eligible.push(actorId);
       const avoided = missed || (usingShield && shieldsHit);
@@ -161,7 +167,11 @@ export function resolveSpellStrikes({ store, entry, context, rulings, now, rolls
         concentration: override?.concentration, strikeIndex: index, cover, incoming,
       };
       if (grouped) simultaneous.push(hit);
-      else apply([hit]);
+      else {
+        apply([hit]);
+        if (!avoided) combat = applySpellRider({ actors: context.actors, inventory, changed }, result.impacts.at(-1)!,
+          { spellId: context.profile.id, name: context.spell.name, rollId: context.action.rollId, casterId: caster.id }, combat, now);
+      }
     }
   }
   if (chosen.some(row => !eligible.includes(row.actorId))) throw new AreaSpellError("Clear Shield for a creature no longer hit.");

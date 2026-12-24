@@ -9,7 +9,7 @@ import { commitAreaSpell } from "./area-spell-commit.js";
 import { changedSpell, currentSpellContext, prepareAreaSpell } from "./area-spell-context.js";
 import { resolveAreaSpell } from "./area-spell-resolution.js";
 import { canReadActorPrivateData, canUpdateActorForUser } from "./campaign-record-access.js";
-import type { CampaignRouteDependencies, CurrentUserId } from "./campaign-route-types.js";
+import type { CampaignRouteDependencies, CurrentUserId, MomentRouteDependencies } from "./campaign-route-types.js";
 import type { CreatureSight } from "./creature-sight.js";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
 import { holdWithdrawnDice, spendActorDice } from "./held-dice.js";
@@ -17,7 +17,7 @@ import { badRequest, conflict, forbidden, notFound } from "./route-errors.js";
 import { opaqueHeaderText } from "./route-input.js";
 import { suspended } from "./table-rules.js";
 
-interface Dependencies extends CampaignRouteDependencies {
+interface Dependencies extends CampaignRouteDependencies, MomentRouteDependencies {
   currentUserId: CurrentUserId;
   sightForRequest(): { sight: CreatureSight; visible: SpellVisibility };
 }
@@ -57,11 +57,20 @@ export function registerAreaSpellRoutes(app: FastifyInstance, dependencies: Depe
         if (personal.some(row => row.mine)) return conflict(reply, "Finish or cancel your pending spell first.");
         if (active.filter(row => row.campaignId === campaignId).length >= 24) return conflict(reply, "Finish a pending spell first.");
         const context = prepareAreaSpell(store, seat, input.aim, visible, sight, now);
-        return finish(createTimestamped("area", {
+        const entry: StoredAreaSpell = createTimestamped("area", {
           campaignId, stage: "aimed" as const, authorId: userId, memberId: seat.id, memberRevision: seat.updatedAt,
           revision: context.revision, spellName: context.spell.name.slice(0, 512), review: context.review,
           invitedSeats: [], dice: [],
-        }));
+        });
+        // Nobody saves against a step through the mist or a web going up, so
+        // there is nothing for a GM to weigh unless someone could interrupt it.
+        const { onCast } = context.profile;
+        const settled = onCast === "none" && !context.review.counters.length && !context.review.blocked && context.review.distance <= context.review.range + 1e-7;
+        if (!settled) return finish(entry);
+        const resolution = resolveAreaSpell(store, userId, entry, context, {}, now);
+        if (resolution.actors.some(actor => !canUpdateActorForUser(store, userId, actor))) return forbidden(reply, "Missing permission: actor.update");
+        entry.updatedAt = nextRevisionTimestamp(entry.updatedAt);
+        return finish(entry, commitAreaSpell(dependencies, userId, entry, context, resolution, visible));
       }
 
       const current = active.find(row => row.campaignId === campaignId && row.id === input.id);

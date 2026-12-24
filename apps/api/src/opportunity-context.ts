@@ -1,6 +1,6 @@
 import type { OpportunityOption, OpportunityReview } from "@open-tabletop/api-contracts";
 import type { Actor, CampaignMember, Item, Scene, StoredOpportunityAttack, Token } from "@open-tabletop/core";
-import { dnd5eSrdRuleReaction, parseDnd5eSrdActorManagedData, parseDnd5eSrdItemManagedData, type Dnd5eSrdWeaponTargeting } from "@open-tabletop/system-sdk";
+import { dnd5eBlocks, dnd5eSrdRuleReaction, parseDnd5eSrdActorManagedData, parseDnd5eSrdItemManagedData, type Dnd5eSrdWeaponTargeting } from "@open-tabletop/system-sdk";
 import { canReadSceneRecord } from "./campaign-record-access.js";
 import type { CreatureSight } from "./creature-sight.js";
 import { dndCharacterIsApproved } from "./dnd-character-review.js";
@@ -96,7 +96,7 @@ export function opportunityContext(
     const observer = tokens.get(participant.tokenId)!;
     const actor = actors.get(participant.actorId!);
     if (!actor || actor.id !== observer.actorId || observer.disposition === "neutral" || observer.disposition === mover.disposition ||
-        !canThreaten(actor) || dnd5eSrdRuleReaction(actor, combat, now).blocked) continue;
+        !canThreaten(actor) || dnd5eBlocks(actor, "noOpportunityAttacks") || dnd5eSrdRuleReaction(actor, combat, now).blocked) continue;
     const items = inventory.get(actor.id) ?? [];
     if (!ready(actor, items)) continue;
     const owner = actor.ownerUserId && rulesReviewSeat(store, campaignId, actor.ownerUserId);

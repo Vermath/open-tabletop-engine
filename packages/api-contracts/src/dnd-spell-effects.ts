@@ -22,6 +22,14 @@ export interface DndSpellBoost {
   attacksAgainst?: DndSpellRollMode;
   speed?: number;
   speedMultiplier?: number;
+  /** Shocking Grasp. */
+  noOpportunityAttacks?: true;
+  /** Chill Touch. */
+  noHealing?: true;
+  /** Starry Wisp: being Invisible stops helping. */
+  noInvisibility?: true;
+  /** A condition the effect puts on the sheet and takes away again. */
+  condition?: "poisoned";
 }
 
 export type DndSpellRollMode = "advantage" | "disadvantage";
@@ -54,6 +62,25 @@ const boosts: Record<string, DndSpellBoost> = {
   "warding-bond": { armorClass: 1, saves: 1 },
 };
 
+/** What a hit leaves behind. Ordinary castings never start one of these by themselves:
+ * the map cast adds it to a creature the attack hit, and the tracker ends it. */
+export interface DndSpellRider {
+  boost: DndSpellBoost;
+  /** The next turn, of the caster or of the creature hit, that ends it. */
+  until: { turn: "caster" | "target"; edge: "start" | "end" };
+  /** Guiding Bolt helps a single attack. */
+  once?: true;
+}
+
+const riders: Record<string, DndSpellRider> = {
+  "chill-touch": { boost: { noHealing: true }, until: { turn: "caster", edge: "end" } },
+  "guiding-bolt": { boost: { attacksAgainst: "advantage" }, until: { turn: "caster", edge: "end" }, once: true },
+  "ray-of-frost": { boost: { speed: -10 }, until: { turn: "caster", edge: "start" } },
+  "ray-of-sickness": { boost: { condition: "poisoned" }, until: { turn: "caster", edge: "end" } },
+  "shocking-grasp": { boost: { noOpportunityAttacks: true }, until: { turn: "target", edge: "start" } },
+  "starry-wisp": { boost: { noInvisibility: true }, until: { turn: "caster", edge: "end" } },
+};
+
 /** The caster names one of these with the action, and the target gets only that boost. */
 const choices: Record<string, Record<string, DndSpellBoost>> = {
   "enhance-ability": Object.fromEntries(dnd5eAbilities.filter((ability) => ability !== "constitution")
@@ -75,6 +102,10 @@ export function dndSpellBoostChoices(spellId: unknown): string[] {
 export function dndSpellBoost(spellId: unknown, choice?: unknown): DndSpellBoost | undefined {
   const options = own(choices, spellId);
   return options ? own(options, choice) : own(boosts, spellId);
+}
+
+export function dndSpellRider(spellId: unknown): DndSpellRider | undefined {
+  return own(riders, spellId);
 }
 
 export interface DndSpellEffect {
@@ -99,7 +130,7 @@ export function dndSpellEffect(value: unknown): DndSpellEffect | undefined {
   const id = text(row.id), spellId = text(row.boostSpellId);
   if (row.kind !== "spellBoost" || !id || !spellId) return;
   const added = spellId === "aid" ? finite(row.hitPointMaximum) : undefined;
-  const boost = dndSpellBoost(spellId, row.effectChoice) ?? (added ? {} : undefined);
+  const boost = dndSpellBoost(spellId, row.effectChoice) ?? dndSpellRider(spellId)?.boost ?? (added ? {} : undefined);
   if (!boost) return;
   return {
     id, spellId, boost, name: text(row.name) ?? spellId, concentration: row.concentration === true,
@@ -145,5 +176,9 @@ export function dndSpellBoostSummary({ boost, hitPointMaximum }: Pick<DndSpellEf
     boost.attacksAgainst && `Attacks against you have ${boost.attacksAgainst}`,
     boost.speed && `${signed(boost.speed)} ft speed`,
     boost.speedMultiplier && (boost.speedMultiplier === 2 ? "Speed doubled" : "Speed halved"),
+    boost.noOpportunityAttacks && "No Opportunity Attacks",
+    boost.noHealing && "Can't regain Hit Points",
+    boost.noInvisibility && "No benefit from being Invisible",
+    boost.condition && label(boost.condition),
   ].filter(Boolean).join(" · ");
 }

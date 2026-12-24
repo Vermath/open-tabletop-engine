@@ -96,13 +96,6 @@ export function contentImportStatusClass(status: ContentImportBatch["status"]): 
 }
 
 
-export function readinessStatusClass(status: "ready" | "action" | "missing"): string {
-  if (status === "ready") return "status-pill completed";
-  if (status === "missing") return "status-pill running";
-  return "status-pill failed";
-}
-
-
 export function jobStatusClass(status: AdminJob["status"]): string {
   if (status === "succeeded") return "status-pill completed";
   if (status === "failed" || status === "cancelled") return "status-pill failed";
