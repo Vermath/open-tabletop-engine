@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { tokenPosition } from "./board-token-motion.js";
 import { healthChanges, type HitNumber, type TokenHealth } from "./combat-moments.js";
 import { t } from "./i18n.js";
-import { strikeDelay } from "./moment-painter.js";
+import { strikeDelay } from "./moment-timing.js";
 import { formatNumber } from "./sheet-format.js";
 import type { TableSignals } from "./table-signals.js";
 import "./hit-numbers.css";

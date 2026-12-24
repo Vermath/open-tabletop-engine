@@ -1,8 +1,6 @@
 import { momentImpactMs, type MapMoment, type MomentLook } from "@open-tabletop/core";
-import { useEffect } from "react";
 import type { SoundLayer } from "./interface-sounds.js";
-import { strikeDelay } from "./moment-painter.js";
-import type { TableSignals } from "./table-signals.js";
+import { strikeDelay } from "./moment-timing.js";
 
 const layer = (wave: SoundLayer["wave"], from: number, to: number, at: number, lasts: number, level = 1): SoundLayer => ({ wave, from, to, at, lasts, level });
 
@@ -49,10 +47,4 @@ export function momentSound(moment: MapMoment): SoundLayer[] {
   }
   if (marks.some(({ down }) => down)) layers.push(...later(fall, lands));
   return layers;
-}
-
-export function useMomentSounds(table: TableSignals, sceneId: string | undefined, play: (layers: readonly SoundLayer[]) => void) {
-  useEffect(() => table.subscribeMoments(({ moment }) => {
-    if (moment.sceneId === sceneId) play(momentSound(moment));
-  }), [table, sceneId, play]);
 }

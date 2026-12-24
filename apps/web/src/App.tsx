@@ -156,7 +156,7 @@ import { useAiSignIn } from "./ai-sign-in.js";
 import { activityTracesFromEvents, aiAgentToolProgressText, appendAiAgentActivity, appendReasoningDelta, codexAuthPromptFromError, completedReasoningTraces, isAbortError, isProposalNotFoundError, isSessionAuthError, reasoningTracesFromEvents, sceneIdToOpenAfterProposalApply, upsertAiAgentMessage, type AiAgentMessage, type AiAgentProviderEvent, type AiAgentRealtimeEvent, type CodexAuthStart } from "./ai-agent-event-utils.js";
 import { aiAgentReadinessPresentation, useAiStudioReadiness, type AiStudioReadiness } from "./ai-readiness.js";
 import { InitiativeStrip } from "./initiative-strip.js";
-import { useMomentSounds } from "./moment-sounds.js";
+import { useMomentSounds } from "./use-moment-sounds.js";
 import { SceneCurtain } from "./scene-curtain.js";
 import { TurnBanner } from "./turn-banner.js";
 import { InspectorResizeHandle, useInspectorWidth } from "./inspector-resize.js";

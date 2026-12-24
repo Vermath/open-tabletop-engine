@@ -1,13 +1,11 @@
 import { momentAreaOutline, momentImpactMs, type MapMoment, type MomentArea, type MomentLook, type MomentMark, type VisionPoint } from "@open-tabletop/core";
 import { momentColors } from "./moment-colors.js";
+import { strikeDelay } from "./moment-timing.js";
 import { circle, clamp, ease, light, lightning, seeded, tau, type Brush } from "./spell-painter.js";
 
 export { momentColors };
 const shadow = "#0b0712";
 
-/** Several darts or rays leave one after another. */
-const strikeGapMs = 110;
-export const strikeDelay = (index: number) => Math.min(900, index * strikeGapMs);
 const areaMs = 1250, markMs = 720, fallMs = 1100;
 
 export function momentDurationMs(moment: MapMoment): number {

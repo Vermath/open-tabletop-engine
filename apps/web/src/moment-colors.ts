@@ -1,5 +1,12 @@
-import type { MomentLook } from "@open-tabletop/core";
-import { castColors } from "./spell-painter.js";
+import type { MapEffect, MomentLook } from "@open-tabletop/core";
+
+export const castColors = {
+  fire: ["#ff5424", "#ffb64f", "#fff1bb"],
+  frost: ["#3288ff", "#80eaff", "#efffff"],
+  lightning: ["#8271ff", "#cfbaff", "#f6ffff"],
+  bloom: ["#0ca986", "#80efb2", "#e5ffb8"],
+  void: ["#8226d9", "#ed96ff", "#fff3fc"],
+} satisfies Record<MapEffect, [string, string, string]>;
 
 /** Three shades per look: the glow, the shape and the hot centre. */
 export const momentColors: Record<MomentLook, readonly [string, string, string]> = {

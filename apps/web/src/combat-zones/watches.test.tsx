@@ -4,7 +4,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { rulingProblem } from "../area-spells/choices.js";
 import { CombatZoneTable, WatchedAreas, WatchTemplate } from "./launcher.js";
-import { summonGlyphs, ZoneMarks } from "./markers.js";
+import { ZoneMarks } from "./markers.js";
+import { summonGlyphs } from "./summons.js";
 import { ZoneArt } from "./zone-art.js";
 import { WatchTemplateForm } from "./watch.js";
 

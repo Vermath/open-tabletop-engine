@@ -1,15 +1,8 @@
-import type { MapCast, MapEffect, VisionPoint } from "@open-tabletop/core";
+import type { MapCast, VisionPoint } from "@open-tabletop/core";
+import { castColors } from "./moment-colors.js";
 
 // Linear time, fixed particle counts and a stable seed. The same bolt forks in
 // the same direction on each screen, regardless of DPR or animation rate.
-export const castColors = {
-  fire: ["#ff5424", "#ffb64f", "#fff1bb"],
-  frost: ["#3288ff", "#80eaff", "#efffff"],
-  lightning: ["#8271ff", "#cfbaff", "#f6ffff"],
-  bloom: ["#0ca986", "#80efb2", "#e5ffb8"],
-  void: ["#8226d9", "#ed96ff", "#fff3fc"],
-} satisfies Record<MapEffect, [string, string, string]>;
-
 export const tau = 2 * Math.PI;
 export const clamp = (x: number) => Math.max(0, Math.min(1, x));
 export const ease = (x: number) => 1 - (1 - x) ** 3;

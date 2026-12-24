@@ -1,4 +1,4 @@
-import type { AreaSpellProfile } from "./area-spell-map.js";
+import type { AreaSpellProfile } from "./area-spell-profile.js";
 import { checkFire } from "./firing-lines.js";
 import { sceneGridOrigin, sceneGridSize, snapTokenCenterToGrid } from "./scene-grid.js";
 import { FEET_PER_CELL, measureTokenRange, tokenElevation } from "./tactical.js";

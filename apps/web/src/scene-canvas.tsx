@@ -1,5 +1,6 @@
 import type { ActionMapPick } from "./action-map-target.js";
-import { summonGlyphs, ZoneMarks } from "./combat-zones/markers.js";
+import { LazyZoneMarks } from "./combat-zones/lazy-marks.js";
+import { summonGlyphs } from "./combat-zones/summons.js";
 import { frameOnBoard, type BoardFrame } from "./board-framing.js";
 import { ProjectedGridOverlay, templateSpan } from "./projected-grid.js";
 import type { GridAlignment } from "./grid-alignment.js";
@@ -1603,7 +1604,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
           />
         );
       })}
-      {props.combatZones?.length ? <ZoneMarks scene={props.scene} zones={props.combatZones} tokens={tokens} frame={renderedTokenFrame} motion={tokenMotion} still={motionPaused} /> : null}
+      {props.combatZones?.length ? <LazyZoneMarks scene={props.scene} zones={props.combatZones} tokens={tokens} frame={renderedTokenFrame} motion={tokenMotion} still={motionPaused} /> : null}
       <BoardLightingLayer width={props.scene.width} height={props.scene.height} polygons={lightPolygons} lights={sceneLights} animateLamps={lampMotion && !motionPaused} />
       <BoardDarknessLayer
         width={props.scene.width}

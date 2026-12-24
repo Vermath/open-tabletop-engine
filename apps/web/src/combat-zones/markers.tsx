@@ -1,4 +1,4 @@
-import { isProjectedGrid, moonbeamArea, spellZoneRule, type CombatZone, type Scene, type Token, type VisionPoint } from "@open-tabletop/core";
+import { isProjectedGrid, moonbeamArea, type CombatZone, type Scene, type Token, type VisionPoint } from "@open-tabletop/core";
 import { previewFrame, useTokenMotion, type TokenMotion } from "../board-token-motion.js";
 import { ProjectedArea } from "../projected-grid.js";
 import { ZoneArt } from "./zone-art.js";
@@ -50,15 +50,4 @@ export function ZoneMarks({ scene, zones, tokens = [], frame, motion, still }: M
       <ZoneMark scene={scene} zone={zone} tokens={tokens} frame={token => previewFrame(draft, token.id) ?? frame?.(token) ?? token} />
     </g>)}
   </svg>;
-}
-
-/** Pieces a spell put on the map have no portrait, so they get a sign of their own. */
-export function summonGlyphs(zones: readonly CombatZone[] | undefined): Map<string, "sword" | "paw"> {
-  const glyphs = new Map<string, "sword" | "paw">();
-  for (const { spell } of zones ?? []) {
-    if (spell?.anchorTokenId && spellZoneRule(spell.id)?.follows === "summon") {
-      glyphs.set(spell.anchorTokenId, spell.id === "spiritual-weapon" ? "sword" : "paw");
-    }
-  }
-  return glyphs;
 }

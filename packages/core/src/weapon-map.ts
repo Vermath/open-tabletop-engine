@@ -1,5 +1,5 @@
 import type { DndWeaponTargetingInput } from "@open-tabletop/api-contracts";
-import { estimateSpellCover } from "./area-spell-map.js";
+import { estimateSpellCover } from "./area-spell-profile.js";
 import { checkFire } from "./firing-lines.js";
 import { gridCellAt, gridStepCount, sceneGridSize } from "./scene-grid.js";
 import { FEET_PER_CELL, tokenElevation } from "./tactical.js";

@@ -1,6 +1,6 @@
 import type { CombatZoneSpell } from "@open-tabletop/api-contracts";
 import { templateTargets } from "./annotation-geometry.js";
-import type { AreaSpellProfile } from "./area-spell-map.js";
+import type { AreaSpellProfile } from "./area-spell-profile.js";
 import { squareHolds } from "./area-spell-pattern.js";
 import { gridAreaLength, isProjectedGrid, sceneGridSize } from "./scene-grid.js";
 import { distanceToSegment } from "./vision-sampling.js";

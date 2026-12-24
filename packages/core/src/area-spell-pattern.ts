@@ -1,4 +1,4 @@
-import type { AreaSpellProfile } from "./area-spell-map.js";
+import type { AreaSpellProfile } from "./area-spell-profile.js";
 import { sceneGridSize, snapScenePointToGrid } from "./scene-grid.js";
 import { FEET_PER_CELL, tokenElevation } from "./tactical.js";
 import type { Scene, Token, VisionPoint } from "./types.js";
