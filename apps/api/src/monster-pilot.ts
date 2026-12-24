@@ -207,7 +207,9 @@ export function createMonsterPilot(runtime: MonsterPilotRuntime) {
   /** Prepare and commit one action, the two steps a person's screen takes. */
   async function act(send: Send, combat: Combat, actor: Actor, body: Record<string, unknown>) {
     const path = `/campaigns/${combat.campaignId}/systems/${actor.systemId}/actors/${actor.id}/roll`;
-    const hidden = actsInSecret(store, combat, actor.id);
+    // The roll's title can name whoever it is aimed at.
+    const named = [actor.id, body.targetActorId, ...(Array.isArray(body.targetActorIds) ? body.targetActorIds : [])];
+    const hidden = named.some((id) => typeof id === "string" && actsInSecret(store, combat, id));
     const expectedUpdatedAt = store.state.actors.find((row) => row.id === actor.id)?.updatedAt;
     const prepared = await send("POST", path, { consumeResources: true, ...(hidden && { visibility: "gm_only" }), ...body, expectedUpdatedAt, prepare: true, commit: false });
     const key = isRecord(prepared.body.preparation) ? prepared.body.preparation.preparedPreviewKey : undefined;
@@ -230,9 +232,9 @@ export function createMonsterPilot(runtime: MonsterPilotRuntime) {
     return Object.keys(outcomes).length ? outcomes : undefined;
   }
 
-  /** A saving throw the target's own sheet makes, rolled in the open. */
+  /** A saving throw the target's own sheet makes, rolled in the open unless that would give the target away. */
   async function save(send: Send, combat: Combat, target: Actor, rollId: string, dc: number): Promise<"success" | "failure"> {
-    const result = await send("POST", `/campaigns/${combat.campaignId}/systems/${target.systemId}/actors/${target.id}/roll`, { rollId, consumeResources: false });
+    const result = await send("POST", `/campaigns/${combat.campaignId}/systems/${target.systemId}/actors/${target.id}/roll`, { rollId, consumeResources: false, ...(actsInSecret(store, combat, target.id) && { visibility: "gm_only" }) });
     const total = isRecord(result.body.roll) ? result.body.roll.total : undefined;
     // Never count a roll that didn't happen against anyone.
     if (!result.ok || typeof total !== "number") throw new Stopped(`${target.name}'s saving throw couldn't be rolled. Roll it yourself, then resume.`);

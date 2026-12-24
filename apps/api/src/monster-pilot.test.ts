@@ -6,6 +6,7 @@ import { dnd5eSrdCompendiumEntry, dnd5eSrdMonsterActorData, dnd5eSrdNaturalD20Fr
 import { buildApp } from "./app.js";
 import { zoneMapStamp } from "./combat-zone-state.js";
 import * as dice from "./fair-dice.js";
+import { createUserSession } from "./request-access.js";
 import { MemoryStateStore } from "./store.js";
 
 const gm = "usr_demo_gm", player = "usr_demo_player", campaignId = "camp_demo", systemId = "dnd-5e-srd";
@@ -219,15 +220,20 @@ describe("the server playing the monsters", () => {
   });
 
   it("rolls to keep a spell going when a breath weapon hurts whoever holds it", async () => {
-    const breathe = async (d20: number, hidden = false) => {
+    const breathe = async (d20: number, unseen?: "dragon" | "both") => {
       const t = await table([{ id: "dragon", at: [4, 4], monster: "red-dragon-wyrmling" }, { id: "mage", at: [5, 4], hp: 100, maxHp: 100 }], { d20 });
       t.actor("mage").data.rulesEngine = { concentration: { rollId: "ward", sourceActorId: "mage", targetActorIds: [], startedAt: t.actor("mage").updatedAt } };
-      if (hidden) t.token("dragon").hidden = true;
+      if (unseen === "dragon") t.token("dragon").hidden = true;
+      if (unseen === "both") {
+        // Another player's hero is on a different floor, so they see nobody here.
+        Object.assign(t.store.state.scenes.find((row) => row.id === "room")!, { levels: { links: [] }, visibilityMode: "dynamic" });
+        t.store.state.members.push(createTimestamped("mem", { campaignId, userId: "usr_upstairs", role: "player" as const }));
+      }
       await t.hand();
       await t.until(() => t.combat().turnIndex === 1, "the dragon never finished");
       expect(t.hp("mage")).toBeLessThan(100);
       const checks = t.store.state.rolls.filter((row) => row.actorId === "mage" && /concentration/i.test(row.label ?? ""));
-      return { checks: checks.length, holding: Boolean((t.actor("mage").data.rulesEngine as Record<string, unknown>).concentration), said: t.store.state.chat.filter((row) => row.visibility === "public").map((row) => row.body).join("\n") };
+      return { checks: checks.length, open: t.store.state.rolls.some((row) => row.visibility === "public"), holding: Boolean((t.actor("mage").data.rulesEngine as Record<string, unknown>).concentration), said: t.store.state.chat.filter((row) => row.visibility === "public").map((row) => row.body).join("\n") };
     };
     const lost = await breathe(2);
     expect(lost).toMatchObject({ checks: 1, holding: false });
@@ -236,7 +242,12 @@ describe("the server playing the monsters", () => {
     expect(await breathe(20)).toMatchObject({ checks: 1, holding: true });
     vi.restoreAllMocks();
     // Nobody is told about a dragon they can't see.
-    expect((await breathe(2, true)).said).not.toMatch(/dragon|Fire Breath/);
+    expect((await breathe(2, "dragon")).said).not.toMatch(/dragon|Fire Breath/);
+    vi.restoreAllMocks();
+    // Nor about a mage's saving throws on a floor they aren't on.
+    const elsewhere = await breathe(2, "both");
+    expect(elsewhere).toMatchObject({ checks: 1, holding: false, open: false });
+    expect(elsewhere.said).not.toMatch(/mage|dragon/);
   });
 
   it("stops and says why when everyone is down", async () => {
@@ -362,6 +373,22 @@ describe("ending a turn", () => {
     const visibility = place === "seen" || place.startsWith("in sight") ? "public" : "gm_only";
     expect(t.store.state.rolls.slice(before.rolls).map((row) => row.visibility)).toEqual([visibility]);
     expect(t.store.state.chat.slice(before.chat).map((row) => row.visibility)).toEqual([visibility]);
+  });
+
+  it("is refused from another workspace", async () => {
+    const t = await table([{ id: "hero", at: [4, 4] }, { id: "ogre", at: [9, 4], monster: "ogre" }]);
+    const { state } = t.store;
+    state.organizations.push({ ...structuredClone(state.organizations[0]!), id: "org_second", name: "Second Tables" });
+    state.organizationMembers.push({ ...structuredClone(state.organizationMembers.find((row) => row.userId === gm)!), id: "orgmem_second", organizationId: "org_second" });
+    const { token, session } = createUserSession(t.store, gm);
+    const end = () => t.app.inject({ method: "POST", url: "/api/v1/combats/fight/end-turn", headers: { "x-session-token": token, "idempotency-key": randomUUID() }, payload: { expectedCombatantId: "turn-hero" } });
+    session.activeOrganizationId = "org_second";
+    const refused = await end();
+    expect(refused.statusCode, refused.body).toBe(403);
+    expect(refused.json().message).toBe("Campaign belongs to a different active organization");
+    expect(t.combat().turnIndex).toBe(0);
+    session.activeOrganizationId = "org_demo";
+    expect((await end()).statusCode).toBe(200);
   });
 
   it("is for whoever plays the creature, once", async () => {
