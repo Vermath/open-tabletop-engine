@@ -1680,7 +1680,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   const reviewedActors = { store, broadcast, requireUser, readPreparedPreview };
   registerSpellPreparationRoutes(app, reviewedActors);
 
-  registerActorProgressionRoutes(app, { ...reviewedActors, requireCampaignPermission });
+  registerActorProgressionRoutes(app, { ...reviewedActors, showMoment, requireCampaignPermission });
 
   registerActorRulesRoutes(app, { store, broadcast });
 

@@ -25,6 +25,8 @@ const loose = [layer("triangle", 260, 120, 0, .08, 1), layer("noise", 2600, 1200
 const cast = [layer("noise", 800, 1900, 0, .4, .7), layer("sine", 330, 495, 0, .34, .5)];
 const fall = [layer("sine", 147, 49, .12, .75, 1.7), layer("noise", 340, 90, .16, .6, 1)];
 
+const lullaby = [layer("noise", 700, 420, 0, 1.6, .5), layer("sine", 330, 330, 0, .7, .6), layer("sine", 392, 392, .3, .7, .55), layer("sine", 494, 494, .6, .8, .5), layer("sine", 659, 659, .95, 1.1, .4)];
+
 const later = (layers: readonly SoundLayer[], seconds: number) => layers.map((row) => ({ ...row, at: row.at + seconds }));
 
 /** The whole sound of one moment, timed to what the map draws. A swarm of hits stays a handful of sounds. */
@@ -38,6 +40,7 @@ export function momentSound(moment: MapMoment): SoundLayer[] {
   if ((kind === "bolt" && from && look !== "lightning") || kind === "burst") layers.push(...cast);
   if (kind === "burst") layers.push(...later(landing, lands));
   else if (kind === "fizzle") layers.push(layer("sine", 440, 110, 0, .35, 1), layer("noise", 1500, 300, 0, .3, .7));
+  else if (kind === "rest") layers.push(...lullaby);
   else if (kind === "step" || kind === "arrive") layers.push(...landings.arcane, ...later(landings.arcane, .28));
   else {
     const struck = marks.flatMap(({ result }, index) => result === "hit" || result === "critical" ? [kind === "bolt" ? strikeDelay(index) / 1000 : 0] : []);

@@ -229,6 +229,12 @@ export function arrivalMoment(scene: Scene, piece: Token, caster: Token, spellId
     targets: [{ tokenId: piece.id, result: "touch" }] };
 }
 
+/** Someone makes camp where their piece stands. Both kinds of rest look the same. */
+export function restMoment(store: Pick<StateStore, "state">, actor: Pick<Actor, "id" | "campaignId">): MomentDraft | undefined {
+  const token = piecesFor(store, actor.campaignId, actor.id)[0];
+  return token && { campaignId: actor.campaignId, sceneId: token.sceneId, kind: "rest", look: "fire", targets: [{ tokenId: token.id, result: "touch" }] };
+}
+
 /** A lingering area bites whoever walked in or stayed. The area itself is already on the map. */
 export function zoneMoment(
   zone: Pick<StoredCombatZone, "campaignId" | "sceneId" | "damageType" | "spell">, hits: readonly { actorId: string; tokenId: string }[], result: AreaSpellResult,

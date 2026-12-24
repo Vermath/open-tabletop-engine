@@ -26,7 +26,8 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { StateStore } from "./store.js";
 import { dnd5eSrdAdvancementPath, actorAdvancementInfo, pendingAdvancementForActor } from "./actor-advancement.js";
 import { dnd5eSrdSpellAdvancementPlanFromValue, planAdvancementSpells, writeAdvancementSpells } from "./advancement-spells.js";
-import type { AuthenticatedCampaignRoutes } from "./campaign-route-types.js";
+import type { AuthenticatedCampaignRoutes, MomentRouteDependencies } from "./campaign-route-types.js";
+import { restMoment } from "./map-moments.js";
 import { actorSpellItems, nextSpellRevision } from "./actor-spells.js";
 import {
   saveActorChange,
@@ -57,7 +58,7 @@ interface RestFields extends ReviewFields {
   hitDice?: Array<{ className?: string }>;
 }
 
-type ProgressionRoutes = ReviewedActorRoutes & Pick<AuthenticatedCampaignRoutes, "requireCampaignPermission">;
+type ProgressionRoutes = ReviewedActorRoutes & MomentRouteDependencies & Pick<AuthenticatedCampaignRoutes, "requireCampaignPermission">;
 type ReviewOperation = "advancement" | "rest";
 type ReviewRequest = Pick<FastifyRequest<{ Params: SystemActorParams; Body: ReviewFields }>, "params" | "headers" | "body">;
 
@@ -407,6 +408,7 @@ export function registerActorProgressionRoutes(app: FastifyInstance, dependencie
         },
       });
       publishTracker();
+      dependencies.showMoment(restMoment(store, actor));
       return {
         rest: editor.privateDataVisible ? rest : { systemId: rest.systemId, actorId: rest.actorId, restType: rest.restType },
         ...actorChangePayload(store, editor),

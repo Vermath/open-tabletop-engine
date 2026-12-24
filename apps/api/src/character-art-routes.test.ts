@@ -25,7 +25,7 @@ async function table() {
   delete hero().imageAssetId;
   delete token().imageAssetId;
   let sent = 0;
-  const call = (method: "POST" | "PUT" | "GET", url: string, userId: string, payload?: Buffer | object, type = "image/jpeg", key: string | null = `art-${++sent}`) => app.inject({
+  const call = (method: "POST" | "PUT" | "GET", url: string, userId: string, payload?: Buffer | object, type = "image/jpeg", key: string | null = `art-upload-${++sent}`) => app.inject({
     method, url: "/api/v1" + url, payload,
     headers: { "x-user-id": userId, ...(key ? { "idempotency-key": key } : {}), ...(Buffer.isBuffer(payload) ? { "content-type": type } : {}) },
   });

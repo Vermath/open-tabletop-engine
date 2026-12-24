@@ -1,4 +1,5 @@
 import { castFitsScene, momentImpactMs, type Scene } from "@open-tabletop/core";
+import { cueDurationMs, cueHeldMs, paintCue } from "./cue-painter.js";
 import { momentDurationMs, paintMoment } from "./moment-painter.js";
 import { castSeed, paintSpell } from "./spell-painter.js";
 import type { TableSignals } from "./table-signals.js";
@@ -71,6 +72,16 @@ export function subscribeToCasts(table: TableSignals, canvas: HTMLCanvasElement,
       add({
         name: moment.look, duration: momentDurationMs(moment), held: momentImpactMs(moment) + 260,
         paint: (ctx, ms) => paintMoment(ctx, moment, seed, ms, Math.max(1, board.gridSize)),
+      }, 8);
+    }),
+    table.subscribeCues((cues) => {
+      const shown = cues.filter(({ at }) => at).slice(0, 24);
+      if (!shown.length) return;
+      const seed = castSeed(shown.map(({ kind, at }) => kind + at!.x + at!.y).join());
+      const cell = Math.max(1, board.gridSize);
+      add({
+        name: shown.at(-1)!.kind, duration: Math.max(...shown.map(cueDurationMs)), held: 0,
+        paint: (ctx, ms) => shown.forEach((cue, index) => paintCue(ctx, cue, seed + index * 131, still ? cueHeldMs(cue) : ms, cell)),
       }, 8);
     }),
   ];

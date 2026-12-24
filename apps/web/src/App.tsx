@@ -156,6 +156,7 @@ import { useAiSignIn } from "./ai-sign-in.js";
 import { activityTracesFromEvents, aiAgentToolProgressText, appendAiAgentActivity, appendReasoningDelta, codexAuthPromptFromError, completedReasoningTraces, isAbortError, isProposalNotFoundError, isSessionAuthError, reasoningTracesFromEvents, sceneIdToOpenAfterProposalApply, upsertAiAgentMessage, type AiAgentMessage, type AiAgentProviderEvent, type AiAgentRealtimeEvent, type CodexAuthStart } from "./ai-agent-event-utils.js";
 import { aiAgentReadinessPresentation, useAiStudioReadiness, type AiStudioReadiness } from "./ai-readiness.js";
 import { InitiativeStrip } from "./initiative-strip.js";
+import { useTableCues } from "./use-table-cues.js";
 import { useMomentSounds } from "./use-moment-sounds.js";
 import { SceneCurtain } from "./scene-curtain.js";
 import { TurnBanner } from "./turn-banner.js";
@@ -1531,6 +1532,13 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     isCurrent: () => workspaceRequestIsCurrent(campaignId, currentUserId),
     playCue: (highlight) => playInterfaceCue(highlight === "crit" ? "critical" : highlight ?? "dice"), setStatus, setQuietStatus,
   });
+  useTableCues({
+    seat: snapshotReady && workspaceMode === "live" && !playerPreview.open ? campaignId + ":" + currentUserId : "", viewerId: currentUserId,
+    seesAll: hasPermission("token.reveal"), seesVitals: hasPermission("combat.manage"),
+    scene: selectedScene, tokens: selectedSceneTokens, actors: snapshot.actors, items: snapshot.items, combat: activeCombat,
+    rolls: snapshot.rolls, tumbling: concealedRollIds, handouts,
+    doors: snapshot.vision?.sceneId === selectedScene?.id ? snapshot.vision?.doorOffers : undefined,
+  }, tableSignals, playInterfaceCue);
   const rollDamage = useRollDamage({
     enabled: snapshotReady && !blankCanvasDemoOpen && !playerPreview.open,
     campaignId, currentUserId, sceneId: selectedScene?.id, sessionTransportEpoch, snapshot,

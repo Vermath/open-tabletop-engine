@@ -105,6 +105,22 @@ describe("spells and attacks on the map", () => {
     expect(host[0]).toEqual(member[0]);
   });
 
+  it("makes camp when a rest is finished", async () => {
+    const { game, host, member } = await fight(2, 2);
+    const actor = game.store.state.actors.find(({ id }) => id === "act_generic_demo")!;
+    const scene = game.store.state.scenes[0]!;
+    const model = game.store.state.tokens[0]!;
+    game.store.state.tokens = game.store.state.tokens.filter(({ actorId }) => actorId !== actor.id);
+    game.store.state.tokens.push({ ...createTimestamped("tok", { ...model, actorId: actor.id, sceneId: scene.id, x: 300, y: 300, hidden: true }), id: "tok-camp" });
+    const rest = await game.app.inject({ method: "POST", url: `/api/v1/campaigns/camp_demo/systems/generic-fantasy/actors/${actor.id}/rest`,
+      headers: { "x-user-id": gm }, payload: { restType: "short" } });
+    expect(rest.statusCode, rest.body).toBe(200);
+    await expect.poll(() => host.length).toBe(1);
+    expect(host[0]!.moment).toMatchObject({ kind: "rest", marks: [{ result: "touch" }] });
+    // The piece is hidden, so only the GM sees the fire.
+    expect(member).toEqual([]);
+  });
+
   it("keeps a hidden roll's animation from the other seats", async () => {
     const { game, host, member } = await fight(2, 2);
     expect((await game.review(gm, { visibility: "gm_only" })).statusCode).toBe(200);

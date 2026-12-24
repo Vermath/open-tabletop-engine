@@ -3,7 +3,7 @@ import type { Scene, VisionPoint } from "./types.js";
 /** What a committed attack, spell or heal looks like on the map. The server
  * writes one per viewer after the game has already changed. Clients can't send
  * them, nothing stores them, and they carry no names, rolls or hit points. */
-export const momentKinds = ["swing", "shot", "bolt", "burst", "glow", "step", "arrive", "fizzle"] as const;
+export const momentKinds = ["swing", "shot", "bolt", "burst", "glow", "step", "arrive", "fizzle", "rest"] as const;
 export const momentLooks = [
   "fire", "frost", "lightning", "thunder", "acid", "poison", "radiant", "necrotic", "psychic", "force", "life", "arcane", "steel",
 ] as const;
