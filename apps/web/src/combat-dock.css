@@ -116,8 +116,8 @@
   .combat-dock-end { padding-inline: 10px 6px; }
 }
 @media (max-width: 500px) {
-  /* Confirm is already on the map. */
-  .workspace:has(.combat-dock-note[data-review]) .live-table-actions > .spell-inbox { display: none; }
+  /* Confirm is already on the map. With a panel open, this is the way back to it. */
+  .workspace:has(.combat-dock-note[data-review]):not(:has(.table-grid[data-inspector-open="true"])) .live-table-actions > .spell-inbox { display: none; }
   .combat-dock-walk { gap: 4px; padding-inline: 7px; }
   .combat-dock-who .actor-portrait { width: 34px; height: 34px; }
 }

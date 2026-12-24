@@ -1,6 +1,6 @@
 /** What the creature whose turn it is can do from where it stands, or after a few steps. */
 import {
-  attackApproach, monsterAttackRanges, turnMovementUsed, weaponDistance, weaponRanges,
+  attackApproach, monsterAttackRanges, playedByPerson, turnMovementUsed, weaponDistance, weaponRanges,
   type Actor, type AttackApproach, type Combat, type Combatant, type Item, type MovementVision, type Scene, type Token, type WeaponRange,
 } from "@open-tabletop/core";
 import type { ReadyAction } from "./action-bar.js";
@@ -26,7 +26,7 @@ export function currentTurn(combat: Combat | undefined, scene: Scene, tokens: re
   if (!combat || !combatant || !token || !actor) return;
   const manages = seat.permissions.includes("combat.manage") && seat.permissions.includes("actor.update");
   const owned = actor.ownerUserId === seat.userId || Boolean(token.ownerUserIds?.includes(seat.userId));
-  const played = actor.type === "character" || Boolean(token.ownerUserIds?.length);
+  const played = playedByPerson(combat, token, actor);
   const ai = Boolean(combat.monsterPilot && !combat.monsterPilot.problem) && !played;
   return {
     combatant, token, actor, key: [combat.id, combat.round, combatant.id].join(":"),
@@ -76,24 +76,42 @@ export function attackReach(actor: Actor, items: readonly Item[], roll: ActorShe
   return { ranges: [{ mode: feet <= 5 ? "melee" : "ranged", normal: feet, maximum: feet }], measured: false };
 }
 
-export interface TurnMovementLeft { speed: number; left: number }
-
-export function movementLeft(combat: Combat | undefined, scene: Scene, token: Token, actor: Actor, dash: boolean): TurnMovementLeft {
-  const speed = initialMovementBudget(scene, token, actor);
-  return { speed, left: Math.max(0, speed * (dash ? 2 : 1) - turnMovementUsed(combat, token)) };
+export interface TurnMovementLeft {
+  speed: number;
+  left: number;
+  dashing: boolean;
+  /** Whether there is still something to pay for a Dash with. */
+  canDash: boolean;
+  /** The action goes on running, so it can't be an attack as well. */
+  dashTookAction: boolean;
 }
 
+/** Features that Dash without an action. */
+const quickDashes = ["feature-step-of-the-wind", "species-orc-adrenaline-rush"];
+
+/** Walking further than a creature's speed is a Dash, whether or not anybody pressed the button. */
+export function movementLeft(combat: Combat, scene: Scene, token: Token, actor: Actor, wantsDash: boolean): TurnMovementLeft {
+  const speed = initialMovementBudget(scene, token, actor), walked = turnMovementUsed(combat, token);
+  const { actionsLeft, bonusRollId } = turnSpent(actor, combat);
+  const free = quickDashes.includes(bonusRollId), ran = walked > speed + .5;
+  const canDash = ran || free || actionsLeft > 0, dashing = ran || (wantsDash && canDash);
+  return { speed, left: Math.max(0, speed * (dashing ? 2 : 1) - walked), dashing, canDash, dashTookAction: dashing && !free && actionsLeft === 1 };
+}
+
+export interface TurnSpent { action: boolean; bonus: boolean; attacksLeft: number; actionsLeft: number; bonusRollId: string }
+
 /** What the sheet says has been spent. The host has the last word. */
-export function turnSpent(actor: Actor, combat: Combat): { action: boolean; bonus: boolean; attacksLeft: number } {
+export function turnSpent(actor: Actor, combat: Combat): TurnSpent {
   const economy = recordValue(recordValue(actor.data.rulesEngine).actionEconomy);
   const bonus = recordValue(recordValue(economy.bonusActions)[combat.id]);
   const turn = recordValue(recordValue(economy.standardActions)[combat.id]);
-  const spentBonus = bonus.round === combat.round && Boolean(bonus.rollId);
-  if (turn.round !== combat.round || turn.actorId !== actor.id) return { action: false, bonus: spentBonus, attacksLeft: 0 };
+  const bonusRollId = bonus.round === combat.round ? String(bonus.rollId ?? "") : "", spentBonus = Boolean(bonusRollId);
+  if (turn.round !== combat.round || turn.actorId !== actor.id) return { action: false, bonus: spentBonus, attacksLeft: 0, actionsLeft: 1, bonusRollId };
   const last = recordValue(Array.isArray(turn.uses) ? turn.uses.at(-1) : undefined);
   const attack = recordValue(last.attack), routine = recordValue(last.multiattack);
   const attacksLeft = Number(routine.remaining) > 0 ? Number(routine.remaining) : Math.max(0, (Number(attack.limit) || 0) - (Number(attack.used) || 0));
-  return { action: Number(turn.actionsUsed) >= 1 + (Number(turn.actionSurgeGrants) || 0) && !attacksLeft, bonus: spentBonus, attacksLeft };
+  const actionsLeft = Math.max(0, 1 + (Number(turn.actionSurgeGrants) || 0) - (Number(turn.actionsUsed) || 0));
+  return { action: !actionsLeft && !attacksLeft, bonus: spentBonus, attacksLeft, actionsLeft, bonusRollId };
 }
 
 export interface TurnAttack extends AttackReach { action: ReadyAction; approach?: AttackApproach }

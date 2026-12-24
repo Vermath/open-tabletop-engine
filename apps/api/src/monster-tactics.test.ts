@@ -4,9 +4,9 @@ import {
   averageRoll, caughtInBlast, chooseBlast, givesUp, hesitates, monsterBlasts, type MonsterBlast, partyTrouble, type PilotCreature, targetAppeal,
 } from "./monster-tactics.js";
 
-const scene = { id: "s", gridType: "square", gridSize: 50, width: 1000, height: 1000 } as Scene;
+const scene = { id: "s", gridType: "square", gridSize: 50, width: 1000, height: 1000, walls: [] } as unknown as Scene;
 function piece(id: string, x: number, y: number, hp = 20, maxHp = 20, data: Record<string, unknown> = {}): PilotCreature {
-  return { combatantId: id, hp, maxHp, actor: { id, data } as unknown as Actor, token: { id: "t" + id, x: x * 50, y: y * 50, width: 50, height: 50, sceneId: "s" } as Token };
+  return { combatantId: id, hp, maxHp, actor: { id, data: { hp: { current: hp, max: maxHp }, ...data } } as unknown as Actor, token: { id: "t" + id, x: x * 50, y: y * 50, width: 50, height: 50, sceneId: "s" } as Token };
 }
 const breath: MonsterBlast = { rollId: "monster-breath-damage", label: "Breath", average: 15, shape: "cone", feet: 15, save: { ability: "dexterity", dc: 12 } };
 const field = (self: PilotCreature, foes: PilotCreature[], allies: PilotCreature[] = [], style: "gentle" | "fair" | "tough" = "fair") =>
@@ -33,6 +33,14 @@ describe("monster tactics", () => {
     expect(caughtInBlast(scene, self.token, front.token, { ...breath, shape: "emanation" }, [front, beside, behind, far]).map((row) => row.actor.id)).toEqual(["a", "b", "c"]);
   });
 
+  it("stops at a solid wall", () => {
+    const self = piece("dragon", 5, 5), front = piece("a", 7, 5), open = piece("b", 5, 7);
+    const walled = { ...scene, walls: [{ id: "w", x1: 325, y1: 0, x2: 325, y2: 1000, kind: "wall", blocksMovement: true, blocksVision: true }] } as unknown as Scene;
+    expect(caughtInBlast(walled, self.token, front.token, breath, [front])).toEqual([]);
+    expect(caughtInBlast(walled, self.token, open.token, { ...breath, shape: "emanation" }, [front, open]).map((row) => row.actor.id)).toEqual(["b"]);
+    expect(chooseBlast({ ...field(self, [front]), scene: walled }, [breath])).toBeUndefined();
+  });
+
   it("never breathes on its friends, and only a hard fight wipes out a weak pair", () => {
     const self = piece("dragon", 5, 5), a = piece("a", 7, 5), b = piece("b", 7, 6);
     expect(chooseBlast(field(self, [a, b]), [breath])?.caught).toHaveLength(2);
@@ -46,6 +54,12 @@ describe("monster tactics", () => {
     const self = piece("ogre", 5, 5), hurt = piece("hurt", 6, 5, 3), fresh = piece("fresh", 4, 5);
     for (const style of ["gentle", "fair"] as const) expect(targetAppeal(field(self, [hurt, fresh], [], style), hurt)).toBeLessThan(targetAppeal(field(self, [hurt, fresh], [], style), fresh));
     expect(targetAppeal(field(self, [hurt, fresh], [], "tough"), hurt)).toBeGreaterThan(targetAppeal(field(self, [hurt, fresh], [], "tough"), fresh));
+  });
+
+  it("goes for a helpless target last, unless the fight is meant to be hard", () => {
+    const self = piece("ogre", 5, 5), stunned = piece("stunned", 6, 5, 20, 20, { conditions: ["stunned"] }), fresh = piece("fresh", 4, 5);
+    for (const style of ["gentle", "fair"] as const) expect(targetAppeal(field(self, [stunned, fresh], [], style), stunned)).toBeLessThan(targetAppeal(field(self, [stunned, fresh], [], style), fresh));
+    expect(targetAppeal(field(self, [stunned, fresh], [], "tough"), stunned)).toBe(targetAppeal(field(self, [stunned, fresh], [], "tough"), fresh));
   });
 
   it("eases off a losing party, never in a hard fight, and never everyone at once", () => {

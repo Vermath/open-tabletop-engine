@@ -16,6 +16,8 @@ export interface ReadyAction {
   roll?: string;
   damage?: { rollId: string; formula: string };
   bonus: boolean;
+  /** Uses up the turn's action. */
+  main?: boolean;
 }
 
 export const lookIcons: Record<ActionLook, LucideIcon> = {
@@ -63,7 +65,7 @@ export function readyActions(actor: Actor, items: Item[], sheet: HotbarSheet | u
       : rollId.startsWith("item-") ? "item" : "other";
     const unarmed = rollId.startsWith("unarmed-strike");
     return [{
-      rollId, look, bonus: option.actionKind === "bonusAction",
+      rollId, look, bonus: option.actionKind === "bonusAction", main: option.actionKind === "action",
       label: (option.label || roll.label).replace(/ (attack|damage|healing|effect)$/i, ""),
       roll: attack ? toHit(roll.formula ?? "") : roll.formula && roll.formula !== "0" ? roll.formula : undefined,
       damage: damage?.formula ? { rollId: damageId, formula: damage.formula } : undefined,
@@ -95,15 +97,15 @@ export function ActorVitals({ actor, token, items, assets, onOpen }: {
   </button>;
 }
 
-export function ReadyActions({ actions, disabled, limit = 6, onRun, onMore }: {
-  actions: ReadyAction[]; disabled: boolean; limit?: number; onRun(rollId: string): void; onMore(): void;
+export function ReadyActions({ actions, disabled, actionGone, limit = 6, onRun, onMore }: {
+  actions: ReadyAction[]; disabled: boolean; /** Running took it. */ actionGone?: boolean; limit?: number; onRun(rollId: string): void; onMore(): void;
 }) {
   const shown = actions.length > limit ? actions.slice(0, limit - 1) : actions;
   return <div className="ready-actions" role="group" aria-label={t("Ready actions")}>
     {shown.map((action) => {
       const Icon = lookIcons[action.look];
       return <span className="ready-action" key={action.rollId} data-look={action.look}>
-        <button type="button" disabled={disabled} onClick={() => onRun(action.rollId)}
+        <button type="button" disabled={disabled || (actionGone && action.main)} title={actionGone && action.main ? t("Dashing took your action") : undefined} onClick={() => onRun(action.rollId)}
           aria-label={[action.label, action.roll, action.bonus ? t("Bonus action") : ""].filter(Boolean).join(", ")}>
           <Icon size={18} aria-hidden="true" />
           <span className="ready-action-name">{action.label}</span>

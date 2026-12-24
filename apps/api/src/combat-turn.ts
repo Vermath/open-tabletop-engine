@@ -8,6 +8,7 @@ import { calculationOverrideContextForActor } from "./actor-runtime.js";
 import { isTokenOwnedByUser } from "./board-seat.js";
 import { actorItems, canCampaign } from "./campaign-record-access.js";
 import { broadcastActorUpdated } from "./campaign-record-write.js";
+import { isHiddenParticipant } from "./combat-initiative.js";
 import { combatAuditSummary, combatPayloadForUser } from "./combat-payloads.js";
 import { type DndCombatTurnProgression, previewDndCombatTurnProgression } from "./combat-rules.js";
 import { observeZoneTurnEnd, observeZoneTurnStart } from "./combat-zone-observation.js";
@@ -96,8 +97,16 @@ export function canEndTurn(store: StateStore, userId: string, combat: Combat): b
   return Boolean(token && !token.hidden && isTokenOwnedByUser(store, userId, token));
 }
 
+/** Chat and roll history reach everybody. Hidden creatures, the GM layer and other floors don't. */
+function savesInSecret(store: StateStore, combat: Combat, actorId: string): boolean {
+  return combat.combatants.some((row) => row.actorId === actorId && row.hidden)
+    || store.state.tokens.some((token) => token.actorId === actorId && (isHiddenParticipant(token)
+      || (combat.combatants.some((row) => row.tokenId === token.id) && Boolean(store.state.scenes.find((scene) => scene.id === token.sceneId)?.levels))));
+}
+
 /** Rolls the saving throws that fall due as turns change, the same dice their sheets would roll. */
-function rollDueSaves(store: StateStore, userId: string, campaignId: string, events: DndCombatTurnProgression["results"][number]["events"]) {
+function rollDueSaves(store: StateStore, userId: string, combat: Combat, events: DndCombatTurnProgression["results"][number]["events"]) {
+  const { campaignId } = combat;
   const outcomes: SaveOutcomes = {};
   const rolls: DiceRoll[] = [];
   const messages: ChatMessage[] = [];
@@ -111,8 +120,7 @@ function rollDueSaves(store: StateStore, userId: string, campaignId: string, eve
     const { rolled, fairness } = rollFormulaWithFairness(save.formula);
     const passed = save.metadata?.automaticFailure !== true && rolled.total >= event.saveDc;
     outcomes[event.id] = passed ? "success" : "failure";
-    const secret = store.state.tokens.some((token) => token.actorId === actor.id && token.hidden);
-    const visibility = secret ? "gm_only" as const : "public" as const;
+    const visibility = savesInSecret(store, combat, actor.id) ? "gm_only" as const : "public" as const;
     const label = `${save.label} against ${event.label} (DC ${event.saveDc})`;
     const roll = createTimestamped("roll", { campaignId, userId, actorId: actor.id, formula: save.formula, label, visibility, terms: rolled.terms, total: rolled.total, fairness }) satisfies DiceRoll;
     rolls.push(roll);
@@ -137,7 +145,7 @@ export function endCurrentTurn(runtime: TurnRuntime, userId: string, combat: Com
   for (let phase = 0; phase < 4; phase++) {
     const progression = previewDndCombatTurnProgression(store, combat, next, changedAt, saveOutcomes);
     if (progression.canApply) break;
-    const due = rollDueSaves(store, userId, combat.campaignId, progression.results.at(-1)?.events ?? []);
+    const due = rollDueSaves(store, userId, combat, progression.results.at(-1)?.events ?? []);
     if (!Object.keys(due.outcomes).length) return outcomesRequired(progression, combat.updatedAt);
     saveOutcomes = { ...saveOutcomes, ...due.outcomes };
     rolls.push(...due.rolls);

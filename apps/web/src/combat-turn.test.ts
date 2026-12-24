@@ -28,6 +28,18 @@ describe("whose turn it is", () => {
     expect(who(foe, gm, { monsterPilot: { userId: "gm", style: "fair", problem: "Look at this" } })).toBe("me");
   });
 
+  it("knows a GM's own monsters from creatures somebody plays", () => {
+    const pilot = { monsterPilot: { userId: "gm", style: "fair" as const } };
+    const owned = (ownerUserIds: string[], metadata = {}) => {
+      const theirs = actors.map((row) => row.id === "a-foe" ? { ...row, ownerUserId: ownerUserIds[0] } : row);
+      const token = { ...foe, ownerUserIds, metadata } as Token;
+      return currentTurn(fight(token, pilot), scene, [token], theirs, gm as Parameters<typeof currentTurn>[4])?.who;
+    };
+    expect(owned(["gm"])).toBe("ai");
+    expect(owned(["ann"])).toBe("player");
+    expect(owned(["gm"], { dnd5eControlledCreatureId: "familiar" })).toBe("me");
+  });
+
   it("has no turn once the fight is over or happens on another map", () => {
     expect(who(hero, ann, { active: false })).toBeUndefined();
     expect(currentTurn(fight(hero), { ...scene, id: "elsewhere" }, tokens, actors, ann)).toBeUndefined();
@@ -57,8 +69,24 @@ describe("choosing a target", () => {
 describe("what is left this turn", () => {
   it("counts the walk so far, and a Dash doubles the rest", () => {
     const walked = { ...hero, metadata: {} } as Token;
-    expect(movementLeft(fight(hero), scene, walked, actors[0]!, false)).toEqual({ speed: 30, left: 30 });
+    expect(movementLeft(fight(hero), scene, walked, actors[0]!, false)).toEqual({ speed: 30, left: 30, dashing: false, canDash: true, dashTookAction: false });
     expect(movementLeft(fight(hero), scene, walked, actors[0]!, true).left).toBe(60);
+  });
+
+  it("pays for a Dash with the action", () => {
+    const economy = (actionEconomy: object) => person("hero", "character", { rulesEngine: { actionEconomy } });
+    const acted = (more: object) => economy({ standardActions: { fight: { round: 2, actorId: "a-hero", actionsUsed: 1, ...more } } });
+    const walked = (feet: number) => ({ ...hero, metadata: { turnMovement: { turn: "fight:2:c", feet } } }) as Token;
+    const plan = (actor: Actor, dash = true, feet = 0) => movementLeft(fight(hero), scene, walked(feet), actor, dash);
+    expect(plan(actors[0]!)).toMatchObject({ left: 60, dashTookAction: true });
+    // No action left means no Dash. A second action allows both.
+    expect(plan(acted({}))).toMatchObject({ left: 30, dashing: false, canDash: false });
+    expect(plan(acted({ actionSurgeGrants: 1 }))).toMatchObject({ left: 60, dashTookAction: true });
+    expect(plan(economy({ standardActions: { fight: { round: 2, actorId: "a-hero", actionsUsed: 0, actionSurgeGrants: 1 } } }))).toMatchObject({ left: 60, dashTookAction: false });
+    // The walk itself shows it, on every screen and after a reload.
+    expect(plan(actors[0]!, false, 50)).toMatchObject({ left: 10, dashing: true, dashTookAction: true });
+    // Some features Dash without an action.
+    expect(plan(economy({ bonusActions: { fight: { round: 2, rollId: "feature-step-of-the-wind" } } }))).toMatchObject({ left: 60, dashTookAction: false });
   });
 
   it("reads the sheet's ledger for this round only", () => {

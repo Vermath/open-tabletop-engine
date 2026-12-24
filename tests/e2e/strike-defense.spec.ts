@@ -99,7 +99,8 @@ test("a player answers a weapon hit with Shield on a phone and only GM confirmat
     await expect(confirm).toBeDisabled();
     await expect(pending.getByText("Rule for the defender")).toBeVisible();
 
-    await inbox(player).click();
+    // The fight fills the phone, so the way in is on the map.
+    await player.getByRole("button", { name: "Choose a defense" }).click();
     const card = player.getByRole("region", { name: "Defense for Ash" });
     await card.getByRole("radio", { name: "Shield" }).check();
     await expect(card.getByLabel("Shield spell slot")).toHaveValue("1");

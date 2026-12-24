@@ -121,7 +121,7 @@ function TurnControls(props: CombatDockProps & { turn: Turn; busy: boolean; run:
   const { combat, scene, tokens, actors, items, assets, userId, permissions, turn, busy, run, waiting } = props;
   const { token, actor } = turn;
   const [picked, setPicked] = useState<string>();
-  const [dash, setDash] = useState(false);
+  const [wantsDash, setDash] = useState(false);
   const [risk, setRisk] = useState<string>();
   const sheets = useHotbarSheets([actor], items, new Set([actor.id]));
   const loaded = sheets.resultFor(actor.id);
@@ -136,11 +136,13 @@ function TurnControls(props: CombatDockProps & { turn: Turn; busy: boolean; run:
   const target = pickTarget(targets, userId, picked);
   const managesMap = permissions.includes("token.update") || permissions.includes("scene.update");
   const vision = managesMap || props.vision?.sceneId !== scene.id ? undefined : props.vision;
-  const { speed, left } = movementLeft(combat, scene, token, actor, dash);
+  const { speed, left, dashing: dash, canDash, dashTookAction } = movementLeft(combat, scene, token, actor, wantsDash);
   const spent = turnSpent(actor, combat);
+  const ranInstead = dashTookAction && !spent.attacksLeft, actionGone = spent.action || ranInstead;
   const attacks = useMemo(() => turnAttacks({ scene, token, actor, target: target?.foe ? target.token : undefined, tokens, items: own, actions, rolls, left, down, vision }),
     [scene, token, actor, target?.token, target?.foe, tokens, own, actions, rolls, left, down, vision]);
-  const stuck = Boolean(target?.foe) && left > 0 && attacks.some((row) => row.ranges.length) && attacks.every((row) => row.ranges.length && !row.approach);
+  const gridless = scene.gridType === "gridless";
+  const stuck = !gridless && Boolean(target?.foe) && left > 0 && attacks.some((row) => row.ranges.length) && attacks.every((row) => row.ranges.length && (!row.approach || (row.approach.move && ranInstead && !row.action.bonus)));
   const closer = useMemo(() => stuck && target ? closeDistance(scene, token, target.token, { budget: left, tokens, down, ...(vision && { vision }) }) : undefined,
     [stuck, scene, token, target?.token, left, tokens, down, vision]);
   const others = actions.filter((row) => !row.rollId.endsWith("-attack"));
@@ -213,15 +215,14 @@ function TurnControls(props: CombatDockProps & { turn: Turn; busy: boolean; run:
     return ticket ? [{ action, row, ticket }] : [];
   }) : [])[0];
   const blocked = busy || waiting || !sheet;
-  const gridless = scene.gridType === "gridless";
   const named = (step: ApproachStep | undefined) => step?.reactions.map((row) => row.name).join(", ") ?? "";
 
   return <>
     <div className="combat-dock-who">
       <ActorVitals actor={actor} token={token} items={own} assets={assets} onOpen={() => props.onOpenActor(actor.id)} />
-      {!gridless && <button type="button" className="combat-dock-walk" aria-pressed={dash} disabled={busy} onClick={() => setDash(!dash)}
-        title={dash ? t("Dash uses your action. Press to walk at your normal speed.") : t("Press to Dash: twice the distance for your action")}
-        aria-label={dash ? t("Dashing, {0} feet left", String(Math.round(left))) : t("{0} feet of movement left. Press to Dash.", String(Math.round(left)))}>
+      {!gridless && <button type="button" className="combat-dock-walk" aria-pressed={dash} disabled={busy || !canDash} onClick={() => setDash(!dash)}
+        title={!canDash ? t("Your action is used, so you can’t Dash") : dash ? t("Dash uses your action. Press to walk at your normal speed.") : t("Press to Dash: twice the distance for your action")}
+        aria-label={dash ? t("Dashing, {0} feet left", String(Math.round(left))) : canDash ? t("{0} feet of movement left. Press to Dash.", String(Math.round(left))) : t("{0} feet of movement left", String(Math.round(left)))}>
         <Footprints size={16} aria-hidden="true" />
         <span><strong>{t("{0} ft", String(Math.round(left)))}</strong><small>{dash ? t("Dashing") : t("of {0}", String(speed))}</small></span>
       </button>}
@@ -237,7 +238,7 @@ function TurnControls(props: CombatDockProps & { turn: Turn; busy: boolean; run:
         })}
         {!targets.some((row) => row.foe) && <p>{t("Nobody to fight in sight")}</p>}
       </div>
-      <button type="button" className="combat-dock-end" data-ready={spent.action || undefined} disabled={busy || waiting} onClick={() => run(() => props.onEndTurn(combat))}>
+      <button type="button" className="combat-dock-end" data-ready={actionGone || undefined} disabled={busy || waiting} onClick={() => run(() => props.onEndTurn(combat))}>
         {t("End turn")}<ChevronRight size={16} aria-hidden="true" />
       </button>
     </div>
@@ -254,17 +255,18 @@ function TurnControls(props: CombatDockProps & { turn: Turn; busy: boolean; run:
       {attacks.map((row) => {
         const { action, approach, ranges } = row;
         const Icon = lookIcons[action.look];
-        const far = Boolean(target?.foe) && ranges.length > 0 && !approach;
-        const asking = risk === action.rollId, used = action.bonus ? spent.bonus : spent.action;
+        // Nothing can be measured without a grid, so the table judges the distance.
+        const far = !gridless && Boolean(target?.foe) && ranges.length > 0 && !approach;
+        const asking = risk === action.rollId, used = action.bonus ? spent.bonus : actionGone;
         return <button type="button" className="combat-dock-act" key={action.rollId} data-look={action.look} data-far={far || undefined} data-risk={asking || undefined}
           data-spent={used || undefined} disabled={blocked || used || far || !target?.foe}
           onClick={() => careful(action.rollId, approach?.move, () => attack(row, target!.token))}>
           <Icon size={18} aria-hidden="true" />
           <strong>{action.label} <span>{action.roll}</span></strong>
-          <small>{used ? t(action.bonus ? "Bonus action used" : "Action used") : asking ? t("{0} may strike. Go anyway?", named(approach?.move)) : reachText(row, target?.foe ? target : undefined) ?? action.damage?.formula ?? t("Attack")}</small>
+          <small>{used ? action.bonus ? t("Bonus action used") : ranInstead ? t("Dashing took your action") : t("Action used") : asking ? t("{0} may strike. Go anyway?", named(approach?.move)) : reachText(row, target?.foe && !gridless ? target : undefined) ?? action.damage?.formula ?? t("Attack")}</small>
         </button>;
       })}
-      {sheet ? <ReadyActions actions={others} disabled={blocked} onRun={other} onMore={() => props.onOpenActor(actor.id)} />
+      {sheet ? <ReadyActions actions={others} disabled={blocked} actionGone={ranInstead} onRun={other} onMore={() => props.onOpenActor(actor.id)} />
         : <p role="status">{loaded?.error ? <button type="button" className="ghost-button" onClick={sheets.retry}>{t("Try again")}</button> : t("Loading actions…")}</p>}
     </div>
   </>;

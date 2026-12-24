@@ -1,4 +1,4 @@
-import type { Combat, Token, VisionPoint } from "./types.js";
+import type { Actor, Combat, Token, VisionPoint } from "./types.js";
 
 type TurnToken = Pick<Token, "id" | "x" | "y" | "metadata">;
 type Turn = Pick<Combat, "id" | "round" | "turnIndex" | "combatants" | "active">;
@@ -21,6 +21,14 @@ function turnKey(combat: Turn | undefined, tokenId: string) {
 function recorded(token: TurnToken, turn: string): TurnMovement | undefined {
   const saved = token.metadata?.[TURN_MOVEMENT_KEY] as Partial<TurnMovement> | undefined;
   return saved && saved.turn === turn && typeof saved.feet === "number" && saved.feet >= 0 ? saved as TurnMovement : undefined;
+}
+
+/** Whether someone at the table plays this creature. A GM owns the monsters they
+ * make, so the GM who handed the fight over doesn't count, except for creatures they summoned to control. */
+export function playedByPerson(combat: Pick<Combat, "monsterPilot">, token: Pick<Token, "ownerUserIds" | "metadata">, actor: Pick<Actor, "type">): boolean {
+  if (actor.type === "character") return true;
+  const own = token.metadata?.dnd5eControlledCreatureId ? undefined : combat.monsterPilot?.userId;
+  return Boolean(token.ownerUserIds?.some((id) => id !== own));
 }
 
 /** Feet this creature has walked since its turn began. Nothing is counted

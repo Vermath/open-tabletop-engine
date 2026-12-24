@@ -8,7 +8,7 @@
 import type { AiProvider } from "@open-tabletop/ai-core";
 import type { MonsterPilotStyle } from "@open-tabletop/api-contracts";
 import {
-  type Actor, type ApproachStep, closeDistance, type Combat, createEvent, type EngineEvent, fallBack, type Scene, type Token,
+  type Actor, type ApproachStep, closeDistance, type Combat, createEvent, type EngineEvent, fallBack, playedByPerson, type Scene, type Token,
   turnMovementUsed, walkingSpeed,
 } from "@open-tabletop/core";
 import {
@@ -22,7 +22,7 @@ import { aiModelForCampaign } from "./ai-providers.js";
 import { installationAiPolicy, resolveEffectiveAiPolicy } from "./ai-safety.js";
 import { activeCampaignSeat } from "./campaign-seat.js";
 import { actorItems, canCampaign } from "./campaign-record-access.js";
-import { isNpcInitiativeActor } from "./combat-initiative.js";
+import { isHiddenParticipant, isNpcInitiativeActor } from "./combat-initiative.js";
 import { combatPayloadForUser } from "./combat-payloads.js";
 import { groundUnder, savedMapReading } from "./map-reading.js";
 import {
@@ -61,7 +61,7 @@ export function pilotPlays(store: StateStore, combat: Combat, combatant: Combat[
   if (!combatant || combatant.defeated) return false;
   const token = store.state.tokens.find((row) => row.id === combatant.tokenId);
   const actor = store.state.actors.find((row) => row.id === combatant.actorId && row.campaignId === combat.campaignId);
-  return Boolean(token && actor && actor.type !== "character" && actor.systemId === DND_5E_SRD_SYSTEM_ID && !token.ownerUserIds?.length);
+  return Boolean(token && actor && actor.systemId === DND_5E_SRD_SYSTEM_ID && !playedByPerson(combat, token, actor));
 }
 
 class Stopped extends Error {}
@@ -144,11 +144,12 @@ export function createMonsterPilot(runtime: MonsterPilotRuntime) {
       return found && found.token.sceneId === scene.id && found.token.layer !== "map" ? [{ ...found, defeated: row.defeated }] : [];
     });
     const against = (row: PilotCreature) => self.token.disposition !== "neutral" && row.token.disposition !== "neutral" && row.token.disposition !== self.token.disposition;
-    const standing = (row: PilotCreature & { defeated: boolean }) => !row.defeated && row.hp > 0 && canThreaten(row.actor);
-    const foes = everyone.filter((row) => against(row) && standing(row) && !row.token.hidden);
+    const standing = (row: PilotCreature & { defeated: boolean }) => !row.defeated && row.hp > 0 && !["dead", "defeated"].includes(String(row.actor.data.lifeState));
+    const foes = everyone.filter((row) => against(row) && standing(row) && !isHiddenParticipant(row.token));
     const allies = everyone.filter((row) => row.token.disposition === self.token.disposition && standing(row));
     const tokens = store.state.tokens.filter((row) => row.sceneId === scene.id && (row.layer ?? "player") === "player");
-    const down = new Set(everyone.filter((row) => !standing(row)).map((row) => row.token.id));
+    // A stunned creature is still a target. It just can't strike anyone who walks by.
+    const down = new Set(everyone.filter((row) => !standing(row) || !canThreaten(row.actor)).map((row) => row.token.id));
     const reading = savedMapReading(scene);
     const swims = /fly|swim/i.test(String((self.actor.data.monster as { statBlock?: { speed?: string } } | undefined)?.statBlock?.speed ?? ""));
     const hazard = reading && !swims ? (spot: Token) => groundUnder(scene, reading, spot) !== "clear"
@@ -188,7 +189,7 @@ export function createMonsterPilot(runtime: MonsterPilotRuntime) {
   /** Prepare and commit one action, the two steps a person's screen takes. */
   async function act(send: Send, combat: Combat, actor: Actor, body: Record<string, unknown>) {
     const path = `/campaigns/${combat.campaignId}/systems/${actor.systemId}/actors/${actor.id}/roll`;
-    const hidden = store.state.tokens.some((row) => row.actorId === actor.id && row.hidden && combat.combatants.some((turn) => turn.tokenId === row.id));
+    const hidden = store.state.tokens.some((row) => row.actorId === actor.id && isHiddenParticipant(row) && combat.combatants.some((turn) => turn.tokenId === row.id));
     const expectedUpdatedAt = store.state.actors.find((row) => row.id === actor.id)?.updatedAt;
     const prepared = await send("POST", path, { consumeResources: true, ...(hidden && { visibility: "gm_only" }), ...body, expectedUpdatedAt, prepare: true, commit: false });
     const key = isRecord(prepared.body.preparation) ? prepared.body.preparation.preparedPreviewKey : undefined;
@@ -264,7 +265,7 @@ export function createMonsterPilot(runtime: MonsterPilotRuntime) {
     if (!provider || !campaign || provider.id === "unavailable-ai-provider" || !resolveEffectiveAiPolicy(campaign, installationAiPolicy(store.state)).enabled) return;
     const cast = combat.combatants.flatMap((entry) => {
       const found = entry.defeated ? undefined : creature(combat, entry);
-      return found && !found.token.hidden ? [{ ...found, monster: pilotPlays(store, combat, entry), side: found.token.disposition }] : [];
+      return found && !isHiddenParticipant(found.token) ? [{ ...found, monster: pilotPlays(store, combat, entry), side: found.token.disposition }] : [];
     });
     if (!cast.some((entry) => entry.monster)) return;
     const health = (entry: PilotCreature) => entry.hp <= 0 ? "down" : entry.hp >= entry.maxHp ? "unhurt" : entry.hp / entry.maxHp > .5 ? "hurt" : entry.hp / entry.maxHp > .25 ? "badly hurt" : "nearly down";
@@ -312,6 +313,7 @@ export function createMonsterPilot(runtime: MonsterPilotRuntime) {
     };
     let view = look(combat);
     if (!view || !canThreaten(view.self.actor) || !view.foes.length) return;
+    if (view.scene.gridType === "gridless") throw new Stopped("This map has no grid, so the AI can’t judge distances. Give it one, or play the monsters yourself.");
     if (!round.orders) await Promise.race([round.planning, new Promise((resolve) => { setTimeout(resolve, beatMs ? planWaitMs : 0).unref(); })]);
     if (!stillMine()) return;
     const order = round.orders?.get(current.id);
@@ -321,14 +323,14 @@ export function createMonsterPilot(runtime: MonsterPilotRuntime) {
         const away = fallBack(view.scene, view.self.token, view.foes.map((row) => row.token), { budget: feetLeft(combat, view.self), dash: true, tokens: view.tokens, down: view.down, hazard: view.hazard });
         if (away) await walk(send, view.scene, view.self.token, away);
       }
-      if (!view.self.token.hidden) await say(send, combat, quitting === "flee" ? `${view.self.token.name} has had enough and flees the fight.` : `${view.self.token.name} drops everything and surrenders.`);
+      if (!isHiddenParticipant(view.self.token)) await say(send, combat, quitting === "flee" ? `${view.self.token.name} has had enough and flees the fight.` : `${view.self.token.name} drops everything and surrenders.`);
       yielded.add(current.id);
       return;
     }
-    if (order?.line && !view.self.token.hidden) await say(send, combat, `${view.self.token.name}: ${order.line}`);
+    if (order?.line && !isHiddenParticipant(view.self.token)) await say(send, combat, `${view.self.token.name}: ${order.line}`);
     const easing = partyTrouble({ ...view, style }, view.party);
     if (easing && hesitates(easing, combat.round, combat.turnIndex)) {
-      if (!view.self.token.hidden) await say(send, combat, `${view.self.token.name} hangs back, wary of a cornered foe.`);
+      if (!isHiddenParticipant(view.self.token)) await say(send, combat, `${view.self.token.name} hangs back, wary of a cornered foe.`);
       return;
     }
     const refused = new Set<string>();

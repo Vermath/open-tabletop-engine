@@ -7,11 +7,12 @@
  */
 import type { MonsterPilotStyle } from "@open-tabletop/api-contracts";
 import {
-  type ApproachOptions, type AttackApproach, attackApproach, monsterAttackRanges, sceneGridSize, tokenCenter, weaponDistance, weaponRanges,
+  type ApproachOptions, type AttackApproach, attackApproach, monsterAttackRanges, sceneGridSize, tokenCenter, weaponCover, weaponDistance, weaponRanges,
   type Actor, type Item, type Scene, type Token, type WeaponRange,
 } from "@open-tabletop/core";
 import { dnd5eSrdActionKind, type QuickRoll } from "@open-tabletop/system-sdk";
 import { isRecord } from "./route-input.js";
+import { canThreaten } from "./weapon-targeting.js";
 
 export interface PilotCreature {
   combatantId: string;
@@ -90,13 +91,13 @@ export function monsterBlasts(rolls: readonly QuickRoll[]): MonsterBlast[] {
   });
 }
 
-/** Everyone caught when a blast is aimed at one foe. Cones are as wide as they are long. */
+/** Everyone caught when a blast is aimed at one foe. Cones are as wide as they are long. Walls stop them all. */
 export function caughtInBlast(scene: Scene, source: Token, aim: Token, blast: MonsterBlast, everyone: readonly PilotCreature[]): PilotCreature[] {
   const from = tokenCenter(source), at = tokenCenter(aim);
   const reach = Math.hypot(at.x - from.x, at.y - from.y) || 1;
   const cell = sceneGridSize(scene);
   return everyone.filter(({ token }) => {
-    if (token.id === source.id || weaponDistance(scene, source, token) > blast.feet) return false;
+    if (token.id === source.id || weaponDistance(scene, source, token) > blast.feet || weaponCover(scene, source, token).level === "total") return false;
     if (blast.shape === "emanation" || token.id === aim.id) return true;
     const spot = tokenCenter(token), dx = spot.x - from.x, dy = spot.y - from.y;
     const along = (dx * (at.x - from.x) + dy * (at.y - from.y)) / reach;
@@ -143,6 +144,8 @@ export function targetAppeal(field: Battlefield, foe: PilotCreature): number {
     // A hard fight finishes what it starts, but still doesn't dogpile one player all night.
     appeal += (1 - health) * 20 - Math.max(0, crowd - fairShare - 1) * 15;
   } else {
+    // Hitting someone who can't fight back is no fun for anybody.
+    if (!canThreaten(foe.actor)) appeal -= 45;
     if (health < (style === "gentle" ? .5 : .34)) appeal -= 45;
     appeal -= Math.max(0, crowd - fairShare + 1) * (style === "gentle" ? 30 : 20);
   }

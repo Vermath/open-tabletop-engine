@@ -215,9 +215,8 @@ export function CharacterArtPicker({ art, look, src, canPaint, onRemove }: {
           {art.painting ? t("Painting…") : shown ? t("Paint another") : t("Paint a portrait")}
         </button>
       </div>}
-      <p className="character-art-note" role="status">
-        {art.painting ? t("This takes about a minute. You can keep going.") : art.saving ? t("Saving the picture…") : t("Shown on the sheet and on the map token.")}
-      </p>
+      {busy ? <p className="character-art-note" role="status">{art.painting ? t("This takes about a minute. You can keep going.") : t("Saving the picture…")}</p>
+        : <p className="character-art-note">{t("Shown on the sheet and on the map token.")}</p>}
       {art.error && <p className="creator-error" role="alert">{art.error}</p>}
     </div>
   </div>;

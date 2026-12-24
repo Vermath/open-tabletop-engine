@@ -87,6 +87,32 @@ describe("the server playing the monsters", () => {
     await t.until(() => !t.store.state.sessions.some((row) => row.userId === gm && row.expiresAt < new Date(Date.now() + 11 * 60_000).toISOString()), "a session was left behind");
   });
 
+  it("plays monsters the GM owns, but not a creature a player controls", async () => {
+    const t = await table([{ id: "ogre", at: [5, 4], monster: "ogre" }, { id: "wolf", at: [15, 4], monster: "wolf" }, { id: "hero", at: [6, 4] }], { d20: 15 });
+    t.token("ogre").ownerUserIds = [gm];
+    t.token("wolf").ownerUserIds = [player];
+    expect((await t.hand()).statusCode).toBe(200);
+    await t.until(() => t.combat().turnIndex === 1, "the ogre never finished");
+    expect(t.hp("hero")).toBeLessThan(30);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(t.combat().turnIndex).toBe(1);
+  });
+
+  it("still goes for someone who is stunned", async () => {
+    const t = await table([{ id: "ogre", at: [5, 4], monster: "ogre" }, { id: "hero", at: [6, 4] }], { d20: 15 });
+    t.actor("hero").data.conditions = ["stunned"];
+    await t.hand();
+    await t.until(() => t.combat().turnIndex === 1, "the ogre never finished");
+    expect(t.hp("hero")).toBeLessThan(30);
+  });
+
+  it("says it needs a grid", async () => {
+    const t = await table([{ id: "ogre", at: [5, 4], monster: "ogre" }, { id: "hero", at: [6, 4] }]);
+    t.store.state.scenes.find((row) => row.id === "room")!.gridType = "gridless";
+    await t.hand();
+    await t.settles(() => /no grid/.test(t.combat().monsterPilot?.problem ?? ""), "it never explained itself");
+  });
+
   it("runs a whole routine of attacks", async () => {
     const t = await table([{ id: "bear", at: [4, 4], monster: "brown-bear" }, { id: "hero", at: [5, 4] }], { d20: 15 });
     await t.hand();
@@ -214,6 +240,21 @@ describe("the assistant running a fight", () => {
 });
 
 describe("ending a turn", () => {
+  it.each(["seen", "on the GM layer", "hidden", "on another floor"])("rolls the save of a creature %s for the right people", async (place) => {
+    const t = await table([{ id: "ogre", at: [9, 4], monster: "ogre" }, { id: "hero", at: [4, 4] }]);
+    t.actor("ogre").data.rulesEngine = { activeEffects: [{ id: "poison", label: "Poison", ownedConditionIds: ["poisoned"],
+      schedule: { timing: "end_turn", anchorActorId: "ogre", nextRound: 1, repeatSave: { ability: "constitution", dc: 15, endsOn: "success" } } }] };
+    if (place === "on the GM layer") t.token("ogre").layer = "gm";
+    if (place === "hidden") t.token("ogre").hidden = true;
+    if (place === "on another floor") t.store.state.scenes.find((row) => row.id === "room")!.levels = [] as never;
+    const before = { rolls: t.store.state.rolls.length, chat: t.store.state.chat.length };
+    const ended = await t.post("/combats/fight/end-turn", { expectedCombatantId: "turn-ogre" });
+    expect(ended.statusCode, ended.body).toBe(200);
+    const visibility = place === "seen" ? "public" : "gm_only";
+    expect(t.store.state.rolls.slice(before.rolls).map((row) => row.visibility)).toEqual([visibility]);
+    expect(t.store.state.chat.slice(before.chat).map((row) => row.visibility)).toEqual([visibility]);
+  });
+
   it("is for whoever plays the creature, once", async () => {
     const t = await table([{ id: "hero", at: [4, 4] }, { id: "ogre", at: [9, 4], monster: "ogre" }]);
     expect((await t.post("/combats/fight/end-turn", { expectedCombatantId: "turn-ogre" }, player)).statusCode).toBe(409);

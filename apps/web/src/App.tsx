@@ -1542,6 +1542,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     isCurrent: () => workspaceRequestIsCurrent(campaignId, currentUserId),
     playCue: (highlight) => playInterfaceCue(highlight === "crit" ? "critical" : highlight ?? "dice"), setStatus, setQuietStatus,
   });
+  const reviewCombat = () => { selectInspectorTab("combat"); palette.request("combat-review"); };
   useTableCues({
     seat: snapshotReady && workspaceMode === "live" && !playerPreview.open ? campaignId + ":" + currentUserId : "", viewerId: currentUserId,
     seesAll: hasPermission("token.reveal"), seesVitals: hasPermission("combat.manage"),
@@ -3510,7 +3511,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
             sceneActive={canManageScenes && selectedScene && showTableWorkspace && !sceneWorkspaceHidden ? selectedScene.active : undefined}
           />
           {workspaceMode === "live" && liveMember && <LiveTableActions
-            onReviewCombat={() => { selectInspectorTab("combat"); palette.request("combat-review"); }}
+            onReviewCombat={reviewCombat}
             catchUp={{ epoch: sessionTransportEpoch, connected: realtimeUiState === "connected", concealedRollIds, selectInspectorTab, selectJournal, selectHandout, selectScene }}
             key={`${campaignId}:${currentUserId}:${liveMember.role}`}
             member={liveMember} snapshot={snapshot} canManage={canManagePartyRolls}
@@ -3700,7 +3701,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
               )}
               {workspaceMode === "live" && !sceneWorkspaceHidden && !playerPreview.open && !blankCanvasDemoOpen && activeCombat && selectedScene?.campaignId === campaignId && currentMember?.campaignId === campaignId &&
                 <Suspense fallback={null}><LazyCombatDock key={`${campaignId}:${currentUserId}`} combat={activeCombat} scene={selectedScene} tokens={snapshot.tokens} actors={snapshot.actors} items={snapshot.items} assets={snapshot.assets} vision={snapshot.vision}
-                  userId={currentUserId} permissions={currentMember.permissions} selectedTokenId={selectedTokenId} onSelectToken={selectSingleToken} onOpenActor={selectActor} onOpenTracker={() => selectInspectorTab("combat")}
+                  userId={currentUserId} permissions={currentMember.permissions} selectedTokenId={selectedTokenId} onSelectToken={selectSingleToken} onOpenActor={selectActor} onOpenTracker={reviewCombat}
                   onMove={persistSceneCanvasTokenMove} onAct={runActorAction} onEndTurn={endTurn} onPilot={setMonsterPilot} onConfirm={confirmCombatAction} onReject={rejectCombatAction} onError={reportError} /></Suspense>}
               {workspaceMode === "live" && !sceneWorkspaceHidden && !playerPreview.open && !blankCanvasDemoOpen && selectedScene?.campaignId === campaignId && currentMember?.campaignId === campaignId && snapshot.session?.user.id === currentUserId &&
                 <PersonalHotbar key={hotbarStoragePrefix(apiBase, currentUserId, campaignId)} storagePrefix={hotbarStoragePrefix(apiBase, currentUserId, campaignId)} campaignId={campaignId} userId={currentUserId}
