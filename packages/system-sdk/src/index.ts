@@ -101,7 +101,7 @@ import { dnd5eSrdShieldActive, dnd5eSrdWithShield } from "./dnd-shield.js";
 import { aidMaximumIncrease, boostSpellId, spellAttackedModes, spellRollFormula, spellRollModes, spellRollTerms, withoutSpellHitPoints } from "./dnd-spell-boosts.js";
 import { dndSpellBoost, dndSpellBoostChoices, dndSpellEffect, dndSpellEffects } from "@open-tabletop/api-contracts/dnd-spell-effects";
 export * from "./dnd-shield.js";
-import { dnd5eBlocks, dnd5eSpellAlreadyOut } from "./dnd-spell-riders.js";
+import { dnd5eBlocks, dnd5eSpellAlreadyOut, dnd5eSpellOutLevel } from "./dnd-spell-riders.js";
 export * from "./dnd-spell-riders.js";
 export { dnd5eSrdResolvedAttacks };
 import { activeRuleModifiers, dndRuleDamageTypes as DND_5E_SRD_DAMAGE_TYPE_IDS } from "@open-tabletop/api-contracts/table-rules";
@@ -8445,6 +8445,7 @@ function dnd5eSrdStartConcentration(
     targetActorIds,
     duration,
     sourceActorId: actor.id,
+    ...(typeof metadata.castLevel === "number" ? { castLevel: metadata.castLevel } : {}),
     ...(combat ? { startedAtRound: combat.round } : {}),
     ...(durationRounds ? { durationRounds } : {}),
     ...(expiresAtRound ? { expiresAtRound } : {})
@@ -13502,6 +13503,8 @@ function dnd5eSrdSpellActionSlotLevel(actor: Actor, items: Item[], rollId: strin
   const data = recordValue(item.data);
   const spellLevel = Math.floor(numericValue(data.level, 0));
   if (spellLevel <= 0) return undefined;
+  const out = dnd5eSpellOutLevel(actor, item);
+  if (out) return out;
   if (options.useFreeResource && (stringValue(data.freeCastResource) || stringValue(data.speciesSpellResource))) return spellLevel;
   const classes = dnd5eSrdActorClassLevels(actor);
   const warlockLevel = classes.find((entry) => entry.className === "Warlock")?.level ?? 0;

@@ -1,9 +1,11 @@
 import { Socket } from "node:net";
-import { createTimestamped, type LiveMapMoment, type Token } from "@open-tabletop/core";
+import { createTimestamped, seedState, type LiveMapMoment, type Token } from "@open-tabletop/core";
 import type { FastifyInstance } from "fastify";
 import { afterEach, describe, expect, it } from "vitest";
 import { apply, roll, table } from "./fixtures/area-spells.js";
 import { duel, gm, player } from "./fixtures/strike-duel.js";
+import { freezeMoment, momentForViewer, stepMoment, type MomentDraft } from "./map-moments.js";
+import { MemoryStateStore } from "./store.js";
 import { wsUpgradeContext } from "./fixtures/websocket-upgrade.js";
 
 const close: Array<() => void> = [];
@@ -42,6 +44,36 @@ describe("spells and attacks on the map", () => {
     expect(JSON.stringify(member)).not.toMatch(/act_secret|piece-|guard|save|hpAfter/i);
     expect(partial.marks.every(({ result }) => result === "hit")).toBe(true);
   });
+
+  it("never shows where a step out of the dark began", async () => {
+    const { store, campaignId, scene, model, frozen } = unlit();
+    const piece = { ...model, id: "stepper", x: 700, y: 300, ownerUserIds: [], actorId: undefined };
+    store.state.tokens.push(piece);
+    const step = frozen(stepMoment(scene, piece, { x: 225, y: 325 }, "misty-step"));
+    const pushed = frozen({ campaignId, sceneId: scene.id, kind: "burst", look: "thunder", targets: [{ tokenId: piece.id, result: "hit" }] });
+    Object.assign(piece, { x: 200, y: 300 });
+    const seen = momentForViewer(store, step);
+    expect(seen(gm)).toMatchObject({ from: { x: 725, y: 325 } });
+    expect(seen(player)).toMatchObject({ marks: [{ at: { x: 225, y: 325 } }] });
+    expect(seen(player)).not.toHaveProperty("from");
+    expect(momentForViewer(store, pushed)(gm)).toBeDefined();
+    expect(momentForViewer(store, pushed)(player)).toBeUndefined();
+  });
+
+  /** The player's own piece sees the left half of the map. A wall hides the rest. */
+  function unlit() {
+    const store = new MemoryStateStore(seedState());
+    const scene = store.state.scenes[0]!;
+    const model = store.state.tokens[0]!;
+    Object.assign(model, { x: 100, y: 300, visionEnabled: true, visionRadius: 2000, ownerUserIds: [player] });
+    scene.visibilityMode = "dynamic";
+    scene.daylight = "day";
+    scene.fog = [];
+    scene.lights = [];
+    scene.walls = [{ ...scene.walls[0]!, id: "divide", x1: 500, y1: 0, x2: 500, y2: scene.height, blocksVision: true }];
+    const frozen = (draft: MomentDraft) => freezeMoment(store, draft)!;
+    return { store, scene, model, frozen, campaignId: scene.campaignId };
+  }
 
   async function fight(...rolls: number[]) {
     const game = await duel(...rolls);

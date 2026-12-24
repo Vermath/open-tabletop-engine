@@ -10,6 +10,7 @@ import type { AreaSpellContext } from "./area-spell-context.js";
 import type { AreaResolution } from "./area-spell-resolution.js";
 import { activeZone, concentrationOn, putZone, roomForZone, saveZoneUndo, zoneMapStamp } from "./combat-zone-state.js";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
+import { createCreatureSight } from "./scene-sight.js";
 import { isRecord } from "./route-input.js";
 import type { StateStore } from "./store.js";
 import { suspended } from "./table-rules.js";
@@ -129,6 +130,16 @@ function zoneRegion(scene: Scene, zone: StoredCombatZone, { anchor }: Pick<Frame
   return spellZoneRegion(scene, zone.spell!, center, anchor);
 }
 
+/** A caster without a piece here leaves that call to the GM. */
+function casterSees(store: StateStore, scene: Scene, zone: StoredCombatZone): (token: Token) => boolean {
+  const { source, spell } = zone;
+  const caster = source.kind === "spell" && spellZoneRule(spell!.id)?.strikesSeen
+    ? store.state.tokens.find(row => row.sceneId === scene.id && row.actorId === source.casterId && row.layer !== "map") : undefined;
+  if (!caster) return () => true;
+  const sight = createCreatureSight(store);
+  return token => sight(scene, caster, token).visible;
+}
+
 function observeSpellMoves(store: StateStore, scene: Scene, zone: StoredCombatZone, frame: Frame, moves: Moves, tick: Turn) {
   if (!spellZoneRule(zone.spell!.id)?.triggers.includes("entry")) return;
   const { anchor } = frame;
@@ -144,7 +155,7 @@ function observeSpellMoves(store: StateStore, scene: Scene, zone: StoredCombatZo
   if (from) {
     const hits = sweptByZone(scene, at => zoneRegion(scene, zone, frame, at), { from, to: tokenCenter(anchor), checked: route(anchor.id) },
       store.state.tokens.filter(row => row.id !== anchor.id && !spared(zone, anchor, row)), movedFrom);
-    return enqueueZone(store, zone, tick, "beam", hits.map(spellHit));
+    return enqueueZone(store, zone, tick, "beam", hits.filter(casterSees(store, scene, zone)).map(spellHit));
   }
   const region = zoneRegion(scene, zone, frame);
   if (!region) return;

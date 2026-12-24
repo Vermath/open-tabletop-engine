@@ -26,11 +26,13 @@ export interface MomentDraft {
 }
 export type ShowMoment = (draft: MomentDraft | undefined) => void;
 
-interface FrozenMark extends MomentMark { token: Token }
+/** Where a piece stood when this happened, which may no longer be where it is. */
+interface FrozenPiece { token: Token; x: number; y: number }
+interface FrozenMark extends MomentMark { piece: FrozenPiece }
 interface FrozenMoment {
   draft: MomentDraft;
   scene: Scene;
-  source?: { token: Token; at: VisionPoint };
+  source?: { piece: FrozenPiece; at: VisionPoint };
   marks: FrozenMark[];
   areas: MomentArea[];
 }
@@ -43,11 +45,13 @@ export function freezeMoment({ state }: Pick<StateStore, "state">, draft: Moment
   const sourceToken = draft.sourceTokenId ? tokens.get(draft.sourceTokenId) : undefined;
   const marks = draft.targets.slice(0, maxMomentMarks).flatMap(({ tokenId, result, down, at }): FrozenMark[] => {
     const token = tokens.get(tokenId);
-    return token ? [{ token, at: at ?? tokenCenter(token), size: Math.max(1, token.width, token.height), result, ...(down && { down: true }) }] : [];
+    if (!token) return [];
+    const piece = { token, x: at ? at.x - token.width / 2 : token.x, y: at ? at.y - token.height / 2 : token.y };
+    return [{ piece, at: at ?? tokenCenter(token), size: Math.max(1, token.width, token.height), result, ...(down && { down: true }) }];
   });
   return {
     draft, scene, marks, areas: (draft.areas ?? []).slice(0, maxMomentAreas),
-    ...(sourceToken && { source: { token: sourceToken, at: tokenCenter(sourceToken) } }),
+    ...(sourceToken && { source: { piece: { token: sourceToken, x: sourceToken.x, y: sourceToken.y }, at: tokenCenter(sourceToken) } }),
   };
 }
 
@@ -57,12 +61,13 @@ export function momentForViewer(store: StateStore, frozen: FrozenMoment, cache =
   const { campaignId, kind, look } = draft;
   return (userId) => {
     if ((draft.viewers && !draft.viewers(userId)) || !canReadSceneRecord(store, userId, scene)) return;
-    const sees = (token: Token) => isTokenVisibleToUser(store, userId, campaignId, token, undefined, cache);
-    const marks = frozen.marks.filter(({ token }) => sees(token)).map(({ token: _, ...mark }) => mark);
+    // Judge the spot in the animation. A step out of the dark must not show where it began.
+    const sees = ({ token, x, y }: FrozenPiece) => isTokenVisibleToUser(store, userId, campaignId, { ...token, x, y }, undefined, cache);
+    const marks = frozen.marks.filter(({ piece }) => sees(piece)).map(({ piece: _, ...mark }) => mark);
     // An area shows where it is centred, or where a cone or line begins.
     const areas = frozen.areas.filter(({ shape, points }) => isScenePositionVisibleToUser(store, userId, scene,
       shape === "polygon" ? middle(points) : points[0]!, cache));
-    const from = source && sees(source.token) ? source.at : undefined;
+    const from = source && sees(source.piece) ? source.at : undefined;
     if (!marks.length && !areas.length && !(kind === "fizzle" && from)) return;
     return { kind, look, sceneId: scene.id, marks, ...(from && { from }), ...(areas.length > 0 && { areas }) };
   };

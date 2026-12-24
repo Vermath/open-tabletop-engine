@@ -73,8 +73,9 @@ export function spellAction(
     // the Bonus Action, like every later one. So the Bonus Action must still be
     // there, and an interrupted casting takes it because no attack will.
     const summons = mode === "weapon" && completed;
+    const spent = slot === "pact" ? pact! : slot === "feature" ? level : slot;
     if (summons) use(slot, now, false);
-    const metadata = { ...roll!.metadata, ...(mode === "weapon" && { effectKind: undefined }), ...(summons && { concentration: true, duration: item.data.duration, activation: "free" }),
+    const metadata = { ...roll!.metadata, ...(mode === "weapon" && { effectKind: undefined }), ...(summons && { concentration: true, duration: item.data.duration, castLevel: spent, activation: "free" }),
       ...(!completed && { concentration: false }) };
     const action = resolveDnd5eSrdAction({ actor, items, roll: { ...roll!, formula, metadata }, combat, now,
       options: { ...options, commit: true, applyEffect: false, consumeResources } });
@@ -90,7 +91,7 @@ export function spellAction(
       throw new AreaSpellError("Check the spell cost and available resources on this sheet.");
     }
     const update = action.actorUpdates[0];
-    return { formula, level: slot === "pact" ? pact! : slot === "feature" ? level : slot, cost, actor: update ? { ...actor, data: update.after } : undefined };
+    return { formula, level: spent, cost, actor: update ? { ...actor, data: update.after } : undefined };
   }
   function availableSlots(now: string) {
     return slots.filter(slot => {

@@ -38,7 +38,9 @@ export const coverLabel: Record<AreaSpellCover, string> = {
 
 export function spellCosts(actor: Actor, spell: Item, launch: SpellLaunch) {
   if (spell.data.level === 0) return [{ slot: 0, label: slotLabel(0), empty: false }];
-  const plan = actorActionResourcePlan(actor, [spell], mapSpellRollId(spell), true, undefined, undefined, launch.quickRoll);
+  // Casting it again takes a new slot, even while the last one is still out.
+  const fresh = { ...actor, data: { ...actor.data, rulesEngine: undefined } };
+  const plan = actorActionResourcePlan(fresh, [spell], mapSpellRollId(spell), true, undefined, undefined, launch.quickRoll);
   if (plan.control?.kind !== "cast") return [];
   return plan.control.choices.flatMap(({ value, label, pool }): Array<{ slot: AreaSpellSlot; label: string; empty: boolean }> => {
     if (value !== "pact" && value !== "feature" && !/^[1-9]$/.test(value)) return [];

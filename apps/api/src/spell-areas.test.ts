@@ -4,6 +4,7 @@ import type { Actor, Token } from "@open-tabletop/core";
 import { dnd5eBlocks, dnd5eSrdActorConditions, endDnd5eSrdConcentration, resolveDnd5eSrdAction, withDnd5eSpellCondition } from "@open-tabletop/system-sdk";
 import { describe, expect, it } from "vitest";
 import { campaign, gm, health, peer, player, roll, table } from "./fixtures/area-spells.js";
+import { systemActionFormula } from "./system-catalog.js";
 
 const headers = (user = gm) => ({ "x-user-id": user, "idempotency-key": randomUUID() });
 const conditions = (actor: Actor) => dnd5eSrdActorConditions(actor).map(row => row.id);
@@ -471,7 +472,12 @@ describe("summoned pieces", () => {
     const { source } = t.zone();
     expect(t.caster.data.rulesEngine).toMatchObject({ concentration: { durationRounds: 10, expiresAtRound: "expiresAtRound" in source && source.expiresAtRound } });
     const item = t.state.items.find(row => row.data.compendiumId === "spiritual-weapon")!;
-    const attack = resolveDnd5eSrdAction({ actor: t.caster, items: [item], combat: t.combat(), now: new Date().toISOString(),
+    const now = new Date().toISOString();
+    // A level 5 pick can't make a level 2 weapon hit harder.
+    const damage = (spellSlotLevel?: number) => systemActionFormula(t.caster, [item], "spell-" + item.id + "-damage", { spellSlotLevel });
+    expect(damage(5)).toBe(damage());
+    expect(damage(5)).toMatch(/^1d8/);
+    const attack = resolveDnd5eSrdAction({ actor: t.caster, items: [item], combat: t.combat(), now,
       roll: { id: "spell-" + item.id + "-attack", label: "Spiritual Weapon", formula: "1d20+7", metadata: { attackType: "spell", effectKind: "attack", action: "bonus" } },
       targets: [{ actor: t.guard.actor }], options: { commit: true, consumeResources: true } });
     expect(attack.blocked).toBeUndefined();
@@ -480,6 +486,26 @@ describe("summoned pieces", () => {
     expect((await t.undo(receipt.undo!)).statusCode).toBe(200);
     expect(t.state.tokens.some(row => row.id === piece.id)).toBe(false);
     expect(t.state.combatZones).toEqual([]);
+  });
+
+  it("keeps the level an upcast Spiritual Weapon was called up with", async () => {
+    const t = await fight("Cleric");
+    await t.cast("spiritual-weapon", { point: { x: 425, y: 325 }, slot: 4 });
+    const item = t.state.items.find(row => row.data.compendiumId === "spiritual-weapon")!;
+    expect(systemActionFormula(t.caster, [item], "spell-" + item.id + "-damage", {})).toMatch(/2d8$|1d8.*\+\s*2d8/);
+  });
+
+  it("bites only creatures its caster can see when the pack moves", async () => {
+    const t = await fight("Druid");
+    t.hidden.token.x = t.protectedTarget.token.x = 1100;
+    await t.cast("conjure-animals", { point: { x: 250, y: 350 } });
+    const pack = t.state.tokens.at(-1)!;
+    t.guard.actor.data.conditions = [{ id: "invisible" }];
+    await t.walk(pack, 350, 300, player);
+    expect(t.zone().pending).toEqual([]);
+    // Ending a turn beside it needs nobody's eyes.
+    await t.advance(); await t.advance();
+    expect(t.zone().pending).toMatchObject([{ cause: "end", targets: [{ actorId: "guard" }] }]);
   });
 
   it("takes the Bonus Action when Spiritual Weapon is countered, and needs one to cast it", async () => {

@@ -125,6 +125,11 @@ export function actorActionResourcePlan(
       control: { kind: "fixed", label: "Level " + continuation.spellSlotLevel + " follow-up · no second slot" }
     };
   }
+  // A weapon that is already out strikes at the level that called it up.
+  const { rollId: held, castLevel } = recordValue(recordValue(actor.data.rulesEngine).concentration);
+  if (spell && data.compendiumId === "spiritual-weapon" && typeof castLevel === "number" && String(held).startsWith("spell-" + spell.id + "-")) {
+    return { input: { spellSlotLevel: castLevel }, control: { kind: "fixed", label: "Level " + castLevel + " · already out · no slot" } };
+  }
   if (data.noSpellSlotRequired === true || data.atWill === true) {
     return { input: {}, concentration, control: { kind: "fixed", label: "Level " + base + " · no slot" } };
   }

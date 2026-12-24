@@ -20,6 +20,8 @@ export interface SpellZoneRule {
   follows?: "caster" | "summon";
   /** The caster picks who is left alone. Their own side is the usual choice. */
   sparesAllies?: true;
+  /** Moving it onto a creature counts only when the caster can see that creature. */
+  strikesSeen?: true;
   /** Feet it rolls away from its caster at the start of each of their turns. */
   drift?: number;
   /** Over at the end of the caster's next turn. */
@@ -70,7 +72,7 @@ const staying: Record<string, StayingSpell> = {
   "conjure-animals": {
     level: 3, range: "60 ft", ability: "dexterity", damage: "3d10",
     profile: { shape: "place", length: 10, range: 60, onCast: "none", piece: "summon", size: 10,
-      zone: { rounds: tenMinutes, concentration: true, triggers: ["entry", "end"], follows: "summon", sparesAllies: true } },
+      zone: { rounds: tenMinutes, concentration: true, triggers: ["entry", "end"], follows: "summon", sparesAllies: true, strikesSeen: true } },
   },
   "spiritual-weapon": {
     level: 2, action: "bonus", range: "60 ft",

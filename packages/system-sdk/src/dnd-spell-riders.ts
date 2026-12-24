@@ -116,3 +116,10 @@ export function dnd5eSpellAlreadyOut(actor: Pick<Actor, "data">, item: Pick<Item
   const { rollId } = record(record(actor.data.rulesEngine).concentration);
   return typeof rollId === "string" && rollId.startsWith("spell-" + item.id + "-");
 }
+
+/** Every attack hits as hard as the slot that called the weapon up, whatever slot is picked now. */
+export function dnd5eSpellOutLevel(actor: Pick<Actor, "data">, item: Pick<Item, "id" | "type" | "data"> | undefined): number | undefined {
+  if (!dnd5eSpellAlreadyOut(actor, item)) return;
+  const { castLevel } = record(record(actor.data.rulesEngine).concentration);
+  return typeof castLevel === "number" ? castLevel : undefined;
+}
