@@ -30,7 +30,7 @@ import {
   dndCharacterApprovalConflict, type DndCombatTurnProgression, isForwardCombatTurnProgression, previewDndCombatTurnProgression,
   requireCombatMechanicMutationGuard, syncCombatantToActorSheet, validateCombatantSurpriseInputs,
 } from "./combat-rules.js";
-import { observeZoneTurnEnd } from "./combat-zone-observation.js";
+import { observeZoneTurnEnd, observeZoneTurnStart } from "./combat-zone-observation.js";
 import { dndCharacterIsApproved } from "./dnd-character-review.js";
 import { type LegendaryInput, planLegendaryUse } from "./dnd-legendary-combat.js";
 import { checkMonsterRecharge } from "./dnd-monster-recharge.js";
@@ -56,6 +56,7 @@ import type { RulesTokenVisibility } from "./rules-review-seat.js";
 import { createCreatureSight } from "./scene-sight.js";
 import { appendServerAuditLog } from "./server-audit.js";
 import { hashStableJson, stableJson } from "./stable-json.js";
+import { spendAttackRiders } from "./spell-aftermath.js";
 import type { StateStore } from "./store.js";
 import { defenseParticipantsCurrent } from "./strike-defense.js";
 import { dispatchResolvedAction, dispatchRuleTurn, reactionSpellEvents } from "./table-rule-actions.js";
@@ -182,6 +183,10 @@ export function registerCombatRoutes(
     if (changedPath) return conflict(reply, changedPath);
     const applied = applyPendingCombatAction(store, userId, combat, action);
     if ("error" in applied) return applied.conflict ? conflict(reply, applied.error) : badRequest(reply, applied.error);
+    if (isRulesActionResolutionResult(action.resolution)) {
+      const spent = spendAttackRiders(store, combat.campaignId, action.resolution.action.metadata, action.targetActorIds);
+      for (const actor of spent) if (!applied.updatedActors.includes(actor)) applied.updatedActors.push(actor);
+    }
     for (const root of actorRoots) root.afterRevision = store.state.actors.find((candidate) => candidate.id === root.actorId)!.updatedAt;
     for (const root of itemRoots) root.afterRevision = store.state.items.find((candidate) => candidate.id === root.itemId)!.updatedAt;
     const mutation = rememberRulesMutation(store.state, {
@@ -498,7 +503,10 @@ export function registerCombatRoutes(
     if (forwardTurnProgression || combatantsChanged || !combat.active) expireRuleModifiers(
       { store, broadcast }, combat, forwardTurnProgression ? { round: previousRound, actorId: previousActorId } : undefined,
     );
-    if (forwardTurnProgression) observeZoneTurnEnd(store, combat, previousRound, previousCombatant);
+    if (forwardTurnProgression) {
+      observeZoneTurnEnd(store, combat, previousRound, previousCombatant);
+      observeZoneTurnStart(store, combat);
+    }
     dispatchRuleTurn({ store, broadcast }, combat, wasActive ? { round: previousRound, actorId: previousActorId, advanced: forwardTurnProgression } : undefined);
     appendServerAuditLog(store, userId, { campaignId: combat.campaignId, action: combat.active ? (combat.round !== previousRound ? "combat.roundAdvanced" : "combat.updated") : "combat.ended", targetType: "combat", targetId: combat.id, before, after: { ...combatAuditSummary(combat), ...(rulesProgression ? { rulesProgression: { phases: rulesProgression.results.map((result) => result.phase), actorIds: updatedActors.map((actor) => actor.id), eventIds: rulesProgression.results.flatMap((result) => result.events.map((event) => event.id)) } } : {}) } });
     store.save();

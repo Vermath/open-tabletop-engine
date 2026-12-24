@@ -42,6 +42,7 @@ import { badRequest, conflict, forbidden, notFound } from "./route-errors.js";
 import { isRecord, isStringRecord, normalizeNonEmptyString, opaqueHeaderText } from "./route-input.js";
 import { appendServerAuditLog } from "./server-audit.js";
 import { hashStableJson } from "./stable-json.js";
+import { tokenMoveInverse } from "./spell-tokens.js";
 import type { StateStore } from "./store.js";
 import { findSystemActor } from "./system-actor-access.js";
 
@@ -526,6 +527,11 @@ export function registerActorRulesRoutes(
     if (mutation.combatZoneChange && !managesZones(store, mutation.campaignId, userId)) return forbidden(reply, "A GM must undo changes to a combat area.");
     const undoZone = mutation.combatZoneChange && zoneInverse(store, mutation);
     if (mutation.combatZoneChange && !undoZone) return conflict(reply, "The area changed or ended. Check the latest saves before adjusting these sheets.");
+    const pieces = tokenMoveInverse(store, userId, mutation);
+    if ("problem" in pieces) {
+      return pieces.problem === "forbidden" ? forbidden(reply, "A GM must undo a move of someone else's piece.")
+        : conflict(reply, "A piece has moved since. Undo requires manual resolution.");
+    }
     const actorRoots = new Map(mutation.roots.actors.map((root) => [root.actorId, root]));
     for (const actor of actors) {
       const root = actorRoots.get(actor.id)!;
@@ -546,6 +552,7 @@ export function registerActorRulesRoutes(
       combat = restored;
     }
     if (undoZone) undoZone();
+    const restoredTokens = pieces.restore();
     const undoneAt = nowIso();
     mutation.status = "undone";
     mutation.undoneAt = undoneAt;
@@ -558,6 +565,7 @@ export function registerActorRulesRoutes(
     stageRequestEventsUntilDurableSave(request, () => {
       broadcastItemsUpdated(broadcast, userId, items);
       for (const actor of actors) broadcastActorUpdated(broadcast, actor);
+      for (const token of restoredTokens) broadcast(createEvent({ campaignId: mutation.campaignId, type: "token.moved", actorUserId: userId, targetId: token.id, payload: token }));
       if (combat) broadcast(createEvent({ campaignId: combat.campaignId, type: "combat.turnChanged", actorUserId: userId, targetId: combat.id, payload: combat }));
     });
     return dndUndoPayloadForUser(store, userId, { undone: true, mutation, actors, items, ...(combat ? { combat } : {}) }, combatPayloadForUser);

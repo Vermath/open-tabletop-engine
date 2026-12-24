@@ -10,6 +10,7 @@ import { AreaSpellError, fallen, hasEvasion, spellAction, spellSave, validateSpe
 import { directedSpellTargets, singleSpellSaveTarget, type ShieldReaction } from "./area-spell-targets.js";
 import type { CreatureSight } from "./creature-sight.js";
 import { concentrationOn, roomForZone } from "./combat-zone-state.js";
+import { placeSpell } from "./spell-tokens.js";
 import { canReadSceneRecord } from "./campaign-record-access.js";
 import type { Footprint } from "./map-moments.js";
 import { dndCharacterIsApproved } from "./dnd-character-review.js";
@@ -117,22 +118,29 @@ export function prepareAreaSpell(store: StateStore, seat: CampaignMember, aim: A
   const active = state.combats.filter(row => row.campaignId === campaignId && row.active);
   if (active.length > 1) throw new AreaSpellError("Resolve duplicate active combats first.", 409);
   const combat = active[0];
-  if (profile.id === "moonbeam") {
+  // Grease and Ice Storm still do their first work outside initiative. The
+  // others only exist as something that stays, so they need turns to count.
+  const lasting = profile.id === "moonbeam" || !!profile.zone?.concentration;
+  if (lasting) {
     const rules = caster.data.rulesEngine;
-    if (!combat) throw new AreaSpellError("Start initiative to track Moonbeam once per turn.");
+    if (!combat) throw new AreaSpellError("Start initiative to keep " + spell.name + " on the map.");
     const turn = combat.combatants[combat.turnIndex];
-    if (!turn || turn.defeated || turn.actorId !== caster.id) throw new AreaSpellError("Place Moonbeam on the caster's turn.");
+    if (!turn || turn.defeated || turn.actorId !== caster.id) throw new AreaSpellError("Place " + spell.name + " on the caster's turn.");
     if (!roomForZone(store, combat)) throw new AreaSpellError("Finish a watched area before starting another.");
     if (isRecord(rules) && isRecord(rules.concentration) && Object.keys(rules.concentration).length) {
-      throw new AreaSpellError("End the caster's current concentration before placing Moonbeam.");
+      throw new AreaSpellError("End the caster's current concentration before placing " + spell.name + ".");
     }
   }
   validateSpellSheet(caster, items);
   const points = [aim.point, ...(aim.morePoints ?? [])];
   const problem = spellMapProblem(scene, profile) ?? spellPatternProblem(scene, profile, points);
   if (problem) throw new AreaSpellError(problem);
+  if (profile.shape === "wall" ? points.length !== (aim.ring ? 1 : 2) : !!(aim.ring || aim.flip)) {
+    throw new AreaSpellError(profile.shape === "wall" ? "Mark both ends of the wall, or one point for a ring." : "Only a wall has a hot side.");
+  }
   if (profile.shape !== "targets" && aim.assignments) throw new AreaSpellError("Only directed spells take assigned targets.");
-  const mode = profile.unit === "dart" ? "darts" : profile.unit ? "attack" : "save";
+  const mode = profile.unit === "dart" ? "darts" : profile.unit ? "attack" : profile.id === "spiritual-weapon" ? "weapon"
+    : profile.harmless ? "effect" : "save";
   const action = spellAction(store, caster, items, spell, combat, mode);
   const use = action.use(aim.slot, now);
   const components = areaSpellComponents(profile, use.level);
@@ -144,21 +152,28 @@ export function prepareAreaSpell(store: StateStore, seat: CampaignMember, aim: A
   if (components && action.roll.metadata?.calculationOverride) {
     throw new AreaSpellError("Review the custom damage calculation on this sheet before splitting the spell.");
   }
-  if (profile.id === "moonbeam" && (!use.actor || !concentrationOn(use.actor, spell.id))) {
-    throw new AreaSpellError("This spell must start Moonbeam concentration before it can stay on the map.");
+  if (lasting && (!use.actor || !concentrationOn(use.actor, spell.id))) {
+    throw new AreaSpellError("This spell must start concentration before it can stay on the map.");
   }
   const allocation = {
     store, scene, userId, aim, tokens, actors, inventory, caster, casterToken, profile, level: use.level, roll: action.roll, empoweredBonus,
     combat, visible, sight, now,
   };
   const directed = profile.unit && directedSpellTargets(allocation);
-  const map = directed ? { ...directed, targets: [] } : profile.singleSave ? singleSpellSaveTarget(allocation)
-    : areaSpellMap(scene, casterToken, profile, aim.point, tokens, aim.morePoints);
+  const placed = profile.shape === "place"
+    ? placeSpell(store, scene, casterToken, profile, aim.point, token => visible(store, userId, campaignId, token)) : undefined;
+  if (placed && (placed.problem || !sight(scene, casterToken, placed.center).visible)) {
+    throw new AreaSpellError(placed.problem ?? "Choose a square the caster can see.");
+  }
+  const map = placed ? { targets: [], distance: placed.distance, blocked: false, obscured: false } : directed ? { ...directed, targets: [] } : profile.singleSave ? singleSpellSaveTarget(allocation)
+    : areaSpellMap(scene, casterToken, profile, aim.point, tokens, aim.morePoints, aim);
   if (!map) throw new AreaSpellError("Aim away from the caster to set a direction.");
   const footprints: Footprint[] = "footprints" in map && Array.isArray(map.footprints) ? map.footprints : [];
   const obscured = map.obscured || (profile.shape !== "targets" && profile.range > 0 && points.some(center => !sight(scene, casterToken, center).visible));
   const review: AreaSpellReview = {
-    aim, casterId: caster.id, level: use.level, damageType: profile.damageType,
+    aim, casterId: caster.id, level: use.level,
+    // The guardians of an evil caster are fiendish.
+    damageType: profile.id === "spirit-guardians" && /\bevil\b/i.test(String(caster.data.alignment)) ? "necrotic" : profile.damageType,
     formula: components?.map(row => row.formula).join("+") ?? directed?.formula ?? use.formula, ...(components && { components }),
     ability: profile.ability, dc: action.dc, distance: map.distance, range: profile.range,
     blocked: map.blocked || (profile.id === "meteor-swarm" && obscured), obscured,
@@ -169,6 +184,8 @@ export function prepareAreaSpell(store: StateStore, seat: CampaignMember, aim: A
   if (potent) review.potent = true;
   if (empoweredBonus) review.empoweredBonus = empoweredBonus;
   const hit = new Set(review.targets.map(target => target.actorId));
+  // The area is there, but nobody saves until it reaches them on a turn.
+  if (profile.onCast === "none") map.targets = [];
   // If two tokens share a sheet, use the clearest line and hit the sheet once.
   for (const row of map.targets.sort((a, b) => b.clear - a.clear || a.token.id.localeCompare(b.token.id))) {
     const { token, cover, clear } = row;
@@ -201,7 +218,7 @@ export function prepareAreaSpell(store: StateStore, seat: CampaignMember, aim: A
     review.counters.push({ actorId: actor.id, slots: reactor.slots, dc: reactor.action.dc, player: !!reactor.participant, invited: false });
   }
   const revision = dependencyRevision(actors, inventory, new Set([caster.id, ...hit, ...reactors.keys()]), review, options, combat);
-  return { actors, inventory, caster, spell, profile, action, use, potent, combat, reactors, defenders, options, revision, review, footprints };
+  return { actors, inventory, caster, spell, profile, action, use, potent, combat, reactors, defenders, options, revision, review, footprints, scene, casterToken, placed };
 }
 
 export function currentSpellContext(store: StateStore, pending: StoredAreaSpell, visible: SpellVisibility, sight: CreatureSight, now: string) {

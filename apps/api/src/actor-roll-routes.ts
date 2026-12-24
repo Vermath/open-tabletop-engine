@@ -53,6 +53,7 @@ import { planSavageAttack } from "./savage-attacker.js";
 import { createCreatureSight } from "./scene-sight.js";
 import { appendServerAuditLog } from "./server-audit.js";
 import { hashStableJson } from "./stable-json.js";
+import { spendAttackRiders } from "./spell-aftermath.js";
 import type { StateStore } from "./store.js";
 import { offerStrikeDefense } from "./strike-defense.js";
 import { campaignActorsInOrder, findSystemActor } from "./system-actor-access.js";
@@ -477,6 +478,7 @@ export function registerActorRollRoutes(
       store.state.rolls.push(...rolls);
       store.state.chat.push(...chatMessages);
       if (combatUpdated && activeCombat) activeCombat.updatedAt = nextRevisionTimestamp(activeCombat.updatedAt);
+      for (const target of spendAttackRiders(store, actor.campaignId, resolution.action.metadata, targetActorIdsForResolution)) actorsToBroadcast.add(target.id);
       let rulesMutation: DndRulesMutation | undefined;
       if (undoActorRoots.length > 0 || undoItemRoots.length > 0 || (combatUpdated && activeCombat && undoCombatBefore)) {
         for (const root of undoActorRoots) root.afterRevision = store.state.actors.find((candidate) => candidate.id === root.actorId)!.updatedAt;

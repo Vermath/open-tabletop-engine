@@ -79,7 +79,7 @@ describe("map spell patterns", () => {
     expect(health(t.guard.actor)).toBe(40);
   });
 
-  it("charges the Thunderwave upcast once and never pushes a creature through an unreviewed obstacle", async () => {
+  it("charges the Thunderwave upcast once, pushes failed targets and stops them at a wall", async () => {
     const t = await table();
     const spell = t.learn(t.caster, "thunderwave");
     t.guard.token.x = 100;
@@ -87,12 +87,15 @@ describe("map spell patterns", () => {
     const cast = await t.start(player, t.aim(3, spell));
     expect(cast.review).toMatchObject({ formula: "2d8+2d8", range: 0, ability: "constitution" });
     expect(cast.review!.targets.map(row => row.actorId).sort()).toEqual(["act_secret", "guard"]);
-    const positions = structuredClone(t.state.tokens);
+    t.scene.walls = [{ id: "stop", sceneId: t.scene.id, x1: 300, y1: 0, x2: 300, y2: 800, blocksVision: true, blocksMovement: true, kind: "wall" } as never];
     const targets = cast.review!.targets.map(row => ({ actorId: row.actorId, save: "failure" as const }));
-    await t.success(gm, roll(cast, { damage: 11, targets, note: "Table dice" }, true));
+    const receipt = await t.success(gm, roll(cast, { damage: 11, targets, note: "Table dice" }, true));
     expect(t.caster.data.spellSlots).toMatchObject({ level3: { current: 1 } });
     expect(health(t.guard.actor)).toBe(31);
-    expect(t.state.tokens).toEqual(positions);
+    // Two squares of open floor for one, a single square before the wall for the other.
+    expect(receipt.result?.impacts.map(row => [row.actorId, row.pushed?.feet]).sort()).toEqual([["act_secret", 5], ["guard", 10]]);
+    expect([t.guard.token, t.hidden.token].map(({ x, y }) => ({ x, y }))).toEqual([{ x: 200, y: 300 }, { x: 250, y: 300 }]);
+    expect(t.origin.x).toBe(50);
   });
 });
 

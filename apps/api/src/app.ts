@@ -188,9 +188,10 @@ import {
 import { normalizeTokenLayerPatch, tokenLayer } from "./request-patches.js";
 import {
   canMoveToken, canReadHiddenTokens, createCreatureSight, createSceneReadCache, createTokenVisibilityCache, detectionOwnerSight,
-  isTokenVisibleToUser, mapCastAudience, movementContextForUser, type TokenVisibilityCache, visibleTokensForUser,
+  isTokenVisibleToUser, mapCastAudience, type TokenVisibilityCache, visibleTokensForUser,
   visionSnapshotForUser,
 } from "./scene-sight.js";
+import { movementContextForUser } from "./movement-context.js";
 import { canReadAssetRecord, persistUploadedMapAsset, reusableUploadedAsset, validTokenArt } from "./asset-records.js";
 import {
   activateSceneForCampaignSession, captureSceneEditSnapshot, projectSceneResponseForUser, reviewArchiveScenes,

@@ -101,6 +101,8 @@ import { dnd5eSrdShieldActive, dnd5eSrdWithShield } from "./dnd-shield.js";
 import { aidMaximumIncrease, boostSpellId, spellAttackedModes, spellRollFormula, spellRollModes, spellRollTerms, withoutSpellHitPoints } from "./dnd-spell-boosts.js";
 import { dndSpellBoost, dndSpellBoostChoices, dndSpellEffect, dndSpellEffects } from "@open-tabletop/api-contracts/dnd-spell-effects";
 export * from "./dnd-shield.js";
+import { dnd5eBlocks, dnd5eSpellAlreadyOut } from "./dnd-spell-riders.js";
+export * from "./dnd-spell-riders.js";
 export { dnd5eSrdResolvedAttacks };
 import { activeRuleModifiers, dndRuleDamageTypes as DND_5E_SRD_DAMAGE_TYPE_IDS } from "@open-tabletop/api-contracts/table-rules";
 export { DND_5E_SRD_DAMAGE_TYPE_IDS };
@@ -7872,7 +7874,9 @@ export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): Rul
     if (result.blocked) blocked = result.blocked;
     if (result.outcome) { tacticalMind = result.outcome; usage = { systemId: DND_5E_SRD_SYSTEM_ID, actorId: input.actor.id, rollId: input.roll.id, consumed: result.consumed, data: result.data, items: [] }; }
   }
-  if (options.consumeResources && !blocked && !itemContinuation && input.roll.id !== DND_5E_SRD_TACTICAL_MIND_ROLL_ID) {
+  const alreadyOut = !blocked && metadata.effectKind === "attack" && dnd5eSpellAlreadyOut(input.actor, requestedItem);
+  if (alreadyOut) warnings.push(`${requestedItem!.name} is already out. This attack spends no spell slot.`);
+  if (options.consumeResources && !blocked && !itemContinuation && !alreadyOut && input.roll.id !== DND_5E_SRD_TACTICAL_MIND_ROLL_ID) {
     try {
       usage = useDnd5eSrdAction({ ...input.actor, data: actorData }, items, input.roll.id, options, weapon ? rolls.length : 1);
       actorData = cloneJsonRecord(usage.data);
@@ -8027,6 +8031,8 @@ export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): Rul
         if (reduction === "half") total = Math.floor(total / 2);
         else if (Number.isSafeInteger(reduction) && reduction > 0) total = Math.max(0, total - reduction);
       }
+      const unhealed = dnd5eSrdRollEffectType(resolutionRoll) === "healing" && dnd5eBlocks(resolvedTarget, "noHealing");
+      if (unhealed) warnings.push(`${unhealed} stops ${target.actor.name} from regaining Hit Points.`);
       const effectResult = dnd5eSrdApplyTargetEffectResolution(resolvedTarget, target.items ?? [], input.actor.id, resolutionRoll, metadata, total, dnd5eSrdTargetSaveOutcome(target.actor.id, target, targetOptions), targetOptions, input.combat, now);
       if (!effectResult) continue;
       effects.push(...effectResult.effects);
@@ -8369,14 +8375,15 @@ function dnd5eSrdTargetAwareRoll(actor: Actor, target: Actor | undefined, roll: 
   }
   // Preserve training, feature and table rule modifiers already on the
   // owned roll. Being seen cancels the Invisible attack benefit.
+  const revealed = !!dnd5eBlocks(actor, "noInvisibility");
   const advantageSources = map ? normalizeStringArray(roll.metadata?.advantageSources)
-    .filter(label => !map.targetCanSeeSource || label !== dnd5eSrdD20SourceLabel("invisible")) : [];
+    .filter(label => !(map.targetCanSeeSource || revealed) || label !== dnd5eSrdD20SourceLabel("invisible")) : [];
   const disadvantageSources = map ? normalizeStringArray(roll.metadata?.disadvantageSources) : [];
   const masterySources = dnd5eSrdWeaponMasteryRollModeSources(actor, target);
   advantageSources.push(...masterySources.advantageSources);
   disadvantageSources.push(...masterySources.disadvantageSources);
   for (const effect of dnd5eSrdConditionEffects(normalizeConditionRecords(actor.data.conditions))) {
-    if (map?.targetCanSeeSource && effect.id === "invisible") continue;
+    if ((revealed || map?.targetCanSeeSource) && effect.id === "invisible") continue;
     const source = dnd5eSrdCompendiumEntry(effect.sourceId)?.name ?? titleCaseWords(effect.sourceId);
     if (stringValue(effect.data.attackRolls) === "advantage" || stringValue(effect.data.attackRollsWhileSourceVisible) === "advantage") advantageSources.push(source);
     if (stringValue(effect.data.attackRolls) === "disadvantage" || stringValue(effect.data.attackRollsWhileSourceVisible) === "disadvantage") disadvantageSources.push(source);
@@ -8390,7 +8397,7 @@ function dnd5eSrdTargetAwareRoll(actor: Actor, target: Actor | undefined, roll: 
     advantageSources.push(...against.advantage.map((name) => `${target.name}: ${name}`));
     disadvantageSources.push(...against.disadvantage.map((name) => `${target.name}: ${name}`));
     for (const effect of dnd5eSrdConditionEffects(normalizeConditionRecords(target.data.conditions))) {
-      if (map?.sourceCanSeeTarget && effect.id === "invisible") continue;
+      if ((map?.sourceCanSeeTarget || dnd5eBlocks(target, "noInvisibility")) && effect.id === "invisible") continue;
       if (effect.id === "prone") prone = true;
       const source = dnd5eSrdCompendiumEntry(effect.sourceId)?.name ?? titleCaseWords(effect.sourceId);
       if (stringValue(effect.data.attacksAgainst) === "advantage") advantageSources.push(`${target.name}: ${source}`);
@@ -9180,7 +9187,7 @@ function dnd5eSrdApplyRollTotalEffectResolution(
   const targetIsDead = ["dead", "defeated"].includes(stringValue(target.data.lifeState)?.trim().toLowerCase() ?? "") || normalizeConditionRecords(target.data.conditions).some((entry) => entry.id === "dead");
   const revivesDead = type === "healing" && metadata.revivesDead === true;
   const reviveHitPoints = revivesDead ? Math.max(0, Math.floor(numericValue(metadata.reviveHitPoints, 0))) : 0;
-  const amount = type === "healing" && targetIsDead ? revivesDead ? Math.max(typedDamage.amount, reviveHitPoints) : 0 : typedDamage.amount;
+  const amount = type === "healing" && dnd5eBlocks(target, "noHealing") ? 0 : type === "healing" && targetIsDead ? revivesDead ? Math.max(typedDamage.amount, reviveHitPoints) : 0 : typedDamage.amount;
   const temporaryHitPoints = dnd5eSrdTemporaryHitPoints(target.data);
   const absorbedByTemporaryHitPoints = damageResolution?.absorbedByTemporaryHitPoints ?? 0;
   const after = type === "healing" ? Math.min(max, current + amount) : damageResolution?.hitPointsAfter ?? current;

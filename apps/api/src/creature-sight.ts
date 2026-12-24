@@ -2,7 +2,7 @@ import {
   computeTokenVisionPolygons, foregroundContains, isPointInsideVisionPolygon, isPointVisibleInSceneVision, tokenCenter,
   type Actor, type Scene, type SceneForegroundTile, type Token, type VisionPoint, type VisionPolygon,
 } from "@open-tabletop/core";
-import { dnd5eSrdActorConditions } from "@open-tabletop/system-sdk";
+import { dnd5eBlocks, dnd5eSrdActorConditions } from "@open-tabletop/system-sdk";
 import type { StateStore } from "./store.js";
 
 interface Frame {
@@ -39,7 +39,8 @@ export function creatureSight(store: StateStore, frameFor: (scene: Scene, owner?
       eyes.set(observer, sight);
     }
     const blind = condition(who, "blinded");
-    const invisible = "actorId" in subject && subject.actorId && condition(actors.get(subject.actorId), "invisible");
+    const invisible = "actorId" in subject && subject.actorId && condition(actors.get(subject.actorId), "invisible") &&
+      !dnd5eBlocks(actors.get(subject.actorId)!, "noInvisibility");
     const background = frame.polygons.filter(polygon => isPointInsideVisionPolygon(point, polygon));
     const canSee = (eye?: VisionPolygon) => isPointVisibleInSceneVision(point, {
       visibilityMode: scene.visibilityMode, fogActive: frame.fogActive, polygons: eye ? [...background, eye] : background,

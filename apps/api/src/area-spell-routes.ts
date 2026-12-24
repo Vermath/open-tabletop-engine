@@ -57,11 +57,20 @@ export function registerAreaSpellRoutes(app: FastifyInstance, dependencies: Depe
         if (personal.some(row => row.mine)) return conflict(reply, "Finish or cancel your pending spell first.");
         if (active.filter(row => row.campaignId === campaignId).length >= 24) return conflict(reply, "Finish a pending spell first.");
         const context = prepareAreaSpell(store, seat, input.aim, visible, sight, now);
-        return finish(createTimestamped("area", {
+        const entry: StoredAreaSpell = createTimestamped("area", {
           campaignId, stage: "aimed" as const, authorId: userId, memberId: seat.id, memberRevision: seat.updatedAt,
           revision: context.revision, spellName: context.spell.name.slice(0, 512), review: context.review,
           invitedSeats: [], dice: [],
-        }));
+        });
+        // Nobody saves against a step through the mist or a web going up, so
+        // there is nothing for a GM to weigh unless someone could interrupt it.
+        const { onCast } = context.profile;
+        const settled = onCast === "none" && !context.review.counters.length && !context.review.blocked && context.review.distance <= context.review.range + 1e-7;
+        if (!settled) return finish(entry);
+        const resolution = resolveAreaSpell(store, userId, entry, context, {}, now);
+        if (resolution.actors.some(actor => !canUpdateActorForUser(store, userId, actor))) return forbidden(reply, "Missing permission: actor.update");
+        entry.updatedAt = nextRevisionTimestamp(entry.updatedAt);
+        return finish(entry, commitAreaSpell(dependencies, userId, entry, context, resolution, visible));
       }
 
       const current = active.find(row => row.campaignId === campaignId && row.id === input.id);

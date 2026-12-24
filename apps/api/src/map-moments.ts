@@ -1,5 +1,5 @@
 import {
-  createId, damageLook, FEET_PER_CELL, maxMomentAreas, maxMomentMarks, sceneGridSize, tokenCenter, weaponDistance,
+  createId, damageLook, spellLook, FEET_PER_CELL, maxMomentAreas, maxMomentMarks, sceneGridSize, tokenCenter, weaponDistance,
   type Actor, type AreaSpellProfile, type Item, type LiveMapMoment, type MapMoment, type MomentArea, type MomentKind, type MomentLook,
   type MomentMark, type MomentResult, type Scene, type Token, type VisionPoint,
 } from "@open-tabletop/core";
@@ -192,11 +192,11 @@ export function momentAreas(footprints: readonly Footprint[]): MomentArea[] {
 }
 
 export function areaMoment(input: {
-  campaignId: string; sceneId: string; casterTokenId?: string; profile: Pick<AreaSpellProfile, "damageType" | "shape" | "range">;
+  campaignId: string; sceneId: string; casterTokenId?: string; profile: Pick<AreaSpellProfile, "id" | "damageType" | "shape" | "range">;
   targets: readonly { actorId: string; tokenId: string }[]; result: AreaSpellResult; footprints?: readonly Footprint[];
 }): MomentDraft | undefined {
   const { campaignId, sceneId, casterTokenId, profile, result } = input;
-  const look = damageLook(profile.damageType, "arcane");
+  const look = spellLook(profile.id, profile.damageType);
   const base = { campaignId, sceneId, look, ...(casterTokenId && { sourceTokenId: casterTokenId }) };
   if (result.countered) return casterTokenId ? { ...base, kind: "fizzle", targets: [] } : undefined;
   const token = new Map(input.targets.map((row) => [row.actorId, row.tokenId]));
@@ -213,12 +213,23 @@ export function areaMoment(input: {
   return { ...base, targets, kind: areas.length ? "burst" : "bolt", ...(areas.length > 0 && { areas }) };
 }
 
+/** The caster is gone from one square and there in the other. */
+export function stepMoment(scene: Scene, caster: Token, to: VisionPoint, spellId: string): MomentDraft {
+  return { campaignId: scene.campaignId, sceneId: scene.id, kind: "step", look: spellLook(spellId), sourceTokenId: caster.id,
+    targets: [{ tokenId: caster.id, result: "touch", at: to }] };
+}
+
+export function arrivalMoment(scene: Scene, piece: Token, caster: Token, spellId: string): MomentDraft {
+  return { campaignId: scene.campaignId, sceneId: scene.id, kind: "arrive", look: spellLook(spellId), sourceTokenId: caster.id,
+    targets: [{ tokenId: piece.id, result: "touch" }] };
+}
+
 /** A lingering area bites whoever walked in or stayed. The area itself is already on the map. */
 export function zoneMoment(
-  zone: Pick<StoredCombatZone, "campaignId" | "sceneId" | "damageType">, hits: readonly { actorId: string; tokenId: string }[], result: AreaSpellResult,
+  zone: Pick<StoredCombatZone, "campaignId" | "sceneId" | "damageType" | "spell">, hits: readonly { actorId: string; tokenId: string }[], result: AreaSpellResult,
 ): MomentDraft {
   return {
-    campaignId: zone.campaignId, sceneId: zone.sceneId, kind: "glow", look: damageLook(zone.damageType, "arcane"),
+    campaignId: zone.campaignId, sceneId: zone.sceneId, kind: "glow", look: spellLook(zone.spell?.id, zone.damageType),
     targets: result.impacts.flatMap(({ actorId, hpBefore, hpAfter }): MomentTarget[] => {
       const hit = hits.find((row) => row.actorId === actorId);
       return hit ? [{ tokenId: hit.tokenId, result: "hit", ...(hpBefore > 0 && hpAfter <= 0 && { down: true }) }] : [];

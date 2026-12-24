@@ -1,11 +1,13 @@
 import type {
   AreaSpellCheck, AreaSpellImpact, AreaSpellReview, AreaSpellResult, AreaSpellRulings, AreaSpellSave, AreaSpellTarget,
 } from "@open-tabletop/api-contracts";
-import { createTimestamped, type Actor, type Combat, type DiceRoll, type StoredAreaSpell } from "@open-tabletop/core";
+import { createTimestamped, tokenCenter, type Actor, type Combat, type DiceRoll, type StoredAreaSpell } from "@open-tabletop/core";
 import { dnd5eSrdCoverBonus, dnd5eSrdSunburstBlindness, type SystemActionConsumption } from "@open-tabletop/system-sdk";
 import { AreaSpellError, fallen, spellImpact, spellSave, validateSpellSheet } from "./area-spell-actions.js";
 import { changedSpell, type AreaSpellContext } from "./area-spell-context.js";
 import { resolveSpellStrikes, validateStrikeRulings } from "./area-spell-strikes.js";
+import { applySpellCondition, pushSpellTargets } from "./spell-aftermath.js";
+import { concentrationOn } from "./combat-zone-state.js";
 import { syncDnd5eSrdResolvedConditionToCombat } from "./combat-actor-sync.js";
 import { resolveDamageBatch, type DamageBatchHit } from "./dnd-damage-batch.js";
 import { rollFormulaWithFairness } from "./fair-dice.js";
@@ -154,12 +156,23 @@ export function resolveAreaSpell(
   let tracker: Combat | undefined;
   if (!result.countered && review.directed) {
     tracker = resolveSpellStrikes({ store, entry, context, rulings, now, rolls, changed, costs, result });
-  } else if (!result.countered) {
+  } else if (!result.countered && context.profile.onCast !== "none") {
     const outcome = resolveAreaDamage(store, entry, context, rulings, changed, roll, now, context.profile.half || context.potent);
     result.damage = outcome.damage;
     if (review.components) result.components = outcome.parts;
     result.impacts = outcome.impacts;
     tracker = outcome.combat;
+    const { condition } = context.profile;
+    if (condition) tracker = applySpellCondition({ actors: context.actors, inventory, changed }, {
+      impacts: outcome.impacts, condition, dc: review.dc, combat: context.combat, tracker, now,
+      cast: { spellId: context.profile.id, name: context.spell.name, rollId: context.action.rollId, casterId: caster.id,
+        startedAt: changed.has(caster.id) ? concentrationOn(changed.get(caster.id)!, context.spell.id) : undefined },
+    });
+    if (context.profile.id === "thunderwave") {
+      const { scene, casterToken } = context;
+      pushSpellTargets(scene, store.state.tokens.filter(row => row.sceneId === scene.id), tokenCenter(casterToken), 10, outcome.impacts,
+        new Map(review.targets.map(row => [row.actorId, row.tokenId])));
+    }
     if (context.profile.id === "sunburst") {
       for (const hit of outcome.impacts) {
         if (!hit.save || hit.save.passed) continue;
@@ -189,8 +202,9 @@ export function resolveAreaDamage(
   const { actors, inventory, combat, review } = context;
   // Each component is rolled once for the whole area. Save reductions round
   // down per type before resistance. One hit checks concentration on the sum.
+  // Webs and grease only ask for the save.
   const parts = (review.components ?? [review]).map(({ formula, damageType }) => ({
-    damageType, amount: rulings.components?.find(part => part.damageType === damageType)?.amount ?? rulings.damage ??
+    damageType, amount: formula === "0" ? 0 : rulings.components?.find(part => part.damageType === damageType)?.amount ?? rulings.damage ??
       roll(review.components ? "damage:" + damageType : "damage", context.caster, formula, entry.spellName + " · " + damageType),
   }));
   const damage = parts.reduce((sum, part) => sum + part.amount, 0);
@@ -209,16 +223,16 @@ export function resolveAreaDamage(
     const bonus = !target.ignoresPartialCover && review.ability === "dexterity" && cover !== "none" ? dnd5eSrdCoverBonus(cover).dexteritySaveBonus : 0;
     const formula = target.saveFormula;
     if (!formula) throw changedSpell();
-    const save = check(review.dc, ruling?.save, !!target.automaticFailure, () =>
+    const save = review.ability === "automatic" ? undefined : check(review.dc, ruling?.save, !!target.automaticFailure, () =>
       roll("save:" + actorId, actor, formula, entry.spellName + " · " + actor.name + " save") + bonus);
     const components = parts.map(({ damageType, amount }) => ({
       damageType,
       amount: ruling?.save === "sculpt" ? 0 : ruling?.components?.find(part => part.damageType === damageType)?.amount ??
-        ruling?.damage ?? afterSave(half, target, amount, save.passed),
+        ruling?.damage ?? (save ? afterSave(half, target, amount, save.passed) : amount),
     }));
     const incoming = components.reduce((sum, part) => sum + part.amount, 0);
     if (incoming > 9999) throw new AreaSpellError("Enter total damage up to 9999 before defenses.");
-    checks.set(actorId, { save, cover, incoming });
+    checks.set(actorId, { ...(save && { save }), cover, incoming });
     hits.push({ actorId, components, concentration: ruling?.concentration });
   }
   const state = { ...store.state, actors: store.state.actors.map(actor => changed.get(actor.id) ?? actor) };

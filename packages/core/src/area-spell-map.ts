@@ -1,7 +1,8 @@
 import { dnd5eSpellUsesAttack } from "@open-tabletop/api-contracts/dnd-spells";
-import type { AreaSpellCover, AreaSpellUnit } from "@open-tabletop/api-contracts";
+import type { AreaSpellAim, AreaSpellCover, AreaSpellUnit } from "@open-tabletop/api-contracts";
 import { spellCube } from "./area-spell-pattern.js";
 export { spellPatternPoint, spellPatternProblem } from "./area-spell-pattern.js";
+import { spellZoneRegion, spellZoneRule, stayingSpellProfile, wallAreaPoints, type SpellZoneRule } from "./spell-zones.js";
 import { templateTargets } from "./annotation-geometry.js";
 import { checkFire } from "./firing-lines.js";
 import { gridAreaLength, isProjectedGrid, sceneGridSize } from "./scene-grid.js";
@@ -11,7 +12,7 @@ import { tokenCenter } from "./vision.js";
 
 export interface AreaSpellProfile {
   id: string;
-  shape: "circle" | "cone" | "line" | "cube" | "targets";
+  shape: "circle" | "cone" | "line" | "cube" | "targets" | "emanation" | "wall" | "place";
   pointLimit?: number;
   unit?: AreaSpellUnit;
   singleSave?: "touch" | "sight";
@@ -27,6 +28,17 @@ export interface AreaSpellProfile {
   evocation: boolean;
   /** Vertical cylinder from the ground. */
   height?: number;
+  /** Set when the casting itself asks nobody for a save. The area does its work later. */
+  onCast?: "none";
+  /** No damage at all, only a save. */
+  harmless?: true;
+  condition?: "restrained" | "prone";
+  sparesCaster?: true;
+  /** What "place" puts down, and how many feet across it is. */
+  piece?: "caster" | "summon";
+  size?: number;
+  /** What stays on the map afterwards. */
+  zone?: SpellZoneRule;
 }
 
 export const moonbeamProfile: AreaSpellProfile = {
@@ -46,19 +58,14 @@ const saveSpells = {
 const reminders = new Map([
   ["sacred-flame", "A visible creature makes a Dexterity save without a bonus from half or three-quarters cover."],
   ["blight", "A visible Plant creature automatically fails. Resolve withering nonmagical plants without creature sheets separately."],
-  ["shocking-grasp", "On a hit, prevent Opportunity Attacks until the start of the target’s next turn."],
-  ["ray-of-frost", "On a hit, reduce Speed by 10 ft until the start of the caster’s next turn."],
-  ["thunderwave", "Move failed targets and fully enclosed loose objects 10 ft away from the caster. The boom carries 300 ft."],
+  ["thunderwave", "Creatures that fail are pushed 10 ft. Move loose objects yourself. The boom carries 300 ft."],
   ["fire-storm", "Arrange two to ten cubes. Each needs a neighbour along a face. Check unattended flammable objects."],
   ["meteor-swarm", "Choose four distinct points the caster can see. Each creature saves once. Check unattended objects and ignition."],
   ["circle-of-death", "Check for powdered black pearl worth at least 500 GP. The spell requires it without consuming it."],
   ["freezing-sphere", "Immediate burst. Rule on frozen water and trapped swimmers at the table. Use a manual cast to hold the globe."],
   ["sunburst", "Use Scheduled effects for end-of-turn CON saves. Track Blinded outside initiative manually and dispel darkness spells in the area."],
-  ["ice-storm", "Mark difficult terrain in the cylinder until the end of the caster’s next turn."],
-  ["chill-touch", "Track the healing restriction on a hit until the end of your next turn."],
-  ["starry-wisp", "On a hit, mark dim light and remove the benefit of invisibility until the end of your next turn."],
-  ["ray-of-sickness", "On a hit, mark Poisoned until the end of your next turn."],
-  ["guiding-bolt", "Give the next attack against a hit target Advantage before the end of your next turn."],
+  ["ice-storm", "In initiative the ground stays difficult until the end of the caster’s next turn."],
+  ["starry-wisp", "On a hit the target also sheds Dim Light in a 10-foot radius until the end of the caster’s next turn."],
 ]);
 
 /** Use total character level for cantrips and the slot actually spent for leveled spells. */
@@ -99,9 +106,11 @@ export function areaSpellProfile(item: Pick<Item, "systemId" | "type" | "data">)
   const data = item.data;
   const id = data.compendiumId ?? data.compendiumEntryId;
   if (item.systemId !== "dnd-5e-srd" || item.type !== "spell" || typeof id !== "string"
-      || data.action !== "action" || data.atWill || data.noSpellSlotRequired
-      || typeof data.level !== "number" || !Number.isInteger(data.level) || data.level < 0 || data.level > 9
-      || typeof data.damageFormula !== "string" || typeof data.range !== "string") return;
+      || data.atWill || data.noSpellSlotRequired
+      || typeof data.level !== "number" || !Number.isInteger(data.level) || data.level < 0 || data.level > 9) return;
+  const stays = stayingSpellProfile(id, data);
+  if (stays) return stays;
+  if (data.action !== "action" || typeof data.damageFormula !== "string" || typeof data.range !== "string") return;
   const save = data.save as { ability?: unknown; success?: unknown } | undefined;
   if (id === "ice-storm" || id === "flame-strike") {
     const { range, length, level, upcast, components } = cylinders[id];
@@ -114,6 +123,7 @@ export function areaSpellProfile(item: Pick<Item, "systemId" | "type" | "data">)
     return {
       id, shape: "circle", range, length, height: 40, level, ability: save.ability, half: true, components,
       damageType: components.map(c => c.damageType).join(" + "), evocation: data.school === "evocation", reminder: reminders.get(id),
+      ...(id === "ice-storm" && { zone: spellZoneRule(id) }),
     };
   }
   if (typeof data.damageType !== "string") return;
@@ -205,7 +215,7 @@ export function estimateSpellCover(clear: number): AreaSpellCover {
 
 export function spellMapProblem(scene: Pick<Scene, "gridType">, profile: AreaSpellProfile) {
   if (scene.gridType === "gridless") return "Use a calibrated grid to measure spells in feet, or resolve this spell manually.";
-  if (isProjectedGrid(scene.gridType) && profile.shape !== "circle" && profile.shape !== "targets") return "Use a manual template for a line, cone or cube on this grid.";
+  if (isProjectedGrid(scene.gridType) && ["cone", "line", "cube", "wall"].includes(profile.shape)) return "Use a manual template for a line, cone or cube on this grid.";
 }
 
 type SpellScene = Pick<Scene, "id" | "gridSize" | "gridType" | "gridOrigin" | "walls">;
@@ -214,7 +224,9 @@ type SpellScene = Pick<Scene, "id" | "gridSize" | "gridType" | "gridOrigin" | "w
  * against the full scene. Multiple bursts affect each token once, using its
  * least obstructed path. Partial placements are allowed during aiming. */
 export function areaSpellMap(scene: SpellScene, caster: Token, profile: AreaSpellProfile, point: VisionPoint,
-  tokens: readonly Token[], morePoints: readonly VisionPoint[] = []) {
+  tokens: readonly Token[], morePoints: readonly VisionPoint[] = [], wall: Pick<AreaSpellAim, "ring" | "flip"> = {}) {
+  if (profile.shape === "wall") return wallMap(scene, caster, profile, point, tokens, morePoints[0], wall);
+  if (profile.shape === "emanation") return emanationMap(scene, caster, profile, tokens);
   if (morePoints.length >= (profile.pointLimit ?? 1)) return;
   const primary = spellPart(scene, caster, profile, point, tokens);
   if (!primary) return;
@@ -237,8 +249,45 @@ export function areaSpellMap(scene: SpellScene, caster: Token, profile: AreaSpel
   return { ...primary, targets: [...targets.values()], footprints };
 }
 
+/** The hot side comes later. Only the wall itself burns anyone as it appears. */
+function wallMap(scene: SpellScene, caster: Token, profile: AreaSpellProfile, point: VisionPoint, tokens: readonly Token[],
+  end: VisionPoint | undefined, { ring, flip }: Pick<AreaSpellAim, "ring" | "flip">) {
+  const region = spellMapProblem(scene, profile) ? undefined
+    : spellZoneRegion(scene, { id: profile.id, ...(ring ? { ring } : { end }), ...(flip && { flip }) }, point);
+  if (!region) return;
+  const far = !ring && end ? end : point;
+  const sight = [point, far].map(at => checkFire(scene, tokenCenter(caster), [], at).aim);
+  const inside = tokens.filter(token => token.sceneId === scene.id && token.layer !== "map" && !!token.actorId && region.touches(token));
+  const seen = checkFire(scene, tokenCenter(caster), inside);
+  const distance = Math.max(...[point, far].map(at => measureTokenRange(scene, caster, { ...at, width: 0, height: 0 }).direct!));
+  const radius = 10 * sceneGridSize(scene) / FEET_PER_CELL;
+  const area = ring ? { templateShape: "circle" as const, points: [point, { x: point.x + radius, y: point.y }], radius, polygon: undefined }
+    : { templateShape: "cube" as const, points: [point, far], radius, polygon: wallAreaPoints(point, far, sceneGridSize(scene) / FEET_PER_CELL, flip) };
+  return {
+    area, footprints: [area], distance, blocked: sight.some(ray => !!ray?.physical), obscured: sight.some(ray => !!ray?.sight),
+    targets: inside.map(token => ({ token, clear: 5, cover: "none" as const, visible: !!seen.lines.get(token.id)!.sight })),
+    outOfRange: distance > profile.range + 1e-7,
+  };
+}
+
+/** It surrounds the caster and moves along. Nobody is asked for a save until it reaches them. */
+function emanationMap(scene: SpellScene, caster: Token, profile: AreaSpellProfile, tokens: readonly Token[]) {
+  const center = tokenCenter(caster);
+  const region = spellMapProblem(scene, profile) ? undefined : spellZoneRegion(scene, { id: profile.id }, center, caster);
+  if (region?.shape?.kind !== "circle") return;
+  const { radius } = region.shape;
+  const area = { templateShape: "circle" as const, points: [center, { x: center.x + radius, y: center.y }], radius, polygon: undefined };
+  const inside = tokens.filter(token => token.sceneId === scene.id && token.layer !== "map" && !!token.actorId &&
+    (!profile.zone?.sparesAllies || token.disposition !== caster.disposition) && region.touches(token));
+  const seen = checkFire(scene, center, inside);
+  return {
+    area, footprints: [area], distance: 0, blocked: false, obscured: false, outOfRange: false,
+    targets: inside.map(token => ({ token, clear: 5, cover: "none" as const, visible: !!seen.lines.get(token.id)!.sight })),
+  };
+}
+
 function spellPart(scene: SpellScene, caster: Token, profile: AreaSpellProfile, point: VisionPoint, tokens: readonly Token[]) {
-  if (profile.shape === "targets" || spellMapProblem(scene, profile)) return;
+  if (["targets", "place", "wall", "emanation"].includes(profile.shape) || spellMapProblem(scene, profile)) return;
   const source = tokenCenter(caster);
   const pixels = sceneGridSize(scene) / FEET_PER_CELL;
   const radius = profile.length * pixels;
@@ -250,10 +299,10 @@ function spellPart(scene: SpellScene, caster: Token, profile: AreaSpellProfile, 
   if (self && length < 1e-6) return;
   const edge = self ? { x: source.x + delta.x * radius / length, y: source.y + delta.y * radius / length }
     : { x: point.x + radius, y: point.y };
-  const area = { templateShape: profile.shape, points: [start, edge], radius: self ? radius / 2 : radius, polygon: cube?.polygon };
-  const footprints = tokens.filter(token => token.sceneId === scene.id && token.layer !== "map" && !!token.actorId && (!self || token.id !== caster.id));
+  const area = { templateShape: profile.shape as Exclude<typeof profile.shape, "targets" | "place" | "wall" | "emanation">, points: [start, edge], radius: self ? radius / 2 : radius, polygon: cube?.polygon };
+  const footprints = tokens.filter(token => token.sceneId === scene.id && token.layer !== "map" && !!token.actorId && (!(self || profile.sparesCaster) || token.id !== caster.id));
   const inside = profile.shape === "cube" ? footprints.filter(cube!.inside)
-    : templateTargets(scene, { ...area, templateShape: profile.shape }, footprints).filter(token => {
+    : templateTargets(scene, { ...area, templateShape: profile.shape as "circle" }, footprints).filter(token => {
     if (self) {
       const dz = Math.abs(tokenElevation(token) - tokenElevation(caster));
       const center = tokenCenter(token);

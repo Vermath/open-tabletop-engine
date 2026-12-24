@@ -1,5 +1,6 @@
 import type { AreaSpellRulings, AreaSpellTarget, AreaSpellResult, StoredCombatZone, StoredZoneTrigger } from "@open-tabletop/api-contracts";
-import type { Actor, Combat, Scene } from "@open-tabletop/core";
+import { spellZoneRule, type Actor, type Combat, type Scene } from "@open-tabletop/core";
+import { applySpellCondition } from "./spell-aftermath.js";
 import { AreaSpellError, hasEvasion, spellSave } from "./area-spell-actions.js";
 import { areaSheets, dependencyRevision } from "./area-spell-context.js";
 import { castDice, resolveAreaDamage, validateRulings } from "./area-spell-resolution.js";
@@ -31,8 +32,13 @@ export function resolveContact(
       }
       throw new AreaSpellError("A character left the table. Exclude that character or skip this trigger.");
     }
+    // The body of a wall burns without a save.
+    if (zone.ability === "automatic") {
+      targets.push({ ...hit, clear: 0, visible: false, saveFormula: "0" });
+      continue;
+    }
     const save = spellSave(store, actor, sheets.inventory.get(actor.id) ?? [], zone.ability,
-      source.kind === "moonbeam" ? "moonbeam" : undefined);
+      zone.spell?.id ?? (source.kind === "moonbeam" ? "moonbeam" : undefined));
     targets.push({ ...hit, clear: 0, visible: false, saveFormula: save.formula,
       automaticFailure: !!save.metadata?.automaticFailure, evasion: hasEvasion(actor, zone) });
   }
@@ -49,6 +55,13 @@ export function resolveContact(
   const changed = new Map<string, Actor>();
   const context = { ...sheets, caster, review, combat };
   const outcome = resolveAreaDamage(store, { campaignId, spellName: zone.label }, context, rulings, changed, roll, now, zone.half);
+  const cast = source.kind === "spell" && zone.condition && caster ? {
+    spellId: zone.spell!.id, name: zone.label, rollId: "spell-" + source.itemId + "-effect", casterId: caster.id,
+    ...(spellZoneRule(zone.spell!.id)?.concentration && { startedAt: zone.sourceStamp }),
+  } : undefined;
+  if (cast) outcome.combat = applySpellCondition({ ...sheets, changed }, {
+    impacts: outcome.impacts, condition: zone.condition!, cast, dc: zone.dc, combat, tracker: outcome.combat, now,
+  });
   for (const sheet of changed.values()) {
     if (!canReadActorPrivateData(store, userId, campaignId, sheet) || !canUpdateActorForUser(store, userId, sheet)) {
       throw new AreaSpellError("A linked character requires GM access.", 403);

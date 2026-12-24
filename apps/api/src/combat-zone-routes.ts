@@ -1,5 +1,5 @@
 import type { CombatZoneCommand, CombatZoneReceipt, StoredCombatZone } from "@open-tabletop/api-contracts";
-import { nowIso, type DndRulesMutation } from "@open-tabletop/core";
+import { nowIso, spellZoneRule, type DndRulesMutation } from "@open-tabletop/core";
 import type { FastifyInstance } from "fastify";
 import { AreaSpellError } from "./area-spell-actions.js";
 import { commitAreaRoots } from "./area-spell-record.js";
@@ -64,16 +64,19 @@ export function registerCombatZoneRoutes(app: FastifyInstance, runtime: Dependen
       zone.updatedAt = nextRevisionTimestamp(zone.updatedAt);
       delete zone.undo;
       if (input.action === "disarm") {
-        if (zone.source.kind === "moonbeam") return badRequest(reply, "End concentration on the caster's sheet to end Moonbeam.");
+        if (zone.source.kind === "moonbeam" || (zone.spell && spellZoneRule(zone.spell.id)?.concentration)) {
+          return badRequest(reply, "End concentration on the caster's sheet to end " + zone.label + ".");
+        }
         return finish(zone, "disarmed");
       }
       if (input.action === "share") {
-        if (zone.source.kind !== "moonbeam") return badRequest(reply, "Use the area's own visibility settings.");
+        if (zone.source.kind === "hazard") return badRequest(reply, "Use the area's own visibility settings.");
         zone.source.shared = input.shared;
         return finish(zone, "updated");
       }
       if (input.action === "move") {
         const caster = frame.caster;
+        if (zone.source.kind !== "moonbeam") return badRequest(reply, "This area can't be moved from here.");
         if (!caster || caster.updatedAt !== input.expectedActorUpdatedAt) throw changedArea();
         if (!canUpdateActorForUser(store, userId, caster)) return forbidden(reply, "The caster's permission has changed.");
         const moved = shiftBeam(store, combat, scene, zone, caster, input.point, now);
@@ -106,9 +109,9 @@ export function registerCombatZoneRoutes(app: FastifyInstance, runtime: Dependen
       const mutation = commitAreaRoots(runtime, userId, { id: event.id, campaignId }, context, outcome);
       saveZoneUndo(zone, combat, mutation, current);
       runtime.showMoment(zoneMoment(zone, event.targets, result));
-      if (zone.source.kind === "moonbeam") dispatchAreaImpact(runtime, {
+      if (zone.source.kind !== "hazard") dispatchAreaImpact(runtime, {
         campaignId, sourceActorId: zone.source.casterId, impacts: result.impacts, itemId: zone.source.itemId,
-        rollId: "spell-" + zone.source.itemId + "-damage", label: zone.label, eventId: mutation?.id ?? event.id,
+        rollId: "spell-" + zone.source.itemId + (zone.formula === "0" ? "-effect" : "-damage"), label: zone.label, eventId: mutation?.id ?? event.id,
       });
       return finish(zone, "applied", mutation, { result, rulings, dice: used.map(roll => ({ id: roll.id, label: roll.label, actorId: roll.actorId })) });
     } catch (error) {

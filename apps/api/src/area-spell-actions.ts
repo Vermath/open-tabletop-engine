@@ -36,16 +36,17 @@ export function spellResourceOptions(slot: AreaSpellSlot) {
 /** The standard quick roll supplies the actual DC, class ability, upcasting,
  * preparation checks, slot pool, turn ledger and reaction availability. */
 export function spellAction(
-  store: StateStore, actor: Actor, items: Item[], item: Item, combat?: Combat, mode: "save" | "attack" | "darts" | "shield" = "save",
+  store: StateStore, actor: Actor, items: Item[], item: Item, combat?: Combat, mode: "save" | "attack" | "darts" | "shield" | "effect" | "weapon" = "save",
 ) {
   const reaction = item.data.action === "reaction";
-  const rollId = "spell-" + item.id + (reaction ? "-effect" : mode === "attack" ? "-attack" : "-damage");
+  const bonus = item.data.action === "bonus";
+  const rollId = "spell-" + item.id + (reaction || mode === "effect" ? "-effect" : mode === "attack" || mode === "weapon" ? "-attack" : "-damage");
   const context = calculationOverrideContextForActor(store, actor, items);
   const rolls = systemQuickRolls(actor, items, context);
   const roll = rolls.find(entry => entry.id === rollId);
   const save = roll?.metadata?.save;
   const dc = isRecord(save) && typeof save.dc === "number" && Number.isSafeInteger(save.dc) ? save.dc : undefined;
-  if (!roll || (mode === "save" && dc === undefined) || (mode === "attack" && roll.metadata?.attackType !== "spell") ||
+  if (!roll || (mode === "save" && dc === undefined) || (mode === "effect" && !!item.data.save && dc === undefined) || (mode === "attack" && roll.metadata?.attackType !== "spell") ||
       typeof item.data.level !== "number" || item.data.level < 0 || item.data.level > 9 || fallen(actor)) {
     throw new AreaSpellError("Choose an available spell on a living caster's sheet.");
   }
@@ -68,11 +69,14 @@ export function spellAction(
     // Counterspell preserves the slot, not a separate feature use. An
     // interrupted spell spends its Action without starting concentration.
     const consumeResources = level > 0 && (completed || slot === "feature");
-    const metadata = completed ? roll!.metadata : { ...roll!.metadata, concentration: false };
+    // Calling the weapon up spends the slot. The attack that goes with it takes
+    // the Bonus Action, like every later one.
+    const metadata = { ...roll!.metadata, ...(mode === "weapon" && { concentration: true, effectKind: undefined, activation: "free" }),
+      ...(!completed && { concentration: false }) };
     const action = resolveDnd5eSrdAction({ actor, items, roll: { ...roll!, formula, metadata }, combat, now,
       options: { ...options, commit: true, applyEffect: false, consumeResources } });
     if (action.blocked) throw new AreaSpellError(action.blocked.reason);
-    if (action.action.kind !== (reaction ? "reaction" : "action") || action.itemUpdates.length ||
+    if (action.action.kind !== (reaction ? "reaction" : mode === "weapon" ? "free" : bonus ? "bonusAction" : "action") || action.itemUpdates.length ||
         action.actorUpdates.some(row => row.actorId !== actor.id) || action.concentrationCleanups?.length) {
       throw new AreaSpellError("Resolve this spell with the sheet's standard action instead.");
     }

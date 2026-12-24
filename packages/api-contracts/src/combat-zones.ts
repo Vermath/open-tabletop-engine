@@ -2,12 +2,13 @@
 import {
   areaRuleSchema, type AreaSpellCover, type AreaSpellResult, type AreaSpellRulings, type StoredAreaSpell,
 } from "./area-spells.js";
-import type { ID, Timestamps, VisionPoint, DndRulesMutationUndoDescriptor } from "./domain-types.js";
+import type { ID, Timestamps, Token, VisionPoint, DndRulesMutationUndoDescriptor } from "./domain-types.js";
 
 export type CombatZoneTiming = "enter" | "end" | "both";
 export type CombatZoneSource =
   | { kind: "moonbeam"; casterId: ID; itemId: ID; level: number; castRound: number; expiresAtRound: number; shared: boolean }
-  | { kind: "hazard"; annotationId: ID; timing: CombatZoneTiming };
+  | { kind: "hazard"; annotationId: ID; timing: CombatZoneTiming }
+  | { kind: "spell"; casterId: ID; itemId: ID; level: number; castRound: number; expiresAtRound: number; shared: boolean };
 
 export interface CombatZoneHit {
   actorId: ID;
@@ -17,7 +18,7 @@ export interface CombatZoneHit {
 export interface CombatZoneTrigger {
   id: ID;
   round: number;
-  cause: "entry" | "end" | "beam";
+  cause: "entry" | "start" | "end" | "beam";
   targets: CombatZoneHit[];
   rulings?: AreaSpellRulings;
   result?: AreaSpellResult;
@@ -33,6 +34,8 @@ export interface CombatZoneReview {
   formula: string;
   damageType: string;
   half: boolean;
+  /** Put on a creature that fails the save. */
+  condition?: "restrained" | "prone";
   pending: CombatZoneTrigger[];
   overflow?: true;
 }
@@ -43,7 +46,19 @@ export interface CombatZone {
   id: ID;
   sceneId: ID;
   point?: VisionPoint;
+  /** Which spell stays here, so every screen draws and measures the same shape. */
+  spell?: CombatZoneSpell;
   review?: CombatZoneReview;
+}
+
+export interface CombatZoneSpell {
+  id: string;
+  /** Far end of a wall. */
+  end?: VisionPoint;
+  ring?: true;
+  flip?: true;
+  /** The area moves with this piece, and `point` is only where it began. */
+  anchorTokenId?: ID;
 }
 
 interface ZoneVersion { id: ID; expectedUpdatedAt: string }
@@ -79,6 +94,9 @@ export interface StoredCombatZone extends Omit<CombatZoneReview, "pending">, Tim
   campaignId: ID;
   sceneId: ID;
   point?: VisionPoint;
+  spell?: CombatZoneSpell;
+  /** A piece the spell put on the map. It leaves with the area and comes back with an undo. */
+  summon?: Token;
   /** Starting a different concentration or editing the template ends this watch. */
   sourceStamp: string;
   mapStamp: string;
@@ -92,12 +110,14 @@ const point = object({ x: numeric, y: numeric });
 const timing = choice("enter", "end", "both");
 const hit = object({ actorId: id, tokenId: id, cover });
 const round = integer(0, 1_000_000);
-const event = object({ id, round, cause: choice("entry", "end", "beam"), targets: array(hit), rulings, result },
+const event = object({ id, round, cause: choice("entry", "start", "end", "beam"), targets: array(hit), rulings, result },
   ["id", "round", "cause", "targets"]);
 const source = { oneOf: [
   object({ kind: choice("moonbeam"), casterId: id, itemId: id, level: integer(2, 9), castRound: round, expiresAtRound: round, shared: flag }),
   object({ kind: choice("hazard"), annotationId: id, timing }),
+  object({ kind: choice("spell"), casterId: id, itemId: id, level: integer(1, 9), castRound: round, expiresAtRound: round, shared: flag }),
 ] };
+const spell = object({ id: text(80), end: point, ring: { const: true }, flip: { const: true }, anchorTokenId: id }, ["id"]);
 const review = {
   combatId: id, updatedAt: date, source, label: text(512), ability: text(24), dc: numeric, formula: text(512),
   damageType: text(80), half: flag, pending: array(event, 24),
@@ -105,7 +125,7 @@ const review = {
 const version = { expectedUserId: id, expectedCombatUpdatedAt: date, expectedSceneUpdatedAt: date };
 const zone = { ...version, id, expectedUpdatedAt: date };
 export const combatZoneSchemas = {
-  CombatZone: object({ id, sceneId: id, point, review: object({ ...review, overflow: { const: true } }, Object.keys(review)) }, ["id", "sceneId"]),
+  CombatZone: object({ id, sceneId: id, point, spell, review: object({ ...review, condition: choice("restrained", "prone"), overflow: { const: true } }, Object.keys(review)) }, ["id", "sceneId"]),
   CombatZoneCommand: { oneOf: [
     object({ ...version, action: choice("arm"), combatId: id, sceneId: id, annotationId: id, timing, half: flag }),
     object({ ...zone, action: choice("disarm") }),

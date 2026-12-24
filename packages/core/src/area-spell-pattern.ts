@@ -12,6 +12,8 @@ type PatternScene = Pick<Scene, "gridType" | "gridOrigin" | "gridSize" | "width"
 export function spellPatternPoint(
   scene: PatternScene, profile: AreaSpellProfile, placed: readonly VisionPoint[], point: VisionPoint,
 ): VisionPoint {
+  // Webs, vines and grease follow the squares they fill. So do the ends of a wall.
+  if (profile.zone && (profile.shape === "cube" || profile.shape === "wall")) return snapScenePointToGrid(scene, point);
   if (profile.id !== "fire-storm") return point;
   const first = placed[0];
   if (!first) return snapScenePointToGrid(scene, point);
@@ -25,6 +27,13 @@ export function spellPatternPoint(
  * be separate from another pair. Every cube must have at least one neighbour. */
 export function spellPatternProblem(scene: PatternScene, profile: AreaSpellProfile, points: readonly VisionPoint[]) {
   if (points.some(({ x, y }) => !(x >= 0 && y >= 0 && x <= scene.width && y <= scene.height))) return "Aim inside the map.";
+  if (profile.shape === "wall") {
+    const [from, to] = points;
+    if (points.length > 2) return "A wall has two ends.";
+    if (!to) return;
+    const length = Math.hypot(to.x - from!.x, to.y - from!.y) * FEET_PER_CELL / sceneGridSize(scene);
+    return length < 1 ? "Draw the wall to its other end." : length > profile.length + tolerance ? `Keep the wall within ${profile.length} ft.` : undefined;
+  }
   if (!profile.pointLimit) return points.length !== 1 ? "Choose a single area." : undefined;
   if (profile.id === "meteor-swarm") {
     if (points.length !== 4 || points.some((a, i) => points.slice(0, i).some(b => Math.hypot(a.x - b.x, a.y - b.y) < tolerance))) {
@@ -46,6 +55,15 @@ export function spellPatternProblem(scene: PatternScene, profile: AreaSpellProfi
   }
 }
 
+/** Same circular footprint as line and cone templates. An adjacent cell
+ * touching the outside boundary has no area inside the square. */
+export function squareHolds(center: VisionPoint, size: number, height: number, token: Token) {
+  if (tokenElevation(token) < 0 || tokenElevation(token) > height) return false;
+  const at = tokenCenter(token);
+  return Math.hypot(Math.max(0, Math.abs(at.x - center.x) - size / 2), Math.max(0, Math.abs(at.y - center.y) - size / 2)) <
+    Math.max(token.width, token.height) / 2 - tolerance;
+}
+
 export function spellCube(caster: Token, point: VisionPoint, size: number, profile: AreaSpellProfile) {
   const source = tokenCenter(caster);
   const self = !profile.range;
@@ -62,7 +80,7 @@ export function spellCube(caster: Token, point: VisionPoint, size: number, profi
   const bottom = self ? tokenElevation(caster) : 0;
   const inside = (token: Token) => {
     const height = tokenElevation(token) - bottom;
-    if (height < 0 || height > profile.length) return false;
+    if (height < 0 || height > (profile.height ?? profile.length)) return false;
     const position = tokenCenter(token);
     const x = position.x - center.x, y = position.y - center.y;
     // Same circular footprint as line and cone templates. An adjacent cell

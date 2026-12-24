@@ -5,9 +5,10 @@ import type { AreaSpellContext } from "./area-spell-context.js";
 import type { AreaResolution } from "./area-spell-resolution.js";
 import { canReadSceneRecord } from "./campaign-record-access.js";
 import { commitAreaRoots } from "./area-spell-record.js";
-import { startMoonbeam } from "./combat-zone-observation.js";
+import { startMoonbeam, startSpellZone } from "./combat-zone-observation.js";
 import type { CampaignRouteDependencies, MomentRouteDependencies } from "./campaign-route-types.js";
-import { areaMoment } from "./map-moments.js";
+import { areaMoment, arrivalMoment, stepMoment } from "./map-moments.js";
+import { moveTokensByRules, summonSpellToken } from "./spell-tokens.js";
 import { dndRulesMutationUndoDescriptor } from "./recent-history.js";
 import { appendServerAuditLog } from "./server-audit.js";
 import type { StateStore } from "./store.js";
@@ -54,9 +55,11 @@ function messages(
     (row.outcome === "miss" || row.outcome === "shielded"));
   const text = short(spellName) + " · " + (result.countered ? "interrupted" : result.strikes
     ? hits + (hits === 1 ? " hit" : " hits") + (player ? " in view" : "") + (potentMiss ? " · Potent Cantrip applies half damage on a miss" : "")
+    : context.placed || context.profile.zone && (context.profile.harmless || context.profile.onCast) ? "cast"
     : result.components?.map(part => part.amount + " " + part.damageType).join(" + ") ?? result.damage + " " + review.damageType) +
-    " · " + slot(actor.id) + (review.inCombat ? " · Action spent" : " · outside initiative");
-  const entries = [whisper(player ?? userId, text + (names.length ? " · In view — " + names.join(", ") : ""))];
+    " · " + slot(actor.id) + (review.inCombat ? (context.spell.data.action !== "bonus" ? " · Action spent" : context.profile.piece === "summon" ? " · Bonus Action still free for its attack" : " · Bonus Action spent") : " · outside initiative");
+  const pushed = result.impacts.filter(row => row.pushed && targets.has(row.actorId)).length;
+  const entries = [whisper(player ?? userId, text + (pushed ? " · " + pushed + " pushed back" : "") + (names.length ? " · In view — " + names.join(", ") : ""))];
   for (const attempt of result.attempts) {
     const seat = context.reactors.get(attempt.actorId)?.participant;
     if (!seat) continue;
@@ -82,12 +85,22 @@ export function commitAreaSpell(
   const { campaignId, id } = entry;
   const { result, costs, used } = resolution;
   const notes = messages(store, userId, entry, context, resolution, visible);
-  runtime.showMoment(areaMoment({
+  const { profile, placed, scene, casterToken } = context;
+  const done = !result.countered;
+  if (done && placed && profile.piece === "caster") runtime.showMoment(stepMoment(scene, casterToken, placed.center, profile.id));
+  else if (!placed || result.countered) runtime.showMoment(areaMoment({
     campaignId, sceneId: entry.review.aim.sceneId, casterTokenId: entry.review.aim.casterTokenId,
     profile: context.profile, targets: entry.review.targets, result, footprints: context.footprints,
   }));
   const mutation = commitAreaRoots(runtime, userId, entry, context, resolution);
-  if (mutation && context.profile.id === "moonbeam") startMoonbeam(store, context, result, mutation);
+  if (mutation && profile.id === "moonbeam") startMoonbeam(store, context, result, mutation);
+  const pieces = new Map(entry.review.targets.map(row => [row.actorId, row.tokenId]));
+  const moves = done && placed && profile.piece === "caster" ? [{ tokenId: casterToken.id, x: placed.x, y: placed.y }]
+    : result.impacts.flatMap(({ actorId, pushed }) => pushed ? [{ tokenId: pieces.get(actorId)!, x: pushed.x, y: pushed.y }] : []);
+  if (moves.length) moveTokensByRules(runtime, userId, scene, moves, mutation);
+  const summon = done && placed && profile.piece === "summon" ? summonSpellToken(runtime, scene, context.caster, casterToken, profile.id, placed) : undefined;
+  if (summon) runtime.showMoment(arrivalMoment(scene, summon, casterToken, profile.id));
+  startSpellZone(store, context, result, mutation, summon);
   store.state.chat.push(...notes);
   appendServerAuditLog(store, userId, {
     campaignId, action: "system.actor.areaSpell", targetType: "actor", targetId: context.caster.id,

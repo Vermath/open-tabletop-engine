@@ -41,6 +41,16 @@ export function damageLook(damageType: unknown, fallback: MomentLook = "steel"):
   return fallback;
 }
 
+const spellLooks: Record<string, MomentLook> = {
+  "web": "steel", "grease": "steel", "entangle": "life", "conjure-animals": "life", "insect-plague": "poison",
+  "misty-step": "arcane", "spiritual-weapon": "radiant", "moonbeam": "radiant",
+};
+
+/** Webs and vines deal no damage, so their color comes from the spell itself. */
+export function spellLook(spellId: string | undefined, damageType?: unknown): MomentLook {
+  return spellId && Object.hasOwn(spellLooks, spellId) ? spellLooks[spellId]! : damageLook(damageType, "arcane");
+}
+
 function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }

@@ -113,16 +113,6 @@ export function rememberSceneSight(store: StateStore, scene: Scene, travellers: 
     }, checked);
 }
 
-export function movementContextForUser(store: StateStore, userId: string, scene: Scene) {
-  const { campaignId } = scene;
-  const cache = createTokenVisibilityCache();
-  const combat = store.state.combats.some((entry) => entry.campaignId === campaignId && entry.active);
-  return {
-    vision: canReadHiddenTokens(store, userId, campaignId) ? undefined : visionSnapshotForUser(store, userId, campaignId, scene, cache),
-    combatTokens: combat ? visibleTokensForUser(store, userId, campaignId, { sceneId: scene.id }, cache) : undefined,
-  };
-}
-
 // Test the same seat projection that a real reveal would produce, including
 // the light or vision the revealed piece may itself contribute.
 export function detectionOwnerSight(store: StateStore, token: Token, campaignId: string) {

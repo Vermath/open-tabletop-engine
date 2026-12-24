@@ -7,6 +7,7 @@ import type { OpportunityResolution } from "./opportunity-resolution.js";
 import { dndRulesMutationUndoDescriptor, rememberRulesMutation } from "./recent-history.js";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
 import { appendServerAuditLog } from "./server-audit.js";
+import { withSpentRiders } from "./spell-aftermath.js";
 import { dispatchResolvedAction } from "./table-rule-actions.js";
 
 /** All revisions have been rechecked. Reaction, damage and focus cleanup
@@ -19,7 +20,7 @@ export function commitOpportunity(
   const { id, campaignId } = pending;
   const { action, actor: source, dice, result, tracker } = resolution;
   const { option } = context.choices[result.option]!;
-  const actors = resolution.actors.map(next => {
+  const actors = withSpentRiders(resolution.actors, context.target).map(next => {
     const actor = context.actors.get(next.id)!;
     const before = { data: structuredClone(actor.data), revision: actor.updatedAt };
     actor.data = next.data;
