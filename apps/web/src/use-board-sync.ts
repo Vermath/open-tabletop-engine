@@ -237,7 +237,7 @@ export function useBoardSync(options: BoardSyncOptions) {
         if (!workspaceBoundRequestIsCurrent(request)) return;
         const latest = snapshotRef.current.tokens.find((token) => token.id === change.tokenId);
         if (!latest) throw new Error("The token no longer exists. The board will refresh.");
-        const payload = { ...change[target], expectedUpdatedAt: latest.updatedAt };
+        const payload = { ...change[target], ...(action.kind === "tokens.move" && direction === "undo" && { undo: true }), expectedUpdatedAt: latest.updatedAt };
         const updated = await apiPatch<Token>(`/api/v1/tokens/${change.tokenId}`, payload, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`token:history:${direction}:${change.tokenId}`, latest.updatedAt, payload) });
         applyTokensToSnapshot([updated]);
       }

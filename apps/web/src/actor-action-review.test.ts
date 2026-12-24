@@ -22,6 +22,14 @@ describe("preparedActionIsRoutine", () => {
     expect(isRoutine(prepared())).toBe(true);
   });
 
+  it("reads the measured range as a fact, and a GM ruling as something to review", () => {
+    const summary = "5 ft · 5 ft reach · no cover";
+    const shot = (weaponPath: object, warnings = [summary]) => prepared({ warnings, action: { label: "Longsword", kind: "action", metadata: { weaponMapSummary: summary, weaponPath } } });
+    expect(isRoutine(shot({ mode: "melee" }))).toBe(true);
+    expect(isRoutine(shot({ mode: "melee" }, [summary, "The target is charmed"]))).toBe(false);
+    expect(isRoutine(shot({ mode: "melee", ruling: "normal" }))).toBe(false);
+  });
+
   it.each<[string, Partial<ActorActionResolutionPreview>]>([
     ["a blocked action", { blocked: { reason: "No action left this turn", code: "action-spent" } }],
     ["a DM decision", { manualResolutionRequired: { reason: "Cover needs a ruling", supportStatus: "manual" } }],

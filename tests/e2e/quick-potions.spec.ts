@@ -101,6 +101,9 @@ test("a player drinks a potion from Loadout, undoes it and helps a companion aft
     expect(afterEnding.actors.find(row => row.id === hero.id)?.data.rulesEngine).toMatchObject({ activeEffects: [] });
 
     await post(table.url + "/combats", { expectedUpdatedAt: await version(), combatants });
+    // A fight on a phone opens on the map. The sheet is still where they left it.
+    await expect(player.locator(".combat-dock")).toBeVisible();
+    await player.getByRole("button", { name: "Show inspector", exact: true }).click();
     await stack.getByText("Administer to another", { exact: true }).click();
     await stack.getByRole("combobox", { name: "Recipient", exact: true }).selectOption(ally.id);
     await stack.getByRole("button", { name: "Review dose" }).click();

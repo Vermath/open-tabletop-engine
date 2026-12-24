@@ -395,6 +395,9 @@ export const combatSchemas = {
       environmentMechanicTriggers: arrayOf(schemaRef("CombatEnvironmentMechanicTrigger")),
       effectScheduleEvents: arrayOf(schemaRef("RulesEffectScheduleEvent")),
       legendaryActionPrompts: arrayOf(schemaRef("CombatLegendaryActionPrompt")),
+      monsterPilot: { type: "object", additionalProperties: false, required: ["userId", "style"], properties: {
+        userId: idSchema, style: { type: "string", enum: ["gentle", "fair", "tough"] }, problem: { type: "string", maxLength: 400 },
+      } },
     },
   },
   CombatReward: {
@@ -870,6 +873,7 @@ export const combatSchemas = {
       encounterId: idSchema,
       participants: arrayOf(schemaRef("CombatStartParticipantRequest")),
       manualTurnOrder: { type: "boolean" },
+      monsterPilot: { type: "string", enum: ["gentle", "fair", "tough"], description: "Let the server play every creature no person plays, this hard." },
     },
   },
   CombatStartResponse: {

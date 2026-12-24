@@ -1,8 +1,8 @@
-import type { AiBoardCaptureResult, AiToolContext, PermissionFilteredContext } from "@open-tabletop/ai-core";
+import type { AiBoardCaptureResult, AiProvider, AiToolContext, PermissionFilteredContext } from "@open-tabletop/ai-core";
 import {
   type Actor, type AiMemoryFact, applyProposal, type ChatMessage, createEvent, createTimestamped, type DiceRoll, type EngineEvent,
   type EngineState, type Item, type MapAsset, type MessageType, normalizeAiMemoryFact, nowIso, type PermissionName, type Proposal,
-  type ProposalChange, proposalHistoryEntry, type Token, type TokenLayer,
+  type ProposalChange, proposalHistoryEntry, type Scene, type Token, type TokenLayer,
 } from "@open-tabletop/core";
 import {
   DND_5E_SRD_SYSTEM_ID, dnd5eSrdEncounterThreats, dnd5eSrdMonsterActorData, dnd5eSrdNaturalD20FromRollTerms,
@@ -12,7 +12,7 @@ import {
   dnd5eSrdCommitInputMessage, dnd5eSrdResolutionWithConcentrationCleanups, systemRollTargetActorIds,
 } from "./actor-action-resolution.js";
 import { calculationOverrideContextForActor, systemActionOptions, systemQuickRollsForStore } from "./actor-runtime.js";
-import { type ImageAssetGenerator, rasterMimeTypeForGeneratedImage } from "./ai-providers.js";
+import { aiModelForCampaign, type ImageAssetGenerator, rasterMimeTypeForGeneratedImage } from "./ai-providers.js";
 import { agentTokenDimensionFromRecord, rosterFallbackTokenCenter, tokenCoordinatesFromGridCenter } from "./ai-scene-drafts.js";
 import { normalizeActionLookup, resolveSystemActionRoll } from "./ai-tool-outputs.js";
 import {
@@ -36,9 +36,13 @@ import { rollFormulaWithFairness } from "./fair-dice.js";
 import type { SystemRollPoolEffectResult } from "./pending-combat-action.js";
 import type { FairActionRollResult } from "./prepared-actor-roll.js";
 import {
+  drawMapPicture, type Footprint, type MapPicture, type MapReading, markPoint, readMapWithAi, savedMapReading, settleFootprint,
+} from "./map-reading.js";
+import {
   broadcastProposalEntityChanges, linkAppliedRecapToSessionState, missingProposalChangePermission, normalizeProposalChanges,
   prepareProposalChanges, proposalToolSummary, proposalTouchesBoardState, proposalVisibleToUser, visibleProposalsForUser,
 } from "./proposal-changes.js";
+import type { MonsterPilotService } from "./monster-pilot.js";
 import { isServerAdminUser, permissionsForUser } from "./request-access.js";
 import { normalizeAssetFolder, normalizeAssetTags, tokenLayer } from "./request-patches.js";
 import { booleanFromRecord, isRecord, numberFromRecord, stringFromRecord } from "./route-input.js";
@@ -49,7 +53,12 @@ import { cloneRecord } from "./stable-json.js";
 import type { StateStore } from "./store.js";
 import { characterTemplatesForSystem, systemActionFormula, systemQuickRolls, useSystemAction } from "./system-catalog.js";
 
-type OpenTabletopAiToolContext = AiToolContext & { sourceImageDataUrlForAsset?(asset: MapAsset): Promise<string | undefined> };
+type OpenTabletopAiToolContext = AiToolContext & {
+  sourceImageDataUrlForAsset?(asset: MapAsset): Promise<string | undefined>;
+  assetBytes?(asset: MapAsset): Promise<Buffer | undefined>;
+  readMap?(scene: Scene, asset: MapAsset): Promise<MapReading | undefined>;
+  keepPicture?(picture: MapPicture, sceneId: string): AiBoardCaptureResult;
+};
 
 export interface AiToolRuntime {
   imageAssetGenerator: ImageAssetGenerator;
@@ -57,6 +66,22 @@ export interface AiToolRuntime {
   maxAssetBytes: number;
   requestBoardCapture?: (input: BoardCaptureRequest) => Promise<AiBoardCaptureResult>;
   broadcast?: (event: EngineEvent) => void;
+  /** Reads painted maps, so creatures are placed where they can stand. */
+  aiProvider?: AiProvider;
+  /** Keeps a picture for a few minutes, so the model and the person who asked can open it. */
+  keepPicture?: (input: { campaignId: string; userId: string; sceneId?: string; body: Buffer; width?: number; height?: number }) => AiBoardCaptureResult;
+  /** Starts a fight, or has the server play the monsters. Must be called outside the durable mutation queue. */
+  runCombat?: MonsterPilotService["runCombat"];
+}
+
+/** What the model made of a map, by picture and grid. Reading costs a request, and a map does not change. */
+const mapReadings = new Map<string, MapReading>();
+
+function rememberMapReading(key: string, reading: MapReading): MapReading {
+  mapReadings.delete(key);
+  mapReadings.set(key, reading);
+  if (mapReadings.size > 200) mapReadings.delete(mapReadings.keys().next().value!);
+  return reading;
 }
 
 export interface BoardCaptureRequest {
@@ -96,132 +121,6 @@ export function boardCaptureTtlMs(): number {
   const parsed = envNumber("OTTE_BOARD_CAPTURE_TTL_MS");
   if (parsed === undefined) return 5 * 60_000;
   return Math.max(30_000, Math.min(30 * 60_000, Math.floor(parsed)));
-}
-
-function normalizeRosterActorLookup(value: string): string {
-  return value
-    .trim()
-    .toLocaleLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
-}
-
-function findReusableRosterActor(context: AiToolContext, actorInput: Record<string, unknown>, input: { name: string; systemId: string; adversary: boolean }): Actor | ToolErrorOutput | undefined {
-  const explicitActorId = stringFromRecord(actorInput, "actorId") ?? stringFromRecord(actorInput, "existingActorId");
-  if (explicitActorId) {
-    const actor = context.state.actors.find((item) => item.id === explicitActorId && item.campaignId === context.campaignId);
-    return actor ?? toolError("not_found", { entity: "actor", id: explicitActorId });
-  }
-  if (input.adversary || booleanFromRecord(actorInput, "createNew") === true) return undefined;
-  const requestedType = stringFromRecord(actorInput, "type");
-  if (requestedType && !["character", "pc", "player"].includes(requestedType)) return undefined;
-  const lookupName = normalizeRosterActorLookup(input.name);
-  if (!lookupName) return undefined;
-  return context.state.actors.filter((actor) => actor.campaignId === context.campaignId && actor.systemId === input.systemId && actor.type === "character").find((actor) => normalizeRosterActorLookup(actor.name) === lookupName);
-}
-
-export async function draftActorTokenRosterChanges(context: AiToolContext, request: Record<string, unknown>): Promise<{ title: string; summary: string; changes: ProposalChange[]; sceneId: string; actorCount: number; reusedActorCount: number; tokenCount: number; itemCount: number } | ToolErrorOutput> {
-  const actorInputs = Array.isArray(request.actors) ? request.actors.filter(isRecord) : [];
-  if (actorInputs.length === 0) return toolError("invalid_tool_input", { message: "actors must include at least one actor." });
-  const sceneId = stringFromRecord(request, "sceneId");
-  const targetScene = sceneId ? context.state.scenes.find((scene) => scene.id === sceneId && scene.campaignId === context.campaignId) : (context.state.scenes.find((scene) => scene.campaignId === context.campaignId && scene.active) ?? context.state.scenes.find((scene) => scene.campaignId === context.campaignId));
-  if (!targetScene) return toolError("not_found", { entity: "scene", id: sceneId ?? "" });
-  const campaign = context.state.campaigns.find((item) => item.id === context.campaignId);
-  const title = stringFromRecord(request, "title") ?? "AI actor and token roster";
-  const summary = stringFromRecord(request, "summary") ?? `Create ${actorInputs.length} actors and requested tokens.`;
-  const changes: ProposalChange[] = [];
-  const generatedArtByReuseKey = new Map<string, MapAsset>();
-  const generateArt = booleanFromRecord(request, "generateArt") ?? false;
-  const artQuality = enumStringFromRecord(request, "artQuality", ["auto", "low", "medium", "high"]);
-  const artOutputFormat = enumStringFromRecord(request, "artOutputFormat", ["png", "jpeg", "webp"]);
-  const sourceAssetId = stringFromRecord(request, "sourceAssetId");
-  const sourceAsset = sourceAssetId ? imageAssetForCampaign(context, sourceAssetId) : undefined;
-  if (sourceAssetId && !sourceAsset) return toolError("not_found", { entity: "asset", id: sourceAssetId });
-  const sourceImageUrl = sourceAsset ? await sourceImageUrlForInternalAgent(context, sourceAsset) : undefined;
-  if (isToolErrorOutput(sourceImageUrl)) return sourceImageUrl;
-  let reusedActorCount = 0;
-  let tokenCount = 0;
-  let itemCount = 0;
-
-  for (const [index, actorInput] of actorInputs.entries()) {
-    const systemId = stringFromRecord(actorInput, "systemId") ?? campaign?.defaultSystemId ?? "generic-fantasy";
-    const name = stringFromRecord(actorInput, "name") ?? `AI Actor ${index + 1}`;
-    const ref = stringFromRecord(actorInput, "ref") ?? `actor_${index + 1}`;
-    const templateId = stringFromRecord(actorInput, "templateId");
-    const threatId = stringFromRecord(actorInput, "threatId");
-    const requestedOwnerUserId = stringFromRecord(actorInput, "ownerUserId");
-    const ownerUserId = requestedOwnerUserId ?? context.userId;
-    let adversary = Boolean(threatId) || stringFromRecord(actorInput, "type") === "monster" || stringFromRecord(actorInput, "type") === "adversary";
-    let actor: Actor | undefined;
-    let reusedActor = false;
-    let items: Item[] = [];
-
-    const reusableActor = findReusableRosterActor(context, actorInput, { name, systemId, adversary });
-    if (isToolErrorOutput(reusableActor)) return reusableActor;
-    if (reusableActor) {
-      actor = reusableActor;
-      adversary = actor.type === "monster" || actor.type === "adversary";
-      reusedActor = true;
-      reusedActorCount += 1;
-    } else if (templateId) {
-      const template = characterTemplatesForSystem(systemId).find((item) => item.id === templateId);
-      if (!template) return toolError("not_found", { entity: "character_template", id: templateId, systemId });
-      actor = createTimestamped("act", { campaignId: context.campaignId, systemId: template.systemId, ownerUserId, type: template.actorType, name, data: cloneRecord(template.data), permissions: {} }) satisfies Actor;
-      items = createTemplateItems(context.campaignId, actor, template);
-    } else if (threatId) {
-      if (systemId !== DND_5E_SRD_SYSTEM_ID) return toolError("invalid_tool_input", { message: "threatId roster actors require dnd-5e-srd." });
-      const threat = dnd5eSrdEncounterThreats().find((item) => item.id === threatId);
-      if (!threat) return toolError("not_found", { entity: "encounter_threat", id: threatId });
-      const data = dnd5eSrdMonsterActorData(threat.id);
-      if (!data) return toolError("not_found", { entity: "monster_stat_block", id: threatId });
-      adversary = true;
-      actor = createTimestamped("act", { campaignId: context.campaignId, systemId, ownerUserId, type: "monster", name, data: cloneRecord(data), permissions: {} }) satisfies Actor;
-    } else {
-      const data = recordFromRecord(actorInput, "data") ? cloneRecord(recordFromRecord(actorInput, "data")!) : { level: 1, hp: { current: 8, max: 8 } };
-      actor = createTimestamped("act", { campaignId: context.campaignId, systemId, ownerUserId, type: stringFromRecord(actorInput, "type") ?? "character", name, data, permissions: {} }) satisfies Actor;
-    }
-
-    const artPrompt = stringFromRecord(actorInput, "artPrompt") ?? (generateArt ? rosterActorArtPrompt(actor, adversary) : undefined);
-    const artReuseKey = normalizeTokenArtReuseKey(stringFromRecord(actorInput, "reuseKey") ?? threatId ?? (adversary ? name.replace(/\s+\d+$/, "") : ref));
-    const actorImageAsset = actor.imageAssetId ? context.state.assets.find((asset) => asset.id === actor.imageAssetId && asset.campaignId === context.campaignId) : undefined;
-    const existingArt = actorImageAsset ?? (artReuseKey ? (reusableTokenArtAsset(context, artReuseKey) ?? generatedArtByReuseKey.get(artReuseKey)) : undefined);
-    let actorArt = existingArt;
-    if (!actorArt && artPrompt) {
-      const generated = await context.generateImageAsset({ kind: "token", prompt: artPrompt, name: `${name} Token Art`, folder: adversary ? "tokens/adversaries" : "tokens/generated", tags: tokenArtAssetTags(actor, undefined, artReuseKey), quality: artQuality, outputFormat: artOutputFormat, sourceImageUrl, sourceImageMimeType: sourceAsset?.mimeType });
-      if (isToolErrorOutput(generated)) return generated;
-      if (!isGeneratedImageAssetToolOutput(generated)) return toolError("image_generation_failed", { message: "Generated image asset output was invalid." });
-      actorArt = generated.asset;
-      if (artReuseKey) generatedArtByReuseKey.set(artReuseKey, actorArt);
-      changes.push({ entity: "asset", action: "create", data: { ...actorArt } });
-    }
-
-    if (reusedActor) {
-      if (actorArt && actor.imageAssetId !== actorArt.id) changes.push({ entity: "actor", action: "update", id: actor.id, data: { imageAssetId: actorArt.id } });
-    } else {
-      const actorData = actorArt ? { ...actor, imageAssetId: actorArt.id, metadata: { source: "ai_roster", ref } } : { ...actor, metadata: { source: "ai_roster", ref } };
-      changes.push({ entity: "actor", action: "create", data: actorData });
-      for (const item of items) {
-        changes.push({ entity: "item", action: "create", data: { ...item } });
-        itemCount += 1;
-      }
-    }
-
-    const tokenInput = recordFromRecord(actorInput, "token") ?? (adversary ? {} : undefined);
-    if (tokenInput) {
-      const disposition = (enumStringFromRecord(tokenInput, "disposition", ["friendly", "neutral", "hostile"]) ?? (adversary ? "hostile" : "friendly")) as Token["disposition"];
-      const tokenWidth = agentTokenDimensionFromRecord(tokenInput, "width", targetScene);
-      const tokenHeight = agentTokenDimensionFromRecord(tokenInput, "height", targetScene);
-      const fallbackCenter = rosterFallbackTokenCenter(targetScene, index, adversary);
-      const tokenCenterX = numberFromRecord(tokenInput, "centerX", 0, targetScene.width) ?? numberFromRecord(tokenInput, "x", 0, targetScene.width) ?? fallbackCenter.x;
-      const tokenCenterY = numberFromRecord(tokenInput, "centerY", 0, targetScene.height) ?? numberFromRecord(tokenInput, "y", 0, targetScene.height) ?? fallbackCenter.y;
-      const tokenPosition = tokenCoordinatesFromGridCenter(targetScene, tokenWidth, tokenHeight, tokenCenterX, tokenCenterY);
-      const token = createTimestamped("tok", { sceneId: targetScene.id, actorId: actor.id, name: stringFromRecord(tokenInput, "name") ?? actor.name, x: tokenPosition.x, y: tokenPosition.y, width: tokenWidth, height: tokenHeight, rotation: numberFromRecord(tokenInput, "rotation", 0, 360) ?? 0, layer: (enumStringFromRecord(tokenInput, "layer", ["map", "player", "gm"]) ?? "player") as TokenLayer, hidden: booleanFromRecord(tokenInput, "hidden") ?? false, locked: booleanFromRecord(tokenInput, "locked") ?? false, visionEnabled: booleanFromRecord(tokenInput, "visionEnabled") ?? true, visionRadius: numberFromRecord(tokenInput, "visionRadius", 0, 10000) ?? 160, disposition, imageAssetId: actorArt?.id, ownerUserIds: [requestedOwnerUserId ?? actor.ownerUserId ?? ownerUserId], notes: stringFromRecord(tokenInput, "notes"), conditions: [], auras: [], targetedByUserIds: [], metadata: { source: "ai_roster", actorRef: ref, role: adversary ? "adversary" : "party" } }) satisfies Token;
-      changes.push({ entity: "token", action: "create", data: { ...token } });
-      tokenCount += 1;
-    }
-  }
-
-  return { title, summary, changes, sceneId: targetScene.id, actorCount: actorInputs.length, reusedActorCount, tokenCount, itemCount };
 }
 
 export type AiToolMutationRunner = <T>(operation: () => Promise<T> | T) => Promise<T>;
@@ -270,6 +169,19 @@ export function createAiToolContext(
       if (!body) return undefined;
       return `data:${asset.mimeType};base64,${body.toString("base64")}`;
     },
+    assetBytes: async (asset) => await runtime.assetStorage.read(asset) ?? undefined,
+    readMap: async (scene, asset) => {
+      const saved = savedMapReading({ ...scene, backgroundAssetId: asset.id });
+      if (saved) return saved;
+      const key = [asset.id, scene.width, scene.height, scene.gridSize, scene.gridOrigin?.x, scene.gridOrigin?.y].join(":");
+      const known = mapReadings.get(key);
+      if (known) return rememberMapReading(key, known);
+      const map = asset.mimeType.startsWith("image/") ? await runtime.assetStorage.read(asset) : undefined;
+      if (!map) return undefined;
+      const reading = await readMapWithAi({ provider: runtime.aiProvider, scene, assetId: asset.id, map, model: aiModelForCampaign(store.state.campaigns.find((item) => item.id === campaignId)), signal });
+      return reading && rememberMapReading(key, reading);
+    },
+    keepPicture: runtime.keepPicture && ((picture, sceneId) => runtime.keepPicture!({ campaignId, userId, sceneId, body: picture.body, width: picture.width, height: picture.height })),
     createProposal: createAiProposal,
     listProposals: async ({ status, limit }) => {
       const proposals = visibleProposalsForUser(store.state, userId, campaignId, permissions).filter((proposal) => !status || proposal.status === status);
@@ -297,7 +209,8 @@ export function createAiToolContext(
         if (proposal.status !== "pending") return toolError("proposal_not_pending", { proposalId, status: proposal.status });
         // Revising someone else's pending proposal rewrites what they asked for; that needs apply authority.
         if (proposal.createdByUserId !== userId && !context.permissions.includes("ai.applyChanges")) return missingPermissionToolOutput("ai.applyChanges");
-        const nextChanges = changes ? normalizeProposalChanges(changes, campaignId, userId, store.state) : proposal.changesJson;
+        const edited = typeof changes === "function" ? changes(structuredClone(proposal.changesJson)) : changes;
+        const nextChanges = edited ? normalizeProposalChanges(edited, campaignId, userId, store.state) : proposal.changesJson;
         const preparedChanges = prepareProposalChanges(store, campaignId, userId, nextChanges, { currentProposalId: proposal.id });
         if ("error" in preparedChanges) return toolError(preparedChanges.error, { message: preparedChanges.message });
         const missingPermission = missingProposalChangePermission(preparedChanges.changes, context.permissions);
@@ -601,6 +514,23 @@ export function enrichAiContextWithSystemActions(context: PermissionFilteredCont
       return { ...summary, systemId: actor.systemId, actions: systemQuickRollsForStore(store, actor, items).map((action) => ({ rollId: action.id, label: action.label, formula: action.formula })) };
     }),
   };
+}
+
+/** What the AI made of a scene's map: where creatures can stand, and where a fight might start. */
+export async function mapReadingForScene(context: AiToolContext, scene: Scene, map?: MapAsset): Promise<MapReading | undefined> {
+  const asset = map ?? context.state.assets.find((item) => item.id === scene.backgroundAssetId && item.campaignId === context.campaignId);
+  return asset ? (context as OpenTabletopAiToolContext).readMap?.(scene, asset) : undefined;
+}
+
+/** Draws a scene with numbered rows, columns and tokens, and keeps the picture for the model to look at. */
+export async function pictureOfScene(context: AiToolContext, scene: Scene, tokens: Token[]): Promise<AiBoardCaptureResult> {
+  const { assetBytes, keepPicture } = context as OpenTabletopAiToolContext;
+  if (!keepPicture) return { status: "board_capture_unavailable", reason: "Pictures are not configured for this AI tool context.", sceneId: scene.id };
+  const asset = context.state.assets.find((item) => item.id === scene.backgroundAssetId && item.campaignId === context.campaignId);
+  const map = asset?.mimeType.startsWith("image/") ? await assetBytes?.(asset) : undefined;
+  // A damaged map is no reason to see nothing. The grid and the tokens still help.
+  const picture = await drawMapPicture(scene, map, tokens).catch(() => map ? drawMapPicture(scene, undefined, tokens) : undefined);
+  return picture ? keepPicture(picture, scene.id) : { status: "board_capture_unavailable", reason: "This scene could not be drawn.", sceneId: scene.id };
 }
 
 export async function sourceImageUrlForInternalAgent(context: AiToolContext, asset: MapAsset): Promise<string | ToolErrorOutput> {

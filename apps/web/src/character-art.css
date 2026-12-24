@@ -1,0 +1,43 @@
+.character-art { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px; align-items: start; }
+.character-art-frame { position: relative; border-radius: 50%; }
+.character-art-frame .actor-portrait { width: 112px; font-size: var(--type-display); }
+.character-art-frame[data-painting] .actor-portrait { opacity: 0.55; }
+.character-art-frame[data-painting]::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border: 3px solid transparent;
+  border-top-color: var(--accent);
+  border-right-color: var(--accent-border);
+  border-radius: 50%;
+  animation: character-art-brush var(--duration-status-pulse) linear infinite;
+}
+.character-art-choices, .character-art-paint { display: grid; gap: 8px; min-width: 0; justify-items: start; }
+.character-art-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.character-art-choices button { min-height: 44px; }
+.character-art-paint { width: 100%; }
+.character-art-paint label { display: grid; gap: 4px; width: 100%; color: var(--muted); font-size: var(--type-small); }
+.character-art-paint textarea { width: 100%; min-width: 0; min-height: 60px; resize: vertical; }
+.character-art-note { margin: 0; color: var(--muted); font-size: var(--type-small); line-height: 1.5; }
+.guided-creator .creator-review .character-art { grid-column: 1 / -1; }
+
+.modal-dialog.character-art-dialog {
+  width: min(33rem, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  gap: 16px;
+}
+.character-art-dialog > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.character-art-dialog h2 { margin: 0; min-width: 0; overflow-wrap: anywhere; font-size: var(--type-title); }
+.character-art-dialog > footer { display: flex; justify-content: flex-end; }
+.character-art-dialog > footer button { min-height: 44px; }
+
+@media (max-width: 480px) {
+  .character-art { grid-template-columns: minmax(0, 1fr); justify-items: center; }
+  .character-art-choices { width: 100%; }
+  .character-art-actions, .character-art-choices button { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) { .character-art-frame[data-painting]::after { animation: none; } }
+@keyframes character-art-brush { to { transform: rotate(1turn); } }

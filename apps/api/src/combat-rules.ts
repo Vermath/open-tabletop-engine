@@ -36,6 +36,7 @@ export interface CombatStartBody {
   encounterId?: string;
   participants?: unknown;
   manualTurnOrder?: unknown;
+  monsterPilot?: unknown;
   expectedUpdatedAt?: unknown;
 }
 
@@ -51,6 +52,8 @@ export function systemRollEffectTotalForSave(rollDefinition: { id: string; label
   const save = isRecord(metadata.save) ? metadata.save : {};
   const success = typeof save.success === "string" ? save.success.toLowerCase() : "";
   if (success.includes("half")) return Math.floor(total / 2);
+  // The attack already hit. Its save only wards off what comes with the wound.
+  if (metadata.activation === "on-hit") return total;
   if (systemRollEffectType(rollDefinition) === "damage") return 0;
   return undefined;
 }

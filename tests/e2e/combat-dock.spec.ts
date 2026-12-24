@@ -1,0 +1,213 @@
+import { randomUUID } from "node:crypto";
+import { expect, type Browser, type Locator, type Page } from "@playwright/test";
+import type { Actor, Combat, Item, Scene, Token } from "../../packages/core/src/types.js";
+import { placeSceneToken, test } from "./active-scene-fixture.js";
+import { selectInspectorPanel } from "./inspector-navigation.js";
+import { tableApi, tableSeat } from "./table-seats.js";
+
+const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
+
+/** One fighter and one ogre on an open floor, with the fighter up first. */
+async function duel(gm: Page, scene: Scene, { threatId = "ogre", ...start }: { threatId?: string; monsterPilot?: string } = {}) {
+  const campaignUrl = tableApi + "/campaigns/camp_demo";
+  async function send<T>(method: "post" | "patch" | "delete", url: string, data?: object): Promise<T> {
+    const response = await gm.request[method](url, { headers: { "idempotency-key": randomUUID() }, ...(data && { data }) });
+    expect(response.ok(), url + " " + await response.text()).toBe(true);
+    return response.json() as Promise<T>;
+  }
+  const read = async <T>(url: string) => (await gm.request.get(url)).json() as Promise<T>;
+  const { actor: hero } = await send<{ actor: Actor }>("post", campaignUrl + "/systems/dnd-5e-srd/characters", { templateId: "fighter", name: "Rook", ownerUserId: "usr_demo_player" });
+  const { actor: ogre } = await send<{ actor: Actor }>("post", campaignUrl + "/systems/dnd-5e-srd/monsters", { threatId, name: "Grub" });
+  // Dice stay random, so make a hit as likely as the rules allow.
+  await send("patch", tableApi + "/actors/" + ogre.id, { data: { ...ogre.data, armorClass: 1 }, manualOverrideReason: "An easy target", expectedUpdatedAt: ogre.updatedAt });
+  const heroToken = await placeSceneToken(gm.request, scene.id, { name: "Rook", actorId: hero.id, ownerUserIds: ["usr_demo_player"], disposition: "friendly", x: 100, y: 250 });
+  const ogreToken = await placeSceneToken(gm.request, scene.id, { name: "Grub", actorId: ogre.id, ownerUserIds: [], disposition: "hostile", x: 350, y: 250 });
+  const campaign = await read<{ updatedAt: string }>(campaignUrl);
+  const { combat } = await send<{ combat: Combat }>("post", campaignUrl + "/combats/start", {
+    sceneId: scene.id, expectedUpdatedAt: campaign.updatedAt, ...start,
+    participants: [{ tokenId: heroToken.id, initiativeMode: "manual", initiative: 20 }, { tokenId: ogreToken.id, initiativeMode: "manual", initiative: 5 }],
+  });
+  return {
+    hero, ogre, heroToken, ogreToken, combat, items: await read<Item[]>(campaignUrl + "/items"),
+    tokens: () => read<Token[]>(`${tableApi}/scenes/${scene.id}/tokens`),
+    fight: async () => (await read<Combat[]>(campaignUrl + "/combats")).find((row) => row.id === combat.id)!,
+    async end() {
+      const row = await this.fight();
+      if (row.active) await send("patch", `${tableApi}/combats/${combat.id}`, { active: false, expectedUpdatedAt: row.updatedAt });
+      for (const id of [hero.id, ogre.id]) {
+        const actor = await read<Actor>(tableApi + "/actors/" + id);
+        await gm.request.delete(`${tableApi}/actors/${id}`, { headers: { "idempotency-key": randomUUID() }, params: { expectedUpdatedAt: actor.updatedAt } });
+      }
+    },
+  };
+}
+
+async function seat(browser: Browser, who: "gm" | "player") {
+  const context = await browser.newContext(phone);
+  const page = await context.newPage();
+  await tableSeat(page, who);
+  return page;
+}
+
+/** A natural 1 still misses. A miss changes nothing, so nobody has to confirm it. */
+async function missed(page: Page, settled: Locator) {
+  const miss = page.locator(".toast").getByText("Rook · Miss", { exact: true });
+  await expect(miss.or(settled).first()).toBeVisible();
+  return await miss.count() > 0;
+}
+
+const dock = (page: Page) => page.getByRole("region", { name: "Current turn", exact: true });
+
+test("a phone fights without leaving the map: walk in, strike, confirm, end the turn", async ({ browser, activeTestScene }) => {
+  test.slow();
+  const gm = await seat(browser, "gm");
+  const table = await duel(gm, activeTestScene);
+  try {
+    await gm.getByRole("button", { name: activeTestScene.name }).first().click();
+    const player = await seat(browser, "player");
+    const bar = dock(player);
+    await expect(bar).toBeVisible({ timeout: 20_000 });
+    await expect(bar.getByRole("button", { name: "Grub, 25 feet away" })).toHaveAttribute("aria-pressed", "true");
+    await expect(bar.getByRole("button", { name: "30 feet of movement left. Press to Dash." })).toBeVisible();
+
+    // Nothing hides under the edge of the screen, and every control fits a thumb.
+    const box = (await bar.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(390);
+    expect(box.y + box.height).toBeLessThanOrEqual(844);
+    for (const button of await bar.locator("button:visible").all()) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(40);
+
+    const attack = bar.locator(".combat-dock-act").filter({ hasText: /Move \d+ ft and attack/ }).first();
+    await attack.click();
+    const waiting = bar.getByText(/Waiting for the GM to confirm/);
+    const miss = await missed(player, waiting);
+    const moved = (await table.tokens()).find((row) => row.id === table.heroToken.id)!;
+    expect(moved.x).toBeGreaterThan(table.heroToken.x);
+
+    // The GM settles it from the map as well.
+    const review = dock(gm);
+    if (!miss) {
+      await expect(review.getByText(/^Rook: /)).toBeVisible();
+      await review.getByRole("button", { name: "Confirm", exact: true }).click();
+      await expect(waiting).toHaveCount(0);
+    }
+    await expect(attack).toHaveCount(0);
+    await expect(bar.getByText("Action used", { exact: true }).first()).toBeVisible();
+
+    await expect(bar.getByRole("button", { name: /feet of movement left/ })).not.toHaveAccessibleName(/^30 /);
+    await bar.getByRole("button", { name: "End turn", exact: true }).click();
+    await expect.poll(async () => (await table.fight()).turnIndex).toBe(1);
+    await expect(bar).toHaveCount(0);
+
+    // Then it is the GM's turn with the ogre, on the same screen.
+    await expect(review.getByRole("button", { name: /^Rook, / })).toBeVisible();
+    await review.getByRole("button", { name: "End turn", exact: true }).click();
+    await expect(bar.getByRole("button", { name: "30 feet of movement left. Press to Dash." })).toBeVisible();
+  } finally {
+    await table.end();
+  }
+});
+
+test("the AI takes the monsters' turns and settles players' attacks", async ({ browser, activeTestScene }) => {
+  test.slow();
+  const gm = await seat(browser, "gm");
+  const table = await duel(gm, activeTestScene, { monsterPilot: "fair", threatId: "giant-rat" });
+  try {
+    await gm.getByRole("button", { name: activeTestScene.name }).first().click();
+    const player = await seat(browser, "player");
+    const bar = dock(player);
+    await expect(bar).toBeVisible({ timeout: 20_000 });
+    await bar.getByRole("button", { name: "End turn", exact: true }).click();
+    await expect(dock(gm).getByText("The AI is playing Grub.")).toBeVisible();
+    // It comes over, swings and gives the turn back by itself.
+    await expect.poll(async () => (await table.fight()).round, { timeout: 30_000 }).toBe(2);
+    expect((await table.tokens()).find((row) => row.id === table.ogreToken.id)!.x).toBeLessThan(table.ogreToken.x);
+    await expect(bar.getByRole("button", { name: /^Grub, \d+ feet away/ })).toBeVisible();
+    await bar.locator(".combat-dock-act:enabled").first().click();
+    if (await missed(player, player.locator(".toast").getByText(/^Rook · (Hit|Critical hit)/))) return;
+    // Nobody at the table had to press Confirm.
+    await expect.poll(async () => (await table.fight()).actions?.some((row) => row.actorId === table.hero.id && row.status === "confirmed")).toBe(true);
+  } finally {
+    await table.end();
+  }
+});
+
+test("a GM hands the monsters to the AI while starting a fight, and takes them back", async ({ browser, activeTestScene }) => {
+  test.slow();
+  const gm = await seat(browser, "gm");
+  // Only for its creatures. The fight itself starts from the dialog.
+  const table = await duel(gm, activeTestScene, { threatId: "giant-rat" });
+  try {
+    await gm.request.patch(`${tableApi}/combats/${table.combat.id}`, { headers: { "idempotency-key": randomUUID() }, data: { active: false, expectedUpdatedAt: (await table.fight()).updatedAt } });
+    await gm.getByRole("button", { name: activeTestScene.name }).first().click();
+    await gm.getByRole("button", { name: "Show inspector", exact: true }).click();
+    await selectInspectorPanel(gm, "Combat");
+    await gm.getByRole("button", { name: "Review combatants" }).click();
+    const dialog = gm.getByRole("dialog", { name: /^Review / });
+    await dialog.getByRole("checkbox", { name: "Let the AI play the monsters" }).check();
+    await expect(dialog.getByRole("radio", { name: "Fair", exact: true })).toBeChecked();
+    await dialog.getByRole("radio", { name: "Gentle", exact: true }).click();
+    await dialog.getByRole("checkbox", { name: "Roll for characters without totals" }).check();
+    const started = gm.waitForRequest((request) => request.url().endsWith("/combats/start"));
+    await dialog.getByRole("button", { name: /^Start combat \(\d+\)$/ }).click();
+    expect((await started).postDataJSON()).toMatchObject({ monsterPilot: "gentle" });
+    await expect(dialog).toBeHidden();
+    // The map stays in view on a phone. The tracker has the same switch.
+    await expect(gm.locator(".combat-dock")).toBeVisible();
+    await gm.getByRole("button", { name: "Show inspector", exact: true }).click();
+    await selectInspectorPanel(gm, "Combat");
+    const pilot = gm.getByRole("checkbox", { name: "Let the AI play the monsters" });
+    await expect(pilot).toBeChecked();
+    // The box follows the table, so it clears once the host has answered.
+    await pilot.click();
+    await expect(pilot).not.toBeChecked();
+    await expect.poll(async () => (await (await gm.request.get(tableApi + "/campaigns/camp_demo/combats")).json() as Combat[]).find((row) => row.active)?.monsterPilot).toBeUndefined();
+  } finally {
+    const fights = await (await gm.request.get(tableApi + "/campaigns/camp_demo/combats")).json() as Combat[];
+    for (const row of fights.filter((entry) => entry.active)) await gm.request.patch(`${tableApi}/combats/${row.id}`, { headers: { "idempotency-key": randomUUID() }, data: { active: false, expectedUpdatedAt: row.updatedAt } });
+    await table.end();
+  }
+});
+
+test("another game's attack and damage are two presses, since its rules don't link them", async ({ browser, activeTestScene }) => {
+  const gm = await seat(browser, "gm");
+  const campaignUrl = tableApi + "/campaigns/camp_demo";
+  async function post<T>(url: string, data: object): Promise<T> {
+    const response = await gm.request.post(url, { headers: { "idempotency-key": randomUUID() }, data });
+    expect(response.ok(), url + " " + await response.text()).toBe(true);
+    return response.json() as Promise<T>;
+  }
+  const revision = async () => (await (await gm.request.get(campaignUrl)).json() as { updatedAt: string }).updatedAt;
+  const crew = async (name: string, vitality: number) => post<Actor>(campaignUrl + "/actors", {
+    expectedUpdatedAt: await revision(), systemId: "stellar-frontiers", type: "character", name,
+    data: { aptitudes: { combat: 20, tech: 1, pilot: 1, science: 0, charm: 0 }, hp: { current: vitality, max: vitality }, strain: { current: 0, max: 6 }, resources: {}, conditions: [] },
+  });
+  const nova = await crew("Nova", 20), raider = await crew("Raider", 30);
+  let combat: Combat | undefined;
+  try {
+    await post(`${campaignUrl}/systems/stellar-frontiers/actors/${nova.id}/compendium`, { entryId: "laser-carbine", expectedUpdatedAt: nova.updatedAt });
+    const at = { ownerUserIds: [], y: 250 };
+    const mine = await placeSceneToken(gm.request, activeTestScene.id, { ...at, name: "Nova", actorId: nova.id, disposition: "friendly", x: 100 });
+    const theirs = await placeSceneToken(gm.request, activeTestScene.id, { ...at, name: "Raider", actorId: raider.id, disposition: "hostile", x: 200 });
+    combat = await post<Combat>(campaignUrl + "/combats", { expectedUpdatedAt: await revision(), combatants: [mine, theirs].map((token, index) => ({ id: "turn-" + token.id, tokenId: token.id, actorId: token.actorId, name: token.name, initiative: 20 - index, defeated: false })) });
+    await gm.getByRole("button", { name: activeTestScene.name }).first().click();
+    const bar = dock(gm);
+    await expect(bar).toBeVisible({ timeout: 20_000 });
+    await bar.getByRole("button", { name: "Play this turn", exact: true }).click();
+    const rolled = (kind: string) => gm.waitForResponse((response) => response.url().endsWith(`/actors/${nova.id}/roll`) && String(response.request().postDataJSON().rollId).endsWith(kind));
+    const attack = rolled("-attack");
+    await bar.getByRole("button", { name: /^Laser Carbine/ }).click();
+    expect((await attack).status()).toBe(200);
+    const damage = rolled("-damage");
+    await bar.getByRole("button", { name: /^Roll damage/ }).click();
+    expect((await damage).status()).toBe(200);
+    await expect.poll(async () => ((await (await gm.request.get(tableApi + "/actors/" + raider.id)).json() as Actor).data.hp as { current: number }).current).toBeLessThan(30);
+  } finally {
+    const fight = (await (await gm.request.get(campaignUrl + "/combats")).json() as Combat[]).find((row) => row.id === combat?.id);
+    if (fight?.active) await gm.request.patch(`${tableApi}/combats/${fight.id}`, { headers: { "idempotency-key": randomUUID() }, data: { active: false, expectedUpdatedAt: fight.updatedAt } });
+    for (const { id } of [nova, raider]) {
+      const now = await (await gm.request.get(tableApi + "/actors/" + id)).json() as Actor;
+      await gm.request.delete(`${tableApi}/actors/${id}`, { headers: { "idempotency-key": randomUUID() }, params: { expectedUpdatedAt: now.updatedAt } });
+    }
+  }
+});

@@ -289,6 +289,12 @@ export function sweptByZone(
 
 type ShownZone = { id: string; sceneId: string; point?: VisionPoint; spell?: CombatZoneSpell };
 
+/** The map as walkers find it, with webs and ice in the way. */
+export function walkedScene<S extends MapGrid & { difficultTerrain?: DifficultTerrainRegion[] }>(scene: S, zones: readonly ShownZone[] = []): S {
+  const slow = zoneTerrain(scene, zones);
+  return slow.length ? { ...scene, difficultTerrain: [...scene.difficultTerrain ?? [], ...slow] } : scene;
+}
+
 /** Webs and ice slow walkers down. Movement measures them like painted terrain. */
 export function zoneTerrain(scene: MapGrid, zones: readonly ShownZone[]): DifficultTerrainRegion[] {
   return zones.flatMap(({ id, sceneId, point, spell }) => {

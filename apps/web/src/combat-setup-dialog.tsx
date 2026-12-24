@@ -1,4 +1,5 @@
 import { browserUuid } from "./browser-uuid.js";
+import type { MonsterPilotStyle } from "@open-tabletop/api-contracts";
 import type { Actor, MapAsset, Token } from "@open-tabletop/core";
 import { ChevronDown, ChevronUp, Dices, Swords, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -6,6 +7,7 @@ import { actorPortraitImage, Portrait } from "./actor-identity.js";
 import type { CampaignMemberInfo } from "./api.js";
 import { canRollCharacterInitiative, hiddenInitiative, initialCombatSetupTokenIds, isNpcInitiativeActor, moveCombatSetupToken, validateCombatSetup, type CombatSetupSubmission } from "./combat-setup.js";
 import { t } from "./i18n.js";
+import { MonsterPilotChoice } from "./monster-pilot-choice.js";
 import { useModalAccessibility } from "./modal-accessibility.js";
 
 export function CombatSetupDialog(props: {
@@ -16,6 +18,8 @@ export function CombatSetupDialog(props: {
   seat?: CampaignMemberInfo;
   initialSelectedTokenIds: string[];
   surpriseEnabled: boolean;
+  /** This seat may have the AI play the monsters. */
+  canRunMonsters?: boolean;
   onConfirm(input: CombatSetupSubmission): Promise<void>;
   onClose(): void;
 }) {
@@ -25,6 +29,7 @@ export function CombatSetupDialog(props: {
   const [rollNpcInitiative, setRollNpcInitiative] = useState(true);
   const [rollCharactersFor, setRollCharactersFor] = useState<string>();
   const [manualTurnOrder, setManualTurnOrder] = useState(false);
+  const [monsterPilot, setMonsterPilot] = useState<MonsterPilotStyle>();
   const [idempotencyKey] = useState(() => `combat-start:${browserUuid()}`);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
@@ -81,7 +86,7 @@ export function CombatSetupDialog(props: {
     setSubmitting(true);
     setSubmitError("");
     try {
-      await props.onConfirm({ ...validation.submission, idempotencyKey });
+      await props.onConfirm({ ...validation.submission, idempotencyKey, ...(props.canRunMonsters && monsterPilot && { monsterPilot }) });
     } catch (error) {
       setSubmitError(error instanceof Error ? error.message : String(error));
       setSubmitting(false);
@@ -113,6 +118,7 @@ export function CombatSetupDialog(props: {
         </div>
 
         <div className="combat-setup-options">
+          {props.canRunMonsters && <MonsterPilotChoice value={monsterPilot} disabled={submitting} onChange={setMonsterPilot} />}
           <label className="inline-check combat-setup-roll-option">
             <input type="checkbox" checked={rollNpcInitiative} disabled={submitting} onChange={(event) => {
               setSubmitError("");

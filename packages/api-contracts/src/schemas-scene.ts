@@ -1141,6 +1141,7 @@ export const sceneSchemas = {
     properties: {
       actorId: { type: ["string", "null"], minLength: 1, description: "Link a campaign actor. Send null to detach, or omit to keep the current link." },
       name: stringSchema,
+      undo: { type: "boolean", description: "With x and y, takes back the latest step instead of walking there." },
       x: { type: "number" },
       y: { type: "number" },
       width: { type: "number", minimum: 0 },
@@ -1241,6 +1242,7 @@ export const sceneSchemas = {
     properties: {
       expectedSceneUpdatedAt: dateTimeSchema,
       movementPlan: schemaRef("TokenMovementPlan"),
+      undo: { type: "boolean", description: "Takes back the latest step, and gives its distance back during that creature's turn." },
       changes: {
         type: "array",
         minItems: 1,

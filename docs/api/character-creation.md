@@ -57,3 +57,11 @@ Send `abilityScoreMethod` with one matching set of fields.
 - `rolled` uses `abilityScores` and `scoreRoll` with `rollId` and six original four-die `dice` groups. The host verifies the creator’s recorded roll in this campaign and compares the assigned scores to those results. The formula is `4d6kh3+4d6kh3+4d6kh3+4d6kh3+4d6kh3+4d6kh3`.
 
 Use `POST characters` with `actor.create`, an `Idempotency-Key` header, the chosen build, `creationMode` set to `level-one-srd`, a name and an active campaign member’s `ownerUserId`. The host validates the full build again. After an uncertain response, retry the exact request with the same key. Add `X-OTTE-Replay-Only: 1` to check for an existing character without creating one. Other systems retain their own template flow.
+
+## A picture for the token
+
+The last step of the creator offers **Paint a portrait** with AI, or a file of your own. The picture goes on the sheet and on the character's token. Change it later from the camera mark on the portrait.
+
+- `POST /api/v1/actors/{actorId}/art` takes the image itself as the body. The owner or anyone who can edit the character may send it. The server shrinks it to 1024 pixels and strips its metadata.
+- `PUT /api/v1/actors/{actorId}/art` takes `imageAssetId`, or `null` to remove the picture.
+- Tokens with a picture of their own keep it. A token placed later starts with the character's picture.

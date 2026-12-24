@@ -19,7 +19,7 @@ const sheet = { actorId: actor.id, systemId: actor.systemId, actorUpdatedAt: "no
 describe("the action bar", () => {
   it("puts attacks first with their damage beside them, and leaves out traits that are always on", () => {
     const actions = readyActions(actor, [sword], sheet, true);
-    expect(actions[0]).toEqual({ rollId: "item-itm_sword-attack", label: "Longsword", look: "melee", roll: "+5", bonus: false,
+    expect(actions[0]).toEqual({ rollId: "item-itm_sword-attack", label: "Longsword", look: "melee", roll: "+5", bonus: false, main: true,
       damage: { rollId: "item-itm_sword-damage", formula: "1d8+3" } });
     expect(actions.find((action) => action.look === "heal")).toMatchObject({ label: "Second Wind", roll: "1d10+1", bonus: true });
     expect(actions.map((action) => action.label)).not.toContain("Resourceful");

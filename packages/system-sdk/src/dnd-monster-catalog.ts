@@ -39,16 +39,28 @@ export function dnd5eSrdEncounterThreat(id: string): EncounterThreat | undefined
   return threat && copyThreat(threat);
 }
 
+const damageTypes = new Set(["acid", "bludgeoning", "cold", "fire", "force", "lightning", "necrotic", "piercing", "poison", "psychic", "radiant", "slashing", "thunder"]);
+
+/** "2d8+4+1d8 bludgeoning/lightning" reads one way: the weapon's dice, then the extra dice. A grapple or
+ * a curse on the same hit is a separate ruling and leaves these numbers alone. Saves have their own rules. */
+function plainMixedDamage(action: { attackBonus?: number; damageFormula?: string; damageType?: string }) {
+  const types = action.damageType?.split("/") ?? [];
+  const dice = /^(\d+(?:d\d+(?:\+\d+)?)?)\+(\d+d\d+)$/.exec(action.damageFormula ?? "");
+  if (action.attackBonus === undefined || !dice || types.length !== 2 || !types.every((type) => damageTypes.has(type))) return;
+  return types.map((damageType, index) => ({ damageType, formula: dice[index + 1]! }));
+}
+
 /** Older sheets predate per-type formulas. Resolve from the complete original
  * action, never from edited formulas or component annotations in a save. */
 export function monsterDamageComponents(threatId: unknown, action: Record<string, unknown>) {
   if (typeof threatId !== "string" || typeof action.damageType !== "string" || !action.damageType.includes("/")) return;
   const source = threatIndex().get(threatId)?.data.actions.find((entry) => entry.name === action.name);
-  if (!source?.damageComponents) return;
+  const parts = source && (source.damageComponents ?? plainMixedDamage(source));
+  if (!source || !parts) return;
   const keys = ["name", "kind", "range", "attackBonus", "damageFormula", "damageType"] as const;
   if (keys.some((key) => action[key] !== source[key]) ||
       Object.keys(action).some((key) => key !== "damageComponents" && !Object.hasOwn(source, key))) return;
-  return source.damageComponents.map((part) => ({ ...part }));
+  return parts.map((part) => ({ ...part }));
 }
 
 export function dnd5eSrdEncounterThreats(): EncounterThreat[] {

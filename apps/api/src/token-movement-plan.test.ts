@@ -250,7 +250,7 @@ describe("reviewed movement", () => {
     expect(result.statusCode, result.body).toBe(200);
     const { undo, movedAt } = result.json<TokenMoveBatchResult>();
     expect(token).toMatchObject({ updatedAt: movedAt, x: 200, y: 100 });
-    expect(undo).toEqual({ expectedSceneUpdatedAt: scene.updatedAt, changes: [{ tokenId: token.id, x: 50, y: 100, expectedUpdatedAt: movedAt }] });
+    expect(undo).toEqual({ undo: true, expectedSceneUpdatedAt: scene.updatedAt, changes: [{ tokenId: token.id, x: 50, y: 100, expectedUpdatedAt: movedAt }] });
     expect((await post(command, player, key)).json()).toEqual(result.json());
     const records = store.state.auditLogs.filter((item) => item.action === "token.move.batch");
     expect(records).toHaveLength(1);

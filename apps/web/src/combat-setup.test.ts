@@ -127,7 +127,7 @@ describe("combat setup", () => {
     expect(appSource).not.toContain("initiative: 20 - index");
     expect(combatSource).not.toContain("initiative: 20 - index");
     expect(dialogSource).toContain("combat-start:${browserUuid()}");
-    expect(dialogSource).toContain("{ ...validation.submission, idempotencyKey }");
+    expect(dialogSource).toContain("{ ...validation.submission, idempotencyKey, ");
     expect(dialogSource).toContain("Only checked tokens join combat");
     expect(dialogSource).toContain("Pick two or more on the map first");
     expect(dialogSource).toContain("Hidden from players");

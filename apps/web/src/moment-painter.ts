@@ -6,11 +6,11 @@ import { circle, clamp, ease, light, lightning, seeded, tau, type Brush } from "
 export { momentColors };
 const shadow = "#0b0712";
 
-const areaMs = 1250, markMs = 720, fallMs = 1100;
+const areaMs = 1250, markMs = 720, fallMs = 1100, restMs = 2400;
 
 export function momentDurationMs(moment: MapMoment): number {
   const strikes = moment.kind === "bolt" ? strikeDelay(moment.marks.length - 1) : 0;
-  const tail = moment.kind === "burst" ? areaMs : moment.kind === "arrive" ? 1300 : moment.kind === "glow" ? 1100 : markMs;
+  const tail = moment.kind === "burst" ? areaMs : moment.kind === "arrive" ? 1300 : moment.kind === "glow" ? 1100 : moment.kind === "rest" ? restMs : markMs;
   return momentImpactMs(moment) + Math.max(0, strikes) + Math.max(tail, moment.marks.some(({ down }) => down) ? 220 + fallMs : 0);
 }
 
@@ -18,7 +18,7 @@ type Random = () => number;
 type Shades = readonly [string, string, string];
 const along = (a: VisionPoint, b: VisionPoint, t: number) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
 
-function streak(ctx: Brush, a: VisionPoint, b: VisionPoint, width: number, color: string, alpha: number) {
+export function streak(ctx: Brush, a: VisionPoint, b: VisionPoint, width: number, color: string, alpha: number) {
   ctx.globalAlpha = clamp(alpha);
   ctx.strokeStyle = color;
   ctx.lineWidth = width;
@@ -30,7 +30,7 @@ function streak(ctx: Brush, a: VisionPoint, b: VisionPoint, width: number, color
 }
 
 /** One small shape in the character of its damage type. `age` runs from 0 to 1. */
-function particle(ctx: Brush, look: MomentLook, [base, fine, white]: Shades, x: number, y: number, r: number, turn: number, age: number, alpha: number) {
+export function particle(ctx: Brush, look: MomentLook, [base, fine, white]: Shades, x: number, y: number, r: number, turn: number, age: number, alpha: number) {
   switch (look) {
     case "fire":
       light(ctx, x, y - age * r * 3, r * 2.6, base, alpha * .6);
@@ -190,7 +190,7 @@ function slash(ctx: Brush, shades: Shades, from: VisionPoint | undefined, { at, 
   }
 }
 
-function rise(ctx: Brush, look: MomentLook, shades: Shades, { at, size }: MomentMark, age: number, random: Random) {
+export function rise(ctx: Brush, look: MomentLook, shades: Shades, { at, size }: MomentMark, age: number, random: Random) {
   if (age < 0 || age >= 1) return;
   const fade = Math.sin(Math.PI * clamp(age * .9 + .1));
   light(ctx, at.x, at.y, size * .95, shades[0], fade * .55);
@@ -207,7 +207,7 @@ function rise(ctx: Brush, look: MomentLook, shades: Shades, { at, size }: Moment
 }
 
 /** Something drops for good: the light drains inward and a few wisps leave. */
-function fall(ctx: Brush, { at, size }: MomentMark, age: number, random: Random) {
+export function fall(ctx: Brush, { at, size }: MomentMark, age: number, random: Random) {
   if (age < 0 || age >= 1) return;
   ctx.save();
   ctx.globalCompositeOperation = "source-over";
@@ -224,7 +224,7 @@ function fall(ctx: Brush, { at, size }: MomentMark, age: number, random: Random)
   }
 }
 
-function portal(ctx: Brush, shades: Shades, at: VisionPoint, size: number, age: number, inward: boolean, random: Random) {
+export function portal(ctx: Brush, shades: Shades, at: VisionPoint, size: number, age: number, inward: boolean, random: Random) {
   if (age < 0 || age >= 1) return;
   const fade = Math.sin(Math.PI * clamp(age * .92 + .08));
   light(ctx, at.x, at.y, size, shades[0], fade * .6);
@@ -258,6 +258,27 @@ function rune(ctx: Brush, shades: Shades, at: VisionPoint, size: number, age: nu
     ctx.stroke();
   }
   ctx.restore();
+}
+
+/** A small campfire: embers drift up under a crescent moon. */
+function camp(ctx: Brush, at: VisionPoint, size: number, age: number, random: Random) {
+  if (age < 0 || age >= 1) return;
+  const fade = Math.sin(Math.PI * age);
+  light(ctx, at.x, at.y + size * .3, size * (1.1 + Math.sin(age * 40) * .05), momentColors.fire[0], fade * .5);
+  for (let i = 0; i < 16; i++) {
+    const own = (age * 2 + random()) % 1;
+    circle(ctx, at.x + (random() - .5) * size * .7 + Math.sin(own * 6 + i) * size * .06, at.y + size * .4 - own * size, size * .025 * (1 - own * .5),
+      momentColors.fire[i % 3 ? 1 : 2], fade * Math.sin(Math.PI * own));
+  }
+  const x = at.x + size * .3, y = at.y - size * (.5 + age * .25);
+  light(ctx, x, y, size * .45, momentColors.arcane[1], fade * .4);
+  ctx.globalAlpha = clamp(fade);
+  ctx.fillStyle = momentColors.radiant[2];
+  ctx.beginPath();
+  ctx.arc(x, y, size * .17, .3, Math.PI * 1.5);
+  ctx.arc(x + size * .08, y - size * .06, size * .15, Math.PI * 1.35, .55, true);
+  ctx.closePath();
+  ctx.fill();
 }
 
 function outlinePath(area: MomentArea) {
@@ -328,6 +349,7 @@ export function paintMoment(ctx: Brush, moment: MapMoment, seed: number, ms: num
     circle(ctx, from.x, from.y, cell * .6 * (1 - ease(clamp(age))), shades[1], 1 - age, cell * .04);
   }
   if (kind === "step" && from) portal(ctx, shades, from, cell, ms / 520, true, seeded(seed));
+  for (const { at, size } of kind === "rest" ? marks : []) camp(ctx, at, size, ms / restMs, seeded(seed));
   for (const [index, area] of (areas ?? []).entries()) {
     const random = seeded(seed + index * 97);
     const centre = area.points[0]!;
@@ -345,6 +367,7 @@ export function paintMoment(ctx: Brush, moment: MapMoment, seed: number, ms: num
     if (from && kind === "bolt" && ms > start) {
       projectile(ctx, look, shades, from, landing(from, mark, seed + index), (ms - start) / lands, cell, mark.result === "miss", random);
     }
+    if (kind === "rest") continue;
     if (kind === "step") portal(ctx, shades, mark.at, mark.size, age * 1.2, false, random);
     else if (kind === "arrive") {
       rune(ctx, shades, mark.at, mark.size * 1.1, ms / 1300);

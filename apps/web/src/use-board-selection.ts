@@ -1,5 +1,5 @@
 import type { MapAsset, Scene, Token, TokenLayer } from "@open-tabletop/core";
-import { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { clampBattleMapZoom, tokenLayer, type TokenSelectionOptions } from "./scene-canvas.js";
 
 export interface BoardSelection {
@@ -54,7 +54,8 @@ interface BoardSelectionOptions {
   selectedScene?: Scene;
   tokens: Token[];
   assets: MapAsset[];
-  shortPhone: boolean;
+  /** Leave the map in view when a token is picked. */
+  keepMap: boolean;
   setInspectorOpen(open: boolean): void;
   selectInspectorTab(tab: "actors"): void;
   setCanvasAssetId(id: string): void;
@@ -62,7 +63,7 @@ interface BoardSelectionOptions {
 }
 
 export function useBoardSelection(options: BoardSelectionOptions) {
-  const { campaignId, selectedScene, tokens, assets, shortPhone, setInspectorOpen, selectInspectorTab, setCanvasAssetId, setQuietStatus } = options;
+  const { campaignId, selectedScene, tokens, assets, keepMap, setInspectorOpen, selectInspectorTab, setCanvasAssetId, setQuietStatus } = options;
   const [selection, setSelection] = useState<BoardSelection>({
     selectedTokenId: seededTokenId, selectedTokenIds: [seededTokenId], selectedActorId: "", selectedBoardAssetId: ""
   });
@@ -108,8 +109,12 @@ export function useBoardSelection(options: BoardSelectionOptions) {
     setSelection((current) => withSelection(current, [seededTokenId], seededTokenId, current.selectedActorId, current.selectedBoardAssetId));
   }
 
+  // Starting a fight selects whoever is up, from a function made before there was a fight.
+  const mapStays = useRef(keepMap);
+  useLayoutEffect(() => { mapStays.current = keepMap; });
+
   function selectTokens(ids: string[], mode: SelectionMode, actorId?: string) {
-    if (!shortPhone && ids.some(Boolean)) setInspectorOpen(true);
+    if (!mapStays.current && ids.some(Boolean)) setInspectorOpen(true);
     setSelection((current) => canvasSelection(current, tokens, ids, mode, actorId));
   }
 

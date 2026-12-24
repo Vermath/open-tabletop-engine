@@ -10,6 +10,23 @@ Try a level 1 Rogue with Dexterity 17 and the Criminal background. Alert adds pr
 - The host posts the dice and total in chat. Rolls for hidden tokens, the GM layer and scenes with linked floors stay GM-only. The tracker continues to respect each seat’s view of the floor. Rolling NPC initiative again leaves character totals unchanged.
 - Starting a combat still requires any character approvals configured for this campaign. A GM rolling for a character needs sheet access and permission to roll dice.
 
+## Let the AI run the monsters
+
+Turn on **Let the AI play the monsters** while starting a fight, switch them on later in **Combat**, or ask the AI agent to start one. The server then plays every D&D creature that has no player: it moves into range, attacks, rolls saves, takes opportunity attacks and ends the turn. It also confirms what players do, so nobody waits for the GM. Monsters never walk out of the reach of a hero who still has a Reaction, so the fight doesn’t stop for an opportunity attack. One that is surrounded and wants to flee Disengages. Take the monsters back whenever you like. It needs a map with a grid, because it has to measure distances.
+
+| Style | How the monsters fight |
+| --- | --- |
+| Gentle | They go easy. Good for new players. |
+| Fair | A tense fight that sensible players win. This is the default. |
+| Tough | They play to win. |
+
+- With an AI provider, each round gets a short plan: who goes for whom, and what they shout. The dice, damage and rules stay on the server. Without a provider, or when an answer is late, the monsters still fight.
+- The server acts with the seat of the GM who switched it on and stops if that GM loses permission. Everything it does is in chat and the combat history, and can be undone.
+- Rolls, saves and lines of a monster stay with the GM while it is hidden, or while anyone at the table can’t see it on a map with floors.
+- It stops and says why when something needs a ruling.
+- During a creature’s turn, walking back costs as much as walking out. Undoing the step gives the distance back: send the `undo` command from the move’s answer, or `"undo": true` with `x` and `y` on the token.
+- `POST /api/v1/combats/{combatId}/monster-pilot` takes `enabled` and `style`. `POST /api/v1/combats/{combatId}/end-turn` lets whoever is up finish their own turn. Both need an `Idempotency-Key`.
+
 ## Multiattack
 
 Select a monster token during its turn and open **Actors → Actions**. **Multiattack** shows the creature’s routine and lets you choose one part at a time. Check the target before each review. The first committed choice spends one Action. A miss still counts. You may change targets, use a Bonus Action or move between choices.
@@ -26,7 +43,7 @@ The private sheet’s derived `data.monsterMultiattack` lists the opening option
 
 After a Giant Spider hits, select **Bite Damage** for that target. The sheet shows `1d8+3 piercing + 2d6 poison`. Turn on **Apply action effect** and review the roll. **Before defenses** shows how the dice split. Against a target with poison immunity and piercing resistance, a roll of 7 piercing and 5 poison deals 3 damage. A critical doubles both dice pools and keeps the flat +3.
 
-The same flow works for 88 attacks across 84 SRD stat blocks. The server checks the original attack against the catalog and records both amounts in `resolution.action.metadata.damageBreakdown`. Confirmation reuses the reviewed dice. Older sheets qualify when the original action still matches. The separate attack and damage steps let the GM check the hit first.
+The same flow works for 89 attacks across 85 SRD stat blocks. The server checks the original attack against the catalog and records both amounts in `resolution.action.metadata.damageBreakdown`. Confirmation reuses the reviewed dice. Older sheets qualify when the original action still matches. The separate attack and damage steps let the GM check the hit first.
 
 When a player sends the roll for approval, **Combat → Pending combat actions** shows the GM the rolled amounts, the defenses that applied and the target’s HP change. If equipment changes before confirmation, reject the outdated request and review the damage again.
 

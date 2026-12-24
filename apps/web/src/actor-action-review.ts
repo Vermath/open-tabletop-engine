@@ -183,9 +183,15 @@ export function preparedActionIsRoutine(prepared: Pick<PreparedActorActionRespon
     && !resolution.pendingChoice
     && !(resolution.pendingSaves && resolution.pendingSaves.length > 0)
     && !(resolution.pendingReactions && resolution.pendingReactions.length > 0)
-    && !(resolution.warnings && resolution.warnings.length > 0)
+    && !resolution.warnings?.some((warning) => warning !== measuredShot(resolution))
     && !(resolution.attunement && resolution.attunement.overLimitBy > 0)
     && !resolution.deathSave;
+}
+
+/** The distance and cover the server measured from the map. That is a fact about the shot, not a warning. A GM's ruling still gets read. */
+function measuredShot(resolution: ActorActionResolutionPreview): string | undefined {
+  const { weaponMapSummary, weaponPath } = resolution.action?.metadata ?? {};
+  return typeof weaponMapSummary === "string" && !recordValue(weaponPath).ruling ? weaponMapSummary : undefined;
 }
 
 /** The status line for a committed action. */

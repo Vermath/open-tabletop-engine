@@ -56,6 +56,10 @@ AI thread tools currently include:
 - `roll_dice` for a reviewable proposal containing a campaign roll and its chat card; the tool never rolls or posts directly.
 - `send_chat_message` for a reviewable chat-message proposal; the tool never posts directly.
 - `use_actor_action` for permission-checked actor action rolls, optional `spellSlotLevel` upcasting, resource consumption, and supported target damage/healing application.
+- `look_at_scene` for a picture of a scene with numbered columns and rows, and notes on where the ground is solid.
+- `place_tokens` for moving tokens to numbered cells in one proposal.
+- `draft_actor_token_roster` for characters and monsters with their sheets, tokens and art.
+- `run_combat` for starting a fight and handing the monsters to the server, or back to the GM. It works in automatic mode only.
 - `read_compendium` for permission-safe `dnd-5e-srd` rules compendium lookups, with legacy demo systems still available.
 
 ### Which model answers
@@ -65,6 +69,18 @@ AI follows the model Codex recommends for the signed-in account, which is OpenAI
 ### Encounter drafts
 
 An encounter draft holds everything needed to run it: a scene, monsters with their full stat blocks, enemies placed on the map, the party's tokens when `partyActorIds` names them, and the encounter record that links them. The provider picks monsters from the campaign's rules system against the party's budget. Unknown monsters are dropped, and when none are left the server picks some that fit. `plan` says how hard the result is. The response's `design.mapPrompt` is ready for `generate-map-asset`: pass the draft's `proposalId` and the painted map joins the same draft, or a new one if the draft was applied meanwhile.
+
+### Finishing the job
+
+Before anyone is placed on a painted map, the AI looks at the map with a grid drawn on it and notes which cells are floor, hazard or wall. Tokens settle on the nearest free solid ground, so a rope bridge scene doesn't start with everyone in the river. The notes are saved with the scene and used only while its map and grid stay the same. Players never receive them, because they show where enemies start.
+
+Encounter drafts and rosters paint a token picture for each kind of monster, or reuse a fitting one. When a picture fails, the result says which monster is missing it and why.
+
+In automatic mode the host checks the board after the agent stops. If a creature has no picture, stands somewhere it can't, or a new scene was never looked at, the agent gets up to two more tries in the same turn.
+
+### Running the monsters
+
+The AI can play every creature no person plays. See [AI monsters](../api/dnd-gm-combat.md#let-the-ai-run-the-monsters).
 
 ### Auto-approve
 

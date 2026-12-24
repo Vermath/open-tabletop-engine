@@ -1,10 +1,12 @@
-import { momentImpactMs, parseMapMoment, parseTableSignal, type LiveMapMoment, type LiveTableSignal, type MapEffect, type TableSignal } from "@open-tabletop/core";
+import { momentImpactMs, parseMapMoment, parseTableSignal, type LiveMapMoment, type LiveTableSignal, type MapEffect, type MomentKind, type TableSignal } from "@open-tabletop/core";
+import type { TableCue } from "./table-cues.js";
 import { cameraLink } from "./map-camera.js";
 import { tableStorageKey } from "./table-path.js";
 
 export interface Aim { sceneId: string; effect: MapEffect | "spotlight" }
 type Subscriber = (event: LiveTableSignal | null) => void;
 type MomentSubscriber = (event: LiveMapMoment) => void;
+type CueSubscriber = (cues: readonly TableCue[]) => void;
 type Sender = (signal: TableSignal) => boolean;
 
 // The transport and subscribers live for one signed-in table. Nothing is
@@ -15,7 +17,8 @@ export function createTableSignals(campaignId: string, userId: string, status: (
   try { muted = localStorage.getItem(muteKey) === "yes"; } catch { /* session only */ }
   const listeners = new Set<Subscriber>();
   const moments = new Set<MomentSubscriber>();
-  let landing: { sceneId: string; at: number } | undefined;
+  const cues = new Set<CueSubscriber>();
+  let landing: { sceneId: string; at: number; kind: MomentKind } | undefined;
   const controls = new Set<() => void>();
   let send: Sender | undefined;
   let state = { muted, connected: false, aim: undefined as Aim | undefined };
@@ -51,6 +54,18 @@ export function createTableSignals(campaignId: string, userId: string, status: (
     landsIn(sceneId: string) {
       return landing?.sceneId === sceneId ? Math.max(0, landing.at - performance.now()) : 0;
     },
+    /** The kind of moment that just played here, so a cue about the same event stays silent. */
+    justPlayed(sceneId: string | undefined) {
+      return landing?.sceneId === sceneId && landing && performance.now() - landing.at < 2500 ? landing.kind : undefined;
+    },
+    /** Steps, doors, loot and the rest: changes this browser noticed by itself. */
+    subscribeCues(listener: CueSubscriber) {
+      cues.add(listener);
+      return () => { cues.delete(listener); };
+    },
+    showCues(fresh: readonly TableCue[]) {
+      if (!state.muted) for (const subscriber of cues) subscriber(fresh);
+    },
     observe(listener: () => void) {
       controls.add(listener);
       return () => { controls.delete(listener); };
@@ -83,7 +98,7 @@ export function createTableSignals(campaignId: string, userId: string, status: (
       if (data.channel === "table.moment") {
         const moment = parseMapMoment(data.moment);
         if (data.campaignId !== campaignId || !state.connected || resyncing || state.muted || !moment || typeof data.id !== "string") return true;
-        landing = { sceneId: moment.sceneId, at: performance.now() + momentImpactMs(moment) };
+        landing = { sceneId: moment.sceneId, at: performance.now() + momentImpactMs(moment), kind: moment.kind };
         for (const subscriber of moments) subscriber({ channel: "table.moment", campaignId, id: data.id, moment });
         return true;
       }

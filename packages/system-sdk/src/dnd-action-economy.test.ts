@@ -75,6 +75,10 @@ function classFeatureRoll(className: string, level: number, rollId: string, subc
 }
 
 describe("D&D standard Action economy", () => {
+  it("rolls a concentration check without spending anything", () => {
+    expect(dnd5eSrdActionKind({ id: "concentration-check", formula: "1d20+2", metadata: { concentration: true } })).toBe("free");
+  });
+
   it("consumes one Action for an atomic multiattack and blocks a second ordinary Action", () => {
     const actor = fighter();
     const attack = { id: "item-sword-attack", label: "Sword Attack", formula: "1d20+6", metadata: { attackType: "weapon", attacksPerAction: 2 } };

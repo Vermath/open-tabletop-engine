@@ -89,8 +89,10 @@ export function useActorActions(options: ActorActionOptions) {
     );
   }
 
-  async function commitActorAction(rollId: string, options: ActorActionCommitOptions = {}, actor = selectedActor) {
+  /** Runs a sheet action and says what came of it, unless the person called it off. */
+  async function runActorAction(rollId: string, options: ActorActionCommitOptions = {}, actor = selectedActor): Promise<CommittedActorActionResponse | undefined> {
     if (!actor) return;
+    let done: CommittedActorActionResponse | undefined;
     const consumeResources = options.consumeResources ?? true;
     const initiallyConsequentialDndAction = actor.systemId === "dnd-5e-srd" && Boolean(consumeResources || options.strike || options.applyEffect || options.weaponMastery?.use || options.continuationId);
     const actionRequest = {
@@ -148,9 +150,12 @@ export function useActorActions(options: ActorActionOptions) {
             setStatus(`${actor.name} action cancelled after review`);
             return;
           }
+          done = used;
           if (used.combatAction?.status === "pending_gm") {
             if (used.undo) setLastDndRulesUndo(used.undo);
-            setStatus(`${actor.name} action pending GM confirmation`);
+            // The AI settles attacks by itself, so nobody is kept waiting.
+            const pilot = snapshotRef.current.combats.find((combat) => combat.id === used.combatAction?.combatId)?.monsterPilot;
+            setStatus(pilot && !pilot.problem ? committedActionStatus(actor.name, used, deathSaveStatusText) : `${actor.name} action pending GM confirmation`);
             await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
             return;
           }
@@ -169,6 +174,11 @@ export function useActorActions(options: ActorActionOptions) {
     } catch (error) {
       if (!reconcileStaleWriteConflict(error)) reportError(error);
     }
+    return done;
+  }
+
+  async function commitActorAction(rollId: string, options?: ActorActionCommitOptions, actor?: Actor) {
+    await runActorAction(rollId, options, actor);
   }
 
   async function undoLastDndRulesMutation(undo = lastDndRulesUndo) {
@@ -288,6 +298,6 @@ export function useActorActions(options: ActorActionOptions) {
   return {
     reviewDialog: consequenceReview.dialog,
     controlledCreatureHandoff, setControlledCreatureHandoff, lastDndRulesUndo, setLastDndRulesUndo,
-    rollSystemCheck, commitActorAction, undoLastDndRulesMutation, endConcentration, applyTypedDamageResult, prepareAndApplyDndTypedDamage
+    rollSystemCheck, commitActorAction, runActorAction, undoLastDndRulesMutation, endConcentration, applyTypedDamageResult, prepareAndApplyDndTypedDamage
   };
 }

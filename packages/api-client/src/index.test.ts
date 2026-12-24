@@ -2676,6 +2676,10 @@ describe("OpenTabletopClient", () => {
         },
         "combat-start-client",
       ),
+      client.endCombatTurn(combatId, "combatant_1", "end-turn-client"),
+      client.setMonsterPilot(combatId, { enabled: true, style: "fair" }, "monster-pilot-client"),
+      client.uploadActorArt(actorId, new Blob(["picture"]), { contentType: "image/png", idempotencyKey: "actor-art-upload-client" }),
+      client.setActorArt(actorId, null, "actor-art-client"),
       client.updateCombat(
         combatId,
         { round: 2, expectedUpdatedAt: "2026-07-13T00:00:00.000Z" },

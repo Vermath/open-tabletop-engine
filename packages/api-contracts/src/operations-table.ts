@@ -267,6 +267,37 @@ export const tableOperations: Record<string, Partial<OpenApiOperation>> = {
       ),
     },
   },
+  "POST /api/v1/actors/{actorId}/art": {
+    description: "Uploads a picture for a character. It appears on the sheet and on every token that has no picture of its own.",
+    parameters: [{ name: "Idempotency-Key", in: "header", required: true, schema: { type: "string", minLength: 1 } }],
+    requestBody: {
+      required: true,
+      description: "Raw picture bytes. Pictures are turned upright, scaled to 1024 pixels and stripped of metadata.",
+      content: Object.fromEntries(["image/png", "image/jpeg", "image/webp", "image/gif"].map((type) => [type, { schema: { type: "string", format: "binary" } }])),
+    },
+    responses: {
+      "200": jsonResponse("The character wearing the picture, and how many of its tokens changed", {
+        type: "object", required: ["actor", "tokenCount"],
+        properties: { actor: schemaRef("Actor"), asset: schemaRef("MapAsset"), tokenCount: { type: "integer", minimum: 0 } },
+      }),
+      "403": jsonResponse("This is not your character", schemaRef("ErrorResponse")),
+    },
+  },
+  "PUT /api/v1/actors/{actorId}/art": {
+    description: "Gives a character a picture that is already in the campaign, or takes its picture away with null.",
+    parameters: [{ name: "Idempotency-Key", in: "header", required: true, schema: { type: "string", minLength: 1 } }],
+    requestBody: jsonRequestBody({
+      type: "object", additionalProperties: false, required: ["imageAssetId"],
+      properties: { imageAssetId: { type: ["string", "null"], minLength: 1 } },
+    }),
+    responses: {
+      "200": jsonResponse("The character wearing the picture, and how many of its tokens changed", {
+        type: "object", required: ["actor", "tokenCount"],
+        properties: { actor: schemaRef("Actor"), asset: schemaRef("MapAsset"), tokenCount: { type: "integer", minimum: 0 } },
+      }),
+      "403": jsonResponse("This is not your character", schemaRef("ErrorResponse")),
+    },
+  },
   "PATCH /api/v1/actors/{actorId}": {
     requestBody: jsonRequestBody(schemaRef("ActorPatchRequest")),
     responses: {
@@ -579,6 +610,29 @@ export const tableOperations: Record<string, Partial<OpenApiOperation>> = {
       "400": jsonResponse("Invalid scene, participant, or initiative selection", schemaRef("ErrorResponse")),
       "403": jsonResponse("Missing combat, sheet or dice permissions", schemaRef("ErrorResponse")),
       "409": jsonResponse("A combat is already active or the idempotency key conflicts", schemaRef("ErrorResponse")),
+    },
+  },
+  "POST /api/v1/combats/{combatId}/end-turn": {
+    parameters: [{ name: "Idempotency-Key", in: "header", required: true, schema: { type: "string", minLength: 1 } }],
+    requestBody: jsonRequestBody({
+      type: "object", additionalProperties: false, required: ["expectedCombatantId"],
+      properties: { expectedCombatantId: { ...idSchema, description: "Whose turn is ending. Refused if the turn already moved on." } },
+    }),
+    responses: {
+      "200": jsonResponse("Combat on its next turn, with every due repeat save rolled", schemaRef("Combat")),
+      "409": jsonResponse("The turn already moved on, the fight is over, or play is paused", schemaRef("ErrorResponse")),
+      "422": jsonResponse("A due saving throw needs a person to settle it", schemaRef("ErrorResponse")),
+    },
+  },
+  "POST /api/v1/combats/{combatId}/monster-pilot": {
+    parameters: [{ name: "Idempotency-Key", in: "header", required: true, schema: { type: "string", minLength: 1 } }],
+    requestBody: jsonRequestBody({
+      type: "object", additionalProperties: false, required: ["enabled"],
+      properties: { enabled: { type: "boolean" }, style: { type: "string", enum: ["gentle", "fair", "tough"] } },
+    }),
+    responses: {
+      "200": jsonResponse("Combat with its monsters handed over or taken back", schemaRef("Combat")),
+      "409": jsonResponse("The fight is over or uses another rules system", schemaRef("ErrorResponse")),
     },
   },
   "PATCH /api/v1/combats/{combatId}": {

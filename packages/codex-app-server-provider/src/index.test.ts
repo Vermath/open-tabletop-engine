@@ -367,6 +367,30 @@ describe("CodexAppServerWebSocketTransport", () => {
     expect(socket?.sent.find((message) => message.method === "turn/start")).toBeTruthy();
   });
 
+  it("shows the model the picture a tool points at", async () => {
+    let socket: FakeCodexSocket | undefined;
+    const provider = new CodexAppServerProvider({
+      transport: new CodexAppServerWebSocketTransport({
+        url: "ws://codex.test",
+        requestTimeoutMs: 1000,
+        turnTimeoutMs: 1000,
+        webSocketFactory: () => {
+          socket = new FakeCodexSocket({ toolCallParams: { namespace: "open_tabletop", tool: "generate_map_asset", arguments: { prompt: "a rope bridge", name: "Bridge" } } });
+          return socket;
+        }
+      })
+    });
+    const image = "data:image/png;base64,AAAA";
+    for await (const _event of provider.stream({
+      ...baseRequest,
+      executeTool: async () => ({ captureId: "look" }),
+      toolImages: (output) => (output as { captureId?: string }).captureId === "look" ? [image] : []
+    })) { /* run the turn */ }
+    expect(socket?.toolResponse).toMatchObject({ result: { success: true, contentItems: [
+      { type: "inputText", text: JSON.stringify({ captureId: "look" }) }, { type: "inputImage", imageUrl: image }
+    ] } });
+  });
+
   it("rejects dynamic tool requests outside the OpenTabletop namespace", async () => {
     let socket: FakeCodexSocket | undefined;
     let executed = false;

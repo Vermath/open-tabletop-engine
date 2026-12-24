@@ -17,7 +17,8 @@ import {
   ShieldPlus, Shuffle, Swords, Trash2, UserPlus, VenetianMask, WandSparkles, X, type LucideIcon
 } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import type { Dnd5eAbility, Dnd5eAbilityScoreMethod } from "@open-tabletop/core";
+import type { Actor, Dnd5eAbility, Dnd5eAbilityScoreMethod } from "@open-tabletop/core";
+import { CharacterArtPicker, useCharacterArt, type CharacterArtContext, type CharacterArtwork } from "./character-art.js";
 import { ApiError, type CampaignMemberInfo, type CharacterTemplateInfo, type Snapshot } from "./api.js";
 import { newCreationKey, validCreationKey, type CollectionCreation } from "./creation-receipt.js";
 import { characterDraftStore, type CharacterDraftStore } from "./character-draft-store.js";
@@ -586,8 +587,10 @@ interface CharacterCreatorDialogProps {
   members: Snapshot["members"];
   currentUserId: string;
   onClose(): void;
+  /** Left out where characters have no pictures, such as an offline demo. */
+  art?: CharacterArtContext;
   onCreate(template: CharacterTemplateInfo, input: CharacterCreateInput, attempt: Pick<CollectionCreation, "idempotencyKey" | "replayOnly">,
-    sourcePlanId?: string, onAccepted?: () => boolean): Promise<void>;
+    sourcePlanId?: string, onAccepted?: () => boolean, dress?: (actor: Actor) => void): Promise<void>;
   onPreview?(template: CharacterTemplateInfo, input: CharacterPreviewInput, signal?: AbortSignal): Promise<CharacterCreatorRulesPreview>;
   onRollScores?(idempotencyKey: string): Promise<CharacterScoreRoll>;
 }
@@ -610,6 +613,8 @@ export function CharacterCreatorDialog(props: CharacterCreatorDialogProps) {
   // Fill choices and Undo remount the form. Keep the GM's unsent note in
   // this review dialog only, separate from the player's choices and drafts.
   const [feedback, setFeedback] = useState("");
+  // For the same reason the picture is kept here, so it survives a remount.
+  const artwork = useCharacterArt(props.art);
   // Hydrate recommendations through the same path as local drafts. The
   // storage copy stays mounted, so a conflicting tab cannot be overwritten.
   const [review, setReview] = useState<{ version: number; draft: StoredCharacterCreatorDraft; previous?: StoredCharacterCreatorDraft }>();
@@ -706,6 +711,7 @@ export function CharacterCreatorDialog(props: CharacterCreatorDialogProps) {
       editor={editor}
       feedback={feedback}
       onFeedback={setFeedback}
+      artwork={props.art && artwork}
       initialDraft={localDraft ?? (original && planDraft(original.choices, original.userId))}
       initiallyTouched={!!localDraft}
       previous={review?.previous}
@@ -811,6 +817,7 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
   editor?: PlanEditor;
   feedback: string;
   onFeedback(value: string): void;
+  artwork?: CharacterArtwork;
   initiallyTouched: boolean;
   initialDraft?: StoredCharacterCreatorDraft;
   previous?: StoredCharacterCreatorDraft;
@@ -1341,7 +1348,7 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
     setError("");
     try {
       await props.onCreate(template, submitted.input, { idempotencyKey: submitted.pending.idempotencyKey, replayOnly: !!unconfirmed },
-        sourcePlanId, store.clearSubmitted);
+        sourcePlanId, store.clearSubmitted, props.artwork?.give);
     } catch (submitError) {
       if (!unconfirmed && submitError instanceof ApiError && ([400, 401, 403, 404, 422].includes(submitError.status) || (reviewing && submitError.status === 409))) {
         setDraftSaveStatus(store.change(draftSnapshot));
@@ -1770,6 +1777,9 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
                   {owners.map((member) => <option key={member.user.id} value={member.user.id}>{member.user.displayName} · {member.role}</option>)}
                 </select>
               </label>}
+              {props.artwork && !planning && <CharacterArtPicker art={props.artwork} canPaint={!!props.art?.canPaint} onRemove={props.artwork.src ? props.artwork.clear : undefined}
+                look={{ name: name.trim(), facts: [heroTitle, background?.name].filter(Boolean).join(", ") }} />}
+              {props.art && planning && <p className="creator-note">{t("Add a picture from the character sheet once your GM approves this character.")}</p>}
               {reviewing && <PlanFeedback message={feedback} onChange={props.onFeedback} onSend={() => void sendFeedback()} />}
               {pointsLeft > 0 && <p className="creator-note">{pointsLeft === 1 ? t("1 ability point is unspent. Return to Abilities to use it.") : t("{0} ability points are unspent. Return to Abilities to use them.", pointsLeft)}</p>}
             </div>

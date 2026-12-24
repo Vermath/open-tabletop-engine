@@ -817,7 +817,7 @@ export function normalizeTokenVisionPatch(body: TokenPatchBody, current?: Partia
 }
 
 export function tokenMoveOnlyPatch(body: object): boolean {
-  return Object.keys(body).every((key) => key === "x" || key === "y" || key === "expectedUpdatedAt");
+  return Object.keys(body).every((key) => key === "x" || key === "y" || key === "undo" || key === "expectedUpdatedAt");
 }
 
 export function normalizeTokenMovePatch(body: Partial<Pick<Token, "x" | "y">>): { patch: Partial<Pick<Token, "x" | "y">> } | { error: string } {

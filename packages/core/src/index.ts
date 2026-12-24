@@ -35,3 +35,5 @@ export * from "./types.js";
 export * from "./universal-vtt.js";
 export * from "./vision.js";
 export * from "./weapon-map.js";
+export * from "./attack-approach.js";
+export * from "./turn-movement.js";

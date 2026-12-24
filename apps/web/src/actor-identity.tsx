@@ -1,4 +1,5 @@
 import type { Actor, MapAsset, Token } from "@open-tabletop/core";
+import { Camera } from "lucide-react";
 import type { CSSProperties } from "react";
 import { assetThumbnailUrl } from "./api.js";
 import { stringValue } from "./sheet-format.js";
@@ -21,12 +22,18 @@ export function actorPortraitImage(actor: Actor | undefined, token: PortraitToke
 }
 
 /** The portrait is cosmetic. The nearby heading carries the accessible name. */
-export function ActorPortrait({ actor, token, assets }: {
+export function ActorPortrait({ actor, token, assets, onEdit }: {
   actor: Actor;
   token?: PortraitToken;
   assets: Portraits;
+  onEdit?(actor: Actor): void;
 }) {
-  return <Portrait name={actor.name} src={actorPortraitImage(actor, token, assets)?.src} />;
+  const portrait = <Portrait name={actor.name} src={actorPortraitImage(actor, token, assets)?.src} />;
+  if (!onEdit) return portrait;
+  return <button type="button" className="actor-portrait-edit" aria-label={t("Change {0}’s picture", actor.name)} title={t("Change picture")}
+    onPointerDown={(event) => event.stopPropagation()} onClick={() => onEdit(actor)}>
+    {portrait}<span className="actor-portrait-edit-mark" aria-hidden="true"><Camera size={12} /></span>
+  </button>;
 }
 
 export function Portrait({ name, src, compact, adversary, health }: {

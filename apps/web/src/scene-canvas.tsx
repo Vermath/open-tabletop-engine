@@ -42,7 +42,7 @@ import { activeSceneAnnotations, nextAnnotationExpiryMs, pingAnnotationTtlSecond
 import { actorConditionLabels } from "./actor-sheet-data.js";
 import { HitNumbers, MomentWords } from "./hit-numbers.js";
 import { actorHealth, canShowVitals } from "./actor-rails.js";
-import { templateTargets, tokenCenter, zoneTerrain } from "@open-tabletop/core";
+import { templateTargets, tokenCenter, walkedScene } from "@open-tabletop/core";
 export { tokenCenter };
 import { aimArea, type TemplateBrush } from "./templates/aim.js";
 import { errorMessage, formatNumber, titleCaseLabel } from "./sheet-format.js";
@@ -420,10 +420,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   const orderedActiveLayerTokens = useMemo(() => orderedTokens.filter((token) => activeLayerTokenIds.has(token.id)), [orderedTokens, activeLayerTokenIds]);
   const summons = useMemo(() => summonGlyphs(props.combatZones), [props.combatZones]);
   // Webs and ice cost the same extra movement here as they do on the server.
-  const walkedScene = useMemo(() => {
-    const slow = zoneTerrain(props.scene, props.combatZones ?? []);
-    return slow.length ? { ...props.scene, difficultTerrain: [...props.scene.difficultTerrain ?? [], ...slow] } : props.scene;
-  }, [props.scene, props.combatZones]);
+  const planned = useMemo(() => walkedScene(props.scene, props.combatZones), [props.scene, props.combatZones]);
   const auraTokens = useMemo(() => orderedTokens.filter((token) => token.auras?.length), [orderedTokens]);
   const selectedTokenIdSet = useMemo(() => new Set(props.selectedTokenIds), [props.selectedTokenIds]);
   const selectedViewportToken = boardTokenById.get(props.selectedTokenId);
@@ -1833,11 +1830,11 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
       key={[menuScope, props.scene.backgroundAssetId, props.scene.width, props.scene.height, props.canShareRuler].join(":")}
       tokens={props.visionPreviewLabel ? undefined : paintedTokens} selected={props.selectedTokenId}
       seat={props.visionPreviewLabel ? undefined : authorSeat}
-      scene={walkedScene} board={boardRef.current} pixel={drawingPixel} pointer={stroke}
+      scene={planned} board={boardRef.current} pixel={drawingPixel} pointer={stroke}
       origin={keyboardCursor} announce={setKeyboardStatus}
       table={props.canShareRuler && !props.visionPreviewLabel && props.tableSignals?.userId === props.boardCurrentUserId ? props.tableSignals : undefined} />}
     {plannerRole && plannerToken && boardRef.current && <DeferredPanel label={t("movement planner")}>
-      <LazyMovementPlanner key={menuScope} board={boardRef.current} scene={walkedScene}
+      <LazyMovementPlanner key={menuScope} board={boardRef.current} scene={planned}
         deviceSeat={props.deviceSeat}
         userId={props.boardCurrentUserId} actors={actorById} tokens={tokens}
         order={plannedIds} setOrder={setPlannedIds} eligible={eligibleMovers}

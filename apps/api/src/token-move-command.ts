@@ -1,10 +1,13 @@
-import type {
-  Scene,
-  Token,
-  TokenMoveBatchEventPayload,
-  TokenMoveBatchRequest,
-  TokenMoveBatchResult,
-  TokenMovementPlan,
+import {
+  type Combat,
+  gridTravel,
+  recordTurnMovement,
+  type Scene,
+  type Token,
+  type TokenMoveBatchEventPayload,
+  type TokenMoveBatchRequest,
+  type TokenMoveBatchResult,
+  type TokenMovementPlan,
 } from "@open-tabletop/core";
 import { validateTokenMovementPlan, type MovementContext } from "./token-movement-plan.js";
 
@@ -33,6 +36,7 @@ export interface PreparedTokenMoveBatchCommand {
     updatedAt: string;
   }>;
   undo: TokenMoveBatchRequest;
+  undoing: boolean;
   checkedPlan?: Omit<TokenMovementPlan, "reviewedReactions">;
 }
 
@@ -155,7 +159,10 @@ export function prepareTokenMoveBatchCommand(input: {
       changes,
       beforePositions,
       ...(checkedPlan ? { checkedPlan } : {}),
+      undoing: request.undo === true && !checkedPlan,
       undo: {
+        // The way back from an Undo is walking there again.
+        ...(request.undo !== true && { undo: true }),
         expectedSceneUpdatedAt: input.scene.updatedAt,
         changes: beforePositions.map((position) => ({
           tokenId: position.tokenId,
@@ -168,15 +175,27 @@ export function prepareTokenMoveBatchCommand(input: {
   };
 }
 
+/** Counts a step against the creature's own turn, so the map can say how far it may still go. */
+export function turnMovementPatch(combats: readonly Combat[], scene: Scene, token: Token, to: { x: number; y: number }, { feet, undo }: { feet?: number; undo?: boolean } = {}): Pick<Token, "metadata"> | undefined {
+  const combat = combats.find((row) => row.campaignId === scene.campaignId && row.active);
+  const metadata = combat && recordTurnMovement(combat, token, to, feet ?? gridTravel(scene, token, to), undo);
+  return metadata && { metadata };
+}
+
 /** Commits one previously preflighted batch as a single in-memory mutation. */
 export function commitPreparedTokenMoveBatchCommand(
   prepared: PreparedTokenMoveBatchCommand,
   remember?: (scene: Scene, travellers: Token[], checked?: PreparedTokenMoveBatchCommand["checkedPlan"]) => void,
+  combats: readonly Combat[] = [],
 ): { result: TokenMoveBatchResult; eventPayload: TokenMoveBatchEventPayload } {
   const travellers = prepared.changes.filter(({ token, x, y }) => token.x !== x || token.y !== y).map(({ token }) => token);
   if (travellers.length) remember?.(prepared.scene, travellers, prepared.checkedPlan);
   for (const change of prepared.changes) {
+    const { checkedPlan: plan } = prepared;
+    const follower = plan?.group?.followers.find((row) => row.tokenId === change.token.id);
+    const walked = follower ? follower.cost : plan?.cost;
     Object.assign(change.token, {
+      ...turnMovementPatch(combats, prepared.scene, change.token, change, { feet: walked, undo: prepared.undoing }),
       x: change.x,
       y: change.y,
       updatedAt: prepared.movedAt,

@@ -9294,6 +9294,8 @@ function dnd5eSrdRollEffectTotalForSave(type: "damage" | "healing", metadata: Re
   if (saveOutcome !== "success") return total;
   const success = stringValue(recordValue(metadata.save).success)?.toLowerCase() ?? "";
   if (success.includes("half")) return Math.floor(total / 2);
+  // The attack already hit. Its save only wards off what comes with the wound.
+  if (type === "damage" && metadata.activation === "on-hit") return total;
   if (type === "damage") return 0;
   return undefined;
 }

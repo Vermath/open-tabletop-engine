@@ -5,6 +5,7 @@ import {
   multiattackGroupUse, multiattackProgress, resolveMultiattack, restoreMultiattack, type MultiattackProgress,
 } from "./dnd-multiattack.js";
 import {
+  DND_5E_SRD_CONCENTRATION_ROLL_ID,
   DND_5E_SRD_DEVOTION_SACRED_WEAPON_ROLL_ID,
   DND_5E_SRD_DRAGONBORN_BREATH_WEAPON_ROLL_ID,
   DND_5E_SRD_UNARMED_STRIKE_ROLL_ID
@@ -37,13 +38,13 @@ export function dnd5eSrdActionClassificationIssues(roll: { id: string; formula: 
   const explicit = fields.flatMap((field) => text(metadata[field]) ? [{ field, value: text(metadata[field])! }] : []);
   const unsupported = explicit.filter(({ field, value }) => !supportedActionEconomyValue(field, value));
   if (unsupported.length > 0) return unsupported;
-  if (explicit.length > 0 || metadata.reaction === true || roll.formula === "0" || roll.id.endsWith("-attack") || roll.id === "death-save" || roll.id === "concentration" || roll.id === "initiative" || /^(?:ability|save|skill|tool)-/.test(roll.id)) return [];
+  if (explicit.length > 0 || metadata.reaction === true || roll.formula === "0" || roll.id.endsWith("-attack") || roll.id === "death-save" || roll.id === "concentration" || roll.id === DND_5E_SRD_CONCENTRATION_ROLL_ID || roll.id === "initiative" || /^(?:ability|save|skill|tool)-/.test(roll.id)) return [];
   return [{ field: "classification", value: "missing" }];
 }
 
 /** Classifies only the economy used by the authoritative resolver. */
 export function dnd5eSrdActionKind(roll: { id: string; formula: string; metadata?: Record<string, unknown> }): Dnd5eSrdActionKind {
-  if (roll.id === "death-save" || roll.id === "concentration" || roll.id === "initiative" || /^(?:ability|save|skill|tool)-/.test(roll.id)) return "free";
+  if (roll.id === "death-save" || roll.id === "concentration" || roll.id === DND_5E_SRD_CONCENTRATION_ROLL_ID || roll.id === "initiative" || /^(?:ability|save|skill|tool)-/.test(roll.id)) return "free";
   const metadata = record(roll.metadata);
   const activations = [metadata.action, metadata.activation, metadata.actionEconomy]
     .map((value) => text(value)?.toLowerCase())

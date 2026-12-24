@@ -1,4 +1,7 @@
-import type { Combat } from "@open-tabletop/core";
+import { nextCombatTurnPosition, type Combat } from "@open-tabletop/core";
+
+export { nextCombatTurnPosition };
+
 
 export function combatRosterPatch(combat: Combat, combatants: Combat["combatants"]): Pick<Combat, "combatants" | "turnIndex"> {
   const activeId = combat.combatants[combat.turnIndex]?.id;
@@ -12,27 +15,6 @@ export function combatRosterPatch(combat: Combat, combatants: Combat["combatants
     combatants,
     turnIndex: preservedIndex >= 0 ? preservedIndex : Math.max(0, Math.min(combat.turnIndex, ordered.length - 1))
   };
-}
-
-export function nextCombatTurnPosition(combat: Combat, direction: 1 | -1): { turnIndex: number; round: number } {
-  const combatants = combat.combatants;
-  if (combatants.length === 0) return { turnIndex: 0, round: combat.round };
-  if (combatants.every((combatant) => combatant.defeated)) return { turnIndex: combat.turnIndex, round: combat.round };
-  let turnIndex = combat.turnIndex;
-  let round = combat.round;
-  for (let step = 0; step < combatants.length; step += 1) {
-    turnIndex += direction;
-    if (turnIndex >= combatants.length) {
-      turnIndex = 0;
-      round += 1;
-    } else if (turnIndex < 0) {
-      if (round <= 1) return { turnIndex: combat.turnIndex, round: combat.round };
-      turnIndex = combatants.length - 1;
-      round -= 1;
-    }
-    if (!combatants[turnIndex]?.defeated) return { turnIndex, round };
-  }
-  return { turnIndex: combat.turnIndex, round: combat.round };
 }
 
 export function combatTurnCombatant(combat: Combat | undefined, turn: "current" | "next"): Combat["combatants"][number] | undefined {

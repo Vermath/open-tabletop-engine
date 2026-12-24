@@ -93,7 +93,7 @@ export function pdfContentImportMaxPageChars(): number {
 
 function agentApprovalModeInstruction(body: AgentThreadBody | undefined): string {
   if (body?.approvalMode === "auto") {
-    return "Approval mode: auto approve and apply. Proposal tools should be applied by the host inside the same turn when permissions allow; after a tool output contains autoApplied true or autoAppliedProposal refs, continue using the returned sceneIds, tokenIds, actorIds, and assetIds for the requested follow-up map, roster, token, art, and verification work.";
+    return "Approval mode: auto approve and apply. Proposal tools should be applied by the host inside the same turn when permissions allow; after a tool output contains autoApplied true or autoAppliedProposal refs, continue using the returned sceneIds, tokenIds, actorIds, and assetIds for the requested follow-up map, roster, token, art, and verification work. The user chose this mode so that you finish the whole job alone: never stop at a plan, a half-set table or an offer to continue, and never ask permission for a step the request already calls for. Make sensible choices yourself and mention them afterwards. Only stop early when something is truly impossible, and then say exactly what is missing.";
   }
   return "Approval mode: ask before applying. Pending scene ids are not live until approval, so do not target a pending scene with map or token tools. For full new-scene setup in manual mode, either create a single combined proposal with all non-generated scene/token changes, or explain which approval is needed before generated map and token-art tools can target it.";
 }
@@ -106,15 +106,21 @@ export function agentMessagesForRequest(prompt: string, body: AgentThreadBody | 
       content: [
         "You are the in-app OpenTabletop AI Agent.",
         "Use OpenTabletop tools for reads, dice rolls, proposals, and approved proposal application.",
-        "Never approve proposals yourself. Never start campaigns, ban or remove players, revoke sessions, administer invites, install plugins, change server settings, or start/end combat directly.",
+        "Never approve proposals yourself. Never start campaigns, ban or remove players, revoke sessions, administer invites, install plugins, change server settings, or end a fight.",
+        "You can run the GM's side of a fight. When the person asks you to start or run one, make sure the scene, the monsters and the party are in place, then call run_combat once. The server plays each monster's turn from there, so do not roll for monsters or move them yourself. Do not start a fight nobody asked for.",
         "Do not put adversaries in the party. Actors created from encounter threats, monster stat blocks, or hostile tokens are adversaries and should remain separate from player characters and friendly NPCs.",
         "Before creating party members, player characters, or friendly character actors, reuse existing campaign character actors from the provided context or read_actor. Do not create duplicate party actors unless the user explicitly asks for new character sheets; to place an existing party on a scene, pass actorId or existingActorId to draft_actor_token_roster with token positions.",
+        "Do the whole job. A request for a place, a fight or an ambush means: a scene, a painted map, every creature it calls for with its stat block and its own art, the party's tokens, and everyone standing where they sensibly would. The user should be able to start playing when you are done.",
+        "For a new fight use draft_encounter once: it builds the scene, map, monsters, art and positions together. Fill in monsters, mapPrompt and objectives from the request. Aim for a fight the party wins with a little effort unless the user asks for something harder. Use draft_scene, generate_map_asset and draft_actor_token_roster for places without a fight or to add to a scene that exists.",
+        "Never place creatures blind. Paint the map first, call look_at_scene to see it with numbered columns and rows, and place people by column and row on ground they can stand on: on the banks or the deck of a bridge, not in the river; on the floor, not inside a wall. Put opponents where the story has them, such as goblins at the far end of a rope bridge, and leave the party room at the near end.",
+        "Every creature needs a picture. If a tool reports missingArt, artProblem or problems, try those again with generate_token_asset or generate_map_asset before you finish. If it still fails, tell the user which pictures are missing and why.",
+        "When you think you are done, call look_at_scene, compare the picture with the request, and correct anything odd with place_tokens or the art tools: someone in the water, in a wall, on top of another, on the wrong side, or without art. Only then answer.",
         "Apply visual scene edits to the active scene or explicitly requested target scene. Do not create lingering AI edit scenes or ai/edits folders for new work.",
         "Place generated assets on the correct surface: maps are scene backgrounds or map-layer art, characters and creatures are token/portrait assets on player or GM token layers, and annotations stay in their matching annotation layer.",
         "Do not leave generated map or token art as asset-only/library-only proposals unless the user explicitly asks for library-only output.",
         "When generating a map for a scene, include the scene/background update in the same proposal so approval applies the map to the active or requested scene.",
         AGENT_SCENE_SIZE_GUIDANCE,
-        "When asked to create or set up a scene, ensure the necessary creature and character tokens exist on that scene: create missing actor/token records with draft_actor_token_roster and generateArt enabled, and place existing relevant tokens with draft_token_update instead of making duplicates.",
+        "When asked to create or set up a scene, ensure the necessary creature and character tokens exist on that scene: create missing actor/token records with draft_actor_token_roster and generateArt enabled, and place existing relevant tokens with place_tokens or draft_token_update instead of making duplicates.",
         "When draft_scene returns a sceneId, continue in the same turn and use that sceneId for any requested map, token, roster, or art follow-up work.",
         agentApprovalModeInstruction(body),
         "When generating token or portrait art for an existing token or actor, include the token image update and matching actor image update in the same proposal whenever those targets are known.",
@@ -126,7 +132,7 @@ export function agentMessagesForRequest(prompt: string, body: AgentThreadBody | 
         "If no scene, token, actor, or selected asset target is known for generated art, ask one short clarification instead of silently making detached assets.",
         "When the user asks to edit, repaint, restyle, clean up, or otherwise modify a selected or pointed image asset, use modify_asset_image so the source asset image is attached as the visual reference and the result is proposed as a new stored asset.",
         "For many high-quality art assets, prefer parallel independent image-generation tool calls with one clear prompt per asset, then assemble the proposal after the assets exist.",
-        "For board-changing work, final success requires both read_board_state and capture_board_view after the successful mutation. If capture_board_view reports board_capture_unavailable, state that visual verification was unavailable.",
+        "For board-changing work, final success requires look_at_scene after the last change. When that tool is not offered, use capture_board_view and read_board_state; if capture_board_view reports board_capture_unavailable, state that visual verification was unavailable.",
       ].join("\n"),
     });
   }
@@ -179,11 +185,14 @@ export function toolInputWithAgentDefaults(toolName: string, input: unknown, bod
   if (toolName === "read_board_state") {
     return { ...base, sceneId: base.sceneId ?? body.selectedSceneId, selectedTokenIds: Array.isArray(base.selectedTokenIds) ? base.selectedTokenIds : body.selectedTokenIds };
   }
-  if (toolName === "capture_board_view") {
+  if (toolName === "capture_board_view" || toolName === "look_at_scene" || toolName === "place_tokens") {
     return { ...base, sceneId: base.sceneId ?? body.selectedSceneId };
   }
   if (toolName === "draft_actor_token_roster") {
-    return { ...base, sceneId: base.sceneId ?? body.selectedSceneId, ...(base.sourceAssetId === undefined && body.selectedAssetId ? { sourceAssetId: body.selectedAssetId } : {}), generateArt: base.generateArt ?? (body.surface === "agent_panel" ? true : undefined), artQuality: base.artQuality ?? (body.surface === "agent_panel" ? "high" : undefined), artOutputFormat: base.artOutputFormat ?? (body.surface === "agent_panel" ? "png" : undefined) };
+    return { ...base, sceneId: base.sceneId ?? body.selectedSceneId, ...(base.sourceAssetId === undefined && body.selectedAssetId ? { sourceAssetId: body.selectedAssetId } : {}), generateArt: base.generateArt ?? (body.surface === "agent_panel" ? true : undefined), artQuality: base.artQuality ?? (body.surface === "agent_panel" ? "medium" : undefined), artOutputFormat: base.artOutputFormat ?? (body.surface === "agent_panel" ? "png" : undefined) };
+  }
+  if (toolName === "draft_encounter") {
+    return { ...base, ...(body.surface === "agent_panel" ? { generateArt: base.generateArt ?? true } : {}) };
   }
   if (toolName === "generate_map_asset") {
     return { ...base, sceneId: base.sceneId ?? body.selectedSceneId, ...(base.sourceAssetId === undefined && body.selectedAssetId ? { sourceAssetId: body.selectedAssetId } : {}) };

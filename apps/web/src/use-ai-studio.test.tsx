@@ -26,7 +26,7 @@ const draft = {
   proposal: proposal(), scene: { id: "scn_new", name: "Old bridge" }, encounter: { name: "Bridge toll", summary: "A troll wants gold." },
   design: { mapPrompt: "A rope bridge", objectives: ["Cross"], monsters: [{ id: "troll", count: 2 }] }, plan: { difficulty: "hard", threats: [{ id: "troll", name: "Troll", count: 2 }] }, memory: { id: "mem_1", updatedAt: "2" },
 };
-const request = { prompt: "A bridge", difficulty: "standard" as const, partyActorIds: ["act_1"], withMap: true };
+const request = { prompt: "A bridge", difficulty: "standard" as const, partyActorIds: ["act_1"], withMap: true, withArt: false };
 
 function table(options: { auto?: boolean } = {}) {
   hooks.values = [];
@@ -82,10 +82,48 @@ describe("AI Studio jobs", () => {
 
   it("applies the encounter and map together in automatic mode, and keeps the plot hook", async () => {
     const studio = table({ auto: true });
-    studio.post.mockResolvedValueOnce(draft).mockImplementationOnce(async () => { draft.proposal.status = "applied"; return { proposalId: "prop_1", proposalStatus: "applied" }; }).mockResolvedValueOnce({});
+    studio.post.mockResolvedValueOnce(draft).mockResolvedValueOnce({ proposalId: "prop_1", proposalStatus: "pending" }).mockResolvedValueOnce({});
     await studio.render().draftEncounter(request);
-    expect(studio.sent().map(([path, body]) => [path, body.approvalMode])).toEqual([["encounter-design", "manual"], ["generate-map-asset", "auto"], ["memory/mem_1/approve", undefined]]);
+    expect(studio.sent().map(([path, body]) => [path, body.approvalMode])).toEqual([["encounter-design", "manual"], ["generate-map-asset", "manual"], ["memory/mem_1/approve", undefined]]);
+    expect(studio.approveAndApply).toHaveBeenCalledOnce();
     expect(studio.announce).toHaveBeenLastCalledWith("Bridge toll is ready on its own scene");
+  });
+
+  it("paints the map and every kind of monster side by side, then applies all of it once", async () => {
+    const studio = table({ auto: true });
+    const two = { ...draft, design: { ...draft.design, monsters: [{ id: "troll", count: 2 }, { id: "wolf", count: 3 }] }, plan: { difficulty: "hard", threats: [{ id: "troll", name: "Troll", count: 2 }, { id: "wolf", name: "Wolf", count: 3 }] }, memory: undefined };
+    const waiting: Array<() => void> = [];
+    studio.post.mockResolvedValueOnce(two).mockImplementation(() => new Promise((resolve) => waiting.push(() => resolve({ proposalId: "prop_1", proposalStatus: "pending" }))));
+    const work = studio.render().draftEncounter({ ...request, withArt: true });
+    await vi.waitFor(() => expect(waiting).toHaveLength(3));
+    expect(studio.sent().slice(1)).toEqual([
+      ["generate-map-asset", expect.objectContaining({ approvalMode: "manual", proposalId: "prop_1" })],
+      ["generate-token-asset", expect.objectContaining({ approvalMode: "manual", proposalId: "prop_1", threatId: "troll", name: "Troll token" })],
+      ["generate-token-asset", expect.objectContaining({ approvalMode: "manual", proposalId: "prop_1", threatId: "wolf" })],
+    ]);
+    waiting[1]!();
+    await vi.waitFor(() => expect(studio.render().runs[0]!.steps[2]).toMatchObject({ state: "active", detail: "1 of 2" }));
+    expect(studio.approveAndApply).not.toHaveBeenCalled();
+    for (const finish of waiting) finish();
+    await work;
+    expect(studio.approveAndApply).toHaveBeenCalledOnce();
+    expect(studio.render().runs[0]).toMatchObject({ status: "done", proposalIds: ["prop_1"], steps: [{ state: "done" }, { state: "done" }, { state: "done", detail: "2 of 2" }] });
+  });
+
+  it("delivers the encounter when one portrait fails, then paints only that one", async () => {
+    const studio = table({ auto: true });
+    studio.post.mockImplementation(async (path) => {
+      if (path.endsWith("encounter-design")) return { ...draft, memory: undefined };
+      if (path.endsWith("generate-token-asset") && studio.sent().filter(([sent]) => sent === "generate-token-asset").length === 1) throw new Error("No picture came back");
+      return { proposalId: "prop_1", proposalStatus: "pending" };
+    });
+    await studio.render().draftEncounter({ ...request, withArt: true });
+    expect(studio.approveAndApply).toHaveBeenCalledOnce();
+    expect(studio.render().runs[0]).toMatchObject({ status: "failed", error: "No picture came back", steps: [{ state: "done" }, { state: "done" }, { state: "failed" }] });
+    studio.render().retry(studio.render().runs[0]!.id);
+    await vi.waitFor(() => expect(studio.render().runs[0]!.status).toBe("done"));
+    // The encounter is on the table by now, so the late portrait goes straight there too.
+    expect(studio.sent().map(([path, body]) => [path, body.approvalMode])).toEqual([["encounter-design", "manual"], ["generate-map-asset", "manual"], ["generate-token-asset", "manual"], ["generate-token-asset", "auto"]]);
   });
 
   it("keeps the encounter when the map fails, and paints only the map on the next try", async () => {
@@ -192,7 +230,7 @@ describe("AI Studio jobs", () => {
 
 describe("AI Studio results", () => {
   const show = (studio: Partial<AiStudio>, props: Partial<AiStudioCreateProps> = {}) => renderToStaticMarkup(<AiStudioCreate
-    studio={{ runs: [], draft: { task: "encounter", encounter: "A bridge", difficulty: "standard", withParty: true, withMap: true, map: "", token: "", memory: "" }, ...studio } as AiStudio}
+    studio={{ runs: [], draft: { task: "encounter", encounter: "A bridge", difficulty: "standard", withParty: true, withMap: true, withArt: true, map: "", token: "", memory: "" }, ...studio } as AiStudio}
     ready autoApprove={false} tokens={[]} tokensWithoutArt={[]} selectToken={() => {}} party={[]} can={{ encounter: true, map: true, token: true, recap: true, memory: true }}
     proposals={[]} memory={[]} canApply canRevert approveAndApply={() => {}} rejectProposal={() => {}} revertProposal={async () => {}} approveMemory={() => {}} openScene={() => {}} {...props} />);
   const run = { id: "run", task: "encounter" as const, title: "Bridge toll", startedAt: 0, finishedAt: 61_000, status: "done" as const, steps: [{ id: "map", label: "Painting the map", state: "done" as const }], proposalIds: ["prop_1"], memoryIds: [],

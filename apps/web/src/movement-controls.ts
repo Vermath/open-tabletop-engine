@@ -1,5 +1,5 @@
 import { tableRuleSpeedDelta } from "@open-tabletop/api-contracts/table-rules";
-import { MAX_MOVEMENT_GROUP, type Actor, type Scene, type Token, type TokenLayer, type VisionPoint, type VisionSnapshot } from "@open-tabletop/core";
+import { MAX_MOVEMENT_GROUP, walkingSpeed, type Actor, type Scene, type Token, type TokenLayer, type VisionPoint, type VisionSnapshot } from "@open-tabletop/core";
 
 interface BoardAccess {
   boardCurrentUserId: string;
@@ -36,10 +36,7 @@ export function planningSelection(board: BoardAccess, ids: string[], pieces: Map
  * available. Gridless maps have no authored feet-to-pixels conversion. */
 export function initialMovementBudget(scene: Scene, token: Token, actor?: Actor): number {
   if (scene.gridType === "gridless") return Math.min(10_000, Math.max(1, Math.round(Math.min(token.width, token.height) * 6)));
-  const speed = actor?.data.effectiveSpeed ?? actor?.data.speed;
-  const walk = speed && typeof speed === "object" && "walk" in speed ? speed.walk : speed;
-  const number = typeof walk === "string" && walk.trim() ? Number(walk) : walk;
-  const base = typeof number === "number" && Number.isFinite(number) && number >= 0 ? number : 30;
+  const base = walkingSpeed(actor?.data);
   return actor && actor.data.effectiveSpeed == null ? Math.max(0, base + tableRuleSpeedDelta(actor.data)) : base;
 }
 

@@ -1,3 +1,4 @@
+import type { MonsterPilotStyle } from "@open-tabletop/api-contracts";
 import { browserUuid } from "./browser-uuid.js";
 import type { StrikeDefenseInput } from "@open-tabletop/api-contracts";
 import type { Actor, Campaign, ChatMessage, Combat, CombatAction, CombatLegendaryActionPrompt, DiceRoll, PermissionName, Scene, Token, Dnd5eSrdCombatantSyncMutationResult, DndRulesMutationUndoDescriptor } from "@open-tabletop/core";
@@ -7,7 +8,7 @@ import { activeTableSeat, seatStorageScope } from "./table-seat.js";
 import { CommittedActionRefreshError } from "./retryable-action.js";
 import { mergeActorChanges } from "./realtime-snapshot-delta.js";
 import { campaignParty } from "./actor-rails.js";
-import { combatRosterPatch, nextCombatTurnPosition } from "./combat-order.js";
+import { combatRosterPatch, combatTurnCombatant, nextCombatTurnPosition } from "./combat-order.js";
 import { recordLegendaryActionSpend, type LegendaryChoices } from "./legendary-action-client.js";
 import { combatTurnAdvanceRetryIsSafe, hasCurrentCombatReview, staleWriteCurrentCombat } from "./combat-conflict.js";
 import { combatRewardAttemptForIntent, combatRewardIntentFingerprint, type CombatRewardAttempt } from "./combat-reward-idempotency.js";
@@ -153,6 +154,7 @@ export function useCombatSession(options: CombatSessionOptions) {
       ...(combatSetupEncounterRef.current ? { encounterId: combatSetupEncounterRef.current } : {}),
       participants,
       manualTurnOrder: input.manualTurnOrder,
+      ...(input.monsterPilot && { monsterPilot: input.monsterPilot }),
       expectedUpdatedAt: campaign.updatedAt
     };
     const result = await apiPost<{ combat: Combat; rolls: DiceRoll[]; chatMessages: ChatMessage[] }>(`/api/v1/campaigns/${request.campaignId}/combats/start`, combatPayload, { idempotencyKey: input.idempotencyKey });
@@ -211,6 +213,8 @@ export function useCombatSession(options: CombatSessionOptions) {
       await updateCombat(attempted, next);
     } catch (error) {
       if (!workspaceIdentityIsCurrent(request)) return;
+      // A saving throw falls due as this turn ends. The host can roll it.
+      if (direction === 1 && error instanceof ApiError && error.status === 422) return endTurn(attempted);
       const refreshed = staleWriteCurrentCombat(error, combat.id);
       if (!refreshed?.active || refreshed.campaignId !== request.campaignId) throw error;
       // Realtime may already be ahead of the conflict response.
@@ -221,6 +225,40 @@ export function useCombatSession(options: CombatSessionOptions) {
         throw error;
       }
       await updateCombat(refreshed, next);
+    }
+  }
+
+  /** Ends the current creature's turn, for whoever plays it. The host rolls any save that falls due. */
+  async function endTurn(combat: Combat) {
+    const request = currentWorkspaceRequestIdentity();
+    const current = combatTurnCombatant(combat, "current");
+    if (!current) return;
+    try {
+      const updated = await apiPost<Combat>(`/api/v1/combats/${encodeURIComponent(combat.id)}/end-turn`, { expectedCombatantId: current.id }, {
+        idempotencyKey: sharedMutationIdempotencyKey(`combat:end-turn:${combat.id}`, combat.updatedAt, current.id)
+      });
+      if (!workspaceIdentityIsCurrent(request)) return;
+      applyCombatToSnapshot(updated);
+      setStatus("Turn ended");
+      await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
+    } catch (error) {
+      reportCombatError(request, error);
+    }
+  }
+
+  /** Hands the monsters to the AI, or takes them back. */
+  async function setMonsterPilot(combat: Combat, enabled: boolean, style?: MonsterPilotStyle) {
+    const request = currentWorkspaceRequestIdentity();
+    const payload = { enabled, ...(style && { style }) };
+    try {
+      const updated = await apiPost<Combat>(`/api/v1/combats/${encodeURIComponent(combat.id)}/monster-pilot`, payload, {
+        idempotencyKey: sharedMutationIdempotencyKey(`combat:monster-pilot:${combat.id}`, combat.updatedAt, payload)
+      });
+      if (!workspaceIdentityIsCurrent(request)) return;
+      applyCombatToSnapshot(updated);
+      setStatus(enabled ? "The AI is playing the monsters" : "You are playing the monsters");
+    } catch (error) {
+      reportCombatError(request, error);
     }
   }
 
@@ -469,7 +507,7 @@ export function useCombatSession(options: CombatSessionOptions) {
 
   return {
     combatSetupOpen, closeCombatSetup, openCombatSetup, openEncounterCombatSetup, startCombat,
-    advanceCombatTurn, updateCombatant, addCombatantToActiveCombat, removeCombatantFromActiveCombat,
+    advanceCombatTurn, endTurn, setMonsterPilot, updateCombatant, addCombatantToActiveCombat, removeCombatantFromActiveCombat,
     spendLegendaryAction, endCombat, confirmCombatAction, rejectCombatAction, defendCombatAction, awardPartyXp, awardPartyGold, recordCombatLoot
   };
 }
