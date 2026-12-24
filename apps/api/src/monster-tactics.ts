@@ -7,7 +7,7 @@
  */
 import type { MonsterPilotStyle } from "@open-tabletop/api-contracts";
 import {
-  type ApproachOptions, type AttackApproach, attackApproach, monsterAttackRanges, sceneGridSize, tokenCenter, weaponCover, weaponDistance, weaponRanges,
+  type ApproachOptions, type ApproachStep, type AttackApproach, attackApproach, monsterAttackRanges, sceneGridSize, tokenCenter, weaponCover, weaponDistance, weaponRanges,
   type Actor, type Item, type Scene, type Token, type WeaponRange,
 } from "@open-tabletop/core";
 import { dnd5eSrdActionKind, type QuickRoll } from "@open-tabletop/system-sdk";
@@ -158,8 +158,11 @@ export interface AttackChoice {
   approach: AttackApproach;
 }
 
-/** The best attack this creature can make now, counting any walk it still has the legs for. */
-export function chooseAttack(field: Battlefield, attacks: readonly MonsterAttack[], options: ApproachOptions): AttackChoice | undefined {
+/** The best attack this creature can make now, counting any walk it still has the legs for.
+ * A walk that would let somebody strike first is off the table. */
+export function chooseAttack(
+  field: Battlefield, attacks: readonly MonsterAttack[], options: ApproachOptions, provokes: (step: ApproachStep) => boolean = (step) => step.reactions.length > 0,
+): AttackChoice | undefined {
   let best: { choice: AttackChoice; score: number } | undefined;
   const strongest = Math.max(1, ...attacks.map((row) => row.average));
   for (const foe of field.foes) {
@@ -168,11 +171,14 @@ export function chooseAttack(field: Battlefield, attacks: readonly MonsterAttack
     const spots = new Map<string, AttackApproach | undefined>();
     for (const attack of attacks) {
       const key = JSON.stringify(attack.ranges);
-      if (!spots.has(key)) spots.set(key, attackApproach(field.scene, field.self.token, foe.token, attack.ranges, options));
+      if (!spots.has(key)) {
+        const found = attackApproach(field.scene, field.self.token, foe.token, attack.ranges, options);
+        spots.set(key, found?.move && provokes(found.move) ? undefined : found);
+      }
       const approach = spots.get(key);
       if (!approach) continue;
       const score = appeal + attack.average / strongest * 30 - (approach.move?.route.cost ?? 0) * .15 - approach.coverBonus * 2
-        - (approach.longRange || approach.crowded ? 15 : 0) - (approach.move?.reactions.length ?? 0) * 25;
+        - (approach.longRange || approach.crowded ? 15 : 0);
       if (!best || score > best.score) best = { choice: { attack, foe, approach }, score };
     }
   }

@@ -8,11 +8,11 @@
 import type { AiProvider } from "@open-tabletop/ai-core";
 import type { MonsterPilotStyle } from "@open-tabletop/api-contracts";
 import {
-  type Actor, type ApproachStep, closeDistance, type Combat, createEvent, type EngineEvent, fallBack, playedByPerson, type Scene, type Token,
-  turnMovementUsed, walkingSpeed,
+  type Actor, type ApproachStep, closeDistance, type Combat, createEvent, type EngineEvent, fallBack, nowIso, playedByPerson, type Scene, type Token,
+  turnMovementUsed, walkingSpeed, weaponDistance,
 } from "@open-tabletop/core";
 import {
-  DND_5E_SRD_SYSTEM_ID, dnd5eSrdActorConditions, dnd5eSrdTurnActionLedger, type QuickRoll,
+  DND_5E_SRD_CONCENTRATION_ROLL_ID, DND_5E_SRD_SYSTEM_ID, dnd5eBlocks, dnd5eSrdActorConditions, dnd5eSrdRuleReaction, dnd5eSrdTurnActionLedger, type QuickRoll,
 } from "@open-tabletop/system-sdk";
 import type { FastifyInstance } from "fastify";
 import { randomUUID } from "node:crypto";
@@ -28,6 +28,7 @@ import { groundUnder, savedMapReading } from "./map-reading.js";
 import {
   chooseAttack, chooseBlast, givesUp, hesitates, hitPointsOf, monsterAttacks, monsterBlasts, type MonsterAttack, type MonsterOrder, partyTrouble, type PilotCreature,
 } from "./monster-tactics.js";
+import { meleeStrikes } from "./opportunity-strikes.js";
 import { createUserSession, requireCampaignPermission, requireUser } from "./request-access.js";
 import type { DurableMutationCoordinator, EngineEventDispatchOptions } from "./request-durability.js";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
@@ -63,6 +64,8 @@ export function pilotPlays(store: StateStore, combat: Combat, combatant: Combat[
   const actor = store.state.actors.find((row) => row.id === combatant.actorId && row.campaignId === combat.campaignId);
   return Boolean(token && actor && actor.systemId === DND_5E_SRD_SYSTEM_ID && !playedByPerson(combat, token, actor));
 }
+
+const abilitySave = (ability: string) => `save-${ability.toLowerCase()}`;
 
 class Stopped extends Error {}
 
@@ -186,6 +189,17 @@ export function createMonsterPilot(runtime: MonsterPilotRuntime) {
     return result.ok;
   }
 
+  /** Whether somebody could strike this creature on its way. The AI never offers that swing, so a fight
+   * doesn't stop for the GM to ask a player about it. A foe with no Reaction left is safe to walk past. */
+  function provokes(combat: Combat, { scene, self, foes, down }: NonNullable<ReturnType<typeof look>>, step: ApproachStep): boolean {
+    return foes.some((foe) => {
+      if (down.has(foe.token.id) || dnd5eBlocks(foe.actor, "noOpportunityAttacks") || dnd5eSrdRuleReaction(foe.actor, combat, nowIso()).blocked) return false;
+      const feet = step.route.points.map((point) => weaponDistance(scene, foe.token, self.token, point));
+      return [...new Set(meleeStrikes(store, foe.actor, actorItems(store, foe.actor)).map((row) => row.reach))]
+        .some((reach) => feet.some((after, index) => index > 0 && feet[index - 1]! <= reach && after > reach));
+    });
+  }
+
   /** Prepare and commit one action, the two steps a person's screen takes. */
   async function act(send: Send, combat: Combat, actor: Actor, body: Record<string, unknown>) {
     const path = `/campaigns/${combat.campaignId}/systems/${actor.systemId}/actors/${actor.id}/roll`;
@@ -194,14 +208,31 @@ export function createMonsterPilot(runtime: MonsterPilotRuntime) {
     const prepared = await send("POST", path, { consumeResources: true, ...(hidden && { visibility: "gm_only" }), ...body, expectedUpdatedAt, prepare: true, commit: false });
     const key = isRecord(prepared.body.preparation) ? prepared.body.preparation.preparedPreviewKey : undefined;
     if (!prepared.ok || typeof key !== "string") return prepared;
+    const focus = await concentration(send, combat, prepared.body, body.saveOutcomes);
+    // The same dice come back, now with everyone's concentration settled.
+    if (focus) return act(send, combat, actor, { ...body, saveOutcomes: { ...(isRecord(body.saveOutcomes) && body.saveOutcomes), ...focus } });
     return send("POST", path, { preparedPreviewKey: key, expectedUpdatedAt });
   }
 
+  /** Rolls to keep a spell going for everyone this damage would shake. */
+  async function concentration(send: Send, combat: Combat, prepared: Record<string, unknown>, settled: unknown) {
+    const pending = isRecord(prepared.resolution) && Array.isArray(prepared.resolution.pendingSaves) ? prepared.resolution.pendingSaves : [];
+    const outcomes: Record<string, "success" | "failure"> = {};
+    for (const row of pending) {
+      if (!isRecord(row) || row.ability !== "constitution" || typeof row.dc !== "number" || !/^concentration/i.test(String(row.reason))) continue;
+      const target = store.state.actors.find((entry) => entry.id === row.actorId && entry.campaignId === combat.campaignId);
+      if (target && !(isRecord(settled) && `${target.id}:concentration` in settled)) outcomes[`${target.id}:concentration`] = await save(send, combat, target, DND_5E_SRD_CONCENTRATION_ROLL_ID, row.dc);
+    }
+    return Object.keys(outcomes).length ? outcomes : undefined;
+  }
+
   /** A saving throw the target's own sheet makes, rolled in the open. */
-  async function save(send: Send, combat: Combat, target: Actor, ability: string, dc: number): Promise<"success" | "failure"> {
-    const result = await send("POST", `/campaigns/${combat.campaignId}/systems/${target.systemId}/actors/${target.id}/roll`, { rollId: `save-${ability.toLowerCase()}`, consumeResources: false });
-    const roll = isRecord(result.body.roll) ? result.body.roll : {};
-    return typeof roll.total === "number" && roll.total >= dc ? "success" : "failure";
+  async function save(send: Send, combat: Combat, target: Actor, rollId: string, dc: number): Promise<"success" | "failure"> {
+    const result = await send("POST", `/campaigns/${combat.campaignId}/systems/${target.systemId}/actors/${target.id}/roll`, { rollId, consumeResources: false });
+    const total = isRecord(result.body.roll) ? result.body.roll.total : undefined;
+    // Never count a roll that didn't happen against anyone.
+    if (!result.ok || typeof total !== "number") throw new Stopped(`${target.name}'s saving throw couldn't be rolled. Roll it yourself, then resume.`);
+    return total >= dc ? "success" : "failure";
   }
 
   function outcomeOf(body: Record<string, unknown>) {
@@ -233,7 +264,7 @@ export function createMonsterPilot(runtime: MonsterPilotRuntime) {
     const rolls = rollsFor(self.actor);
     const damage = rolls.find((row) => row.id === stem + "damage");
     const need = isRecord(damage?.metadata?.save) ? damage.metadata.save : undefined;
-    const outcome = need && typeof need.ability === "string" && typeof need.dc === "number" ? await save(send, combat, foe.actor, need.ability, need.dc) : undefined;
+    const outcome = need && typeof need.ability === "string" && typeof need.dc === "number" ? await save(send, combat, foe.actor, abilitySave(need.ability), need.dc) : undefined;
     if (damage) {
       await act(send, combat, self.actor, { rollId: damage.id, targetActorId, applyEffect: true, continuationId, ...(outcome && { saveOutcomes: { [targetActorId]: outcome } }) });
     }
@@ -244,7 +275,9 @@ export function createMonsterPilot(runtime: MonsterPilotRuntime) {
     return true;
   }
 
-  async function say(send: Send, combat: Combat, body: string) {
+  /** Tells the table what happened, unless that would give away a creature it can't see. */
+  async function say(send: Send, combat: Combat, body: string, about?: Token) {
+    if (about && isHiddenParticipant(about)) return;
     await send("POST", "/chat/messages", { campaignId: combat.campaignId, type: "emote", body: body.slice(0, 400), visibility: "public" });
   }
 
@@ -320,17 +353,21 @@ export function createMonsterPilot(runtime: MonsterPilotRuntime) {
     const quitting = givesUp({ ...view, style }, view.side);
     if (quitting) {
       if (quitting === "flee") {
-        const away = fallBack(view.scene, view.self.token, view.foes.map((row) => row.token), { budget: feetLeft(combat, view.self), dash: true, tokens: view.tokens, down: view.down, hazard: view.hazard });
-        if (away) await walk(send, view.scene, view.self.token, away);
+        const { scene, self, foes, tokens, down, hazard } = view;
+        const running = (options: { budget: number; dash: boolean; down: ReadonlySet<string> }) => fallBack(scene, self.token, foes.map((row) => row.token), { tokens, hazard, ...options });
+        const away = running({ budget: feetLeft(combat, self), dash: true, down });
+        // With no safe way to run, it spends its action on Disengage and leaves at a walk.
+        const careful = away && provokes(combat, view, away) ? running({ budget: feetLeft(combat, self), dash: false, down: new Set(tokens.map((row) => row.id)) }) : away;
+        if (careful) await walk(send, scene, self.token, careful);
       }
-      if (!isHiddenParticipant(view.self.token)) await say(send, combat, quitting === "flee" ? `${view.self.token.name} has had enough and flees the fight.` : `${view.self.token.name} drops everything and surrenders.`);
+      await say(send, combat, quitting === "flee" ? `${view.self.token.name} has had enough and flees the fight.` : `${view.self.token.name} drops everything and surrenders.`, view.self.token);
       yielded.add(current.id);
       return;
     }
-    if (order?.line && !isHiddenParticipant(view.self.token)) await say(send, combat, `${view.self.token.name}: ${order.line}`);
+    if (order?.line) await say(send, combat, `${view.self.token.name}: ${order.line}`, view.self.token);
     const easing = partyTrouble({ ...view, style }, view.party);
     if (easing && hesitates(easing, combat.round, combat.turnIndex)) {
-      if (!isHiddenParticipant(view.self.token)) await say(send, combat, `${view.self.token.name} hangs back, wary of a cornered foe.`);
+      await say(send, combat, `${view.self.token.name} hangs back, wary of a cornered foe.`, view.self.token);
       return;
     }
     const refused = new Set<string>();
@@ -352,9 +389,9 @@ export function createMonsterPilot(runtime: MonsterPilotRuntime) {
       const field = { scene, self, foes, allies, pressure: round.pressure, style, order };
       const blast = easing ? undefined : chooseBlast(field, monsterBlasts(more ? rolls.filter((row) => more.includes(row.id)) : rolls));
       if (blast) {
-        await say(send, combat, `${self.token.name} uses ${blast.blast.label}!`);
+        await say(send, combat, `${self.token.name} uses ${blast.blast.label}!`, self.token);
         const saveOutcomes: Record<string, "success" | "failure"> = {};
-        for (const row of blast.caught) saveOutcomes[row.actor.id] = await save(send, combat, row.actor, blast.blast.save.ability, blast.blast.save.dc);
+        for (const row of blast.caught) saveOutcomes[row.actor.id] = await save(send, combat, row.actor, abilitySave(blast.blast.save.ability), blast.blast.save.dc);
         const done = await act(send, combat, self.actor, { rollId: blast.blast.rollId, targetActorIds: blast.caught.map((row) => row.actor.id), applyEffect: true, saveOutcomes });
         if (done.ok) landed++;
         else refused.add(blast.blast.rollId);
@@ -365,7 +402,8 @@ export function createMonsterPilot(runtime: MonsterPilotRuntime) {
       const sheet = !use && !easing ? routineStart(self.actor, rolls) : undefined;
       const attacks = monsterAttacks(actorItems(store, self.actor), sheet ?? rolls);
       const options = { budget: feetLeft(now, self), tokens, down, hazard };
-      const choice = chooseAttack(field, attacks, options);
+      const seen = view;
+      const choice = chooseAttack(field, attacks, options, (step) => provokes(now, seen, step));
       if (!choice) {
         if (landed > 0) break;
         if (options.budget > 0) await advance(send, now, view, options, order?.targetActorId, use !== undefined);
@@ -408,8 +446,7 @@ export function createMonsterPilot(runtime: MonsterPilotRuntime) {
     const distance = (foe: PilotCreature) => Math.hypot(foe.token.x - self.token.x, foe.token.y - self.token.y);
     const wanted = foes.find((row) => row.actor.id === wantedActorId) ?? [...foes].sort((a, b) => distance(a) - distance(b))[0]!;
     const step = closeDistance(scene, self.token, wanted.token, { ...options, dash: !acted });
-    // Leaving someone's reach only to walk at somebody else is never worth the swing.
-    if (step && !step.reactions.some((row) => !options.down?.has(row.id))) await walk(send, scene, self.token, step);
+    if (step && !provokes(combat, view, step)) await walk(send, scene, self.token, step);
   }
 
   const pendingAction = (combat: Combat) => combat.actions?.find((row) => row.status === "pending_gm");

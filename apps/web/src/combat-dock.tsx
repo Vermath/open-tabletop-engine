@@ -3,7 +3,7 @@ import {
   type PermissionName, type Scene, type Token, type VisionSnapshot,
 } from "@open-tabletop/core";
 import type { MonsterPilotStyle } from "@open-tabletop/api-contracts";
-import { Bot, Check, ChevronRight, Footprints, Hand, Swords, X } from "lucide-react";
+import { Bot, Check, ChevronRight, Dices, Footprints, Hand, Swords, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ActorVitals, lookIcons, ReadyActions, readyActions, type ReadyAction } from "./action-bar.js";
 import { actionPreviewContinuationMetadata, actionPreviewContinuationTickets } from "./action-preview-state.js";
@@ -145,7 +145,9 @@ function TurnControls(props: CombatDockProps & { turn: Turn; busy: boolean; run:
   const stuck = !gridless && Boolean(target?.foe) && left > 0 && attacks.some((row) => row.ranges.length) && attacks.every((row) => row.ranges.length && (!row.approach || (row.approach.move && ranInstead && !row.action.bonus)));
   const closer = useMemo(() => stuck && target ? closeDistance(scene, token, target.token, { budget: left, tokens, down, ...(vision && { vision }) }) : undefined,
     [stuck, scene, token, target?.token, left, tokens, down, vision]);
-  const others = actions.filter((row) => !row.rollId.endsWith("-attack"));
+  const others = actions.filter((row) => !attacks.some(({ action }) => action === row));
+  const linked = actor.systemId === "dnd-5e-srd";
+  const manages = permissions.includes("combat.manage") && permissions.includes("actor.update");
 
   // Handlers outlive the render that made them, and every step needs the newest records.
   const latest = useRef(props);
@@ -190,6 +192,8 @@ function TurnControls(props: CombatDockProps & { turn: Turn; busy: boolean; run:
       expectedSceneUpdatedAt: now.scene.updatedAt, expectedSourceUpdatedAt: from.updatedAt, expectedTargetUpdatedAt: to.updatedAt,
     } : undefined;
     const options: ActorActionCommitOptions = { targetActorId: other.id, consumeResources: true, oneStep: true, ...(weaponTargeting && { weaponTargeting }) };
+    // Without D&D's link from a hit to its damage, the two are separate presses.
+    if (!linked) return props.onAct(action.rollId, options, who);
     // One press rolls to hit and deals the damage when the rules allow it.
     if (weaponStrikeOption(who, other, now.combat, roll, own, rolls)) return props.onAct(action.rollId, { ...options, strike: true }, who);
     const used = await props.onAct(action.rollId, { ...options, applyEffect: true }, who);
@@ -199,6 +203,10 @@ function TurnControls(props: CombatDockProps & { turn: Turn; busy: boolean; run:
     await settled(() => actorNow().updatedAt !== who.updatedAt ? true : undefined);
     await followUp(action.damage.rollId, other.id, continuationId);
   }
+
+  /** Damage after an attack that landed. Somebody who can't change the target leaves the total for the GM. */
+  const damageOnly = (rollId: string, targetActorId: string) =>
+    props.onAct(rollId, { targetActorId, consumeResources: true, oneStep: true, ...(manages && { applyEffect: true }) }, actor);
 
   function other(rollId: string) {
     const action = others.find((row) => row.rollId === rollId)!;
@@ -266,6 +274,10 @@ function TurnControls(props: CombatDockProps & { turn: Turn; busy: boolean; run:
           <small>{used ? action.bonus ? t("Bonus action used") : ranInstead ? t("Dashing took your action") : t("Action used") : asking ? t("{0} may strike. Go anyway?", named(approach?.move)) : reachText(row, target?.foe && !gridless ? target : undefined) ?? action.damage?.formula ?? t("Attack")}</small>
         </button>;
       })}
+      {!linked && attacks.map(({ action: { rollId, label, damage } }) => damage && <button type="button" className="combat-dock-act" key={rollId + "-damage"} data-look="melee"
+        disabled={blocked || !target?.foe} onClick={() => run(() => damageOnly(damage.rollId, target!.token.actorId!))}>
+        <Dices size={18} aria-hidden="true" /><strong>{t("Roll damage")}</strong><small>{label}, {damage.formula}</small>
+      </button>)}
       {sheet ? <ReadyActions actions={others} disabled={blocked} actionGone={ranInstead} onRun={other} onMore={() => props.onOpenActor(actor.id)} />
         : <p role="status">{loaded?.error ? <button type="button" className="ghost-button" onClick={sheets.retry}>{t("Try again")}</button> : t("Loading actions…")}</p>}
     </div>

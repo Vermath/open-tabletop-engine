@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type Actor, type Combat, createTimestamped, type Scene, seedState, type Token, turnMovementUsed } from "@open-tabletop/core";
 import type { AiProvider, AiProviderEvent } from "@open-tabletop/ai-core";
-import { dnd5eSrdMonsterActorData, dnd5eSrdNaturalD20FromRollTerms } from "@open-tabletop/system-sdk";
+import { dnd5eSrdCompendiumEntry, dnd5eSrdMonsterActorData, dnd5eSrdNaturalD20FromRollTerms } from "@open-tabletop/system-sdk";
 import { buildApp } from "./app.js";
 import * as dice from "./fair-dice.js";
 import { MemoryStateStore } from "./store.js";
@@ -182,6 +182,60 @@ describe("the server playing the monsters", () => {
     expect(t.combat().active).toBe(true);
     expect(t.token("rat").x).toBeGreaterThan(5 * 50);
     expect(t.store.state.chat.some((row) => /rat has had enough and flees/.test(row.body))).toBe(true);
+  });
+
+  it("never walks out of a hero's reach while that hero can still strike", async () => {
+    const round = async (spent: boolean) => {
+      const t = await table([{ id: "wolf", at: [4, 4], monster: "wolf" }, { id: "guard", at: [5, 4] }, { id: "mage", at: [11, 4] }], {
+        d20: 15, aiProvider: planner('{"orders":[{"creature":1,"target":3}]}'),
+      });
+      if (spent) t.actor("guard").data.rulesEngine = { reactions: { fight: { round: 1, turnIndex: 0, actorId: "guard", rollId: "opportunity" } } };
+      await t.hand();
+      await t.until(() => t.combat().turnIndex === 1, "the wolf never finished");
+      return { x: t.token("wolf").x, guard: t.hp("guard"), mage: t.hp("mage"), asked: t.store.state.opportunityAttacks.length };
+    };
+    const held = await round(false);
+    expect(held).toMatchObject({ x: 200, mage: 30, asked: 0 });
+    expect(held.guard).toBeLessThan(30);
+    vi.restoreAllMocks();
+    // With that Reaction gone, the wolf goes where it was told.
+    const free = await round(true);
+    expect(free).toMatchObject({ guard: 30, asked: 0 });
+    expect(free.mage).toBeLessThan(30);
+  });
+
+  it("respects a longer reach, and disengages instead of running when it is caught", async () => {
+    const fallen = ["a", "b", "c", "d"].map((id, index): Piece => ({ id, at: [10 + index, 8], monster: "wolf", hp: 0 }));
+    const t = await table([{ id: "rat", at: [3, 4], monster: "giant-rat", hp: 2 }, { id: "hero", at: [1, 4] }, { id: "wolf", at: [18, 4], monster: "wolf" }, ...fallen], { d20: 2 });
+    const glaive = dnd5eSrdCompendiumEntry("glaive")!;
+    t.store.state.items.push(createTimestamped("itm", { campaignId, systemId, actorId: "hero", type: "item", name: glaive.name, data: { ...structuredClone(glaive.data), compendiumId: glaive.id, equipped: true, quantity: 1 } }) as never);
+    await t.hand();
+    await t.until(() => !t.combat().combatants.some((row) => row.id === "turn-rat"), "the rat never left");
+    // A walk of 30 feet, not a dash of 60.
+    expect(t.token("rat").x).toBeGreaterThan(3 * 50);
+    expect(Math.max(Math.abs(t.token("rat").x - 150), Math.abs(t.token("rat").y - 200))).toBeLessThanOrEqual(6 * 50);
+    expect(t.store.state.opportunityAttacks).toEqual([]);
+  });
+
+  it("rolls to keep a spell going when a breath weapon hurts whoever holds it", async () => {
+    const breathe = async (d20: number, hidden = false) => {
+      const t = await table([{ id: "dragon", at: [4, 4], monster: "red-dragon-wyrmling" }, { id: "mage", at: [5, 4], hp: 100, maxHp: 100 }], { d20 });
+      t.actor("mage").data.rulesEngine = { concentration: { rollId: "ward", sourceActorId: "mage", targetActorIds: [], startedAt: t.actor("mage").updatedAt } };
+      if (hidden) t.token("dragon").hidden = true;
+      await t.hand();
+      await t.until(() => t.combat().turnIndex === 1, "the dragon never finished");
+      expect(t.hp("mage")).toBeLessThan(100);
+      const checks = t.store.state.rolls.filter((row) => row.actorId === "mage" && /concentration/i.test(row.label ?? ""));
+      return { checks: checks.length, holding: Boolean((t.actor("mage").data.rulesEngine as Record<string, unknown>).concentration), said: t.store.state.chat.filter((row) => row.visibility === "public").map((row) => row.body).join("\n") };
+    };
+    const lost = await breathe(2);
+    expect(lost).toMatchObject({ checks: 1, holding: false });
+    expect(lost.said).toContain("dragon uses Fire Breath!");
+    vi.restoreAllMocks();
+    expect(await breathe(20)).toMatchObject({ checks: 1, holding: true });
+    vi.restoreAllMocks();
+    // Nobody is told about a dragon they can't see.
+    expect((await breathe(2, true)).said).not.toMatch(/dragon|Fire Breath/);
   });
 
   it("stops and says why when everyone is down", async () => {

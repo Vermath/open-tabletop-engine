@@ -168,3 +168,46 @@ test("a GM hands the monsters to the AI while starting a fight, and takes them b
     await table.end();
   }
 });
+
+test("another game's attack and damage are two presses, since its rules don't link them", async ({ browser, activeTestScene }) => {
+  const gm = await seat(browser, "gm");
+  const campaignUrl = tableApi + "/campaigns/camp_demo";
+  async function post<T>(url: string, data: object): Promise<T> {
+    const response = await gm.request.post(url, { headers: { "idempotency-key": randomUUID() }, data });
+    expect(response.ok(), url + " " + await response.text()).toBe(true);
+    return response.json() as Promise<T>;
+  }
+  const revision = async () => (await (await gm.request.get(campaignUrl)).json() as { updatedAt: string }).updatedAt;
+  const crew = async (name: string, vitality: number) => post<Actor>(campaignUrl + "/actors", {
+    expectedUpdatedAt: await revision(), systemId: "stellar-frontiers", type: "character", name,
+    data: { aptitudes: { combat: 20, tech: 1, pilot: 1, science: 0, charm: 0 }, hp: { current: vitality, max: vitality }, strain: { current: 0, max: 6 }, resources: {}, conditions: [] },
+  });
+  const nova = await crew("Nova", 20), raider = await crew("Raider", 30);
+  let combat: Combat | undefined;
+  try {
+    await post(`${campaignUrl}/systems/stellar-frontiers/actors/${nova.id}/compendium`, { entryId: "laser-carbine", expectedUpdatedAt: nova.updatedAt });
+    const at = { ownerUserIds: [], y: 250 };
+    const mine = await placeSceneToken(gm.request, activeTestScene.id, { ...at, name: "Nova", actorId: nova.id, disposition: "friendly", x: 100 });
+    const theirs = await placeSceneToken(gm.request, activeTestScene.id, { ...at, name: "Raider", actorId: raider.id, disposition: "hostile", x: 200 });
+    combat = await post<Combat>(campaignUrl + "/combats", { expectedUpdatedAt: await revision(), combatants: [mine, theirs].map((token, index) => ({ id: "turn-" + token.id, tokenId: token.id, actorId: token.actorId, name: token.name, initiative: 20 - index, defeated: false })) });
+    await gm.getByRole("button", { name: activeTestScene.name }).first().click();
+    const bar = dock(gm);
+    await expect(bar).toBeVisible({ timeout: 20_000 });
+    await bar.getByRole("button", { name: "Play this turn", exact: true }).click();
+    const rolled = (kind: string) => gm.waitForResponse((response) => response.url().endsWith(`/actors/${nova.id}/roll`) && String(response.request().postDataJSON().rollId).endsWith(kind));
+    const attack = rolled("-attack");
+    await bar.getByRole("button", { name: /^Laser Carbine/ }).click();
+    expect((await attack).status()).toBe(200);
+    const damage = rolled("-damage");
+    await bar.getByRole("button", { name: /^Roll damage/ }).click();
+    expect((await damage).status()).toBe(200);
+    await expect.poll(async () => ((await (await gm.request.get(tableApi + "/actors/" + raider.id)).json() as Actor).data.hp as { current: number }).current).toBeLessThan(30);
+  } finally {
+    const fight = (await (await gm.request.get(campaignUrl + "/combats")).json() as Combat[]).find((row) => row.id === combat?.id);
+    if (fight?.active) await gm.request.patch(`${tableApi}/combats/${fight.id}`, { headers: { "idempotency-key": randomUUID() }, data: { active: false, expectedUpdatedAt: fight.updatedAt } });
+    for (const { id } of [nova, raider]) {
+      const now = await (await gm.request.get(tableApi + "/actors/" + id)).json() as Actor;
+      await gm.request.delete(`${tableApi}/actors/${id}`, { headers: { "idempotency-key": randomUUID() }, params: { expectedUpdatedAt: now.updatedAt } });
+    }
+  }
+});
