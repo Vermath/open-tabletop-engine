@@ -314,6 +314,8 @@ export const routes = {
   combatStart: (campaignId: string) =>
     `/api/v1/campaigns/${pathPart(campaignId)}/combats/start`,
   combat: (combatId: string) => `/api/v1/combats/${pathPart(combatId)}`,
+  combatEndTurn: (combatId: string) => `/api/v1/combats/${pathPart(combatId)}/end-turn`,
+  combatMonsterPilot: (combatId: string) => `/api/v1/combats/${pathPart(combatId)}/monster-pilot`,
   combatant: (combatId: string, combatantId: string) =>
     `/api/v1/combats/${pathPart(combatId)}/combatants/${pathPart(combatantId)}`,
   combatAudit: (combatId: string) =>

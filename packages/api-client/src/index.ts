@@ -205,6 +205,7 @@ import type {
   TokenFaceSet,
   BoardArtInput,
   BoardArtResult,
+  MonsterPilotStyle,
   TokenMoveBatchRequest,
   TokenMoveBatchResult,
   User,
@@ -1179,6 +1180,14 @@ export interface BootstrapStatus {
 export interface BootstrapOwnerInfo extends SessionLoginInfo {
   campaign: Campaign;
   scene: Scene;
+}
+
+export interface ActorArtResult {
+  actor: Actor;
+  /** The new picture, when one was uploaded. */
+  asset?: MapAsset;
+  /** How many of the character's tokens changed. */
+  tokenCount: number;
 }
 
 export interface CombatActionMutationResult {
@@ -3883,6 +3892,23 @@ export class OpenTabletopClient {
     return this.requestRaw("POST", path, body, headers);
   }
 
+  /** Uploads a character's picture for the sheet and its tokens. */
+  async uploadActorArt(
+    actorId: string,
+    body: BodyInit,
+    options: { contentType: string; idempotencyKey: string },
+  ): Promise<ActorArtResult> {
+    return this.requestRaw("POST", routes.actorArt(actorId), body, {
+      "content-type": options.contentType,
+      "Idempotency-Key": options.idempotencyKey,
+    });
+  }
+
+  /** Gives a character a picture already in the campaign, or removes it with null. */
+  async setActorArt(actorId: string, imageAssetId: string | null, idempotencyKey: string): Promise<ActorArtResult> {
+    return this.put(routes.actorArt(actorId), { imageAssetId }, { "Idempotency-Key": idempotencyKey });
+  }
+
   async updateAsset(
     assetId: string,
     input: {
@@ -4604,6 +4630,20 @@ export class OpenTabletopClient {
     return this.patch(routes.combat(combatId), input, {
       "Idempotency-Key": idempotencyKey,
     });
+  }
+
+  /** Ends the named combatant's turn, as its player or the GM. Refused if the turn already moved on. */
+  async endCombatTurn(combatId: string, expectedCombatantId: string, idempotencyKey: string): Promise<Combat> {
+    return this.post(routes.combatEndTurn(combatId), { expectedCombatantId }, { "Idempotency-Key": idempotencyKey });
+  }
+
+  /** Hands the monsters to the server, or takes them back. */
+  async setMonsterPilot(
+    combatId: string,
+    input: { enabled: boolean; style?: MonsterPilotStyle },
+    idempotencyKey: string,
+  ): Promise<Combat> {
+    return this.post(routes.combatMonsterPilot(combatId), input, { "Idempotency-Key": idempotencyKey });
   }
 
   async rollNpcInitiative(
