@@ -144,7 +144,10 @@ test("a summoned pack belongs to its caster's player, carries its danger along a
   await expect(art(player, "conjure-animals")).toHaveCount(1);
   await expect(gm.getByRole("button", { name: "Watched areas · 1" })).toBeVisible();
   await pack.click();
-  for (let i = 0; i < 2; i++) await pack.press("ArrowRight");
+  // The map takes the next step once the last one is saved.
+  await pack.press("ArrowRight");
+  await expect(player.getByRole("status").filter({ hasText: "Spectral pack moved" })).toHaveCount(1);
+  await pack.press("ArrowRight");
   await expect(gm.getByRole("button", { name: "Area saves · 1" })).toBeVisible();
   if (process.env.OTTE_E2E_EVIDENCE) await player.screenshot({ path: info.outputPath("pack.png") });
 

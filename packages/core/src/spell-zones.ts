@@ -17,6 +17,8 @@ export interface SpellZoneRule {
   /** Touching a finished Wall of Fire allows no save. */
   automatic?: true;
   terrain?: true;
+  /** Every arrival asks, and so does ending the turn. Most areas ask a creature only once per turn. */
+  everyTime?: true;
   follows?: "caster" | "summon";
   /** The caster picks who is left alone. Their own side is the usual choice. */
   sparesAllies?: true;
@@ -55,7 +57,7 @@ const staying: Record<string, StayingSpell> = {
   "grease": {
     level: 1, range: "60 ft", area: "10-foot square", ability: "dexterity",
     profile: { shape: "cube", length: 10, range: 60, height: 0, condition: "prone",
-      zone: { rounds: minute, concentration: false, triggers: ["entry", "end"], terrain: true } },
+      zone: { rounds: minute, concentration: false, triggers: ["entry", "end"], terrain: true, everyTime: true } },
   },
   "spirit-guardians": {
     level: 3, range: "self", area: "15-foot emanation", ability: "wisdom", damage: "3d8",

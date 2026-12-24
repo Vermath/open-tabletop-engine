@@ -65,7 +65,7 @@ export function startSpellZone(
     source: { kind: "spell" as const, casterId: caster.id, itemId: spell.id, level: review.level, castRound: combat.round,
       expiresAtRound: combat.round + rule.rounds, shared: !casterToken.hidden && (casterToken.layer ?? "player") === "player" },
     sourceStamp, mapStamp: zoneMapStamp(scene), pending: [],
-    seen: result.impacts.map(row => ({ round: combat.round, turn: turn.id, actorId: row.actorId })),
+    seen: rule.everyTime ? [] : result.impacts.map(row => ({ round: combat.round, turn: turn.id, actorId: row.actorId })),
   });
   saveZoneUndo(zone, combat, mutation);
   putZone(store, zone);
@@ -85,9 +85,12 @@ export function enqueueZone(
   store: StateStore, zone: StoredCombatZone, tick: Turn, cause: StoredZoneTrigger["cause"], hits: CombatZoneHit[],
 ) {
   if (!hits.length) return;
-  const seen = new Set(zone.seen.filter(row => row.round === tick.round && row.turn === tick.turn).map(row => row.actorId));
+  const rule = zone.spell && spellZoneRule(zone.spell.id);
+  // A turn still ends only once, even if the GM steps back and forward again.
+  const once = !rule?.everyTime || cause === "end";
+  const seen = new Set(!once ? [] : zone.seen.filter(row => row.round === tick.round && row.turn === tick.turn).map(row => row.actorId));
   const targets: CombatZoneHit[] = [];
-  const lasts = zone.spell && spellZoneRule(zone.spell.id)?.concentration;
+  const lasts = rule?.concentration;
   for (const hit of hits) {
     if (seen.has(hit.actorId)) continue;
     const actor = store.state.actors.find(row => row.id === hit.actorId && row.campaignId === zone.campaignId);
@@ -107,7 +110,7 @@ export function enqueueZone(
   } else {
     zone.pending.push({ id: createId("contact"), round: tick.round, cause, targets });
     zone.seen = zone.seen.filter(row => row.round === tick.round && row.turn === tick.turn);
-    for (const target of targets) zone.seen.push({ ...tick, actorId: target.actorId });
+    if (once) for (const target of targets) zone.seen.push({ ...tick, actorId: target.actorId });
   }
   zone.updatedAt = nextRevisionTimestamp(zone.updatedAt);
 }

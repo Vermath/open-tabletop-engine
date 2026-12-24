@@ -354,6 +354,29 @@ describe("areas that stay on the map", () => {
     expect(t.state.combatZones).toEqual([]);
   });
 
+  it("asks again when a turn ends in Grease, even after a save on the way in", async () => {
+    const t = await fight();
+    for (const token of t.state.tokens) if (token.id !== t.origin.id && token.id !== t.guard.token.id) token.x = 1100;
+    await t.cast("grease", { point: { x: 600, y: 350 } });
+    await t.success(gm, roll(await t.pending(), { note: "Nobody inside" }, true));
+    await t.advance();
+    const causes = () => t.zone().pending.map(({ cause }) => cause);
+    const [out, inside] = [t.guard.token.x, 600];
+    const safe = { note: "Dice", targets: [{ actorId: "guard", save: "success" as const }] };
+    await t.walk(t.guard.token, inside);
+    expect(causes()).toEqual(["entry"]);
+    await t.settle(safe);
+    // Out and back in is another entry.
+    await t.walk(t.guard.token, out);
+    await t.walk(t.guard.token, inside);
+    expect(causes()).toEqual(["entry"]);
+    await t.settle(safe);
+    await t.advance();
+    expect(causes()).toEqual(["end"]);
+    await t.settle({ note: "Dice", targets: [{ actorId: "guard", save: "failure" }] });
+    expect(conditions(t.guard.actor)).toEqual(["prone"]);
+  });
+
   it("carries Spirit Guardians along, spares friends and asks once per turn", async () => {
     const t = await fight("Cleric");
     t.protectedTarget.token.disposition = "friendly";
