@@ -3,7 +3,7 @@ import {
 } from "@open-tabletop/core";
 import type { FastifyInstance } from "fastify";
 import { canReadActorPrivateData, canUpdateActorForUser } from "./campaign-record-access.js";
-import type { CampaignRouteDependencies, CurrentUserId } from "./campaign-route-types.js";
+import type { CampaignRouteDependencies, CurrentUserId, MomentRouteDependencies } from "./campaign-route-types.js";
 import { liveOpportunity, opportunitiesForUser, opportunitySeat, ownsOpportunity } from "./opportunity-access.js";
 import { commitOpportunity } from "./opportunity-commit.js";
 import { changedOpportunity, opportunityContext, OpportunityError, type OpportunityChecks } from "./opportunity-context.js";
@@ -15,7 +15,7 @@ import { opaqueHeaderText } from "./route-input.js";
 import { appendServerAuditLog } from "./server-audit.js";
 import { suspended } from "./table-rules.js";
 
-interface Dependencies extends CampaignRouteDependencies, Pick<OpportunityChecks, "canMoveToken" | "movementContextForUser"> {
+interface Dependencies extends CampaignRouteDependencies, MomentRouteDependencies, Pick<OpportunityChecks, "canMoveToken" | "movementContextForUser"> {
   currentUserId: CurrentUserId;
   sightForRequest(): Pick<OpportunityChecks, "sight" | "visible">;
 }

@@ -6,7 +6,8 @@ import type { AreaResolution } from "./area-spell-resolution.js";
 import { canReadSceneRecord } from "./campaign-record-access.js";
 import { commitAreaRoots } from "./area-spell-record.js";
 import { startMoonbeam } from "./combat-zone-observation.js";
-import type { CampaignRouteDependencies } from "./campaign-route-types.js";
+import type { CampaignRouteDependencies, MomentRouteDependencies } from "./campaign-route-types.js";
+import { areaMoment } from "./map-moments.js";
 import { dndRulesMutationUndoDescriptor } from "./recent-history.js";
 import { appendServerAuditLog } from "./server-audit.js";
 import type { StateStore } from "./store.js";
@@ -74,13 +75,17 @@ function messages(
 /** All permissions and revisions have already been rechecked. Use the same
  * exact inverse as a prepared action for caster, reactors and recipients. */
 export function commitAreaSpell(
-  runtime: Pick<CampaignRouteDependencies, "store" | "broadcast">, userId: string, entry: StoredAreaSpell,
+  runtime: Pick<CampaignRouteDependencies, "store" | "broadcast"> & MomentRouteDependencies, userId: string, entry: StoredAreaSpell,
   context: AreaSpellContext, resolution: AreaResolution, visible: SpellVisibility,
 ): AreaSpellReceipt {
   const { store, broadcast } = runtime;
   const { campaignId, id } = entry;
   const { result, costs, used } = resolution;
   const notes = messages(store, userId, entry, context, resolution, visible);
+  runtime.showMoment(areaMoment({
+    campaignId, sceneId: entry.review.aim.sceneId, casterTokenId: entry.review.aim.casterTokenId,
+    profile: context.profile, targets: entry.review.targets, result, footprints: context.footprints,
+  }));
   const mutation = commitAreaRoots(runtime, userId, entry, context, resolution);
   if (mutation && context.profile.id === "moonbeam") startMoonbeam(store, context, result, mutation);
   store.state.chat.push(...notes);

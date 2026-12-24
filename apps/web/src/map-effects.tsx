@@ -1,21 +1,30 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
-import { castFitsScene, type MapCast, type Scene, type VisionPoint } from "@open-tabletop/core";
+import { castFitsScene, momentImpactMs, type Scene, type VisionPoint } from "@open-tabletop/core";
 import { SharedSpotlight } from "./map-views.js";
 import { scenePointFromClient } from "./board-geometry.js";
+import { momentDurationMs, paintMoment } from "./moment-painter.js";
 import { castColors, castSeed, paintSpell } from "./spell-painter.js";
 import type { Aim, TableSignals } from "./table-signals.js";
 
 type Board = Pick<Scene, "id" | "width" | "height" | "gridSize">;
-interface Cast { signal: MapCast; seed: number; start: number }
+interface Drawing {
+  name: string;
+  start: number;
+  duration: number;
+  /** The moment to hold when motion is reduced. */
+  held: number;
+  paint(ctx: CanvasRenderingContext2D, ms: number, size: number): void;
+}
+const castMs = 1450, stillMs = 2000;
 
 function subscribeToCasts(table: TableSignals, canvas: HTMLCanvasElement, board: Board, still: boolean) {
-  const duration = still ? 2000 : 1450;
-  let casts: Cast[] = [];
+  let drawings: Drawing[] = [];
   let frame: number | undefined;
   let timeout: number | undefined;
+  const lasts = ({ duration }: Drawing) => still ? stillMs : duration;
   function clear() {
-    casts = [];
+    drawings = [];
     if (frame !== undefined) cancelAnimationFrame(frame);
     if (timeout !== undefined) window.clearTimeout(timeout);
     frame = timeout = undefined;
@@ -25,8 +34,8 @@ function subscribeToCasts(table: TableSignals, canvas: HTMLCanvasElement, board:
   function draw() {
     frame = undefined;
     const now = performance.now();
-    casts = casts.filter(({ start }) => now - start < duration);
-    const last = casts.at(-1);
+    drawings = drawings.filter((row) => now - row.start < lasts(row));
+    const last = drawings.at(-1);
     if (!last || document.hidden || !canvas.clientWidth || !canvas.clientHeight) return clear();
     const scale = Math.min(2, window.devicePixelRatio || 1, 2048 / Math.max(canvas.clientWidth, canvas.clientHeight));
     const width = Math.max(1, Math.round(canvas.clientWidth * scale));
@@ -39,25 +48,38 @@ function subscribeToCasts(table: TableSignals, canvas: HTMLCanvasElement, board:
     ctx.clearRect(0, 0, board.width, board.height);
     const pixel = board.width / canvas.clientWidth;
     const size = Math.min(102 * pixel, Math.max(36 * pixel, board.gridSize * 1.5));
-    for (const { signal, seed, start } of casts) {
-      paintSpell(ctx, signal, seed, still ? .55 : (now - start) / duration, size);
-    }
-    canvas.dataset.cast = last.signal.effect;
+    for (const row of drawings) row.paint(ctx, still ? row.held : now - row.start, size);
+    canvas.dataset.cast = last.name;
     if (!still) frame = requestAnimationFrame(draw);
     else {
       if (timeout !== undefined) window.clearTimeout(timeout);
-      timeout = window.setTimeout(draw, Math.ceil(duration + casts[0]!.start - now));
+      timeout = window.setTimeout(draw, Math.ceil(stillMs + drawings[0]!.start - now));
     }
   }
-  const unsubscribe = table.subscribe((event) => {
-    if (!event) return clear();
-    if (event.signal.kind !== "effect" || !castFitsScene(event.signal, board)) return;
-    casts = [...casts.slice(-3), { signal: event.signal, seed: castSeed(event.id), start: performance.now() }];
+  function add(drawing: Omit<Drawing, "start">, limit: number) {
+    drawings = [...drawings.slice(1 - limit), { ...drawing, start: performance.now() }];
     if (frame === undefined) draw();
-  });
+  }
+  const stops = [
+    table.subscribe((event) => {
+      if (!event) return clear();
+      const { signal, id } = event;
+      if (signal.kind !== "effect" || !castFitsScene(signal, board)) return;
+      const seed = castSeed(id);
+      add({ name: signal.effect, duration: castMs, held: castMs * .55, paint: (ctx, ms, size) => paintSpell(ctx, signal, seed, ms / castMs, size) }, 4);
+    }),
+    table.subscribeMoments(({ id, moment }) => {
+      if (moment.sceneId !== board.id) return;
+      const seed = castSeed(id);
+      add({
+        name: moment.look, duration: momentDurationMs(moment), held: momentImpactMs(moment) + 260,
+        paint: (ctx, ms) => paintMoment(ctx, moment, seed, ms, Math.max(1, board.gridSize)),
+      }, 8);
+    }),
+  ];
   document.addEventListener("visibilitychange", clear);
   return () => {
-    unsubscribe();
+    for (const stop of stops) stop();
     document.removeEventListener("visibilitychange", clear);
     clear();
   };

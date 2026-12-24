@@ -11,6 +11,7 @@ import { directedSpellTargets, singleSpellSaveTarget, type ShieldReaction } from
 import type { CreatureSight } from "./creature-sight.js";
 import { concentrationOn, roomForZone } from "./combat-zone-state.js";
 import { canReadSceneRecord } from "./campaign-record-access.js";
+import type { Footprint } from "./map-moments.js";
 import { dndCharacterIsApproved } from "./dnd-character-review.js";
 import { isRecord } from "./route-input.js";
 import { hashStableJson } from "./stable-json.js";
@@ -154,6 +155,7 @@ export function prepareAreaSpell(store: StateStore, seat: CampaignMember, aim: A
   const map = directed ? { ...directed, targets: [] } : profile.singleSave ? singleSpellSaveTarget(allocation)
     : areaSpellMap(scene, casterToken, profile, aim.point, tokens, aim.morePoints);
   if (!map) throw new AreaSpellError("Aim away from the caster to set a direction.");
+  const footprints: Footprint[] = "footprints" in map && Array.isArray(map.footprints) ? map.footprints : [];
   const obscured = map.obscured || (profile.shape !== "targets" && profile.range > 0 && points.some(center => !sight(scene, casterToken, center).visible));
   const review: AreaSpellReview = {
     aim, casterId: caster.id, level: use.level, damageType: profile.damageType,
@@ -199,7 +201,7 @@ export function prepareAreaSpell(store: StateStore, seat: CampaignMember, aim: A
     review.counters.push({ actorId: actor.id, slots: reactor.slots, dc: reactor.action.dc, player: !!reactor.participant, invited: false });
   }
   const revision = dependencyRevision(actors, inventory, new Set([caster.id, ...hit, ...reactors.keys()]), review, options, combat);
-  return { actors, inventory, caster, spell, profile, action, use, potent, combat, reactors, defenders, options, revision, review };
+  return { actors, inventory, caster, spell, profile, action, use, potent, combat, reactors, defenders, options, revision, review, footprints };
 }
 
 export function currentSpellContext(store: StateStore, pending: StoredAreaSpell, visible: SpellVisibility, sight: CreatureSight, now: string) {

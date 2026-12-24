@@ -12,6 +12,7 @@ export * from "./door-visibility.js";
 export * from "./foundry-world.js";
 export * from "./ids.js";
 export * from "./map-ambience.js";
+export * from "./map-moments.js";
 export * from "./movement-geometry.js";
 export * from "./movement-group.js";
 export * from "./movement-planner.js";

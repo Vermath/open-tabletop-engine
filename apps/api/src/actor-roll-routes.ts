@@ -4,7 +4,7 @@ import {
   nowIso,
 } from "@open-tabletop/core";
 import {
-  DND_5E_SRD_DEATH_SAVE_ROLL_ID, DND_5E_SRD_SYSTEM_ID, DND_5E_SRD_TACTICAL_MIND_ROLL_ID, dnd5eSrdActionKind,
+  DND_5E_SRD_DEATH_SAVE_ROLL_ID, DND_5E_SRD_SYSTEM_ID, DND_5E_SRD_TACTICAL_MIND_ROLL_ID, dnd5eSrdActionItem, dnd5eSrdActionKind,
   dnd5eSrdDeathSaveChatSuffix, type Dnd5eSrdTacticalMindCheck, dndControlledCreatureActionHandoff,
   dndControlledCreatureHandoffWithPreparation, parseDnd5eSrdActorManagedData, parseDnd5eSrdItemManagedData, resolveDnd5eSrdAction,
   resolveDnd5eSrdConcentrationDamage, synchronizeDnd5eSrdActorCombatState, type SystemActionUseResult,
@@ -33,6 +33,7 @@ import {
 import { declarativeRuntimeForActor, isDeclarativeSystem } from "./declarative-system-host.js";
 import { rollFormulaWithFairness } from "./fair-dice.js";
 import { heldDice, heldDiceConflict, spendHeldDice } from "./held-dice.js";
+import { actionMoment, momentViewers, type ShowMoment } from "./map-moments.js";
 import {
   createPendingCombatAction, dnd5eSrdCriticalOutcomesForCombatAction, strikeEquipmentRevision, type SystemRollEffectResult,
 } from "./pending-combat-action.js";
@@ -64,12 +65,13 @@ import { describeWeaponTargeting, resolveWeaponTargeting } from "./weapon-target
 export interface ActorRollRouteDependencies {
   store: StateStore;
   broadcast: (event: EngineEvent, options?: EngineEventDispatchOptions) => void;
+  showMoment: ShowMoment;
   sightForRequest: () => { sight: ReturnType<typeof createCreatureSight>; visible: RulesTokenVisibility };
 }
 
 export function registerActorRollRoutes(
   app: FastifyInstance,
-  { store, broadcast, sightForRequest }: ActorRollRouteDependencies,
+  { store, broadcast, showMoment, sightForRequest }: ActorRollRouteDependencies,
 ): void {
   app.post<{ Params: { campaignId: string; systemId: string; actorId: string }; Body: SystemActorRollBody }>("/api/v1/campaigns/:campaignId/systems/:systemId/actors/:actorId/roll", async (request, reply) => {
     const canReadActor = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "actor.read");
@@ -489,6 +491,12 @@ export function registerActorRollRoutes(
       const resolutionContinuationId = normalizeNonEmptyString(resolution.action.metadata.continuationId);
       const resolutionCriticalOutcomes = dnd5eSrdCriticalOutcomesForCombatAction(resolution.action.metadata.criticalOutcomes);
       store.state.auditLogs.push(createTimestamped("audit", { campaignId: request.params.campaignId, actorUserId: userId, actorType: "user" as const, action: "system.actor.roll", targetType: "actor", targetId: actor.id, after: { systemId: actor.systemId, actorId: actor.id, rollId: rollDefinition.id, label: rollDefinition.label, actorType: actor.type, consumeResources: Boolean(actionBody.consumeResources), applyEffect: effectRequested, hasUsage: Boolean(resolution.usage), hasEffect: Boolean(effect), hasResolution: true, commitMode: resolution.commitMode, targetActorIds: targetActorIdsForResolution, ...(strike ? { strike: true } : {}), ...(actionBody.sneakAttackEligible !== undefined ? { sneakAttackEligible: actionBody.sneakAttackEligible } : {}), ...(resolutionContinuationId ? { continuationId: resolutionContinuationId } : {}), ...(resolutionCriticalOutcomes.length > 0 ? { criticalOutcomes: resolutionCriticalOutcomes } : {}), ...(resolution.tacticalMind ? { tacticalMind: resolution.tacticalMind } : {}), ...(resolution.weaponMastery ? { weaponMastery: resolution.weaponMastery } : {}), ...(resolution.deathSave ? { deathSave: resolution.deathSave } : {}), ...(calculationOverrideAudit ? { calculationOverride: calculationOverrideAudit.data } : {}), ...(isRecord(actionBody.saveOutcomes) && Object.keys(actionBody.saveOutcomes).length > 0 ? { manualSaves: actionBody.saveOutcomes } : {}), ...(actionBody.rechargeCheck !== undefined ? { manualRecharge: actionBody.rechargeCheck } : {}), ...(preparedAction ? { preparedPreviewKey: preparedAction.preparedPreviewKey } : {}), ...(rulesMutationId ? { rulesMutationId } : {}) } }));
+      if (preparedAction) showMoment(actionMoment(store, {
+        campaignId: actor.campaignId, source: actor, targetActorIds: targetActorIdsForResolution, resolution,
+        item: dnd5eSrdActionItem(actor, items, resolution.rollId),
+        sourceTokenId: actionBody.weaponTargeting?.sourceTokenId, targetTokenId: actionBody.weaponTargeting?.targetTokenId,
+        viewers: momentViewers(store, actor.campaignId, userId, actionBody.visibility),
+      }));
       if (preparedAction && rolls[0]) dispatchResolvedAction({ store, broadcast }, {
         source: actor, eventId: rulesMutationId ?? rolls[0].id, targetActorIds: targetActorIdsForResolution, resolution,
       });
@@ -592,6 +600,17 @@ export function registerActorRollRoutes(
       campaignId: actor.campaignId, sourceActorId: actor.id, targetActorIds: targetActorIdsForResolution,
       eventId: roll.id, event: "actionUsed", rollId: rollDefinition.id, label: rollDefinition.label,
     });
+    if (attack.length || effects.length) showMoment(actionMoment(store, {
+      campaignId: actor.campaignId, source: actor, targetActorIds: targetActorIdsForResolution, item: dnd5eSrdActionItem(actor, items, rollDefinition.id),
+      resolution: {
+        effects,
+        action: { label: rollDefinition.label, kind: "action", metadata: {
+          ...rollDefinition.metadata,
+          ...(attack.length > 0 && { effectKind: "attack", criticalOutcomes: attack.map(({ targetActorId, hit }) => ({ targetActorId, outcome: hit ? "hit" : "miss" })) }),
+        } },
+      },
+      viewers: momentViewers(store, actor.campaignId, userId, actionBody.visibility),
+    }));
     store.save();
     for (const actorId of actorsToBroadcast) {
       const updatedActor = store.state.actors.find((item) => item.id === actorId && item.campaignId === request.params.campaignId);

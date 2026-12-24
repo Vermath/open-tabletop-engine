@@ -9,7 +9,7 @@ import { commitAreaSpell } from "./area-spell-commit.js";
 import { changedSpell, currentSpellContext, prepareAreaSpell } from "./area-spell-context.js";
 import { resolveAreaSpell } from "./area-spell-resolution.js";
 import { canReadActorPrivateData, canUpdateActorForUser } from "./campaign-record-access.js";
-import type { CampaignRouteDependencies, CurrentUserId } from "./campaign-route-types.js";
+import type { CampaignRouteDependencies, CurrentUserId, MomentRouteDependencies } from "./campaign-route-types.js";
 import type { CreatureSight } from "./creature-sight.js";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
 import { holdWithdrawnDice, spendActorDice } from "./held-dice.js";
@@ -17,7 +17,7 @@ import { badRequest, conflict, forbidden, notFound } from "./route-errors.js";
 import { opaqueHeaderText } from "./route-input.js";
 import { suspended } from "./table-rules.js";
 
-interface Dependencies extends CampaignRouteDependencies {
+interface Dependencies extends CampaignRouteDependencies, MomentRouteDependencies {
   currentUserId: CurrentUserId;
   sightForRequest(): { sight: CreatureSight; visible: SpellVisibility };
 }

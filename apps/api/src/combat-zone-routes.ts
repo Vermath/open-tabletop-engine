@@ -4,10 +4,11 @@ import type { FastifyInstance } from "fastify";
 import { AreaSpellError } from "./area-spell-actions.js";
 import { commitAreaRoots } from "./area-spell-record.js";
 import { canReadSceneRecord, canUpdateActorForUser } from "./campaign-record-access.js";
-import type { CampaignRouteDependencies, CurrentUserId } from "./campaign-route-types.js";
+import type { CampaignRouteDependencies, CurrentUserId, MomentRouteDependencies } from "./campaign-route-types.js";
 import { shiftBeam, watchHazard } from "./combat-zone-actions.js";
 import { changedArea, resolveContact } from "./combat-zone-resolution.js";
 import { activeZone, managesZones, observeZones, putZone, saveZoneUndo } from "./combat-zone-state.js";
+import { zoneMoment } from "./map-moments.js";
 import { dndRulesMutationUndoDescriptor } from "./recent-history.js";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
 import { badRequest, conflict, forbidden, notFound } from "./route-errors.js";
@@ -16,7 +17,7 @@ import { appendServerAuditLog } from "./server-audit.js";
 import { dispatchAreaImpact } from "./table-rule-actions.js";
 import { suspended } from "./table-rules.js";
 
-interface Dependencies extends CampaignRouteDependencies { currentUserId: CurrentUserId }
+interface Dependencies extends CampaignRouteDependencies, MomentRouteDependencies { currentUserId: CurrentUserId }
 
 export function registerCombatZoneRoutes(app: FastifyInstance, runtime: Dependencies) {
   const { store, requireCampaignPermission, currentUserId } = runtime;
@@ -104,6 +105,7 @@ export function registerCombatZoneRoutes(app: FastifyInstance, runtime: Dependen
       zone.pending = zone.pending.filter(row => row !== event);
       const mutation = commitAreaRoots(runtime, userId, { id: event.id, campaignId }, context, outcome);
       saveZoneUndo(zone, combat, mutation, current);
+      runtime.showMoment(zoneMoment(zone, event.targets, result));
       if (zone.source.kind === "moonbeam") dispatchAreaImpact(runtime, {
         campaignId, sourceActorId: zone.source.casterId, impacts: result.impacts, itemId: zone.source.itemId,
         rollId: "spell-" + zone.source.itemId + "-damage", label: zone.label, eventId: mutation?.id ?? event.id,

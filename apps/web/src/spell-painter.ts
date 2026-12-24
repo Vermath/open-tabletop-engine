@@ -10,12 +10,12 @@ export const castColors = {
   void: ["#8226d9", "#ed96ff", "#fff3fc"],
 } satisfies Record<MapEffect, [string, string, string]>;
 
-const tau = 2 * Math.PI;
-const clamp = (x: number) => Math.max(0, Math.min(1, x));
-const ease = (x: number) => 1 - (1 - x) ** 3;
-type Brush = CanvasRenderingContext2D;
+export const tau = 2 * Math.PI;
+export const clamp = (x: number) => Math.max(0, Math.min(1, x));
+export const ease = (x: number) => 1 - (1 - x) ** 3;
+export type Brush = CanvasRenderingContext2D;
 
-function light(ctx: Brush, x: number, y: number, radius: number, color: string, alpha: number) {
+export function light(ctx: Brush, x: number, y: number, radius: number, color: string, alpha: number) {
   const gradient = ctx.createRadialGradient(x, y, 0, x, y, radius);
   gradient.addColorStop(0, color);
   gradient.addColorStop(1, color + "00");
@@ -24,7 +24,7 @@ function light(ctx: Brush, x: number, y: number, radius: number, color: string, 
   ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
 }
 
-function circle(ctx: Brush, x: number, y: number, radius: number, color: string, alpha: number, width = 0) {
+export function circle(ctx: Brush, x: number, y: number, radius: number, color: string, alpha: number, width = 0) {
   ctx.globalAlpha = clamp(alpha);
   ctx.beginPath();
   ctx.arc(x, y, radius, 0, tau);
@@ -44,7 +44,15 @@ export function castSeed(id: string) {
   return seed;
 }
 
-function lightning(ctx: Brush, start: VisionPoint, end: VisionPoint, spread: number, amount: number, random: () => number) {
+/** The same seed always gives the same numbers, so every screen draws the same shape. */
+export function seeded(seed: number) {
+  return () => {
+    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+}
+
+export function lightning(ctx: Brush, start: VisionPoint, end: VisionPoint, spread: number, amount: number, random: () => number) {
   const dx = end.x - start.x, dy = end.y - start.y;
   const [base, fine, white] = castColors.lightning;
   const count = 18;
@@ -79,10 +87,7 @@ function lightning(ctx: Brush, start: VisionPoint, end: VisionPoint, spread: num
 export function paintSpell(ctx: Brush, cast: MapCast, seed: number, progress: number, size: number) {
   const { effect, from, to } = cast;
   const [base, fine, white] = castColors[effect];
-  const random = () => {
-    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
-    return seed / 4294967296;
-  };
+  const random = seeded(seed);
   const dx = to.x - from.x, dy = to.y - from.y;
   const length = Math.hypot(dx, dy);
   const flight = length < 1 ? 0 : effect === "lightning" ? .12 : .32;

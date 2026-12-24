@@ -114,6 +114,8 @@ export interface MutationEventScope {
   request?: FastifyRequest;
   active: boolean;
   events: BufferedEngineEvent[];
+  /** Map animations. Shown just ahead of the committed events, and lost with a discarded change. */
+  moments: Array<() => void>;
   manual: PreparedCampaignWebhookDispatch[];
   fork(): MutationEventScope;
   prepare(): void;

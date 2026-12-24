@@ -187,6 +187,11 @@ export function mapCastAudience(store: StateStore, campaignId: string, cast: Map
   };
 }
 
+/** A GM sees the whole map. Anyone else needs light, sight and an uncovered spot. */
+export function isScenePositionVisibleToUser(store: StateStore, userId: string, scene: Scene, center: VisionPoint, cache?: TokenVisibilityCache) {
+  return canReadHiddenTokens(store, userId, scene.campaignId) || isScenePositionVisible(store, userId, scene, center, cache);
+}
+
 function isScenePositionVisible(store: StateStore, userId: string, scene: Scene, center: VisionPoint, cache?: TokenVisibilityCache, sceneTokens?: Token[]) {
   const visibility = sceneVisibilityForCache(store, scene, cache);
   if ("overBudget" in visibility) return false;

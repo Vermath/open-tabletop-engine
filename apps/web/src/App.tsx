@@ -156,6 +156,7 @@ import { useAiSignIn } from "./ai-sign-in.js";
 import { activityTracesFromEvents, aiAgentToolProgressText, appendAiAgentActivity, appendReasoningDelta, codexAuthPromptFromError, completedReasoningTraces, isAbortError, isProposalNotFoundError, isSessionAuthError, reasoningTracesFromEvents, sceneIdToOpenAfterProposalApply, upsertAiAgentMessage, type AiAgentMessage, type AiAgentProviderEvent, type AiAgentRealtimeEvent, type CodexAuthStart } from "./ai-agent-event-utils.js";
 import { aiAgentReadinessPresentation, useAiStudioReadiness, type AiStudioReadiness } from "./ai-readiness.js";
 import { InitiativeStrip } from "./initiative-strip.js";
+import { useMomentSounds } from "./moment-sounds.js";
 import { TurnBanner } from "./turn-banner.js";
 import { InspectorResizeHandle, useInspectorWidth } from "./inspector-resize.js";
 import { RailResizeHandle, RailToggle, useRailLayout } from "./rail-layout.js";
@@ -1242,6 +1243,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     handleBoardCaptureEvent: handleBoardCaptureRealtimeEvent, applyRealtimeEvent
   });
   const sessionPulseStatus = realtimeUiLabel(realtimeUiState);
+  useMomentSounds(tableSignals, selectedScene?.id, playInterfaceCue);
 
   const { adminPanel, adminSynced, registryRevision, clearAdminState, clearAdminSnapshot } = useWorkspaceAdmin({
     snapshot, snapshotRef, setSnapshot, requests, realtimeSelectionRef, refresh, invalidateInFlightRefreshes,

@@ -1,0 +1,86 @@
+import { Socket } from "node:net";
+import { createTimestamped, type LiveMapMoment, type Token } from "@open-tabletop/core";
+import type { FastifyInstance } from "fastify";
+import { afterEach, describe, expect, it } from "vitest";
+import { apply, roll, table } from "./fixtures/area-spells.js";
+import { duel, gm, player } from "./fixtures/strike-duel.js";
+import { wsUpgradeContext } from "./fixtures/websocket-upgrade.js";
+
+const close: Array<() => void> = [];
+afterEach(() => { while (close.length) close.pop()!(); });
+
+async function watch(app: FastifyInstance, userId: string) {
+  await app.ready();
+  const socket = new Socket();
+  const client = await app.injectWS("/api/v1/realtime?campaignId=camp_demo&userId=" + userId, wsUpgradeContext(socket));
+  close.push(() => { client.terminate(); socket.destroy(); });
+  const seen: LiveMapMoment[] = [];
+  client.on("message", (raw: unknown) => {
+    const message = JSON.parse(String(raw));
+    if (message.channel === "table.moment") seen.push(message);
+  });
+  return seen;
+}
+
+describe("spells and attacks on the map", () => {
+  it("shows a blast only once it is applied, and only the creatures each viewer can see", async () => {
+    const game = await table();
+    const [host, member] = [await watch(game.app, gm), await watch(game.app, player)];
+    const cast = await game.start();
+    await game.success(gm, roll(cast));
+    expect(host).toEqual([]);
+    const before = structuredClone({ guard: game.guard.token, caster: game.origin });
+    await game.success(gm, apply(await game.pending()));
+    await expect.poll(() => [host.length, member.length]).toEqual([1, 1]);
+    const at = ({ x, y, width, height }: Token) => ({ x: x + width / 2, y: y + height / 2 });
+    const [all, partial] = [host[0]!.moment, member[0]!.moment];
+    expect(all).toMatchObject({ kind: "burst", look: "fire", sceneId: game.scene.id, from: at(before.caster), areas: [{ shape: "circle" }] });
+    expect(all.marks.map((row) => row.at)).toContainEqual(at(game.hidden.token));
+    expect(partial.marks.map((row) => row.at)).toContainEqual(at(before.guard));
+    expect(partial.marks.map((row) => row.at)).not.toContainEqual(at(game.hidden.token));
+    // Nobody learns names, rolls, saves or hit points from the animation.
+    expect(JSON.stringify(member)).not.toMatch(/act_secret|piece-|guard|save|hpAfter/i);
+    expect(partial.marks.every(({ result }) => result === "hit")).toBe(true);
+  });
+
+  async function fight(...rolls: number[]) {
+    const game = await duel(...rolls);
+    const { state } = game.store;
+    const scene = state.scenes[0]!;
+    scene.walls = [];
+    scene.fog = [];
+    scene.lights = [];
+    const model = state.tokens[0]!;
+    for (const [index, id] of ["hero", "foe"].entries()) {
+      state.tokens.push({ ...createTimestamped("tok", { ...model, name: id, actorId: id, x: 200 + index * scene.gridSize, y: 300, hidden: false }), id: "tok-" + id });
+    }
+    return { game, host: await watch(game.app, gm), member: await watch(game.app, player) };
+  }
+
+  it("swings when a hit is confirmed, never when it is only reviewed", async () => {
+    const { game, host, member } = await fight(15, 15);
+    expect((await game.review(player)).statusCode).toBe(200);
+    expect(host).toEqual([]);
+    const committed = await game.apply(player);
+    expect(committed.statusCode, committed.body).toBe(200);
+    const action = game.store.state.combats[0]!.actions?.find(({ status }) => status === "pending_gm");
+    if (action) {
+      expect(host).toEqual([]);
+      expect((await game.confirm(action)).statusCode).toBe(200);
+    }
+    await expect.poll(() => [host.length, member.length]).toEqual([1, 1]);
+    expect(host[0]!.moment).toMatchObject({ kind: "swing", look: "steel", marks: [{ result: "hit" }] });
+    expect(host[0]).toEqual(member[0]);
+  });
+
+  it("keeps a hidden roll's animation from the other seats", async () => {
+    const { game, host, member } = await fight(2, 2);
+    expect((await game.review(gm, { visibility: "gm_only" })).statusCode).toBe(200);
+    expect((await game.apply(gm)).statusCode).toBe(200);
+    const action = game.store.state.combats[0]!.actions?.find(({ status }) => status === "pending_gm");
+    if (action) expect((await game.confirm(action)).statusCode).toBe(200);
+    await expect.poll(() => host.length).toBe(1);
+    expect(host[0]!.moment.marks[0]!.result).toBe("miss");
+    expect(member).toEqual([]);
+  });
+});

@@ -54,6 +54,8 @@
     "dist/ids.d.ts",
     "dist/map-ambience.js",
     "dist/map-ambience.d.ts",
+    "dist/map-moments.js",
+    "dist/map-moments.d.ts",
     "dist/movement-geometry.js",
     "dist/movement-geometry.d.ts",
     "dist/movement-group.js",

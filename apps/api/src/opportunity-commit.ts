@@ -1,6 +1,7 @@
 import { createEvent, createTimestamped, type StoredOpportunityAttack } from "@open-tabletop/core";
 import { broadcastActorUpdated } from "./campaign-record-write.js";
-import type { CampaignRouteDependencies } from "./campaign-route-types.js";
+import type { CampaignRouteDependencies, MomentRouteDependencies } from "./campaign-route-types.js";
+import { actionMoment } from "./map-moments.js";
 import type { OpportunityContext } from "./opportunity-context.js";
 import type { OpportunityResolution } from "./opportunity-resolution.js";
 import { dndRulesMutationUndoDescriptor, rememberRulesMutation } from "./recent-history.js";
@@ -11,7 +12,7 @@ import { dispatchResolvedAction } from "./table-rule-actions.js";
 /** All revisions have been rechecked. Reaction, damage and focus cleanup
  * share one exact inverse. Movement stays its own, still uncommitted action. */
 export function commitOpportunity(
-  runtime: CampaignRouteDependencies, userId: string, pending: StoredOpportunityAttack,
+  runtime: CampaignRouteDependencies & MomentRouteDependencies, userId: string, pending: StoredOpportunityAttack,
   context: OpportunityContext, resolution: OpportunityResolution,
 ) {
   const { store, broadcast } = runtime;
@@ -25,6 +26,10 @@ export function commitOpportunity(
     actor.updatedAt = nextRevisionTimestamp(actor.updatedAt);
     return { actorId: actor.id, before, afterRevision: actor.updatedAt };
   });
+  runtime.showMoment(actionMoment(store, {
+    campaignId, source, targetActorIds: [context.target.id], resolution: action,
+    sourceTokenId: option.tokenId, targetTokenId: context.mover.id,
+  }));
   const combat = tracker && {
     combatId: tracker.id, before: structuredClone(context.combat), afterRevision: nextRevisionTimestamp(context.combat.updatedAt),
   };

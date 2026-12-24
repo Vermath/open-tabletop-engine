@@ -1,9 +1,10 @@
-import { parseTableSignal, type LiveTableSignal, type MapEffect, type TableSignal } from "@open-tabletop/core";
+import { momentImpactMs, parseMapMoment, parseTableSignal, type LiveMapMoment, type LiveTableSignal, type MapEffect, type TableSignal } from "@open-tabletop/core";
 import { cameraLink } from "./map-camera.js";
 import { tableStorageKey } from "./table-path.js";
 
 export interface Aim { sceneId: string; effect: MapEffect | "spotlight" }
 type Subscriber = (event: LiveTableSignal | null) => void;
+type MomentSubscriber = (event: LiveMapMoment) => void;
 type Sender = (signal: TableSignal) => boolean;
 
 // The transport and subscribers live for one signed-in table. Nothing is
@@ -13,6 +14,8 @@ export function createTableSignals(campaignId: string, userId: string, status: (
   let muted = false;
   try { muted = localStorage.getItem(muteKey) === "yes"; } catch { /* session only */ }
   const listeners = new Set<Subscriber>();
+  const moments = new Set<MomentSubscriber>();
+  let landing: { sceneId: string; at: number } | undefined;
   const controls = new Set<() => void>();
   let send: Sender | undefined;
   let state = { muted, connected: false, aim: undefined as Aim | undefined };
@@ -38,6 +41,15 @@ export function createTableSignals(campaignId: string, userId: string, status: (
     subscribe(listener: Subscriber) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
+    },
+    /** Attacks, spells and heals the server has already resolved. */
+    subscribeMoments(listener: MomentSubscriber) {
+      moments.add(listener);
+      return () => { moments.delete(listener); };
+    },
+    /** Milliseconds until the latest blow lands on this map, so its damage number can wait for it. */
+    landsIn(sceneId: string) {
+      return landing?.sceneId === sceneId ? Math.max(0, landing.at - performance.now()) : 0;
     },
     observe(listener: () => void) {
       controls.add(listener);
@@ -68,6 +80,13 @@ export function createTableSignals(campaignId: string, userId: string, status: (
     receive(value: unknown, resyncing = false): boolean {
       if (!value || typeof value !== "object") return false;
       const data = value as Record<string, unknown>;
+      if (data.channel === "table.moment") {
+        const moment = parseMapMoment(data.moment);
+        if (data.campaignId !== campaignId || !state.connected || resyncing || state.muted || !moment || typeof data.id !== "string") return true;
+        landing = { sceneId: moment.sceneId, at: performance.now() + momentImpactMs(moment) };
+        for (const subscriber of moments) subscriber({ channel: "table.moment", campaignId, id: data.id, moment });
+        return true;
+      }
       if (data.channel !== "table.signal" && data.channel !== "table.signal.rejected") return false;
       if (data.campaignId !== campaignId || !state.connected || resyncing || state.muted) return true;
       if (data.channel === "table.signal.rejected") {

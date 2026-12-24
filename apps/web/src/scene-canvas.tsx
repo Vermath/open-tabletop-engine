@@ -39,7 +39,7 @@ import { computeTokenMovements, formatGridDistance } from "./board-animation.js"
 import { scenePointFromClient } from "./board-geometry.js";
 import { activeSceneAnnotations, nextAnnotationExpiryMs, pingAnnotationTtlSeconds } from "./annotation-expiry.js";
 import { actorConditionLabels } from "./actor-sheet-data.js";
-import { HitNumbers } from "./hit-numbers.js";
+import { HitNumbers, MomentWords } from "./hit-numbers.js";
 import { actorHealth, canShowVitals } from "./actor-rails.js";
 import { templateTargets, tokenCenter } from "@open-tabletop/core";
 export { tokenCenter };
@@ -1790,7 +1790,8 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
         );
       })}
       <TokenMoveDistances scene={props.scene} orderedTokens={orderedTokens} plannedIds={plannedIds} />
-      <HitNumbers scene={props.scene} viewer={props.boardCurrentUserId} health={visibleHealth} />
+      <HitNumbers scene={props.scene} viewer={props.boardCurrentUserId} health={visibleHealth} landsIn={motionPaused ? undefined : props.tableSignals?.landsIn} />
+      {props.tableSignals && <MomentWords scene={props.scene} table={props.tableSignals} still={motionPaused} />}
       {props.boardOverlay}
       {props.tableSignals && <MapEffects key={"effects:" + props.scene.id} table={props.tableSignals} scene={props.scene} still={motionPaused}/>}
       </div>
