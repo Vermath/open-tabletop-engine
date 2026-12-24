@@ -66,17 +66,18 @@ export default function CombatDock(props: CombatDockProps) {
   const pilot = combat.monsterPilot;
   // The AI settles players' attacks itself, so there is nothing to press.
   const review = pending && !(pilot && !pilot.problem) ? pending : undefined;
-  if (!mine && !review && !(manages && pilot) && turn?.who !== "player") return null;
+  const playing = turn?.who === "ai" && manages, stopped = manages && pilot?.problem;
+  if (!mine && !review && !playing && !stopped && turn?.who !== "player") return null;
   return <section className="combat-dock" aria-label={t("Current turn")} data-turn={mine ? true : undefined}>
-    {manages && pilot?.problem && <div className="combat-dock-note" role="alert">
-      <Bot size={18} aria-hidden="true" /><p><strong>{t("The AI stopped playing the monsters.")}</strong> {pilot.problem}</p>
+    {stopped && <div className="combat-dock-note" role="alert">
+      <Bot size={18} aria-hidden="true" /><p><strong>{t("The AI stopped playing the monsters.")}</strong> {stopped}</p>
       <button type="button" className="ghost-button" disabled={busy} onClick={() => run(() => props.onPilot(combat, false))}>{t("I’ll play them")}</button>
-      <button type="button" className="primary-button" disabled={busy} onClick={() => run(() => props.onPilot(combat, true, pilot.style))}>{t("Resume")}</button>
+      <button type="button" className="primary-button" disabled={busy} onClick={() => run(() => props.onPilot(combat, true, pilot!.style))}>{t("Resume")}</button>
     </div>}
     {review && <PendingReview {...{ combat, manages, busy, run }} action={review} actors={actors} userId={userId}
       onConfirm={props.onConfirm} onReject={props.onReject} onOpenTracker={props.onOpenTracker} />}
-    {turn?.who === "ai" && manages && <div className="combat-dock-note" role="status">
-      <Bot size={18} aria-hidden="true" /><p>{t("The AI is playing {0}.", turn.token.name)}</p>
+    {playing && <div className="combat-dock-note" role="status">
+      <Bot size={18} aria-hidden="true" /><p>{t("The AI is playing {0}.", turn!.token.name)}</p>
       <button type="button" className="ghost-button" disabled={busy} onClick={() => run(() => props.onPilot(combat, false))}><Hand size={15} aria-hidden="true" /> {t("Take over")}</button>
     </div>}
     {turn?.who === "player" && !mine && <div className="combat-dock-note">
@@ -92,7 +93,7 @@ function PendingReview({ combat, action, actors, userId, manages, busy, run, onC
   action: CombatAction; manages: boolean; busy: boolean; run: Run;
 }) {
   const defense = defenseForSeat(action, actors, userId, manages);
-  if (defense && !defense.choice) return <div className="combat-dock-note">
+  if (defense && !defense.choice) return <div className="combat-dock-note" data-review>
     <p>{t("{0} can still defend.", actors.find((row) => row.id === defense.actorId)?.name ?? t("The target"))}</p>
     <button type="button" className="ghost-button" onClick={onOpenTracker}>{t("Choose a defense")}</button>
   </div>;
@@ -100,7 +101,7 @@ function PendingReview({ combat, action, actors, userId, manages, busy, run, onC
   const receipt = pendingActionReceipt(action);
   const strike = receipt?.strike;
   const summary = strike ? [strike.target, strike.outcome, strike.amount].filter(Boolean).join(" · ") : receipt?.health[0] ?? action.resultSummary;
-  return <div className="combat-dock-note" role="status">
+  return <div className="combat-dock-note" data-review role="status">
     <p><strong>{action.actorName}: {action.actionLabel}</strong>{summary && <> · {summary}</>}</p>
     <button type="button" className="ghost-button" disabled={busy} onClick={() => run(() => onReject(combat, action))}><X size={15} aria-hidden="true" /> {t("Reject")}</button>
     <button type="button" className="primary-button" disabled={busy} onClick={() => run(() => onConfirm(combat, action))}><Check size={15} aria-hidden="true" /> {t("Confirm")}</button>
@@ -254,13 +255,13 @@ function TurnControls(props: CombatDockProps & { turn: Turn; busy: boolean; run:
         const { action, approach, ranges } = row;
         const Icon = lookIcons[action.look];
         const far = Boolean(target?.foe) && ranges.length > 0 && !approach;
-        const asking = risk === action.rollId;
+        const asking = risk === action.rollId, used = action.bonus ? spent.bonus : spent.action;
         return <button type="button" className="combat-dock-act" key={action.rollId} data-look={action.look} data-far={far || undefined} data-risk={asking || undefined}
-          data-spent={(action.bonus ? spent.bonus : spent.action) || undefined} disabled={blocked || far || !target?.foe}
+          data-spent={used || undefined} disabled={blocked || used || far || !target?.foe}
           onClick={() => careful(action.rollId, approach?.move, () => attack(row, target!.token))}>
           <Icon size={18} aria-hidden="true" />
           <strong>{action.label} <span>{action.roll}</span></strong>
-          <small>{asking ? t("{0} may strike. Go anyway?", named(approach?.move)) : reachText(row, target?.foe ? target : undefined) ?? action.damage?.formula ?? t("Attack")}</small>
+          <small>{used ? t(action.bonus ? "Bonus action used" : "Action used") : asking ? t("{0} may strike. Go anyway?", named(approach?.move)) : reachText(row, target?.foe ? target : undefined) ?? action.damage?.formula ?? t("Attack")}</small>
         </button>;
       })}
       {sheet ? <ReadyActions actions={others} disabled={blocked} onRun={other} onMore={() => props.onOpenActor(actor.id)} />

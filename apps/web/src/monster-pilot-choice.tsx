@@ -1,5 +1,6 @@
 import type { MonsterPilotStyle } from "@open-tabletop/api-contracts";
 import { t } from "./i18n.js";
+import "./monster-pilot-choice.css";
 
 const styles: { value: MonsterPilotStyle; name: string; about: string }[] = [
   { value: "gentle", name: "Gentle", about: "For new players. Monsters hesitate and give up early." },

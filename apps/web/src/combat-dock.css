@@ -1,6 +1,8 @@
 /* The turn in hand: two rows under the map, so nobody leaves it to fight. */
 .map-play-surface:has(> .combat-dock) { grid-template-rows: minmax(0, 1fr) auto auto; }
 .map-play-surface:has(> .combat-dock[data-turn]) > .personal-hotbar[data-ready] { display: none; }
+/* Tools drawn over the map stay over the map. */
+.map-play-surface:has(> .combat-dock) > .scene-canvas-tools { grid-area: 1 / 1 / 2 / 2; bottom: 12px; }
 .combat-dock {
   display: grid;
   gap: 6px;
@@ -12,7 +14,7 @@
 .combat-dock[data-turn] { border-top: 2px solid var(--accent); }
 .combat-dock-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
 .combat-dock-note > svg { flex: none; color: var(--arcane); }
-.combat-dock-note > p { flex: 1 1 12rem; margin: 0; line-height: 1.35; overflow-wrap: anywhere; }
+.combat-dock-note > p { flex: 1 1 6rem; margin: 0; line-height: 1.35; overflow-wrap: anywhere; }
 .combat-dock-note > button { min-height: 40px; }
 .combat-dock-who { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .combat-dock-who .action-bar-actor { max-width: 13rem; }
@@ -77,9 +79,10 @@
   --look: var(--accent-strong);
   flex: none;
   display: grid;
-  grid-template-columns: auto auto;
+  grid-template: auto auto / auto minmax(0, 1fr);
   align-content: center;
   justify-content: start;
+  justify-items: start;
   column-gap: 9px;
   min-height: 48px;
   max-width: 17rem;
@@ -93,6 +96,7 @@
 .combat-dock-act[data-look="spell"] { --look: var(--turn-next); }
 .combat-dock-act[data-look="walk"] { --look: var(--green); }
 .combat-dock-act > svg { grid-row: 1 / -1; align-self: center; color: var(--look); }
+.combat-dock-act > :is(strong, small) { max-width: 100%; }
 .combat-dock-act > strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.25; }
 .combat-dock-act > strong > span { color: var(--look); font-variant-numeric: tabular-nums; }
 .combat-dock-act > small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--type-small); }
@@ -104,11 +108,16 @@
 .combat-dock-act[data-risk] > small { color: var(--red); white-space: normal; }
 @media (max-width: 900px) {
   .combat-dock { margin-top: 4px; border: 1px solid var(--glass-border); border-radius: var(--radius-m); background: var(--glass); }
-  .combat-dock[data-turn] { border: 1px solid var(--accent); }
+  /* The map tools keep their row below. */
+  .combat-dock[data-turn] { margin-bottom: 60px; border: 1px solid var(--accent); }
+  .table-area:has(.combat-dock[data-turn]):has(.personal-hotbar[data-ready]) > .toolbar { left: 8px; visibility: visible; }
   .combat-dock-who { gap: 6px; }
+  .combat-dock-who .action-bar-actor, .combat-dock-note > button { min-height: 44px; }
   .combat-dock-end { padding-inline: 10px 6px; }
 }
 @media (max-width: 500px) {
+  /* Confirm is already on the map. */
+  .workspace:has(.combat-dock-note[data-review]) .live-table-actions > .spell-inbox { display: none; }
   .combat-dock-walk { gap: 4px; padding-inline: 7px; }
   .combat-dock-who .actor-portrait { width: 34px; height: 34px; }
 }

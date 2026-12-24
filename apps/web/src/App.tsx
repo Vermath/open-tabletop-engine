@@ -604,6 +604,9 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     showCombatTracker: () => { if (selectWorkspaceMode("live") && !compactMap) selectInspectorTab("combat"); },
     setLastDndRulesUndo, setStatus, reportError
   });
+  // A fight on a phone gets the whole screen. The sheet is a tap away.
+  const narrow = useMedia("(max-width: 640px)");
+  useEffect(() => { if (activeCombat && narrow) setInspectorOpen(false); }, [activeCombat?.id, narrow]);
   const activeOrganization = snapshot.organizations.find((organization) => organization.id === activeOrganizationId);
   const canManageActiveOrganization = activeOrganization?.role === "owner" || activeOrganization?.role === "admin";
   const canManageCampaignSettings = hasPermission("campaign.update") || hasPermission("campaign.delete") || canManageActiveOrganization;

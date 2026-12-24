@@ -153,7 +153,9 @@ export function useActorActions(options: ActorActionOptions) {
           done = used;
           if (used.combatAction?.status === "pending_gm") {
             if (used.undo) setLastDndRulesUndo(used.undo);
-            setStatus(`${actor.name} action pending GM confirmation`);
+            // The AI settles attacks by itself, so nobody is kept waiting.
+            const pilot = snapshotRef.current.combats.find((combat) => combat.id === used.combatAction?.combatId)?.monsterPilot;
+            setStatus(pilot && !pilot.problem ? committedActionStatus(actor.name, used, deathSaveStatusText) : `${actor.name} action pending GM confirmation`);
             await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
             return;
           }

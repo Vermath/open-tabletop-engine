@@ -1,0 +1,6 @@
+.monster-pilot-choice { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius-s); background: var(--surface-2); }
+.monster-pilot-choice:has(:checked) { border-color: var(--accent-muted); background: var(--accent-soft); }
+.monster-pilot-choice > small { color: var(--muted); font-size: var(--type-small); }
+.monster-pilot-choice .segmented-control button { min-height: 40px; }
+.combat-setup-options > .monster-pilot-choice { grid-column: 1 / -1; }
+.monster-pilot-choice .inline-check { min-height: 32px; color: var(--paper); }

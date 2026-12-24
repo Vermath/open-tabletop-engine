@@ -36,7 +36,9 @@ export function TurnBanner({ combat, combatant, tokens, actors, assets, viewerId
 
   const token = tokens.find(({ id }) => id === combatant?.tokenId);
   const actor = actors.find(({ id }) => id === (token?.actorId ?? combatant?.actorId));
-  const mine = Boolean(viewerId) && (actor?.ownerUserId === viewerId || token?.ownerUserIds?.includes(viewerId));
+  // The AI may be playing for the person who owns the monsters.
+  const played = !combat?.monsterPilot || Boolean(combat.monsterPilot.problem) || actor?.type === "character" || Boolean(token?.ownerUserIds?.length);
+  const mine = played && Boolean(viewerId) && (actor?.ownerUserId === viewerId || token?.ownerUserIds?.includes(viewerId));
   const shown = moment && combatant && moment.key === key ? { moment, combatant } : undefined;
   return <div className="turn-banner-place" aria-live="polite">
     {shown && <div className="turn-banner" key={shown.moment.key} data-mine={mine || undefined} data-hostile={token?.disposition === "hostile" || undefined}>
