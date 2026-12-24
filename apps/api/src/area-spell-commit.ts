@@ -57,7 +57,7 @@ function messages(
     ? hits + (hits === 1 ? " hit" : " hits") + (player ? " in view" : "") + (potentMiss ? " · Potent Cantrip applies half damage on a miss" : "")
     : context.placed || context.profile.zone && (context.profile.harmless || context.profile.onCast) ? "cast"
     : result.components?.map(part => part.amount + " " + part.damageType).join(" + ") ?? result.damage + " " + review.damageType) +
-    " · " + slot(actor.id) + (review.inCombat ? (context.spell.data.action !== "bonus" ? " · Action spent" : context.profile.piece === "summon" ? " · Bonus Action still free for its attack" : " · Bonus Action spent") : " · outside initiative");
+    " · " + slot(actor.id) + (review.inCombat ? (context.spell.data.action !== "bonus" ? " · Action spent" : context.profile.piece === "summon" && !result.countered ? " · Bonus Action still free for its attack" : " · Bonus Action spent") : " · outside initiative");
   const pushed = result.impacts.filter(row => row.pushed && targets.has(row.actorId)).length;
   const entries = [whisper(player ?? userId, text + (pushed ? " · " + pushed + " pushed back" : "") + (names.length ? " · In view — " + names.join(", ") : ""))];
   for (const attempt of result.attempts) {

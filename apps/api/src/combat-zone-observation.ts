@@ -2,7 +2,7 @@ import type { CombatZoneHit, StoredCombatZone, StoredZoneTrigger } from "@open-t
 import {
   alliedPieces, checkFire, createId, createTimestamped, crossesZone, estimateSpellCover, moonbeamArea, sceneGridSize, spellZoneRegion, spellZoneRule,
   sweptByZone, templateTargets, tokenCenter, tokenElevation, zoneEntry,
-  type Combat, type DndRulesMutation, type Scene, type Token, type VisionPoint,
+  type Actor, type Combat, type DndRulesMutation, type Scene, type Token, type VisionPoint,
 } from "@open-tabletop/core";
 import { dnd5eSrdActorConditions, dnd5eSrdEmpoweredEvocationBonusForSpell } from "@open-tabletop/system-sdk";
 import { fallen } from "./area-spell-actions.js";
@@ -10,6 +10,7 @@ import type { AreaSpellContext } from "./area-spell-context.js";
 import type { AreaResolution } from "./area-spell-resolution.js";
 import { activeZone, concentrationOn, putZone, roomForZone, saveZoneUndo, zoneMapStamp } from "./combat-zone-state.js";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
+import { isRecord } from "./route-input.js";
 import type { StateStore } from "./store.js";
 import { suspended } from "./table-rules.js";
 import type { PreparedTokenMoveBatchCommand } from "./token-move-command.js";
@@ -69,6 +70,14 @@ export function startSpellZone(
   putZone(store, zone);
 }
 
+function heldBy(zone: StoredCombatZone, actor: Actor) {
+  const rules = actor.data.rulesEngine;
+  const effects = isRecord(rules) && Array.isArray(rules.activeEffects) ? rules.activeEffects : [];
+  const { source } = zone;
+  return source.kind === "spell" && effects.some(row => isRecord(row) && row.startedAt === zone.sourceStamp &&
+    row.sourceActorId === source.casterId && Array.isArray(row.conditionIds) && row.conditionIds.includes(zone.condition));
+}
+
 /** Prompt only. No die, damage or slot is committed by a move or by Next.
  * Actor identity de-duplicates linked tokens and repeat contacts in one turn. */
 export function enqueueZone(
@@ -77,12 +86,14 @@ export function enqueueZone(
   if (!hits.length) return;
   const seen = new Set(zone.seen.filter(row => row.round === tick.round && row.turn === tick.turn).map(row => row.actorId));
   const targets: CombatZoneHit[] = [];
+  const lasts = zone.spell && spellZoneRule(zone.spell.id)?.concentration;
   for (const hit of hits) {
     if (seen.has(hit.actorId)) continue;
     const actor = store.state.actors.find(row => row.id === hit.actorId && row.campaignId === zone.campaignId);
     if (!actor || actor.systemId !== "dnd-5e-srd" || fallen(actor)) continue;
-    // Another save can't hold someone who is held already.
-    if (zone.condition && dnd5eSrdActorConditions(actor).some(row => row.id === zone.condition)) continue;
+    // Another save can't hold someone this casting holds already. A second
+    // caster's web still asks, so the creature stays held when the first web ends.
+    if (zone.condition && dnd5eSrdActorConditions(actor).some(row => row.id === zone.condition) && (!lasts || heldBy(zone, actor))) continue;
     targets.push(hit);
     seen.add(hit.actorId);
   }

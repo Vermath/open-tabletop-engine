@@ -70,13 +70,16 @@ export function spellAction(
     // interrupted spell spends its Action without starting concentration.
     const consumeResources = level > 0 && (completed || slot === "feature");
     // Calling the weapon up spends the slot. The attack that goes with it takes
-    // the Bonus Action, like every later one.
-    const metadata = { ...roll!.metadata, ...(mode === "weapon" && { concentration: true, duration: item.data.duration, effectKind: undefined, activation: "free" }),
+    // the Bonus Action, like every later one. So the Bonus Action must still be
+    // there, and an interrupted casting takes it because no attack will.
+    const summons = mode === "weapon" && completed;
+    if (summons) use(slot, now, false);
+    const metadata = { ...roll!.metadata, ...(mode === "weapon" && { effectKind: undefined }), ...(summons && { concentration: true, duration: item.data.duration, activation: "free" }),
       ...(!completed && { concentration: false }) };
     const action = resolveDnd5eSrdAction({ actor, items, roll: { ...roll!, formula, metadata }, combat, now,
       options: { ...options, commit: true, applyEffect: false, consumeResources } });
     if (action.blocked) throw new AreaSpellError(action.blocked.reason);
-    if (action.action.kind !== (reaction ? "reaction" : mode === "weapon" ? "free" : bonus ? "bonusAction" : "action") || action.itemUpdates.length ||
+    if (action.action.kind !== (reaction ? "reaction" : summons ? "free" : bonus ? "bonusAction" : "action") || action.itemUpdates.length ||
         action.actorUpdates.some(row => row.actorId !== actor.id) || action.concentrationCleanups?.length) {
       throw new AreaSpellError("Resolve this spell with the sheet's standard action instead.");
     }

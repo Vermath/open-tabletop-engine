@@ -248,6 +248,34 @@ describe("areas that stay on the map", () => {
     expect((await t.snapshot(peer)).combatZones).toHaveLength(1);
   });
 
+  it("asks for a save in a second caster's web, so the first one ending frees nobody", async () => {
+    const t = await fight();
+    await t.cast("web", { point: { x: 500, y: 300 } });
+    const other = { rollId: "spell-other-effect", spellId: "web", name: "Web", casterId: "other", startedAt: "2026-01-01T00:00:00.000Z" };
+    t.guard.actor.data = withDnd5eSpellCondition(t.guard.actor, other, "restrained", [], other.startedAt).data;
+    await t.advance();
+    expect(t.zone().pending).toMatchObject([{ cause: "start", targets: [{ actorId: "guard" }] }]);
+    await t.settle({ note: "Table save", targets: [{ actorId: "guard", save: "failure" }] });
+    expect(effects(t.guard.actor)).toMatchObject([{ ownedConditionIds: ["restrained"] }, { ownedConditionIds: ["restrained"] }]);
+    await t.advance(); await t.advance();
+    expect(t.zone().pending).toEqual([]);
+  });
+
+  it("withdraws the save when the push that asked for it is undone", async () => {
+    const t = await fight();
+    t.guard.token.x = 100;
+    await t.cast("web", { point: { x: 250, y: 300 } });
+    await t.advance(); await t.advance();
+    const spell = t.learn(t.caster, "thunderwave");
+    await t.success(player, { action: "aim", aim: { ...t.aim(1, spell), point: { x: 125, y: 325 } } });
+    const receipt = await t.success(gm, roll(await t.pending(), { note: "Table dice", damage: 6, targets: [{ actorId: "guard", save: "failure" }] }, true));
+    expect(t.guard.token.x).toBe(200);
+    expect(t.zone()).toMatchObject({ pending: [{ cause: "entry", targets: [{ actorId: "guard" }] }], seen: [{ actorId: "guard" }] });
+    expect((await t.undo(receipt.undo!)).statusCode).toBe(200);
+    expect(t.guard.token.x).toBe(100);
+    expect(t.zone()).toMatchObject({ pending: [], seen: [] });
+  });
+
   it("slows planned moves through a web and accepts only the slower price", async () => {
     const t = await fight();
     const { movementRange, zoneTerrain } = await import("@open-tabletop/core");
@@ -452,6 +480,25 @@ describe("summoned pieces", () => {
     expect((await t.undo(receipt.undo!)).statusCode).toBe(200);
     expect(t.state.tokens.some(row => row.id === piece.id)).toBe(false);
     expect(t.state.combatZones).toEqual([]);
+  });
+
+  it("takes the Bonus Action when Spiritual Weapon is countered, and needs one to cast it", async () => {
+    const t = await fight("Cleric");
+    t.guard.token.x = 200;
+    t.learn(t.guard.actor, "counterspell");
+    const aim = { point: { x: 125, y: 425 } };
+    expect((await t.cast("spiritual-weapon", aim)).status).toBe("aimed");
+    const receipt = await t.success(gm, roll(await t.pending(), { note: "Interrupted", counters: [{ actorId: "guard", slot: 3, save: "failure" }] }, true));
+    expect(receipt).toMatchObject({ status: "countered", result: { countered: true } });
+    expect(t.caster.data.spellSlots).toMatchObject({ level2: { current: 2 } });
+    expect(t.state.combatZones).toEqual([]);
+    const item = t.state.items.find(row => row.data.compendiumId === "spiritual-weapon")!;
+    const again = await t.post(player, { action: "aim", aim: { ...t.aim(2, item), ...aim } });
+    expect(again.statusCode).toBe(400);
+    expect(again.json().message).toMatch(/Bonus Action already used/);
+    expect((await t.snapshot(player)).chat.at(-1)?.body).toMatch(/interrupted.*Bonus Action spent/);
+    await t.advance(); await t.advance();
+    expect((await t.post(player, { action: "aim", aim: { ...t.aim(2, item), ...aim } })).statusCode).toBe(200);
   });
 
   it("takes the piece away when the fight ends, and not when the GM already removed it", async () => {

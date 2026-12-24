@@ -118,8 +118,8 @@ export function dndUndoPayloadForUser(
   result: DndRulesMutationUndoResult,
   projectCombat: (store: StateStore, userId: string, combat: Combat) => Combat,
 ): DndRulesMutationUndoResult {
-  // What was on the target is private to its owner and the GM.
-  const { spentRiders: _private, ...mutation } = result.mutation;
+  // What was on the target and who an area caught are private to the GM.
+  const { spentRiders: _riders, zoneContacts: _contacts, ...mutation } = result.mutation;
   const { campaignId, roots } = mutation;
   const sheets = campaignActorsById(store.state.actors, campaignId, new Set(result.actors.map((actor) => actor.id)));
   const actors = result.actors.map((actor) => {
