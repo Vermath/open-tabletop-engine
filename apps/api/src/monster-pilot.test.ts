@@ -4,6 +4,7 @@ import { type Actor, type Combat, createTimestamped, type Scene, seedState, type
 import type { AiProvider, AiProviderEvent } from "@open-tabletop/ai-core";
 import { dnd5eSrdCompendiumEntry, dnd5eSrdMonsterActorData, dnd5eSrdNaturalD20FromRollTerms } from "@open-tabletop/system-sdk";
 import { buildApp } from "./app.js";
+import { zoneMapStamp } from "./combat-zone-state.js";
 import * as dice from "./fair-dice.js";
 import { MemoryStateStore } from "./store.js";
 
@@ -293,18 +294,72 @@ describe("the assistant running a fight", () => {
   });
 });
 
+describe("the ground monsters walk on", () => {
+  it("counts the webs in the way, as the move itself will", async () => {
+    const t = await table([{ id: "ogre", at: [1, 4], monster: "ogre" }, { id: "hero", at: [10, 4] }]);
+    const scene = t.store.state.scenes.find((row) => row.id === "room")!;
+    // Ice Storm leaves its ground slow until the next turn, without concentration to look after.
+    t.store.state.combatZones.push(createTimestamped("zone", { id: "ice", campaignId, sceneId: "room", combatId: "fight", name: "Ice Storm", mapStamp: zoneMapStamp(scene), sourceStamp: "now",
+      point: { x: 300, y: 225 }, spell: { id: "ice-storm" }, pending: [], seen: [], source: { kind: "spell", casterId: "hero", itemId: "storm", expiresAtRound: 3 } }) as never);
+    const start = t.token("ogre").x;
+    await t.hand();
+    await t.until(() => t.combat().turnIndex === 1, "the ogre never passed the turn");
+    expect(t.combat().monsterPilot?.problem).toBeUndefined();
+    const moved = t.token("ogre").x - start;
+    // Eight open squares would be 40 feet. The storm makes that impossible.
+    expect(moved).toBeGreaterThan(0);
+    expect(turnMovementUsed({ ...t.combat(), turnIndex: 0 }, t.token("ogre"))).toBeGreaterThan(moved / 10);
+  });
+
+  it("keeps a monster's rolls and lines from people who can't see its floor", async () => {
+    const t = await table([{ id: "ogre", at: [4, 4], monster: "ogre" }, { id: "hero", at: [5, 4] }]);
+    const scene = t.store.state.scenes.find((row) => row.id === "room")!;
+    scene.levels = { links: [] };
+    scene.visibilityMode = "dynamic";
+    scene.walls = [{ id: "ceiling", kind: "wall", x1: 250, x2: 250, y1: 0, y2: 500, blocksVision: true, blocksMovement: false }];
+    const before = { rolls: t.store.state.rolls.length, chat: t.store.state.chat.length };
+    await t.hand();
+    await t.until(() => t.combat().turnIndex === 1, "the ogre never passed the turn");
+    expect(t.store.state.rolls.slice(before.rolls).filter((row) => row.visibility === "public")).toEqual([]);
+    expect(t.store.state.chat.slice(before.chat).filter((row) => row.visibility === "public" && row.body.includes("ogre"))).toEqual([]);
+  });
+
+  it("gives distance back for an undo, not for walking home", async () => {
+    const t = await table([{ id: "hero", at: [4, 4] }, { id: "ogre", at: [12, 4], monster: "ogre" }]);
+    const scene = t.store.state.scenes.find((row) => row.id === "room")!;
+    const used = () => turnMovementUsed(t.combat(), t.token("hero"));
+    const walk = (x: number) => t.post("/scenes/room/tokens/move", { expectedSceneUpdatedAt: scene.updatedAt, changes: [{ tokenId: "tok-hero", x, y: 200, expectedUpdatedAt: t.token("hero").updatedAt }] }, player);
+    await walk(300);
+    expect(used()).toBe(10);
+    const home = await walk(200);
+    expect(used()).toBe(20);
+    expect((await t.post("/scenes/room/tokens/move", home.json().undo, player)).statusCode).toBe(200);
+    expect(t.token("hero").x).toBe(300);
+    expect(used()).toBe(10);
+    // A plain drag is undone with an ordinary token change.
+    const undone = await t.app.inject({ method: "PATCH", url: "/api/v1/tokens/tok-hero", headers: { "x-user-id": player, "idempotency-key": randomUUID() },
+      payload: { x: 200, y: 200, undo: true, expectedUpdatedAt: t.token("hero").updatedAt } });
+    expect(undone.statusCode, undone.body).toBe(200);
+    expect(undone.json()).not.toHaveProperty("undo");
+    expect(used()).toBe(0);
+  });
+});
+
 describe("ending a turn", () => {
-  it.each(["seen", "on the GM layer", "hidden", "on another floor"])("rolls the save of a creature %s for the right people", async (place) => {
+  it.each(["seen", "on the GM layer", "hidden", "on another floor", "in sight on a map with floors"])("rolls the save of a creature %s for the right people", async (place) => {
     const t = await table([{ id: "ogre", at: [9, 4], monster: "ogre" }, { id: "hero", at: [4, 4] }]);
     t.actor("ogre").data.rulesEngine = { activeEffects: [{ id: "poison", label: "Poison", ownedConditionIds: ["poisoned"],
       schedule: { timing: "end_turn", anchorActorId: "ogre", nextRound: 1, repeatSave: { ability: "constitution", dc: 15, endsOn: "success" } } }] };
     if (place === "on the GM layer") t.token("ogre").layer = "gm";
     if (place === "hidden") t.token("ogre").hidden = true;
-    if (place === "on another floor") t.store.state.scenes.find((row) => row.id === "room")!.levels = [] as never;
+    const room = t.store.state.scenes.find((row) => row.id === "room")!;
+    if (place.includes("floor")) room.levels = { links: [] };
+    // Whoever is upstairs can't see down here.
+    if (place === "on another floor") Object.assign(room, { visibilityMode: "dynamic", walls: [{ id: "ceiling", kind: "wall", x1: 350, x2: 350, y1: 0, y2: 500, blocksVision: true, blocksMovement: true }] });
     const before = { rolls: t.store.state.rolls.length, chat: t.store.state.chat.length };
     const ended = await t.post("/combats/fight/end-turn", { expectedCombatantId: "turn-ogre" });
     expect(ended.statusCode, ended.body).toBe(200);
-    const visibility = place === "seen" ? "public" : "gm_only";
+    const visibility = place === "seen" || place.startsWith("in sight") ? "public" : "gm_only";
     expect(t.store.state.rolls.slice(before.rolls).map((row) => row.visibility)).toEqual([visibility]);
     expect(t.store.state.chat.slice(before.chat).map((row) => row.visibility)).toEqual([visibility]);
   });

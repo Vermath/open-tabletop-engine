@@ -80,8 +80,15 @@ describe("movement this turn", () => {
     expect(turnMovementUsed(combat, first)).toBe(10);
     const second = { ...first, x: 250, metadata: recordTurnMovement(combat, first, { x: 250, y: 50 }, 10)! };
     expect(turnMovementUsed(combat, second)).toBe(20);
-    const undone = { ...second, x: 150, metadata: recordTurnMovement(combat, second, { x: 150, y: 50 }, 10)! };
+    const back = { x: 150, y: 50 };
+    // Stepping back is still walking. Undo isn't, however many steps it takes back.
+    expect(turnMovementUsed(combat, { ...second, metadata: recordTurnMovement(combat, second, back, 10)! })).toBe(30);
+    const undone = { ...second, x: 150, metadata: recordTurnMovement(combat, second, back, 10, true)! };
     expect(turnMovementUsed(combat, undone)).toBe(10);
+    expect(turnMovementUsed(combat, { ...undone, metadata: recordTurnMovement(combat, undone, hero, 10, true)! })).toBe(0);
+    // An "undo" to somewhere farther than the step it takes back is a walk.
+    expect(turnMovementUsed(combat, { ...first, metadata: recordTurnMovement(combat, first, { x: 400, y: 50 }, 25, true)! })).toBe(35);
+    expect(JSON.stringify(second.metadata)).not.toMatch(/"[xy]"/);
     expect(turnMovementUsed({ ...combat, round: 2 }, second)).toBe(0);
     expect(recordTurnMovement(combat, piece("ally", 1, 1), { x: 0, y: 0 }, 5)).toBeUndefined();
     expect(gridTravel(scene, hero, { x: 200, y: 150 })).toBe(15);

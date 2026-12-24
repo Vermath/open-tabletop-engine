@@ -147,6 +147,21 @@ describe("board history and synchronization", () => {
     expect(history.shortcuts(true).undoCount).toBe(0);
   });
 
+  it("says when a drag is being taken back, so the turn's distance comes back too", async () => {
+    const { history, sync, tokens } = tabletop();
+    const token = tokens[0]!;
+    vi.spyOn(api, "apiPost").mockResolvedValue({ tokens: [{ ...token, x: 50 }] });
+    const patch = vi.spyOn(api, "apiPatch").mockResolvedValue(token);
+    await history.persistSceneCanvasTokenMove([{ token, position: { x: 50, y: 0 } }]);
+    await history.undo();
+    await history.redo();
+    await sync.flush();
+    expect(patch.mock.calls.map((call) => call[1])).toEqual([
+      { x: 0, y: 0, undo: true, expectedUpdatedAt: timestamp },
+      { x: 50, y: 0, expectedUpdatedAt: timestamp }
+    ]);
+  });
+
   it("accepts an art-only revision and the server timestamp of a newly pasted token", async () => {
     const { history, sync, tokens, snapshotRef } = tabletop();
     const updatedAt = "2026-07-17T12:00:01.000Z";

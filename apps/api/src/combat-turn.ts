@@ -6,7 +6,7 @@ import { DND_5E_SRD_SYSTEM_ID } from "@open-tabletop/system-sdk";
 import type { FastifyInstance } from "fastify";
 import { calculationOverrideContextForActor } from "./actor-runtime.js";
 import { isTokenOwnedByUser } from "./board-seat.js";
-import { actorItems, canCampaign } from "./campaign-record-access.js";
+import { actorItems, campaignMemberUserIds, canCampaign } from "./campaign-record-access.js";
 import { broadcastActorUpdated } from "./campaign-record-write.js";
 import { isHiddenParticipant } from "./combat-initiative.js";
 import { combatAuditSummary, combatPayloadForUser } from "./combat-payloads.js";
@@ -19,6 +19,7 @@ import type { EngineEventDispatchOptions } from "./request-durability.js";
 import { opaqueHeaderText } from "./route-input.js";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
 import { badRequest, conflict, forbidden, notFound } from "./route-errors.js";
+import { createTokenVisibilityCache, isTokenVisibleToUser } from "./scene-sight.js";
 import { appendServerAuditLog } from "./server-audit.js";
 import { stableJson } from "./stable-json.js";
 import type { StateStore } from "./store.js";
@@ -97,11 +98,18 @@ export function canEndTurn(store: StateStore, userId: string, combat: Combat): b
   return Boolean(token && !token.hidden && isTokenOwnedByUser(store, userId, token));
 }
 
-/** Chat and roll history reach everybody. Hidden creatures, the GM layer and other floors don't. */
-function savesInSecret(store: StateStore, combat: Combat, actorId: string): boolean {
-  return combat.combatants.some((row) => row.actorId === actorId && row.hidden)
-    || store.state.tokens.some((token) => token.actorId === actorId && (isHiddenParticipant(token)
-      || (combat.combatants.some((row) => row.tokenId === token.id) && Boolean(store.state.scenes.find((scene) => scene.id === token.sceneId)?.levels))));
+/** Chat and roll history reach everybody. Hidden creatures, the GM layer and floors somebody can't see don't. */
+export function actsInSecret(store: StateStore, combat: Combat, actorId: string): boolean {
+  if (combat.combatants.some((row) => row.actorId === actorId && row.hidden)) return true;
+  const { campaignId } = combat;
+  const cache = createTokenVisibilityCache();
+  return store.state.tokens.some((token) => {
+    if (token.actorId !== actorId) return false;
+    if (isHiddenParticipant(token)) return true;
+    if (!combat.combatants.some((row) => row.tokenId === token.id) || !store.state.scenes.find((scene) => scene.id === token.sceneId)?.levels) return false;
+    return [...campaignMemberUserIds(store, campaignId)].some((userId) =>
+      !canCampaign(store, userId, campaignId, "combat.manage") && !isTokenVisibleToUser(store, userId, campaignId, token, undefined, cache));
+  });
 }
 
 /** Rolls the saving throws that fall due as turns change, the same dice their sheets would roll. */
@@ -120,7 +128,7 @@ function rollDueSaves(store: StateStore, userId: string, combat: Combat, events:
     const { rolled, fairness } = rollFormulaWithFairness(save.formula);
     const passed = save.metadata?.automaticFailure !== true && rolled.total >= event.saveDc;
     outcomes[event.id] = passed ? "success" : "failure";
-    const visibility = savesInSecret(store, combat, actor.id) ? "gm_only" as const : "public" as const;
+    const visibility = actsInSecret(store, combat, actor.id) ? "gm_only" as const : "public" as const;
     const label = `${save.label} against ${event.label} (DC ${event.saveDc})`;
     const roll = createTimestamped("roll", { campaignId, userId, actorId: actor.id, formula: save.formula, label, visibility, terms: rolled.terms, total: rolled.total, fairness }) satisfies DiceRoll;
     rolls.push(roll);

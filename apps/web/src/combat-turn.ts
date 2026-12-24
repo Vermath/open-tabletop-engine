@@ -107,9 +107,11 @@ export function turnSpent(actor: Actor, combat: Combat): TurnSpent {
   const turn = recordValue(recordValue(economy.standardActions)[combat.id]);
   const bonusRollId = bonus.round === combat.round ? String(bonus.rollId ?? "") : "", spentBonus = Boolean(bonusRollId);
   if (turn.round !== combat.round || turn.actorId !== actor.id) return { action: false, bonus: spentBonus, attacksLeft: 0, actionsLeft: 1, bonusRollId };
-  const last = recordValue(Array.isArray(turn.uses) ? turn.uses.at(-1) : undefined);
-  const attack = recordValue(last.attack), routine = recordValue(last.multiattack);
-  const attacksLeft = Number(routine.remaining) > 0 ? Number(routine.remaining) : Math.max(0, (Number(attack.limit) || 0) - (Number(attack.used) || 0));
+  // Attacks left over from one action survive a second one.
+  const attacksLeft = (Array.isArray(turn.uses) ? turn.uses : []).reduce((sum: number, use) => {
+    const attack = recordValue(recordValue(use).attack), routine = recordValue(recordValue(use).multiattack);
+    return sum + (Number(routine.remaining) > 0 ? Number(routine.remaining) : Math.max(0, (Number(attack.limit) || 0) - (Number(attack.used) || 0)));
+  }, 0);
   const actionsLeft = Math.max(0, 1 + (Number(turn.actionSurgeGrants) || 0) - (Number(turn.actionsUsed) || 0));
   return { action: !actionsLeft && !attacksLeft, bonus: spentBonus, attacksLeft, actionsLeft, bonusRollId };
 }

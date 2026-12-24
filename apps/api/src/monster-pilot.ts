@@ -9,7 +9,7 @@ import type { AiProvider } from "@open-tabletop/ai-core";
 import type { MonsterPilotStyle } from "@open-tabletop/api-contracts";
 import {
   type Actor, type ApproachStep, closeDistance, type Combat, createEvent, type EngineEvent, fallBack, nowIso, playedByPerson, type Scene, type Token,
-  turnMovementUsed, walkingSpeed, weaponDistance,
+  turnMovementUsed, walkedScene, walkingSpeed, weaponDistance,
 } from "@open-tabletop/core";
 import {
   DND_5E_SRD_CONCENTRATION_ROLL_ID, DND_5E_SRD_SYSTEM_ID, dnd5eBlocks, dnd5eSrdActorConditions, dnd5eSrdRuleReaction, dnd5eSrdTurnActionLedger, type QuickRoll,
@@ -23,6 +23,8 @@ import { installationAiPolicy, resolveEffectiveAiPolicy } from "./ai-safety.js";
 import { activeCampaignSeat } from "./campaign-seat.js";
 import { actorItems, canCampaign } from "./campaign-record-access.js";
 import { isHiddenParticipant, isNpcInitiativeActor } from "./combat-initiative.js";
+import { actsInSecret } from "./combat-turn.js";
+import { combatZonesForUser } from "./combat-zone-state.js";
 import { combatPayloadForUser } from "./combat-payloads.js";
 import { groundUnder, savedMapReading } from "./map-reading.js";
 import {
@@ -159,7 +161,9 @@ export function createMonsterPilot(runtime: MonsterPilotRuntime) {
       : reading ? (spot: Token) => groundUnder(scene, reading, spot) === "solid" : undefined;
     const party = everyone.filter(against).length;
     const side = everyone.filter((row) => row.token.disposition === self.token.disposition).length + 1;
-    return { self, scene, foes, allies, tokens, down, hazard, party, side };
+    // Plan over the same webs and ice the move will be checked against.
+    const ground = walkedScene(scene, combatZonesForUser(store, combat.campaignId, combat.monsterPilot!.userId));
+    return { self, scene: ground, foes, allies, tokens, down, hazard, party, side };
   }
 
   function rollsFor(actor: Actor): QuickRoll[] {
@@ -203,7 +207,7 @@ export function createMonsterPilot(runtime: MonsterPilotRuntime) {
   /** Prepare and commit one action, the two steps a person's screen takes. */
   async function act(send: Send, combat: Combat, actor: Actor, body: Record<string, unknown>) {
     const path = `/campaigns/${combat.campaignId}/systems/${actor.systemId}/actors/${actor.id}/roll`;
-    const hidden = store.state.tokens.some((row) => row.actorId === actor.id && isHiddenParticipant(row) && combat.combatants.some((turn) => turn.tokenId === row.id));
+    const hidden = actsInSecret(store, combat, actor.id);
     const expectedUpdatedAt = store.state.actors.find((row) => row.id === actor.id)?.updatedAt;
     const prepared = await send("POST", path, { consumeResources: true, ...(hidden && { visibility: "gm_only" }), ...body, expectedUpdatedAt, prepare: true, commit: false });
     const key = isRecord(prepared.body.preparation) ? prepared.body.preparation.preparedPreviewKey : undefined;
@@ -277,7 +281,7 @@ export function createMonsterPilot(runtime: MonsterPilotRuntime) {
 
   /** Tells the table what happened, unless that would give away a creature it can't see. */
   async function say(send: Send, combat: Combat, body: string, about?: Token) {
-    if (about && isHiddenParticipant(about)) return;
+    if (about?.actorId && actsInSecret(store, combat, about.actorId)) return;
     await send("POST", "/chat/messages", { campaignId: combat.campaignId, type: "emote", body: body.slice(0, 400), visibility: "public" });
   }
 
@@ -298,7 +302,10 @@ export function createMonsterPilot(runtime: MonsterPilotRuntime) {
     if (!provider || !campaign || provider.id === "unavailable-ai-provider" || !resolveEffectiveAiPolicy(campaign, installationAiPolicy(store.state)).enabled) return;
     const cast = combat.combatants.flatMap((entry) => {
       const found = entry.defeated ? undefined : creature(combat, entry);
-      return found && !isHiddenParticipant(found.token) ? [{ ...found, monster: pilotPlays(store, combat, entry), side: found.token.disposition }] : [];
+      if (!found || isHiddenParticipant(found.token)) return [];
+      const monster = pilotPlays(store, combat, entry);
+      // What the AI is told can end up in a line the whole table reads.
+      return monster && actsInSecret(store, combat, found.actor.id) ? [] : [{ ...found, monster, side: found.token.disposition }];
     });
     if (!cast.some((entry) => entry.monster)) return;
     const health = (entry: PilotCreature) => entry.hp <= 0 ? "down" : entry.hp >= entry.maxHp ? "unhurt" : entry.hp / entry.maxHp > .5 ? "hurt" : entry.hp / entry.maxHp > .25 ? "badly hurt" : "nearly down";

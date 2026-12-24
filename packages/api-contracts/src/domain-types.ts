@@ -1112,6 +1112,8 @@ export type TokenPatchInput = Partial<Pick<Token,
   | "visionEnabled" | "visionRadius" | "senses" | "disposition" | "ownerUserIds" | "notes" | "conditions"
   | "auras" | "targetedByUserIds" | "metadata"
 >> & {
+  /** With x and y, takes back the latest step instead of walking there. */
+  undo?: boolean;
   /** Null detaches the actor. Omission keeps the current link. */
   actorId?: ID | null;
   /** Null clears the token's image. Omission keeps the current art. */
@@ -1181,6 +1183,8 @@ export interface TokenMoveBatchRequest {
   changes: TokenMoveBatchEntry[];
   /** Rebuild the route against the caller's live map and sight before committing. */
   movementPlan?: TokenMovementPlan;
+  /** Takes back the latest step, and gives its distance back during that creature's turn. */
+  undo?: boolean;
 }
 
 export interface TokenMoveBatchResult {

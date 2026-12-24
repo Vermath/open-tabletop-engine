@@ -290,7 +290,7 @@ export function registerTokenRoutes(
     const zoneStep = displaced && store.state.combatZones.length && !linksChanged
       ? { tokenId: token.id, x: token.x, y: token.y, updatedAt: token.updatedAt } : undefined;
     if (displaced) rememberSceneSight(store, scene, [token]);
-    Object.assign(token, patch, displaced && turnMovementPatch(store.state.combats, scene, token, candidate), { updatedAt: nextRevisionTimestamp(token.updatedAt) });
+    Object.assign(token, patch, displaced && turnMovementPatch(store.state.combats, scene, token, candidate, { undo: request.body.undo === true }), { updatedAt: nextRevisionTimestamp(token.updatedAt) });
     if (request.body.actorId === null) delete token.actorId;
     if (request.body.imageAssetId === null) delete token.imageAssetId;
     if (displaced) rememberSceneSight(store, scene, [token]);

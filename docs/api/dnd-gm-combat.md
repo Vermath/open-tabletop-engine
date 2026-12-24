@@ -22,7 +22,9 @@ Turn on **Let the AI play the monsters** while starting a fight, switch them on 
 
 - With an AI provider, each round gets a short plan: who goes for whom, and what they shout. The dice, damage and rules stay on the server. Without a provider, or when an answer is late, the monsters still fight.
 - The server acts with the seat of the GM who switched it on and stops if that GM loses permission. Everything it does is in chat and the combat history, and can be undone.
+- Rolls, saves and lines of a monster stay with the GM while it is hidden, or while anyone at the table can’t see it on a map with floors.
 - It stops and says why when something needs a ruling.
+- During a creature’s turn, walking back costs as much as walking out. Undoing the step gives the distance back: send the `undo` command from the move’s answer, or `"undo": true` with `x` and `y` on the token.
 - `POST /api/v1/combats/{combatId}/monster-pilot` takes `enabled` and `style`. `POST /api/v1/combats/{combatId}/end-turn` lets whoever is up finish their own turn. Both need an `Idempotency-Key`.
 
 ## Multiattack

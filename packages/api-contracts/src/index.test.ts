@@ -541,6 +541,7 @@ describe("api contracts", () => {
       properties: {
         expectedSceneUpdatedAt: { type: "string", format: "date-time" },
         movementPlan: { $ref: "#/components/schemas/TokenMovementPlan" },
+        undo: { type: "boolean" },
         changes: {
           type: "array",
           minItems: 1,

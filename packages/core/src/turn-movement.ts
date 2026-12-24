@@ -7,8 +7,9 @@ interface TurnMovement {
   /** A creature's own turn. Initiative positions can change, so use its row. */
   turn: string;
   feet: number;
-  /** Where the last step started, so undoing it gives the distance back. */
-  from?: { x: number; y: number; feet: number };
+  /** How far each of the latest steps was, newest last, so an undo can give one back. Never
+   * where it began: anyone who sees the piece can read this. */
+  steps?: number[];
 }
 
 export const TURN_MOVEMENT_KEY = "turnMovement";
@@ -38,15 +39,20 @@ export function turnMovementUsed(combat: Turn | undefined, token: TurnToken): nu
   return turn ? recorded(token, turn)?.feet ?? 0 : 0;
 }
 
-/** The metadata to save beside a move, or undefined when it isn't their turn. */
-export function recordTurnMovement(combat: Turn | undefined, token: TurnToken, to: VisionPoint, feet: number): Record<string, unknown> | undefined {
+/** The metadata to save beside a move, or undefined when it isn't their turn.
+ * Walking back costs as much as walking out. Only an actual Undo gives distance back. */
+export function recordTurnMovement(combat: Turn | undefined, token: TurnToken, to: VisionPoint, feet: number, undo = false): Record<string, unknown> | undefined {
   const turn = turnKey(combat, token.id);
   if (!turn || (token.x === to.x && token.y === to.y)) return;
   const before = recorded(token, turn);
-  const from = before?.from;
-  const undone = from && Math.abs(from.x - to.x) < 1e-6 && Math.abs(from.y - to.y) < 1e-6;
-  const next: TurnMovement = undone ? { turn, feet: from.feet }
-    : { turn, feet: Math.round(((before?.feet ?? 0) + Math.max(0, feet)) * 100) / 100, from: { x: token.x, y: token.y, feet: before?.feet ?? 0 } };
+  const steps = Array.isArray(before?.steps) ? before.steps : [];
+  const last = steps.at(-1);
+  const walked = Math.round(Math.max(0, feet) * 100) / 100;
+  const total = (sum: number) => Math.round(Math.max(0, (before?.feet ?? 0) + sum) * 100) / 100;
+  // The straight line back is never longer than the way there.
+  const next: TurnMovement = undo && typeof last === "number" && walked <= last + .01
+    ? { turn, feet: total(-last), steps: steps.slice(0, -1) }
+    : { turn, feet: total(walked), steps: [...steps, walked].slice(-20) };
   return { ...token.metadata, [TURN_MOVEMENT_KEY]: next };
 }
 

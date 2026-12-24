@@ -94,6 +94,8 @@ describe("what is left this turn", () => {
     expect(spent(1).action).toBe(false);
     expect(spent(2).action).toBe(true);
     expect(spent(2, [{ rollId: "sword", attack: { limit: 2, used: 1 } }])).toMatchObject({ action: false, attacksLeft: 1 });
+    // An Action Surge spent on something else doesn't use up the second swing.
+    expect(spent(2, [{ rollId: "sword", attack: { limit: 2, used: 1 } }, { rollId: "potion" }])).toMatchObject({ action: false, attacksLeft: 1 });
   });
 });
 

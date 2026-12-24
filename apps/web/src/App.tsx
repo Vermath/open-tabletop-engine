@@ -3700,7 +3700,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                   openDoor={toggleScenePortal} reset={entry.restartVault} showLog={() => selectInspectorTab("chat")} reportError={reportError} />
               )}
               {workspaceMode === "live" && !sceneWorkspaceHidden && !playerPreview.open && !blankCanvasDemoOpen && activeCombat && selectedScene?.campaignId === campaignId && currentMember?.campaignId === campaignId &&
-                <Suspense fallback={null}><LazyCombatDock key={`${campaignId}:${currentUserId}`} combat={activeCombat} scene={selectedScene} tokens={snapshot.tokens} actors={snapshot.actors} items={snapshot.items} assets={snapshot.assets} vision={snapshot.vision}
+                <Suspense fallback={null}><LazyCombatDock key={`${campaignId}:${currentUserId}`} combat={activeCombat} scene={selectedScene} zones={snapshot.combatZones} tokens={snapshot.tokens} actors={snapshot.actors} items={snapshot.items} assets={snapshot.assets} vision={snapshot.vision}
                   userId={currentUserId} permissions={currentMember.permissions} selectedTokenId={selectedTokenId} onSelectToken={selectSingleToken} onOpenActor={selectActor} onOpenTracker={reviewCombat}
                   onMove={persistSceneCanvasTokenMove} onAct={runActorAction} onEndTurn={endTurn} onPilot={setMonsterPilot} onConfirm={confirmCombatAction} onReject={rejectCombatAction} onError={reportError} /></Suspense>}
               {workspaceMode === "live" && !sceneWorkspaceHidden && !playerPreview.open && !blankCanvasDemoOpen && selectedScene?.campaignId === campaignId && currentMember?.campaignId === campaignId && snapshot.session?.user.id === currentUserId &&

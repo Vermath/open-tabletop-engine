@@ -36,6 +36,7 @@ export interface PreparedTokenMoveBatchCommand {
     updatedAt: string;
   }>;
   undo: TokenMoveBatchRequest;
+  undoing: boolean;
   checkedPlan?: Omit<TokenMovementPlan, "reviewedReactions">;
 }
 
@@ -158,7 +159,10 @@ export function prepareTokenMoveBatchCommand(input: {
       changes,
       beforePositions,
       ...(checkedPlan ? { checkedPlan } : {}),
+      undoing: request.undo === true && !checkedPlan,
       undo: {
+        // The way back from an Undo is walking there again.
+        ...(request.undo !== true && { undo: true }),
         expectedSceneUpdatedAt: input.scene.updatedAt,
         changes: beforePositions.map((position) => ({
           tokenId: position.tokenId,
@@ -172,9 +176,9 @@ export function prepareTokenMoveBatchCommand(input: {
 }
 
 /** Counts a step against the creature's own turn, so the map can say how far it may still go. */
-export function turnMovementPatch(combats: readonly Combat[], scene: Scene, token: Token, to: { x: number; y: number }, feet?: number): Pick<Token, "metadata"> | undefined {
+export function turnMovementPatch(combats: readonly Combat[], scene: Scene, token: Token, to: { x: number; y: number }, { feet, undo }: { feet?: number; undo?: boolean } = {}): Pick<Token, "metadata"> | undefined {
   const combat = combats.find((row) => row.campaignId === scene.campaignId && row.active);
-  const metadata = combat && recordTurnMovement(combat, token, to, feet ?? gridTravel(scene, token, to));
+  const metadata = combat && recordTurnMovement(combat, token, to, feet ?? gridTravel(scene, token, to), undo);
   return metadata && { metadata };
 }
 
@@ -191,7 +195,7 @@ export function commitPreparedTokenMoveBatchCommand(
     const follower = plan?.group?.followers.find((row) => row.tokenId === change.token.id);
     const walked = follower ? follower.cost : plan?.cost;
     Object.assign(change.token, {
-      ...turnMovementPatch(combats, prepared.scene, change.token, change, walked),
+      ...turnMovementPatch(combats, prepared.scene, change.token, change, { feet: walked, undo: prepared.undoing }),
       x: change.x,
       y: change.y,
       updatedAt: prepared.movedAt,

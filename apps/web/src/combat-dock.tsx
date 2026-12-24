@@ -1,8 +1,8 @@
 import {
-  closeDistance, type Actor, type ApproachStep, type AttackApproach, type Combat, type CombatAction, type Item, type MapAsset,
+  closeDistance, walkedScene, type Actor, type ApproachStep, type AttackApproach, type Combat, type CombatAction, type Item, type MapAsset,
   type PermissionName, type Scene, type Token, type VisionSnapshot,
 } from "@open-tabletop/core";
-import type { MonsterPilotStyle } from "@open-tabletop/api-contracts";
+import type { CombatZone, MonsterPilotStyle } from "@open-tabletop/api-contracts";
 import { Bot, Check, ChevronRight, Dices, Footprints, Hand, Swords, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ActorVitals, lookIcons, ReadyActions, readyActions, type ReadyAction } from "./action-bar.js";
@@ -25,6 +25,8 @@ import "./combat-dock.css";
 export interface CombatDockProps {
   combat: Combat;
   scene: Scene;
+  /** Areas of spells that slow walkers down. */
+  zones?: readonly CombatZone[];
   tokens: Token[];
   actors: Actor[];
   items: Item[];
@@ -48,7 +50,10 @@ export interface CombatDockProps {
 type Run = (work: () => Promise<unknown>) => void;
 
 /** Everything a turn needs, under the map: who to hit, how far to walk, and End turn. */
-export default function CombatDock(props: CombatDockProps) {
+export default function CombatDock({ zones, ...rest }: CombatDockProps) {
+  // Measure the same ground as the host does, or it turns the move down.
+  const ground = useMemo(() => walkedScene(rest.scene, zones), [rest.scene, zones]);
+  const props = { ...rest, scene: ground };
   const { combat, scene, tokens, actors, permissions, userId } = props;
   const [busy, setBusy] = useState(false);
   const working = useRef(false);
