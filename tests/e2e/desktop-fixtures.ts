@@ -42,7 +42,7 @@ export async function invitePlayers(host: Page, emails: string[]) {
   for (const email of emails) {
     await people.getByRole("textbox", { name: "Invite email", exact: true }).fill(email);
     await people.getByRole("combobox", { name: "Invite role" }).selectOption("player");
-    await people.getByRole("button", { name: "Invite", exact: true }).click();
+    await people.getByRole("button", { name: "Create invite link" }).click();
     await expect.poll(async () => {
       if (!await field.isVisible()) return false;
       const token = await field.inputValue();

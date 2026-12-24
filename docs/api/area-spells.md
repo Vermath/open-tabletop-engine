@@ -47,7 +47,7 @@ In initiative, these spells draw themselves on the map and keep working after th
 | Conjure Animals, Spiritual Weapon | Tap an empty space | Puts a piece on the map that the caster’s player can drag. Conjure Animals threatens creatures near the pack. |
 | Misty Step | Tap an empty square you can see within 30 feet | Moves the caster there. |
 
-Web, Grease, Entangle, Insect Plague and Ice Storm leave difficult terrain that **Plan move** and the ruler count. Square areas and Wall of Fire can’t be placed on an isometric or oblique grid.
+Web, Grease, Entangle, Insect Plague and Ice Storm leave difficult terrain that **Plan move** and the ruler count. Square areas and Wall of Fire need a square grid.
 
 A spell with nothing to roll, such as Web, applies as soon as you choose **Cast**. The GM sees **Area saves** when a creature needs one. Spirit Guardians and Conjure Animals skip the caster, pieces on the same side and pieces the same player controls. Two neutral pieces are not on the same side, so set each piece’s disposition first. The GM can spare anyone in the review.
 

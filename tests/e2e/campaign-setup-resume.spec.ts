@@ -319,7 +319,7 @@ test("a campaign GM without workspace admin access recovers a lost starter invit
     await roster.getByRole("button", { name: "Revoke invite" }).click();
     await expect(roster).toContainText("revoked");
     await panel.getByRole("textbox", { name: "Invite email", exact: true }).fill(email);
-    const submit = panel.getByRole("button", { name: "Invite", exact: true });
+    const submit = panel.getByRole("button", { name: "Create invite link" });
     // A second submit in the same event turn must not issue a second link.
     await submit.evaluate((element: HTMLButtonElement) => {
       element.form!.requestSubmit();

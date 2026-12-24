@@ -157,6 +157,7 @@ import { activityTracesFromEvents, aiAgentToolProgressText, appendAiAgentActivit
 import { aiAgentReadinessPresentation, useAiStudioReadiness, type AiStudioReadiness } from "./ai-readiness.js";
 import { InitiativeStrip } from "./initiative-strip.js";
 import { useMomentSounds } from "./moment-sounds.js";
+import { SceneCurtain } from "./scene-curtain.js";
 import { TurnBanner } from "./turn-banner.js";
 import { InspectorResizeHandle, useInspectorWidth } from "./inspector-resize.js";
 import { RailResizeHandle, RailToggle, useRailLayout } from "./rail-layout.js";
@@ -3617,6 +3618,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
             <div className="map-play-surface">
               {activeCombat && selectedScene && <InitiativeStrip combat={activeCombat} tokens={snapshot.tokens} actors={snapshot.actors} assets={snapshot.assets} currentCombatantId={currentTurnCombatant?.id} nextCombatantId={nextTurnCombatant?.id} canAdvance={hasPermission("combat.manage")} onFocusCombatant={(combatant) => selectSingleToken(combatant.tokenId)} onNextTurn={(combat) => advanceCombatTurn(combat, 1)} onOpenTracker={() => selectInspectorTab("combat")} onError={reportError} />}
               <TurnBanner combat={activeCombat} combatant={currentTurnCombatant} tokens={snapshot.tokens} actors={snapshot.actors} assets={snapshot.assets} viewerId={currentUserId} scope={snapshotReady && selectedScene ? selectedScene.id + ":" + currentUserId : ""} />
+              <SceneCurtain scene={snapshotReady ? selectedScene : undefined} folder={selectedScene?.folder} scope={campaignId + ":" + currentUserId} quiet={workspaceMode !== "live"} />
               {canJumpToMap && inspectorVisible && <TableSkipLink targetId={inspectorTabId}>{t("Back to inspector")}</TableSkipLink>}
               {waitingForSight ? (
                 <div className="empty-state empty-state-action">

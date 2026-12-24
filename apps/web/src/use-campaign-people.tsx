@@ -1,5 +1,5 @@
 import type { Campaign, PermissionName, UserRole } from "@open-tabletop/core";
-import { Copy, UserPlus } from "lucide-react";
+import { Copy, Share2, UserPlus } from "lucide-react";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { ApiError, apiPost, loadCampaignInvites, loadOrganizationInvites, revokeInvite, transferCampaignOwnership, type CampaignInviteInfo, type InviteCreateInfo, type Snapshot } from "./api.js";
 import type { CampaignOwnershipTransferInput } from "./campaign-ownership-transfer.js";
@@ -10,6 +10,8 @@ import type { CampaignSetupProgress } from "./campaign-setup-state.js";
 import { absoluteInviteUrl } from "./startup-state.js";
 import type { ManageCategoryId, WorkspaceMode } from "./workspace-types.js";
 import type { RefreshWorkspace, SnapshotUpdates, WorkspaceRequests, WorkspaceSelection } from "./use-workspace-requests.js";
+
+const localLink = (url: string) => /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])[:/]/.test(url);
 
 interface CampaignPeopleOptions extends SnapshotUpdates {
   seat?: Snapshot["members"][number];
@@ -123,7 +125,6 @@ export function useCampaignPeople(options: CampaignPeopleOptions) {
             snapshotRef.current = nextSnapshot;
             setSnapshot(nextSnapshot);
           } else tableInvites.reload();
-          setStatus("Invite link ready to copy");
         }
       );
     } finally {
@@ -161,6 +162,15 @@ export function useCampaignPeople(options: CampaignPeopleOptions) {
     setStatus("Invite link copied");
   }
 
+  async function shareInviteLink() {
+    try {
+      await navigator.share({ title: "Join my table", url: inviteAcceptUrl });
+    } catch (error) {
+      // Closing the share sheet is not a failure.
+      if (!(error instanceof DOMException && error.name === "AbortError")) throw error;
+    }
+  }
+
   async function revokeListedInvite(row: CampaignInviteInfo) {
     const inviteId = row.id;
     const list = organizationRoster ? snapshotRef.current.organizationInvites : invitations;
@@ -191,25 +201,39 @@ export function useCampaignPeople(options: CampaignPeopleOptions) {
             }}
           >
             <div className="section-title">Invite someone</div>
-            <input aria-label="Invite email" type="email" autoComplete="email" value={inviteEmail} placeholder="player@example.com" onChange={(event) => setInviteEmail(event.target.value)} />
-            <select aria-label="Invite role" value={inviteRole} onChange={(event) => setInviteRole(event.target.value as UserRole)}>
-              <option value="player">Player</option>
-              <option value="observer">Observer</option>
-              <option value="assistant_gm">Assistant GM</option>
-              <option value="gm">GM</option>
-            </select>
+            <p className="invite-how">Make a link, then send it yourself in a text or chat. OpenTabletop doesn’t email it.</p>
+            <label className="invite-field"><span>They join as</span>
+              <select aria-label="Invite role" value={inviteRole} onChange={(event) => setInviteRole(event.target.value as UserRole)}>
+                <option value="player">Player</option>
+                <option value="observer">Observer</option>
+                <option value="assistant_gm">Assistant GM</option>
+                <option value="gm">GM</option>
+              </select>
+            </label>
+            <label className="invite-field"><span>Only for this email <small>Optional</small></span>
+              <input aria-label="Invite email" type="email" autoComplete="off" value={inviteEmail} placeholder="Anyone with the link" onChange={(event) => setInviteEmail(event.target.value)} />
+            </label>
             <button className="primary-button wide" type="submit" disabled={inviteBusy}>
-              <UserPlus size={16} /> Invite
+              <UserPlus size={16} /> Create invite link
             </button>
+            {activeInvite && <p className="invite-how" role="status">{activeInvite.invite.email
+              ? <>Send this to {activeInvite.invite.email}. Only that email can use it.</> : "Send this to one person. It works once."}{" "}
+              It expires {new Date(activeInvite.invite.expiresAt).toLocaleDateString(undefined, { month: "long", day: "numeric" })}.</p>}
+            {activeInvite && localLink(inviteAcceptUrl) && <p className="invite-how">This link only opens on this computer. Share the table online first, or use its public address.</p>}
             {inviteAcceptUrl && (
               <div className="invite-link-row">
                 <input ref={inviteLinkRef} aria-label="Invite link" readOnly value={inviteAcceptUrl} onFocus={(event) => event.currentTarget.select()} />
                 <button className="primary-button" type="button" onClick={() => copyInviteLink().catch(reportError)}>
                   <Copy size={16} /> Copy link
                 </button>
+                {typeof navigator !== "undefined" && "share" in navigator && <button className="ghost-button" type="button" onClick={() => shareInviteLink().catch(reportError)}>
+                  <Share2 size={16} /> Share
+                </button>}
               </div>
             )}
-            {inviteToken && <input aria-label="Invite token" readOnly value={inviteToken} onFocus={(event) => event.currentTarget.select()} />}
+            {inviteToken && <label className="invite-field"><span>Or give them this code to type in</span>
+              <input aria-label="Invite token" readOnly value={inviteToken} onFocus={(event) => event.currentTarget.select()} />
+            </label>}
             {!organizationRoster && tableInvites.rows === "failed" ? <p role="alert">Couldn’t load campaign invites.{" "}
               <button type="button" className="ghost-button" onClick={tableInvites.reload}>Retry</button>
             </p> : !organizationRoster && !tableInvites.rows ? <p role="status">Loading campaign invites…</p> : (

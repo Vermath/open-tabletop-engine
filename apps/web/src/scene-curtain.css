@@ -1,0 +1,42 @@
+.scene-curtain-place { position: absolute; z-index: 6; inset: 0; pointer-events: none; }
+.scene-curtain { position: absolute; inset: 0; display: grid; place-items: center; overflow: hidden; }
+.scene-curtain-title {
+  position: relative;
+  display: grid;
+  gap: 6px;
+  max-width: min(680px, 92%);
+  padding: 22px 72px;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--color-black) 82%, transparent), transparent);
+  color: var(--color-white);
+  text-align: center;
+}
+.scene-curtain-title > small { color: var(--accent-strong); font-size: var(--type-small); font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; }
+.scene-curtain-title > strong { font-family: var(--font-display); font-size: var(--type-impact); font-weight: 600; line-height: 1.1; overflow-wrap: anywhere; text-wrap: balance; }
+.scene-curtain-title > strong::after {
+  display: block;
+  width: min(220px, 60%);
+  height: 1px;
+  margin: 14px auto 0;
+  background: linear-gradient(90deg, transparent, var(--accent-strong), transparent);
+  content: "";
+}
+@media (max-width: 640px) {
+  .scene-curtain-title { padding: 16px 32px; }
+  .scene-curtain-title > strong { font-size: var(--type-display); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduced-motion="true"]) {
+    /* Holds for a moment so the new map can load behind it. */
+    .scene-curtain::before { position: absolute; inset: 0; background: var(--color-black); content: ""; animation: scene-lift var(--duration-scene-curtain) var(--ease-exit) both; }
+    .scene-curtain-title { animation: scene-title var(--duration-scene-curtain) var(--ease-enter) both; }
+    .scene-curtain-title > strong::after { animation: scene-rule var(--duration-scene-curtain) var(--ease-enter) both; }
+  }
+}
+@keyframes scene-lift { 0%, 15% { opacity: 1; } 48%, 100% { opacity: 0; } }
+@keyframes scene-title {
+  0% { opacity: 0; translate: 0 10px; }
+  24% { opacity: 1; translate: 0 0; }
+  80% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes scene-rule { 0% { scale: 0 1; } 45%, 100% { scale: 1 1; } }
