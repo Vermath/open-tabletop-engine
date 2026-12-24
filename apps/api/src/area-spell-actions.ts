@@ -71,7 +71,7 @@ export function spellAction(
     const consumeResources = level > 0 && (completed || slot === "feature");
     // Calling the weapon up spends the slot. The attack that goes with it takes
     // the Bonus Action, like every later one.
-    const metadata = { ...roll!.metadata, ...(mode === "weapon" && { concentration: true, effectKind: undefined, activation: "free" }),
+    const metadata = { ...roll!.metadata, ...(mode === "weapon" && { concentration: true, duration: item.data.duration, effectKind: undefined, activation: "free" }),
       ...(!completed && { concentration: false }) };
     const action = resolveDnd5eSrdAction({ actor, items, roll: { ...roll!, formula, metadata }, combat, now,
       options: { ...options, commit: true, applyEffect: false, consumeResources } });

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { AreaSpellAim, CombatZoneReceipt, DndRulesMutationUndoDescriptor } from "@open-tabletop/api-contracts";
 import type { Actor, Token } from "@open-tabletop/core";
-import { dnd5eBlocks, dnd5eSrdActorConditions, resolveDnd5eSrdAction } from "@open-tabletop/system-sdk";
+import { dnd5eBlocks, dnd5eSrdActorConditions, endDnd5eSrdConcentration, resolveDnd5eSrdAction, withDnd5eSpellCondition } from "@open-tabletop/system-sdk";
 import { describe, expect, it } from "vitest";
 import { campaign, gm, health, peer, player, roll, table } from "./fixtures/area-spells.js";
 
@@ -117,6 +117,31 @@ describe("what a hit leaves behind", () => {
     expect(effects(t.guard.actor)).toEqual([]);
   });
 
+  it("gives Guiding Bolt's Advantage back when the attack that used it is undone", async () => {
+    const t = await fight("Cleric");
+    await t.strike("guiding-bolt");
+    await t.advance(); await t.advance();
+    const lit = effects(t.guard.actor);
+    expect(lit).toMatchObject([{ boostSpellId: "guiding-bolt" }]);
+    const { id } = t.learn(t.caster, "ray-of-frost");
+    // The player may not edit the guard. Their attack still spends the light, and their undo returns it.
+    const rolls = campaign + "/systems/dnd-5e-srd/actors/" + t.caster.id + "/roll";
+    const send = async (payload: object, key: string = randomUUID()) => {
+      const response = await t.app.inject({ method: "POST", url: rolls, headers: { "x-user-id": player, "idempotency-key": key }, payload });
+      expect(response.statusCode, response.body.slice(0, 400)).toBe(200);
+      return response.json();
+    };
+    const key = randomUUID();
+    await send({ rollId: "spell-" + id + "-attack", targetActorIds: ["guard"], commit: false, prepare: true, consumeResources: true }, key);
+    const done = await send({ preparedPreviewKey: key, expectedUpdatedAt: t.caster.updatedAt });
+    expect(effects(t.guard.actor)).toEqual([]);
+    expect(done.undo).toBeTruthy();
+    const undone = await t.undo(done.undo, player);
+    expect(undone.statusCode, undone.body.slice(0, 400)).toBe(200);
+    expect(effects(t.guard.actor)).toEqual(lit);
+    expect(undone.body).not.toContain("guiding-bolt");
+  });
+
   it("stops healing after Chill Touch and marks Shocking Grasp and Starry Wisp on the sheet", async () => {
     const t = await fight();
     t.guard.token.x = 100;
@@ -168,6 +193,23 @@ describe("moving pieces with a spell", () => {
     expect((await t.undo(receipt.undo!)).statusCode).toBe(409);
     expect(t.origin.x).toBe(300);
     expect(t.caster.data.spellSlots).toMatchObject({ level2: { current: 1 } });
+  });
+
+  it("won't teleport a piece its player may not move", async () => {
+    const t = await fight();
+    const item = t.learn(t.caster, "misty-step");
+    const step = (user: string) => t.post(user, { action: "aim", aim: { ...t.aim(2, item), point: { x: 175, y: 325 } } });
+    t.origin.locked = true;
+    expect((await step(player)).statusCode).toBe(403);
+    t.origin.locked = false;
+    t.origin.layer = "gm";
+    expect((await step(player)).statusCode).toBe(403);
+    t.origin.layer = "player";
+    expect(t.origin.x).toBe(50);
+    expect(t.caster.data.spellSlots).toMatchObject({ level2: { current: 2 } });
+    t.origin.locked = true;
+    expect((await step(gm)).statusCode).toBe(200);
+    expect(t.origin.x).toBe(150);
   });
 
   it("still waits for the GM when someone could Counterspell", async () => {
@@ -245,6 +287,28 @@ describe("areas that stay on the map", () => {
     expect((await t.undo(receipt.undo!)).statusCode).toBe(409); // Turns have passed.
     await t.endConcentration();
     expect(conditions(t.guard.actor)).toEqual([]);
+  });
+
+  it("keeps a creature held until the last of two Entangles ends", async () => {
+    const cast = (casterId: string) => ({ spellId: "entangle", name: "Entangle", rollId: "spell-" + casterId + "-damage", casterId, startedAt: "2026-01-01T00:00:00.000Z" });
+    const t = await fight("Druid");
+    const now = new Date().toISOString();
+    const hold = (casterId: string) => {
+      const held = withDnd5eSpellCondition(t.guard.actor, cast(casterId), "restrained", [], now);
+      t.guard.actor.data = held.data;
+      return held.added;
+    };
+    expect([hold("one"), hold("two")]).toEqual([true, false]);
+    const release = (casterId: string) => {
+      const { rollId, startedAt } = cast(casterId);
+      const source = { ...t.caster, id: casterId, data: { rulesEngine: { concentration: { rollId, startedAt, sourceActorId: casterId, targetActorIds: ["guard"] } } } };
+      const ended = endDnd5eSrdConcentration([source, t.guard.actor], casterId);
+      const update = ended.actorUpdates.find(row => row.actorId === "guard")!;
+      t.guard.actor.data = update.after;
+      return conditions(t.guard.actor);
+    };
+    expect(release("one")).toEqual(["restrained"]);
+    expect(release("two")).toEqual([]);
   });
 
   it("knocks creatures over in Grease without needing concentration", async () => {
@@ -375,6 +439,9 @@ describe("summoned pieces", () => {
     expect(t.caster.data.spellSlots).toMatchObject({ level2: { current: 1 } });
     const piece = t.state.tokens.at(-1)!;
     expect(piece).toMatchObject({ name: "Spiritual Weapon", x: 400, width: 50 });
+    // The weapon and its caster's focus run out in the same round.
+    const { source } = t.zone();
+    expect(t.caster.data.rulesEngine).toMatchObject({ concentration: { durationRounds: 10, expiresAtRound: "expiresAtRound" in source && source.expiresAtRound } });
     const item = t.state.items.find(row => row.data.compendiumId === "spiritual-weapon")!;
     const attack = resolveDnd5eSrdAction({ actor: t.caster, items: [item], combat: t.combat(), now: new Date().toISOString(),
       roll: { id: "spell-" + item.id + "-attack", label: "Spiritual Weapon", formula: "1d20+7", metadata: { attackType: "spell", effectKind: "attack", action: "bonus" } },

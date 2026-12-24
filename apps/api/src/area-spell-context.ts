@@ -10,6 +10,7 @@ import { AreaSpellError, fallen, hasEvasion, spellAction, spellSave, validateSpe
 import { directedSpellTargets, singleSpellSaveTarget, type ShieldReaction } from "./area-spell-targets.js";
 import type { CreatureSight } from "./creature-sight.js";
 import { concentrationOn, roomForZone } from "./combat-zone-state.js";
+import { canMoveToken } from "./scene-sight.js";
 import { placeSpell } from "./spell-tokens.js";
 import { canReadSceneRecord } from "./campaign-record-access.js";
 import type { Footprint } from "./map-moments.js";
@@ -115,6 +116,10 @@ export function prepareAreaSpell(store: StateStore, seat: CampaignMember, aim: A
   if (!dndCharacterIsApproved(campaign, caster, items)) throw new AreaSpellError("The caster needs current DM approval.", 409);
   const profile = areaSpellProfile(spell);
   if (!profile) throw new AreaSpellError("Choose a supported area spell from the caster's sheet.");
+  // A teleport is still a move. It needs the same rights as dragging the piece.
+  if (profile.piece === "caster" && !canMoveToken(store, userId, campaignId, casterToken)) {
+    throw new AreaSpellError("Ask the GM to move this piece. It is locked, or you can't move pieces here.", 403);
+  }
   const active = state.combats.filter(row => row.campaignId === campaignId && row.active);
   if (active.length > 1) throw new AreaSpellError("Resolve duplicate active combats first.", 409);
   const combat = active[0];

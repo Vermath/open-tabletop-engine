@@ -34,6 +34,11 @@ function withEffect(data: JsonRecord, effect: JsonRecord, replaces: (row: JsonRe
   return { ...data, rulesEngine: { ...rules, activeEffects: [...rows(rules.activeEffects).filter((row) => !replaces(record(row))), effect] } };
 }
 
+/** A condition some effect brought belongs to every effect that still needs it, so it
+ * lasts until the last one ends. One the table set by hand stays the table's. */
+const heldByEffect = (data: JsonRecord, condition: string) =>
+  rows(record(data.rulesEngine).activeEffects).some((row) => rows(record(row).ownedConditionIds).includes(condition));
+
 /** Add what a hit leaves behind. The tracker takes it away again at the right turn,
  * so it needs initiative and both creatures in it. */
 export function withDnd5eSpellRider(
@@ -50,7 +55,7 @@ export function withDnd5eSpellRider(
   // A second hit takes over the first one's condition instead of leaving it behind.
   const earlier = rows(record(target.data.rulesEngine).activeEffects).map(record)
     .find((row) => row.kind === "spellBoost" && row.boostSpellId === cast.spellId && row.sourceActorId === cast.casterId);
-  const owns = condition && (!given.present || rows(earlier?.ownedConditionIds).includes(condition));
+  const owns = condition && (!given.present || heldByEffect(target.data, condition));
   const data = withEffect(given.data, {
     id: `${cast.rollId}:${target.id}:${now}`, rollId: cast.rollId, label: cast.name, name: cast.name,
     kind: "spellBoost", boostSpellId: cast.spellId, sourceActorId: cast.casterId, targetActorId: target.id,
@@ -81,8 +86,7 @@ export function withDnd5eSpellCondition(
   const given = withCondition(target.data, condition, now);
   if (!cast.startedAt) return { status: condition, data: given.data, added: !given.present };
   const id = `${cast.rollId}:${target.id}:${cast.startedAt}`;
-  const earlier = rows(record(target.data.rulesEngine).activeEffects).map(record).find((row) => row.id === id);
-  const owned = !given.present || rows(earlier?.ownedConditionIds).includes(condition) ? [condition] : [];
+  const owned = !given.present || heldByEffect(target.data, condition) ? [condition] : [];
   return {
     status: condition, added: !given.present,
     data: withEffect(given.data, {

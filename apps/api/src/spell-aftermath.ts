@@ -1,11 +1,12 @@
 import type { AreaSpellImpact, VisionPoint } from "@open-tabletop/api-contracts";
-import { pushedAway, tokenCenter, type Actor, type Combat, type Item, type Scene, type Token } from "@open-tabletop/core";
+import { pushedAway, tokenCenter, type Actor, type Combat, type DndRulesMutation, type Item, type Scene, type Token } from "@open-tabletop/core";
 import {
   dnd5eSrdConditionImmunities, withDnd5eConcentrationTargets, withDnd5eSpellCondition, withDnd5eSpellRider, withoutSpentDnd5eRiders, type Dnd5eSpellCast,
 } from "@open-tabletop/system-sdk";
 import { fallen } from "./area-spell-actions.js";
 import { syncDnd5eSrdResolvedConditionToCombat } from "./combat-actor-sync.js";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
+import { isRecord } from "./route-input.js";
 import type { StateStore } from "./store.js";
 
 /** Sheets as they stand partway through a spell. Nothing here is saved until the whole result is. */
@@ -38,16 +39,45 @@ export function applySpellRider(sheets: SpellSheets, impact: AreaSpellImpact, ca
 
 /** Guiding Bolt lights up the target for one attack. Making that attack uses it
  * up, hit or miss, whoever made it and whether or not they may edit the target. */
-export function spendAttackRiders(store: StateStore, campaignId: string, metadata: Record<string, unknown>, targetActorIds: readonly string[]): Actor[] {
-  if (metadata.effectKind !== "attack") return [];
-  return store.state.actors.filter((actor) => {
-    if (actor.campaignId !== campaignId || !targetActorIds.includes(actor.id)) return false;
+export function spendAttackRiders(store: StateStore, campaignId: string, metadata: Record<string, unknown>, targetActorIds: readonly string[]) {
+  const actors: Actor[] = [];
+  const spent: NonNullable<DndRulesMutation["spentRiders"]> = [];
+  if (metadata.effectKind !== "attack") return { actors, spent };
+  for (const actor of store.state.actors) {
+    if (actor.campaignId !== campaignId || !targetActorIds.includes(actor.id)) continue;
     const data = withoutSpentDnd5eRiders(actor.data);
-    if (data === actor.data) return false;
+    if (data === actor.data) continue;
+    const kept = activeEffects(data);
+    spent.push(...activeEffects(actor.data).filter((effect) => !kept.includes(effect)).map((effect) => ({ actorId: actor.id, effect })));
     actor.data = data;
     actor.updatedAt = nextRevisionTimestamp(actor.updatedAt);
-    return true;
-  });
+    actors.push(actor);
+  }
+  return { actors, spent };
+}
+
+/** An undone attack was never made, so the bonus waits for the next one. Whoever may
+ * undo the attack may do this too, just as making it needed no rights over the target. */
+export function restoreSpentRiders(store: StateStore, { campaignId, spentRiders }: DndRulesMutation): Actor[] {
+  const changed = new Set<Actor>();
+  for (const { actorId, effect } of spentRiders ?? []) {
+    const actor = store.state.actors.find((row) => row.id === actorId && row.campaignId === campaignId);
+    const combat = store.state.combats.find((row) => row.active && row.campaignId === campaignId && row.combatants.some((member) => member.actorId === actorId));
+    // It may have run out in the meantime.
+    if (!actor || !combat || combat.round > Number(effect.expiresAtRound)) continue;
+    const effects = activeEffects(actor.data);
+    if (effects.some((row) => row.id === effect.id)) continue;
+    const rules = isRecord(actor.data.rulesEngine) ? actor.data.rulesEngine : {};
+    actor.data = { ...actor.data, rulesEngine: { ...rules, activeEffects: [...effects, structuredClone(effect)] } };
+    actor.updatedAt = nextRevisionTimestamp(actor.updatedAt);
+    changed.add(actor);
+  }
+  return [...changed];
+}
+
+function activeEffects(data: Record<string, unknown>): Record<string, unknown>[] {
+  const effects = isRecord(data.rulesEngine) ? data.rulesEngine.activeEffects : undefined;
+  return Array.isArray(effects) ? effects : [];
 }
 
 /** The same, while the attack's other changes are still waiting to be saved. */

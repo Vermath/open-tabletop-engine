@@ -478,14 +478,16 @@ export function registerActorRollRoutes(
       store.state.rolls.push(...rolls);
       store.state.chat.push(...chatMessages);
       if (combatUpdated && activeCombat) activeCombat.updatedAt = nextRevisionTimestamp(activeCombat.updatedAt);
-      for (const target of spendAttackRiders(store, actor.campaignId, resolution.action.metadata, targetActorIdsForResolution)) actorsToBroadcast.add(target.id);
+      const riders = spendAttackRiders(store, actor.campaignId, resolution.action.metadata, targetActorIdsForResolution);
+      for (const target of riders.actors) actorsToBroadcast.add(target.id);
       let rulesMutation: DndRulesMutation | undefined;
-      if (undoActorRoots.length > 0 || undoItemRoots.length > 0 || (combatUpdated && activeCombat && undoCombatBefore)) {
+      if (undoActorRoots.length > 0 || undoItemRoots.length > 0 || riders.spent.length > 0 || (combatUpdated && activeCombat && undoCombatBefore)) {
         for (const root of undoActorRoots) root.afterRevision = store.state.actors.find((candidate) => candidate.id === root.actorId)!.updatedAt;
         for (const root of undoItemRoots) root.afterRevision = store.state.items.find((candidate) => candidate.id === root.itemId)!.updatedAt;
         rulesMutation = rememberRulesMutation(store.state, {
           campaignId: actor.campaignId, kind: "action", preparedPreviewKey: preparedAction?.preparedPreviewKey ?? "", committedByUserId: userId,
           roots: { actors: undoActorRoots, items: undoItemRoots, ...(combatUpdated && activeCombat && undoCombatBefore ? { combat: { combatId: activeCombat.id, before: undoCombatBefore, afterRevision: activeCombat.updatedAt } } : {}) },
+          ...(riders.spent.length > 0 && { spentRiders: riders.spent }),
         });
       }
       const rulesMutationId = rulesMutation?.id;

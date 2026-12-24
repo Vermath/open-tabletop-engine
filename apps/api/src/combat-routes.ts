@@ -183,15 +183,15 @@ export function registerCombatRoutes(
     if (changedPath) return conflict(reply, changedPath);
     const applied = applyPendingCombatAction(store, userId, combat, action);
     if ("error" in applied) return applied.conflict ? conflict(reply, applied.error) : badRequest(reply, applied.error);
-    if (isRulesActionResolutionResult(action.resolution)) {
-      const spent = spendAttackRiders(store, combat.campaignId, action.resolution.action.metadata, action.targetActorIds);
-      for (const actor of spent) if (!applied.updatedActors.includes(actor)) applied.updatedActors.push(actor);
-    }
+    const riders = isRulesActionResolutionResult(action.resolution)
+      ? spendAttackRiders(store, combat.campaignId, action.resolution.action.metadata, action.targetActorIds) : undefined;
+    for (const actor of riders?.actors ?? []) if (!applied.updatedActors.includes(actor)) applied.updatedActors.push(actor);
     for (const root of actorRoots) root.afterRevision = store.state.actors.find((candidate) => candidate.id === root.actorId)!.updatedAt;
     for (const root of itemRoots) root.afterRevision = store.state.items.find((candidate) => candidate.id === root.itemId)!.updatedAt;
     const mutation = rememberRulesMutation(store.state, {
       campaignId: combat.campaignId, kind: "action", preparedPreviewKey: action.preparedPreviewKey, committedByUserId: userId,
       roots: { actors: actorRoots, items: itemRoots, combat: { combatId: combat.id, before: combatBefore, afterRevision: combat.updatedAt } },
+      ...(riders?.spent.length && { spentRiders: riders.spent }),
     });
     appendServerAuditLog(store, userId, { campaignId: combat.campaignId, action: "dnd.rulesMutationCommitted", targetType: "combat", targetId: combat.id, after: { rulesMutationId: mutation.id, preparedPreviewKey: mutation.preparedPreviewKey, actionId: action.id, ...(action.continuationId ? { continuationId: action.continuationId } : {}), ...(action.criticalOutcomes?.length ? { criticalOutcomes: action.criticalOutcomes } : {}) } });
     const source = store.state.actors.find((row) => row.campaignId === combat.campaignId && row.id === action.actorId);

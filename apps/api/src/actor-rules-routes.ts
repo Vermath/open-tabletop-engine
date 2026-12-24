@@ -42,6 +42,7 @@ import { badRequest, conflict, forbidden, notFound } from "./route-errors.js";
 import { isRecord, isStringRecord, normalizeNonEmptyString, opaqueHeaderText } from "./route-input.js";
 import { appendServerAuditLog } from "./server-audit.js";
 import { hashStableJson } from "./stable-json.js";
+import { restoreSpentRiders } from "./spell-aftermath.js";
 import { tokenMoveInverse } from "./spell-tokens.js";
 import type { StateStore } from "./store.js";
 import { findSystemActor } from "./system-actor-access.js";
@@ -553,6 +554,7 @@ export function registerActorRulesRoutes(
     }
     if (undoZone) undoZone();
     const restoredTokens = pieces.restore();
+    const lit = restoreSpentRiders(store, mutation).filter((actor) => !actors.includes(actor));
     const undoneAt = nowIso();
     mutation.status = "undone";
     mutation.undoneAt = undoneAt;
@@ -564,7 +566,7 @@ export function registerActorRulesRoutes(
     store.save();
     stageRequestEventsUntilDurableSave(request, () => {
       broadcastItemsUpdated(broadcast, userId, items);
-      for (const actor of actors) broadcastActorUpdated(broadcast, actor);
+      for (const actor of [...actors, ...lit]) broadcastActorUpdated(broadcast, actor);
       for (const token of restoredTokens) broadcast(createEvent({ campaignId: mutation.campaignId, type: "token.moved", actorUserId: userId, targetId: token.id, payload: token }));
       if (combat) broadcast(createEvent({ campaignId: combat.campaignId, type: "combat.turnChanged", actorUserId: userId, targetId: combat.id, payload: combat }));
     });

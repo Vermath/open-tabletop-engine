@@ -116,7 +116,7 @@ function settled(action: CombatAction, detailed: boolean): CombatAction {
 
 export function rememberRulesMutation(
   state: EngineState,
-  input: Pick<DndRulesMutation, "campaignId" | "kind" | "preparedPreviewKey" | "committedByUserId" | "roots">,
+  input: Pick<DndRulesMutation, "campaignId" | "kind" | "preparedPreviewKey" | "committedByUserId" | "roots" | "spentRiders">,
   createdAt = nowIso(),
 ): DndRulesMutation {
   const mutation: DndRulesMutation = {
