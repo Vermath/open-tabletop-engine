@@ -118,8 +118,13 @@ export function calledCreatureForms(data: Fields, source: Fields, actor: Fields,
   const { above = 0, hitPoints = 0, armorClass = 0, damage = 0 } = creature.perLevel ?? {};
   const steps = Math.max(0, level - above);
   const bonus = creature.usesCallerBonus ? caster?.(typeof data.spellcastingAbility === "string" ? data.spellcastingAbility : "intelligence") : undefined;
+  const ids = new Set<string>();
   return creature.forms.map(({ name, statBlock }) => {
-    const id = slug(name) || "form";
+    // "Fire Wolf" and "Fire-Wolf" are two forms, and so are two names without any Latin letters.
+    const base = slug(name) || "form";
+    let id = base;
+    for (let number = 2; ids.has(id); number++) id = base + "-" + number;
+    ids.add(id);
     const grown: Fields = {
       ...statBlock, hitPoints: Number(statBlock.hitPoints) + hitPoints * steps, armorClass: Number(statBlock.armorClass) + armorClass * steps,
       actions: (Array.isArray(statBlock.actions) ? statBlock.actions : []).map(fields).map((action) => ({

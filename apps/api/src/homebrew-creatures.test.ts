@@ -46,6 +46,21 @@ async function place(t: Fight, request: DndControlledCreatureCreateRequest, key:
 }
 
 describe("creatures from a book", () => {
+  it("keeps forms apart when their names look alike", async () => {
+    const t = await fight();
+    const names = ["Fire Wolf", "Fire-Wolf", "火狼", "水狼"];
+    const [summon] = give(t, [{ name: "Call Pack", ability: { timing: "action", range: "30 ft", creature: {
+      kind: "companion", forms: names.map((name, index) => ({ name, statBlock: demon(10 + index) })) } } }]);
+    const { forms } = await use(t, summon!, "pack");
+    expect(forms!.map((row) => row.name)).toEqual(names);
+    expect(new Set(forms!.map((row) => row.id)).size).toBe(4);
+    const last = forms!.at(-1)!;
+    const handoff = await use(t, summon!, "pack-again");
+    const request = { ...handoff.prefill, actor: { ...(handoff.prefill as DndControlledCreatureCreateRequest).actor, name: last.name, data: last.data } } as DndControlledCreatureCreateRequest;
+    const placed = await place(t, request, "pack-place");
+    expect(placed.statusCode, placed.body.slice(0, 500)).toBe(200);
+  });
+
   it("summons a demon that grows with its owner, one at a time, and rejects changed numbers", async () => {
     const t = await fight();
     const [summon] = give(t, [{ name: "Summon Demon", ability: { timing: "action", range: "30 ft", creature: {

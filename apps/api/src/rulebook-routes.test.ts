@@ -116,8 +116,14 @@ describe("books saved on the server", () => {
     const latest = (await t.list())[0]!;
     expect((await t.send("DELETE", books + "/" + book.id + "?expectedUpdatedAt=" + latest.updatedAt)).json()).toEqual({ deleted: true });
     expect(t.store.state.rulebookEntries).toEqual([]);
-    expect((await t.list())[0]).toMatchObject({ owned: false, campaign: { added: 0, changed: 0, removed: 0 } });
-    expect((await t.entries()).some((row) => row.item.name === "Shadow Bolt")).toBe(true);
+    expect((await t.list())[0]).toMatchObject({ owned: false, deleted: true, campaign: { added: 0, changed: 0, removed: 0 } });
+    const left = await t.entries();
+    expect(left.some((row) => row.item.name === "Shadow Bolt")).toBe(true);
+    // What stayed here can go into a new book, and then the old one is gone for good.
+    const rescued = await t.make(left.map((row) => row.item.id));
+    expect(rescued).toMatchObject({ owned: true, campaign: { entries: left.length } });
+    expect(rescued).not.toHaveProperty("deleted");
+    expect((await t.list()).map((row) => row.id)).toEqual([rescued.id]);
   });
 
   it("lets only the DM add, read or change books", async () => {

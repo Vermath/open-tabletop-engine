@@ -58,7 +58,8 @@ export function runFeatureTriggers(runtime: RuleRuntime, campaignId: string, act
       const batch = prepareRuleBatch(store, campaignId, rule, binding)!;
       const reversal: StoredRuleReversal | undefined = planRuleReversal(store, campaignId, binding, batch, action.eventId);
       if (reversal) applyRuleChanges(runtime, campaignId, reversal, "after");
-      if (batch.uses.length) board.featureUses = { ...currentUses(store, campaignId, board), [id]: batch.uses };
+      const spent = batch.uses.at(-1);
+      if (spent) board.featureUses = { ...currentUses(store, campaignId, board), [id]: [...batch.uses.slice(0, -1), { ...spent, eventId: action.eventId }] };
       recordRuleEvent(board, rule, reason, "ran", "Class or species feature", {
         ...(batch.changes.length && { changes: batch.changes }), ...(batch.rolls.length && { rolls: batch.rolls }), ...(reversal && { reversal }),
       });
@@ -85,24 +86,28 @@ export function withFeatureEffectsUndone<T>(runtime: RuleRuntime, mutation: DndR
   const board = store.state.tableRules.find((row) => row.campaignId === campaignId);
   const linked = (board?.history ?? []).filter((row): row is StoredTableRuleEvent & { reversal: StoredRuleReversal } =>
     row.ruleId.startsWith(prefix) && row.reversal?.mutationId === mutation.id && row.reversal.next === "undo");
-  if (!board || !linked.length) return undo();
+  const spent = Object.values(board?.featureUses ?? {}).some((uses) => uses.some((use) => use.eventId === mutation.id));
+  if (!board || !linked.length && !spent) return undo();
   const actors = [...new Set(linked.flatMap((row) => row.reversal.actors.map((delta) => delta.actorId)))]
     .flatMap((id) => findRuleActor(store, campaignId, id) ?? []);
   const combat = ruleCombat(store, campaignId);
   const before = structuredClone({
     actors: actors.map(({ data, updatedAt }) => ({ data, updatedAt })), combat: combat && { combatants: combat.combatants, updatedAt: combat.updatedAt },
-    tableEffects: mutation.tableEffects, history: board.history, updatedAt: board.updatedAt,
+    tableEffects: mutation.tableEffects, history: board.history, featureUses: board.featureUses, updatedAt: board.updatedAt,
   });
   const restore = () => {
     actors.forEach((actor, index) => Object.assign(actor, before.actors[index]));
     if (combat && before.combat) Object.assign(combat, before.combat);
     board.history = before.history;
+    board.featureUses = before.featureUses;
     if (before.tableEffects) mutation.tableEffects = before.tableEffects;
     else delete mutation.tableEffects;
     board.updatedAt = before.updatedAt;
   };
   let settled = false;
   try {
+    // The replacement action may use the same once-per-turn feature again.
+    if (spent) board.featureUses = Object.fromEntries(Object.entries(board.featureUses!).map(([id, uses]) => [id, uses.filter((use) => use.eventId !== mutation.id)]));
     // Newest first, the way they were stacked.
     for (const { reversal } of linked) if (!reverseReceipt({ store, broadcast: () => {} }, campaignId, board, reversal, "undo")) break;
     if (mutation.tableEffects?.outstanding) restore();

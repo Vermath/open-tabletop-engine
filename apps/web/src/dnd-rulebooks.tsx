@@ -35,7 +35,9 @@ export function DndRulebooks({ campaignId, records, reload, onCampaign, onStatus
   const live = useRef(true);
   const base = "/api/v1/campaigns/" + encodeURIComponent(campaignId) + "/dnd/rulebooks";
   const at = (id: string) => base + "/" + encodeURIComponent(id);
-  const loose = records.filter((record) => !record.book);
+  const gone = new Set(list?.books.filter((book) => book.deleted).map((book) => book.id));
+  /** Entries that no saved book holds, including ones whose book was deleted. */
+  const loose = records.filter((record) => !record.book || gone.has(record.book.id));
 
   async function load(signal?: AbortSignal) {
     try {
@@ -133,7 +135,7 @@ export function DndRulebooks({ campaignId, records, reload, onCampaign, onStatus
             <p>{countText(book.counts)}</p>
             <p>{campaign ? "On in this campaign" : "Off in this campaign"}
               {!!campaign?.edited && " · " + campaign.edited + " changed here"}
-              {!book.owned && " · Saved by another GM"}</p>
+              {!book.owned && (book.deleted ? " · Deleted from the server. Save its entries as a new book to keep them together." : " · Saved by another GM")}</p>
           </div>
           {ask ? <div className="row-actions" role="group" aria-label={"Confirm for " + book.name}>
             <small>{ask === "delete" ? "Delete this book from the server? Campaigns that use it keep their entries, but can’t be updated."

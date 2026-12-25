@@ -56,15 +56,15 @@ function countKinds(kinds: string[]): RulebookInfo["counts"] {
   return counts;
 }
 
-function bookInfo(store: StateStore, campaignId: string, userId: string, bookId: string): RulebookInfo | undefined {
+export function bookInfo(store: StateStore, campaignId: string, userId: string, bookId: string): RulebookInfo | undefined {
   const book = store.state.rulebooks.find((row) => row.id === bookId && row.ownerUserId === userId);
   const copies = copiesIn(store, campaignId, bookId);
-  if (!book && !copies.length) return;
-  const entries = book ? entriesOf(store, bookId) : [];
   const shown = copies.filter(({ stamp }) => !stamp.removed);
+  if (!book && !shown.length) return;
+  const entries = book ? entriesOf(store, bookId) : [];
   const changes = changesFor(entries, copies);
   return {
-    id: bookId, owned: !!book, name: book?.name ?? copies[0]!.stamp.bookName,
+    id: bookId, owned: !!book, ...(!store.state.rulebooks.some((row) => row.id === bookId) && { deleted: true }), name: book?.name ?? copies[0]!.stamp.bookName,
     ...(book && { updatedAt: book.updatedAt }), ...(book?.description && { description: book.description }),
     counts: countKinds(book ? entries.map((entry) => entry.draft.kind) : shown.map(({ item }) => item.type)),
     ...(copies.length && {

@@ -189,7 +189,8 @@ export function spellZoneRegion(scene: MapGrid, spell: CombatZoneSpell, center: 
     const body = anchor ? reach(anchor) : pixels(scene, origin!.body);
     const base = anchor ? tokenElevation(anchor) : origin!.elevation;
     const inside = (token: Token) => {
-      if (token.id === anchor?.id) return false;
+      // An aura that helps your own side reaches you too.
+      if (token.id === anchor?.id) return spell.custom?.affects === "allies";
       const rise = pixels(scene, tokenElevation(token) - base);
       const at = tokenCenter(token);
       const gap = projected

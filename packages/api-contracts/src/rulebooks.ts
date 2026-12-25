@@ -49,6 +49,8 @@ export interface RulebookInfo {
   description?: string;
   /** False when somebody else owns the book, or it isn't on this server any more. */
   owned: boolean;
+  /** The book was deleted from the server. Its entries here can go into another book. */
+  deleted?: true;
   updatedAt?: string;
   counts: Partial<Record<DndCustomContentKind, number>>;
   /** Present while the book is on in this campaign. */
@@ -91,7 +93,7 @@ const count = { type: "integer", minimum: 0 };
 const name = { type: "string", minLength: 1, maxLength: 160, pattern: "\\S" };
 const description = { type: "string", maxLength: 2_000 };
 const info = {
-  id, name: { type: "string" }, description: { type: "string" }, owned: { type: "boolean" }, updatedAt: revision,
+  id, name: { type: "string" }, description: { type: "string" }, owned: { type: "boolean" }, deleted: { type: "boolean" }, updatedAt: revision,
   counts: { type: "object", additionalProperties: false, properties: Object.fromEntries(dndCustomContentKinds.map((kind) => [kind, count])) },
   campaign: {
     type: "object", additionalProperties: false, required: ["entries", "edited", "added", "changed", "removed"],

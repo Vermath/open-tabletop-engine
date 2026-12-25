@@ -41,6 +41,10 @@ describe("triggers written into a character's own features", () => {
     expect(fury(t.caster)).toBe(0);
     expect(health(t.guard.actor)).toBeGreaterThan(hurt);
     expect(health(t.guard.actor)).toBe(40);
+    // The undone attack gives its once-per-turn use back, so the one that replaces it burns as well.
+    t.caster.data.actionEconomy = undefined;
+    await t.strike("ray-of-frost");
+    expect(t.state.tableRules[0]!.history.filter((row) => row.status === "ran" && row.changes?.some((line) => /force/i.test(line)))).toHaveLength(2);
   });
 
   it("keeps the action and its triggers when something else has changed since", async () => {

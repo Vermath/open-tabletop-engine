@@ -125,6 +125,17 @@ describe("campaign spells on the map", () => {
     expect(effects(t.guard.actor)).toEqual([]);
   });
 
+  it("reaches the caster when an aura helps their own side", async () => {
+    const t = await fight();
+    const item = spell(t, "Mending Tide", {
+      level: 2, range: "Self", duration: "10 minutes", boost: { armorClass: 1 },
+      areaEffect: { shape: "emanation", sizeFt: 15 }, affects: "allies", zone: { triggers: ["start"], followsCaster: true, waits: true },
+    });
+    await cast(t, item, 2);
+    for (let i = 0; i < 12 && !t.zone().pending.length; i++) await t.advance();
+    expect(t.zone().pending).toMatchObject([{ cause: "start", targets: [{ actorId: t.caster.id }] }]);
+  });
+
   it("leaves an emanation behind unless it moves with its caster", async () => {
     const t = await fight();
     const item = spell(t, "Blighted Ground", {

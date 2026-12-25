@@ -72,6 +72,8 @@ export interface RuleWindow {
 export interface StoredRuleUse {
   sourceActorId?: string;
   window: RuleWindow;
+  /** The action that spent it. Undoing that action gives the use back. */
+  eventId?: string;
 }
 
 export interface RuleRollReceipt {
