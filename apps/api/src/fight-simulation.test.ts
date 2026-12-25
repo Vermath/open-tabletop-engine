@@ -112,6 +112,20 @@ describe("simulated fights", () => {
     expect(saved(1)).toBeGreaterThan(saved());
   });
 
+  it("helps as many friends as a healing spell can", () => {
+    const party = (...spells: string[]) => play([hero("cleric", { hp: { current: 150, max: 150 }, spellSlots: { level5: { current: 3, max: 3 } } }, spells), ...four], { "ogre": 3 });
+    expect(party("mass-healing-word").averageDown).toBeLessThan(party("healing-word").averageDown - 0.1);
+    expect(party("mass-cure-wounds").winRate).toBeGreaterThan(party("cure-wounds").winRate);
+    const last = (...spells: string[]) => play([hero("cleric", { hp: { current: 150, max: 150 }, spellSlots: { level9: { current: 1, max: 1 } } }, spells), ...four], { "ogre": 3 }).healthLeft;
+    expect(last("mass-heal")).toBeGreaterThan(last("power-word-heal"));
+    expect(last("power-word-heal")).toBeGreaterThan(last());
+  });
+
+  it("arcs Chain Lightning to several enemies", () => {
+    const caster = (spell: string) => play([hero("wizard", { hp: { current: 150, max: 150 }, spellSlots: { level6: { current: 1, max: 1 } } }, ["fire-bolt", spell])], { "goblin-warrior": 4 }).averageRounds;
+    expect(caster("chain-lightning")).toBeLessThan(caster("disintegrate") - 2);
+  });
+
   it("deals both halves of a Meteor Swarm at once", () => {
     const { averageRounds } = play([hero("wizard", { hp: { current: 200, max: 200 }, spellSlots: { level9: { current: 1, max: 1 } } }, ["fire-bolt", "meteor-swarm"])], { "stone-giant": 1 });
     // Stone giants have 126 hit points. One roll of 70 would leave over a dozen rounds of Fire Bolt.

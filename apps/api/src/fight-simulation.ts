@@ -46,7 +46,7 @@ interface Move {
   save?: { ability: string; dc: number; half: boolean };
   damage: Damage;
   /** What the spell does from each bigger slot. */
-  bigger: Array<{ damage: Damage; swings: number }>;
+  bigger: Array<{ damage: Damage; swings: number; reach: number }>;
   /** May carry Sneak Attack. */
   sneaky: boolean;
   swings: number;
@@ -62,6 +62,10 @@ interface Move {
 }
 
 interface Heal {
+  /** The most creatures one use can help. */
+  targets: number;
+  /** One pool to divide, instead of the same amount for everyone. */
+  shared?: boolean;
   amount: Dice;
   bigger: Dice[];
   spellLevel: number;
@@ -186,6 +190,10 @@ function readMoves(actor: Actor, items: Item[], rolls: QuickRoll[]): Move[] {
     const rays = spell && typeof item.data.rayCount === "number" ? item.data.rayCount : 1;
     const moreRays = spell && isRecord(item.data.upcastRays) ? Number(item.data.upcastRays.perSlotAbove) || 0 : 0;
     const spellLevel = spell ? costOf(item) : 0;
+    // Chain Lightning names its other targets instead of an area.
+    const others = spell ? Number(item.data.secondaryTargetCount) || 0 : 0;
+    const moreOthers = spell && isRecord(item.data.upcastSecondaryTargets) ? Number(item.data.upcastSecondaryTargets.perSlotAbove) || 0 : 0;
+    const reach = attack ? 1 : others ? 1 + others : catches(meta.area ?? item?.data.area ?? meta.range);
     const grown = (level: number): Damage => {
       const formula = systemActionFormula(actor, items, roll.id, { spellSlotLevel: Math.max(level, spellLevel) }) ?? roll.formula;
       // What a bigger slot adds goes at the end.
@@ -195,10 +203,10 @@ function readMoves(actor: Actor, items: Item[], rolls: QuickRoll[]): Move[] {
     return [{
       id: attack?.id ?? roll.id,
       ...(attack ? { bonus: flatBonus(attack.formula) } : save ? { save } : {}),
-      bigger: spellLevel ? slotLevels.map((level) => ({ damage: grown(level), swings: rays + moreRays * Math.max(0, level - spellLevel) })) : [],
+      bigger: spellLevel ? slotLevels.map((level) => ({ damage: grown(level), swings: rays + moreRays * Math.max(0, level - spellLevel), reach: reach + moreOthers * Math.max(0, level - spellLevel) })) : [],
       sneaky: attack?.metadata?.sneakAttackWeapon === true,
       damage, swings: spell ? rays : attack ? Number(attack.metadata?.attacksPerAction) || 1 : 1,
-      reach: attack ? 1 : catches(meta.area ?? item?.data.area ?? meta.range),
+      reach,
       spellLevel,
       bonusAction: action.startsWith("bonus"),
       free: spell ? freeCasts(meta) : [],
@@ -208,7 +216,14 @@ function readMoves(actor: Actor, items: Item[], rolls: QuickRoll[]): Move[] {
 }
 
 function readHeals(actor: Actor, items: Item[], rolls: QuickRoll[]): Heal[] {
-  return rolls.flatMap((roll): Heal[] => {
+  // Mass Heal and Power Word Heal have nothing to roll.
+  const fixed = items.flatMap((item): Heal[] => {
+    const pool = Number(item.data.healingPool);
+    if (item.type !== "spell" || item.data.prepared === false || !(pool > 0 || item.data.healing === "all hit points")) return [];
+    const amount: Dice = { dice: [], flat: pool || Infinity, average: pool || Infinity };
+    return [{ amount, bigger: slotLevels.map(() => amount), targets: pool ? Infinity : 1, ...(pool ? { shared: true } : {}), spellLevel: Number(item.data.level), free: freeCasts(item.data), bonusAction: item.data.action === "bonus", selfOnly: false }];
+  });
+  const rolled = rolls.flatMap((roll): Heal[] => {
     if (!roll.id.endsWith("-healing")) return [];
     const meta = roll.metadata ?? {};
     const item = items.find((row) => row.id === meta.sourceItemId);
@@ -221,8 +236,9 @@ function readHeals(actor: Actor, items: Item[], rolls: QuickRoll[]): Heal[] {
     const spellLevel = item?.type === "spell" ? Number(item.data.level) || 0 : 0;
     if (!resource && !spellLevel) return [];
     const bigger = resource ? [] : slotLevels.map((level) => readDice(systemActionFormula(actor, items, roll.id, { spellSlotLevel: Math.max(level, spellLevel) }) ?? roll.formula));
-    return [{ amount: readDice(roll.formula), bigger, spellLevel, free: item?.type === "spell" ? freeCasts(meta) : [], ...(resource ? { resource } : {}), bonusAction: /^bonus/i.test(String(meta.action ?? item?.data.action)), selfOnly: secondWind || item?.data.range === "self" }];
+    return [{ amount: readDice(roll.formula), bigger, targets: Math.max(1, Number(item?.data.targetCount) || 1), spellLevel, free: item?.type === "spell" ? freeCasts(meta) : [], ...(resource ? { resource } : {}), bonusAction: /^bonus/i.test(String(meta.action ?? item?.data.action)), selfOnly: secondWind || item?.data.range === "self" }];
   });
+  return [...rolled, ...fixed];
 }
 
 function readProfile(actor: Actor, items: Item[]): Profile {
@@ -357,25 +373,35 @@ class Fight {
     if (move.uses) self.resources[move.id]! -= 1;
   }
 
-  /** Gets a fallen friend up first, then helps whoever is badly hurt. */
+  /** Gets fallen friends up first, then helps whoever is badly hurt, with whatever helps the most of them for the least. */
   private heal(self: Fighter, friends: Fighter[], bonusAction: boolean): boolean {
+    let best: { heal: Heal; needy: Fighter[]; helped: number; resource?: string; slot?: number } | undefined;
     for (const heal of self.profile.heals) {
       if (heal.bonusAction !== bonusAction) continue;
       const resource = heal.resource ?? this.freeCast(self, heal.free);
-      const pool = resource ? self.resources[resource] ?? 0 : 0;
       const slot = resource ? undefined : this.slotFor(self, heal.spellLevel);
-      if (resource ? pool <= 0 : slot === undefined) continue;
-      const needy = (heal.selfOnly ? [self] : friends).filter((friend) => friend.hp <= (bonusAction ? friend.profile.hp / 3 : 0)).sort((left, right) => left.hp - right.hp)[0];
-      if (!needy) continue;
-      // Lay On Hands is a pool of points. Everything else is spent one use at a time.
-      const points = heal.resource === "layOnHands";
-      const amount = points ? Math.min(pool, needy.profile.hp - needy.hp) : this.throwDice(slot === undefined ? heal.amount : heal.bigger[slot]!);
-      needy.hp = Math.min(needy.profile.hp, needy.hp + Math.max(1, amount));
-      if (resource) self.resources[resource] = pool - (points ? amount : 1);
-      else self.slots[slot!]! -= 1;
-      return true;
+      if (resource ? (self.resources[resource] ?? 0) <= 0 : slot === undefined) continue;
+      const needy = (heal.selfOnly ? [self] : friends).filter((friend) => friend.hp <= (bonusAction ? friend.profile.hp / 3 : 0));
+      const helped = Math.min(needy.length, heal.targets);
+      if (!helped || (best && (helped < best.helped || (helped === best.helped && heal.spellLevel >= best.heal.spellLevel)))) continue;
+      best = { heal, needy, helped, ...(resource ? { resource } : {}), ...(slot === undefined ? {} : { slot }) };
     }
-    return false;
+    if (!best) return false;
+    const { heal, needy, resource, slot } = best;
+    // Lay On Hands is a pool of points. Everything else is spent one use at a time.
+    const points = heal.resource === "layOnHands";
+    const amount = points ? self.resources[heal.resource!]! : Math.max(1, this.throwDice(slot === undefined ? heal.amount : heal.bigger[slot]!));
+    let left = amount;
+    const weakest = (group: Fighter[]) => [...group].sort((one, other) => one.hp - other.hp);
+    const others = heal.targets > 1 ? weakest(friends.filter((friend) => !needy.includes(friend) && friend.hp < friend.profile.hp)) : [];
+    for (const friend of [...weakest(needy), ...others].slice(0, heal.targets)) {
+      const given = Math.min(points || heal.shared ? left : amount, friend.profile.hp - friend.hp);
+      friend.hp += given;
+      left -= given;
+    }
+    if (resource) self.resources[resource]! -= points ? amount - left : 1;
+    else self.slots[slot!]! -= 1;
+    return true;
   }
 
   /** The best use of a monster's Multiattack: two claws and a sting, not three stings. */
