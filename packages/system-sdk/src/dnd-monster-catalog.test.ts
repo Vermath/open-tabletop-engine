@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  dnd5eSrdEncounterPlan,
   dnd5eSrdEncounterThreat,
   dnd5eSrdEncounterThreats,
   dnd5eSrdMonsterActorData,
@@ -19,6 +20,17 @@ describe("bundled SRD encounter threats", () => {
       check(threat, `list.${threat.id}`);
       check(dnd5eSrdEncounterThreat(threat.id), `lookup.${threat.id}`);
     }
+  });
+
+  it("shares data only for repeated choices within one plan, preserving aliases, order and the empty default", () => {
+    const selections = ["goblin-minion", "missing", "goblin-warrior", "goblin-minion"].map((id, index) => ({ id, count: index + 1 }));
+    const { threats } = dnd5eSrdEncounterPlan([], selections);
+    expect(threats.map(({ id, count }) => ({ id, count }))).toEqual([selections[0], selections[2], selections[3]]);
+    expect(threats[0]!.data).toBe(threats[2]!.data);
+    expect(threats[0]!.data).not.toBe(threats[1]!.data);
+    expect(threats[0]!.data).not.toBe(dnd5eSrdEncounterPlan([], selections).threats[0]!.data);
+    expect(dnd5eSrdEncounterPlan([], []).threats[0]!.id).toBe(dnd5eSrdEncounterThreats()[0]!.id);
+    expect(dnd5eSrdEncounterPlan([], [selections[1]!]).threats).toEqual([]);
   });
 
   it("maps every encounter picker entry to its stat block, actor and compendium record", () => {

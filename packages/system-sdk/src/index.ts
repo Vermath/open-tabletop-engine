@@ -37,7 +37,7 @@ import {
 import { buildDnd5eSrdIndex, DND_5E_SRD_COMPENDIUM_PROVENANCE } from "./dnd-compendium-catalog.js";
 import { dnd5eSrdAdventuringGearCompendiumEntries, dnd5eSrdMagicItemCompendiumEntries, dnd5eSrdToolCompendiumEntries } from "./dnd-equipment-catalog.js";
 import { dnd5eAttackAmmunition, dnd5eGearStack, dnd5eGearUses, dnd5eInventoryApplyPatch, dnd5eInventoryItem, dnd5eInventoryMetadata } from "./dnd-inventory-commerce.js";
-import { dnd5eSrdEncounterThreat, dnd5eSrdEncounterThreats, monsterDamageComponents } from "./dnd-monster-catalog.js";
+import { dnd5eSrdEncounterThreat, encounterPlanThreats, monsterDamageComponents } from "./dnd-monster-catalog.js";
 import { reviewedMonsterDamage } from "./dnd-monster-damage.js";
 import { buildDnd5eSrdCalculationExplanation, type Dnd5eSrdCalculationFlagInput, type Dnd5eSrdRollCalculationInput, type Dnd5eSrdScalarCalculationInput } from "./dnd-calculation-explanations.js";
 import {
@@ -6793,7 +6793,7 @@ export function dnd5eSrdEncounterPlan(party: Actor[], selections: EncounterThrea
   return buildEncounterPlan({
     systemId: DND_5E_SRD_SYSTEM_ID,
     partyRating: difficultyBudgets.hard || 100,
-    threats: dnd5eSrdEncounterThreats(),
+    threats: encounterPlanThreats(selections),
     selections,
     difficultyBudgets,
     difficultyForBudget: (budget) => dnd5eSrdEncounterDifficulty(budget, difficultyBudgets),
