@@ -1,14 +1,14 @@
 /** Turns a GM's brief into an encounter that is ready to run: a roster, stat blocks, a scene and placed tokens. */
 import {
-  type Actor, createTimestamped, type Encounter, type ProposalChange, type Scene, sceneGridSize, type Token,
+  type Actor, createTimestamped, type Encounter, type Item, type ProposalChange, type Scene, sceneGridSize, type Token,
 } from "@open-tabletop/core";
 import { DND_5E_SRD_SYSTEM_ID, dnd5eSrdMonsterActorData, type EncounterPlan, type EncounterThreat } from "@open-tabletop/system-sdk";
 import { tokenCoordinatesFromGridCenter } from "./ai-scene-drafts.js";
 import { boundedString, boundedStringArray, parseFirstJsonObject } from "./app-values.js";
+import { expectedToll, partyStrength, typicalBlow } from "./encounter-fairness.js";
 import { type Footprint, type MapReading, markPoint, settleFootprint } from "./map-reading.js";
-import { averageRoll, hitPointsOf } from "./monster-tactics.js";
 import { isRecord } from "./route-input.js";
-import { encounterPlanForSystem, encounterThreatsForSystem, hasSystemRuntimeCapability, systemQuickRolls } from "./system-catalog.js";
+import { encounterPlanForSystem, encounterThreatsForSystem, hasSystemRuntimeCapability } from "./system-catalog.js";
 
 export interface EncounterDesignMonster {
   id: string;
@@ -33,6 +33,8 @@ export interface EncounterDesignBrief {
   sceneName?: string;
   systemId: string;
   party: Actor[];
+  /** What the party carries, for the armor it wears. */
+  items?: Item[];
 }
 
 const maxMonsters = 24;
@@ -73,30 +75,82 @@ function wordForms(word: string): string[] {
   return forms;
 }
 
-const blows = new Map<string, number>();
-
-/** What a creature's hardest action does when it lands and rolls average damage. */
-function typicalBlow(systemId: string, threat: EncounterThreat): number {
-  const key = `${systemId}:${threat.id}`;
-  let blow = blows.get(key);
-  if (blow === undefined) {
-    const data = systemId === DND_5E_SRD_SYSTEM_ID ? dnd5eSrdMonsterActorData(threat.id) : undefined;
-    const creature = data && createTimestamped("act", { campaignId: "", systemId, type: "monster", name: threat.name, data, permissions: {} }) satisfies Actor | undefined;
-    blow = Math.max(0, ...(creature ? systemQuickRolls(creature, []) : []).filter((roll) => roll.id.endsWith("-damage")).map((roll) => averageRoll(roll.formula)));
-    blows.set(key, blow);
-  }
-  return blow;
+/** How much of the party's health a fair fight may cost. In simulated fights at levels 1 to 5, parties without spells
+ * or healing won at least 99, 96 and 88 of 100 on average at these limits. */
+function fairToll(difficulty: string): number | undefined {
+  if (/deadly|extreme|boss/i.test(difficulty)) return undefined;
+  if (/hard|high/i.test(difficulty)) return 0.4;
+  return /easy|low|trivial/i.test(difficulty) ? 0.2 : 0.3;
 }
 
-/** Everything there is for a hard fight. An easier one leaves out whatever would fell the weakest character with one
- * ordinary hit, which a budget alone lets through at level 1. A creature the GM asked for by name always stays, and
- * when every hobgoblin hits too hard, "hobgoblins" still means the plainest one. */
+/** Tells whether the party can take these monsters. Deadly fights, other systems and an unknown party have no answer. */
+function fairnessJudge(brief: EncounterDesignBrief, threats: EncounterThreat[]): ((monsters: EncounterDesignMonster[]) => boolean) | undefined {
+  const limit = fairToll(brief.difficulty);
+  if (limit === undefined || !brief.party.length || !threats.length || brief.systemId !== DND_5E_SRD_SYSTEM_ID) return undefined;
+  const party = partyStrength(brief.party, brief.items);
+  const budget = targetBudget(brief, threats);
+  const byId = new Map(threats.map((threat) => [threat.id, threat]));
+  // A hard fight may have something in it that fells the weakest character with one ordinary hit.
+  const blow = /hard|high/i.test(brief.difficulty) ? Infinity : party.weakest;
+  return (monsters) => {
+    const groups = monsters.flatMap(({ id, count }) => { const threat = byId.get(id); return threat ? [{ threat, count }] : []; });
+    return groups.every(({ threat }) => typicalBlow(threat) < blow)
+      && groups.reduce((total, { threat, count }) => total + threat.budget * count, 0) <= budget
+      && (expectedToll(party, groups) ?? 0) <= limit;
+  };
+}
+
+/** The most of one kind the party can take on, up to `most`. */
+function fairCount(fair: (monsters: EncounterDesignMonster[]) => boolean, id: string, most: number): number {
+  let count = 0;
+  while (count < most && fair([{ id, count: count + 1 }])) count += 1;
+  return count;
+}
+
+const numberWords = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
+
+/** How many of a creature the GM asked for in so many words: "six hungry goblins" is 6. */
+function askedCount(prompt: string, threat: EncounterThreat): number {
+  const words = prompt.toLowerCase().replace(/\b(?:party|group|team) of \w+/g, " ").split(/[^a-z0-9]+/).filter(Boolean);
+  const name = wordsOf(threat.name);
+  return Math.max(0, ...words.map((word, index) => {
+    const count = word === "dozen" ? 12 : numberWords.indexOf(word) + 1 || (/^\d{1,2}$/.test(word) ? Number(word) : 0);
+    return count && words.slice(index + 1, index + 3).flatMap(wordForms).some((form) => name.includes(form)) ? count : 0;
+  }));
+}
+
+/** Takes monsters away, dearest first, until the party can win. Numbers in `asked` are the GM's own, so they stay. */
+function trimToFair(fair: (monsters: EncounterDesignMonster[]) => boolean, monsters: EncounterDesignMonster[], threats: EncounterThreat[], asked: (threat: EncounterThreat) => number): EncounterDesignMonster[] {
+  const byId = new Map(threats.map((threat) => [threat.id, threat]));
+  const left = monsters.map((monster) => ({ ...monster, threat: byId.get(monster.id)!, keep: asked(byId.get(monster.id)!) }));
+  const rows = () => left.filter((row) => row.count > 0).map(({ id, count }) => ({ id, count }));
+  while (!fair(rows())) {
+    const extra = left.filter((row) => row.count > Math.max(1, row.keep));
+    // Fewer of each kind before fewer kinds, and never an empty fight.
+    const loose = extra.length ? extra : left.filter((row) => row.count > 0 && !row.keep);
+    if (!extra.length && (!loose.length || rows().length < 2)) break;
+    loose.sort((one, other) => other.threat.budget - one.threat.budget || other.count - one.count)[0]!.count -= 1;
+  }
+  return rows();
+}
+
+/** A gentler version of a fight the party would probably lose, or nothing when it is fair as it is. */
+export function gentlerMonsters(brief: EncounterDesignBrief, monsters: EncounterDesignMonster[]): EncounterDesignMonster[] | undefined {
+  const threats = threatsFor(brief.systemId);
+  const fair = monsters.length ? fairnessJudge(brief, threats) : undefined;
+  if (!fair || fair(monsters)) return undefined;
+  const fewer = trimToFair(fair, monsters, threats, () => 0);
+  return fair(fewer) ? fewer : suggestedMonsters(brief);
+}
+
+/** Leaves out whatever is too much for the party even alone. A creature the GM asked for by name always stays, and
+ * when every hobgoblin is too much, "hobgoblins" still means the plainest one. */
 function fairThreats(brief: EncounterDesignBrief): EncounterThreat[] {
   const threats = threatsFor(brief.systemId);
-  if (brief.systemId !== DND_5E_SRD_SYSTEM_ID || /hard|high|deadly|extreme|boss/i.test(brief.difficulty)) return threats;
-  const weakest = Math.min(...brief.party.map((actor) => hitPointsOf(actor).maxHp).filter((hp) => hp > 1), brief.party.length ? Infinity : 10);
+  const fair = fairnessJudge(brief, threats);
+  if (!fair) return threats;
   const asked = wordsOf(brief.prompt).map(wordForms);
-  const safe = new Set(threats.filter((threat) => typicalBlow(brief.systemId, threat) < weakest));
+  const safe = new Set(threats.filter((threat) => fair([{ id: threat.id, count: 1 }])));
   const kept = new Set(safe);
   for (const threat of threats) {
     const name = wordsOf(threat.name);
@@ -123,12 +177,14 @@ function targetBudget(brief: EncounterDesignBrief, threats: EncounterThreat[]): 
 
 export function encounterDesignProviderPrompt(brief: EncounterDesignBrief): string {
   const threats = fairThreats(brief);
+  const fair = fairnessJudge(brief, threats);
   const levels = brief.party.map((actor) => Number(actor.data.level ?? actor.data.rank ?? 1) || 1);
   const roster = threats.length
     ? [
       `Party: ${levels.length ? `${levels.length} characters, levels ${levels.join(", ")}` : "unknown, assume one level 1 character"}. Spend about ${Math.round(targetBudget(brief, threats))} budget points in total on monsters.`,
-      `Choose monsters only from this list, by id. Use 1 to ${maxMonsterKinds} kinds and at most ${maxMonsters} creatures. Each line is id|name|challenge|budget each:`,
-      threats.map((threat) => `${threat.id}|${threat.name}|${threat.challengeRating ?? "-"}|${threat.budget}`).join("\n"),
+      `Choose monsters only from this list, by id. Use 1 to ${maxMonsterKinds} kinds and at most ${maxMonsters} creatures. Each line is id|name|challenge|budget each${fair ? "|the most this party can take on" : ""}:`,
+      threats.map((threat) => `${threat.id}|${threat.name}|${threat.challengeRating ?? "-"}|${threat.budget}${fair ? `|${Math.max(1, fairCount(fair, threat.id, 12))}` : ""}`).join("\n"),
+      ...(fair ? ["The party should win this fight if it plays sensibly, so count what the monsters do together: several kinds at their most are too many. Go past the most only when the GM's brief gives a number. The host takes away what is left over."] : []),
     ]
     : ["No monster list is available for this rules system, so return an empty monsters array."];
   return [
@@ -150,14 +206,17 @@ export function localEncounterDesign(brief: EncounterDesignBrief): StructuredEnc
   };
 }
 
-/** Only monsters from the roster count. That is the one the model was offered, unless a GM picked them some other way. */
-export function parseStructuredEncounterDesign(providerOutput: string, brief: EncounterDesignBrief, roster = fairThreats(brief)): StructuredEncounterDesign {
+/** Only the monsters the model was offered count, and only as many as the party can take. `asGiven` takes any as they are. */
+export function parseStructuredEncounterDesign(providerOutput: string, brief: EncounterDesignBrief, asGiven = false): StructuredEncounterDesign {
   const parsed = parseFirstJsonObject(providerOutput);
   const record = isRecord(parsed) ? parsed : {};
   const name = boundedString(record.name, 160) ?? "AI Draft Encounter";
   const summary = boundedString(record.summary, 5_000) ?? brief.prompt;
   const sceneName = brief.sceneName ?? boundedString(record.sceneName, 160) ?? `${name} Scene`;
-  const listed = listedMonsters(record.monsters, roster);
+  const roster = asGiven ? threatsFor(brief.systemId) : fairThreats(brief);
+  const picked = listedMonsters(record.monsters, roster);
+  const fair = asGiven || !picked.length ? undefined : fairnessJudge(brief, roster);
+  const listed = fair ? trimToFair(fair, picked, roster, (threat) => askedCount(brief.prompt, threat)) : picked;
   return {
     name, summary, sceneName,
     difficulty: boundedString(record.difficulty, 40) ?? brief.difficulty,
@@ -210,7 +269,9 @@ function suggestedMonsters(brief: EncounterDesignBrief): EncounterDesignMonster[
   const affordable = threats.filter((threat) => threat.budget > 0 && threat.budget <= budget);
   const choices = affordable.length ? affordable : [...threats].sort((left, right) => left.budget - right.budget).slice(0, 1);
   const best = choices.map((threat) => ({ threat, score: score(threat) })).sort((left, right) => right.score - left.score || left.threat.id.localeCompare(right.threat.id))[0]!.threat;
-  return [{ id: best.id, count: Math.min(8, Math.max(1, Math.floor(budget / Math.max(1, best.budget)))) }];
+  const fair = fairnessJudge(brief, threats);
+  const count = fair ? fairCount(fair, best.id, 8) : Math.min(8, Math.floor(budget / Math.max(1, best.budget)));
+  return [{ id: best.id, count: Math.max(1, count, Math.min(maxMonsters, askedCount(brief.prompt, best))) }];
 }
 
 export function encounterSceneSize(design: Pick<StructuredEncounterDesign, "mapSize" | "monsters">): { width: number; height: number } {

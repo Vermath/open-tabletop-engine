@@ -608,8 +608,6 @@ export interface RulesResolutionTargetInput {
   strikeReduction?: "half" | number;
   naturalD20?: number;
   damageTaken?: number;
-  /** A table rule turns critical hits on this target into normal ones, as Adamantine Armor does. */
-  criticalHitsBecomeNormalHits?: boolean;
 }
 
 export interface RulesResolverOptions extends SystemActionUseOptions {
@@ -8060,7 +8058,7 @@ export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): Rul
         naturalD20: target.naturalD20,
         criticalOnHit: target.criticalOnHit,
         armorClass: dnd5eSrdTargetArmorClass(target, target.actor, input.combat),
-        criticalHitsBecomeNormalHits: target.criticalHitsBecomeNormalHits || dnd5eSrdCriticalHitsBecomeNormalHits(target.actor, target.items ?? [])
+        criticalHitsBecomeNormalHits: dnd5eSrdCriticalHitsBecomeNormalHits(target.actor, target.items ?? [])
     }));
     const grant = dnd5eSrdContinuationGrantForRoll({
       roll: resolutionRoll,
@@ -9081,7 +9079,7 @@ function dnd5eSrdAdjustedTypedDamage(actor: Actor, items: Item[], amount: number
   return result;
 }
 
-export function dnd5eSrdTemporaryHitPoints(data: Record<string, unknown>): { key: "temporaryHitPoints" | "temporaryHp" | "tempHp"; current: number; record?: Record<string, unknown> } {
+function dnd5eSrdTemporaryHitPoints(data: Record<string, unknown>): { key: "temporaryHitPoints" | "temporaryHp" | "tempHp"; current: number; record?: Record<string, unknown> } {
   for (const key of ["temporaryHitPoints", "temporaryHp", "tempHp"] as const) {
     if (!(key in data)) continue;
     const value = data[key];

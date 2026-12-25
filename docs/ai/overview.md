@@ -43,7 +43,7 @@ Hosted-model instructions explicitly remind the provider that campaign edit tool
 AI thread tools currently include:
 
 - `create_proposal` for generic GM-approved campaign changes.
-- `draft_encounter` for encounter proposal drafts.
+- `draft_encounter` for encounter proposal drafts. A D&D fight the party would probably lose is not drafted: the tool answers `too_hard_for_party` with `fairMonsters` to use instead. The agent passes `exactMonsters` when the GM asked for exactly those monsters, and deadly fights are never held back. AI Studio drafts use the same estimate, in `apps/api/src/encounter-fairness.ts`.
 - `draft_journal_entry` for journal-entry proposal drafts.
 - `draft_scene` for scene proposal drafts.
 - `draft_token_update` for token update proposal drafts.

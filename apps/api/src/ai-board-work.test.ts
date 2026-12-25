@@ -81,7 +81,7 @@ async function table(turns: Work[], options: { noPictures?: boolean } = {}) {
   return { store, asked, painted, ask, result };
 }
 
-const bridge = { name: "Rope Bridge", summary: "Goblins wait at a rope bridge over a river.", monsters: [{ id: "goblin-warrior", count: 4 }, { id: "goblin-boss", count: 1 }] };
+const bridge = { name: "Rope Bridge", summary: "Goblins wait at a rope bridge over a river.", monsters: [{ id: "goblin-warrior", count: 4 }, { id: "goblin-boss", count: 1 }], exactMonsters: true };
 
 describe("an agent in automatic mode", () => {
   it("builds the whole rope bridge from one request: map, painted goblins, and nobody in the river", async () => {
@@ -124,6 +124,21 @@ describe("an agent in automatic mode", () => {
     expect((await t.ask("Make a bridge")).statusCode).toBe(200);
     expect(t.result()).toMatchObject({ withoutArt: [], inTheRiver: [] });
     expect(t.asked.length).toBeLessThanOrEqual(3);
+  });
+
+  it("sends back a fight the party would lose, with numbers it can win", async () => {
+    const outputs: Array<Record<string, unknown>> = [];
+    const t = await table([async (use) => {
+      outputs.push(await use("draft_encounter", { ...bridge, exactMonsters: false }));
+      outputs.push(await use("draft_encounter", { ...bridge, exactMonsters: false, monsters: outputs[0]!.fairMonsters }));
+      return "The bridge is ready.";
+    }]);
+    expect((await t.ask("Goblins at a rope bridge")).statusCode).toBe(200);
+    expect(outputs[0]).toMatchObject({ error: "too_hard_for_party", monsters: bridge.monsters });
+    expect(outputs[1]).toMatchObject({ proposalId: expect.any(String) });
+    const foes = t.result().foes.length;
+    expect(foes).toBeGreaterThan(0);
+    expect(foes).toBeLessThan(5);
   });
 
   it("does not nag about art that cannot be painted, and says what is missing", async () => {

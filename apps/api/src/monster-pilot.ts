@@ -244,9 +244,8 @@ export function createMonsterPilot(runtime: MonsterPilotRuntime) {
   function outcomeOf(body: Record<string, unknown>) {
     const action = isRecord(body.resolution) && isRecord(body.resolution.action) ? body.resolution.action : {};
     const metadata = isRecord(action.metadata) ? action.metadata : {};
-    const first = Array.isArray(metadata.criticalOutcomes) && isRecord(metadata.criticalOutcomes[0]) ? metadata.criticalOutcomes[0] : {};
-    const { outcome } = first;
-    return { softened: first.criticalNegated === true, hit: outcome === "hit" || outcome === "critical-hit", continuationId: typeof metadata.continuationId === "string" ? metadata.continuationId : undefined };
+    const outcome = Array.isArray(metadata.criticalOutcomes) && isRecord(metadata.criticalOutcomes[0]) ? metadata.criticalOutcomes[0].outcome : undefined;
+    return { hit: outcome === "hit" || outcome === "critical-hit", continuationId: typeof metadata.continuationId === "string" ? metadata.continuationId : undefined };
   }
 
   /** One attack with its damage, and whatever else the hit does. Returns false when it couldn't be made. */
@@ -260,18 +259,11 @@ export function createMonsterPilot(runtime: MonsterPilotRuntime) {
     };
     const targetActorId = foe.actor.id;
     const whole = await act(send, combat, self.actor, { rollId, targetActorId, strike: true, weaponTargeting });
-    const explain = async (body: Record<string, unknown>) => {
-      if (outcomeOf(body).softened) await say(send, combat, `${foe.token.name} rolls with a critical hit from ${self.token.name}. It counts as a normal hit.`, self.token, foe.token);
-    };
-    if (whole.ok) {
-      await explain(whole.body);
-      return true;
-    }
+    if (whole.ok) return true;
     // Bites that poison and claws with two kinds of damage are settled one step at a time.
     if (whole.status !== 400) return false;
     const attack = await act(send, combat, self.actor, { rollId, targetActorId, applyEffect: true, weaponTargeting });
     if (!attack.ok) return false;
-    await explain(attack.body);
     const { hit, continuationId } = outcomeOf(attack.body);
     if (!hit || !continuationId) return true;
     const stem = rollId.slice(0, -"attack".length);
@@ -290,8 +282,8 @@ export function createMonsterPilot(runtime: MonsterPilotRuntime) {
   }
 
   /** Tells the table what happened, unless that would give away a creature it can't see. */
-  async function say(send: Send, combat: Combat, body: string, ...about: Token[]) {
-    if (about.some((token) => token.actorId && actsInSecret(store, combat, token.actorId))) return;
+  async function say(send: Send, combat: Combat, body: string, about?: Token) {
+    if (about?.actorId && actsInSecret(store, combat, about.actorId)) return;
     await send("POST", "/chat/messages", { campaignId: combat.campaignId, type: "emote", body: body.slice(0, 400), visibility: "public" });
   }
 

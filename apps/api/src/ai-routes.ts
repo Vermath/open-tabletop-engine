@@ -1248,7 +1248,7 @@ export function registerAiRoutes(
       }
       context = governedContext.context;
       const characters = store.state.actors.filter((actor) => actor.campaignId === campaign.id && (partyActorIds.length ? partyActorIds.includes(actor.id) : actor.type === "character"));
-      brief = { prompt: promptText, difficulty, sceneName: normalizeBoundedText(request.body.sceneName, 160), systemId: campaign.defaultSystemId, party: structuredClone(characters) };
+      brief = { prompt: promptText, difficulty, sceneName: normalizeBoundedText(request.body.sceneName, 160), systemId: campaign.defaultSystemId, party: structuredClone(characters), items: structuredClone(store.state.items.filter((item) => characters.some((actor) => actor.id === item.actorId))) };
       // The provider learns only about characters its context may include. The local plan still counts everyone.
       const sharedActorIds = new Set(context.actors?.map((actor) => actor.id));
       providerPrompt = encounterDesignProviderPrompt({ ...brief, party: brief.party.filter((actor) => sharedActorIds.has(actor.id)) });

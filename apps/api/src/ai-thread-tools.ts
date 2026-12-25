@@ -329,6 +329,7 @@ export function createAiThreadTools(): AiToolDefinition[] {
         summary: { type: "string", description: "What happens in the encounter." },
         difficulty: { type: "string", description: "Estimated encounter difficulty. Leave it out for a fair fight the party should win.", enum: ["easy", "medium", "hard", "deadly"] },
         monsters: { type: "array", description: "Who the party meets. Name monsters that suit the story; read_compendium lists them. Without them, the host picks one kind from the summary and the party's level.", items: { type: "object", properties: { id: { type: "string", description: "Stat block id or name, such as goblin-warrior." }, count: { type: "number", description: "How many." } }, required: ["id"], additionalProperties: false } },
+        exactMonsters: { type: "boolean", description: "True only when the GM asked for exactly these monsters. Otherwise a fight the party would probably lose comes back with fair numbers to use instead." },
         partyActorIds: { type: "array", description: "Characters who take part. Leave it out for the whole party; pass an empty array for none.", items: { type: "string" } },
         mapPrompt: { type: "string", description: "What the top-down battle map shows: terrain, cover, entrances, light, and open ground on both sides of the main feature." },
         generateArt: { type: "boolean", description: "Paint the map and the monsters. In the agent panel this is on unless you turn it off." },
