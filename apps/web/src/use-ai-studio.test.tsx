@@ -1,3 +1,4 @@
+import { openApiSpec } from "@open-tabletop/api-contracts";
 import type { AiMemoryFact, Proposal } from "@open-tabletop/core";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -58,7 +59,24 @@ function table(options: { auto?: boolean } = {}) {
   return { render, post, sent, handle, announce, approveAndApply, reload, open };
 }
 
-afterEach(() => { vi.restoreAllMocks(); draft.proposal = proposal(); });
+/** The server turns away a request that misses a field it needs, or has one it doesn't know. */
+const contracts = {
+  "encounter-design": openApiSpec.components.schemas.AiEncounterDesignRequest,
+  "generate-map-asset": openApiSpec.components.schemas.AiGenerateMapAssetRequest,
+  "generate-token-asset": openApiSpec.components.schemas.AiGenerateTokenAssetRequest,
+};
+afterEach(() => {
+  const calls = vi.isMockFunction(api.apiPost) ? vi.mocked(api.apiPost).mock.calls : [];
+  vi.restoreAllMocks();
+  draft.proposal = proposal();
+  for (const [path, body] of calls) {
+    const contract = contracts[path.split("/ai/")[1] as keyof typeof contracts];
+    if (!contract) continue;
+    const fields = Object.keys(JSON.parse(JSON.stringify(body)) as object);
+    expect(contract.required.filter((field) => !fields.includes(field)), path).toEqual([]);
+    expect(fields.filter((field) => !(field in contract.properties)), path).toEqual([]);
+  }
+});
 
 describe("AI Studio jobs", () => {
   it("shows each step, then the finished encounter with its map in the same draft", async () => {
