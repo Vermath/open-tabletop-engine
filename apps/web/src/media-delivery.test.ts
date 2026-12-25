@@ -108,6 +108,29 @@ describe("snapshot media signing", () => {
     for (const image of images) expect(image).not.toHaveProperty("deliveryUrl");
   });
 
+  it.each([8, 20])("discards every link if the original seat returns mid-request (%i assets)", async count => {
+    let current = true;
+    const finish: Array<() => void> = [];
+    const sign = vi.fn((ids: string[], _signal: AbortSignal) => {
+      const links = ids.map(assetId => ({ assetId, url: "/old-seat" }));
+      return new Promise<{ links: typeof links }>(resolve => finish.push(() => resolve({ links })));
+    });
+    const pending = mediaForSnapshot(library(count), [], vi.fn(), { size: 2, current: () => current, sign });
+    finish[0]!();
+    await Promise.resolve(); // One completed batch before the seat changes.
+    const started = finish.length;
+    expect(started).toBe(count === 8 ? 4 : 5);
+    current = false;
+    finish[1]!();
+    await Promise.resolve(); // Observe the change even with no chunks left to start.
+    current = true;
+    for (const complete of finish.slice(2)) complete();
+    const [images] = await pending;
+    expect(sign).toHaveBeenCalledTimes(started);
+    expect(sign.mock.calls[0]![1].aborted).toBe(true);
+    for (const image of images) expect(image).not.toHaveProperty("deliveryUrl");
+  });
+
   it("keeps completed links and releases the board even when a stalled signer ignores abort", async () => {
     vi.useFakeTimers();
     let finishLate!: () => void;

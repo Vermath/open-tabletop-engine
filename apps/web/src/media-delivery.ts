@@ -43,9 +43,19 @@ async function signMedia(ids: string[], sign: Delivery, batch?: BatchDelivery) {
       controller.abort();
     }, signingDeadlineMs);
   });
+  // A sibling tab can change seats and switch back during the same refresh.
+  // Once observed, that change invalidates the entire queue, even its last wave.
+  let changedSeat = false;
+  function current() {
+    if (!changedSeat && batch && !batch.current()) {
+      changedSeat = true;
+      controller.abort();
+    }
+    return !changedSeat;
+  }
   let offset = 0;
   async function worker() {
-    while (offset < ids.length && !controller.signal.aborted && (!batch || batch.current())) {
+    while (!controller.signal.aborted && current() && offset < ids.length) {
       const start = offset;
       offset += size;
       try {
@@ -73,7 +83,7 @@ async function signMedia(ids: string[], sign: Delivery, batch?: BatchDelivery) {
     // Keep legacy servers on the existing single-link path.
     const length = batch ? Math.min(maxConcurrentBatches, Math.ceil(ids.length / size)) : ids.length;
     await Promise.race([Promise.all(Array.from({ length }, worker)), deadline]);
-    if (batch && !batch.current()) links.clear();
+    if (!current()) links.clear();
     return links;
   } finally {
     clearTimeout(timer);
