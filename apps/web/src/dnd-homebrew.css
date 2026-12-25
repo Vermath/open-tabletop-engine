@@ -103,6 +103,10 @@
   gap: 8px;
 }
 
+.book-readings input[type="password"] {
+  min-height: 40px;
+}
+
 .book-readings {
   padding-block-start: 8px;
   border-block-start: 1px solid var(--line);

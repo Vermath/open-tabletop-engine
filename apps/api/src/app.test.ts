@@ -12871,6 +12871,7 @@ describe("api", () => {
     expect(missingPrivilegedReadCompanions).toEqual([]);
     const privilegedReadExpectedStatuses = new Map<string, number>([
       ["GET /api/v1/admin/jobs/{jobId}", 404],
+      ["GET /api/v1/campaigns/{campaignId}/dnd/beyond-copy/file", 404],
       ["GET /api/v1/campaigns/{campaignId}/webhooks/{webhookId}/deliveries", 404],
       ["GET /api/v1/campaigns/{campaignId}/archive-import-operations/{operationId}/preview", 404],
       ["GET /api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/rules-validation", 400]
@@ -13272,7 +13273,6 @@ describe("api", () => {
       ["POST /api/v1/campaigns/{campaignId}/dnd/custom-content/preview", 200],
       ["POST /api/v1/campaigns/{campaignId}/dnd/beyond-copy", 400],
       ["DELETE /api/v1/campaigns/{campaignId}/dnd/beyond-copy", 404],
-      ["GET /api/v1/campaigns/{campaignId}/dnd/beyond-copy/file", 404],
       ["POST /api/v1/campaigns/{campaignId}/dnd/beyond-copy/file", 400],
       ["POST /api/v1/campaigns/{campaignId}/dnd/beyond-copy/readings", 404],
       ["POST /api/v1/campaigns/{campaignId}/dnd/book-readings", 400],

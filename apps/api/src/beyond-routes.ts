@@ -11,7 +11,6 @@ import { appendServerAuditLog } from "./server-audit.js";
 
 const busy = "A copy is running. Wait for it, or stop it first.";
 type CampaignParams = { campaignId: string };
-const url = "/api/v1/campaigns/:campaignId/dnd/beyond-copy";
 /** Classes come first and next to their subclasses, because the reader looks through them for pools. */
 const kindOrder: DndCustomContentKind[] = ["class", "subclass", "species", "background", "feat", "spell", "item", "monster", "condition", "rule"];
 
@@ -21,12 +20,12 @@ export function registerBeyondRoutes(app: FastifyInstance, dependencies: BookRou
   const audit = (userId: string, campaignId: string, action: string, after: Record<string, unknown>) =>
     appendServerAuditLog(store, userId, { campaignId, targetId: userId, targetType: "rulebook", action, after });
 
-  app.get<{ Params: CampaignParams }>(url, async (request, reply) => {
+  app.get<{ Params: CampaignParams }>("/api/v1/campaigns/:campaignId/dnd/beyond-copy", async (request, reply) => {
     const seat = readingEditor(request, reply, false);
     return "response" in seat ? seat.response : beyondCopier.info(seat.userId);
   });
 
-  app.post<{ Params: CampaignParams; Body: BeyondCopyStart }>(url, async (request, reply) => {
+  app.post<{ Params: CampaignParams; Body: BeyondCopyStart }>("/api/v1/campaigns/:campaignId/dnd/beyond-copy", async (request, reply) => {
     const seat = readingEditor(request, reply);
     if ("response" in seat) return seat.response;
     const cookie = beyondCookie(request.body.cookie);
@@ -38,7 +37,7 @@ export function registerBeyondRoutes(app: FastifyInstance, dependencies: BookRou
     return reply.code(202).send(beyondCopier.info(seat.userId));
   });
 
-  app.delete<{ Params: CampaignParams }>(url, async (request, reply) => {
+  app.delete<{ Params: CampaignParams }>("/api/v1/campaigns/:campaignId/dnd/beyond-copy", async (request, reply) => {
     const seat = readingEditor(request, reply);
     if ("response" in seat) return seat.response;
     if (beyondCopier.busy(seat.userId)) return conflict(reply, busy);
@@ -49,20 +48,20 @@ export function registerBeyondRoutes(app: FastifyInstance, dependencies: BookRou
   });
 
   // Its own address, so stopping a copy that just finished can't delete it.
-  app.delete<{ Params: CampaignParams }>(url + "/run", async (request, reply) => {
+  app.delete<{ Params: CampaignParams }>("/api/v1/campaigns/:campaignId/dnd/beyond-copy/run", async (request, reply) => {
     const seat = readingEditor(request, reply);
     if ("response" in seat) return seat.response;
     beyondCopier.stop(seat.userId);
     return beyondCopier.info(seat.userId);
   });
 
-  app.get<{ Params: CampaignParams }>(url + "/file", async (request, reply) => {
+  app.get<{ Params: CampaignParams }>("/api/v1/campaigns/:campaignId/dnd/beyond-copy/file", async (request, reply) => {
     const seat = readingEditor(request, reply, false);
     if ("response" in seat) return seat.response;
     return beyondCopier.file(seat.userId) ?? notFound(reply, "Nothing is saved yet");
   });
 
-  app.post<{ Params: CampaignParams; Body: BeyondCopyFile }>(url + "/file", { bodyLimit: beyondCopyLimits.partBytes + 1024 * 1024 }, async (request, reply) => {
+  app.post<{ Params: CampaignParams; Body: BeyondCopyFile }>("/api/v1/campaigns/:campaignId/dnd/beyond-copy/file", { bodyLimit: beyondCopyLimits.partBytes + 1024 * 1024 }, async (request, reply) => {
     const seat = readingEditor(request, reply);
     if ("response" in seat) return seat.response;
     if (beyondCopier.busy(seat.userId)) return conflict(reply, busy);
@@ -76,7 +75,7 @@ export function registerBeyondRoutes(app: FastifyInstance, dependencies: BookRou
     return beyondCopier.info(seat.userId);
   });
 
-  app.post<{ Params: CampaignParams; Body: BeyondReadingStart }>(url + "/readings", async (request, reply) => {
+  app.post<{ Params: CampaignParams; Body: BeyondReadingStart }>("/api/v1/campaigns/:campaignId/dnd/beyond-copy/readings", async (request, reply) => {
     const seat = readingEditor(request, reply);
     if ("response" in seat) return seat.response;
     const { sourceId, kinds, withIncluded } = request.body;

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { beyondCookieForTests } from "../../apps/api/src/fixtures/beyond.js";
 import { temporaryChat } from "./chat-fixture.js";
@@ -10,6 +10,15 @@ const text = "Every harbor knows the tide. Read these rules with care before you
 const chapter = (...names: string[]) => `<section>${names.map((name) => `<h1>${name}</h1><p>${text}</p>`).join("")}</section>`;
 const book = `<style>body{font:10pt serif}h1{font-size:18pt}section{break-after:page;columns:2}</style>
   ${chapter("Tidewarden")}${chapter("Undertow", "Hookblade")}${chapter("Brine Hulk")}${chapter("Standing with the Harbor Guilds")}`;
+
+/** Books and copies belong to the GM, not to a campaign, so they outlive the test's own campaign. */
+async function forgetBook(gm: Page, campaignUrl: string, name: string) {
+  const { books } = await (await gm.request.get(campaignUrl + "/dnd/rulebooks")).json() as { books: Array<{ id: string; name: string; updatedAt: string }> };
+  for (const book of books.filter((row) => row.name === name)) {
+    await gm.request.delete(campaignUrl + "/dnd/rulebooks/" + book.id, { params: { expectedUpdatedAt: book.updatedAt }, headers: { "idempotency-key": randomUUID() } });
+  }
+}
+const forgetCopy = (gm: Page, campaignUrl: string) => gm.request.delete(campaignUrl + "/dnd/beyond-copy", { headers: { "idempotency-key": randomUUID() } });
 
 test("a GM turns a PDF into a book, reviews it and turns it on", async ({ page: gm, browser }) => {
   test.setTimeout(120_000);
@@ -44,10 +53,10 @@ test("a GM turns a PDF into a book, reviews it and turns it on", async ({ page: 
     await entries.getByRole("checkbox", { name: "Hookblade" }).uncheck();
     await reading.getByRole("combobox", { name: "Show" }).selectOption("");
     await expect(entries.getByRole("listitem").filter({ hasText: "Brine Hulk" })).toContainText("Let its kelp put out torches by hand.");
-    await reading.getByRole("textbox", { name: "Book name" }).fill("Tides of the Harbor");
+    await reading.getByRole("textbox", { name: "Book name" }).fill(title);
     await reading.getByRole("button", { name: "Save 4 entries" }).click();
 
-    const saved = books.getByRole("listitem").filter({ hasText: "Tides of the Harbor" });
+    const saved = books.getByRole("listitem").filter({ hasText: title });
     await expect(saved).toContainText("On in this campaign");
     await expect(saved).toContainText("1 class");
     await expect(reading).toHaveCount(0);
@@ -62,6 +71,7 @@ test("a GM turns a PDF into a book, reviews it and turns it on", async ({ page: 
     const refused = await player.request.get(campaign.url + "/dnd/book-readings");
     expect(refused.status()).toBeGreaterThanOrEqual(400);
   } finally {
+    await forgetBook(gm, campaign.url, title);
     await player.close();
     await campaign.remove();
   }
@@ -74,6 +84,7 @@ test("a GM copies their D&D Beyond books once and builds from the copy later", a
   const player = await browser.newPage({ viewport: { width: 1500, height: 960 } });
   try {
     await campaign.invitePlayer(player);
+    await forgetCopy(gm, campaign.url);
     await gm.setViewportSize({ width: 1500, height: 960 });
     await gm.goto(campaign.live);
     await selectInspectorPanel(gm, "Compendium");
@@ -117,8 +128,9 @@ test("a GM copies their D&D Beyond books once and builds from the copy later", a
     const entries = reading.getByRole("list", { name: "Entries in Tides of the Harbor" });
     await expect(entries.getByRole("checkbox")).toHaveCount(5);
     await expect(entries).not.toContainText("PDF page");
+    await reading.getByRole("textbox", { name: "Book name" }).fill(title);
     await reading.getByRole("button", { name: "Save 5 entries" }).click();
-    await expect(books.getByRole("listitem").filter({ hasText: "Tides of the Harbor" })).toContainText("On in this campaign");
+    await expect(books.getByRole("listitem").filter({ hasText: title })).toContainText("On in this campaign");
     await expect(gm.getByRole("list", { name: "Campaign custom content" })).toContainText("Undertow");
 
     // Players see neither the shortcut nor the copy.
@@ -130,6 +142,8 @@ test("a GM copies their D&D Beyond books once and builds from the copy later", a
     await expect(player.getByText("Copy your D&D Beyond books")).toHaveCount(0);
     expect((await player.request.get(campaign.url + "/dnd/beyond-copy")).status()).toBeGreaterThanOrEqual(400);
   } finally {
+    await forgetBook(gm, campaign.url, title);
+    await forgetCopy(gm, campaign.url);
     await player.close();
     await campaign.remove();
   }
