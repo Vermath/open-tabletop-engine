@@ -44,7 +44,6 @@ import {
   DND_5E_SRD_SUBCLASS_OPTIONS,
   dnd5eSrdFeatGrantAtClassLevel,
   dnd5eSrdSubclassFeatures,
-  dnd5eSrdSubclassOption,
   dnd5eSrdCriticalDamageFormula,
   resolveDnd5eSrdDamageComponents,
   type Dnd5eSrdDamageComponent,
@@ -71,7 +70,7 @@ import { DND_5E_SRD_ARMOR_CLASS_INTENT_KEY, DND_5E_SRD_ARMOR_CLASS_REVIEW_KEY, c
 import { dnd5eSrdActiveRageEffect, dnd5eSrdRageActionBlock, dnd5eSrdRageDamageBonus, dnd5eSrdRageDamageBonusForRoll, dnd5eSrdRageFeatureRolls, dnd5eSrdRagePreflight, endDnd5eSrdRage, resolveDnd5eSrdRageLifecycle } from "./dnd-rage-lifecycle.js";
 import { dnd5eSrdActorHasWeaponMastery, dnd5eSrdNickExtraAttackRequested, dnd5eSrdWeaponMasteryChoiceCount, dnd5eSrdWeaponMasteryPreflight, dnd5eSrdWeaponMasteryRollModeSources, dnd5eSrdWeaponMasterySpeedPenalty, resolveDnd5eSrdWeaponMastery, type Dnd5eSrdWeaponMasteryResolution, type Dnd5eSrdWeaponMasteryUse } from "./dnd-weapon-mastery.js";
 import { createDnd5eSrdDerivedStats, dnd5eSrdStealthArmor } from "./dnd-derived-stats.js";
-import { DND_5E_SRD_ABILITIES, DND_5E_SRD_STANDARD_ARRAY, dnd5eSrdValidateStandardArrayAssignment, previewDnd5eSrdStandardArrayAssignment, type Dnd5eSrdAbility } from "./dnd-standard-array.js";
+import { DND_5E_SRD_ABILITIES, DND_5E_SRD_STANDARD_ARRAY, dnd5eSrdValidateStandardArrayAssignment, type Dnd5eSrdAbility } from "./dnd-standard-array.js";
 import { characterScoreIssue, pointBuyCost, type CharacterScores, type CharacterPreviewDetails } from "@open-tabletop/api-contracts/character-scores";
 import { dnd5eSrdClassSpellGrantData, dnd5eSrdSpellcastingClassProfile } from "./dnd-spell-grants.js";
 import { classAbilityBoost, entryTraining, subclassHitPoints } from "./dnd-level-effects.js";
@@ -102,7 +101,7 @@ import { dnd5eSrdShieldActive, dnd5eSrdWithShield } from "./dnd-shield.js";
 import { readDndBoost, readDndMechanics } from "@open-tabletop/api-contracts/dnd-mechanics";
 import { homebrewPassives, homebrewResourcePools } from "./dnd-homebrew-abilities.js";
 import { aidMaximumIncrease, boostSpellId, spellAttackedModes, spellRollFormula, spellRollModes, spellRollTerms, withoutSpellHitPoints } from "./dnd-spell-boosts.js";
-import { dndSpellBoost, dndSpellBoostChoices, dndSpellEffect, dndSpellEffects } from "@open-tabletop/api-contracts/dnd-spell-effects";
+import { dndSpellBoost, dndSpellBoostChoices, dndSpellEffect } from "@open-tabletop/api-contracts/dnd-spell-effects";
 export * from "./dnd-shield.js";
 import { dnd5eBlocks, dnd5eSpellAlreadyOut, dnd5eSpellOutLevel } from "./dnd-spell-riders.js";
 export * from "./dnd-spell-riders.js";
@@ -192,7 +191,7 @@ export type { Dnd5eSrdLegendaryActions, Dnd5eSrdMonsterAction, Dnd5eSrdMonsterSt
 
 const { DND_5E_SRD_DEATH_SAVE_ROLL_ID, DND_5E_SRD_CONCENTRATION_ROLL_ID, DND_5E_SRD_UNARMED_STRIKE_ROLL_ID, DND_5E_SRD_SECOND_WIND_ROLL_ID, DND_5E_SRD_ACTION_SURGE_ROLL_ID, DND_5E_SRD_TACTICAL_MIND_ROLL_ID, DND_5E_SRD_CHAMPION_CRITICAL_ROLL_ID, DND_5E_SRD_CHAMPION_REMARKABLE_ATHLETE_ROLL_ID, DND_5E_SRD_CHAMPION_HEROIC_WARRIOR_ROLL_ID, DND_5E_SRD_CHAMPION_SURVIVOR_ROLL_ID, DND_5E_SRD_RAGE_ROLL_ID, DND_5E_SRD_RAGE_DAMAGE_ROLL_ID, DND_5E_SRD_RECKLESS_ATTACK_ROLL_ID, DND_5E_SRD_BERSERKER_FRENZY_ROLL_ID, DND_5E_SRD_BERSERKER_MINDLESS_RAGE_ROLL_ID, DND_5E_SRD_BERSERKER_RETALIATION_ROLL_ID, DND_5E_SRD_BERSERKER_INTIMIDATING_PRESENCE_ROLL_ID, DND_5E_SRD_BARDIC_INSPIRATION_ROLL_ID, DND_5E_SRD_FONT_OF_INSPIRATION_ROLL_ID, DND_5E_SRD_LORE_CUTTING_WORDS_ROLL_ID, DND_5E_SRD_LORE_MAGICAL_DISCOVERIES_ROLL_ID, DND_5E_SRD_LORE_PEERLESS_SKILL_ROLL_ID, DND_5E_SRD_LAY_ON_HANDS_ROLL_ID, DND_5E_SRD_DIVINE_SMITE_ROLL_ID, DND_5E_SRD_FAITHFUL_STEED_ROLL_ID, DND_5E_SRD_DEVOTION_SACRED_WEAPON_ROLL_ID, DND_5E_SRD_DEVOTION_AURA_ROLL_ID, DND_5E_SRD_DEVOTION_SMITE_PROTECTION_ROLL_ID, DND_5E_SRD_DEVOTION_HOLY_NIMBUS_ROLL_ID, DND_5E_SRD_HUNTERS_MARK_DAMAGE_ROLL_ID, DND_5E_SRD_HUNTER_LORE_ROLL_ID, DND_5E_SRD_HUNTER_PREY_ROLL_ID, DND_5E_SRD_HUNTER_DEFENSIVE_TACTICS_ROLL_ID, DND_5E_SRD_HUNTER_SUPERIOR_PREY_ROLL_ID, DND_5E_SRD_HUNTER_SUPERIOR_DEFENSE_ROLL_ID, DND_5E_SRD_MARTIAL_ARTS_DAMAGE_ROLL_ID, DND_5E_SRD_FLURRY_OF_BLOWS_ROLL_ID, DND_5E_SRD_PATIENT_DEFENSE_ROLL_ID, DND_5E_SRD_STEP_OF_THE_WIND_ROLL_ID, DND_5E_SRD_UNCANNY_METABOLISM_ROLL_ID, DND_5E_SRD_DEFLECT_ATTACKS_DAMAGE_ROLL_ID, DND_5E_SRD_STUNNING_STRIKE_ROLL_ID, DND_5E_SRD_OPEN_HAND_TECHNIQUE_ROLL_ID, DND_5E_SRD_OPEN_HAND_WHOLENESS_ROLL_ID, DND_5E_SRD_OPEN_HAND_FLEET_STEP_ROLL_ID, DND_5E_SRD_OPEN_HAND_QUIVERING_PALM_ROLL_ID, DND_5E_SRD_INNATE_SORCERY_ROLL_ID, DND_5E_SRD_CONVERT_SPELL_SLOT_ROLL_ID, DND_5E_SRD_CREATE_SPELL_SLOT_ROLL_ID, DND_5E_SRD_METAMAGIC_EMPOWERED_ROLL_ID, DND_5E_SRD_METAMAGIC_QUICKENED_ROLL_ID, DND_5E_SRD_DRACONIC_RESILIENCE_ROLL_ID, DND_5E_SRD_DRACONIC_ELEMENTAL_AFFINITY_ROLL_ID, DND_5E_SRD_DRACONIC_WINGS_ROLL_ID, DND_5E_SRD_DRACONIC_COMPANION_ROLL_ID, DND_5E_SRD_EVOKER_POTENT_CANTRIP_ROLL_ID, DND_5E_SRD_EVOKER_SCULPT_SPELLS_ROLL_ID, DND_5E_SRD_EVOKER_EMPOWERED_EVOCATION_ROLL_ID, DND_5E_SRD_EVOKER_OVERCHANNEL_ROLL_ID, DND_5E_SRD_ELDRITCH_INVOCATIONS_ROLL_ID, DND_5E_SRD_MAGICAL_CUNNING_ROLL_ID, DND_5E_SRD_FIEND_DARK_BLESSING_ROLL_ID, DND_5E_SRD_FIEND_DARK_LUCK_ROLL_ID, DND_5E_SRD_FIEND_RESILIENCE_ROLL_ID, DND_5E_SRD_FIEND_HURL_THROUGH_HELL_ROLL_ID, DND_5E_SRD_WILD_SHAPE_ROLL_ID, DND_5E_SRD_WILD_COMPANION_ROLL_ID, DND_5E_SRD_WILD_RESURGENCE_WILD_SHAPE_ROLL_ID, DND_5E_SRD_WILD_RESURGENCE_SPELL_SLOT_ROLL_ID, DND_5E_SRD_MOON_CIRCLE_FORMS_ROLL_ID, DND_5E_SRD_MOON_IMPROVED_CIRCLE_FORMS_ROLL_ID, DND_5E_SRD_MOON_MOONLIGHT_STEP_ROLL_ID, DND_5E_SRD_MOON_LUNAR_FORM_ROLL_ID, DND_5E_SRD_DIVINE_SPARK_HEALING_ROLL_ID, DND_5E_SRD_DIVINE_SPARK_DAMAGE_ROLL_ID, DND_5E_SRD_TURN_UNDEAD_ROLL_ID, DND_5E_SRD_SEAR_UNDEAD_DAMAGE_ROLL_ID, DND_5E_SRD_LIFE_DISCIPLE_ROLL_ID, DND_5E_SRD_LIFE_PRESERVE_LIFE_ROLL_ID, DND_5E_SRD_LIFE_BLESSED_HEALER_ROLL_ID, DND_5E_SRD_LIFE_SUPREME_HEALING_ROLL_ID, DND_5E_SRD_SNEAK_ATTACK_DAMAGE_ROLL_ID, DND_5E_SRD_CUNNING_STRIKE_ROLL_ID, DND_5E_SRD_THIEF_FAST_HANDS_ROLL_ID, DND_5E_SRD_THIEF_SECOND_STORY_WORK_ROLL_ID, DND_5E_SRD_THIEF_SUPREME_SNEAK_ROLL_ID, DND_5E_SRD_THIEF_USE_MAGIC_DEVICE_ROLL_ID, DND_5E_SRD_THIEF_REFLEXES_ROLL_ID, DND_5E_SRD_DRAGONBORN_BREATH_WEAPON_ROLL_ID, DND_5E_SRD_DRACONIC_FLIGHT_ROLL_ID, DND_5E_SRD_DWARF_STONECUNNING_ROLL_ID, DND_5E_SRD_GOLIATH_GIANT_ANCESTRY_ROLL_ID, DND_5E_SRD_GOLIATH_LARGE_FORM_ROLL_ID, DND_5E_SRD_HUMAN_RESOURCEFUL_ROLL_ID, DND_5E_SRD_HUMAN_SKILLFUL_ROLL_ID, DND_5E_SRD_HUMAN_VERSATILE_ROLL_ID, DND_5E_SRD_ELF_ELVEN_LINEAGE_ROLL_ID, DND_5E_SRD_ELF_FEY_ANCESTRY_ROLL_ID, DND_5E_SRD_ELF_TRANCE_ROLL_ID, DND_5E_SRD_GNOME_GNOMISH_CUNNING_ROLL_ID, DND_5E_SRD_GNOME_LINEAGE_ROLL_ID, DND_5E_SRD_HALFLING_LUCK_ROLL_ID, DND_5E_SRD_HALFLING_BRAVE_ROLL_ID, DND_5E_SRD_HALFLING_NIMBLENESS_ROLL_ID, DND_5E_SRD_HALFLING_NATURALLY_STEALTHY_ROLL_ID, DND_5E_SRD_TIEFLING_FIENDISH_LEGACY_ROLL_ID, DND_5E_SRD_TIEFLING_OTHERWORLDLY_PRESENCE_ROLL_ID, DND_5E_SRD_ORC_ADRENALINE_RUSH_ROLL_ID, DND_5E_SRD_ORC_RELENTLESS_ENDURANCE_ROLL_ID } = dndRollIds;
 const { DND_5E_SRD_RAGE_EXTEND_ROLL_ID, DND_5E_SRD_RAGE_END_ROLL_ID } = dndRollIds;
-const { DND_5E_SRD_SYSTEM_ID, DND_5E_SRD_VERSION, DND_5E_SRD_CANTRIP_D10_SCALING, dnd5eSrdXpThresholds, dnd5eSrdFullCasterClasses, dnd5eSrdHalfCasterClasses, dnd5eSrdMulticlassPrerequisites, dnd5eSrdMulticlassSlotTable, dnd5eSrdAbilityScoreImprovementLevels, DND_5E_SRD_CONDITION_ENTRIES, DND_5E_SRD_LEVEL_ONE_SPELL_CLASS_OVERRIDES, DND_5E_SRD_ENCOUNTER_XP_BUDGETS_BY_LEVEL } = dndStaticContent;
+const { DND_5E_SRD_SYSTEM_ID, DND_5E_SRD_VERSION, DND_5E_SRD_CANTRIP_D10_SCALING, dnd5eSrdXpThresholds, dnd5eSrdFullCasterClasses, dnd5eSrdHalfCasterClasses, dnd5eSrdMulticlassPrerequisites, dnd5eSrdMulticlassSlotTable, DND_5E_SRD_CONDITION_ENTRIES, DND_5E_SRD_LEVEL_ONE_SPELL_CLASS_OVERRIDES, DND_5E_SRD_ENCOUNTER_XP_BUDGETS_BY_LEVEL } = dndStaticContent;
 
 const {
   dnd5eSrdEquippedItemNumericBonus,
@@ -7014,7 +7013,7 @@ function dnd5eSrdApplyRestHitDice(
   };
 }
 
-function dnd5eSrdApplyLongRestStateRecovery(actor: Actor, dataInput: Record<string, unknown>): {
+function dnd5eSrdApplyLongRestStateRecovery(dataInput: Record<string, unknown>): {
   data: Record<string, unknown>;
   recovered: Record<string, unknown>;
   removedConditions: AppliedCondition[];
@@ -7117,7 +7116,7 @@ export function applyDnd5eSrdRest(actor: Actor, restType: SystemRestType, option
     : dnd5eSrdApplySorcerousRestoration(actor, arcaneRecovery.data, restType);
   const humanResourceful = dnd5eSrdApplyHumanResourceful(actor, sorcerousRestoration.data, restType);
   const longRestState = restType === "long"
-    ? dnd5eSrdApplyLongRestStateRecovery(actor, humanResourceful.data)
+    ? dnd5eSrdApplyLongRestStateRecovery(humanResourceful.data)
     : { data: humanResourceful.data, recovered: {}, removedConditions: [] as AppliedCondition[] };
   const rechargeRecovery = dnd5eSrdRecoverRechargeState(longRestState.data, restType);
   const rageEnd = endDnd5eSrdRage(rechargeRecovery.data, "rest");
@@ -8242,7 +8241,7 @@ export function resolveDnd5eSrdConcentrationDamage(
   actor: Actor,
   damageTaken: number,
   saveOutcome?: RulesSaveOutcome,
-  now = new Date().toISOString(),
+  _now = new Date().toISOString(),
   sourceRollId = "damage"
 ): Dnd5eSrdConcentrationDamageResult {
   const data = cloneJsonRecord(actor.data);
@@ -9128,29 +9127,6 @@ export function dnd5eSrdActorDamageDefenses(actor: Actor, items: Item[] = []): {
   };
 }
 
-function dnd5eSrdAdjustedTypedDamage(actor: Actor, items: Item[], amount: number, damageTypes: string[]): { amount: number; resistance: string[]; immunity: string[]; vulnerability: string[] } {
-  const result = { amount, resistance: [] as string[], immunity: [] as string[], vulnerability: [] as string[] };
-  // A single combined total with multiple damage types cannot be partitioned
-  // safely. Keep it unmodified so the existing GM/manual path remains usable.
-  if (damageTypes.length !== 1) return result;
-  const damageType = damageTypes[0]!.toLowerCase();
-  const defenses = dnd5eSrdActorDamageDefenses(actor, items);
-  if (defenses.immunity.includes(damageType)) {
-    result.immunity = [damageType];
-    result.amount = 0;
-    return result;
-  }
-  if (defenses.resistance.includes(damageType)) {
-    result.resistance = [damageType];
-    result.amount = Math.floor(result.amount / 2);
-  }
-  if (defenses.vulnerability.includes(damageType)) {
-    result.vulnerability = [damageType];
-    result.amount *= 2;
-  }
-  return result;
-}
-
 function dnd5eSrdTemporaryHitPoints(data: Record<string, unknown>): { key: "temporaryHitPoints" | "temporaryHp" | "tempHp"; current: number; record?: Record<string, unknown> } {
   for (const key of ["temporaryHitPoints", "temporaryHp", "tempHp"] as const) {
     if (!(key in data)) continue;
@@ -9262,7 +9238,6 @@ function dnd5eSrdApplyRollTotalEffectResolution(
   const reviveHitPoints = revivesDead ? Math.max(0, Math.floor(numericValue(metadata.reviveHitPoints, 0))) : 0;
   const amount = type === "healing" && dnd5eBlocks(target, "noHealing") ? 0 : type === "healing" && targetIsDead ? revivesDead ? Math.max(typedDamage.amount, reviveHitPoints) : 0 : typedDamage.amount;
   const temporaryHitPoints = dnd5eSrdTemporaryHitPoints(target.data);
-  const absorbedByTemporaryHitPoints = damageResolution?.absorbedByTemporaryHitPoints ?? 0;
   const after = type === "healing" ? Math.min(max, current + amount) : damageResolution?.hitPointsAfter ?? current;
   let data: Record<string, unknown> = {
     ...target.data,

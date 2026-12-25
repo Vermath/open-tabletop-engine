@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Page } from "@playwright/test";
-import type { Actor, Scene } from "../../packages/core/src/types.js";
-import { gmId, json, playerId, test } from "./spell-table.js";
+import type { Scene } from "../../packages/core/src/types.js";
+import { gmId, json, test } from "./spell-table.js";
 import { tableApi } from "./table-seats.js";
 
 const key = () => ({ "idempotency-key": randomUUID() });

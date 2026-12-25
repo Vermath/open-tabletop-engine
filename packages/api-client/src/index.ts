@@ -2697,7 +2697,7 @@ export class OpenTabletopClient {
 
   realtimeUrl(
     campaignId: string,
-    options: Pick<OpenTabletopRealtimeOptions, "token"> = {},
+    _options: Pick<OpenTabletopRealtimeOptions, "token"> = {},
   ): string {
     const url = new URL(`${this.baseUrl}${openTabletopRealtimePath}`);
     if (url.protocol === "http:") url.protocol = "ws:";

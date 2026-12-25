@@ -876,15 +876,6 @@ async function dragTokenByName(page: Page, tokenName: string, deltaX: number, de
   await page.mouse.up();
 }
 
-async function scenePointToClient(page: Page, point: { x: number; y: number }, scene: { width: number; height: number } = { width: 1200, height: 800 }) {
-  const boardBox = await page.locator(".scene-board").boundingBox();
-  expect(boardBox).not.toBeNull();
-  return {
-    x: boardBox!.x + (point.x / scene.width) * boardBox!.width,
-    y: boardBox!.y + (point.y / scene.height) * boardBox!.height
-  };
-}
-
 async function deleteNewestTokenByName(page: Page, name: string, options: { missingOk?: boolean } = {}) {
   await page.evaluate(
     async ({ apiBaseUrl, name, missingOk }) => {
