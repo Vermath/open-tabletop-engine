@@ -16,6 +16,7 @@ Classes, species, backgrounds and spells a GM added to the campaign, by hand or 
 
 - A book spell joins the list of every class it names, including the bundled ones.
 - A book class starts with its own skills, saves, features, pools, spells and starting gear. If the book gives no starting gear, choose it with your GM. Gear that isn’t in the campaign or the bundled equipment is listed as “add yourself”.
+- A book class with Pact Magic starts with one level 1 slot, which returns on a short rest. Raise its slots by hand as it levels up.
 - A matching subclass from the book is ready when the character reaches its level.
 - A class that chooses its subclass at level 1 stays in the [character workshop](dnd-homebrew.md), and so does an entry that shares its name with a bundled choice.
 

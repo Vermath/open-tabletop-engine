@@ -30,6 +30,7 @@ describe("a book the AI is reading", () => {
     expect(readingText({ ...info, status: "paused", problem: "The AI account has reached its usage limit." })).toBe("Paused. The AI account has reached its usage limit. Looked through 2 of 6 parts.");
     expect(readingText(book)).toBe("1 entry works by itself, 1 to look at, 1 didn’t work.");
     expect(readingText({ ...info, status: "ready", phase: "done" })).toBe("The AI found no rules in this book.");
+    expect(readingText({ ...info, status: "ready", phase: "done", skipped: [{ first: 1, last: 8 }] })).toBe("The AI couldn’t look through this book. Try again.");
   });
 
   it("opens on what needs a look and never offers a failed entry for saving", () => {

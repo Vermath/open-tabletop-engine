@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { buildDndCustomContent, type DndCustomContentKind } from "./dnd-custom-content.js";
 import {
   dndCampaignOrigins, dndOriginsWithCampaign, dnd5eSrdActionRolls, dnd5eSrdApplyCharacterOrigins, dnd5eSrdCharacterOrigins, dnd5eSrdCharacterTemplate,
-  dnd5eSrdSubclassOptionsForActor, dnd5eSrdValidateLevelOneCharacterCreation, previewDnd5eSrdCharacterOrigins, type Dnd5eSrdCharacterOriginOptions,
+  dnd5eSrdSubclassOptionsForActor, applyDnd5eSrdRest, useDnd5eSrdAction, dnd5eSrdValidateLevelOneCharacterCreation, previewDnd5eSrdCharacterOrigins, type Dnd5eSrdCharacterOriginOptions,
 } from "./index.js";
 
 function entry(kind: DndCustomContentKind, id: string, name: string, data: Record<string, unknown>): CompendiumCatalogEntry {
@@ -74,6 +74,17 @@ describe("campaign classes, species and backgrounds in the guided creator", () =
     const actor = hero(data), rolls = dnd5eSrdActionRolls(actor, owned(actor, granted));
     expect(rolls.map((roll) => roll.label).join()).toMatch(/Breaker.*Surge/s);
     expect(dnd5eSrdSubclassOptionsForActor(actor, "Tidewarden").map((option) => option.name)).toEqual(["Oath of Foam"]);
+  });
+
+  it("starts a Pact Magic class with a slot it can spend and get back on a short rest", () => {
+    const pact = dndCampaignOrigins([warden({ spellcastingProgression: "pact" }), species, background, feat, surge]);
+    const { data, granted } = dnd5eSrdApplyCharacterOrigins(pact.templates[0]!, choices, pact);
+    expect(data.spellSlots).toEqual({ level1: { current: 1, max: 1, recovery: "short" } });
+    const actor = hero(data), items = owned(actor, granted), cast = "spell-" + items.find((item) => item.name === "Surge")!.id + "-damage";
+    const spent = { ...actor, data: useDnd5eSrdAction(actor, items, cast).data };
+    expect(spent.data.spellSlots).toMatchObject({ level1: { current: 0 } });
+    expect(() => useDnd5eSrdAction(spent, items, cast)).toThrow(/slot/i);
+    for (const rest of ["short", "long"] as const) expect(applyDnd5eSrdRest(spent, rest).data.spellSlots).toMatchObject({ level1: { current: 1, max: 1 } });
   });
 
   it("shows the same numbers in the preview", () => {

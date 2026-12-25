@@ -78,7 +78,9 @@ function classRows(entry: Entry, rows: DndCampaignOrigins) {
   // A subclass at level 1 needs a choice the creator doesn't have. The workshop does.
   if (!profile?.custom || Number(rules.subclassSelectionLevel) < 2) return;
   const hp = Number(profile.hitDie.slice(1));
-  const slots = dnd5eSrdAdvancementSpellSlots(hero, [{ className, level: 1 }], className, 1);
+  // The engine has no level table for a campaign class's Pact Magic, so its one starting slot is set here.
+  const slots = rules.spellcastingProgression === "pact" ? { level1: { current: 1, max: 1, recovery: "short" } }
+    : dnd5eSrdAdvancementSpellSlots(hero, [{ className, level: 1 }], className, 1);
   rows.templates.push({
     id: templateId, systemId: DND_5E_SRD_SYSTEM_ID, name: className, summary: entry.summary, actorType: "character", items: [],
     data: {

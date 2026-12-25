@@ -28,12 +28,12 @@ const plural = (count: number, one: string, many = one + "s") => count + " " + (
 const pagesText = (pages: number[]) => pages.length > 1 ? "PDF pages " + pages[0] + "–" + pages.at(-1) : "PDF page " + pages[0];
 
 /** Where a book stands, in one line. */
-export function readingText({ status, phase, sections, counts, problem }: BookReadingInfo): string {
+export function readingText({ status, phase, sections, counts, problem, skipped }: BookReadingInfo): string {
   const total = Object.values(counts).reduce((sum, count) => sum + count, 0), done = total - counts.waiting;
   const soFar = phase === "finding" ? "Looked through " + sections.done + " of " + plural(sections.total, "part") : "Built " + done + " of " + plural(total, "entry", "entries");
   if (status === "paused") return "Paused. " + (problem ? problem + " " : "") + soFar + ".";
   if (status === "reading") return phase === "finding" ? "Finding what’s in the book. " + soFar + "." : soFar + ".";
-  if (!total) return "The AI found no rules in this book.";
+  if (!total) return skipped.length ? "The AI couldn’t look through this book. Try again." : "The AI found no rules in this book.";
   return [counts.ready && plural(counts.ready, "entry works by itself", "entries work by themselves"), counts.by_hand && counts.by_hand + " partly by hand",
     counts.look && counts.look + " to look at", counts.failed && counts.failed + " didn’t work", counts.waiting && counts.waiting + " not built yet"].filter(Boolean).join(", ") + ".";
 }
@@ -272,7 +272,7 @@ export function DndBookReadings({ campaignId, aiSignIn, campaignRevision, onSave
         </div> : <div className="row-actions">
           {canReview && open?.id !== row.id && <button type="button" className="primary-button small" disabled={!!busy} onClick={() => void review(row.id)}>{row.status === "ready" ? "Review" : "Review what’s done"}</button>}
           {open?.id === row.id && <button type="button" className="ghost-button small" onClick={() => setOpen(undefined)}>Close review</button>}
-          {row.status === "ready" && !canReview && total > 0 && <button type="button" className="ghost-button small" disabled={!!busy} onClick={() => void control(row.id, { action: "retry" })}>Try again</button>}
+          {row.status === "ready" && !canReview && (total > 0 || row.skipped.length > 0) && <button type="button" className="ghost-button small" disabled={!!busy} onClick={() => void control(row.id, { action: "retry" })}>Try again</button>}
           {row.status === "reading" && <button type="button" className="ghost-button small" disabled={!!busy} onClick={() => void control(row.id, { action: "pause" })}>Pause</button>}
           {row.status === "paused" && (row.needsSignIn
             ? <button type="button" className="primary-button small" disabled={!!busy} onClick={() => void signIn(row.id)}>Sign in and continue</button>

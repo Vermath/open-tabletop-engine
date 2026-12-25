@@ -13453,10 +13453,11 @@ function dnd5eSrdApplyLongRestResourceLimits(actor: Actor, data: Record<string, 
 function dnd5eSrdApplyPactMagicRecovery(actor: Actor, data: Record<string, unknown>, restType: SystemRestType): { data: Record<string, unknown>; recovered?: Record<string, unknown> } {
   const classes = dnd5eSrdActorClassLevels(actor);
   const warlockLevel = classes.find((entry) => entry.className === "Warlock")?.level ?? 0;
-  if (warlockLevel <= 0 || (restType !== "short" && restType !== "long")) return { data };
-  const multiclass = classes.length > 1;
-  const poolKey = multiclass ? "pactSlots" : "spellSlots";
-  const slots = normalizeExactResourcePools(data[poolKey], defaultDnd5eSrdWarlockPactMagicSlots(warlockLevel), { raiseMaxToDefault: true });
+  const campaignPact = warlockLevel <= 0 && classes.some(({ className }) => dnd5eSrdCustomClassProfile(actor, className)?.spellcastingProgression === "pact");
+  if ((warlockLevel <= 0 && !campaignPact) || (restType !== "short" && restType !== "long")) return { data };
+  const poolKey = classes.length > 1 && !campaignPact ? "pactSlots" : "spellSlots";
+  const slots = campaignPact ? normalizeResourcePools(data.spellSlots)
+    : normalizeExactResourcePools(data[poolKey], defaultDnd5eSrdWarlockPactMagicSlots(warlockLevel), { raiseMaxToDefault: true });
   const recoveredSlots: Record<string, number> = {};
   for (const [key, slot] of Object.entries(slots)) {
     if (stringValue(slot.recovery) !== "short") continue;

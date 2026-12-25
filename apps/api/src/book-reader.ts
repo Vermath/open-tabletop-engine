@@ -257,7 +257,7 @@ export function createBookReader(runtime: BookReaderRuntime) {
         for (const row of rows) {
           const entry = wanted[row.ref - 1];
           if (!entry) continue;
-          if (row.missing) { missing.add(row.ref); problems.delete(row.ref); continue; }
+          if (row.missing) { missing.add(row.ref); problems.delete(row.ref); drafts.delete(row.ref); continue; }
           if (!row.data) continue;
           missing.delete(row.ref);
           const draft = bookDraft({ bookName: book.name, kind: entry.kind, name: row.name || entry.name, summary: row.summary, data: row.data, byHand: row.byHand });
@@ -328,7 +328,8 @@ export function createBookReader(runtime: BookReaderRuntime) {
           }
           entry.draft = known.draft;
           const told = known.byHand.join("\n").toLowerCase();
-          entry.byHand = [...known.byHand, ...bookUnrolledParts(known.draft).filter((name) => !told.includes(name.toLowerCase())).map((name) => name + ": roll the dice in its text by hand.")];
+          entry.byHand = [...known.byHand, ...bookUnrolledParts(known.draft).filter((name) => !told.includes(name.toLowerCase())).map((name) => name + ": roll the dice in its text by hand."),
+            ...(known.draft.kind === "class" && known.draft.data.spellcastingProgression === "pact" ? ["Pact Magic: it starts with one level 1 slot. Raise its slots by hand as it levels up."] : [])];
           entry.notes = [...notes.get(index + 1)!, ...bookEntryProblems(known.draft)];
           entry.state = entry.notes.length ? "look" : entry.byHand.length ? "by_hand" : "ready";
         });
