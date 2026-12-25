@@ -3,7 +3,7 @@ import { Check, Circle, CircleAlert, CircleStop, LoaderCircle, Map as MapIcon, R
 import { useEffect, useRef, useState } from "react";
 import { ProposalAssetPreview, proposalAssetPreviews } from "./proposal-asset-preview.js";
 import { t } from "./i18n.js";
-import type { AiStudio, AiStudioRun, AiStudioStepState } from "./use-ai-studio.js";
+import type { AiStudio, AiStudioRun, AiStudioStepState, EncounterTrial } from "./use-ai-studio.js";
 
 export interface AiStudioRunActions {
   proposals: Proposal[];
@@ -18,6 +18,16 @@ export interface AiStudioRunActions {
 }
 
 const difficultyNames = () => ({ trivial: t("Trivial"), easy: t("Easy"), standard: t("Standard"), hard: t("Hard"), deadly: t("Deadly") }) as Record<string, string>;
+
+function Trial({ trial, adjusted }: { trial: EncounterTrial; adjusted?: boolean }) {
+  const percent = (share: number) => `${Math.round(share * 100)}%`;
+  return <>
+    <b>{t("Your party won {0} of {1} fights", percent(trial.winRate), trial.fights)}</b>
+    <span>{t("Someone went down in {0}. A fight took about {1} rounds.", percent(trial.someoneFellRate), Math.max(1, Math.round(trial.averageRounds)))}</span>
+    {adjusted && <span>{t("The number of enemies was changed to suit your party.")}</span>}
+    {trial.withoutAttacks > 0 && <span>{t("Characters without an attack on their sheet fought with a typical weapon.")}</span>}
+  </>;
+}
 
 function StepIcon({ state }: { state: AiStudioStepState }) {
   if (state === "active") return <LoaderCircle className="ai-run-spinner" size={16} aria-hidden="true" />;
@@ -127,6 +137,7 @@ function RunCard(props: AiStudioRunActions & { studio: AiStudio; run: AiStudioRu
           <dl>
             {encounter.monsters.length > 0 && <div><dt>{t("Enemies")}</dt><dd><ul className="ai-run-enemies">{encounter.monsters.map((monster) => <li key={monster.name}><b>{monster.count}×</b> {monster.name}</li>)}</ul></dd></div>}
             {encounter.difficulty && <div><dt>{t("Difficulty for this party")}</dt><dd>{difficultyNames()[encounter.difficulty] ?? encounter.difficulty}</dd></div>}
+            {encounter.trial && <div><dt>{t("Test fights")}</dt><dd className="ai-run-trial"><Trial trial={encounter.trial} adjusted={encounter.adjusted} /></dd></div>}
             <div><dt>{t("Scene")}</dt><dd>{encounter.sceneName}</dd></div>
             {encounter.objectives.length > 0 && <div><dt>{t("Objectives")}</dt><dd>{encounter.objectives.join(" · ")}</dd></div>}
           </dl>

@@ -28,7 +28,7 @@ test("a draft shows what it is doing, and a failure stays on screen with a way t
   await page.getByRole("textbox", { name: "What should happen?" }).fill("Goblins hold the bridge");
   await page.getByRole("button", { name: "Draft Encounter", exact: true }).click();
 
-  await expect(page.getByText("Designing the encounter and choosing monsters")).toBeInViewport();
+  await expect(page.getByText("Designing the encounter and testing it against the party")).toBeInViewport();
   await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
   server.finish();
   const again = page.getByRole("button", { name: "Try again", exact: true });

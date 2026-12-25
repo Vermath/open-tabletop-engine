@@ -43,7 +43,8 @@ Hosted-model instructions explicitly remind the provider that campaign edit tool
 AI thread tools currently include:
 
 - `create_proposal` for generic GM-approved campaign changes.
-- `draft_encounter` for encounter proposal drafts.
+- `simulate_encounter` to play a D&D line-up against the actual party a few hundred times without drafting anything. It answers with how often they win, how often someone falls and what health is left, and suggests `fairMonsters` when it goes badly.
+- `draft_encounter` for encounter proposal drafts. The fight is played out the same way first. One that goes badly for the party answers `too_hard_for_party` with `fairMonsters` to use instead, if there are any. The agent passes `exactMonsters` when the GM asked for exactly those monsters, and deadly fights are never held back. AI Studio drafts are played out too, and the server adjusts how many monsters there are, but keeps the monsters and numbers the GM's brief asks for. The simulation is in `apps/api/src/fight-simulation.ts`. It keeps to each stat block's Multiattack and leaves out the map, conditions, reactions, concentration and class extras such as Rage and Divine Smite.
 - `draft_journal_entry` for journal-entry proposal drafts.
 - `draft_scene` for scene proposal drafts.
 - `draft_token_update` for token update proposal drafts.

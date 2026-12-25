@@ -87,7 +87,7 @@ describe("AI Studio", () => {
   it("drafts a scene with real stat blocks, placed enemies and the party", async () => {
     const { store, requests, send, close } = table(design());
     try {
-      const response = await send("POST", "campaigns/camp_demo/ai/encounter-design", { prompt: "A bridge", difficulty: "hard", partyActorIds: ["act_valen"] });
+      const response = await send("POST", "campaigns/camp_demo/ai/encounter-design", { prompt: "A bridge", difficulty: "deadly", partyActorIds: ["act_valen"] });
       expect(response.statusCode, response.body).toBe(200);
       const result = response.json() as DesignResult;
       expect(requests[0]!.messages[0]!.content).toContain("goblin-warrior|Goblin Warrior|1/4|50");
@@ -162,18 +162,18 @@ describe("AI Studio", () => {
     const { send, close } = table(design({ monsters: [{ id: "goblin-warrior", count: 24 }] }));
     try {
       const started = Date.now();
-      const response = await send("POST", "campaigns/camp_demo/ai/encounter-design", { prompt: "A bridge", sceneWidth: 1e12, sceneHeight: 1e12, gridSize: 0.001 });
+      const response = await send("POST", "campaigns/camp_demo/ai/encounter-design", { prompt: "A bridge", difficulty: "deadly", sceneWidth: 1e12, sceneHeight: 1e12, gridSize: 0.001 });
       expect(response.statusCode, response.body).toBe(200);
       const result = response.json() as DesignResult;
       expect(result.scene).toMatchObject({ width: 10_000, height: 10_000, gridSize: 10 });
       expect(drafted(result).tokens).toHaveLength(24);
       expect(Date.now() - started).toBeLessThan(5_000);
 
-      const cramped = await send("POST", "campaigns/camp_demo/ai/encounter-design", { prompt: "A bridge", sceneWidth: 100, sceneHeight: 100, gridSize: 200 });
+      const cramped = await send("POST", "campaigns/camp_demo/ai/encounter-design", { prompt: "A bridge", difficulty: "deadly", sceneWidth: 100, sceneHeight: 100, gridSize: 200 });
       expect(cramped.statusCode).toBe(400);
       expect(cramped.json().message).toBe("gridSize must not be larger than the scene");
       // One cell cannot hold two dozen goblins, so the scene grows until everyone it reports is on it.
-      const tight = (await send("POST", "campaigns/camp_demo/ai/encounter-design", { prompt: "A bridge", sceneWidth: 200, sceneHeight: 200, gridSize: 200 })).json() as DesignResult;
+      const tight = (await send("POST", "campaigns/camp_demo/ai/encounter-design", { prompt: "A bridge", difficulty: "deadly", sceneWidth: 200, sceneHeight: 200, gridSize: 200 })).json() as DesignResult;
       const { tokens } = drafted(tight);
       expect(tokens).toHaveLength(24);
       expect(new Set(tokens.map((token) => `${token.x},${token.y}`)).size).toBe(24);
@@ -272,7 +272,7 @@ describe("AI Studio", () => {
   it("paints a drafted monster from its stat block, with the request AI Studio sends", async () => {
     const { store, send, close } = table(design());
     try {
-      const result = (await send("POST", "campaigns/camp_demo/ai/encounter-design", { prompt: "A bridge" })).json() as DesignResult;
+      const result = (await send("POST", "campaigns/camp_demo/ai/encounter-design", { prompt: "A bridge", difficulty: "deadly" })).json() as DesignResult;
       const body = { name: "Goblin token", proposalId: result.proposal.id, threatId: "goblin-warrior", size: "1024x1024", quality: "medium", outputFormat: "png", approvalMode: "manual" };
       const art = await send("POST", "campaigns/camp_demo/ai/generate-token-asset", body);
       expect(art.statusCode, art.body).toBe(200);

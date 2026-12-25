@@ -5,7 +5,7 @@ import {
   dnd5eSrdRecoverRechargeState, resolveDnd5eSrdAction, type Dnd5eSrdActionResolutionInput,
 } from "./index.js";
 import { DND_5E_SRD_MONSTER_STAT_BLOCKS } from "./dnd-monster-stat-blocks.js";
-import { multiattackProgress, resolveMultiattack } from "./dnd-multiattack.js";
+import { dnd5eSrdMonsterRoutines, multiattackProgress, resolveMultiattack } from "./dnd-multiattack.js";
 import { timestampedFixture } from "./test-fixtures.js";
 
 const campaignId = "camp-multiattack";
@@ -88,6 +88,13 @@ describe("Monster recharge", () => {
 });
 
 describe("Monster Multiattack", () => {
+  it("lists whole routines for a simulated fight", () => {
+    const routines = (id: string) => dnd5eSrdMonsterRoutines(dnd5eSrdMonsterActorData(id)!);
+    expect(routines("giant-scorpion")).toEqual([[["monster-claw-attack"], ["monster-claw-attack"], ["monster-sting-attack"]]]);
+    expect(routines("hydra")).toEqual([Array(5).fill(["monster-bite-attack"])]);
+    expect(routines("goblin-warrior")).toEqual([]);
+  });
+
   it("binds every bundled fixed routine to available named rolls, excluding variable Hydra heads", () => {
     const missing: string[] = [];
     const missingIds: string[] = [];
