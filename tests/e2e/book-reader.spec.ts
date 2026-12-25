@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+import { beyondCookieForTests } from "../../apps/api/src/fixtures/beyond.js";
 import { temporaryChat } from "./chat-fixture.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { expectCurrentCampaign } from "./table-seats.js";
@@ -59,6 +61,74 @@ test("a GM turns a PDF into a book, reviews it and turns it on", async ({ page: 
     await expect(player.getByText("Add a book from a PDF")).toHaveCount(0);
     const refused = await player.request.get(campaign.url + "/dnd/book-readings");
     expect(refused.status()).toBeGreaterThanOrEqual(400);
+  } finally {
+    await player.close();
+    await campaign.remove();
+  }
+});
+
+test("a GM copies their D&D Beyond books once and builds from the copy later", async ({ page: gm, browser }) => {
+  test.setTimeout(120_000);
+  const title = "Beyond " + randomUUID().slice(0, 8);
+  const campaign = await temporaryChat(gm, title);
+  const player = await browser.newPage({ viewport: { width: 1500, height: 960 } });
+  try {
+    await campaign.invitePlayer(player);
+    await gm.setViewportSize({ width: 1500, height: 960 });
+    await gm.goto(campaign.live);
+    await selectInspectorPanel(gm, "Compendium");
+    const books = gm.getByRole("region", { name: "Books" });
+    await expect(books).toBeAttached();
+    await gm.getByRole("button", { name: "Add a rulebook" }).click();
+    await expect(books).toBeFocused();
+    await expect(books).toBeInViewport();
+
+    const copy = books.getByRole("group", { name: "Copy your D&D Beyond books" });
+    await copy.getByRole("button", { name: "Copy from D&D Beyond" }).click();
+    const cookie = copy.getByLabel("CobaltSession cookie");
+    await cookie.fill("not-the-right-cookie-at-all");
+    await copy.getByRole("button", { name: "Start copying" }).click();
+    await expect(copy.getByRole("alert")).toContainText("didn’t accept that sign-in", { timeout: 15_000 });
+    await copy.getByRole("button", { name: "Copy from D&D Beyond" }).click();
+    await expect(cookie).toHaveValue("");
+    await expect(cookie).toHaveAttribute("type", "password");
+    await cookie.fill(beyondCookieForTests);
+    await copy.getByRole("button", { name: "Start copying" }).click();
+    const tides = copy.locator("details", { hasText: "Tides of the Harbor" });
+    await expect(tides).toContainText("2 spells", { timeout: 20_000 });
+    await expect(copy.getByRole("alert")).toHaveCount(0);
+
+    // The copy leaves as a file, and the same file brings it back.
+    const [download] = await Promise.all([gm.waitForEvent("download"), copy.getByRole("button", { name: "Download copy" }).click()]);
+    const file = await readFile(await download.path());
+    expect(file.includes(beyondCookieForTests)).toBe(false);
+    await copy.getByRole("button", { name: "Delete copy" }).click();
+    await copy.getByRole("button", { name: "Delete copy" }).click();
+    await expect(tides).toHaveCount(0);
+    await copy.getByLabel("Load a copy").setInputFiles({ name: "copy.json", mimeType: "application/json", buffer: file });
+
+    await tides.locator("summary").click();
+    for (const kind of ["1 species", "1 background", "1 feat"]) await tides.getByRole("checkbox", { name: kind }).uncheck();
+    await expect(tides.getByRole("checkbox", { name: "Also build the 2 the app already has" })).not.toBeChecked();
+    await tides.getByRole("button", { name: "Build 5 with the AI" }).click();
+    const reading = books.getByRole("article", { name: "Tides of the Harbor" });
+    await reading.getByRole("button", { name: "Review", exact: true }).click({ timeout: 30_000 });
+    await reading.getByRole("combobox", { name: "Show" }).selectOption("");
+    const entries = reading.getByRole("list", { name: "Entries in Tides of the Harbor" });
+    await expect(entries.getByRole("checkbox")).toHaveCount(5);
+    await expect(entries).not.toContainText("PDF page");
+    await reading.getByRole("button", { name: "Save 5 entries" }).click();
+    await expect(books.getByRole("listitem").filter({ hasText: "Tides of the Harbor" })).toContainText("On in this campaign");
+    await expect(gm.getByRole("list", { name: "Campaign custom content" })).toContainText("Undertow");
+
+    // Players see neither the shortcut nor the copy.
+    await player.goto(campaign.live);
+    await expectCurrentCampaign(player, title);
+    await selectInspectorPanel(player, "Compendium");
+    await expect(player.getByRole("textbox", { name: "Search" }).or(player.getByRole("searchbox", { name: "Search" })).first()).toBeVisible();
+    await expect(player.getByRole("button", { name: "Add a rulebook" })).toHaveCount(0);
+    await expect(player.getByText("Copy your D&D Beyond books")).toHaveCount(0);
+    expect((await player.request.get(campaign.url + "/dnd/beyond-copy")).status()).toBeGreaterThanOrEqual(400);
   } finally {
     await player.close();
     await campaign.remove();

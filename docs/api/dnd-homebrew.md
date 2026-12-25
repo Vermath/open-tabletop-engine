@@ -74,6 +74,26 @@ The AI only fills in the same fields as the builders below. It never adds code. 
 
 A PDF can have up to 1,500 pages. A big book makes hundreds of AI requests, which count toward the account's usage limits. When the account reaches a limit, the reading pauses and you can continue later.
 
+## Copy your books from D&D Beyond
+
+If you own your books on D&D Beyond, the server can copy what your account can use and build from that copy.
+
+1. Open **Compendium**, choose **Add a rulebook** and then **Copy from D&D Beyond**.
+2. On a computer, sign in on dndbeyond.com and open the browser's developer tools. Under **Application**, **Cookies** (in Firefox **Storage**, **Cookies**), copy the value of `CobaltSession` and paste it.
+3. The server copies classes, subclasses, species, backgrounds, feats, spells, items and monsters, sorted by book. It asks one thing at a time, so this can take a while. You can close the page.
+4. Open a copied book, choose the kinds you want and choose **Build with the AI**. It goes through the same review as a PDF. You can do this at any time, and D&D Beyond isn't needed again.
+
+What the app already includes is left out unless you ask for it, because building it again only uses up your AI account. **Download copy** saves everything as one file, and **Load a copy** adds such a file on this or another server.
+
+Know this before you start:
+
+- The cookie works like your password. The server keeps it in memory while it copies, sends it only to D&D Beyond's sign-in address, and never saves or logs it.
+- D&D Beyond doesn't offer this officially. It can stop working at any time, and its terms apply to your account. Copy only what you own, and keep the copy to your own table.
+- D&D Beyond may turn a hosted server away. The app doesn't try to get around that. Make the copy on a server at home, such as the desktop app, and load its file on the hosted one.
+- The copy belongs to the GM who made it. Other GMs, players and campaign archives never get it. The server's own backups include it.
+
+The addresses come from the work of MrPrimate and others on [DDB Importer](https://github.com/MrPrimate/ddb-importer) for Foundry VTT.
+
 ## Privacy and changes
 
 The editor needs `campaign.update`. Character review and application also require `actor.read`, `actor.readPrivate` and either `actor.create` or `actor.update` for the chosen operation. Before granting anything, check that its source information, license link and manual notes are appropriate for people who can read the character. Campaign rules on the sheet are copies. Changing or removing a library original leaves existing copies intact.
@@ -117,3 +137,15 @@ All routes need `campaign.update` and `ai.proposeChanges` in the campaign. A rea
 | `POST /api/v1/campaigns/:campaignId/dnd/book-readings/:readingId` | `pause`, `resume` or `retry`, optionally for some `entryIds` |
 | `DELETE /api/v1/campaigns/:campaignId/dnd/book-readings/:readingId` | Remove it with everything built from it |
 | `POST /api/v1/campaigns/:campaignId/dnd/book-readings/:readingId/book` | Save the entries as a book and turn it on |
+
+A D&D Beyond copy belongs to one GM. These calls need the same permissions.
+
+| Call | What it does |
+| --- | --- |
+| `GET /api/v1/campaigns/:campaignId/dnd/beyond-copy` | What is copied, sorted by book, and how far a running copy is |
+| `POST /api/v1/campaigns/:campaignId/dnd/beyond-copy` | Start a copy with a `cookie` |
+| `DELETE /api/v1/campaigns/:campaignId/dnd/beyond-copy/run` | Stop a running copy |
+| `DELETE /api/v1/campaigns/:campaignId/dnd/beyond-copy` | Delete the saved copy |
+| `GET /api/v1/campaigns/:campaignId/dnd/beyond-copy/file` | The copy as one file |
+| `POST /api/v1/campaigns/:campaignId/dnd/beyond-copy/file` | Add the books of such a file. Send a large one in several parts |
+| `POST /api/v1/campaigns/:campaignId/dnd/beyond-copy/readings` | Have the AI build a `sourceId` and its `kinds`. Add `withIncluded` to build what the app already has too |

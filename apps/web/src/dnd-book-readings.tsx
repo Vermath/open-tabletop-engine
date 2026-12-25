@@ -4,6 +4,7 @@ import type { CodexAuthStart } from "./ai-agent-event-utils.js";
 import type { AiSignIn } from "./ai-sign-in.js";
 import { ApiError, apiDelete, apiGet, apiPost } from "./api.js";
 import { readBookText } from "./book-text.js";
+import { DndBeyondCopy } from "./dnd-beyond-copy.js";
 import { browserUuid } from "./browser-uuid.js";
 import { SelectField, TextField, object, text, title } from "./dnd-homebrew-controls.js";
 import { diceText, featureLines, mechanicLines, poolLines } from "./dnd-mechanics-text.js";
@@ -119,7 +120,7 @@ export function BookReview({ book, busy, left, onLeft, onSave, onRetry }: {
         <div>
           {entry.draft ? <label className="check-row"><input type="checkbox" checked={!left.has(entry.id)} onChange={() => toggle(entry.id)} />
             <strong>{entry.draft.name}</strong></label> : <strong>{entry.name}</strong>}
-          <p>{title(entry.kind)}{entry.parent && " of " + entry.parent} · {pagesText(entry.pages)} · {entryStates[entry.state]}</p>
+          <p>{title(entry.kind)}{entry.parent && " of " + entry.parent}{!book.listed && " · " + pagesText(entry.pages)} · {entryStates[entry.state]}</p>
           {entry.notes.map((note) => <p className="book-entry-note" key={note}>{note}</p>)}
           {!!entry.byHand.length && <><small>You run this part:</small><ul>{entry.byHand.map((line) => <li key={line}>{line}</li>)}</ul></>}
           {entry.draft && <details className="homebrew-part"><summary>{entry.draft.summary || "Rules"}</summary><div className="homebrew-part-body"><EntryRules draft={entry.draft} /></div></details>}
@@ -247,7 +248,7 @@ export function DndBookReadings({ campaignId, aiSignIn, campaignRevision, onSave
     onSaved(receipt);
   });
 
-  return <div className="book-readings" role="group" aria-labelledby={heading}>
+  return <><div className="book-readings" role="group" aria-labelledby={heading}>
     <strong id={heading}>Add a book from a PDF</strong>
     <p>The AI reads the whole book and builds its classes, spells, monsters, items and rules. You check them before anything is added. The PDF stays on this device. Its text goes to this server and its AI account.</p>
     {message && <div className="inline-error" role="alert">{message}</div>}
@@ -283,5 +284,6 @@ export function DndBookReadings({ campaignId, aiSignIn, campaignRevision, onSave
           onRetry={(entryIds) => void control(row.id, { action: "retry", ...(entryIds && { entryIds }) })} />}
       </article>;
     })}
-  </div>;
+  </div>
+  <DndBeyondCopy campaignId={campaignId} onStatus={onStatus} onStarted={({ id }) => { asked.current.add(id); void load(); }} /></>;
 }

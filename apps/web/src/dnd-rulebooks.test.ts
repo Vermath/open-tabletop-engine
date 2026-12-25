@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { changeText, countText } from "./dnd-rulebooks.js";
+import { countText } from "./dnd-mechanics-text.js";
+import { changeText } from "./dnd-rulebooks.js";
 
 describe("the Books panel", () => {
   it("counts what a book holds in plain words", () => {

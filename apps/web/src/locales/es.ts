@@ -1583,6 +1583,7 @@ export const es: Readonly<Record<string, string>> = {
   "Search results": "Buscar resultados",
   "Search scenes": "Buscar escenas",
   "Search the compendium": "Buscar en el compendio",
+  "Add a rulebook": "Añadir un libro de reglas",
   "See every change": "Ver todos los cambios",
   "Select visible scenes": "Seleccionar las escenas visibles",
   "Select {0} on the board": "Seleccionar a {0} en el tablero",

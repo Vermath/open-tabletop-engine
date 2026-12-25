@@ -98,6 +98,11 @@
   gap: 8px;
 }
 
+.book-readings form {
+  display: grid;
+  gap: 8px;
+}
+
 .book-readings {
   padding-block-start: 8px;
   border-block-start: 1px solid var(--line);
@@ -109,7 +114,8 @@
   margin: 0;
 }
 
-.book-readings ul {
+.book-readings :is(ul, ol) {
+  margin: 0;
   padding-inline-start: 1.25em;
 }
 

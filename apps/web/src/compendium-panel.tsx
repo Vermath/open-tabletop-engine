@@ -87,6 +87,8 @@ interface CompendiumPanelProps {
   canUpdateActor(actor: Actor): boolean;
   onMutation(result: { actor: Actor; item?: Item }): void;
   onStatus(message: string): void;
+  /** Present for a GM who can add books. */
+  onAddRulebook?(): void;
 }
 
 export function CompendiumPanel({
@@ -102,7 +104,8 @@ export function CompendiumPanel({
   onPlaceMonster,
   canUpdateActor,
   onMutation,
-  onStatus
+  onStatus,
+  onAddRulebook
 }: CompendiumPanelProps) {
   const searchId = useId();
   const listRef = useRef<HTMLUListElement>(null);
@@ -344,6 +347,7 @@ export function CompendiumPanel({
           onChange={(event) => { const next = event.target.value; narrow(() => { setSystemId(next); setActorId(""); setShelf(""); setChosen({}); }); }}>
           {systems.map((system) => <option key={system.id} value={system.id}>{system.name}</option>)}
         </select>}
+        {onAddRulebook && <button className="ghost-button small" type="button" onClick={onAddRulebook}>{t("Add a rulebook")}</button>}
         <button className="icon-button" type="button" aria-label={t("Refresh")} title={t("Refresh")} disabled={loadState === "loading"} onClick={() => setReloadVersion((version) => version + 1)}><RefreshCw size={16} aria-hidden="true" /></button>
       </header>
       <div className="compendium-shelves" role="group" aria-label={t("Browse by kind")}>

@@ -1,6 +1,6 @@
 import {
-  type BookEntryState, type BookReadingCommand, type BookReadingDetails, type BookReadingEntry, type BookReadingInfo, type BookReadingSave, type BookReadingStart,
-  type DndCustomContentKind, type RulebookCampaignReceipt, type StoredBookReading, type StoredRulebook,
+  type BookEntryState, type BookReadingCommand, type BookReadingDetails, type BookReadingEntry, type BookReadingInfo, type BookReadingPage, type BookReadingSave, type BookReadingStart,
+  type DndCustomContentKind, type RulebookCampaignReceipt, type StoredBookEntry, type StoredBookReading, type StoredRulebook,
 } from "@open-tabletop/api-contracts";
 import { bookEntryStates, bookReadingLimits } from "@open-tabletop/api-contracts/book-readings";
 import { createEvent, createTimestamped, type Campaign } from "@open-tabletop/core";
@@ -24,6 +24,8 @@ type ReadingParams = CampaignParams & { readingId: string };
 /** Books one GM can have in progress or waiting for review. */
 const booksAtOnce = 5;
 
+export type BookRoutes = AuthenticatedCampaignRoutes & { bookReader: BookReaderService };
+
 function readingInfo(store: StateStore, row: StoredBookReading): BookReadingInfo {
   const counts = Object.fromEntries(bookEntryStates.map((state) => [state, 0])) as Record<BookEntryState, number>;
   const kinds: Partial<Record<DndCustomContentKind, number>> = {};
@@ -34,18 +36,17 @@ function readingInfo(store: StateStore, row: StoredBookReading): BookReadingInfo
   }
   return {
     id: row.id, name: row.name, pageCount: row.pageCount, status: row.status, phase: row.status === "ready" ? "done" : row.mapped ? "building" : "finding",
-    ...(row.problem && { problem: row.problem }), ...(row.needsSignIn && { needsSignIn: true }),
+    ...(row.problem && { problem: row.problem }), ...(row.needsSignIn && { needsSignIn: true }), ...(row.listed && { listed: true }),
     sections: { done: row.sections.filter((section) => section.found).length, total: row.sections.length },
     skipped: row.sections.filter((section) => section.skipped).map(({ first, last }) => ({ first, last })),
     counts, kinds, createdAt: row.createdAt, updatedAt: row.updatedAt,
   };
 }
 
-export function registerBookReadingRoutes(app: FastifyInstance, dependencies: AuthenticatedCampaignRoutes & { bookReader: BookReaderService }) {
-  const { store, broadcast, bookReader } = dependencies;
-
-  /** Only a GM who may add content to this campaign, and use its AI, gets this far. */
-  function readingEditor(request: FastifyRequest<{ Params: CampaignParams }>, reply: FastifyReply, changing = true) {
+/** Only a GM who may add content to this campaign, and use its AI, gets this far. */
+export function createReadingEditor(dependencies: AuthenticatedCampaignRoutes) {
+  const { store } = dependencies;
+  return function readingEditor(request: FastifyRequest<{ Params: CampaignParams }>, reply: FastifyReply, changing = true) {
     reply.header("Cache-Control", "private, no-store");
     const userId = requireContentEditor(dependencies, request, reply);
     if (typeof userId !== "string") return { response: userId };
@@ -56,7 +57,41 @@ export function registerBookReadingRoutes(app: FastifyInstance, dependencies: Au
     const campaign = store.state.campaigns.find((row) => row.id === request.params.campaignId);
     if (!campaign) return { response: notFound(reply, "Campaign not found") };
     return { userId, campaign };
+  };
+}
+
+/** Save the text and let the AI start on it. `listed` names what is in it, when that is known already. */
+export function beginReading({ store, bookReader }: Pick<BookRoutes, "store" | "bookReader">, reply: FastifyReply, input: {
+  userId: string; campaign: Campaign; name: string; pages: BookReadingPage[]; listed?: ReadonlyArray<Pick<StoredBookEntry, "kind" | "name" | "pages" | "parent">>;
+}) {
+  const { userId, campaign, pages, listed } = input;
+  const problem = bookPolicyProblem(store, campaign.id);
+  if (problem) return forbidden(reply, problem);
+  if (store.state.bookReadings.filter((row) => row.ownerUserId === userId).length >= booksAtOnce) {
+    return conflict(reply, `You already have ${booksAtOnce} books in progress. Save or remove one first.`);
   }
+  // In a list of known entries, only classes and subclasses are looked through first, for the names of their pools.
+  const classPages = new Set(listed?.flatMap((entry) => entry.kind === "class" || entry.kind === "subclass" ? entry.pages : []));
+  const sections = bookSections(listed ? pages.filter(({ page }) => classPages.has(page)) : pages);
+  const row: StoredBookReading = createTimestamped("bkr", {
+    campaignId: campaign.id, ownerUserId: userId, name: input.name, pageCount: pages.length, status: "reading" as const, sections, pools: [],
+    ...(listed && { listed: true as const, ...(!sections.length && { mapped: true as const }) }),
+  });
+  store.state.bookReadings.push(row);
+  for (const { page, text } of pages) store.state.bookReadingPages.push({ id: `${row.id}:${page}`, readingId: row.id, page, text });
+  for (const [order, entry] of (listed ?? []).entries()) {
+    store.state.bookReadingEntries.push(createTimestamped("bke", { ...entry, readingId: row.id, order, state: "waiting" as const, notes: [], byHand: [] }));
+  }
+  appendServerAuditLog(store, userId, { campaignId: campaign.id, targetId: row.id, targetType: "rulebook", action: "dnd.book_reading.start", after: { pages: pages.length, ...(listed && { entries: listed.length }) } });
+  store.save();
+  bookReader.wake(row.id);
+  return reply.code(202).send(readingInfo(store, row));
+}
+
+export function registerBookReadingRoutes(app: FastifyInstance, dependencies: BookRoutes) {
+  const { store, broadcast, bookReader } = dependencies;
+
+  const readingEditor = createReadingEditor(dependencies);
   const owned = (userId: string, { campaignId, readingId }: ReadingParams) =>
     store.state.bookReadings.find((row) => row.id === readingId && row.campaignId === campaignId && row.ownerUserId === userId);
   function audit(userId: string, campaign: Campaign, readingId: string, action: string, after: Record<string, unknown>) {
@@ -79,20 +114,7 @@ export function registerBookReadingRoutes(app: FastifyInstance, dependencies: Au
     const size = pages.reduce((sum, { text }) => sum + text.length, 0);
     if (size < 200) return badRequest(reply, "This book has no text to read. A scanned book needs text recognition first.");
     if (size > bookReadingLimits.totalCharacters) return badRequest(reply, "This book is too long to read in one go. Split it in two.");
-    const problem = bookPolicyProblem(store, campaign.id);
-    if (problem) return forbidden(reply, problem);
-    if (store.state.bookReadings.filter((row) => row.ownerUserId === userId).length >= booksAtOnce) {
-      return conflict(reply, `You already have ${booksAtOnce} books in progress. Save or remove one first.`);
-    }
-    const row: StoredBookReading = createTimestamped("bkr", {
-      campaignId: campaign.id, ownerUserId: userId, name: request.body.name.trim(), pageCount: pages.length, status: "reading" as const, sections: bookSections(pages), pools: [],
-    });
-    store.state.bookReadings.push(row);
-    for (const { page, text } of pages) store.state.bookReadingPages.push({ id: `${row.id}:${page}`, readingId: row.id, page, text });
-    audit(userId, campaign, row.id, "dnd.book_reading.start", { pages: pages.length });
-    store.save();
-    bookReader.wake(row.id);
-    return reply.code(202).send(readingInfo(store, row));
+    return beginReading(dependencies, reply, { userId, campaign, name: request.body.name.trim(), pages });
   });
 
   app.get<{ Params: ReadingParams }>("/api/v1/campaigns/:campaignId/dnd/book-readings/:readingId", async (request, reply) => {

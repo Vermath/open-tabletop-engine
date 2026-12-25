@@ -4,8 +4,10 @@ import type { AiSignIn } from "./ai-sign-in.js";
 import { ApiError, apiDelete, apiGet, apiPatch, apiPost } from "./api.js";
 import { browserUuid } from "./browser-uuid.js";
 import { DndBookReadings } from "./dnd-book-readings.js";
+import { rulebooksId } from "./rulebooks-link.js";
 import type { DndCustomContentRecord } from "./dnd-custom-content-panel.js";
 import { TextField } from "./dnd-homebrew-controls.js";
+import { countText } from "./dnd-mechanics-text.js";
 
 type Props = {
   campaignId: string;
@@ -18,12 +20,6 @@ type Props = {
   onStatus(message: string): void;
 };
 type Asking = { id: string; what: "off" | "delete" };
-
-const plurals: Record<string, string> = { class: "classes", subclass: "subclasses", species: "species" };
-export function countText(counts: RulebookInfo["counts"]): string {
-  return Object.entries(counts).filter(([, count]) => count).map(([kind, count]) =>
-    count + " " + (count === 1 ? kind : plurals[kind] ?? kind + "s")).join(", ") || "Empty";
-}
 
 export function changeText({ added, changed, removed }: Pick<RulebookCampaignReceipt, "added" | "changed" | "removed">): string {
   return [added && added + " added", changed && changed + " updated", removed && removed + " removed"].filter(Boolean).join(", ") || "nothing to change";
@@ -122,7 +118,7 @@ export function DndRulebooks({ campaignId, records, aiSignIn, reload, onCampaign
   });
 
   const books = list?.books ?? [];
-  return <section className="rulebooks" aria-labelledby={heading}>
+  return <section className="rulebooks" id={rulebooksId} tabIndex={-1} aria-labelledby={heading}>
     <h4 id={heading}>Books</h4>
     <p>A book keeps classes, spells, monsters and rules together on this server. Turn it on in any campaign you run. Only GMs can add or change books.</p>
     {message && <div className="inline-error" role="alert">{message}</div>}

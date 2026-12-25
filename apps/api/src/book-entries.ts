@@ -84,9 +84,9 @@ export function nextBookBatch(waiting: readonly StoredBookEntry[]): StoredBookEn
   return batch;
 }
 
-/** The pages of these entries, and the page after each, where a long entry often ends. */
-export function pagesForEntries(entries: ReadonlyArray<Pick<StoredBookEntry, "pages">>, pages: readonly BookReadingPage[]): BookReadingPage[] {
-  const wanted = new Set(entries.flatMap((entry) => [...entry.pages, entry.pages.at(-1)! + 1]));
+/** The pages of these entries. In a real book also the page after each, where a long entry often ends. */
+export function pagesForEntries(entries: ReadonlyArray<Pick<StoredBookEntry, "pages">>, pages: readonly BookReadingPage[], exact = false): BookReadingPage[] {
+  const wanted = new Set(entries.flatMap((entry) => exact ? entry.pages : [...entry.pages, entry.pages.at(-1)! + 1]));
   return pages.filter(({ page }) => wanted.has(page));
 }
 

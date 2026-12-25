@@ -132,6 +132,7 @@ import {
   LazyLiveSessionBanner as LiveSessionBanner,
   LazyCharacterTransferPanel as CharacterTransferPanel
 } from "./deferred-panels.js";
+import { showRulebooks } from "./rulebooks-link.js";
 import { DeferredPanel, LazyActorPanel as ActorPanel, LazyAudioSoundboard, LazyAiPanel, LazyCampaignMemoryPanel, LazyCompatibilityPanel, LazyCompendiumPanel, LazyContentImportPanel, LazyControlledCreaturesPanel, LazyDndCharacterReviewPanel, LazyDndCustomContentPanel, LazySdkPanel } from "./deferred-panels.js";
 
 import type { PartyRollRequest } from "@open-tabletop/api-contracts";
@@ -3818,6 +3819,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                   }));
                 }}
                 onStatus={setStatus}
+                onAddRulebook={selectedCampaign && hasPermission("campaign.update") ? showRulebooks : undefined}
                 />
                 {snapshot.systems.some((system) => system.id === "dnd-5e-srd") && (
                   <>
