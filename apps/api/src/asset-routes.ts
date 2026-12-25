@@ -1,6 +1,6 @@
 /** Campaign asset records, uploads and delivery. */
 import type { ServerResponse } from "node:http";
-import { addAbortSignal, Readable } from "node:stream";
+import { Readable } from "node:stream";
 import {
   createEvent, createTimestamped, type EngineEvent, isMapVideoMimeType, type MapAsset, nowIso, type Scene,
 } from "@open-tabletop/core";
@@ -65,27 +65,19 @@ function canSignAsset(store: StateStore, userId: string, asset: MapAsset,
 // Wait for the complete original before sending headers. A late provider
 // failure must still produce the same error as a buffered read. Reuse the
 // provider's chunks instead of concatenating a second copy of the object.
-async function originalDelivery(source: NodeJS.ReadableStream, length: number | undefined, response: ServerResponse) {
+async function originalDelivery(source: NodeJS.ReadableStream, response: ServerResponse) {
   const chunks: Buffer[] = [];
   let bytes = 0;
-  const controller = new AbortController();
-  const disconnect = () => {
-    chunks.length = 0;
-    // The audit counts the full object made available, not network traffic.
-    // If the provider has no length, keep counting but discard the body.
-    if (length !== undefined) controller.abort();
-  };
-  if (response.destroyed) disconnect();
-  else response.once("close", disconnect);
+  // The original read counted the actual object, even on disconnect. Drop
+  // retained chunks immediately, then finish counting or propagate a failure.
+  const disconnect = () => { chunks.length = 0; };
+  if (!response.destroyed) response.once("close", disconnect);
   try {
-    for await (const piece of addAbortSignal(controller.signal, source)) {
+    for await (const piece of source) {
       const chunk = Buffer.isBuffer(piece) ? piece : Buffer.from(piece);
       bytes += chunk.length;
       if (!response.destroyed && chunk.length) chunks.push(chunk);
     }
-  } catch (error) {
-    if (!controller.signal.aborted || length === undefined || (error as NodeJS.ErrnoException)?.code !== "ABORT_ERR") throw error;
-    bytes = length;
   } finally {
     response.off("close", disconnect);
   }
@@ -380,22 +372,19 @@ export function registerAssetRoutes(
     if (!body && requestedRendition && deliveryAsset !== asset && asset.storage) {
       deliveryAsset = asset;
       deliveryStorage = sourceStorageForAsset(asset, assetStorage, uploadDir);
-      // Implicit HEAD historically reports the actual buffered size, even
-      // for an adapter that cannot supply the length before streaming.
-      let length: number | undefined;
-      const head = request.method === "HEAD";
-      const original = head ? undefined : await deliveryStorage.stream?.(asset, (size) => { length = size; });
-      if (original) {
-        const result = await originalDelivery(original, length, reply.raw);
-        assetReadAudit.record(asset, {
-          status: "served", accessMode: signedAccess ? "signed" : "session", bytes: result.bytes, cacheControl, variant: requestedRendition.kind,
-        });
-        return reply.header("content-length", result.bytes).header("x-otte-rendition-fallback", "original")
-          .header("content-type", asset.mimeType).header("cache-control", cacheControl).send(result.body);
+      if (request.method === "HEAD" || !deliveryStorage.readChunks) {
+        body = await deliveryStorage.read(asset);
+      } else {
+        const original = await deliveryStorage.readChunks(asset);
+        if (original) {
+          const result = await originalDelivery(original, reply.raw);
+          assetReadAudit.record(asset, {
+            status: "served", accessMode: signedAccess ? "signed" : "session", bytes: result.bytes, cacheControl, variant: requestedRendition.kind,
+          });
+          return reply.header("content-length", result.bytes).header("x-otte-rendition-fallback", "original")
+            .header("content-type", asset.mimeType).header("cache-control", cacheControl).send(result.body);
+        }
       }
-      // Local and S3 already did the original lookup. Other adapters may
-      // support streaming for only some objects, or only support read().
-      if (head || !deliveryStorage.stream || !deliveryStorage.streamMissIsFinal) body = await deliveryStorage.read(asset);
       reply.header("x-otte-rendition-fallback", "original");
     }
     if (!body) {

@@ -121,18 +121,19 @@ describe("asset thumbnail, compression, and deduplication API", () => {
     }
   });
 
-  it.each(["retry", "stream", "head", "buffer", "unknown length", "wrong length", "missing", "startup error", "read error", "late error"])("keeps both rendition attempts and original delivery semantics for %s", async (scenario) => {
+  it.each(["retry", "stream", "head", "buffer", "selective", "fragmented", "missing", "startup error", "read error", "late error"])("keeps both rendition attempts and original delivery semantics for %s", async (scenario) => {
     const calls: string[] = [];
     const content = Buffer.from("original body");
     const thumbnail = Buffer.from("thumbnail body");
     class InstrumentedStorage extends MemoryAssetStorage {
-      readonly streamMissIsFinal = scenario === "missing";
-      async stream(asset: MapAsset, length?: (bytes: number) => void) {
+      readonly readChunks = ["buffer", "selective"].includes(scenario) ? undefined : this.stream;
+      async stream(asset: MapAsset) {
         const key = asset.storage!.key;
         calls.push(`stream ${key}`);
         if (key === "tiny" || scenario === "buffer" || scenario === "missing") return undefined;
         if (scenario === "startup error") throw new Error("Original could not be opened");
-        if (scenario !== "unknown length") length?.(scenario === "wrong length" ? 1 : content.length);
+        if (scenario === "selective") throw new Error("Streaming unsupported for originals");
+        if (scenario === "fragmented") return Readable.from([...content].map(byte => Buffer.from([byte])));
         if (scenario === "read error") return new Readable({ read() { this.destroy(new Error("Original could not be read")); } });
         if (scenario === "late error") return Readable.from((async function* () {
           yield content.subarray(0, 5);
@@ -161,8 +162,8 @@ describe("asset thumbnail, compression, and deduplication API", () => {
         method: scenario === "head" ? "HEAD" : "GET", url: `${asset.url}?variant=thumbnail&disposition=attachment`, headers: { "x-user-id": "usr_demo_gm" },
       });
       expect(calls).toEqual(["stream tiny", "read tiny",
-        ...(["retry", "head"].includes(scenario) ? [] : ["stream full"]),
-        ...(["buffer", "head"].includes(scenario) ? ["read full"] : [])]);
+        ...(["retry", "head", "buffer", "selective"].includes(scenario) ? [] : ["stream full"]),
+        ...(["buffer", "selective", "head"].includes(scenario) ? ["read full"] : [])]);
       if (scenario.endsWith("error")) {
         expect(response.statusCode).toBe(500);
         expect(response.headers["cache-control"]).toBeUndefined();
@@ -192,7 +193,7 @@ describe("asset thumbnail, compression, and deduplication API", () => {
     }
   });
 
-  it.each(["opening", "reading"])("keeps the original byte audit and closes the source if a client leaves while %s", async (stage) => {
+  it.each(["opening", "reading", "read fails"])("keeps the original byte audit and closes the source on disconnect (%s)", async (stage) => {
     const length = 1024 * 1024;
     let opened!: () => void, allow!: () => void;
     const opening = new Promise<void>(resolve => { opened = resolve; });
@@ -202,12 +203,11 @@ describe("asset thumbnail, compression, and deduplication API", () => {
     const source = new Readable({ read() { reading(); } });
     const closed = new Promise<void>(resolve => source.once("close", resolve));
     class SlowOriginal extends MemoryAssetStorage {
-      async stream(asset: MapAsset, report?: (bytes: number) => void) {
+      async readChunks(asset: MapAsset) {
         if (asset.storage!.key !== "full") return;
         opened();
         await proceed;
-        report?.(length);
-        source.push(Buffer.from("partial"));
+        source.push(Buffer.alloc(1024));
         return source;
       }
     }
@@ -229,13 +229,19 @@ describe("asset thumbnail, compression, and deduplication API", () => {
     client.on("error", () => {});
     try {
       await opening;
-      if (stage === "reading") {
+      if (stage !== "opening") {
         allow();
         await started;
       }
       client.destroy();
       await disconnected;
       allow();
+      await started;
+      if (stage === "read fails") source.destroy(new Error("Read failed after disconnect"));
+      else {
+        source.push(Buffer.alloc(length - 1024));
+        source.push(null);
+      }
       await closed;
     } finally {
       client.destroy();
@@ -244,8 +250,11 @@ describe("asset thumbnail, compression, and deduplication API", () => {
       await app.close();
     }
     const audit = store.state.auditLogs.filter(row => row.action === "asset.delivery");
-    expect(audit).toHaveLength(1);
-    expect(audit[0]?.after).toMatchObject({ status: "served", bytes: length, variant: "thumbnail", accessMode: "session" });
+    if (stage === "read fails") expect(audit).toHaveLength(0);
+    else {
+      expect(audit).toHaveLength(1);
+      expect(audit[0]?.after).toMatchObject({ status: "served", bytes: length, variant: "thumbnail", accessMode: "session" });
+    }
   });
 
   it("falls back to the authoritative original when a rebuildable rendition is missing", async () => {

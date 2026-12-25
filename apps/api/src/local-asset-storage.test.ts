@@ -71,19 +71,24 @@ describe("local asset durability", () => {
       : storage.putStream(asset, Readable.from(["n", Buffer.from("ew")]));
   }
 
-  it("treats eviction at open as a missing original without reporting a length", async () => {
+  it("treats eviction at open as a missing original", async () => {
     await storage.put(asset, Buffer.from("old"));
     beforeOpen.mockImplementationOnce(() => rmSync(path));
-    const length = vi.fn();
-    await expect(storage.stream(asset, length)).resolves.toBeUndefined();
-    expect(length).not.toHaveBeenCalled();
+    await expect(storage.readChunks!(asset)).resolves.toBeUndefined();
+  });
+
+  it("keeps a non-directory parent classified as missing", async () => {
+    await storage.put(asset, Buffer.from("old"));
+    const child = { ...asset, storage: { provider: "local" as const, key: key + "/missing.png" } };
+    await expect(storage.read(child)).resolves.toBeUndefined();
+    await expect(storage.readChunks!(child)).resolves.toBeUndefined();
   });
 
   it("propagates other errors opening the original", async () => {
     await storage.put(asset, Buffer.from("old"));
     const failure = Object.assign(new Error("cannot open asset"), { code: "EIO" });
     beforeOpen.mockImplementationOnce(() => { throw failure; });
-    await expect(storage.stream(asset, vi.fn())).rejects.toBe(failure);
+    await expect(storage.readChunks!(asset)).rejects.toBe(failure);
   });
 
   it.each(inputs)("syncs a %s before replacement and persists the rename", async (kind) => {
