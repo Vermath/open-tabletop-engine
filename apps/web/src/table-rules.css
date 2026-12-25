@@ -140,7 +140,7 @@
   margin-block: 4px;
 }
 .rule-blocks .rule-heading strong { font-size: var(--type-body); }
-.rule-fields > *, .rule-block-title > *, .rule-blocks select { min-width: 0; }
+.rule-fields > *, .rule-block-title > *, .rule-blocks select, .rule-blocks input { min-width: 0; }
 .rule-wide { grid-column: 1 / -1; }
 .rule-block {
   border: 1px solid var(--line);
@@ -158,7 +158,8 @@
 .rule-order { margin-left: auto; }
 .rule-block-title .icon-button { min-width: 34px; min-height: 36px; }
 .rule-block-title .icon-button:disabled { opacity: .45; }
-.rule-wide select, .rule-block select { width: 100%; text-overflow: ellipsis; }
+.dnd-custom-content .rule-fields > label { display: grid; gap: 4px; align-content: start; }
+.rule-fields select, .rule-wide select, .rule-block select, .rule-fields input:not([type="checkbox"]) { width: 100%; text-overflow: ellipsis; }
 .rule-add { border-style: dashed; }
 .rule-workspace .rule-mechanics {
   display: grid;

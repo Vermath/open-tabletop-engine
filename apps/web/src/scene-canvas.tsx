@@ -420,7 +420,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   const orderedActiveLayerTokens = useMemo(() => orderedTokens.filter((token) => activeLayerTokenIds.has(token.id)), [orderedTokens, activeLayerTokenIds]);
   const summons = useMemo(() => summonGlyphs(props.combatZones), [props.combatZones]);
   // Webs and ice cost the same extra movement here as they do on the server.
-  const planned = useMemo(() => walkedScene(props.scene, props.combatZones), [props.scene, props.combatZones]);
+  const planned = useMemo(() => walkedScene(props.scene, props.combatZones, props.tokens), [props.scene, props.combatZones, props.tokens]);
   const auraTokens = useMemo(() => orderedTokens.filter((token) => token.auras?.length), [orderedTokens]);
   const selectedTokenIdSet = useMemo(() => new Set(props.selectedTokenIds), [props.selectedTokenIds]);
   const selectedViewportToken = boardTokenById.get(props.selectedTokenId);

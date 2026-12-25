@@ -1,9 +1,10 @@
 import { scenePathDistances, segmentIntersectionParameter } from "./tactical.js";
 import type { Scene, SceneForegroundTile, Token, VisionPoint, VisionSnapshot, Wall } from "./types.js";
 import { segmentRows } from "./segment-rows.js";
+import type { ZoneTerrain } from "./spell-zones.js";
 import { sampleVisibility } from "./vision-sampling.js";
 
-type Footprint = Pick<Token, "width" | "height">;
+type Footprint = Pick<Token, "width" | "height"> & { id?: string };
 export type MovementVision = Pick<VisionSnapshot, "fogActive" | "polygons" | "foreground">;
 
 export function wallBlocksMovement(wall: Wall): boolean {
@@ -150,7 +151,7 @@ export function isPathVisibleInSceneVision(
 
 export function movementGeometry(scene: Scene, token: Footprint, vision?: MovementVision) {
   const walls = scene.walls.filter(wallBlocksMovement);
-  const terrain = (scene.difficultTerrain ?? []).map(bounds);
+  const terrain = (scene.difficultTerrain ?? []).filter((region: ZoneTerrain) => !region.followsTokenId || region.followsTokenId !== token.id).map(bounds);
   const wallRows = segmentRows(walls, (wall) => [wall.y1, wall.y2], token.height / 2);
   const terrainRows = segmentRows(terrain, (box) => [box.top, box.bottom], 0.5);
   const roofs = vision ? (scene.foregroundTiles ?? []).filter((tile) => tile.audience === "players" &&

@@ -374,7 +374,7 @@ describe("api contracts", () => {
       additionalProperties: false,
       required: ["templateId", "className", "count", "skillIds", "source"],
       properties: expect.objectContaining({
-        count: expect.objectContaining({ type: "integer", minimum: 1 }),
+        count: expect.objectContaining({ type: "integer", minimum: 0 }),
         skillIds: expect.objectContaining({ type: "array" })
       })
     }));

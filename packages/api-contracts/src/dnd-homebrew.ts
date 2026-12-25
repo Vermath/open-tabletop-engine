@@ -1,4 +1,5 @@
 // Canonical public data contracts. See ../TYPE_CONTRACT_NOTICE.md.
+import { homebrewFields, homebrewRows } from "./dnd-homebrew-rows.js";
 import { dnd5eAbilities, dnd5eStandardArray, type Actor, type Dnd5eStandardArrayAssignment } from "./domain-types.js";
 
 export interface DndHomebrewInput {
@@ -121,12 +122,9 @@ export const homebrewDamageTypes = Object.freeze([
   "acid", "bludgeoning", "cold", "fire", "force", "lightning", "necrotic", "piercing", "poison", "psychic", "radiant", "slashing", "thunder",
 ]);
 
-function rowFields(raw: unknown): Record<string, unknown> {
-  return raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
-}
 
 export function readDndHomebrewRoll(raw: unknown): DndHomebrewRoll | undefined {
-  const { formula, timing, effect, damageType } = rowFields(raw);
+  const { formula, timing, effect, damageType } = homebrewFields(raw);
   if (typeof formula !== "string" || formula.length > 80 ||
       !/^(?:[1-9]|[1-9][0-9])?d(?:4|6|8|10|12|20|100)(?:[+-][0-9]{1,3})?$/i.test(formula.trim()) ||
       (timing !== "action" && timing !== "bonus" && timing !== "reaction") ||
@@ -140,51 +138,10 @@ export function readDndHomebrewRoll(raw: unknown): DndHomebrewRoll | undefined {
 
 /** The same pinned row gets the same action ID in the SDK, sheet, hotbar
  * and table rule editor. Only the host may resolve a requested action. */
-export function homebrewFeatureActions(actor: Actor, classLevel: (actor: Actor, name: string) => number) {
-  const result: Array<DndHomebrewRoll & { id: string; label: string; source: string; sourceId: string }> = [];
-  if (actor.systemId !== "dnd-5e-srd" || actor.type !== "character") return result;
-  const same = (value: unknown, name: string) => typeof value === "string" && value.toLowerCase() === name.toLowerCase();
-  const { data } = actor;
-  // Repeatable feat benefits don't duplicate their buttons.
-  const seen = new Set<string>();
-  for (const key of ["dnd5eCustomClasses", "dnd5eCustomSubclasses", "dnd5eHomebrew", "dnd5eCustomFeats"]) {
-    const entries = data[key];
-    if (!Array.isArray(entries)) continue;
-    for (const raw of entries) {
-      const { id, name, type, provenance } = rowFields(raw);
-      const rules = rowFields(rowFields(raw).data);
-      if (typeof id !== "string" || !id.startsWith("campaign-item:") || seen.has(id) || typeof name !== "string" ||
-          rowFields(provenance).sourceKind !== "user" || rowFields(provenance).systemId !== actor.systemId ||
-          rules.customContentKind !== type || rules.builderSchemaVersion !== "1.0.0") continue;
-      let level = 0;
-      let rows: unknown;
-      if (key === "dnd5eCustomClasses" && type === "class") {
-        level = classLevel(actor, name);
-        rows = rules.features;
-      } else if (key === "dnd5eCustomSubclasses" && type === "subclass" && typeof rules.parentClass === "string") {
-        const parent = rules.parentClass;
-        level = classLevel(actor, parent);
-        const chosen = Object.entries(rowFields(data.subclasses)).find(([key]) => same(key, parent))?.[1] ??
-          (same(data.class, parent) ? data.subclass : undefined);
-        if ((!same(chosen, id) && !same(chosen, name)) || typeof rules.selectionLevel !== "number" || level < rules.selectionLevel) continue;
-        rows = rules.features;
-      } else if (key === "dnd5eHomebrew" && type === "species" && same(data.species, name)) {
-        rows = rules.traits;
-      } else if (type === "feat" && (key === "dnd5eHomebrew" || key === "dnd5eCustomFeats") &&
-          Array.isArray(data.feats) && (data.feats.includes(id) || (key === "dnd5eHomebrew" && data.feats.includes(name)))) {
-        rows = rules.benefits;
-      }
-      if (!Array.isArray(rows)) continue;
-      seen.add(id);
-      rows.forEach((rawRow, index) => {
-        const row = rowFields(rawRow);
-        if ((type === "class" || type === "subclass") &&
-            (typeof row.level !== "number" || !Number.isInteger(row.level) || row.level < 1 || row.level > level)) return;
-        const roll = readDndHomebrewRoll(row.roll);
-        if (!roll || typeof row.name !== "string" || !row.name.trim()) return;
-        result.push({ ...roll, id: "homebrew-" + id + "-" + index + "-" + roll.effect, label: row.name, source: name, sourceId: id });
-      });
-    }
-  }
-  return result;
+export function homebrewFeatureActions(actor: Actor) {
+  if (actor.systemId !== "dnd-5e-srd" || actor.type !== "character") return [];
+  return homebrewRows(actor.data).flatMap(({ source, index, name, row }): Array<DndHomebrewRoll & { id: string; label: string; source: string; sourceId: string }> => {
+    const roll = readDndHomebrewRoll(row.roll);
+    return roll ? [{ ...roll, id: "homebrew-" + source.id + "-" + index + "-" + roll.effect, label: name, source: source.name, sourceId: source.id }] : [];
+  });
 }

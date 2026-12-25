@@ -1,6 +1,7 @@
 import type {
-  AreaSpellCover, AreaSpellOffer, AreaSpellReview, AreaSpellRulings, AreaSpellSlot, AreaSpellTarget, AreaSpellTargetRuling,
+  AreaSpellCover, AreaSpellOffer, AreaSpellReview, AreaSpellRulings, AreaSpellSlot, AreaSpellTarget, AreaSpellTargetRuling, CombatZoneSpell,
 } from "@open-tabletop/api-contracts";
+import { readDndMechanics } from "@open-tabletop/api-contracts/dnd-mechanics";
 import { spellZoneRule, type Actor, type Item } from "@open-tabletop/core";
 import { actorActionResourcePlan } from "../actor-action-resources.js";
 import { slotLabel } from "../sheet-format.js";
@@ -9,8 +10,8 @@ import { mapSpellRollId, type SpellLaunch } from "./launcher.js";
 const lengths: Record<number, string> = { 10: "1 minute", 100: "10 minutes", 600: "1 hour" };
 
 /** What the table can expect from a spell that stays, in one breath. */
-export function lingeringRules(spellId: string): string | undefined {
-  const rule = spellZoneRule(spellId);
+export function lingeringRules(spell: string | CombatZoneSpell): string | undefined {
+  const rule = spellZoneRule(spell);
   if (!rule) return;
   const moments = [rule.triggers.includes("entry") && "enters", rule.triggers.includes("start") && "starts a turn there",
     rule.triggers.includes("end") && "ends a turn there"].filter(Boolean);
@@ -37,6 +38,13 @@ export const coverLabel: Record<AreaSpellCover, string> = {
 };
 
 export function spellCosts(actor: Actor, spell: Item, launch: SpellLaunch) {
+  const { resourceCost } = readDndMechanics(spell.data, "data", () => {});
+  if (spell.data.customContentKind === "spell" && resourceCost) {
+    const pool = (actor.data.resources as Record<string, { current?: unknown; max?: unknown; label?: unknown }> | undefined)?.[resourceCost.resource];
+    const left = Number(pool?.current ?? 0);
+    return [{ slot: 0, empty: left < resourceCost.amount,
+      label: resourceCost.amount + " " + String(pool?.label ?? resourceCost.resource) + " · " + left + "/" + Number(pool?.max ?? 0) + " left" }];
+  }
   if (spell.data.level === 0) return [{ slot: 0, label: slotLabel(0), empty: false }];
   // Casting it again takes a new slot, even while the last one is still out.
   const fresh = { ...actor, data: { ...actor.data, rulesEngine: undefined } };

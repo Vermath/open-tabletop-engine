@@ -64,7 +64,7 @@ export function registerCombatZoneRoutes(app: FastifyInstance, runtime: Dependen
       zone.updatedAt = nextRevisionTimestamp(zone.updatedAt);
       delete zone.undo;
       if (input.action === "disarm") {
-        if (zone.source.kind === "moonbeam" || (zone.spell && spellZoneRule(zone.spell.id)?.concentration)) {
+        if (zone.source.kind === "moonbeam" || (zone.spell && spellZoneRule(zone.spell)?.concentration)) {
           return badRequest(reply, "End concentration on the caster's sheet to end " + zone.label + ".");
         }
         return finish(zone, "disarmed");

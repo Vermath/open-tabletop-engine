@@ -353,7 +353,11 @@ export function dnd5eMonsterContentDataFromStatBlock(value: Record<string, unkno
 /** Convert a reviewed custom monster entry into the actor-data contract used by D&D combat and sheets. */
 export function dnd5eCustomMonsterActorData(entry: CompendiumCatalogEntry): Record<string, unknown> | undefined {
   if (entry.type !== "monster" || entry.data.customContentKind !== "monster") return undefined;
-  const data = record(entry.data);
+  return dnd5eMonsterActorData({ id: entry.id, summary: entry.summary, rulesVersion: entry.provenance.rulesVersion, data: record(entry.data) });
+}
+
+/** The same conversion for a stat block that lives inside a spell or feature. */
+export function dnd5eMonsterActorData({ id, summary, rulesVersion, data }: { id: string; summary: string; rulesVersion: string; data: Record<string, unknown> }): Record<string, unknown> {
   const hitPoints = finiteNumber(data.hitPoints) ?? 1;
   const armorClass = finiteNumber(data.armorClass) ?? 10;
   const explicitInitiative = finiteNumber(data.initiative);
@@ -364,7 +368,7 @@ export function dnd5eCustomMonsterActorData(entry: CompendiumCatalogEntry): Reco
   const reactionActions = featureArray(data.reactions).map((feature) => ({ name: feature.name, kind: "reaction", summary: feature.description }));
   const legendaryActions = featureArray(data.legendaryActions).map((feature) => ({ name: feature.name, kind: "reaction", summary: feature.description }));
   const statBlock = cleanJson({
-    source: entry.provenance.rulesVersion,
+    source: rulesVersion,
     size: titleCase(text(data.size) ?? "medium"),
     creatureType: text(data.creatureType) ?? "Monster",
     alignment: text(data.alignment) ?? "Unaligned",
@@ -386,12 +390,12 @@ export function dnd5eCustomMonsterActorData(entry: CompendiumCatalogEntry): Reco
     actions: [...actions, ...reactionActions, ...legendaryActions],
   });
   return {
-    ruleset: entry.provenance.rulesVersion,
+    ruleset: rulesVersion,
     level: challengeRatingNumber(challengeRating),
     monster: {
-      threatId: entry.id,
+      threatId: id,
       role: text(data.creatureType)?.toLowerCase() ?? "monster",
-      summary: entry.summary,
+      summary,
       statBlock,
       ...(isRecord(data.monsterVariant) ? { variant: jsonClone(data.monsterVariant) } : {}),
     },

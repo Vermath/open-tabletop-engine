@@ -387,10 +387,12 @@ export function dnd5eSrdRageActionBlock(
   roll: { id: string; metadata?: JsonRecord },
 ): { code: "rage_spellcasting_blocked" | "rage_concentration_blocked"; reason: string } | undefined {
   if (!dnd5eSrdActiveRageEffect(actor)) return undefined;
-  if (requestedItem?.type === "spell" || roll.id.startsWith("spell-") || classSpellActions.has(roll.id)) {
+  // A class ability can share the spell machinery without being a spell. It can still need Concentration.
+  const ability = Boolean(requestedItem?.data.homebrewAbility);
+  if (!ability && (requestedItem?.type === "spell" || roll.id.startsWith("spell-") || classSpellActions.has(roll.id))) {
     return { code: "rage_spellcasting_blocked", reason: "Rage is active, so this actor cannot cast spells. End Rage before reviewing this spell action." };
   }
-  if (roll.id === DND_5E_SRD_CONCENTRATION_ROLL_ID || record(roll.metadata).concentration === true) {
+  if (roll.id === DND_5E_SRD_CONCENTRATION_ROLL_ID || record(roll.metadata).concentration === true || (ability && requestedItem?.data.concentration === true)) {
     return { code: "rage_concentration_blocked", reason: "Rage is active, so this actor cannot maintain Concentration. End Rage before reviewing this concentration action." };
   }
   return undefined;

@@ -7,6 +7,9 @@ import { registerBoardArtRoutes } from "./board-art-routes.js";
 import { registerActorCompendiumRoutes } from "./actor-compendium-routes.js";
 import { registerActorConditionRoutes } from "./actor-condition-routes.js";
 import { registerDndHomebrewRoutes } from "./dnd-homebrew-routes.js";
+import { registerRulebookRoutes } from "./rulebook-routes.js";
+import { createBookReader } from "./book-reader.js";
+import { registerBookReadingRoutes } from "./book-reading-routes.js";
 import { registerCompendiumRoutes, registerCustomContentRoutes } from "./compendium-routes.js";
 import { campaignActorOwnerUserId } from "./system-actor-access.js";
 import { registerSystemRoutes, registerSystemInstallRoutes } from "./system-routes.js";
@@ -281,6 +284,8 @@ export interface BuildAppOptions {
   pushTransport?: PushTransport;
   /** Milliseconds between a monster's actions. Tests use 0. */
   monsterBeatMs?: number;
+  /** How long the book reader waits before it asks the AI again. */
+  bookRetryMs?: number;
 }
 
 export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
@@ -690,8 +695,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   registerOpenApiRuntimeValidation(app);
   monsterPilot = createMonsterPilot({ app, store, broadcast, durableMutations, aiProvider, beatMs: options.monsterBeatMs });
   aiToolRuntime.runCombat = monsterPilot.runCombat;
-  app.addHook("onReady", async () => { monsterPilot?.resume(); });
-  app.addHook("preClose", async () => { monsterPilot?.close(); });
+  const bookReader = createBookReader({ app, store, durableMutations, aiProvider, retryMs: options.bookRetryMs });
+  app.addHook("onReady", async () => { monsterPilot?.resume(); bookReader.resume(); });
+  app.addHook("preClose", async () => { monsterPilot?.close(); bookReader.close(); });
   app.addHook("preValidation", async (request, reply) => {
     if (request.method.toUpperCase() !== "POST" || (request.url.split("?")[0] ?? request.url) !== "/api/v1/auth/login") return;
     const decision = loginAttemptThrottle.consume({ account: loginThrottleAccount(request.body), network: authenticationClientIp(request) });
@@ -1668,6 +1674,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   registerDndMonsterVariantRoutes(app, contentRoutes);
   registerCustomContentRoutes(app, contentRoutes);
   registerDndHomebrewRoutes(app, contentRoutes);
+  registerRulebookRoutes(app, contentRoutes);
+  registerBookReadingRoutes(app, { ...contentRoutes, bookReader });
 
   registerActorCompendiumRoutes(app, contentRoutes);
   registerActorConditionRoutes(app, contentRoutes);

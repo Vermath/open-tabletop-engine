@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { canTranslateCharacterFile, projectCharacterDraft, supportsCharacterFiles } from "./character-portability.js";
+import { canTranslateCharacterFile, supportsCharacterFiles } from "./character-file-systems.js";
+import { projectCharacterDraft } from "./character-portability.js";
 
 describe("portable character projection", () => {
   it("permits same-system moves or a reviewed conversion between the two fantasy systems", () => {

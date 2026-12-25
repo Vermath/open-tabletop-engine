@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { dnd5eSrdCharacterOrigins, dnd5eSrdCharacterTemplates,
+import { buildDndCustomContent, dndCampaignOrigins, dndOriginsWithCampaign, dnd5eSrdCharacterOrigins, dnd5eSrdCharacterTemplates, type DndCustomContentKind,
   dnd5eSrdValidateLevelOneCharacterCreation, previewDnd5eSrdCharacterOrigins
 } from "../../../packages/system-sdk/src/index.js";
 import { characterPreviewInput, storedCharacterCreatorDraft, validateCharacterCreatorInput } from "./character-creator-dialog.js";
+import { defaultDndCustomContentDraft } from "./dnd-custom-content-draft.js";
 import { classSuggestions, suggestCharacter, suggestCharacterName } from "./character-recommendations.js";
 
 const templates = dnd5eSrdCharacterTemplates();
@@ -40,6 +41,35 @@ describe("catalog-backed level-one suggestions", () => {
       expect(validateCharacterCreatorInput({ template, origins, value }), label).toEqual([]);
       expect(dnd5eSrdValidateLevelOneCharacterCreation(template, value).issues, label).toEqual([]);
     }
+  });
+
+  it("completes campaign classes, species and backgrounds and puts their main ability first", () => {
+    const entry = (kind: DndCustomContentKind, name: string, data: Record<string, unknown>) => {
+      const built = buildDndCustomContent({
+        id: "campaign-item:itm_" + name, kind, name, summary: name + " from the book.", sourceName: "Book of Tides", sourceVersion: "1", contentVersion: "1",
+        license: { name: "Private", usage: "private_home_game" }, data: { ...defaultDndCustomContentDraft(kind).data, description: "Text", ...data }
+      });
+      if (!built.ok) throw new Error(JSON.stringify(built.errors));
+      return built.entry;
+    };
+    const campaign = dndCampaignOrigins([
+      entry("class", "Tidewarden", { primaryAbilities: ["charisma"], savingThrows: ["wisdom", "charisma"], spellcastingProgression: "full", skillProficiencies: ["athletics", "insight", "medicine", "nature"] }),
+      entry("species", "Selkie", { traits: [{ name: "Sealskin", description: "Swim." }] }),
+      entry("background", "Pilot", { abilityScoreOptions: ["strength", "wisdom", "charisma"], skillProficiencies: ["perception", "survival"], originFeat: "Alert" }),
+      entry("spell", "Surge", { level: 1, classes: ["Tidewarden", "Bard"], school: "evocation", damageFormula: "1d6", damageType: "cold" })
+    ]);
+    const table = { ...dndOriginsWithCampaign(campaign), campaignTemplates: campaign.templates, campaignGuides: campaign.guides };
+    const [tidewarden] = campaign.templates;
+    const speciesId = campaign.species[0]!.id, backgroundId = campaign.backgrounds[0]!.id;
+    for (const [template, current] of [[tidewarden!, undefined], [tidewarden!, { ...identity, speciesId, backgroundId }], [templates.find(({ id }) => id === "bard")!, { ...identity, speciesId, backgroundId }]] as const) {
+      const value = suggestCharacter(template.id, table, identity, current)!;
+      expect(validateCharacterCreatorInput({ template, origins: table, value })).toEqual([]);
+      expect(value.standardArrayAssignment?.charisma).toBe(15);
+      expect(previewDnd5eSrdCharacterOrigins(template, characterPreviewInput(template, value)!, campaign).issues).toEqual([]);
+    }
+    expect(suggestCharacter(tidewarden!.id, table, identity)).toMatchObject({ backgroundId: "acolyte", classPreparedSpellChoices: ["campaign-item:itm_Surge"] });
+    // Without the campaign's lists there is nothing to suggest.
+    expect(suggestCharacter(tidewarden!.id, origins, identity)).toBeUndefined();
   });
 
   it.each([

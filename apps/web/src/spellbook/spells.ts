@@ -56,7 +56,11 @@ export function spellLevel({ data }: Spell) {
   return data.cantrip === true ? 0 : numericValue(data.level, -1);
 }
 
+/** An action from a campaign class, species or feat. It sits with the spells because it works like one. */
+export const isAbility = ({ data }: Spell) => typeof data.homebrewAbility === "string";
+
 export function spellLevelLabel(spell: Spell) {
+  if (isAbility(spell)) return "Ability";
   const level = spellLevel(spell);
   return level < 0 ? "Spell" : level === 0 ? "Cantrip" : "Level " + level;
 }

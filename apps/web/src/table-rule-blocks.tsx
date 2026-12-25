@@ -4,7 +4,7 @@ import {
 import { ArrowDown, ArrowUp, Plus, Trash2, WandSparkles, X } from "lucide-react";
 import { CharacterField, CountField, PickRule, Pool, StepFields, TestFields } from "./table-rule-fields.js";
 import {
-  hasSource, intervalNames, newProgram, newStep, newTest, operations, recipientChoices, tests,
+  hasSource, intervalNames, newProgram, newStep, newTest, operations, ownTests, recipientChoices, tests,
 } from "./table-rule-program.js";
 import type { RuleSources } from "./table-rules-state.js";
 
@@ -13,9 +13,11 @@ interface BlockProps {
   sources: RuleSources;
   game?: RuleProgram;
   change(next?: RuleProgram): void;
+  /** Part of a class or feat: it can't name a character or a map, and it never costs anything. */
+  own?: boolean;
 }
 
-export function RuleProgramEditor({ trigger, sources, game, change }: BlockProps) {
+export function RuleProgramEditor({ trigger, sources, game, change, own = false }: BlockProps) {
   if (!game) return <button type="button" className="ghost-button rule-add" onClick={() => change(newProgram(trigger))}>
     <WandSparkles size={16} aria-hidden="true" />Add character effects
   </button>;
@@ -40,12 +42,12 @@ export function RuleProgramEditor({ trigger, sources, game, change }: BlockProps
       <button type="button" className="ghost-button small" onClick={() => change()}>Remove effects</button>
     </div>
     <div className="rule-fields">
-      <PickRule label="Apply to" choices={recipientChoices(source)} value={target}
+      <PickRule label="Apply to" choices={recipientChoices(source, own)} value={target}
         change={(target) => patch({ target, actorId: target === "actor" ? actorId ?? "" : undefined })} />
       {target === "actor" && <CharacterField label="Character" value={actorId ?? ""} sources={sources} blank="Choose a character"
         change={(actorId) => patch({ actorId })} />}
       <PickRule label="Limit" value={game.limit} choices={intervalNames} change={(limit) => patch({ limit })} />
-      {(source || cost) && <PickRule label="Source cost" value={cost?.kind ?? "none"}
+      {(source || cost) && !own && <PickRule label="Source cost" value={cost?.kind ?? "none"}
         choices={{ none: "Free", reaction: "One reaction", resource: "Spend resource" }}
         change={(kind) => patch({ cost: kind === "reaction" ? { kind }
           : kind === "resource" ? { kind, resource: "", amount: 1 } : undefined })} />}
@@ -65,7 +67,7 @@ export function RuleProgramEditor({ trigger, sources, game, change }: BlockProps
     </div>
     {predicates.map((test, i) => <div key={i} role="group" aria-label={"Test " + (i + 1)} className="rule-block rule-fields">
       <div className="rule-block-title rule-wide">
-        <PickRule label={"Test " + (i + 1)} choices={tests} value={test.kind} change={(kind) => setTest(i, newTest(kind, sources))} />
+        <PickRule label={"Test " + (i + 1)} choices={own ? ownTests : tests} value={test.kind} change={(kind) => setTest(i, newTest(kind, sources))} />
         <button type="button" className="icon-button" aria-label={"Remove test " + (i + 1)}
           onClick={() => patch({ predicates: predicates.filter((_, j) => i !== j) })}><X size={16} aria-hidden="true" /></button>
       </div>

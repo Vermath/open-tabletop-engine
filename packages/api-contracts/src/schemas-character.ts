@@ -96,7 +96,7 @@ export const characterSchemas = {
     properties: {
       templateId: idSchema,
       className: stringSchema,
-      count: { type: "integer", minimum: 1 },
+      count: { type: "integer", minimum: 0 },
       skillIds: arrayOf(idSchema),
       source: stringSchema,
     },
@@ -223,7 +223,7 @@ export const characterSchemas = {
       toolProficiencyChoice: schemaRef("Dnd5eSrdToolProficiencyChoice"),
       fixedToolProficiencyIds: arrayOf(idSchema),
       source: stringSchema,
-      sourcePage: { type: "integer", minimum: 1 },
+      sourcePage: { type: "integer", minimum: 0 },
       sourcePdfPage: { type: "integer", minimum: 0 },
     },
   },
@@ -237,7 +237,7 @@ export const characterSchemas = {
       packages: arrayOf(schemaRef("Dnd5eSrdStartingEquipmentPackage")),
       toolProficiencyChoice: schemaRef("Dnd5eSrdToolProficiencyChoice"),
       source: stringSchema,
-      sourcePage: { type: "integer", minimum: 1 },
+      sourcePage: { type: "integer", minimum: 0 },
       sourcePdfPage: { type: "integer", minimum: 0 },
     },
   },
@@ -286,7 +286,7 @@ export const characterSchemas = {
       cantripCount: { type: "integer", minimum: 0 }, preparedSpellCount: { type: "integer", minimum: 0 }, spellbookSpellCount: { type: "integer", minimum: 0 },
       cantripIds: arrayOf(idSchema), levelOneSpellIds: arrayOf(idSchema), alwaysPreparedSpellIds: arrayOf(idSchema),
       slotPool: { type: "string", enum: ["none", "spellcasting", "pact-magic"] }, slotCount: { type: "integer", minimum: 0 }, slotRecovery: { type: "string", enum: ["none", "long", "short"] }, changeTiming: { type: "string", enum: ["none", "long-rest", "class-level"] },
-      source: stringSchema, sourcePage: { type: "integer", minimum: 1 }, sourcePdfPage: { type: "integer", minimum: 0 },
+      source: stringSchema, sourcePage: { type: "integer", minimum: 0 }, sourcePdfPage: { type: "integer", minimum: 0 },
     },
   },
   Dnd5eSrdLevelOneClassFeatureChoice: {
@@ -339,6 +339,11 @@ export const characterSchemas = {
       eldritchInvocations: arrayOf(schemaRef("Dnd5eSrdEldritchInvocationOption")),
       originFeatOptions: arrayOf(schemaRef("Dnd5eSrdOriginFeatOption")),
       skilledProficiencyOptions: arrayOf(schemaRef("Dnd5eSrdSkilledProficiencyOption")),
+      campaignTemplates: { ...arrayOf(schemaRef("SystemCharacterTemplate")), description: "Classes the GM added to this campaign. Species, backgrounds and spells join the other lists with campaign-item ids. Only for callers who can make or plan a character." },
+      campaignGuides: {
+        type: "object", description: "Where each campaign option is from, with short text for its features or traits.",
+        additionalProperties: { type: "object", required: ["from", "text"], properties: { from: stringSchema, text: { type: "object", additionalProperties: stringSchema } } },
+      },
     },
   },
   SystemMonsterCreateRequest: {
@@ -1714,6 +1719,10 @@ export const characterSchemas = {
       item: schemaRef("Item"),
       entry: schemaRef("CompendiumCatalogEntry"),
       draft: schemaRef("DndCustomContentDraft"),
+      book: {
+        type: "object", additionalProperties: false, required: ["id", "name", "edited"], description: "The saved book this entry came from",
+        properties: { id: stringSchema, name: stringSchema, edited: { type: "boolean" } },
+      },
       warnings: arrayOf(schemaRef("DndCustomContentIssue")),
       campaignUpdatedAt: { type: "string", format: "date-time" },
     },

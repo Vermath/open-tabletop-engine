@@ -99,6 +99,8 @@ import * as dndRollIds from "./dnd-roll-identifiers.js";
 import { dnd5eSrdSpellEntries } from "./dnd-spell-catalog.js";
 import * as dndStaticContent from "./dnd-static-content.js";
 import { dnd5eSrdShieldActive, dnd5eSrdWithShield } from "./dnd-shield.js";
+import { readDndBoost, readDndMechanics } from "@open-tabletop/api-contracts/dnd-mechanics";
+import { homebrewPassives, homebrewResourcePools } from "./dnd-homebrew-abilities.js";
 import { aidMaximumIncrease, boostSpellId, spellAttackedModes, spellRollFormula, spellRollModes, spellRollTerms, withoutSpellHitPoints } from "./dnd-spell-boosts.js";
 import { dndSpellBoost, dndSpellBoostChoices, dndSpellEffect, dndSpellEffects } from "@open-tabletop/api-contracts/dnd-spell-effects";
 export * from "./dnd-shield.js";
@@ -121,6 +123,8 @@ import { dndHomebrewFeatureRolls } from "./dnd-homebrew.js";
 import { dndHomebrewCastingAbility } from "./dnd-homebrew-equipment.js";
 export * from "./dnd-homebrew-equipment.js";
 export * from "./dnd-homebrew.js";
+export type { DndCalledCreature } from "./dnd-homebrew-creatures.js";
+export { homebrewTriggers, type DndActorTrigger, type DndFeatureAbility } from "./dnd-homebrew-abilities.js";
 export * from "./dnd-monster-variants.js";
 export * from "./dnd-inventory-commerce.js";
 import { companionDescriptor } from "./dnd-companion-forms.js";
@@ -166,6 +170,8 @@ export * from "./dnd-combat-progression.js";
 export * from "./dnd-downtime-and-situational.js";
 export * from "./dnd-class-levels.js";
 export * from "./dnd-monster-core-rolls.js";
+export * from "./dnd-campaign-origins.js";
+import { attachDndCampaignOrigins, dndClassSpellChoicesWithCampaign, type DndCampaignOrigins, type DndGrantedItem } from "./dnd-campaign-origins.js";
 export * from "./dnd-action-economy.js";
 export * from "./dnd-action-continuations.js";
 export * from "./dnd-tactical-mind.js";
@@ -282,9 +288,9 @@ export interface CharacterTemplate {
   items: CharacterTemplateItem[];
 }
 
-export interface Dnd5eSrdCharacterBackground { id: string; name: string; abilityScores: string[]; feat: string; skillProficiencies: string[]; toolProficiencies: string[]; startingGp: number; source: typeof DND_5E_SRD_VERSION; }
+export interface Dnd5eSrdCharacterBackground { id: string; name: string; abilityScores: string[]; feat: string; skillProficiencies: string[]; toolProficiencies: string[]; startingGp: number; /** Campaign options bring their own words. */ summary?: string; source: typeof DND_5E_SRD_VERSION; }
 
-export interface Dnd5eSrdCharacterSpecies { id: string; name: string; creatureType: "Humanoid"; size: string; speed: number; traits: string[]; senses?: string[]; source: typeof DND_5E_SRD_VERSION; }
+export interface Dnd5eSrdCharacterSpecies { id: string; name: string; creatureType: string; size: string; speed: number; traits: string[]; senses?: string[]; summary?: string; source: typeof DND_5E_SRD_VERSION; }
 
 export interface Dnd5eSrdDraconicAncestor { id: string; name: string; damageType: "acid" | "cold" | "fire" | "lightning" | "poison"; source: typeof DND_5E_SRD_VERSION; }
 
@@ -463,6 +469,8 @@ export interface Dnd5eSrdCharacterOriginOptions extends Omit<CharacterScores, "s
 export interface Dnd5eSrdCharacterOriginBuild {
   data: Record<string, unknown>;
   items: CharacterTemplateItem[];
+  /** Abilities and spells from campaign rules. They come with their own data. */
+  granted: DndGrantedItem[];
   background: Dnd5eSrdCharacterBackground;
   species: Dnd5eSrdCharacterSpecies;
 }
@@ -472,6 +480,7 @@ export interface Dnd5eSrdCharacterOriginPreview {
   issues: Dnd5eSrdLevelOneCreationIssue[];
   proposedData?: Record<string, unknown>;
   proposedItems?: CharacterTemplateItem[];
+  proposedGrants?: DndGrantedItem[];
   derived?: {
     details: CharacterPreviewDetails;
     abilityScores: Record<Dnd5eSrdAbility, number>;
@@ -2253,6 +2262,10 @@ function applyDnd5eSrdActionMetadata(actor: Actor, item: Item, roll: QuickRoll):
       if (grant) metadata.freeCastResource = grant;
     }
   }
+  if ((isDamage || isHealing) && !isSecondaryDamage && item.type === "spell" && data.customContentKind === "spell") {
+    applyHomebrewEffects(metadata, item);
+    hasResolutionMetadata = true;
+  }
   if (isDamage && !isSecondaryDamage && item.type === "spell" && data.compendiumId === "divine-smite") {
     Object.assign(metadata, divineSmiteEffect());
   }
@@ -2265,6 +2278,17 @@ function applyDnd5eSrdActionMetadata(actor: Actor, item: Item, roll: QuickRoll):
     if (duration) metadata.duration = duration;
     if (booleanValue(data.concentration)) metadata.concentration = true;
   }
+}
+
+/** Campaign spells and abilities can hurt or heal and leave something behind with the same roll. */
+function applyHomebrewEffects(metadata: Record<string, unknown>, item: Item): void {
+  const { data } = item;
+  for (const key of ["condition", "additionalConditions", "conditionDuration", "repeatSave", "conditionsEnded", "resistance", "immunity", "vulnerability", "targetCount", "upcastTargets"]) {
+    if (data[key] !== undefined) metadata[key] = structuredClone(data[key]);
+  }
+  const boost = readDndBoost(data.boost);
+  // Two owned copies of one campaign spell are still the same spell.
+  if (boost) Object.assign(metadata, { boostSpellId: stringValue(data.compendiumId) ?? item.id, customBoost: boost });
 }
 
 function dnd5eSrdActionAvailableItems(actor: Actor, items: Item[]): Item[] {
@@ -2385,6 +2409,7 @@ function castOnly(data: Record<string, unknown>): boolean {
 
 function dnd5eSrdHasEffectRollData(data: Record<string, unknown>): boolean {
   if (stringValue(data.damageFormula) || stringValue(data.healingFormula)) return false;
+  if (data.customContentKind === "spell") return true;
   return Boolean(
     Object.keys(recordValue(data.controlledCreature)).length > 0 || companionDescriptor(data) ||
     booleanValue(data.concentration) ||
@@ -2448,6 +2473,10 @@ function dnd5eSrdEffectRoll(actor: Actor, item: Item, data: Record<string, unkno
   if (item.type === "spell" && data.compendiumId === "hideous-laughter") metadata.additionalConditions = normalizeStringArray(data.conditions);
   if (item.type === "spell" && data.compendiumId === "sleep") metadata.condition = data.firstFailedSaveCondition;
   if (item.type === "spell" && data.compendiumId === "spare-the-dying") metadata.stabilizes = true;
+  if (item.type === "spell" && data.customContentKind === "spell") {
+    applyHomebrewEffects(metadata, item);
+    if (metadata.customBoost) metadata.effectType = data.condition ? "condition" : "utility";
+  }
   const potionId = dnd5eTimedPotionId(item);
   if (potionId) metadata.srdPotionId = potionId;
   const activation = stringValue(metadata.activation)?.toLowerCase();
@@ -3664,9 +3693,10 @@ export function applyDnd5eSrdFeat(
     const hp = normalizePool(data.hp, 1);
     data.hp = { ...recordValue(data.hp), current: hp.current + hpMaximumBonus, max: hp.max + hpMaximumBonus };
   }
-  if (choices.advancement && (abilityChoices.charisma || abilityChoices.wisdom)) {
+  if (choices.advancement && (abilityChoices.charisma || abilityChoices.wisdom || Object.keys(homebrewResourcePools(data)).length)) {
     // Bardic Inspiration and subclass pools can increase with the newly
-    // selected score. A greater maximum does not restore spent uses.
+    // selected score, and a campaign feat can bring a pool of its own.
+    // A greater maximum does not restore spent uses.
     data.resources = normalizeDnd5eSrdResources(data.resources, dnd5eSrdAdvancementClassName(actor), dnd5eSrdCharacterLevel(actor), data, { raiseMaxToDefault: true });
   }
   return data;
@@ -3756,6 +3786,7 @@ function dnd5eSrdCombinedClassCombat(baseCombat: Record<string, unknown>, classe
 function dnd5eSrdCombinedClassResources(value: unknown, classes: Dnd5eSrdClassLevel[], data: Record<string, unknown>, totalLevel: number, options: { raiseMaxToDefault?: boolean; previousClasses?: Dnd5eSrdClassLevel[] } = {}): Record<string, Record<string, unknown> & { current: number; max: number }> {
   const defaults: Record<string, Record<string, unknown>> = { ...defaultDnd5eSrdSpeciesResourcesForData(data, totalLevel) };
   for (const entry of classes) Object.assign(defaults, defaultDnd5eSrdClassResources(entry.className, entry.level, data));
+  Object.assign(defaults, homebrewResourcePools({ ...data, classes }));
   const sources = defaults.paladinChannelDivinity ? channelUsesByClass(recordValue(value), options.previousClasses) : value;
   const pools = normalizeResourcePools(sources, defaults, options);
   for (const [key, defaultPool] of Object.entries(defaults)) {
@@ -4907,12 +4938,12 @@ function applyMulticlassTraining(actor: Actor, data: Record<string, unknown>, cl
   }
 }
 
-function dnd5eSrdClassSkillChoiceForTemplate(templateId: string): Dnd5eSrdClassSkillChoice | undefined {
-  return DND_5E_SRD_CLASS_SKILL_CHOICES.find((choice) => choice.templateId === templateId);
+function dnd5eSrdClassSkillChoiceForTemplate(templateId: string, campaign?: DndCampaignOrigins): Dnd5eSrdClassSkillChoice | undefined {
+  return [...DND_5E_SRD_CLASS_SKILL_CHOICES, ...campaign?.classSkillChoices ?? []].find((choice) => choice.templateId === templateId);
 }
 
-function dnd5eSrdClassLanguageChoiceForTemplate(templateId: string): Dnd5eSrdClassLanguageChoice | undefined {
-  return DND_5E_SRD_CLASS_LANGUAGE_CHOICES.find((choice) => choice.templateId === templateId);
+function dnd5eSrdClassLanguageChoiceForTemplate(templateId: string, campaign?: DndCampaignOrigins): Dnd5eSrdClassLanguageChoice | undefined {
+  return [...DND_5E_SRD_CLASS_LANGUAGE_CHOICES, ...campaign?.classLanguageChoices ?? []].find((choice) => choice.templateId === templateId);
 }
 
 function dnd5eSrdDraconicAncestorById(value: string): Dnd5eSrdDraconicAncestor | undefined {
@@ -4928,9 +4959,10 @@ function dnd5eSrdGiantAncestryById(value: string): Dnd5eSrdGiantAncestryChoice |
 function dnd5eSrdAssertClassSkillSelection(
   template: CharacterTemplate,
   background: Dnd5eSrdCharacterBackground,
-  value: unknown
+  value: unknown,
+  campaign?: DndCampaignOrigins
 ): string[] {
-  const choice = dnd5eSrdClassSkillChoiceForTemplate(template.id);
+  const choice = dnd5eSrdClassSkillChoiceForTemplate(template.id, campaign);
   if (!choice) throw new Error("D&D SRD class skill choices are unavailable for this class template");
   if (!Array.isArray(value) || value.some((skill) => typeof skill !== "string" || !skill.trim())) {
     throw new Error(`D&D SRD ${choice.className} skill proficiencies must be a list of ${choice.count} skills`);
@@ -5004,16 +5036,17 @@ function dnd5eSrdResolveStartingSelections(
   template: CharacterTemplate,
   background: Dnd5eSrdCharacterBackground | undefined,
   options: Dnd5eSrdCharacterOriginOptions,
-  addIssue: Dnd5eSrdCreationIssueAdder
+  addIssue: Dnd5eSrdCreationIssueAdder,
+  campaign?: DndCampaignOrigins
 ): Dnd5eSrdStartingSelectionBuild | undefined {
   let invalid = false;
   const issue: Dnd5eSrdCreationIssueAdder = (field, code, message) => {
     invalid = true;
     addIssue(field, code, message);
   };
-  const classEquipment = DND_5E_SRD_CLASS_STARTING_EQUIPMENT.find((entry) => entry.templateId === template.id);
+  const classEquipment = [...DND_5E_SRD_CLASS_STARTING_EQUIPMENT, ...campaign?.classStartingEquipment ?? []].find((entry) => entry.templateId === template.id);
   const backgroundEquipment = background
-    ? DND_5E_SRD_BACKGROUND_STARTING_EQUIPMENT.find((entry) => entry.backgroundId === background.id)
+    ? [...DND_5E_SRD_BACKGROUND_STARTING_EQUIPMENT, ...campaign?.backgroundStartingEquipment ?? []].find((entry) => entry.backgroundId === background.id)
     : undefined;
   if (!classEquipment) issue("classEquipmentPackageId", "unsupported_class", "Starting equipment is unavailable for this D&D SRD class template");
   if (background && !backgroundEquipment) issue("backgroundEquipmentPackageId", "unsupported_background", "Starting equipment is unavailable for this D&D SRD background");
@@ -5088,7 +5121,7 @@ function dnd5eSrdResolveStartingSelections(
   const classEquipmentChoices = resolveChoices("classEquipmentChoices", options.classEquipmentChoices, classPackage, "class");
   const backgroundEquipmentChoices = resolveChoices("backgroundEquipmentChoices", options.backgroundEquipmentChoices, backgroundPackage, "background");
 
-  const masteryChoice = DND_5E_SRD_CLASS_WEAPON_MASTERY_CHOICES.find((entry) => entry.templateId === template.id);
+  const masteryChoice = [...DND_5E_SRD_CLASS_WEAPON_MASTERY_CHOICES, ...campaign?.classWeaponMasteryChoices ?? []].find((entry) => entry.templateId === template.id);
   let selectedMasteryIds: string[] = [];
   const rawMasteries = options.weaponMasteryChoices;
   if (!masteryChoice) {
@@ -5199,14 +5232,15 @@ function dnd5eSrdResolveLevelOneRuleSelections(
   species: Dnd5eSrdCharacterSpecies | undefined,
   classSkillProficiencies: string[],
   options: Dnd5eSrdCharacterOriginOptions,
-  addIssue: Dnd5eSrdCreationIssueAdder
+  addIssue: Dnd5eSrdCreationIssueAdder,
+  campaign?: DndCampaignOrigins
 ): Dnd5eSrdLevelOneRuleSelectionBuild | undefined {
   let invalid = false;
   const issue: Dnd5eSrdCreationIssueAdder = (field, code, message) => {
     invalid = true;
     addIssue(field, code, message);
   };
-  const spellChoice = dnd5eSrdClassSpellChoices().find((choice) => choice.templateId === template.id);
+  const spellChoice = (campaign ? dndClassSpellChoicesWithCampaign(campaign, dnd5eSrdClassSpellChoices()) : dnd5eSrdClassSpellChoices()).find((choice) => choice.templateId === template.id);
   if (!spellChoice) {
     issue("classCantripChoices", "unsupported_class", "Spell choices are unavailable for this D&D SRD class template");
     return undefined;
@@ -5284,7 +5318,7 @@ function dnd5eSrdResolveLevelOneRuleSelections(
     DND_5E_SRD_ORIGIN_FEAT_OPTIONS.find((option) => option.id === feat)?.magicInitiateClass;
   const backgroundMagicInitiateClass = magicInitiateClassForFeat(backgroundFeat);
   const originMagicInitiateClass = originFeatOption?.magicInitiateClass;
-  const spellOptions = dnd5eSrdSpellChoiceOptions();
+  const spellOptions = [...dnd5eSrdSpellChoiceOptions(), ...campaign?.spellOptions ?? []];
   const magicInitiateAbilities = ["intelligence", "wisdom", "charisma"];
 
   interface MagicInitiateSelection {
@@ -5321,8 +5355,8 @@ function dnd5eSrdResolveLevelOneRuleSelections(
   const backgroundMagicInitiate = resolveMagicInitiate(backgroundMagicInitiateClass, backgroundFeat, "backgroundMagicInitiateCantrips", "backgroundMagicInitiateSpell", "backgroundMagicInitiateAbility", "backgroundMagicInitiate", "background");
   const originMagicInitiate = resolveMagicInitiate(originMagicInitiateClass, humanOriginFeat, "originFeatMagicInitiateCantrips", "originFeatMagicInitiateSpell", "originFeatMagicInitiateAbility", "humanMagicInitiate", "human-origin-feat");
 
-  const classEquipment = DND_5E_SRD_CLASS_STARTING_EQUIPMENT.find((entry) => entry.templateId === template.id);
-  const backgroundEquipment = background ? DND_5E_SRD_BACKGROUND_STARTING_EQUIPMENT.find((entry) => entry.backgroundId === background.id) : undefined;
+  const classEquipment = [...DND_5E_SRD_CLASS_STARTING_EQUIPMENT, ...campaign?.classStartingEquipment ?? []].find((entry) => entry.templateId === template.id);
+  const backgroundEquipment = background ? [...DND_5E_SRD_BACKGROUND_STARTING_EQUIPMENT, ...campaign?.backgroundStartingEquipment ?? []].find((entry) => entry.backgroundId === background.id) : undefined;
   const selectedClassTools = dnd5eSrdNormalizeStringList(options.classToolProficiencyChoices) ?? [];
   const selectedBackgroundTools = stringValue(options.backgroundToolProficiencyChoice) ? [normalizeDnd5eSrdOriginId(options.backgroundToolProficiencyChoice!)] : [];
   const knownSkills = uniqueStrings([
@@ -5567,7 +5601,8 @@ function dnd5eSrdMergeLevelOneSpellGrants(items: CharacterTemplateItem[]): Chara
 function dnd5eSrdAssertLanguageSelections(
   template: CharacterTemplate,
   originValue: unknown,
-  classValue: unknown
+  classValue: unknown,
+  campaign?: DndCampaignOrigins
 ): Dnd5eSrdLanguageSelectionBuild {
   if (!Array.isArray(originValue) || originValue.some((language) => typeof language !== "string" || !language.trim())) {
     throw new Error(`D&D SRD origin languages must be a list of ${DND_5E_SRD_ORIGIN_LANGUAGE_CHOICE.count} languages`);
@@ -5584,7 +5619,7 @@ function dnd5eSrdAssertLanguageSelections(
     throw new Error("D&D SRD origin languages must come from the selectable Standard Languages list");
   }
 
-  const classChoice = dnd5eSrdClassLanguageChoiceForTemplate(template.id);
+  const classChoice = dnd5eSrdClassLanguageChoiceForTemplate(template.id, campaign);
   if (!classChoice) throw new Error("D&D SRD class language choices are unavailable for this class template");
   if (classValue === undefined && classChoice.count > 0) {
     throw new Error(`D&D SRD ${classChoice.className} requires exactly ${classChoice.count} class language choice`);
@@ -5633,7 +5668,8 @@ function originScoreIssue(options: Dnd5eSrdCharacterOriginOptions) {
  */
 export function dnd5eSrdValidateLevelOneCharacterCreation(
   template: CharacterTemplate,
-  options: Dnd5eSrdCharacterOriginOptions
+  options: Dnd5eSrdCharacterOriginOptions,
+  campaign?: DndCampaignOrigins
 ): Dnd5eSrdLevelOneCreationValidation {
   const issues: Dnd5eSrdLevelOneCreationIssue[] = [];
   const addIssue = (field: Dnd5eSrdLevelOneCreationIssue["field"], code: string, message: string): void => {
@@ -5653,11 +5689,11 @@ export function dnd5eSrdValidateLevelOneCharacterCreation(
   }
 
   const backgroundId = stringValue(options.backgroundId);
-  const background = backgroundId ? dnd5eSrdBackgroundById(backgroundId) : undefined;
+  const background = backgroundId ? campaign?.backgrounds.find((row) => row.id === backgroundId) ?? dnd5eSrdBackgroundById(backgroundId) : undefined;
   if (!backgroundId) addIssue("backgroundId", "required", "Choose a background");
   else if (!background) addIssue("backgroundId", "unknown", "Choose a background from the supported D&D SRD list");
 
-  const classSkillChoice = dnd5eSrdClassSkillChoiceForTemplate(template.id);
+  const classSkillChoice = dnd5eSrdClassSkillChoiceForTemplate(template.id, campaign);
   const rawClassSkills: unknown = options.classSkillProficiencies;
   let classSkillProficiencies: string[] = [];
   if (!classSkillChoice) {
@@ -5711,7 +5747,7 @@ export function dnd5eSrdValidateLevelOneCharacterCreation(
     }
   }
 
-  const classLanguageChoice = dnd5eSrdClassLanguageChoiceForTemplate(template.id);
+  const classLanguageChoice = dnd5eSrdClassLanguageChoiceForTemplate(template.id, campaign);
   const rawClassLanguages: unknown = options.classLanguageChoices;
   let classLanguageChoices: string[] = [];
   if (!classLanguageChoice) {
@@ -5747,7 +5783,7 @@ export function dnd5eSrdValidateLevelOneCharacterCreation(
   }
 
   const speciesId = stringValue(options.speciesId);
-  const species = speciesId ? dnd5eSrdSpeciesById(speciesId) : undefined;
+  const species = speciesId ? campaign?.species.find((row) => row.id === speciesId) ?? dnd5eSrdSpeciesById(speciesId) : undefined;
   if (!speciesId) addIssue("speciesId", "required", "Choose a species");
   else if (!species) addIssue("speciesId", "unknown", "Choose a species from the supported D&D SRD list");
 
@@ -5855,12 +5891,12 @@ export function dnd5eSrdValidateLevelOneCharacterCreation(
     else if (!legacyId || !DND_5E_SRD_TIEFLING_LEGACIES[legacyId]) addIssue("tieflingLegacy", "invalid_choice", "Fiendish Legacy must be Abyssal, Chthonic, or Infernal");
   }
 
-  dnd5eSrdResolveLevelOneRuleSelections(template, background, species, classSkillProficiencies, options, addIssue);
-  dnd5eSrdResolveStartingSelections(template, background, options, addIssue);
+  dnd5eSrdResolveLevelOneRuleSelections(template, background, species, classSkillProficiencies, options, addIssue, campaign);
+  dnd5eSrdResolveStartingSelections(template, background, options, addIssue, campaign);
 
   if (species && issues.length === 0) {
     try {
-      dnd5eSrdApplyCharacterOrigins(template, options);
+      dnd5eSrdApplyCharacterOrigins(template, options, campaign);
     } catch (error) {
       addIssue("speciesId", "inconsistent_choices", error instanceof Error ? error.message : "Origin choices are inconsistent");
     }
@@ -5869,11 +5905,11 @@ export function dnd5eSrdValidateLevelOneCharacterCreation(
   return { ok: issues.length === 0, issues };
 }
 
-export function dnd5eSrdApplyCharacterOrigins(template: CharacterTemplate, options: Dnd5eSrdCharacterOriginOptions = {}): Dnd5eSrdCharacterOriginBuild {
+export function dnd5eSrdApplyCharacterOrigins(template: CharacterTemplate, options: Dnd5eSrdCharacterOriginOptions = {}, campaign?: DndCampaignOrigins): Dnd5eSrdCharacterOriginBuild {
   if (template.systemId !== DND_5E_SRD_SYSTEM_ID) throw new Error("D&D SRD character origins can only be applied to D&D SRD templates");
-  const background = dnd5eSrdBackgroundById(options.backgroundId ?? stringValue(template.data.background) ?? "soldier");
+  const background = campaign?.backgrounds.find((row) => row.id === options.backgroundId) ?? dnd5eSrdBackgroundById(options.backgroundId ?? stringValue(template.data.background) ?? "soldier");
   if (!background) throw new Error("Unknown D&D SRD background");
-  const species = dnd5eSrdSpeciesById(options.speciesId ?? stringValue(template.data.species) ?? "human");
+  const species = campaign?.species.find((row) => row.id === options.speciesId) ?? dnd5eSrdSpeciesById(options.speciesId ?? stringValue(template.data.species) ?? "human");
   if (!species) throw new Error("Unknown D&D SRD species");
   const data = cloneJsonRecord(template.data);
   const templateConstitution = numericValue(recordValue(template.data.attributes).constitution, 10);
@@ -5912,14 +5948,14 @@ export function dnd5eSrdApplyCharacterOrigins(template: CharacterTemplate, optio
     || options.weaponMasteryChoices !== undefined;
   const startingSelectionIssues: Dnd5eSrdLevelOneCreationIssue[] = [];
   const startingSelections = hasStartingSelections
-    ? dnd5eSrdResolveStartingSelections(template, background, options, (field, code, message) => startingSelectionIssues.push({ field, code, message }))
+    ? dnd5eSrdResolveStartingSelections(template, background, options, (field, code, message) => startingSelectionIssues.push({ field, code, message }), campaign)
     : undefined;
   if (hasStartingSelections && !startingSelections) {
     throw new Error(startingSelectionIssues.map((issue) => issue.message).join("; ") || "Invalid D&D SRD starting-equipment choices");
   }
   const hasClassSkillSelection = options.classSkillProficiencies !== undefined;
   const classSkillProficiencies = hasClassSkillSelection
-    ? dnd5eSrdAssertClassSkillSelection(template, background, options.classSkillProficiencies)
+    ? dnd5eSrdAssertClassSkillSelection(template, background, options.classSkillProficiencies, campaign)
     : [];
   const hasRuleSelections = options.classCantripChoices !== undefined
     || options.classPreparedSpellChoices !== undefined
@@ -5940,14 +5976,14 @@ export function dnd5eSrdApplyCharacterOrigins(template: CharacterTemplate, optio
     || options.pactTomeRitualChoices !== undefined;
   const ruleSelectionIssues: Dnd5eSrdLevelOneCreationIssue[] = [];
   const ruleSelections = hasRuleSelections
-    ? dnd5eSrdResolveLevelOneRuleSelections(template, background, species, classSkillProficiencies, options, (field, code, message) => ruleSelectionIssues.push({ field, code, message }))
+    ? dnd5eSrdResolveLevelOneRuleSelections(template, background, species, classSkillProficiencies, options, (field, code, message) => ruleSelectionIssues.push({ field, code, message }), campaign)
     : undefined;
   if (hasRuleSelections && !ruleSelections) {
     throw new Error(ruleSelectionIssues.map((issue) => issue.message).join("; ") || "Invalid D&D SRD level-one class or spell choices");
   }
   const hasLanguageSelection = options.originLanguageChoices !== undefined || options.classLanguageChoices !== undefined;
   const languageSelection = hasLanguageSelection
-    ? dnd5eSrdAssertLanguageSelections(template, options.originLanguageChoices, options.classLanguageChoices)
+    ? dnd5eSrdAssertLanguageSelections(template, options.originLanguageChoices, options.classLanguageChoices, campaign)
     : undefined;
   dnd5eSrdAssertSpeciesSpellcastingAbilityAvailable(species, options);
   const dragonbornChoices = dnd5eSrdDragonbornAncestryChoices(species, options);
@@ -6042,8 +6078,9 @@ export function dnd5eSrdApplyCharacterOrigins(template: CharacterTemplate, optio
     originResources.bardicInspiration = { ...bardicInspiration, current: bardicInspiration.max };
   }
   data.resources = originResources;
-  return {
+  const built = {
     data,
+    granted: [],
     items: dnd5eSrdMergeLevelOneSpellGrants([
       ...(startingSelections
         ? (ruleSelections ? [] : template.items.filter((item) => dnd5eSrdCompendiumEntry(item.entryId)?.type === "spell"))
@@ -6057,17 +6094,21 @@ export function dnd5eSrdApplyCharacterOrigins(template: CharacterTemplate, optio
     background: { ...background },
     species: { ...species, traits: [...species.traits], senses: species.senses ? [...species.senses] : undefined }
   };
+  return campaign ? { ...built, ...attachDndCampaignOrigins(campaign, built, {
+    templateId: template.id, speciesId: species.id, backgroundId: background.id
+  }) } : built;
 }
 
 /** Full, side-effect-free creator preview produced by the same rules path used at commit. */
 export function previewDnd5eSrdCharacterOrigins(
   template: CharacterTemplate,
-  options: Dnd5eSrdCharacterOriginOptions
+  options: Dnd5eSrdCharacterOriginOptions,
+  campaign?: DndCampaignOrigins
 ): Dnd5eSrdCharacterOriginPreview {
-  const validation = dnd5eSrdValidateLevelOneCharacterCreation(template, options);
+  const validation = dnd5eSrdValidateLevelOneCharacterCreation(template, options, campaign);
   let build: Dnd5eSrdCharacterOriginBuild;
   try {
-    build = dnd5eSrdApplyCharacterOrigins(template, options);
+    build = dnd5eSrdApplyCharacterOrigins(template, options, campaign);
   } catch (error) {
     return {
       ok: false,
@@ -6104,6 +6145,10 @@ export function previewDnd5eSrdCharacterOrigins(
       updatedAt: now
     }];
   });
+  items.push(...build.granted.map((item, index): Item => ({
+    ...cloneJsonRecord(item), type: item.type, name: item.name, data: cloneJsonRecord(item.data),
+    id: `preview-grant-${index}`, campaignId: actor.campaignId, actorId: actor.id, systemId: actor.systemId, createdAt: now, updatedAt: now
+  })));
   const attributes = recordValue(build.data.attributes);
   const abilityScores = Object.fromEntries(DND_5E_SRD_ABILITIES.map((ability) => [ability, numericValue(attributes[ability], 10)])) as Record<Dnd5eSrdAbility, number>;
   const abilityModifiers = Object.fromEntries(DND_5E_SRD_ABILITIES.map((ability) => [ability, Math.floor((abilityScores[ability] - 10) / 2)])) as Record<Dnd5eSrdAbility, number>;
@@ -6119,6 +6164,7 @@ export function previewDnd5eSrdCharacterOrigins(
     issues: validation.issues.map((issue) => ({ ...issue })),
     proposedData: cloneJsonRecord(build.data),
     proposedItems: build.items.map((item) => ({ ...item, ...(item.data ? { data: cloneJsonRecord(item.data) } : {}) })),
+    ...(build.granted.length ? { proposedGrants: build.granted.map((item) => ({ ...item, data: cloneJsonRecord(item.data) })) } : {}),
     derived: {
       abilityScores,
       abilityModifiers,
@@ -7862,7 +7908,7 @@ export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): Rul
       attempts: input.roll.id.startsWith("monster-") ? Math.max(rolls.length, targetInputs.length) : rolls.length - (cleave ? 1 : 0),
       weapon, lightWeaponId,
       loading: weapon && normalizeStringArray(requestedItem?.data.properties).some((property) => property.toLowerCase() === "loading"),
-      magic: requestedItem?.type === "spell" || metadata.magicAction === true || /^magic( action)?$/i.test(stringValue(metadata.action) ?? "")
+      magic: (requestedItem?.type === "spell" && !requestedItem.data.homebrewAbility) || metadata.magicAction === true || /^magic( action)?$/i.test(stringValue(metadata.action) ?? "")
     });
     actorData = actionResult.data; actionLedger = actionResult.ledger;
     auditEvents.push(...actionResult.auditEvents);
@@ -8912,7 +8958,7 @@ function spellBoostEffect({ targetActorId, sourceActorId, roll, metadata, combat
   const durationRounds = dnd5eSrdDurationRounds(duration);
   return {
     id: `${roll.id}:${targetActorId}:${now}`, rollId: roll.id, label: roll.label, sourceActorId, targetActorId, startedAt: now,
-    kind: "spellBoost", boostSpellId: metadata.boostSpellId, name: roll.label.replace(/ (?:Effect|Healing)$/, ""),
+    kind: "spellBoost", boostSpellId: metadata.boostSpellId, ...(metadata.customBoost ? { customBoost: metadata.customBoost } : {}), name: roll.label.replace(/ (?:Effect|Healing|Damage)$/, ""),
     // A long rest takes 8 hours. Every spell here except those lasting days is over by then.
     ...(duration && !/day|24 hours/.test(duration) ? { endsOnLongRest: true } : {}),
     ...(metadata.concentration === true ? { concentration: true } : {}),
@@ -8926,7 +8972,7 @@ function dnd5eSrdUtilityTraits(metadata: Record<string, unknown>, options: Rules
   const selected = dnd5eSrdResolvedChoice(metadata, options);
   const selectedEffectOption = dnd5eSrdSelectedEffectOption(metadata, options);
   const traitSource = selected?.kind === "effect" && Array.isArray(metadata.effectOptions) ? selectedEffectOption ?? {} : metadata;
-  const boosted = Boolean(dndSpellBoost(metadata.boostSpellId, selected?.value));
+  const boosted = Boolean(metadata.customBoost ?? dndSpellBoost(metadata.boostSpellId, selected?.value));
   const resistance = uniqueStrings([
     ...normalizeStringArray(traitSource.resistance).flatMap((value) => value === "all damage" ? [...DND_5E_SRD_DAMAGE_TYPE_IDS] : [value.toLowerCase()]),
     ...(selected?.kind === "resistance" ? [selected.value.toLowerCase()] : [])
@@ -8967,7 +9013,11 @@ function dnd5eSrdApplyUtilityEffectResolution(
     ...(resolvedChoice ? { effectChoice: resolvedChoice.value, choiceKind: resolvedChoice.kind } : {})
   };
   if (traits.boosted) Object.assign(nextEffect, spellBoostEffect({ targetActorId: target.id, sourceActorId, roll, metadata, combat, now, extra: {} }));
+  // A condition from the same roll keeps its own row and its own end.
+  if (stringValue(metadata.condition)) nextEffect.id += ":effect";
   const drink = dnd5ePotionEffect(nextEffect);
+  const durationRounds = traits.boosted || drink ? undefined : dnd5eSrdDurationRounds(duration);
+  if (durationRounds) Object.assign(nextEffect, { durationRounds, ...(!/day|24 hours/.test(duration!) && { endsOnLongRest: true }), ...(combat && { startedAtRound: combat.round, expiresAtRound: combat.round + durationRounds }) });
   if (drink && combat) Object.assign(nextEffect, { potionCombatId: combat.id, expiresAtRound: combat.round + drink.rounds });
   // The same spell again, or from another caster, replaces the earlier casting unless its choice differs.
   const sameSpell = (effect: Record<string, unknown>) => traits.boosted && effect.kind === "spellBoost" &&
@@ -9034,8 +9084,10 @@ export function dnd5eSrdActorDamageDefenses(actor: Actor, items: Item[] = []): {
     .filter((item) => dnd5eSrdItemModifiersAreActive(actor, item))
     .map((item) => recordValue(item.data));
   const monster = dnd5eSrdMonsterTraitDamageDefenses(actor);
+  const passives = homebrewPassives(actor.data);
   return {
     resistance: uniqueStrings([
+      ...passives.flatMap((passive) => passive.resistance ?? []),
       ...dnd5eSrdDamageDefenseValues(actor.data, ["resistance", "resistances", "damageResistance", "damageResistances"]),
       ...activeEffects.flatMap((effect) => dnd5ePotionEffect(effect)?.srdPotionId === "potion-of-invulnerability"
         ? [...DND_5E_SRD_DAMAGE_TYPE_IDS] : dnd5eSrdDamageDefenseValues(effect, ["resistance", "resistances"])),
@@ -9043,6 +9095,7 @@ export function dnd5eSrdActorDamageDefenses(actor: Actor, items: Item[] = []): {
       ...monster.resistance
     ]),
     immunity: uniqueStrings([
+      ...passives.flatMap((passive) => passive.immunity ?? []),
       ...dnd5eSrdDamageDefenseValues(actor.data, ["immunity", "immunities", "damageImmunity", "damageImmunities"]),
       ...activeEffects.flatMap((effect) => dnd5eSrdDamageDefenseValues(effect, ["immunity", "immunities"])),
       ...activeItems.flatMap((item) => dnd5eSrdDamageDefenseValues(item, ["immunity", "immunities", "damageImmunity", "damageImmunities"])),
@@ -9353,6 +9406,34 @@ export function dnd5eSrdSunburstBlindness(target: Actor, items: Item[], dc: numb
   return { status: "blinded" as const, data: applied.data, conditions: applied.conditions };
 }
 
+/** What a campaign spell or ability leaves on someone it reached: conditions with
+ * their own length and repeat saves, plus bonuses, penalties and resistances. */
+export function applyDnd5eSrdHomebrewEffects(
+  target: Actor, items: Item[], spell: Item,
+  cast: { actorId: string; rollId: string; dc?: number; saved?: boolean; startedAt?: string }, combat: Combat | undefined, now: string,
+) {
+  const { data } = spell;
+  const saveAbility = stringValue(recordValue(data.save).ability);
+  if (saveAbility && cast.saved) return;
+  const metadata: Record<string, unknown> = {
+    duration: data.duration, ...(cast.startedAt ? { concentration: true } : {}),
+    ...(saveAbility ? { save: { ability: saveAbility, ...(cast.dc === undefined ? {} : { dc: cast.dc }) } } : {}),
+  };
+  applyHomebrewEffects(metadata, spell);
+  // Linked effects end together with the concentration that started them.
+  const applied = dnd5eSrdApplyTargetEffectResolution(target, items, cast.actorId, { id: cast.rollId, label: spell.name, formula: "0" },
+    metadata, undefined, saveAbility ? "failure" : undefined, {}, combat, cast.startedAt ?? now);
+  if (!applied) return;
+  const immune = applied.auditEvents.filter((event) => event.code === "condition.immune").map((event) => stringValue(event.data?.conditionId)).filter((id) => id !== undefined);
+  const gained = applied.conditions.filter((row) => row.operation === "apply" && row.conditionName).map((row) => row.conditionName!);
+  const ended = applied.conditions.filter((row) => row.operation === "remove" && row.conditionName).map((row) => row.conditionName!);
+  const note = [
+    gained.length && gained.join(", "), applied.effects.some((effect) => effect.type !== "condition") && spell.name + " takes effect",
+    ended.length && "No longer " + ended.join(", "), immune.length && "Immune to " + immune.join(", "),
+  ].filter(Boolean).join(" · ");
+  return { data: applied.data, conditions: applied.conditions, note };
+}
+
 function dnd5eSrdApplyTargetConditionResolution(
   target: Actor,
   targetItems: Item[],
@@ -9403,11 +9484,14 @@ function dnd5eSrdApplyTargetConditionResolution(
   // An overlapping effect shares ownership only when a previous effect
   // introduced Invisible. A pre-existing manual condition still belongs to the table.
   const invisibleDrink = metadata.srdPotionId === "potion-of-invisibility";
-  const ownedConditionIds = conditionIds.filter((id) => !existingConditionIds.includes(id) ||
+  const effectId = `${roll.id}:${target.id}:${now}`;
+  // The same casting reaching someone again still owns what it put on them.
+  const alreadyOwned = activeEffects.filter((effect) => stringValue(effect.id) === effectId).flatMap((effect) => normalizeStringArray(effect.ownedConditionIds));
+  const ownedConditionIds = conditionIds.filter((id) => !existingConditionIds.includes(id) || alreadyOwned.includes(id) ||
     (id === "invisible" && activeEffects.some(effect => (invisibleDrink || effect.srdPotionId === "potion-of-invisibility") &&
       normalizeStringArray(effect.ownedConditionIds).includes(id))));
   const nextEffect = {
-    id: `${roll.id}:${target.id}:${now}`,
+    id: effectId,
     rollId: roll.id,
     label: roll.label,
     sourceActorId,
@@ -10510,6 +10594,7 @@ export function dnd5eSrdConditionImmunities(actor: Actor, items: Item[] = []): s
   const statBlock = recordValue(recordValue(actor.data.monster).statBlock);
   return uniqueStrings([
     ...collect(actor.data),
+    ...homebrewPassives(actor.data).flatMap((passive) => passive.conditionImmunity ?? []),
     ...collect(statBlock),
     ...activeEffects.flatMap(collect),
     ...activeItems.flatMap((item) => collect(recordValue(item.data)))
@@ -10670,6 +10755,7 @@ function dnd5eSrdSpeciesById(value: string): Dnd5eSrdCharacterSpecies | undefine
 }
 
 function normalizeDnd5eSrdOriginId(value: string): string {
+  if (value.startsWith("campaign-item:")) return value;
   return value.trim().replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase().replace(/'/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 }
 
@@ -11052,13 +11138,15 @@ function resolveGenericFantasyFormulaTokens(formula: string, actor: Actor, data:
 
 function genericFantasyHealingFormula(actor: Actor, item: Item, options: SystemActionUseOptions = {}): string {
   const data = recordValue(item.data);
-  const baseFormula = resolveGenericFantasyFormulaTokens(stringValue(data.healingFormula) ?? "0", actor, data);
+  const scaledHealing = Array.isArray(data.levelScaling) ? dnd5eCantripScalingFormula(data, homebrewScalingLevel(actor, data)) : undefined;
+  const baseFormula = resolveGenericFantasyFormulaTokens(scaledHealing ?? stringValue(data.healingFormula) ?? "0", actor, data);
   const spellLevel = Math.floor(numericValue(data.level, 0));
   // A free cast still has a spell level for its dice. Disciple of Life
   // requires a spell slot and actual HP restoration (SRD 5.2.1, p. 40).
   const dndSpell = actor.systemId === DND_5E_SRD_SYSTEM_ID && item.type === "spell";
   const slotless = dndSpell &&
-    (options.useFreeResource || options.ritualCast || booleanValue(data.atWill) || booleanValue(data.noSpellSlotRequired));
+    (options.useFreeResource || options.ritualCast || booleanValue(data.atWill) || booleanValue(data.noSpellSlotRequired) ||
+      (data.customContentKind === "spell" && Boolean(data.resourceCost)));
   const slotLevel = slotless ? spellLevel : spellActionSlotLevel(spellLevel, options.spellSlotLevel);
   const upcastFormula = stringValue(data.upcastFormula);
   let formula = spellLevel <= 0 || slotLevel <= spellLevel || !upcastFormula ? baseFormula : appendFormulaTerm(baseFormula, scaleDiceFormula(resolveGenericFantasyFormulaTokens(upcastFormula, actor, data), slotLevel - spellLevel));
@@ -11094,8 +11182,11 @@ export function dnd5eSrdEmpoweredEvocationBonusForSpell(actor: Actor, data: Item
   return dnd5eSrdEvokerEmpoweredEvocationBonus(actor);
 }
 
+const homebrewScalingLevel = (actor: Actor, data: Record<string, unknown>) =>
+  typeof data.scalingClass === "string" ? dnd5eSrdClassLevel(actor, data.scalingClass) : dnd5eSrdCharacterLevel(actor);
+
 function genericFantasyCantripDamageFormula(actor: Actor, data: Record<string, unknown>, baseFormula: string): string {
-  const formula = dnd5eCantripScalingFormula(data, dnd5eSrdCharacterLevel(actor));
+  const formula = dnd5eCantripScalingFormula(data, homebrewScalingLevel(actor, data));
   return formula ? resolveGenericFantasyFormulaTokens(formula, actor, data) : baseFormula;
 }
 
@@ -13362,10 +13453,11 @@ function dnd5eSrdApplyLongRestResourceLimits(actor: Actor, data: Record<string, 
 function dnd5eSrdApplyPactMagicRecovery(actor: Actor, data: Record<string, unknown>, restType: SystemRestType): { data: Record<string, unknown>; recovered?: Record<string, unknown> } {
   const classes = dnd5eSrdActorClassLevels(actor);
   const warlockLevel = classes.find((entry) => entry.className === "Warlock")?.level ?? 0;
-  if (warlockLevel <= 0 || (restType !== "short" && restType !== "long")) return { data };
-  const multiclass = classes.length > 1;
-  const poolKey = multiclass ? "pactSlots" : "spellSlots";
-  const slots = normalizeExactResourcePools(data[poolKey], defaultDnd5eSrdWarlockPactMagicSlots(warlockLevel), { raiseMaxToDefault: true });
+  const campaignPact = warlockLevel <= 0 && classes.some(({ className }) => dnd5eSrdCustomClassProfile(actor, className)?.spellcastingProgression === "pact");
+  if ((warlockLevel <= 0 && !campaignPact) || (restType !== "short" && restType !== "long")) return { data };
+  const poolKey = classes.length > 1 && !campaignPact ? "pactSlots" : "spellSlots";
+  const slots = campaignPact ? normalizeResourcePools(data.spellSlots)
+    : normalizeExactResourcePools(data[poolKey], defaultDnd5eSrdWarlockPactMagicSlots(warlockLevel), { raiseMaxToDefault: true });
   const recoveredSlots: Record<string, number> = {};
   for (const [key, slot] of Object.entries(slots)) {
     if (stringValue(slot.recovery) !== "short") continue;
@@ -13506,6 +13598,8 @@ function dnd5eSrdSpellActionSlotLevel(actor: Actor, items: Item[], rollId: strin
   const data = recordValue(item.data);
   const spellLevel = Math.floor(numericValue(data.level, 0));
   if (spellLevel <= 0) return undefined;
+  // Points buy the spell at its own level. Only a slot can raise it.
+  if (data.customContentKind === "spell" && data.resourceCost) return spellLevel;
   const out = dnd5eSpellOutLevel(actor, item);
   if (out) return out;
   if (options.useFreeResource && (stringValue(data.freeCastResource) || stringValue(data.speciesSpellResource))) return spellLevel;
@@ -13522,11 +13616,31 @@ function dnd5eSrdSpellActionSlotLevel(actor: Actor, items: Item[], rollId: strin
   return undefined;
 }
 
+/** Pay a campaign ability's cost, then add what using it builds up. */
+function homebrewResourceUse(actor: Actor, item: Item): Pick<SystemActionUseResult, "consumed" | "data"> {
+  const { resourceCost: cost, resourceGain: gain } = readDndMechanics(item.data, "data", () => {});
+  let pools = normalizeDnd5eSrdResources(actor.data.resources, stringValue(actor.data.class) ?? "", numericValue(actor.data.level, 1), actor.data, { raiseMaxToDefault: true });
+  const consumed: SystemActionUseResult["consumed"] = [];
+  if (cost) {
+    const label = stringValue(pools[cost.resource]?.label) ?? titleCaseWords(cost.resource.replace(/([A-Z])/g, " $1").toLowerCase());
+    const result = consumeResourcePool(pools, cost.resource, cost.amount, label, "resource");
+    pools = result.pools;
+    consumed.push(result.consumed);
+  }
+  const target = gain && pools[gain.resource];
+  if (gain && target) pools = { ...pools, [gain.resource]: { ...target, current: Math.min(target.max, target.current + gain.amount) } };
+  return { consumed, data: { ...actor.data, resources: pools } };
+}
+
 function useDnd5eSrdSpellAction(actor: Actor, items: Item[], rollId: string, options: SystemActionUseOptions): SystemActionUseResult | undefined {
   const item = actionItemForRoll(actor, items, rollId, ["spell"]);
   if (!item || item.type !== "spell" || !rollId.startsWith(`spell-${item.id}-`)) return undefined;
   const data = recordValue(item.data);
   const spellLevel = Math.floor(numericValue(data.level, 0));
+  if (data.customContentKind === "spell" && (data.resourceCost || data.resourceGain) && !options.ritualCast) {
+    const paid = homebrewResourceUse(actor, item);
+    if (data.resourceCost || spellLevel <= 0) return { systemId: DND_5E_SRD_SYSTEM_ID, actorId: actor.id, rollId, ...(spellLevel > 0 ? { slotLevel: spellLevel } : {}), ...paid, items: [] };
+  }
   if (options.ritualCast) {
     if (!dnd5eSrdRitualSource(actor, item)) throw new Error(`${item.name} is not an eligible ritual`);
     return {

@@ -3,7 +3,8 @@ import { campaignCompendiumEntry, compendiumItemData } from "./campaign-compendi
 import { isRecord, normalizeNonEmptyString } from "./route-input.js";
 import { cloneRecord, hashStableJson } from "./stable-json.js";
 import { createTimestamped, type Actor, type Item, type CompendiumCatalogEntry } from "@open-tabletop/core";
-import { dnd5eSrdAdvancementSpellGrants, dnd5eSrdCantripProgression, dnd5eSrdClassSpellGrantData, dnd5eSrdSpellcastingClassProfile, type Dnd5eSrdSpellAdvancementPlan } from "@open-tabletop/system-sdk";
+import { actorItems } from "./campaign-record-access.js";
+import { missingHomebrewAbilities, dnd5eSrdAdvancementSpellGrants, dnd5eSrdCantripProgression, dnd5eSrdClassSpellGrantData, dnd5eSrdSpellcastingClassProfile, type Dnd5eSrdSpellAdvancementPlan } from "@open-tabletop/system-sdk";
 import type { StateStore } from "./store.js";
 import { spellCompendiumId } from "./actor-spells.js";
 
@@ -61,7 +62,7 @@ export function dnd5eSrdSpellAdvancementPlanFromValue(value: unknown): Dnd5eSrdS
 
 interface SpellMutation {
   existing?: Item;
-  entry: CompendiumCatalogEntry;
+  entry: Pick<CompendiumCatalogEntry, "name">;
   data: Record<string, unknown>;
 }
 
@@ -165,6 +166,11 @@ export function planAdvancementSpells(
   }
 
   return { changes: spellItemMutations };
+}
+
+/** Actions that the next level unlocks in pinned campaign content. */
+export function planHomebrewAbilities(store: StateStore, actor: Actor, nextData: Actor["data"]): SpellMutation[] {
+  return missingHomebrewAbilities({ ...actor, data: nextData }, actorItems(store, actor)).map(({ name, data }) => ({ entry: { name }, data }));
 }
 
 export function writeAdvancementSpells(store: StateStore, actor: Actor, spellItemMutations: SpellMutation[], changedAt: string) {

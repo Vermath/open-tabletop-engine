@@ -2,11 +2,12 @@ import type { GameRuleEvent, RuleBinding } from "@open-tabletop/api-contracts/ta
 import { createId, nowIso, type Actor, type Combat, type StoredTableRules, type StoredTableRulePrompt } from "@open-tabletop/core";
 import { dnd5eSrdActionItem, gameRuleMatches, type RulesActionResolutionResult } from "@open-tabletop/system-sdk";
 import { actorItems } from "./campaign-record-access.js";
+import { hasFeatureTriggers, runFeatureTriggers } from "./feature-triggers.js";
 import { isRecord } from "./route-input.js";
 import { findRuleActor } from "./table-rule-characters.js";
 import { deliverRuleTriggers, suspended, type RuleRuntime } from "./table-rules.js";
 
-interface RuleAction extends RuleBinding {
+export interface RuleAction extends RuleBinding {
   campaignId: string;
   event: GameRuleEvent;
   sourceActorId: string;
@@ -37,9 +38,10 @@ function promptsForAction(runtime: RuleRuntime, board: StoredTableRules, action:
 export function dispatchRuleAction(runtime: RuleRuntime, ...actions: RuleAction[]) {
   const campaignId = actions[0]?.campaignId;
   if (!campaignId) return;
+  if (suspended(runtime.store, campaignId)) return;
   const board = runtime.store.state.tableRules.find((row) => row.campaignId === campaignId);
-  if (!board || board.paused || suspended(runtime.store, campaignId)) return;
-  deliverRuleTriggers(runtime, board, actions.flatMap((action) => promptsForAction(runtime, board, action)));
+  if (board && !board.paused) deliverRuleTriggers(runtime, board, actions.flatMap((action) => promptsForAction(runtime, board, action)));
+  runFeatureTriggers(runtime, campaignId, actions);
 }
 
 /** Reaction spells share the parent mutation ID so a rule caused by the
@@ -60,9 +62,11 @@ export function dispatchAreaImpact(runtime: RuleRuntime, input: Omit<RuleAction,
   impacts: readonly { actorId: string; damage: number }[];
   strikes?: readonly { actorId: string; outcome: "hit" | "miss" | "critical-hit" | "shielded" | "immune" | "skipped" }[];
   cast?: boolean;
+  /** A class ability shaped like a spell. */
+  ability?: boolean;
 }, preceding: RuleAction[] = []) {
   const events = [...preceding];
-  const { impacts, strikes, cast, ...action } = input;
+  const { impacts, strikes, cast, ability, ...action } = input;
   // A creature can be hit by several rays, missed by another, and immune to
   // the resulting damage. Bind it once for each applicable trigger.
   const attempts = (strikes ?? []).filter((row) => row.outcome !== "skipped");
@@ -73,7 +77,7 @@ export function dispatchAreaImpact(runtime: RuleRuntime, input: Omit<RuleAction,
     });
   };
   if (cast) {
-    events.push({ ...action, targetActorIds, event: "spellCast" });
+    if (!ability) events.push({ ...action, targetActorIds, event: "spellCast" });
     send("hit", attempts.filter((row) => row.outcome === "hit" || row.outcome === "critical-hit"));
     send("criticalHit", attempts.filter((row) => row.outcome === "critical-hit"));
     send("attackMiss", attempts.filter((row) => row.outcome === "miss" || row.outcome === "shielded"));
@@ -96,7 +100,8 @@ export function dispatchResolvedAction(runtime: RuleRuntime, { source, eventId, 
   const { store } = runtime;
   const campaignId = source.campaignId;
   if (!store.state.tableRules.some((row) => row.campaignId === campaignId && !row.paused &&
-    row.rules.some((rule) => rule.authorization && rule.trigger.kind === "game"))) return;
+    row.rules.some((rule) => rule.authorization && rule.trigger.kind === "game")) &&
+    ![source.id, ...targetActorIds].some((id) => hasFeatureTriggers(findRuleActor(store, campaignId, id)))) return;
   const { rollId, action: { metadata, label }, effects } = resolution;
   const item = dnd5eSrdActionItem(source, actorItems(store, source), rollId);
   const events = [...preceding];
@@ -114,7 +119,8 @@ export function dispatchResolvedAction(runtime: RuleRuntime, { source, eventId, 
     if (criticals.length) emit("criticalHit", criticals, label + " critical hit");
     if (misses.length) emit("attackMiss", misses, label + " missed");
   }
-  if (item?.type === "spell" && !["follow-up", "on-hit"].includes(String(metadata.activation))) emit("spellCast", targetActorIds);
+  // A class ability runs like a spell, but using it isn't casting one.
+  if (item?.type === "spell" && !item.data.homebrewAbility && !["follow-up", "on-hit"].includes(String(metadata.activation))) emit("spellCast", targetActorIds);
   // Temporary HP can absorb real damage. Healing amounts, however, include
   // overhealing and temporary HP grants, so only count actual HP gained.
   const damaged = effects.filter(row => row.type === "damage" && (row.amount ?? 0) > 0);
@@ -130,14 +136,25 @@ export function dispatchResolvedAction(runtime: RuleRuntime, { source, eventId, 
 export function dispatchRuleTurn(runtime: RuleRuntime, combat: Combat, before?: { round: number; actorId?: string; advanced: boolean }) {
   if (!combat.active) return;
   const { campaignId } = combat;
-  const board = runtime.store.state.tableRules.find((row) => row.campaignId === campaignId);
-  if (!board || board.paused || suspended(runtime.store, campaignId)) return;
-  const prompts: StoredTableRulePrompt[] = [];
-  const send = (event: "turnStart" | "turnEnd", actorId?: string) => {
-    if (actorId) prompts.push(...promptsForAction(runtime, board, { event, campaignId, sourceActorId: actorId, targetActorIds: [actorId],
-      eventId: combat.id, label: event === "turnStart" ? "Turn began" : "Turn ended" }));
+  if (suspended(runtime.store, campaignId)) return;
+  const turns: RuleAction[] = [];
+  const turn = (event: "turnStart" | "turnEnd", actorId?: string) => {
+    if (actorId) turns.push({ event, campaignId, sourceActorId: actorId, targetActorIds: [actorId],
+      eventId: combat.id, label: event === "turnStart" ? "Turn began" : "Turn ended" });
   };
-  if (before?.advanced) send("turnEnd", before.actorId);
+  if (before?.advanced) turn("turnEnd", before.actorId);
+  if (!before || before.advanced) turn("turnStart", combat.combatants[combat.turnIndex]?.actorId);
+  deliverTurnRules(runtime, combat, before, turns);
+  runFeatureTriggers(runtime, campaignId, turns);
+}
+
+function deliverTurnRules(runtime: RuleRuntime, combat: Combat, before: Parameters<typeof dispatchRuleTurn>[2], turns: RuleAction[]) {
+  const { campaignId } = combat;
+  const board = runtime.store.state.tableRules.find((row) => row.campaignId === campaignId);
+  if (!board || board.paused) return;
+  const prompts: StoredTableRulePrompt[] = [];
+  const send = (event: "turnStart" | "turnEnd") => prompts.push(...turns.filter((row) => row.event === event).flatMap((row) => promptsForAction(runtime, board, row)));
+  send("turnEnd");
   if (before?.round !== combat.round) {
     for (const rule of board.rules) {
       if (!rule.authorization || rule.trigger.kind !== "round" || rule.trigger.round !== combat.round) continue;
@@ -146,6 +163,6 @@ export function dispatchRuleTurn(runtime: RuleRuntime, combat: Combat, before?: 
       });
     }
   }
-  if (!before || before.advanced) send("turnStart", combat.combatants[combat.turnIndex]?.actorId);
+  send("turnStart");
   deliverRuleTriggers(runtime, board, prompts);
 }

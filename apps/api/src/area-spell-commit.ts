@@ -120,7 +120,7 @@ export function commitAreaSpell(
   ];
   if (result.countered) dispatchRuleAction(runtime, ...reactions);
   else dispatchAreaImpact(runtime, {
-    campaignId, sourceActorId: context.caster.id, impacts: result.impacts, strikes: entry.review.directed?.unit === "dart" ? undefined : result.strikes, cast: true,
+    campaignId, sourceActorId: context.caster.id, impacts: result.impacts, strikes: entry.review.directed?.unit === "dart" ? undefined : result.strikes, cast: true, ability: !!context.spell.data.homebrewAbility,
     rollId: context.action.rollId, itemId: context.spell.id, label: entry.spellName, eventId,
   }, reactions);
   return { id, status: result.countered ? "countered" : "applied", result, ...(mutation && { undo: dndRulesMutationUndoDescriptor(mutation) }) };

@@ -3857,6 +3857,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                     seat={campaignEditor}
                     campaignId={campaignId}
                     campaignUpdatedAt={selectedCampaign.updatedAt}
+                    aiSignIn={aiSignIn}
                     workshop={{
                       actors: snapshot.actors, members: snapshot.members,
                       refresh: () => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) void refresh(campaignId, sceneId, { syncStatus: false }).catch(reportError); },

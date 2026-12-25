@@ -338,6 +338,9 @@ export function validateCampaignArchiveShape(
     if (collection === "characterPlans" && records.length > 0) {
       return { ok: false, error: "Private character plans belong to the original table" };
     }
+    if (["rulebooks", "rulebookEntries", "bookReadings", "bookReadingPages", "bookReadingEntries"].includes(collection) && records.length > 0) {
+      return { ok: false, error: "Saved books belong to the original server" };
+    }
     if (collection === "partyRests" && records.length > 0) {
       return { ok: false, error: "Live party rests belong to the original table" };
     }

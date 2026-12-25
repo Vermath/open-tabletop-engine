@@ -1,15 +1,6 @@
+import { canTranslateCharacterFile, supportsCharacterFiles } from "./character-file-systems.js";
 import { dnd5eAbilities } from "@open-tabletop/api-contracts/domain-types";
 import type { CharacterImportDraft } from "@open-tabletop/api-contracts";
-
-const fantasy = ["generic-fantasy", "dnd-5e-srd"];
-
-export function supportsCharacterFiles(systemId?: string): boolean {
-  return Boolean(systemId && (fantasy.includes(systemId) || systemId === "stellar-frontiers" || systemId === "mystic-noir"));
-}
-
-export function canTranslateCharacterFile(source: string, destination: string): boolean {
-  return supportsCharacterFiles(source) && (source === destination || (fantasy.includes(source) && fantasy.includes(destination)));
-}
 
 type Fields = Record<string, unknown>;
 function record(value: unknown): Fields {
@@ -210,7 +201,7 @@ export function projectCharacterDraft(input: unknown, systemId: string): {
   }
 
   pools("resources");
-  if (fantasy.includes(systemId)) {
+  if (canTranslateCharacterFile(systemId, "dnd-5e-srd")) {
     field("level", number(raw.level));
     field("class", string(raw.class));
     pool("hp");

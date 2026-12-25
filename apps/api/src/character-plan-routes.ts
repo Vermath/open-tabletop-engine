@@ -9,6 +9,7 @@ import type { StateStore } from "./store.js";
 import { activeCampaignSeat } from "./campaign-seat.js";
 import { canCampaign } from "./campaign-record-access.js";
 import { characterOriginOptions, recordedScoreIssue } from "./character-choices.js";
+import { campaignCharacterOptions } from "./campaign-character-options.js";
 import { badRequest, conflict, forbidden } from "./route-errors.js";
 import { isRecord, normalizeBoundedText, opaqueHeaderText } from "./route-input.js";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
@@ -89,12 +90,13 @@ export function registerCharacterPlanRoutes(app: FastifyInstance, dependencies: 
       if (current?.id !== command.replaces || (current?.updatedAt ?? null) !== command.expectedUpdatedAt) return conflict(reply, changedPlanMessage);
       if (Object.keys(command).length !== (current ? 6 : 5) || !validCharacterPlanChoices(command.choices))
         return badRequest(reply, "Send only a name and guided character choices. Keep names to 120 characters.");
-      const template = dnd5eSrdCharacterTemplate(command.choices.templateId);
+      const campaign = campaignCharacterOptions(store, campaignId);
+      const template = campaign?.templates.find((row) => row.id === command.choices.templateId) ?? dnd5eSrdCharacterTemplate(command.choices.templateId);
       if (!template) return badRequest(reply, "Choose a supported level-one character class.");
       const options = characterOriginOptions(command.choices);
       const issue = recordedScoreIssue(store, campaignId, userId, options);
       if (issue) return badRequest(reply, issue.message);
-      const preview = previewDnd5eSrdCharacterOrigins(template, options);
+      const preview = previewDnd5eSrdCharacterOrigins(template, options, campaign);
       if (!preview.ok) return badRequest(reply, preview.issues[0]?.message ?? "Finish every choice before sending your plan.");
       changed = createTimestamped("plan", {
         campaignId, userId, memberId: seat.member.id, memberUpdatedAt: seat.member.updatedAt,

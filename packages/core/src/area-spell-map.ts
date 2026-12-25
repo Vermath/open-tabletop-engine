@@ -3,7 +3,7 @@ import { spellCube } from "./area-spell-pattern.js";
 export { spellPatternPoint, spellPatternProblem } from "./area-spell-pattern.js";
 import { estimateSpellCover, type AreaSpellProfile } from "./area-spell-profile.js";
 export * from "./area-spell-profile.js";
-import { alliedPieces, spellZoneRegion, wallAreaPoints } from "./spell-zones.js";
+import { reachesSide, spellZoneRegion, wallAreaPoints } from "./spell-zones.js";
 import { templateTargets } from "./annotation-geometry.js";
 import { checkFire } from "./firing-lines.js";
 import { gridAreaLength, isProjectedGrid, sceneGridSize } from "./scene-grid.js";
@@ -71,12 +71,14 @@ function wallMap(scene: SpellScene, caster: Token, profile: AreaSpellProfile, po
 /** It surrounds the caster and moves along. Nobody is asked for a save until it reaches them. */
 function emanationMap(scene: SpellScene, caster: Token, profile: AreaSpellProfile, tokens: readonly Token[]) {
   const center = tokenCenter(caster);
-  const region = spellMapProblem(scene, profile) ? undefined : spellZoneRegion(scene, { id: profile.id }, center, caster);
+  const region = spellMapProblem(scene, profile) ? undefined : spellZoneRegion(scene, { id: profile.id, ...(profile.custom && { custom: profile.custom }) }, center, caster);
   if (region?.shape?.kind !== "circle") return;
   const { radius } = region.shape;
+  const affects = profile.custom?.affects ?? profile.zone?.affects;
   const area = { templateShape: "circle" as const, points: [center, { x: center.x + radius, y: center.y }], radius, polygon: undefined };
   const inside = tokens.filter(token => token.sceneId === scene.id && token.layer !== "map" && !!token.actorId &&
-    (!profile.zone?.sparesAllies || !alliedPieces(token, caster)) && region.touches(token));
+    // "You and your allies" includes the caster standing in the middle.
+    (token.id === caster.id ? affects === "allies" : reachesSide(affects, token, caster) && region.touches(token)));
   const seen = checkFire(scene, center, inside);
   return {
     area, footprints: [area], distance: 0, blocked: false, obscured: false, outOfRange: false,
@@ -98,7 +100,8 @@ function spellPart(scene: SpellScene, caster: Token, profile: AreaSpellProfile, 
   const edge = self ? { x: source.x + delta.x * radius / length, y: source.y + delta.y * radius / length }
     : { x: point.x + radius, y: point.y };
   const area = { templateShape: profile.shape as Exclude<typeof profile.shape, "targets" | "place" | "wall" | "emanation">, points: [start, edge], radius: self ? radius / 2 : radius, polygon: cube?.polygon };
-  const footprints = tokens.filter(token => token.sceneId === scene.id && token.layer !== "map" && !!token.actorId && (!(self || profile.sparesCaster) || token.id !== caster.id));
+  const footprints = tokens.filter(token => token.sceneId === scene.id && token.layer !== "map" && !!token.actorId &&
+    reachesSide(profile.affects, token, caster) && (!(self || profile.sparesCaster) || token.id !== caster.id));
   const inside = profile.shape === "cube" ? footprints.filter(cube!.inside)
     : templateTargets(scene, { ...area, templateShape: profile.shape as "circle" }, footprints).filter(token => {
     if (self) {

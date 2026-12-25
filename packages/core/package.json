@@ -44,6 +44,8 @@
     "dist/weapon-map.d.ts",
     "dist/board-art.js",
     "dist/board-art.d.ts",
+    "dist/character-file-systems.js",
+    "dist/character-file-systems.d.ts",
     "dist/character-portability.js",
     "dist/character-portability.d.ts",
     "dist/ember-vault-layout.js",

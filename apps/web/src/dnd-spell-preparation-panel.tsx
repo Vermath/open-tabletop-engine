@@ -276,7 +276,7 @@ export function DndSpellPreparationPanel({
         <details>
           <summary>{alwaysAvailableSpells.length} outside capacity</summary>
           {alwaysAvailableSpells.map((item) =>
-            <small key={item.id}>{item.name} · {futureSpell(actor, item) ? "Unlocks at level " + futureSpell(actor, item) : item.data.level === 0 ? "Cantrip" : "Always prepared"}</small>)}
+            <small key={item.id}>{item.name} · {futureSpell(actor, item) ? "Unlocks at level " + futureSpell(actor, item) : item.data.homebrewAbility ? "Ability" : item.data.level === 0 ? "Cantrip" : "Always prepared"}</small>)}
         </details>
       )}
       <div className="button-row">

@@ -8,6 +8,8 @@ export { dndRuleConditions as conditionChoices, dndRuleDamageTypes as damageChoi
 export const tests: Record<RulePredicate["kind"], string> = {
   defense: "Damage defense", condition: "Condition", hp: "HP threshold", resource: "Resource available", area: "Map position",
 };
+const { area: _area, ...anywhere } = tests;
+export const ownTests: Partial<typeof tests> = anywhere;
 export const operations: Record<RuleStep["kind"], string> = {
   damage: "Deal damage", heal: "Heal", temporaryHp: "Grant temporary HP", speed: "Change speed",
   resource: "Change resource", condition: "Apply condition", resistance: "Grant resistance",
@@ -79,6 +81,10 @@ export function durationChoices(source: boolean) {
   };
   return source ? { sourceStart: "Source’s next turn", ...common } : common;
 }
-export function recipientChoices(source: boolean) {
+export function recipientChoices(source: boolean, own = false): Partial<typeof ruleTargetNames> {
+  if (own) {
+    const { actor: _actor, ...choices } = ruleTargetNames;
+    return choices;
+  }
   return source ? ruleTargetNames : { actor: ruleTargetNames.actor };
 }

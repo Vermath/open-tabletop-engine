@@ -116,6 +116,13 @@ export function actorActionResourcePlan(
   const base = feature ? 1 : numericValue(data.level, 0);
   if (!Number.isInteger(base) || base < 0 || base > 9) return empty;
   const concentration = data.concentration === true;
+  // Points buy a campaign spell at its own level, so there is no slot to choose.
+  if (typeof data.homebrewAbility === "string" || (data.customContentKind === "spell" && data.resourceCost)) {
+    const { resource, amount } = recordValue(data.resourceCost);
+    const held = typeof resource === "string" ? recordValue(resources[resource]) : {};
+    const label = typeof amount === "number" ? "Costs " + amount + " " + (held.label ?? resource) + (typeof held.current === "number" ? " · " + held.current + " left" : "") : "Free to use";
+    return { input: {}, concentration, control: { kind: "fixed", label } };
+  }
   if (!base) return { input: {}, concentration, control: { kind: "fixed", label: "Cantrip · no slot" } };
   if (spell && continuation?.spellSlotLevel !== undefined) {
     // A guarded on-hit roll must use the level of this exact attack. The

@@ -47,7 +47,7 @@ export function Watch(props: ZoneActions & {
   const { snapshot, seat, visionStore } = table;
   const beam = source.kind === "moonbeam" ? source : undefined;
   const cast = source.kind === "hazard" ? undefined : source;
-  const rule = spell && spellZoneRule(spell.id);
+  const rule = spell && spellZoneRule(spell);
   const caster = beam && snapshot.actors.find(row => row.id === beam.casterId);
   const turn = combat.combatants[combat.turnIndex];
   const move = !event && beam && caster && point && !turn?.defeated && turn?.actorId === caster.id &&
@@ -84,7 +84,7 @@ export function Watch(props: ZoneActions & {
       </header>
       {review.overflow && <p role="alert">Too many contacts. Check missed saves manually before continuing.</p>}
       {event ? <AreaContact key={event.id} {...props} event={event} />
-        : <small>{spell ? lingeringRules(spell.id) : "Watching for new contacts. Review each save before applying damage."}</small>}
+        : <small>{spell ? lingeringRules(spell) : "Watching for new contacts. Review each save before applying damage."}</small>}
       {cast && <>
         {move && caster && <fieldset className="spell-inputs" disabled={busy}>
           <label>Move beam toward

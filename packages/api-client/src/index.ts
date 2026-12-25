@@ -10,6 +10,12 @@ import type { DndWeaponTargetingInput } from "@open-tabletop/api-contracts";
 export type { DndWeaponTargetingInput } from "@open-tabletop/api-contracts";
 import type { AdvancementCantrips, AdvancementWizardBook, AdvancementSkillPool, AdvancementTraining, AdvancementTrainingSelection, CharacterProgression } from "@open-tabletop/api-contracts";
 import type { DndCustomContentKind, DndHomebrewApply, DndHomebrewInput, DndHomebrewPreview, DndHomebrewReceipt } from "@open-tabletop/api-contracts";
+import type { BookReadingCommand, BookReadingDetails, BookReadingInfo, BookReadingSave, BookReadingStart } from "@open-tabletop/api-contracts";
+export type {
+  BookEntryState, BookReadingCommand, BookReadingDetails, BookReadingEntry, BookReadingInfo, BookReadingPage, BookReadingSave, BookReadingStart,
+} from "@open-tabletop/api-contracts";
+import type { RulebookCampaignReceipt, RulebookCreate, RulebookDetails, RulebookInfo, RulebookList, RulebookPatch } from "@open-tabletop/api-contracts";
+export type { RulebookCampaignReceipt, RulebookCreate, RulebookDetails, RulebookEntry, RulebookInfo, RulebookList, RulebookPatch } from "@open-tabletop/api-contracts";
 export type { DndCustomContentKind, DndHomebrewApply, DndHomebrewInput, DndHomebrewPreview, DndHomebrewReceipt } from "@open-tabletop/api-contracts";
 import type { CampaignArchiveReview, CampaignArchiveReviewOptions } from "@open-tabletop/api-contracts";
 export type { CampaignArchiveApplyMode, CampaignArchiveReview, CampaignArchiveReviewOptions } from "@open-tabletop/api-contracts";
@@ -5430,6 +5436,65 @@ export class OpenTabletopClient {
     campaignId: string,
   ): Promise<DndCustomContentResult[]> {
     return this.get(routes.dndCustomContent(campaignId));
+  }
+
+  /** Books this GM saved, plus any that are on in the campaign. */
+  /** Books the server's AI is turning into entries for this GM. */
+  async bookReadings(campaignId: string): Promise<{ readings: BookReadingInfo[] }> {
+    return this.get(routes.dndBookReadings(campaignId));
+  }
+
+  async bookReading(campaignId: string, readingId: string): Promise<BookReadingDetails> {
+    return this.get(routes.dndBookReading(campaignId, readingId));
+  }
+
+  /** Hand over the text of a book. It is read in the background, so ask for its progress afterwards. */
+  async startBookReading(campaignId: string, input: BookReadingStart, idempotencyKey: string): Promise<BookReadingInfo> {
+    return this.post(routes.dndBookReadings(campaignId), input, { "Idempotency-Key": idempotencyKey });
+  }
+
+  async controlBookReading(campaignId: string, readingId: string, input: BookReadingCommand, idempotencyKey: string): Promise<BookReadingInfo> {
+    return this.post(routes.dndBookReading(campaignId, readingId), input, { "Idempotency-Key": idempotencyKey });
+  }
+
+  async deleteBookReading(campaignId: string, readingId: string, idempotencyKey: string): Promise<{ deleted: true }> {
+    return this.delete(routes.dndBookReading(campaignId, readingId), { "Idempotency-Key": idempotencyKey });
+  }
+
+  /** Save the reviewed entries as a book and turn it on in this campaign. */
+  async saveBookReading(campaignId: string, readingId: string, input: BookReadingSave, idempotencyKey: string): Promise<RulebookCampaignReceipt> {
+    return this.post(routes.dndBookReadingBook(campaignId, readingId), input, { "Idempotency-Key": idempotencyKey });
+  }
+
+  async rulebooks(campaignId: string): Promise<RulebookList> {
+    return this.get(routes.dndRulebooks(campaignId));
+  }
+
+  async rulebook(campaignId: string, bookId: string): Promise<RulebookDetails> {
+    return this.get(routes.dndRulebook(campaignId, bookId));
+  }
+
+  async createRulebook(campaignId: string, input: RulebookCreate, idempotencyKey: string): Promise<RulebookCampaignReceipt> {
+    return this.post(routes.dndRulebooks(campaignId), input, { "Idempotency-Key": idempotencyKey });
+  }
+
+  async updateRulebook(campaignId: string, bookId: string, input: RulebookPatch, idempotencyKey: string): Promise<RulebookInfo> {
+    return this.patch(routes.dndRulebook(campaignId, bookId), input, { "Idempotency-Key": idempotencyKey });
+  }
+
+  async deleteRulebook(campaignId: string, bookId: string, expectedUpdatedAt: string, idempotencyKey: string): Promise<{ deleted: true }> {
+    return this.delete(routes.dndRulebook(campaignId, bookId) + "?expectedUpdatedAt=" + encodeURIComponent(expectedUpdatedAt),
+      undefined, { "Idempotency-Key": idempotencyKey });
+  }
+
+  /** Turn a book on, or bring an older copy up to date. */
+  async useRulebook(campaignId: string, bookId: string, expectedUpdatedAt: string, idempotencyKey: string): Promise<RulebookCampaignReceipt> {
+    return this.post(routes.dndRulebookCampaign(campaignId, bookId), { expectedUpdatedAt }, { "Idempotency-Key": idempotencyKey });
+  }
+
+  async stopUsingRulebook(campaignId: string, bookId: string, expectedUpdatedAt: string, idempotencyKey: string): Promise<RulebookCampaignReceipt> {
+    return this.delete(routes.dndRulebookCampaign(campaignId, bookId) + "?expectedUpdatedAt=" + encodeURIComponent(expectedUpdatedAt),
+      undefined, { "Idempotency-Key": idempotencyKey });
   }
 
   async previewDndHomebrew(campaignId: string, input: DndHomebrewInput): Promise<DndHomebrewPreview> {

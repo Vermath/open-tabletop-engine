@@ -1,6 +1,6 @@
 import type { AreaSpellRulings, AreaSpellTarget, AreaSpellResult, StoredCombatZone, StoredZoneTrigger } from "@open-tabletop/api-contracts";
 import { spellZoneRule, type Actor, type Combat, type Scene } from "@open-tabletop/core";
-import { applySpellCondition } from "./spell-aftermath.js";
+import { applyHomebrewAftermath, applySpellCondition } from "./spell-aftermath.js";
 import { AreaSpellError, hasEvasion, spellSave } from "./area-spell-actions.js";
 import { areaSheets, dependencyRevision } from "./area-spell-context.js";
 import { castDice, resolveAreaDamage, validateRulings } from "./area-spell-resolution.js";
@@ -22,6 +22,8 @@ export function resolveContact(
   const { scene, combat, caster } = frame;
   const { campaignId, source } = zone;
   const sheets = areaSheets(store, campaignId);
+  const spell = source.kind === "spell" && zone.spell?.custom && caster
+    ? sheets.inventory.get(caster.id)?.find(row => row.id === source.itemId) : undefined;
   const targets: AreaSpellTarget[] = [];
   for (const hit of event.targets) {
     const actor = sheets.actors.get(hit.actorId);
@@ -37,8 +39,9 @@ export function resolveContact(
       targets.push({ ...hit, clear: 0, visible: false, saveFormula: "0" });
       continue;
     }
+    // An ability's area isn't a spell, so Magic Resistance doesn't help on a later turn either.
     const save = spellSave(store, actor, sheets.inventory.get(actor.id) ?? [], zone.ability,
-      zone.spell?.id ?? (source.kind === "moonbeam" ? "moonbeam" : undefined));
+      spell?.data.homebrewAbility ? undefined : zone.spell?.id ?? (source.kind === "moonbeam" ? "moonbeam" : undefined));
     targets.push({ ...hit, clear: 0, visible: false, saveFormula: save.formula,
       automaticFailure: !!save.metadata?.automaticFailure, evasion: hasEvasion(actor, zone) });
   }
@@ -57,10 +60,14 @@ export function resolveContact(
   const outcome = resolveAreaDamage(store, { campaignId, spellName: zone.label }, context, rulings, changed, roll, now, zone.half);
   const cast = source.kind === "spell" && zone.condition && caster ? {
     spellId: zone.spell!.id, name: zone.label, rollId: "spell-" + source.itemId + "-effect", casterId: caster.id,
-    ...(spellZoneRule(zone.spell!.id)?.concentration && { startedAt: zone.sourceStamp }),
+    ...(spellZoneRule(zone.spell!)?.concentration && { startedAt: zone.sourceStamp }),
   } : undefined;
   if (cast) outcome.combat = applySpellCondition({ ...sheets, changed }, {
     impacts: outcome.impacts, condition: zone.condition!, cast, dc: zone.dc, combat, tracker: outcome.combat, now,
+  });
+  if (spell && caster && source.kind === "spell") outcome.combat = applyHomebrewAftermath({ ...sheets, changed }, {
+    impacts: outcome.impacts, spell, casterId: caster.id, rollId: "spell-" + spell.id + (zone.formula === "0" ? "-effect" : "-damage"), dc: zone.dc,
+    ...(spellZoneRule(zone.spell!)?.concentration && { startedAt: zone.sourceStamp }), combat, tracker: outcome.combat, now,
   });
   for (const sheet of changed.values()) {
     if (!canReadActorPrivateData(store, userId, campaignId, sheet) || !canUpdateActorForUser(store, userId, sheet)) {

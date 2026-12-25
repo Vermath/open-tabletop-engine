@@ -1904,7 +1904,7 @@ export interface DndCharacterReviewPolicy {
 }
 
 /** The same builder inventory drives the web editor, SDK and OpenAPI contract. */
-export const dndCustomContentKinds = Object.freeze(["monster", "spell", "item", "feat", "species", "background", "class", "subclass", "condition"] as const);
+export const dndCustomContentKinds = Object.freeze(["monster", "spell", "item", "feat", "species", "background", "class", "subclass", "condition", "rule"] as const);
 export type DndCustomContentKind = typeof dndCustomContentKinds[number];
 
 export const dnd5eAbilities = Object.freeze(["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"] as const);
@@ -4128,6 +4128,12 @@ export interface EngineState {
   actors: Actor[];
   calculationOverrides: CalculationOverride[];
   characterPlans: StoredCharacterPlan[];
+  rulebooks: import("./rulebooks.js").StoredRulebook[];
+  rulebookEntries: import("./rulebooks.js").StoredRulebookEntry[];
+  /** Books that the AI is turning into entries. Gone once the GM saves or drops them. */
+  bookReadings: import("./book-readings.js").StoredBookReading[];
+  bookReadingPages: import("./book-readings.js").StoredBookPage[];
+  bookReadingEntries: import("./book-readings.js").StoredBookEntry[];
   characterTransfers: CharacterTransfer[];
   items: Item[];
   dndRulesMutations: DndRulesMutation[];

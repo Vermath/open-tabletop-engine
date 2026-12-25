@@ -266,9 +266,11 @@ function isCodexStreamingTurnTransport(transport: JsonRpcTransport): transport i
 }
 
 interface CodexModelPage {
-  data?: Array<{ model?: unknown; displayName?: unknown; description?: unknown; hidden?: unknown; isDefault?: unknown }>;
+  data?: Array<{ model?: unknown; displayName?: unknown; description?: unknown; hidden?: unknown; isDefault?: unknown; supportedReasoningEfforts?: unknown }>;
   nextCursor?: string | null;
 }
+
+const reasoningEfforts: AiReasoningEffort[] = ["none", "minimal", "low", "medium", "high", "xhigh"];
 
 /** Codex keeps this list current for the signed-in account, so nobody has to update a model name here. */
 async function codexModels(rpc: CodexAccountRpc): Promise<AiProviderModel[]> {
@@ -276,11 +278,13 @@ async function codexModels(rpc: CodexAccountRpc): Promise<AiProviderModel[]> {
   let cursor: string | null = null;
   for (let page = 0; page < 10; page++) {
     const result: CodexModelPage = await rpc.request<CodexModelPage>("model/list", { cursor });
-    for (const { model, displayName, description, hidden, isDefault } of result.data ?? []) {
+    for (const { model, displayName, description, hidden, isDefault, supportedReasoningEfforts } of result.data ?? []) {
       if (typeof model !== "string" || !model || hidden === true) continue;
+      const listed = Array.isArray(supportedReasoningEfforts) ? supportedReasoningEfforts.map((row) => row?.reasoningEffort) : [];
+      const efforts = reasoningEfforts.filter((effort) => listed.includes(effort));
       models.push({
         id: model, name: typeof displayName === "string" && displayName ? displayName : model,
-        description: typeof description === "string" ? description : "", isDefault: isDefault === true
+        description: typeof description === "string" ? description : "", isDefault: isDefault === true, ...(efforts.length > 0 && { efforts })
       });
     }
     cursor = result.nextCursor ?? null;

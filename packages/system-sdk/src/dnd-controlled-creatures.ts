@@ -14,6 +14,7 @@ import type {
   Token,
 } from "@open-tabletop/api-contracts";
 import { companionDescriptor, companionForms, type CompanionCaster } from "./dnd-companion-forms.js";
+import { calledCreatureForms } from "./dnd-homebrew-creatures.js";
 import { DND_5E_SRD_VERSION } from "./dnd-static-content.js";
 
 export const DND_CONTROLLED_CREATURE_DATA_KEY = "dnd5eControlledCreature";
@@ -65,9 +66,9 @@ export function dndControlledCreatureActionHandoff(
   const item = actionItem(input.actor, input.items, input.roll.id);
   const itemData = recordValue(item?.data);
   const metadata = recordValue(input.roll.metadata);
-  const descriptor = recordValue(Object.keys(recordValue(metadata.controlledCreature)).length > 0
+  const descriptor = { ...recordValue(Object.keys(recordValue(metadata.controlledCreature)).length > 0
     ? metadata.controlledCreature
-    : itemData.controlledCreature ?? companionDescriptor(itemData));
+    : itemData.controlledCreature ?? companionDescriptor(itemData)) };
   const legacySummonCandidate = itemData.summon !== undefined || metadata.summon !== undefined;
   if (Object.keys(descriptor).length === 0 && !legacySummonCandidate) return undefined;
 
@@ -134,10 +135,10 @@ export function dndControlledCreatureActionHandoff(
   if (initiative) {
     prefill.initiative = initiative;
     sourcedFields.push("initiative");
-  } else if (descriptor.profile === "familiar" || descriptor.profile === "wild-companion") {
+  } else if (descriptor.profile === "familiar" || descriptor.profile === "wild-companion" || recordValue(descriptor.initiative).mode === "independent") {
     prefill.initiative = { mode: "independent" };
     sourcedFields.push("initiative.mode");
-    manualChoices.push(choice("initiative", "Roll and enter the familiar’s independent initiative."));
+    manualChoices.push(choice("initiative", "Roll and enter the creature’s own initiative."));
   } else if (supported) {
     manualChoices.push(choice("initiative", "The action does not provide a complete initiative relationship."));
   }
@@ -151,9 +152,17 @@ export function dndControlledCreatureActionHandoff(
   }
 
   const actorPrefill = controlledActorPrefill(descriptor, input, rulesVersion, item);
+  const called = descriptor.profile === "homebrew" ? calledCreatureForms(itemData, actorPrefill.data ?? {}, input.actor.data, input.spellSlotLevel, caster) : undefined;
   const forms = kind !== "transformation"
-    ? companionForms(descriptor.profile, actorPrefill.data ?? {}, input.spellSlotLevel, stringValue(itemData.spellcastingAbility), caster)
+    ? companionForms(descriptor.profile, actorPrefill.data ?? {}, input.spellSlotLevel, stringValue(itemData.spellcastingAbility), caster) ?? called
     : undefined;
+  if (kind === "transformation" && called?.[0]) {
+    const [{ name, data }] = called;
+    Object.assign(actorPrefill, { name, type: input.actor.type, ...(input.actor.imageAssetId && { imageAssetId: input.actor.imageAssetId }) });
+    // Keeping Hit Points was already worked out from the caller's sheet.
+    actorPrefill.data = { ...structuredClone(data), ...(actorPrefill.data?.hp !== undefined && { hp: actorPrefill.data.hp }) };
+    descriptor.statBlockComplete = true;
+  }
   const firstForm = forms?.[0];
   if (firstForm) {
     actorPrefill.name = firstForm.name;
@@ -192,7 +201,7 @@ export function dndControlledCreatureActionHandoff(
     if (prefill.transformation.hpCarryover) sourcedFields.push("transformation.hpCarryover");
     if (prefill.transformation.equipmentCarryover) sourcedFields.push("transformation.equipmentCarryover");
     else manualChoices.push(choice("transformation.equipmentCarryover", "Choose how equipment behaves in the reviewed form."));
-    manualChoices.push(choice("transformation.form", "Choose a legal form and review its statistics."));
+    if (!called) manualChoices.push(choice("transformation.form", "Choose a legal form and review its statistics."));
   } else {
     if (!prefill.sceneId) manualChoices.push(choice("sceneId", "Choose the scene where the creature will appear."));
     if (completeToken(prefill.token)) sourcedFields.push("token");
@@ -433,13 +442,15 @@ export function analyzeDndControlledCreatureRequest(
 
   const data = isRecord(request.actor?.data) ? request.actor.data : {};
   const companion = recordValue(data.dnd5eCompanion);
-  if (companion.kind === "familiar" || companion.kind === "steed") {
+  const limited = companion.kind === "homebrew" && request.kind === "persistent_companion" && typeof companion.ability === "string";
+  if (companion.kind === "familiar" || companion.kind === "steed" || limited) {
     const active = context.actors.some((actor) => {
-      if (actor.campaignId !== context.campaignId || recordValue(actor.data.dnd5eCompanion).kind !== companion.kind) return false;
+      if (actor.campaignId !== context.campaignId || recordValue(actor.data.dnd5eCompanion).kind !== companion.kind ||
+          recordValue(actor.data.dnd5eCompanion).ability !== companion.ability) return false;
       const lifecycle = readDndControlledCreature(actor);
       return lifecycle?.status === "active" && lifecycle.source.actorId === request.source?.actorId;
     });
-    if (active) errors.push("Dismiss the caster’s existing " + companion.kind + " before placing another.");
+    if (active) errors.push("Dismiss the caster’s existing " + (limited ? "companion" : companion.kind) + " before placing another.");
   }
   if (!hasStatBlockProvenance(data)) {
     manualReview.push(review("stat-block-provenance", "stat_block", "The supplied stat block has no verifiable D&D rules or compendium provenance.", "Review the full stat block and confirm it is licensed or user-authored."));

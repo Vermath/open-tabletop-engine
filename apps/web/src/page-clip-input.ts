@@ -1,5 +1,6 @@
 import { rasterSize } from "./page-clip-geometry.js";
 import { canvasFor, opaqueCanvas } from "./page-clip-output.js";
+import { openPdfDocument } from "./pdf-document.js";
 
 export type LocalPageSource = {
   name: string;
@@ -40,60 +41,32 @@ export async function openPageSource(file: File, signal: AbortSignal): Promise<L
   };
 }
 
-/** The worker comes from this web bundle. Loading from bytes avoids URLs,
- * and no viewer, links, forms, attachments or scripting layer are created. */
 async function openPdf(file: File, signal: AbortSignal): Promise<LocalPageSource> {
-  const [pdf, worker, bytes] = await Promise.all([
-    import("pdfjs-dist"), import("pdfjs-dist/build/pdf.worker.min.mjs?url"), file.arrayBuffer()
-  ]);
-  signal.throwIfAborted();
-  pdf.GlobalWorkerOptions.workerSrc = worker.default;
-  const task = pdf.getDocument({
-    data: new Uint8Array(bytes), disableRange: true, disableStream: true, disableAutoFetch: true,
-    enableXfa: false, useWorkerFetch: false, useWasm: false, stopAtErrors: true,
-    maxImageSize: 40_000_000, canvasMaxAreaInBytes: 64 * 1024 * 1024,
-  });
-  let closed = false;
-  function close() {
-    if (closed) return;
-    closed = true;
-    void task.destroy().catch(() => undefined);
-  }
-  signal.addEventListener("abort", close, { once: true });
-  try {
-    const document = await task.promise;
-    signal.throwIfAborted();
-    if (!document.numPages) throw new Error("No pages");
-    return {
-      name: file.name, kind: "PDF", pages: document.numPages, close,
-      async render(number, renderSignal) {
+  const { pdf, document, close } = await openPdfDocument(file, signal);
+  return {
+    name: file.name, kind: "PDF", pages: document.numPages, close,
+    async render(number, renderSignal) {
+      renderSignal.throwIfAborted();
+      const page = await document.getPage(number);
+      try {
         renderSignal.throwIfAborted();
-        const page = await document.getPage(number);
+        const base = page.getViewport({ scale: 1 });
+        const size = rasterSize(base, 2.5);
+        const viewport = page.getViewport({ scale: Math.min(size.width / base.width, size.height / base.height) });
+        const canvas = canvasFor(size);
+        opaqueCanvas(canvas);
+        const render = page.render({ canvas, viewport, annotationMode: pdf.AnnotationMode.DISABLE, background: "white" });
+        const cancel = () => render.cancel();
+        renderSignal.addEventListener("abort", cancel, { once: true });
         try {
+          await render.promise;
           renderSignal.throwIfAborted();
-          const base = page.getViewport({ scale: 1 });
-          const size = rasterSize(base, 2.5);
-          const viewport = page.getViewport({ scale: Math.min(size.width / base.width, size.height / base.height) });
-          const canvas = canvasFor(size);
-          opaqueCanvas(canvas);
-          const render = page.render({ canvas, viewport, annotationMode: pdf.AnnotationMode.DISABLE, background: "white" });
-          const cancel = () => render.cancel();
-          renderSignal.addEventListener("abort", cancel, { once: true });
-          try {
-            await render.promise;
-            renderSignal.throwIfAborted();
-            return canvas;
-          } finally { renderSignal.removeEventListener("abort", cancel); }
-        } catch {
-          renderSignal.throwIfAborted();
-          throw new Error("This page could not be rendered. Choose another page or a photo of the section.");
-        } finally { page.cleanup(); }
-      }
-    };
-  } catch (error) {
-    close();
-    signal.throwIfAborted();
-    if (error instanceof pdf.PasswordException) throw new Error("Choose a PDF you can export without password protection.");
-    throw new Error("Cannot read this PDF. Choose a different file or a photo of the page.");
-  } finally { signal.removeEventListener("abort", close); }
+          return canvas;
+        } finally { renderSignal.removeEventListener("abort", cancel); }
+      } catch {
+        renderSignal.throwIfAborted();
+        throw new Error("This page could not be rendered. Choose another page or a photo of the section.");
+      } finally { page.cleanup(); }
+    }
+  };
 }

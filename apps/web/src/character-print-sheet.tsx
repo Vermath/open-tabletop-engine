@@ -120,7 +120,7 @@ export function CharacterPrintSheet({ actor, items, systemLabel, stats, sheet }:
         <Line name="Coins" values={typeof data.currency === "number" ? [String(data.currency)] : coins} />
       </>}
       <List name="Spells" rows={spells.map((s) => {
-        const tier = s.data.level === 0 ? "Cantrip" : typeof s.data.level === "number" ? "Level " + s.data.level : "";
+        const tier = s.data.homebrewAbility ? "Ability" : s.data.level === 0 ? "Cantrip" : typeof s.data.level === "number" ? "Level " + s.data.level : "";
         return [s.name, [tier, itemPreparedLabel(s)].filter(Boolean).join(" · ")];
       })} />
       <List name="Inventory" rows={equipment(carried, stringArrayValue(data.attunedItemIds) ?? stringArrayValue(recordValue(data.rulesEngine).attunedItemIds))} />

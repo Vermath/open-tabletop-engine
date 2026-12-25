@@ -7,7 +7,8 @@ import {
   DND_CUSTOM_SUBCLASSES_DATA_KEY, type DndCustomContentKind,
 } from "./dnd-custom-content.js";
 import { DND_CUSTOM_FEATS_DATA_KEY, dnd5eSrdCustomAdvancementFeats } from "./dnd-homebrew-feats.js";
-import { dndHomebrewEquipmentData } from "./dnd-homebrew-equipment.js";
+import { homebrewAbilityItems, homebrewResourcePools } from "./dnd-homebrew-abilities.js";
+import { dndHomebrewCastingAbility, dndHomebrewClassAbility, dndHomebrewEquipmentData } from "./dnd-homebrew-equipment.js";
 import { defaultDnd5eSrdClassResources } from "./dnd-progression-resources.js";
 import { dnd5eSrdSubclassFeatures } from "./dnd-rules-completion.js";
 import { dnd5eSrdValidateStandardArrayAssignment } from "./dnd-standard-array.js";
@@ -36,7 +37,7 @@ const modifier = (score: number) => Math.floor((score - 10) / 2);
 const allowed = new Set(["class", "subclass", "species", "background", "feat", "spell", "item"]);
 
 /** Rebuild from whitelisted builder fields, including when loading older campaign archives. */
-function reviewed(entry: Entry): Entry {
+export function reviewedDndHomebrew(entry: Entry): Entry {
   const source = entry.provenance;
   if (!allowed.has(entry.type) || entry.type !== entry.data.customContentKind || entry.data.builderSchemaVersion !== "1.0.0" ||
       source.sourceKind !== "user" || source.systemId !== DND_5E_SRD_SYSTEM_ID) throw new Error("Choose a campaign character builder entry.");
@@ -166,7 +167,7 @@ function teachSkills(actor: Actor, names: string[]) {
   actor.data.skillProficiencies = known;
 }
 
-function applyOrigin(actor: Actor, entry: Entry, size: string | undefined, report: Report) {
+export function applyDndHomebrewOrigin(actor: Actor, entry: Entry, size: string | undefined, report: Report) {
   const { data } = actor;
   const rules = entry.data;
   if (entry.type === "species") {
@@ -239,11 +240,13 @@ function equipment(actor: Actor, entry: Entry, owned: Item[], report: Report) {
       throw new Error(entry.name + " is available to " + allowedClasses.join(", ") + ".");
     }
     const level = Number(data.level);
-    if (level && !Object.entries(fields(actor.data.spellSlots)).some(([key, slot]) =>
+    const cost = fields(data.resourceCost);
+    // Points pay for this one at its own level, so it never needs a slot.
+    if (level && !cost.resource && !Object.entries(fields(actor.data.spellSlots)).some(([key, slot]) =>
       /^level\d+$/.test(key) && Number(key.slice(5)) >= level && Number(fields(slot).max) > 0)) {
       throw new Error(entry.name + " needs a level " + level + " spell slot or higher.");
     }
-    report.changes.push(entry.name + " · " + data.spellcastingAbility + " · always prepared" + (level ? " · uses a spell slot." : " · cantrip."));
+    report.changes.push(entry.name + " · " + data.spellcastingAbility + " · always prepared" + (cost.resource ? " · costs " + cost.amount + " " + String(cost.resource).replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase() + "." : level ? " · uses a spell slot." : " · cantrip."));
   } else {
     report.changes.push("Add " + (data.quantity ?? 1) + " × " + entry.name + " to inventory.");
     if (data.requiresAttunement) report.warnings.push("Attune " + entry.name + " after granting it to activate its actions.");
@@ -251,9 +254,23 @@ function equipment(actor: Actor, entry: Entry, owned: Item[], report: Report) {
   return { type: entry.type, name: entry.name, data: { ...data, compendiumId: entry.id, compendiumProvenance: entry.provenance } };
 }
 
+/** Abilities the character has earned but doesn't hold yet. The host adds them
+ * when content is granted and at each new level. */
+export function missingHomebrewAbilities(actor: Actor, owned: readonly Item[]) {
+  if (actor.systemId !== DND_5E_SRD_SYSTEM_ID || actor.type !== "character") return [];
+  const held = new Set(owned.filter((item) => item.actorId === actor.id).map((item) => item.data.homebrewAbility));
+  return homebrewAbilityItems(actor, (className) => {
+    const name = className ?? String(actor.data.class ?? "");
+    const custom = list(actor.data[DND_CUSTOM_CLASSES_DATA_KEY]).map(fields).find((entry) => same(entry.name, name));
+    // A warrior without spells still sets its save DCs with its main ability.
+    return (custom && (dndHomebrewCastingAbility(actor, name) ?? labels(fields(custom.data).primaryAbilities)[0])) ??
+      dndHomebrewClassAbility(actor, className);
+  }).filter((item) => !held.has(item.data.homebrewAbility));
+}
+
 /** Use the same identity, timing and formula for the action menu and actual resolution. */
 export function dndHomebrewFeatureRolls(actor: Actor) {
-  return homebrewFeatureActions(actor, dnd5eSrdClassLevel).map(({ id, label, source, sourceId, formula, timing, effect, damageType }) => ({
+  return homebrewFeatureActions(actor).map(({ id, label, source, sourceId, formula, timing, effect, damageType }) => ({
     id, label, formula, metadata: {
       action: timing === "bonus" ? "Bonus Action" : timing === "reaction" ? "Reaction" : "Action",
       ...(timing !== "action" ? { activation: timing === "bonus" ? "bonus-action" : "reaction" } : {}),
@@ -273,7 +290,7 @@ export function planDndHomebrew(
   if (!selections.length || selections.length > 24 || new Set(selections.map((entry) => entry.id)).size !== selections.length) {
     throw new Error("Choose 1 to 24 different campaign entries.");
   }
-  const entries = selections.map(reviewed);
+  const entries = selections.map(reviewedDndHomebrew);
   const custom = only(entries, "class");
   const species = only(entries, "species");
   const background = only(entries, "background");
@@ -288,9 +305,9 @@ export function planDndHomebrew(
     if (target.mode === "create" && unlock === 1) throw new Error(custom.name + " needs a subclass at level 1. Include one in this review.");
     report.warnings.push("Add a " + custom.name + " subclass before advancing to class level " + unlock + ".");
   }
-  if (species) applyOrigin(hero, species, input.size, report);
+  if (species) applyDndHomebrewOrigin(hero, species, input.size, report);
   if (background) {
-    applyOrigin(hero, background, undefined, report);
+    applyDndHomebrewOrigin(hero, background, undefined, report);
     if (!entries.some((choice) => choice.type === "feat" && choice.data.category === "origin" && same(choice.name, String(background.data.originFeat)))) {
       report.warnings.push("Grant the background feat separately — " + background.data.originFeat + ".");
     }
@@ -299,7 +316,7 @@ export function planDndHomebrew(
   if (input.featsForAdvancement && !feats.some((feat) => feat.data.category === "general")) throw new Error("Choose a General feat to offer at advancement.");
   for (const entry of feats) {
     if (input.featsForAdvancement && entry.data.category === "general") offerFeat(hero, entry, report);
-    else applyOrigin(hero, entry, undefined, report);
+    else applyDndHomebrewOrigin(hero, entry, undefined, report);
   }
   const className = String(data.class ?? "Unassigned");
   if (target.mode === "create") {
@@ -309,7 +326,16 @@ export function planDndHomebrew(
     data.resources = pools;
     if (pools.bardicInspiration) report.changes.push("Bardic Inspiration · " + pools.bardicInspiration.max + " per Long Rest.");
   }
-  const items = entries.filter((entry) => entry.type === "item" || entry.type === "spell").map((entry) => equipment(hero, entry, owned, report));
+  // A new pool starts full, or empty if it builds up. Pools already on the sheet keep their points.
+  const pools = homebrewResourcePools(data);
+  const added = Object.entries(pools).filter(([key]) => !(key in fields(data.resources)));
+  if (added.length) {
+    data.resources = { ...fields(data.resources), ...Object.fromEntries(added) };
+    report.changes.push(...added.map(([, pool]) => pool.label + " · " + (pool.startsEmpty ? "builds up to " + pool.max : pool.max) + "."));
+  }
+  const abilities = missingHomebrewAbilities(hero, owned);
+  if (abilities.length) report.changes.push("Abilities: " + abilities.map((item) => item.name).join(", ") + ".");
+  const items = [...abilities, ...entries.filter((entry) => entry.type === "item" || entry.type === "spell").map((entry) => equipment(hero, entry, owned, report))];
   const previewItems = items.map((item, index) => ({
     ...item, id: "preview-" + index, actorId: actor.id, systemId: actor.systemId, campaignId: actor.campaignId,
     createdAt: actor.createdAt, updatedAt: actor.updatedAt,

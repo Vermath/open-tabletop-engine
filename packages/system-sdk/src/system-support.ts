@@ -141,7 +141,9 @@ export function recoverResourcePools(value: unknown, restType: SystemRestType): 
   const pools = normalizeResourcePools(value);
   const recovered: Record<string, number> = {};
   for (const [key, pool] of Object.entries(pools)) {
-    const canRecover = restType === "long" || stringValue(pool.recovery) === "short";
+    // Rage-like pools build up in a fight and drain away with rest.
+    if (pool.startsEmpty === true) { pools[key] = { ...pool, current: 0 }; continue; }
+    const canRecover = (restType === "long" && pool.recovery !== "none") || stringValue(pool.recovery) === "short";
     if (!canRecover) continue;
     const delta = pool.max - pool.current;
     if (delta > 0) {

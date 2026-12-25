@@ -1,5 +1,8 @@
+import { readDndCalledCreature, type DndStatBlockReader } from "./dnd-homebrew-creatures.js";
 import { readDndHomebrewRoll, type DndHomebrewRoll } from "@open-tabletop/api-contracts/dnd-homebrew";
 import { DND_5E_SRD_ABILITIES as abilityIds } from "./dnd-standard-array.js";
+import { readDndMechanics, readDndResourcePools } from "@open-tabletop/api-contracts/dnd-mechanics";
+import { readDndRowMechanics, type DndRowMechanics } from "./dnd-homebrew-abilities.js";
 import { dndCustomContentKinds as DND_CUSTOM_CONTENT_KINDS } from "@open-tabletop/api-contracts/domain-types";
 import type { CompendiumCatalogEntry, ContentImportLicense } from "@open-tabletop/api-contracts";
 
@@ -155,6 +158,8 @@ function validateKindData(
       return validateSubclass(data, errors, warnings);
     case "condition":
       return validateCondition(data, errors, warnings);
+    case "rule":
+      return validateRule(data, errors);
     default:
       return {};
   }
@@ -186,15 +191,26 @@ function validateClass(data: Record<string, unknown>, errors: DndCustomContentIs
     skillProficiencies,
     skillChoiceCount,
     features,
+    resources: resourcePools(data.resources, errors),
     featLevels,
     subclassSelectionLevel,
     multiclassPrerequisiteMode: optionalEnum(data.multiclassPrerequisiteMode, "data.multiclassPrerequisiteMode", new Set(["all", "any"]), errors) ?? "all",
     multiclassPrerequisites,
     spellcastingAbility: optionalEnum(data.spellcastingAbility, "data.spellcastingAbility", castingAbilities, errors),
     spellcastingProgression: optionalEnum(data.spellcastingProgression, "data.spellcastingProgression", new Set(["none", "full", "half", "third", "pact"]), errors) ?? "none",
+    startingEquipment: data.startingEquipment === undefined ? undefined : textList(data.startingEquipment, "data.startingEquipment", 40, 160, errors),
+    startingGp: optionalNumber(data.startingGp, "data.startingGp", 0, 1_000_000, errors),
     manualAdjudication: optionalText(data.manualAdjudication, "data.manualAdjudication", 2_000, errors)
   };
 }
+
+/** A stat block inside a spell or feature gets the same checks as a campaign monster. */
+const nestedStatBlock = (errors: DndCustomContentIssue[]): DndStatBlockReader => (raw, path) => {
+  const own: DndCustomContentIssue[] = [];
+  const block = JSON.parse(JSON.stringify(validateMonster(raw, own, []))) as Record<string, unknown>;
+  errors.push(...own.map((issue) => ({ ...issue, path: issue.path.replace(/^data\b/, path), message: issue.message.replaceAll("data.", "") })));
+  return block;
+};
 
 function validateMonster(data: Record<string, unknown>, errors: DndCustomContentIssue[], warnings: DndCustomContentIssue[]): Record<string, unknown> {
   const size = enumText(data.size, "data.size", sizes, errors);
@@ -289,6 +305,9 @@ function validateSpell(data: Record<string, unknown>, errors: DndCustomContentIs
   const verbal = booleanValue(components.verbal, "data.components.verbal", errors);
   const somatic = booleanValue(components.somatic, "data.components.somatic", errors);
   const material = optionalText(components.material, "data.components.material", 500, errors);
+  if (level && data.resourceGain && !data.resourceCost) {
+    errors.push({ path: "data.resourceGain", code: "invalid_mechanic", message: "A spell cast with a slot builds nothing by itself. Add a spellCast trigger to the class feature instead." });
+  }
   if (!verbal && !somatic && !material) warnings.push({ path: "data.components", code: "no_components", message: "This spell has no components; verify that is intentional." });
   return {
     level,
@@ -309,6 +328,8 @@ function validateSpell(data: Record<string, unknown>, errors: DndCustomContentIs
     saveAbility: optionalAbility(data.saveAbility, "data.saveAbility", errors),
     saveSuccess: optionalEnum(data.saveSuccess, "data.saveSuccess", new Set(["half", "none"]), errors),
     attackType: optionalEnum(data.attackType, "data.attackType", new Set(["melee", "ranged"]), errors),
+    ...readDndMechanics(data, "data", mechanicReport(errors)),
+    creature: readDndCalledCreature(data.creature, data, "data.creature", mechanicReport(errors), nestedStatBlock(errors)),
     manualAdjudication: optionalText(data.manualAdjudication, "data.manualAdjudication", 2_000, errors)
   };
 }
@@ -361,6 +382,7 @@ function validateFeat(data: Record<string, unknown>, errors: DndCustomContentIss
     grantedSkill: optionalText(data.grantedSkill, "data.grantedSkill", 80, errors),
     repeatable: booleanValue(data.repeatable, "data.repeatable", errors),
     benefits,
+    resources: resourcePools(data.resources, errors),
     manualAdjudication: optionalText(data.manualAdjudication, "data.manualAdjudication", 2_000, errors)
   };
 }
@@ -377,6 +399,7 @@ function validateSpecies(data: Record<string, unknown>, errors: DndCustomContent
     sizeOptions,
     speed,
     traits,
+    resources: resourcePools(data.resources, errors),
     languages: textList(data.languages, "data.languages", 12, 80, errors),
     manualAdjudication: optionalText(data.manualAdjudication, "data.manualAdjudication", 2_000, errors)
   };
@@ -414,7 +437,17 @@ function validateSubclass(data: Record<string, unknown>, errors: DndCustomConten
     parentClass,
     selectionLevel,
     features,
+    resources: resourcePools(data.resources, errors),
     spellcastingProgression: optionalEnum(data.spellcastingProgression, "data.spellcastingProgression", new Set(["none", "full", "half", "third", "pact"]), errors) ?? "none",
+    manualAdjudication: optionalText(data.manualAdjudication, "data.manualAdjudication", 2_000, errors)
+  };
+}
+
+/** Rules the table applies by hand, such as a book's travel or crafting rules. */
+function validateRule(data: Record<string, unknown>, errors: DndCustomContentIssue[]): Record<string, unknown> {
+  return {
+    description: boundedText(data.description, "data.description", 20_000, errors),
+    topic: optionalText(data.topic, "data.topic", 80, errors),
     manualAdjudication: optionalText(data.manualAdjudication, "data.manualAdjudication", 2_000, errors)
   };
 }
@@ -431,6 +464,15 @@ function validateCondition(data: Record<string, unknown>, errors: DndCustomConte
     endSaveAbility: optionalAbility(data.endSaveAbility, "data.endSaveAbility", errors),
     manualAdjudication: optionalText(data.manualAdjudication, "data.manualAdjudication", 2_000, errors)
   };
+}
+
+const mechanicReport = (errors: DndCustomContentIssue[]) => (path: string, message: string) => {
+  errors.push({ path, code: "invalid_mechanic", message });
+};
+
+function resourcePools(value: unknown, errors: DndCustomContentIssue[]) {
+  const pools = readDndResourcePools(value, "data.resources", mechanicReport(errors));
+  return pools.length ? pools : undefined;
 }
 
 function record(value: unknown): Record<string, unknown> {
@@ -553,7 +595,7 @@ function optionalFeatureRoll(value: unknown, path: string, errors: DndCustomCont
   return {};
 }
 
-function namedDescriptions(value: unknown, path: string, minimum: number, errors: DndCustomContentIssue[], rolls = false): Array<{ name: string; description: string; roll?: DndHomebrewRoll }> {
+function namedDescriptions(value: unknown, path: string, minimum: number, errors: DndCustomContentIssue[], rolls = false): Array<{ name: string; description: string; roll?: DndHomebrewRoll } & DndRowMechanics> {
   if (value === undefined) return [];
   if (!Array.isArray(value)) {
     errors.push({ path, code: "invalid_list", message: `${path} must be a list.` });
@@ -564,7 +606,10 @@ function namedDescriptions(value: unknown, path: string, minimum: number, errors
     const entry = record(item);
     const name = boundedText(entry.name, `${path}.${index}.name`, 120, errors);
     const description = boundedText(entry.description, `${path}.${index}.description`, 4_000, errors);
-    const action = rolls ? optionalFeatureRoll(entry.roll, path + "." + index + ".roll", errors) : {};
+    const action = rolls ? {
+      ...optionalFeatureRoll(entry.roll, path + "." + index + ".roll", errors),
+      ...readDndRowMechanics(entry, path + "." + index, mechanicReport(errors), nestedStatBlock(errors)),
+    } : {};
     return name && description ? [{ name, description, ...action }] : [];
   });
   if (result.length < minimum) errors.push({ path, code: "minimum_items", message: `${path} must contain at least ${minimum} entry.` });
@@ -587,7 +632,7 @@ function abilityRequirements(value: unknown, path: string, errors: DndCustomCont
   return [...new Map(result.map((entry) => [entry.ability, entry])).values()];
 }
 
-function levelFeatures(value: unknown, path: string, errors: DndCustomContentIssue[]): Array<{ level: number; name: string; description: string; roll?: DndHomebrewRoll }> {
+function levelFeatures(value: unknown, path: string, errors: DndCustomContentIssue[]): Array<{ level: number; name: string; description: string; roll?: DndHomebrewRoll } & DndRowMechanics> {
   if (!Array.isArray(value)) {
     errors.push({ path, code: "invalid_list", message: `${path} must be a list.` });
     return [];
@@ -598,7 +643,10 @@ function levelFeatures(value: unknown, path: string, errors: DndCustomContentIss
     const level = integer(entry.level, `${path}.${index}.level`, 1, 20, errors);
     const name = boundedText(entry.name, `${path}.${index}.name`, 120, errors);
     const description = boundedText(entry.description, `${path}.${index}.description`, 4_000, errors);
-    const action = optionalFeatureRoll(entry.roll, path + "." + index + ".roll", errors);
+    const action = {
+      ...optionalFeatureRoll(entry.roll, path + "." + index + ".roll", errors),
+      ...readDndRowMechanics(entry, path + "." + index, mechanicReport(errors), nestedStatBlock(errors)),
+    };
     return level && name && description ? [{ level, name, description, ...action }] : [];
   }).sort((left, right) => left.level - right.level || left.name.localeCompare(right.name));
 }
@@ -634,9 +682,13 @@ function optionalAbility(value: unknown, path: string, errors: DndCustomContentI
   return optionalEnum(value, path, allowedAbilities, errors);
 }
 
+// The same terms the dice roller reads: dice, numbers and references to a sheet.
+const formulaTerm = "(?:\\d*d(?:\\d+|%)[a-z0-9!]*|\\d+|@[a-z][\\w.]*)";
+const rollable = new RegExp("^[+-]?" + formulaTerm + "(?:[+-]" + formulaTerm + ")*$", "i");
+
 function optionalFormula(value: unknown, path: string, errors: DndCustomContentIssue[]): string | undefined {
   const formula = optionalText(value, path, 160, errors);
   if (!formula) return undefined;
-  if (!/^[0-9dD+\-*/() @._a-zA-Z]+$/.test(formula)) errors.push({ path, code: "invalid_formula", message: `${path} contains unsupported formula characters.` });
+  if (!rollable.test(formula.replace(/\s+/g, ""))) errors.push({ path, code: "invalid_formula", message: `${path} must be dice and numbers, like 2d6+3.` });
   return formula;
 }

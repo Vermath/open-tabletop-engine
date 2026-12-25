@@ -1,5 +1,6 @@
 import { readDndHomebrewRoll } from "@open-tabletop/api-contracts/dnd-homebrew";
 import type { Actor, Item } from "@open-tabletop/core";
+import { featureLines, mechanicLines, poolLines } from "./dnd-mechanics-text.js";
 import { object, text } from "./dnd-homebrew-controls.js";
 
 type Fields = Record<string, unknown>;
@@ -29,7 +30,7 @@ export function DndHomebrewRules({ actor, items }: { actor: Actor; items: Item[]
   const definitions: Fields[] = [
     ...rows(actor.data.dnd5eCustomClasses), ...rows(actor.data.dnd5eCustomSubclasses),
     ...rows(actor.data.dnd5eHomebrew), ...rows(actor.data.dnd5eCustomFeats),
-    ...items.filter((row) => row.actorId === actor.id && (row.type === "item" || row.type === "spell"))
+    ...items.filter((row) => row.actorId === actor.id && (row.type === "item" || row.type === "spell") && !row.data.homebrewAbility)
       .map((row) => ({ name: row.name, id: row.id, type: row.type, data: row.data, provenance: row.data.compendiumProvenance })),
   ];
   const entries = definitions.filter((row) => text(row.name) && object(row.data).customContentKind === row.type &&
@@ -54,8 +55,11 @@ export function DndHomebrewRules({ actor, items }: { actor: Actor; items: Item[]
           return <div key={n}>
             <p><strong>{typeof feature.level === "number" ? "Level " + feature.level + " · " : ""}{text(feature.name)}</strong> {text(feature.description)}</p>
             {roll && <small>{roll.timing === "bonus" ? "bonus action" : roll.timing} · {roll.formula} {roll.damageType} {roll.effect}</small>}
+            {featureLines(feature).map((line, i) => <p key={i}><small>{line}</small></p>)}
           </div>;
         })}
+        {entry.type === "spell" && mechanicLines(data).map((line) => <p key={line}><small>{line}</small></p>)}
+        {poolLines(data.resources).map((line) => <p key={line}><small>{line}</small></p>)}
         {!!text(data.higherLevels) && <p>At higher levels · {text(data.higherLevels)}</p>}
         {!!text(data.manualAdjudication) && <p>Table ruling · {text(data.manualAdjudication)}</p>}
       </article>;

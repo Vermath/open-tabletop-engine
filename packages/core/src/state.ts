@@ -27,6 +27,11 @@ export function emptyState(): EngineState {
     actors: [],
     calculationOverrides: [],
     characterPlans: [],
+    rulebooks: [],
+    rulebookEntries: [],
+    bookReadings: [],
+    bookReadingPages: [],
+    bookReadingEntries: [],
     characterTransfers: [],
     items: [],
     dndRulesMutations: [],
@@ -347,6 +352,12 @@ export function makeArchive(state: EngineState, campaignId: string): CampaignArc
     calculationOverrides: state.calculationOverrides.filter((item) => item.campaignId === campaignId),
     // Active proposals and private feedback stay with their original seats.
     characterPlans: [],
+    // A saved book stays on its server. The entries a campaign uses are library items.
+    rulebooks: [],
+    rulebookEntries: [],
+    bookReadings: [],
+    bookReadingPages: [],
+    bookReadingEntries: [],
     characterTransfers: state.characterTransfers.filter((item) => item.campaignId === campaignId),
     items: state.items.filter((item) => item.campaignId === campaignId),
     dndRulesMutations: state.dndRulesMutations.filter((item) => item.campaignId === campaignId),
@@ -369,7 +380,7 @@ export function makeArchive(state: EngineState, campaignId: string): CampaignArc
     combatZones: [],
     opportunityAttacks: [],
     // Rules travel as paused drafts. An import must never run an action as the source GM.
-    tableRules: state.tableRules.filter((row) => row.campaignId === campaignId).map((row) => ({
+    tableRules: state.tableRules.filter((row) => row.campaignId === campaignId).map(({ featureUses: _uses, ...row }) => ({
       ...row, paused: true, pending: [], history: [], receipts: [],
       rules: row.rules.map(({ authorization: _authorization, ...rule }) => rule),
     })),

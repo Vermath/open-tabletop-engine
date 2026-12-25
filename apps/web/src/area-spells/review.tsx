@@ -125,7 +125,7 @@ export function SpellReview(props: Props) {
         {review.components ? "the first damage type above" : "the first damaging roll"}. Include it in any manual total.</small>}
       {profile?.reminder && <small>{profile.reminder}</small>}
       {profile?.id === "moonbeam" && <small>Starts concentration. The GM tracks new saves under Areas. The beam stays private until shared.</small>}
-      {profile?.zone && <small>{lingeringRules(profile.id)}</small>}
+      {profile?.zone && <small>{lingeringRules(profile)}</small>}
       {locked ? <>
         <p role="alert">{review.manualReason ?? "The map, caster, spell or targets changed. Cancel this request and aim again."}</p>
         <button className="ghost-button" type="button" disabled={busy} onClick={() => send({ action: "cancel", ...version })}>Cancel spell</button>

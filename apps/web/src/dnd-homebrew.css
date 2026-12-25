@@ -15,19 +15,23 @@
 
 .homebrew-workshop,
 .homebrew-feature,
+.rulebooks,
 .homebrew-options {
   display: grid;
   gap: 8px;
 }
 
 .homebrew-workshop,
+.rulebooks,
 .homebrew-feature {
   padding: 10px;
   border-radius: var(--radius-s);
   background: color-mix(in srgb, var(--brass) 6%, transparent);
 }
 
-.homebrew-workshop h4 {
+.homebrew-workshop h4,
+.rulebooks h4,
+.rulebooks > p {
   margin: 0;
 }
 
@@ -51,4 +55,91 @@
 
 .homebrew-options .check-row:has(input:disabled:not(:checked)) {
   color: var(--muted);
+}
+
+.homebrew-part > summary {
+  cursor: pointer;
+  padding-block: 6px;
+}
+
+.homebrew-part > summary > small {
+  display: block;
+  color: var(--muted);
+}
+
+.homebrew-part-body {
+  display: grid;
+  gap: 8px;
+  padding-block-start: 6px;
+}
+
+.homebrew-part-body > button {
+  justify-self: start;
+}
+
+.rulebooks .operator-row {
+  display: grid;
+  gap: 8px;
+}
+
+.rulebooks .operator-row p {
+  margin: 2px 0 0;
+}
+
+.rulebooks .homebrew-options {
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.book-readings,
+.book-review,
+.book-entry > div {
+  display: grid;
+  gap: 8px;
+}
+
+.book-readings {
+  padding-block-start: 8px;
+  border-block-start: 1px solid var(--line);
+}
+
+.book-readings p,
+.book-readings ul,
+.book-review p {
+  margin: 0;
+}
+
+.book-readings ul {
+  padding-inline-start: 1.25em;
+}
+
+.book-readings progress {
+  inline-size: 100%;
+  accent-color: var(--brass);
+}
+
+.book-file {
+  justify-self: start;
+  cursor: pointer;
+}
+
+.book-file input {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  opacity: 0;
+}
+
+.book-file:focus-within {
+  outline: 2px solid var(--brass);
+  outline-offset: 2px;
+}
+
+.book-entry-note {
+  color: var(--brass);
+}
+
+.book-entry-row {
+  display: grid;
+  gap: 4px;
 }

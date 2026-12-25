@@ -1,7 +1,7 @@
 import type { Actor, Item } from "@open-tabletop/core";
 import { actorActionOptions, type ActorSheetQuickRoll } from "../actor-sheet-data.js";
 import { stringValue } from "../sheet-format.js";
-import { compareSpells, eligibleRitual, futureSpell, ownedSpell, spellActionVariants, spellDisplaySource, spellLevel, spellLevelLabel } from "./spells.js";
+import { compareSpells, eligibleRitual, futureSpell, ownedSpell, spellActionVariants, spellDisplaySource, isAbility, spellLevel, spellLevelLabel } from "./spells.js";
 
 export interface BookSpell {
   item: Item;
@@ -30,7 +30,7 @@ export function bookSpells(actor: Actor, items: Item[], quickRolls?: ActorSheetQ
     const ritual = actions.some(({ roll }) => eligibleRitual(actor, item, roll.metadata));
     const status = future ? "Unlocks at character level " + future
       : item.data.prepared === false ? (ritual ? "Ritual only" : "Unprepared")
-      : spellLevel(item) === 0 ? "Cantrip"
+      : isAbility(item) ? "Ability" : spellLevel(item) === 0 ? "Cantrip"
       : item.data.alwaysPrepared === true ? "Always prepared"
       : item.data.prepared === true ? "Prepared" : "Known";
     const source = spellDisplaySource(item);
@@ -38,7 +38,7 @@ export function bookSpells(actor: Actor, items: Item[], quickRolls?: ActorSheetQ
   });
 }
 
-export const filters = ["All spells", "Prepared", "Unprepared", "Rituals", "Concentration", "Cantrips"] as const;
+export const filters = ["All spells", "Prepared", "Unprepared", "Rituals", "Concentration", "Cantrips", "Abilities"] as const;
 export type SpellFilter = typeof filters[number];
 
 export function matchesSpell(row: BookSpell, filter: SpellFilter, search: string) {
@@ -47,7 +47,8 @@ export function matchesSpell(row: BookSpell, filter: SpellFilter, search: string
   if (filter === "Concentration" && item.data.concentration !== true) return false;
   if (filter === "Prepared" && (item.data.prepared !== true || row.future || spellLevel(item) === 0)) return false;
   if (filter === "Unprepared" && (item.data.prepared !== false || row.future)) return false;
-  if (filter === "Cantrips" && spellLevel(item) !== 0) return false;
+  if (filter === "Cantrips" && (spellLevel(item) !== 0 || isAbility(item))) return false;
+  if (filter === "Abilities" && !isAbility(item)) return false;
   const query = search.trim().toLocaleLowerCase();
   return !query || [item.name, spellLevelLabel(item), source, status, stringValue(item.data.school), stringValue(item.data.damageType)]
     .some((part) => part?.toLocaleLowerCase().includes(query));

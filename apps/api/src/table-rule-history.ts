@@ -1,3 +1,4 @@
+import { tableRuleHistoryLimit } from "@open-tabletop/api-contracts/table-rules";
 import type {
   RuleBinding, RuleRevisionPoint, StoredRuleReversal, StoredTableRuleEvent, TableRuleEvent,
 } from "@open-tabletop/api-contracts/table-rules";
@@ -152,28 +153,33 @@ function recoverCheckpoints(store: StateStore, campaignId: string, board: Stored
   }
 }
 
-export function reverseRuleEvent(runtime: RuleRuntime, member: CampaignMember, board: StoredTableRules,
-  eventId: string, command: "undo" | "replay") {
-  if (!canManageGameRules(runtime.store, member)) throw new TableRuleError("Only a GM with sheet access may reverse effects.", 403);
-  const entry = board.history.find((row) => row.id === eventId);
-  const receipt = entry?.reversal;
-  if (!entry || !receipt || receipt.next !== command) return ruleConflict("This action is unavailable. Check the latest history.");
+/** The caller has already decided who may do this. False means the sheets have moved on. */
+export function reverseReceipt(runtime: RuleRuntime, campaignId: string, board: StoredTableRules, receipt: StoredRuleReversal, command: "undo" | "replay"): boolean {
   const { store } = runtime;
-  const { campaignId } = member;
-  if (!canReverse(store, campaignId, receipt)) ruleConflict(missing);
+  if (!canReverse(store, campaignId, receipt)) return false;
   recoverCheckpoints(store, campaignId, board, command);
   const restored = receipt.returnPoint;
   const now = applyRuleChanges(runtime, campaignId, receipt, command === "undo" ? "before" : "after");
   if (restored) for (const { reversal: other } of board.history) {
     if (other?.next === command && other.expected) rebindRestored(other.expected, restored, now);
   }
+  return true;
+}
+
+export function reverseRuleEvent(runtime: RuleRuntime, member: CampaignMember, board: StoredTableRules,
+  eventId: string, command: "undo" | "replay") {
+  if (!canManageGameRules(runtime.store, member)) throw new TableRuleError("Only a GM with sheet access may reverse effects.", 403);
+  const entry = board.history.find((row) => row.id === eventId);
+  const receipt = entry?.reversal;
+  if (!entry || !receipt || receipt.next !== command) return ruleConflict("This action is unavailable. Check the latest history.");
+  if (!reverseReceipt(runtime, member.campaignId, board, receipt, command)) ruleConflict(missing);
   appendServerAuditLog(runtime.store, member.userId, { campaignId: member.campaignId, action: "tableRule.effects." + command,
     targetType: "table_rule", targetId: entry.ruleId, after: { eventId, count: receipt.actors.length } });
 }
 
 export function visibleRuleHistory(store: StateStore, member: CampaignMember, events: StoredTableRuleEvent[]): TableRuleEvent[] {
   const permitted = canManageGameRules(store, member);
-  return events.flatMap(({ game, reversal, ...entry }) => {
+  return events.slice(0, tableRuleHistoryLimit).flatMap(({ game, reversal, ...entry }) => {
     if (game && !permitted) return [];
     if (!reversal || !permitted) return [entry];
     const problem = canReverse(store, member.campaignId, reversal) ? undefined : missing;

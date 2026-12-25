@@ -2,6 +2,7 @@ import {
   type Campaign, type CampaignArchive, type CampaignArchiveSystemRequirement, type EngineState, makeArchive, nowIso,
   permissionsForRole, type Scene,
 } from "@open-tabletop/core";
+import type { StoredBookReading } from "@open-tabletop/api-contracts";
 import type { FastifyReply } from "fastify";
 import { countOptionalBy, recordFromRecord, recordKeys } from "./app-values.js";
 import { mergeArchive, stateForArchiveMerge } from "./archive-operations.js";
@@ -106,6 +107,7 @@ export function removeCampaignRecords(store: StateStore, campaignId: string): vo
   store.state.contentImports = store.state.contentImports.filter((item) => item.campaignId !== campaignId);
   store.state.fogPresets = store.state.fogPresets.filter((item) => item.campaignId !== campaignId);
   store.state.campaignWebhooks = store.state.campaignWebhooks.filter((item) => item.campaignId !== campaignId);
+  dropReadings(store, (row) => row.campaignId === campaignId);
   store.state.campaignWebhookDeliveries = store.state.campaignWebhookDeliveries.filter((item) => item.campaignId !== campaignId);
 }
 
@@ -219,4 +221,13 @@ export function sendTokenMoveBatchCommandFailure(reply: FastifyReply, failure: T
   if (failure.kind === "not_found") return notFound(reply, failure.message);
   if (failure.kind === "forbidden") return forbidden(reply, failure.message);
   return staleWriteConflict(reply, failure);
+}
+
+/** The text and the entries go away together, so nothing of the book stays behind. */
+export function dropReadings(store: StateStore, gone: (row: StoredBookReading) => boolean): void {
+  const ids = new Set(store.state.bookReadings.filter(gone).map((row) => row.id));
+  if (!ids.size) return;
+  store.state.bookReadings = store.state.bookReadings.filter((row) => !ids.has(row.id));
+  store.state.bookReadingPages = store.state.bookReadingPages.filter((row) => !ids.has(row.readingId));
+  store.state.bookReadingEntries = store.state.bookReadingEntries.filter((row) => !ids.has(row.readingId));
 }

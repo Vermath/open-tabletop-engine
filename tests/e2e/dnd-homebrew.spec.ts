@@ -88,3 +88,116 @@ test("a GM builds a homebrew hero whose player can use the authored feature", as
     await campaign.remove();
   }
 });
+
+test("a GM builds an ability that spends a resource and a feature that builds it", async ({ page: gm }) => {
+  test.setTimeout(90_000);
+  const title = "Fury " + randomUUID().slice(0, 8);
+  const campaign = await temporaryChat(gm, title);
+  try {
+    await gm.setViewportSize({ width: 1500, height: 960 });
+    await gm.goto(campaign.live);
+    await expectCurrentCampaign(gm, title);
+    await selectInspectorPanel(gm, "Compendium");
+    const builder = gm.locator("section.dnd-custom-content");
+    const form = builder.locator("form.custom-content-form");
+    await form.getByRole("combobox", { name: "Content type" }).selectOption("class");
+    await form.getByRole("button", { name: "Try example · Lockkeeper" }).click();
+
+    await form.getByRole("button", { name: "Add resource" }).click();
+    await form.getByRole("textbox", { name: "Resource 1 name" }).fill("Fury");
+    await form.getByRole("checkbox", { name: "Starts empty and builds up" }).check();
+    const feature = form.locator(".homebrew-feature").filter({ has: gm.getByRole("textbox", { name: "Feature 1 name" }) });
+    await feature.locator("summary", { hasText: "Works by itself" }).click();
+    await feature.getByRole("button", { name: "Add an ability to use" }).click();
+    const ability = feature.getByRole("group", { name: "Feature 1 ability" });
+    await ability.getByRole("combobox", { name: "Saving throw" }).selectOption("dexterity");
+    await ability.getByRole("textbox", { name: "Damage dice", exact: true }).fill("2d6");
+    await ability.getByRole("combobox", { name: "Damage type", exact: true }).selectOption("slashing");
+    await ability.locator("summary", { hasText: "What it does by itself" }).click();
+    await ability.getByRole("combobox", { name: "Area" }).selectOption("emanation");
+    await ability.getByRole("spinbutton", { name: "Radius (feet)" }).fill("10");
+    await ability.getByRole("combobox", { name: "Who it reaches" }).selectOption("enemies");
+    await ability.getByRole("combobox", { name: "Costs", exact: true }).selectOption("fury");
+    await ability.getByRole("spinbutton", { name: "Costs (points)" }).fill("2");
+    await feature.getByRole("button", { name: "Add something that happens by itself" }).click();
+    await expect(feature.getByRole("group", { name: "Feature 1 trigger 1" })).toBeVisible();
+
+    await form.getByRole("button", { name: "Preview", exact: true }).click();
+    await expect(form.getByRole("article", { name: "Custom content preview" })).toContainText("Lockkeeper");
+    const create = gm.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/dnd/custom-content"));
+    await form.getByRole("button", { name: "Create reviewed content" }).click();
+    const response = await create;
+    expect(response.ok(), await response.text()).toBe(true);
+
+    // A saved entry opens with every part still in place.
+    await builder.getByRole("list", { name: "Campaign custom content" }).getByRole("button", { name: "Edit" }).first().click();
+    await expect(form.getByRole("textbox", { name: "Resource 1 name" })).toHaveValue("Fury");
+    await expect(feature.locator("summary", { hasText: "Works by itself" })).toContainText("Costs 2 fury");
+  } finally {
+    await campaign.remove();
+  }
+});
+
+test("a GM saves a book in one campaign, turns it on in another and brings it up to date", async ({ page: gm }) => {
+  test.setTimeout(120_000);
+  const title = "Library " + randomUUID().slice(0, 8);
+  const home = await temporaryChat(gm, title);
+  const away = await temporaryChat(gm, title + " away");
+  const open = async (campaign: typeof home, name: string) => {
+    await gm.goto(campaign.live);
+    await expectCurrentCampaign(gm, name);
+    await selectInspectorPanel(gm, "Compendium");
+  };
+  try {
+    await gm.setViewportSize({ width: 1500, height: 960 });
+    await open(home, title);
+    const builder = gm.locator("section.dnd-custom-content");
+    const form = builder.locator("form.custom-content-form");
+    const books = builder.getByRole("region", { name: "Books" });
+    for (const [kind, name] of [["class", "Lockkeeper"], ["spell", "River stone"]] as const) {
+      await form.getByRole("combobox", { name: "Content type" }).selectOption(kind);
+      await form.getByRole("button", { name: "Try example · " + name }).click();
+      await form.getByRole("button", { name: "Preview", exact: true }).click();
+      await form.getByRole("button", { name: "Create reviewed content" }).click();
+      await form.getByRole("button", { name: "New", exact: true }).click();
+    }
+    await books.getByRole("button", { name: "Save entries as a book" }).click();
+    await books.getByRole("textbox", { name: "Book name" }).fill(title);
+    await books.getByRole("button", { name: "Save book" }).click();
+    const book = books.getByRole("listitem", { name: title });
+    await expect(book).toContainText("1 class, 1 spell");
+    await expect(book).toContainText("On in this campaign");
+
+    await open(away, title + " away");
+    await expect(book).toContainText("Off in this campaign");
+    await book.getByRole("button", { name: "Turn on" }).click();
+    await expect(book).toContainText("On in this campaign");
+    const entries = builder.getByRole("list", { name: "Campaign custom content" });
+    await expect(entries.getByRole("listitem")).toHaveCount(2);
+
+    // Change the spell here, keep it in the book, then update the first table.
+    await entries.getByRole("listitem").filter({ hasText: "River stone" }).getByRole("button", { name: "Edit" }).click();
+    await form.getByRole("textbox", { name: "Damage formula" }).fill("5d6");
+    await form.getByRole("button", { name: "Preview", exact: true }).click();
+    await form.getByRole("button", { name: "Save reviewed update" }).click();
+    await expect(book).toContainText("1 changed here");
+    await book.getByRole("button", { name: "Save changes to book" }).click();
+    await expect(book).not.toContainText("changed here");
+    await open(home, title);
+    await book.getByRole("button", { name: "Update", exact: true }).click();
+    await expect(book.getByRole("button", { name: "Update", exact: true })).toHaveCount(0);
+    await entries.getByRole("listitem").filter({ hasText: "River stone" }).getByRole("button", { name: "Edit" }).click();
+    await expect(form.getByRole("textbox", { name: "Damage formula" })).toHaveValue("5d6");
+
+    await book.getByRole("button", { name: "Turn off" }).click();
+    await book.getByRole("group", { name: "Confirm for " + title }).getByRole("button", { name: "Turn off" }).click();
+    await expect(book).toContainText("Off in this campaign");
+    await expect(entries).toHaveCount(0);
+    await book.getByRole("button", { name: "Delete" }).click();
+    await book.getByRole("button", { name: "Delete book" }).click();
+    await expect(book).toHaveCount(0);
+  } finally {
+    await home.remove();
+    await away.remove();
+  }
+});

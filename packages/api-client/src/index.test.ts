@@ -2955,6 +2955,19 @@ describe("OpenTabletopClient", () => {
       }),
       client.systemCompendium(campaignId, systemId),
       client.dndCustomContent(campaignId),
+      client.bookReadings(campaignId),
+      client.bookReading(campaignId, "bkr_test"),
+      client.startBookReading(campaignId, { name: "Shadow book", pages: [{ page: 1, text: "Shadows bite." }] }, "reading-start-client"),
+      client.controlBookReading(campaignId, "bkr_test", { action: "pause" }, "reading-pause-client"),
+      client.deleteBookReading(campaignId, "bkr_test", "reading-delete-client"),
+      client.saveBookReading(campaignId, "bkr_test", { name: "Shadow book", leaveOut: [], expectedUpdatedAt: "2026-07-13T00:00:00.000Z" }, "reading-save-client"),
+      client.rulebooks(campaignId),
+      client.rulebook(campaignId, "rbk_test"),
+      client.createRulebook(campaignId, { name: "Shadow book", itemIds: [itemId], expectedUpdatedAt: "2026-07-13T00:00:00.000Z" }, "book-create-client"),
+      client.updateRulebook(campaignId, "rbk_test", { name: "Shadow book II", expectedUpdatedAt: "2026-07-13T00:00:00.000Z" }, "book-update-client"),
+      client.deleteRulebook(campaignId, "rbk_test", "2026-07-13T00:00:00.000Z", "book-delete-client"),
+      client.useRulebook(campaignId, "rbk_test", "2026-07-13T00:00:00.000Z", "book-use-client"),
+      client.stopUsingRulebook(campaignId, "rbk_test", "2026-07-13T00:00:00.000Z", "book-stop-client"),
       client.previewDndHomebrew(campaignId, homebrewGrant),
       client.applyDndHomebrew(campaignId, { ...homebrewGrant, reviewHash: "test" }, "reviewed-grant"),
       client.previewDndCustomContent(campaignId, customContentDraft),
@@ -3516,6 +3529,8 @@ function normalizeCall(call: string): string {
     .replace(worldRelationId, "{relationId}")
     .replace(calculationOverrideId, "{overrideId}")
     .replace(worldId, "{worldId}")
+    .replace("rbk_test", "{bookId}")
+    .replace("bkr_test", "{readingId}")
     .replace("push_client", "{subscriptionId}")
     .replace("review_client", "{reviewId}")
     .replace("preset_client", "{presetId}");

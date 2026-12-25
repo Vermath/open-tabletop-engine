@@ -24,6 +24,7 @@ import { isRecord } from "./route-input.js";
 import type { StateStore } from "./store.js";
 import { seatFloors } from "./scene-levels.js";
 import { projectSecretDoors } from "./secret-doors.js";
+import { rulebookStamp } from "./rulebook-stamp.js";
 
 export function canCampaign(store: StateStore, userId: string, campaignId: string, permission: PermissionName): boolean {
   return hasPermission({ userId, campaignId, permission, members: store.state.members, grants: store.state.permissionGrants });
@@ -168,6 +169,9 @@ export function visibleItemsForUser(store: StateStore, userId: string, campaignI
   const result: Item[] = [];
   for (const item of store.state.items) {
     if (item.campaignId !== campaignId || (item.actorId && !visibleActors.get(item.actorId))) continue;
+    // A whole book can be hundreds of entries. The Compendium and the builder
+    // fetch them when they open, so they never travel with every snapshot.
+    if (item.actorId === undefined && rulebookStamp(item.data)) continue;
     if (!canManage && isDndCustomLibraryItem(item)) continue;
     const marker = suppressionId(item);
     if (marker !== undefined && visibleSuppression.get(item.id) !== marker) continue;

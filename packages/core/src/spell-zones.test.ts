@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { areaSpellMap, areaSpellProfile } from "./area-spell-map.js";
 import { spellPatternPoint, spellPatternProblem } from "./area-spell-pattern.js";
+import { movementGeometry } from "./movement-geometry.js";
 import { pushedAway, spellPlacement } from "./spell-movement.js";
-import { alliedPieces, crossesZone, spellZoneRegion, stayingSpellProfile, sweptByZone, zoneTerrain } from "./spell-zones.js";
+import { alliedPieces, crossesZone, spellZoneRegion, stayingSpellProfile, sweptByZone, walkedScene, zoneTerrain } from "./spell-zones.js";
+import type { CustomSpellArea } from "@open-tabletop/api-contracts";
 import type { Scene, Token, VisionPoint } from "./types.js";
 
 const scene = { id: "map", gridType: "square", gridSize: 50, width: 1200, height: 800, walls: [], updatedAt: "" } as unknown as Scene;
@@ -96,6 +98,20 @@ describe("spells that stay", () => {
     expect(terrain.map(row => row.id)).toEqual(["a", "b"]);
     expect(terrain[0]!.points).toEqual([at(400, 200), at(600, 200), at(600, 400), at(400, 400)]);
     expect(terrain[1]!.points.length).toBeLessThanOrEqual(64);
+  });
+
+  it("slows the ground around a piece whose aura moves with it, but never that piece", () => {
+    const profile: CustomSpellArea = { shape: "emanation", length: 10, rule: { rounds: 10, concentration: true, triggers: ["end"], follows: "caster", terrain: true } };
+    const caster = token("caster", 475, 275);
+    const zones = [{ id: "aura", sceneId: "map", point: at(100, 100), spell: { id: "custom", custom: profile, anchorTokenId: "caster" } }];
+    // It is where the piece is, not where the spell was cast. Nobody learns where a hidden one stands.
+    expect(zoneTerrain(scene, zones)).toEqual([]);
+    const [region] = zoneTerrain(scene, zones, [caster]);
+    const xs = region!.points.map((point) => point.x);
+    expect([Math.min(...xs), Math.max(...xs)].map(Math.round)).toEqual([375, 625]);
+    const map = walkedScene({ ...scene, walls: [], width: 1000, height: 600 } as unknown as Scene, zones, [caster]);
+    const step = (id: string) => movementGeometry(map, token(id, 475, 275)).step(at(500, 300), at(550, 300))?.cost;
+    expect([step("caster"), step("other")]).toEqual([5, 10]);
   });
 });
 

@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import type { AiProvider, AiProviderEvent, AiProviderRequest } from "../../packages/ai-core/src/index.js";
 import { CodexAppServerProvider, LoopbackCodexTransport } from "../../packages/codex-app-server-provider/src/index.js";
+import { readTestBook } from "./book-reader-ai.js";
 import { registerApiRuntimeShutdown, startApiRuntime } from "../../apps/api/src/runtime.js";
 
 const controlledDelayMarker = "[e2e-provider-delay]";
@@ -15,6 +16,10 @@ class GatedE2eAiProvider implements AiProvider {
   }
 
   async *stream(input: AiProviderRequest): AsyncIterable<AiProviderEvent> {
+    if (input.surface === "book_reading") {
+      yield* readTestBook(input);
+      return;
+    }
     if (!input.messages.some((message) => message.content.includes(controlledDelayMarker))) {
       yield* this.delegate.stream(input);
       return;

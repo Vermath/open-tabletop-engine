@@ -5,6 +5,7 @@ export * from "./spell-zones.js";
 export * from "./spell-movement.js";
 export { checkFire, type FiringLine, type Mode as FiringMode, type Hit as FiringHit, type Ray as FiringRay } from "./firing-lines.js";
 export * from "./board-art.js";
+export * from "./character-file-systems.js";
 export * from "./character-portability.js";
 export * from "./ember-vault-layout.js";
 export * from "./encounter-staging.js";

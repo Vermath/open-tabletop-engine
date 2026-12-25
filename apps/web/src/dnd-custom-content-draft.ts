@@ -1,4 +1,5 @@
 import { dnd5eAbilities as abilityNames, dndCustomContentKinds, type DndCustomContentKind } from "@open-tabletop/api-contracts/domain-types";
+import { dndMechanicKeys } from "@open-tabletop/api-contracts/dnd-mechanics";
 import type { ContentImportLicense } from "@open-tabletop/core";
 import { plainBuilderText } from "./builder-device-draft.js";
 import { builderText, formatList, monsterSizes, only, parseList, parseNamedFeatures, unparsedLines } from "./dnd-builder-inputs.js";
@@ -51,10 +52,11 @@ export function defaultDndCustomContentDraft(kind: DndCustomContentKind): DndCus
     class: {
       description: "", hitDie: "d8", primaryAbilities: [], savingThrows: [], skillProficiencies: [], skillChoiceCount: 2,
       features: [], featLevels: [4, 8, 12, 16, 19], subclassSelectionLevel: 3,
-      multiclassPrerequisiteMode: "all", multiclassPrerequisites: [], spellcastingProgression: "none",
+      multiclassPrerequisiteMode: "all", multiclassPrerequisites: [], spellcastingProgression: "none", startingEquipment: [],
     },
     subclass: { description: "", parentClass: "", selectionLevel: 3, spellcastingProgression: "none", features: [] },
-    condition: { description: "", effects: [], stacking: "manual" }
+    condition: { description: "", effects: [], stacking: "manual" },
+    rule: { description: "" }
   };
   return { ...common, data: dataByKind[kind] };
 }
@@ -95,7 +97,24 @@ function fields(rules: Record<string, Check>): Check {
 const walk = fields({ walk: numeric });
 const maybeText = optional(builderText);
 const listOf = (item: Check, limit: number): Check => (value) => Array.isArray(value) && value.length <= limit && value.every(item);
+/** Rules pieces nest. Keep them as plain, bounded data and leave the rules check to the preview. */
+function pieces(value: unknown): boolean {
+  let left = 4_000;
+  const plain = (entry: unknown, depth: number): boolean => {
+    if (--left < 0 || depth > 12) return false;
+    if (entry === undefined || typeof entry === "boolean") return true;
+    if (typeof entry === "number") return numeric(entry);
+    if (typeof entry === "string") return builderText(entry);
+    if (Array.isArray(entry)) return entry.every((row) => plain(row, depth + 1));
+    return !!entry && typeof entry === "object" && Object.entries(entry).every(([key, row]) =>
+      /^[a-zA-Z][a-zA-Z0-9-]{0,39}$/.test(key) && !["constructor", "prototype"].includes(key) && plain(row, depth + 1));
+  };
+  return plain(value, 0);
+}
+const mechanics = Object.fromEntries([...dndMechanicKeys, "creature"].map((key) => [key, optional(pieces)]));
+const resources = optional(pieces);
 const named = {
+  ability: optional(pieces), passive: optional(pieces), triggers: optional(pieces),
   name: builderText, description: builderText,
   roll: optional(fields({
     formula: builderText, timing: choice(["action", "bonus", "reaction"]),
@@ -118,7 +137,7 @@ const dataRules: Record<DndCustomContentKind, Record<string, Check>> = {
     classes: builderText, components: fields({ verbal: flag, somatic: flag, material: maybeText }), ritual: flag,
     concentration: flag, damageFormula: maybeText, damageType: maybeText, healingFormula: maybeText,
     spellcastingAbility: casting, attackType: optional(choice(["melee", "ranged"])), saveAbility: optional(choice(abilityNames)),
-    saveSuccess: optional(choice(["half", "none"])), description: builderText, higherLevels: maybeText
+    saveSuccess: optional(choice(["half", "none"])), ...mechanics, description: builderText, higherLevels: maybeText
   },
   item: {
     category: choice(itemCategories), costGp: numeric, weightLb: numeric, properties: builderText, damageFormula: maybeText,
@@ -129,13 +148,13 @@ const dataRules: Record<DndCustomContentKind, Record<string, Check>> = {
     ability: optional(choice(["strength", "dexterity"])), range: maybeText
   },
   feat: {
-    category: choice(featCategories), repeatable: flag, prerequisites: builderText, benefits: visualRows(), description: builderText,
+    resources, category: choice(featCategories), repeatable: flag, prerequisites: builderText, benefits: visualRows(), description: builderText,
     abilityIncrease: optional(choice(abilityNames)), grantedSkill: maybeText, minimumLevel: optional(numeric)
   },
   species: {
     creatureType: builderText, sizeOptions: choiceList(choice(monsterSizes), 4),
     speed: fields({ walk: numeric, swim: optional(numeric), burrow: optional(numeric), fly: optional(numeric), climb: optional(numeric) }),
-    languages: builderText, traits: visualRows(), description: builderText
+    resources, languages: builderText, traits: visualRows(), description: builderText
   },
   background: {
     abilityScoreOptions: choiceList(choice(abilityNames), 3), skillProficiencies: choiceList(builderText, 2), originFeat: builderText, toolProficiency: maybeText,
@@ -144,18 +163,19 @@ const dataRules: Record<DndCustomContentKind, Record<string, Check>> = {
   class: {
     description: builderText, hitDie: choice(["d6", "d8", "d10", "d12"]),
     primaryAbilities: listOf(choice(abilityNames), 3), savingThrows: listOf(choice(abilityNames), 2),
-    skillProficiencies: listOf(builderText, 30), skillChoiceCount: numeric, features: visualRows(true),
+    skillProficiencies: listOf(builderText, 30), skillChoiceCount: numeric, resources, features: visualRows(true),
     featLevels: listOf(numeric, 20), subclassSelectionLevel: numeric, spellcastingProgression: choice(progressions),
     spellcastingAbility: casting, multiclassPrerequisiteMode: choice(["all", "any"]),
-    multiclassPrerequisites: listOf(fields({ ability: choice(abilityNames), minimum: numeric }), 6)
+    multiclassPrerequisites: listOf(fields({ ability: choice(abilityNames), minimum: numeric }), 6), startingEquipment: maybeText, startingGp: optional(numeric)
   },
   subclass: {
-    parentClass: builderText, selectionLevel: numeric, spellcastingProgression: choice(progressions), features: visualRows(true), description: builderText
+    parentClass: builderText, selectionLevel: numeric, spellcastingProgression: choice(progressions), resources, features: visualRows(true), description: builderText
   },
   condition: {
     stacking: choice(stackingRules), defaultDuration: maybeText, endSaveAbility: optional(choice(["", ...abilityNames])),
     effects: rows, description: builderText
-  }
+  },
+  rule: { topic: maybeText, description: builderText }
 };
 
 // Allow unfinished fields, but never accept server metadata or hidden inputs

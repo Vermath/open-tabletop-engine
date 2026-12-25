@@ -1,3 +1,4 @@
+import { dndMechanicKeys } from "@open-tabletop/api-contracts/dnd-mechanics";
 import { terrainSurfaces, type TokenPatchInput } from "@open-tabletop/api-contracts";
 import { validSceneMix } from "@open-tabletop/api-contracts/audio-cue";
 import {
@@ -681,7 +682,18 @@ export const DND_RAW_ITEM_MANAGED_DATA_ROOTS = new Set([
   "quantity", "prepared", "attuned", "charges", "uses", "chargeCost", "consumable", "requiresAttunement", "attunementRequirement",
   "cursed", "cursePersistsAfterRemovingShield", "cannotUnattune", "cannotVoluntarilyEndAttunement",
   "ammunition", "amountPerPurchase", "capacityAmmunition", "sellByBundle",
+  "customContentKind", "builderSchemaVersion", "homebrewAbility", "homebrewSource", "scalingClass", "creature", "controlledCreature", ...dndMechanicKeys,
 ]);
+
+/** What the owner of a campaign spell, ability or item may still change without the DM. */
+const ownedHomebrewDetails = new Set(["equipped", "notes", "sortOrder", "favorite"]);
+
+/** Rules on book and custom items belong to the DM. Nothing a player owns can
+ * gain, lose or change them, and an ordinary item can't be turned into one. */
+export function dndManagedItemRoots(current: Record<string, unknown>, next: Record<string, unknown>, changed: string[]): string[] {
+  const homebrew = [current, next].some((data) => data.customContentKind !== undefined || data.homebrewAbility !== undefined);
+  return changed.filter((root) => DND_RAW_ITEM_MANAGED_DATA_ROOTS.has(root) || (homebrew && !ownedHomebrewDetails.has(root)));
+}
 
 export function rawPatchManualOverrideReason(value: unknown): { ok: true; value?: string } | { ok: false; error: string } {
   if (value === undefined) return { ok: true };

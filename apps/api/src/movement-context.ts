@@ -8,9 +8,10 @@ export function movementContextForUser(store: StateStore, userId: string, scene:
   const { campaignId } = scene;
   const cache = createTokenVisibilityCache();
   const combat = store.state.combats.some((entry) => entry.campaignId === campaignId && entry.active);
+  const shown = visibleTokensForUser(store, userId, campaignId, { sceneId: scene.id }, cache);
   return {
     vision: canReadHiddenTokens(store, userId, campaignId) ? undefined : visionSnapshotForUser(store, userId, campaignId, scene, cache),
-    combatTokens: combat ? visibleTokensForUser(store, userId, campaignId, { sceneId: scene.id }, cache) : undefined,
-    terrain: zoneTerrain(scene, combatZonesForUser(store, campaignId, userId)),
+    combatTokens: combat ? shown : undefined,
+    terrain: zoneTerrain(scene, combatZonesForUser(store, campaignId, userId), shown),
   };
 }

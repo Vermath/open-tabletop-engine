@@ -7,13 +7,13 @@ import { CharacterCreatorScores, type ScoreRollError } from "./character-creator
 import type { CharacterChoices, CharacterPlan, CharacterPlanChoices } from "@open-tabletop/api-contracts/character-plans";
 import { planChoices, planDraft, planEditor, sendCharacterPlan, type CharacterPlanAccess, type PlanEditor } from "./character-plan.js";
 import { CharacterPlanInbox, CharacterPlanUnavailable, DownloadPlan, LoadPlan, PlanFeedback } from "./character-plan-panel.js";
-import { classPriorities, classSuggestions, suggestCharacter, suggestCharacterName, suggestScores } from "./character-recommendations.js";
+import { classPriorities, classSuggestion, classSuggestions, suggestCharacter, suggestCharacterName, suggestScores } from "./character-recommendations.js";
 import { initialScoreChoices, previewCreatorAbilityScores, scoreLabels, selectedScores, validDraftScores, validStandardAssignment, type ScoreChoices } from "./character-score-state.js";
 import { CharacterSheetPreview, type CharacterCreatorRulesPreview, type SheetIdentity } from "./character-sheet-preview.js";
 export type { CharacterCreatorRulesPreview } from "./character-sheet-preview.js";
 export { previewCreatorAbilityScores, swapCreatorScore as swapCreatorStandardArrayScore, validStandardAssignment as validCreatorStandardArrayAssignment } from "./character-score-state.js";
 import {
-  Axe, BowArrow, ChevronLeft, ChevronRight, Flame, Hand, Leaf, Music, Orbit, ShieldCheck,
+  Axe, BookOpen, BowArrow, ChevronLeft, ChevronRight, Flame, Hand, Leaf, Music, Orbit, ShieldCheck,
   ShieldPlus, Shuffle, Swords, Trash2, UserPlus, VenetianMask, WandSparkles, X, type LucideIcon
 } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
@@ -30,8 +30,8 @@ import { t } from "./i18n.js";
 
 export type CharacterOriginsInfo = {
   standardArray?: { abilities: Dnd5eAbility[]; values: number[] };
-  backgrounds: Array<{ id: string; name: string; abilityScores: string[]; feat: string; skillProficiencies: string[]; toolProficiencies: string[]; startingGp: number }>;
-  species: Array<{ id: string; name: string; size: string; speed: number; traits: string[]; senses?: string[] }>;
+  backgrounds: Array<{ id: string; name: string; abilityScores: string[]; feat: string; skillProficiencies: string[]; toolProficiencies: string[]; startingGp: number; summary?: string }>;
+  species: Array<{ id: string; name: string; size: string; speed: number; traits: string[]; senses?: string[]; summary?: string }>;
   draconicAncestors: Array<{ id: string; name: string; damageType: "acid" | "cold" | "fire" | "lightning" | "poison" }>;
   giantAncestries: Array<{
     id: string;
@@ -100,6 +100,9 @@ export type CharacterOriginsInfo = {
   skills: Array<{ id: string; label: string; ability: string }>;
   originFeats: string[];
   spellcastingAbilities: string[];
+  /** Classes the GM added to this campaign, and where each campaign option is from. */
+  campaignTemplates?: CharacterTemplateInfo[];
+  campaignGuides?: Record<string, { from: string; text: Record<string, string> }>;
 };
 
 
@@ -795,8 +798,8 @@ const classIcons: Record<string, LucideIcon> = {
 };
 
 /** The best of the three spellcasting abilities for this class. */
-function castingAbility(templateId: string) {
-  return classPriorities(templateId).find((ability) => ["intelligence", "wisdom", "charisma"].includes(ability)) ?? "intelligence";
+function castingAbility(templateId: string, origins?: CharacterOriginsInfo) {
+  return classPriorities(templateId, origins).find((ability) => ["intelligence", "wisdom", "charisma"].includes(ability)) ?? "intelligence";
 }
 
 /** Earlier drafts name one of four pages. Skills, spells and gear shared the background page. */
@@ -837,17 +840,17 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
   const [templateId, setTemplateId] = useState(initialTemplateId);
   const [name, setName] = useState(initialInput?.name ?? "");
   const [ownerUserId, setOwnerUserId] = useState(editor ? editor.original?.userId ?? props.currentUserId : initialInput?.ownerUserId ?? props.currentUserId);
-  const [speciesId, setSpeciesId] = useState(initialInput?.speciesId ?? classSuggestions[initialTemplateId]?.species ?? "human");
+  const [speciesId, setSpeciesId] = useState(initialInput?.speciesId ?? classSuggestion(initialTemplateId, props.origins)?.species ?? "human");
   // Until someone picks these, they follow the class so the live sheet shows a sensible hero.
   const [picked, setPicked] = useState({ species: !!initialInput?.speciesId, background: !!initialInput?.backgroundId, scores: !!initialInput?.abilityScoreMethod });
-  const [backgroundId, setBackgroundId] = useState(initialInput?.backgroundId ?? classSuggestions[initialTemplateId]?.background ?? "soldier");
+  const [backgroundId, setBackgroundId] = useState(initialInput?.backgroundId ?? classSuggestion(initialTemplateId, props.origins)?.background ?? "soldier");
   const [spreadMode, setSpreadMode] = useState<"2-1" | "1-1-1">(initialAbilityIncreases.length === 3 ? "1-1-1" : "2-1");
   const [plusTwoChoice, setPlusTwoChoice] = useState(initialAbilityIncreases.find(([, value]) => value === 2)?.[0] ?? "");
   const [plusOneChoice, setPlusOneChoice] = useState(initialAbilityIncreases.find(([, value]) => value === 1)?.[0] ?? "");
   const [scoreMethod, setScoreMethod] = useState<Dnd5eAbilityScoreMethod>(initialInput?.abilityScoreMethod ?? "standard-array");
   const [scoreChoices, setScoreChoices] = useState(() => {
     const choices = initialScoreChoices(initialInput, storedDraft?.scoreChoices);
-    return initialInput?.abilityScoreMethod ? choices : { ...choices, "standard-array": suggestScores(initialTemplateId) };
+    return initialInput?.abilityScoreMethod ? choices : { ...choices, "standard-array": suggestScores(initialTemplateId, undefined, props.origins) };
   });
   const standardArrayAssignment = scoreChoices["standard-array"];
   const [rolling, setRolling] = useState(false);
@@ -869,7 +872,7 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
   const [elfCantrip, setElfCantrip] = useState(initialInput?.elfCantrip ?? "prestidigitation");
   const [gnomeLineage, setGnomeLineage] = useState(initialInput?.gnomeLineage ?? "forest-gnome");
   const [tieflingLegacy, setTieflingLegacy] = useState(initialInput?.tieflingLegacy ?? "infernal");
-  const [spellAbility, setSpellAbility] = useState(initialInput?.speciesSpellcastingAbility ?? castingAbility(initialTemplateId));
+  const [spellAbility, setSpellAbility] = useState(initialInput?.speciesSpellcastingAbility ?? castingAbility(initialTemplateId, props.origins));
   const [classEquipmentPackageChoice, setClassEquipmentPackageChoice] = useState(initialInput?.classEquipmentPackageId ?? "");
   const [backgroundEquipmentPackageChoice, setBackgroundEquipmentPackageChoice] = useState(initialInput?.backgroundEquipmentPackageId ?? "");
   const [classEquipmentChoiceValues, setClassEquipmentChoiceValues] = useState<Record<string, string>>(initialInput?.classEquipmentChoices ?? {});
@@ -882,10 +885,10 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
   const [wizardSpellbookChoices, setWizardSpellbookChoices] = useState<string[]>(initialInput?.wizardSpellbookChoices ?? []);
   const [backgroundMagicInitiateCantrips, setBackgroundMagicInitiateCantrips] = useState<string[]>(initialInput?.backgroundMagicInitiateCantrips ?? []);
   const [backgroundMagicInitiateSpell, setBackgroundMagicInitiateSpell] = useState(initialInput?.backgroundMagicInitiateSpell ?? "");
-  const [backgroundMagicInitiateAbility, setBackgroundMagicInitiateAbility] = useState(initialInput?.backgroundMagicInitiateAbility ?? castingAbility(initialTemplateId));
+  const [backgroundMagicInitiateAbility, setBackgroundMagicInitiateAbility] = useState(initialInput?.backgroundMagicInitiateAbility ?? castingAbility(initialTemplateId, props.origins));
   const [originFeatMagicInitiateCantrips, setOriginFeatMagicInitiateCantrips] = useState<string[]>(initialInput?.originFeatMagicInitiateCantrips ?? []);
   const [originFeatMagicInitiateSpell, setOriginFeatMagicInitiateSpell] = useState(initialInput?.originFeatMagicInitiateSpell ?? "");
-  const [originFeatMagicInitiateAbility, setOriginFeatMagicInitiateAbility] = useState(initialInput?.originFeatMagicInitiateAbility ?? castingAbility(initialTemplateId));
+  const [originFeatMagicInitiateAbility, setOriginFeatMagicInitiateAbility] = useState(initialInput?.originFeatMagicInitiateAbility ?? castingAbility(initialTemplateId, props.origins));
   const [skilledProficiencyChoices, setSkilledProficiencyChoices] = useState<string[]>(initialInput?.skilledProficiencyChoices ?? []);
   const [fightingStyle, setFightingStyle] = useState(initialInput?.fightingStyle ?? "defense");
   const [divineOrder, setDivineOrder] = useState(initialInput?.divineOrder ?? "protector");
@@ -957,7 +960,7 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
     ? backgroundToolProficiencyChoice
     : "";
   const spreadAbilities = background?.abilityScores ?? [];
-  const spreadPriority = classPriorities(templateId).filter((ability) => spreadAbilities.includes(ability));
+  const spreadPriority = classPriorities(templateId, origins).filter((ability) => spreadAbilities.includes(ability));
   const plusTwo = spreadAbilities.includes(plusTwoChoice) ? plusTwoChoice : spreadPriority[0] ?? "";
   const plusOneFallback = spreadPriority.find((ability) => ability !== plusTwo) ?? "";
   const plusOne = spreadAbilities.includes(plusOneChoice) && plusOneChoice !== plusTwo ? plusOneChoice : plusOneFallback;
@@ -1032,6 +1035,8 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
   const languageLabels = ["common", ...originLanguageChoices, ...(classLanguageChoice?.fixedLanguageIds ?? []), ...classLanguageChoices].map(languageLabel);
   const templateData = template?.data ?? {};
   const strings = (value: unknown) => Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+  const fromBook = (id: string) => origins?.campaignGuides?.[id]?.from;
+  const guideText = (id: string, name: string) => origins?.campaignGuides?.[id]?.text[name];
   const classData = {
     hitDie: (templateData.hitDice as { size?: string } | undefined)?.size, saves: strings(templateData.saveProficiencies), features: strings(templateData.features)
   };
@@ -1189,17 +1194,17 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
     setRogueExpertiseChoices([]);
     setPactTomeCantripChoices([]);
     setPactTomeRitualChoices([]);
-    const suggested = classSuggestions[id];
+    const suggested = classSuggestion(id, origins);
     if (!origins || !suggested) return;
     if (!picked.species && origins.species.some((row) => row.id === suggested.species)) {
       setSpeciesId(suggested.species);
-      setSpellAbility(castingAbility(id));
+      setSpellAbility(castingAbility(id, origins));
     }
     if (!picked.background && suggested.background !== backgroundId && origins.backgrounds.some((row) => row.id === suggested.background)) {
       pickBackground(suggested.background);
-      setBackgroundMagicInitiateAbility(castingAbility(id));
+      setBackgroundMagicInitiateAbility(castingAbility(id, origins));
     }
-    if (!picked.scores) setScoreChoices((current) => ({ ...current, "standard-array": suggestScores(id) }));
+    if (!picked.scores) setScoreChoices((current) => ({ ...current, "standard-array": suggestScores(id, undefined, origins) }));
   }
 
   const pickFrom = (set: Dispatch<SetStateAction<string[]>>, capacity: number) => (id: string, checked: boolean) =>
@@ -1215,7 +1220,7 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
     ...(planSendUnconfirmed && { planSendUnconfirmed: true as const }),
     ...(origins ? { scoreChoices } : {})
   };
-  const suggestion = origins && classSuggestions[templateId];
+  const suggestion = origins && classSuggestion(templateId, origins);
   const quickBuild = !!suggestion && stepName === "Class" && visited.length === 1;
   const validationIssues = validateCharacterCreatorInput({ template, origins, value: draftSnapshot.input });
   const owners = props.members.filter((member) => member.campaignId === props.campaignId && member.active);
@@ -1394,7 +1399,7 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
     setRollError(undefined);
     try {
       const scoreRoll = await props.onRollScores(key);
-      const abilityScores = suggestScores(templateId, scoreRoll.dice.map(rolledScore));
+      const abilityScores = suggestScores(templateId, scoreRoll.dice.map(rolledScore), origins);
       setScoreChoices(current => ({ ...current, pendingRollKey: undefined, rolled: { scoreRoll, abilityScores } }));
     } catch (reason) {
       // A new session or a removed Chat post can make this receipt unavailable.
@@ -1489,21 +1494,22 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
           </div>}
           {stepName === "Class" && <>
             <CreatorCards label={t("Class")} value={templateId} onChange={pickClass} options={props.templates.map((item) => {
-              const Icon = origins && classIcons[item.id];
+              const Icon = origins && (classIcons[item.id] ?? BookOpen);
               return {
                 id: item.id, name: item.name,
                 summary: origins && (classGuides[item.id]?.role ?? classSuggestions[item.id]?.approach) || item.summary,
+                tag: fromBook(item.id),
                 icon: Icon && <Icon aria-hidden="true" size={19} />
               };
             })} />
-            {origins && template && <CreatorGuide title={template.name} text={classSuggestions[templateId]?.approach ?? template.summary}
+            {origins && template && <CreatorGuide title={template.name} text={suggestion?.approach ?? template.summary}
               facts={[
                 [t("Hit Die"), classData.hitDie],
-                [t("Best abilities"), classPriorities(templateId).slice(0, 2).map((ability) => t(prettyOriginId(ability))).join(", ")],
+                [t("Best abilities"), classPriorities(templateId, origins).slice(0, 2).map((ability) => t(prettyOriginId(ability))).join(", ")],
                 [t("Saves"), classData.saves.map((ability) => t(prettyOriginId(ability))).join(", ")],
                 [t("Armor"), classGuides[templateId]?.wears]
               ]}
-              benefits={classData.features.map((feature) => ({ name: feature, summary: classGuides[templateId]?.features[feature] }))} />}
+              benefits={classData.features.map((feature) => ({ name: feature, summary: classGuides[templateId]?.features[feature] ?? guideText(templateId, feature) }))} />}
             {origins && templateId === "fighter" && <CreatorSection title={t("Fighting Style")}>
               <CreatorCards compact label={t("Fighting Style")} value={fightingStyle} options={origins.fightingStyles} onChange={setFightingStyle} />
             </CreatorSection>}
@@ -1520,12 +1526,12 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
           {stepName === "Species" && origins && <>
             <CreatorCards compact label={t("Species")} value={speciesId} onChange={(id) => { setSpeciesId(id); setPicked((current) => ({ ...current, species: true })); }}
               options={origins.species.map((item) => ({
-                id: item.id, name: item.name, summary: speciesGuides[item.id] ?? item.traits.slice(0, 3).join(", "),
-                tag: item.id === suggestion?.species ? t("Suits a {0}", template?.name) : undefined
+                id: item.id, name: item.name, summary: speciesGuides[item.id] ?? item.summary ?? item.traits.slice(0, 3).join(", "),
+                tag: item.id === suggestion?.species ? t("Suits a {0}", template?.name) : fromBook(item.id)
               }))} />
             {species && <CreatorGuide title={species.name}
               facts={[[t("Size"), species.size], [t("Speed"), `${species.speed} ft.`], [t("Senses"), species.senses?.join(", ")]]}
-              benefits={species.traits.map((trait) => ({ name: trait, summary: traitGuides[trait] }))} />}
+              benefits={species.traits.map((trait) => ({ name: trait, summary: guideText(speciesId, trait) ?? traitGuides[trait] }))} />}
             {speciesId === "dragonborn" && <CreatorSection title={t("Draconic ancestry")}
               help={selectedDraconicAncestor ? t("{0} sets Breath Weapon damage and {1} resistance.", selectedDraconicAncestor.name, prettyOriginId(selectedDraconicAncestor.damageType)) : t("Choose the dragon ancestor that sets Breath Weapon damage and resistance.")}>
               <CreatorCards compact label={t("Draconic ancestry")} value={draconicAncestry} onChange={setDraconicAncestry}
@@ -1563,8 +1569,8 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
           {stepName === "Background" && origins && <>
             <CreatorCards compact label={t("Background")} value={backgroundId} onChange={(id) => { pickBackground(id); setPicked((current) => ({ ...current, background: true })); }}
               options={origins.backgrounds.map((item) => ({
-                id: item.id, name: item.name, summary: backgroundGuides[item.id],
-                tag: item.id === suggestion?.background ? t("Suits a {0}", template?.name) : undefined
+                id: item.id, name: item.name, summary: backgroundGuides[item.id] ?? item.summary,
+                tag: item.id === suggestion?.background ? t("Suits a {0}", template?.name) : fromBook(item.id)
               }))} />
             {background && <CreatorGuide title={background.name}
               facts={[
@@ -1572,7 +1578,7 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
                 [t("Tools"), background.toolProficiencies.map(skillLabel).join(", ")],
                 [t("Raises"), background.abilityScores.map((ability) => t(prettyOriginId(ability))).join(", ")]
               ]}
-              benefits={[{ name: background.feat, summary: featGuides[background.feat] }]} />}
+              benefits={[{ name: background.feat, summary: guideText(backgroundId, background.feat) ?? featGuides[background.feat] }]} />}
           </>}
           {stepName === "Abilities" && origins && <>
             <CreatorSection title={t("Background increases · {0}", background?.name)} help={spreadMode === "1-1-1" ? t("+1 to {0}.", spreadAbilities.map((ability) => t(prettyOriginId(ability))).join(", ")) : undefined}>
@@ -1598,7 +1604,7 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
               </div>
             </CreatorSection>
             <CharacterCreatorScores
-              templateId={templateId} method={scoreMethod} choices={scoreChoices} increases={abilityScoreIncreases}
+              templateId={templateId} origins={origins} method={scoreMethod} choices={scoreChoices} increases={abilityScoreIncreases}
               onMethod={(method) => { setScoreMethod(method); setDraftTouched(true); }}
               onChange={(choices) => { setScoreChoices(choices); setPicked((current) => ({ ...current, scores: true })); setDraftTouched(true); }}
               onRoll={props.onRollScores && (() => void rollScores())} rolling={rolling} rollError={rollError}

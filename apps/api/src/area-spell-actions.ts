@@ -1,3 +1,4 @@
+import { readDndMechanics } from "@open-tabletop/api-contracts/dnd-mechanics";
 import type { AreaSpellImpact, AreaSpellSlot } from "@open-tabletop/api-contracts";
 import type { Actor, AreaSpellProfile, Combat, Item } from "@open-tabletop/core";
 import {
@@ -36,7 +37,7 @@ export function spellResourceOptions(slot: AreaSpellSlot) {
 /** The standard quick roll supplies the actual DC, class ability, upcasting,
  * preparation checks, slot pool, turn ledger and reaction availability. */
 export function spellAction(
-  store: StateStore, actor: Actor, items: Item[], item: Item, combat?: Combat, mode: "save" | "attack" | "darts" | "shield" | "effect" | "weapon" = "save",
+  store: StateStore, actor: Actor, items: Item[], item: Item, combat?: Combat, mode: "save" | "attack" | "darts" | "shield" | "effect" | "weapon" | "automatic" = "save",
 ) {
   const reaction = item.data.action === "reaction";
   const bonus = item.data.action === "bonus";
@@ -51,12 +52,15 @@ export function spellAction(
     throw new AreaSpellError("Choose an available spell on a living caster's sheet.");
   }
   const level = item.data.level;
+  // Holy Power, Focus and the like stand in for the slot.
+  const { resourceCost, resourceGain } = item.data.customContentKind === "spell" ? readDndMechanics(item.data, "data", () => {}) : {};
+  const pays = !!resourceCost || (!level && !!resourceGain);
   const grant = roll.metadata?.freeCastResource;
   const pact = dnd5eSrdPactLevel(actor);
   const purePact = pact && (dnd5eSrdActorClassLevels(actor).length === 1 ||
     !isRecord(actor.data.spellSlots) || !Object.keys(actor.data.spellSlots).length);
   const slots: AreaSpellSlot[] = [];
-  if (!level) slots.push(0);
+  if (!level || resourceCost) slots.push(0);
   else {
     if (!purePact) for (let i = level; i <= 9; i++) slots.push(i);
     if (pact && pact >= level) slots.push("pact");
@@ -68,12 +72,12 @@ export function spellAction(
     const formula = systemActionFormula(actor, items, rollId, options, context) ?? roll!.formula;
     // Counterspell preserves the slot, not a separate feature use. An
     // interrupted spell spends its Action without starting concentration.
-    const consumeResources = level > 0 && (completed || slot === "feature");
+    const consumeResources = pays ? completed : level > 0 && (completed || slot === "feature");
     // Calling the weapon up spends the slot. The attack that goes with it takes
     // the Bonus Action, like every later one. So the Bonus Action must still be
     // there, and an interrupted casting takes it because no attack will.
     const summons = mode === "weapon" && completed;
-    const spent = slot === "pact" ? pact! : slot === "feature" ? level : slot;
+    const spent = slot === "pact" ? pact! : slot === "feature" || resourceCost ? level : slot;
     if (summons) use(slot, now, false);
     const metadata = { ...roll!.metadata, ...(mode === "weapon" && { effectKind: undefined }), ...(summons && { concentration: true, duration: item.data.duration, castLevel: spent, activation: "free" }),
       ...(!completed && { concentration: false }) };
@@ -86,12 +90,19 @@ export function spellAction(
     }
     const cost = action.resourceConsumption[0];
     const expected = slot === "feature" ? "resource" : slot === "pact" ? "pactSlot" : "spellSlot";
-    if (consumeResources && (action.resourceConsumption.length !== 1 || cost?.type !== expected ||
+    if (pays) {
+      if (action.resourceConsumption.length !== (consumeResources && resourceCost ? 1 : 0) ||
+          (cost && (cost.type !== "resource" || cost.key !== resourceCost?.resource || cost.amount !== resourceCost.amount))) {
+        throw new AreaSpellError("Check the ability's cost and available resources on this sheet.");
+      }
+    } else if (consumeResources && (action.resourceConsumption.length !== 1 || cost?.type !== expected ||
         cost.amount !== 1 || (slot === "feature" && cost.key !== grant))) {
       throw new AreaSpellError("Check the spell cost and available resources on this sheet.");
     }
     const update = action.actorUpdates[0];
-    return { formula, level: spent, cost, actor: update ? { ...actor, data: update.after } : undefined };
+    const second = rolls.find(entry => entry.id === "spell-" + item.id + "-secondary-damage");
+    const secondary = second && (systemActionFormula(actor, items, second.id, options, context) ?? second.formula);
+    return { formula, secondary, level: spent, cost, actor: update ? { ...actor, data: update.after } : undefined };
   }
   function availableSlots(now: string) {
     return slots.filter(slot => {
