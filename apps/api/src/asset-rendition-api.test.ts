@@ -1,3 +1,4 @@
+import { Readable } from "node:stream";
 import type { AssetStorageRef, MapAsset } from "@open-tabletop/core";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
@@ -116,6 +117,73 @@ describe("asset thumbnail, compression, and deduplication API", () => {
       }
     } finally {
       await app.close();
+    }
+  });
+
+  it.each(["retry", "stream", "head", "buffer", "missing", "startup error", "read error"])("keeps both rendition attempts and original delivery semantics for %s", async (scenario) => {
+    const calls: string[] = [];
+    const content = Buffer.from("original body");
+    const thumbnail = Buffer.from("thumbnail body");
+    class InstrumentedStorage extends MemoryAssetStorage {
+      readonly streamMissIsFinal = scenario === "missing";
+      async stream(asset: MapAsset, length?: (bytes: number) => void) {
+        const key = asset.storage!.key;
+        calls.push(`stream ${key}`);
+        if (key === "tiny" || scenario === "buffer" || scenario === "missing") return undefined;
+        if (scenario === "startup error") throw new Error("Original could not be opened");
+        length?.(content.length);
+        if (scenario === "read error") return new Readable({ read() { this.destroy(new Error("Original could not be read")); } });
+        return Readable.from([content.subarray(0, 5), content.subarray(5)]);
+      }
+      override async read(asset: MapAsset) {
+        const key = asset.storage!.key;
+        calls.push(`read ${key}`);
+        return key === "full" ? content : scenario === "retry" ? thumbnail : undefined;
+      }
+    }
+    const store = new MemoryStateStore();
+    const asset: MapAsset = {
+      id: "asset_fallback", campaignId: "camp_demo", name: "map.png", mimeType: "image/png", sizeBytes: 1,
+      url: "/api/v1/assets/asset_fallback/blob", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+      storage: { provider: "local", key: "full" },
+      renditions: [{ kind: "thumbnail", mimeType: "image/webp", storage: { provider: "local", key: "tiny" },
+        sizeBytes: thumbnail.length, width: 20, height: 20, checksum: "sha256:thumbnail", createdAt: new Date().toISOString() }],
+    };
+    store.state.assets.push(asset);
+    const app = await buildApp({ store, assetStorage: new InstrumentedStorage() });
+    try {
+      const response = await app.inject({
+        method: scenario === "head" ? "HEAD" : "GET", url: `${asset.url}?variant=thumbnail&disposition=attachment`, headers: { "x-user-id": "usr_demo_gm" },
+      });
+      expect(calls).toEqual(["stream tiny", "read tiny",
+        ...(["retry", "head"].includes(scenario) ? [] : ["stream full"]),
+        ...(["buffer", "head"].includes(scenario) ? ["read full"] : [])]);
+      if (scenario.endsWith("error")) {
+        expect(response.statusCode).toBe(500);
+        expect(response.headers["cache-control"]).toBeUndefined();
+        expect(response.headers["x-otte-rendition-fallback"]).toBeUndefined();
+      } else if (scenario === "missing") {
+        expect(response.statusCode).toBe(404);
+        expect(response.headers["x-otte-rendition-fallback"]).toBe("original");
+      } else {
+        expect(response.statusCode).toBe(200);
+        if (scenario === "head") expect(response.rawPayload).toHaveLength(0);
+        else expect(response.rawPayload).toEqual(scenario === "retry" ? thumbnail : content);
+        expect(Number(response.headers["content-length"])).toBe(scenario === "retry" ? thumbnail.length : content.length);
+        expect(response.headers["x-otte-rendition-fallback"]).toBe(scenario === "retry" ? undefined : "original");
+        expect(response.headers["content-type"]).toBe(scenario === "retry" ? "image/webp" : "image/png");
+        expect(response.headers["content-disposition"]).toBe('attachment; filename="map.png"');
+      }
+    } finally {
+      await app.close();
+    }
+    const audit = store.state.auditLogs.filter((entry) => entry.targetId === asset.id && entry.action === "asset.delivery");
+    expect(audit).toHaveLength(scenario.endsWith("error") ? 0 : 1);
+    if (scenario === "missing") {
+      expect(audit[0]?.after).toMatchObject({ status: "missing_bytes", reason: "asset_file_not_found" });
+    } else if (!scenario.endsWith("error")) {
+      expect(audit[0]?.after).toMatchObject({ status: "served", bytes: scenario === "retry" ? thumbnail.length : content.length,
+        variant: "thumbnail", accessMode: "session", cacheControl: "private, max-age=60" });
     }
   });
 

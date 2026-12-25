@@ -11,7 +11,6 @@ import { createTimestamped, emptyState, hasPermission, isPointInsideVisionPolygo
 import { grantDnd5eSrdContinuations } from "@open-tabletop/system-sdk";
 import { describe, expect, it } from "vitest";
 import { assetStorageKey, LocalAssetStorage, type AssetStorage } from "./asset-storage.js";
-import { createManagedAssetSnapshot } from "./paired-storage-backup.js";
 import { buildApp as buildRawApp, type ImageAssetGenerationInput, type ImageAssetGenerator } from "./app.js";
 import type { CampaignWebhookTransport } from "./campaign-webhooks.js";
 import { createSrdGame, injectItemMutation, injectPreparedDndAction } from "./fixtures/srd-game.js";
@@ -174,7 +173,7 @@ function classifyMcpRouteSurface(method: string, path: string): { tools?: string
   if (path.includes("/assets/upload")) return { excluded: "binary_asset_upload" };
   if (path.includes("/assets/storage")) return { tools: ["read_asset"] };
   if (path.includes("/assets/") || path.includes("/campaigns/{campaignId}/assets")) {
-    if (path.endsWith("/blob") || path.endsWith("/delivery-url")) return { tools: ["read_asset"] };
+    if (path.endsWith("/blob") || path.endsWith("/delivery-url") || path.endsWith("/delivery-urls")) return { tools: ["read_asset"] };
     return method === "GET" ? { tools: ["read_asset"] } : { tools: ["create_proposal", "generate_map_asset", "generate_token_asset", "modify_asset_image"] };
   }
   if (path === "/api/v1/scenes/{sceneId}/edits" || path === "/api/v1/scenes/{sceneId}/undo") return { excluded: "scene_edit_undo" };
@@ -12256,6 +12255,7 @@ describe("api", () => {
       { method: "POST", url: "/api/v1/campaigns/camp_demo/assets/upload", headers: { "content-type": "image/png", "x-asset-name": "No Auth Upload.png" }, payload: Buffer.from("no-auth") },
       { method: "PATCH", url: "/api/v1/assets/asset_auth_matrix", payload: { name: "No Auth Asset Rename" } },
       { method: "POST", url: "/api/v1/assets/asset_auth_matrix/delivery-url", payload: { disposition: "inline" } },
+      { method: "POST", url: "/api/v1/campaigns/camp_demo/assets/delivery-urls", payload: { assetIds: ["asset_auth_matrix"] } },
       { method: "PATCH", url: "/api/v1/assets/asset_auth_matrix/lifecycle", payload: { status: "archived", reason: "missing auth" } },
       { method: "GET", url: "/api/v1/assets/asset_auth_matrix/blob" },
       { method: "GET", url: "/api/v1/scenes/scn_vault_entry" },
@@ -12730,6 +12730,7 @@ describe("api", () => {
       ["PATCH /api/v1/organization/session", "authenticated active-workspace switch"],
       ["POST /api/v1/campaigns", "authenticated campaign creation in active workspace"],
       ["POST /api/v1/assets/{assetId}/delivery-url", "read-permitted signed asset delivery"],
+      ["POST /api/v1/campaigns/{campaignId}/assets/delivery-urls", "read-permitted campaign asset delivery"],
       ["POST /api/v1/tokens/{tokenId}/target", "read-permitted personal targeting state"],
       ["POST /api/v1/scenes/{sceneId}/path-measurement", "read-permitted advisory path measurement"],
       ["POST /api/v1/handouts/{handoutId}/read", "read-permitted personal handout acknowledgement"],

@@ -38,7 +38,10 @@ export interface AssetStorage {
     options?: AssetStorageWriteOptions,
   ): Promise<AssetStorageRef>;
   read(asset: MapAsset): Promise<Buffer | undefined>;
-  stream?(asset: MapAsset): Promise<NodeJS.ReadableStream | undefined>;
+  /** If requested, report the length of the opened object, never the stored metadata. */
+  stream?(asset: MapAsset, length?: (bytes: number) => void): Promise<NodeJS.ReadableStream | undefined>;
+  /** A missing stream means the same thing as a missing read for this adapter. */
+  readonly streamMissIsFinal?: boolean;
   delete(asset: MapAsset): Promise<boolean>;
   healthCheck?(): Promise<{ ok: boolean; reason?: string }>;
 }
@@ -80,6 +83,7 @@ export function createAssetStorageForProvider(
 }
 
 export class LocalAssetStorage implements AssetStorage {
+  readonly streamMissIsFinal = true;
   readonly provider = "local" as const;
 
   constructor(private readonly uploadDir: string) {}
@@ -152,13 +156,23 @@ export class LocalAssetStorage implements AssetStorage {
     return readFileSync(filePath);
   }
 
-  async stream(asset: MapAsset): Promise<NodeJS.ReadableStream | undefined> {
+  async stream(asset: MapAsset, length?: (bytes: number) => void): Promise<NodeJS.ReadableStream | undefined> {
     const filePath = this.filePathForKey(
       asset.storage?.provider === "local"
         ? asset.storage.key
         : assetStorageKey(asset),
     );
     if (!existsSync(filePath)) return undefined;
+    if (length) {
+      const file = await open(filePath, "r");
+      try {
+        length((await file.stat()).size);
+        return file.createReadStream();
+      } catch (error) {
+        await file.close();
+        throw error;
+      }
+    }
     return createReadStream(filePath);
   }
 
@@ -232,6 +246,7 @@ export interface S3AssetStorageOptions {
 }
 
 export class S3AssetStorage implements AssetStorage {
+  readonly streamMissIsFinal = true;
   readonly provider = "s3" as const;
   private readonly client: S3Client;
   private ready?: Promise<void>;
@@ -318,7 +333,7 @@ export class S3AssetStorage implements AssetStorage {
     }
   }
 
-  async stream(asset: MapAsset): Promise<NodeJS.ReadableStream | undefined> {
+  async stream(asset: MapAsset, length?: (bytes: number) => void): Promise<NodeJS.ReadableStream | undefined> {
     const key = this.configuredStorageKey(asset);
     if (!key) return undefined;
     await this.ensureBucket();
@@ -326,7 +341,9 @@ export class S3AssetStorage implements AssetStorage {
       const object = await this.client.send(
         new GetObjectCommand({ Bucket: this.options.bucket, Key: key }),
       );
-      return object.Body ? (object.Body as NodeJS.ReadableStream) : undefined;
+      if (!object.Body) return undefined;
+      if (object.ContentLength !== undefined) length?.(object.ContentLength);
+      return object.Body as NodeJS.ReadableStream;
     } catch (error) {
       if (isS3NotFound(error)) return undefined;
       throw error;

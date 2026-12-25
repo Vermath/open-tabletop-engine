@@ -39,12 +39,6 @@ interface CampaignPermissionTemplate {
   grants: Array<{ role: UserRole; permissions: PermissionName[] }>;
 }
 
-const DEFAULT_WORKSPACE_SCENE_WIDTH = 1200;
-
-const DEFAULT_WORKSPACE_SCENE_HEIGHT = 800;
-
-const DEFAULT_WORKSPACE_GRID_SIZE = 50;
-
 const campaignPermissionTemplates: Record<CampaignPermissionTemplateId, CampaignPermissionTemplate> = { standard: { id: "standard", grants: [] }, player_authoring: { id: "player_authoring", grants: [{ role: "player", permissions: ["actor.create", "journal.create", "token.create"] }] }, ai_assisted: { id: "ai_assisted", grants: [{ role: "player", permissions: ["ai.use", "ai.proposeChanges"] }] }, assistant_ops: { id: "assistant_ops", grants: [{ role: "assistant_gm", permissions: ["chat.moderate", "plugin.install", "plugin.configure"] }] } };
 
 export interface OrganizationMemberCreateBody {

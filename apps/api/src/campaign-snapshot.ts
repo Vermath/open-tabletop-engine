@@ -6,6 +6,7 @@ import {
   nowIso, type OpportunityAttack, type PartyRollRequest, type Proposal, type RollableTable, type Scene, type Token,
   type VisionSnapshot, type World, type WorldRecord, type WorldRelation,
 } from "@open-tabletop/core";
+import { assetDeliveryBatchSize } from "@open-tabletop/api-contracts";
 import type { CharacterTemplate } from "@open-tabletop/system-sdk";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { summarizeAiUsage, visibleAiOperationalThreads } from "./ai-thread-summaries.js";
@@ -28,13 +29,14 @@ import { sortTimestampsDesc } from "./operation-summary.js";
 import { opportunitiesForUser } from "./opportunity-access.js";
 import { campaignMemberList } from "./organizations.js";
 import { partyRestForUser } from "./party-rest-scope.js";
-import { partyRollForUser } from "./party-roll-routes.js";
+import { partyRollsForUser } from "./party-roll-routes.js";
 import { pluginCampaignInfo } from "./plugin-catalog.js";
 import type { PluginRuntimeRegistry } from "./plugin-runtime.js";
 import { visibleProposalsForUser } from "./proposal-changes.js";
 import { isActiveUserId, memberSessionInfo, permissionsForUser, requireCampaignActiveOrganization, requireUser } from "./request-access.js";
 import { requireExpectedRevision, staleWriteConflict } from "./resource-revision.js";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
+import { campaignActorsById } from "./system-actor-access.js";
 import { visibleRollableTables } from "./rollable-tables.js";
 import { badRequest, conflict, forbidden, notFound } from "./route-errors.js";
 import { opaqueHeaderText } from "./route-input.js";
@@ -179,6 +181,7 @@ interface CampaignSnapshotResult {
 
 interface CampaignSnapshotBundled {
   mediaDelivery?: "session" | "signed";
+  mediaDeliveryBatchSize?: number;
   assetStorage?: Record<string, unknown>;
   audioTracks?: AudioTrack[];
   plugins?: ReturnType<typeof pluginCampaignInfo>[];
@@ -232,16 +235,27 @@ export function buildCampaignSnapshot(store: StateStore, userId: string, campaig
   const readableWorldRelations = canWorld ? store.state.worldRelations.filter((relation) => relation.campaignId === campaignId && (canManage || relation.visibility === "public") && readableWorldRecordIds.has(relation.sourceRecordId) && readableWorldRecordIds.has(relation.targetRecordId)) : [];
 
   const history = canChat ? visibleChatHistory(store, userId, campaignId) : undefined;
+  const overrides = canActor ? store.state.calculationOverrides.filter((entry) => entry.campaignId === campaignId) : [];
+  const overrideActors = campaignActorsById(store.state.actors, campaignId, new Set(overrides.map((entry) => entry.actorId)));
+  const sessions = store.state.campaignSessions.filter((session) => session.campaignId === campaignId && (canViewPrep || session.status === "live"));
+  const activeEncounterIds = new Set<string>();
+  if (!canViewPrep && sessions.length) {
+    for (const combat of store.state.combats) {
+      if (combat.campaignId === campaignId && combat.active && combat.encounterId !== undefined) activeEncounterIds.add(combat.encounterId);
+    }
+  }
 
   const systems = registeredSystemDetails(store, campaign);
   const activeSystemId = systems.find((system) => system.active)?.id ?? systems[0]?.id;
   const activeCombat = store.state.combats.find((combat) => combat.campaignId === campaignId && combat.active);
   const aiThreads = canAiOperations ? visibleAiOperationalThreads(store, userId, campaignId) : [];
   const aiThreadIds = new Set(aiThreads.map((thread) => thread.id));
+  const signedMedia = process.env.OTTE_ASSET_CDN_BASE_URL?.trim() || process.env.OTTE_PUBLIC_URL?.trim();
   const bundled: CampaignSnapshotBundled = {
     // Proxied clients can use their current cookie for media, even when the
     // API host is private. Explicit public or CDN delivery remains opt-in.
-    mediaDelivery: process.env.OTTE_ASSET_CDN_BASE_URL?.trim() || process.env.OTTE_PUBLIC_URL?.trim() ? "signed" : "session",
+    mediaDelivery: signedMedia ? "signed" : "session",
+    ...(signedMedia && canScene ? { mediaDeliveryBatchSize: assetDeliveryBatchSize } : {}),
     ...(canScene ? { assetStorage: canViewPrep ? campaignAssetStorageInfo(store, campaignId, options.assetStorage) : { campaignId, assetCount: readableAssets.length, activeAssetCount: readableAssets.filter((asset) => asset.lifecycle?.status !== "deleted").length, usedBytes: readableAssets.filter((asset) => asset.lifecycle?.status !== "deleted").reduce((total, asset) => total + assetStoredBytes(asset), 0), allBytes: readableAssets.reduce((total, asset) => total + assetStoredBytes(asset), 0), lifecycleCounts: countBy(readableAssets, (asset) => asset.lifecycle?.status ?? "active"), providerCounts: countBy(readableAssets, (asset) => asset.storage?.provider ?? "external"), largestAssets: [] } } : {}),
     ...(canReadCampaign
       ? {
@@ -266,12 +280,16 @@ export function buildCampaignSnapshot(store: StateStore, userId: string, campaig
     combatZones: combatZonesForUser(store, campaignId, userId),
     areaSpells: areaSpellsForUser(store, campaignId, userId, (source, viewer, table, token) => isTokenVisibleToUser(source, viewer, table, token, undefined, visibilityCache)),
     opportunityAttacks: opportunitiesForUser(store, campaignId, userId, (source, viewer, table, token) => isTokenVisibleToUser(source, viewer, table, token, undefined, visibilityCache)),
-    partyRollRequests: store.state.partyRollRequests.filter((entry) => entry.campaignId === campaignId).flatMap((entry) => partyRollForUser(store, userId, entry) ?? []),
+    partyRollRequests: partyRollsForUser(store, userId, campaignId),
     tableRules: tableRulesForUser(store, campaignId, userId),
     tokenFaceSets: tokenFaceSetsForUser(store, userId, campaignId, tokens),
     partyRest: partyRestForUser(store, campaignId, userId),
     tableTools: tableToolsForUser(store.state, campaignId, userId),
-    campaignSessions: store.state.campaignSessions.filter((session) => session.campaignId === campaignId && (canViewPrep || session.status === "live")).map((session) => (canViewPrep ? session : { ...session, agenda: "", notes: "", encounterIds: session.encounterIds.filter((encounterId) => store.state.combats.some((combat) => combat.active && combat.campaignId === campaignId && combat.encounterId === encounterId)), sceneIds: session.sceneIds.filter((sceneId) => scenes.some((scene) => scene.id === sceneId)) })),
+    campaignSessions: canViewPrep ? sessions : sessions.map((session) => ({
+      ...session, agenda: "", notes: "",
+      encounterIds: session.encounterIds.filter((id) => activeEncounterIds.has(id)),
+      sceneIds: session.sceneIds.filter((id) => campaignSceneIds.has(id)),
+    })),
     worlds: canWorld ? store.state.worlds.filter((world) => world.campaignId === campaignId) : [],
     worldRecords: readableWorldRecords,
     worldRelations: readableWorldRelations,
@@ -283,13 +301,10 @@ export function buildCampaignSnapshot(store: StateStore, userId: string, campaig
     fogPresets: canReveal ? store.state.fogPresets.filter((preset) => preset.campaignId === campaignId) : [],
     assets: readableAssets,
     actors: canActor ? store.state.actors.filter((actor) => actor.campaignId === campaignId).map((actor) => actorPayloadForUser(store, userId, actor)) : [],
-    calculationOverrides: canActor
-      ? store.state.calculationOverrides.filter((override) => {
-          if (override.campaignId !== campaignId) return false;
-          const actor = store.state.actors.find((candidate) => candidate.id === override.actorId && candidate.campaignId === campaignId);
-          return Boolean(actor && canReadActorPrivateData(store, userId, campaignId, actor));
-        })
-      : [],
+    calculationOverrides: overrides.filter((override) => {
+      const actor = overrideActors.get(override.actorId);
+      return Boolean(actor && canReadActorPrivateData(store, userId, campaignId, actor));
+    }),
     characterPlans: canActor ? characterPlansForReader(store, campaignId, userId) : [],
     characterTransfers: canActor ? characterTransfersForReader(store, userId, campaignId) : [],
     items: canActor ? visibleItemsForUser(store, userId, campaignId) : [],

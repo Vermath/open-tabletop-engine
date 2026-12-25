@@ -5,6 +5,8 @@ export const apiVersion = "v1";
 
 export const apiVersionHeader = "OpenTabletop-API-Version";
 
+export const assetDeliveryBatchSize = 64;
+
 export const campaignArchiveStreamContentType = "application/vnd.open-tabletop.ottx-stream";
 
 /** Stable generic-roll identifiers for the reviewed D&D Rage lifecycle. */

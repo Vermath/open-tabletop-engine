@@ -42,7 +42,7 @@ export type * from "./library-copy.js";
 export { campaignWebhookEventTypeValues } from "./openapi-helpers.js";
 export { routes } from "./routes.js";
 export {
-  apiContractPolicy, apiVersion, apiVersionHeader, campaignArchiveStreamContentType, type Dnd5eSrdRageActionKind,
+  apiContractPolicy, apiVersion, apiVersionHeader, assetDeliveryBatchSize, campaignArchiveStreamContentType, type Dnd5eSrdRageActionKind,
   dnd5eSrdRageActionRollIds,
 } from "./contract-policy.js";
 export { rollableTableLimits, tableResultKey, validResultLink, type RollableTableDraw, type LinkedTable } from "./rollable-table-draw.js";
@@ -327,6 +327,7 @@ function idempotencyPathIsEligible(path: string): boolean {
   if (
     path === "/api/v1/campaigns/{campaignId}/invites" ||
     path === "/api/v1/assets/{assetId}/delivery-url" ||
+    path === "/api/v1/campaigns/{campaignId}/assets/delivery-urls" ||
     path === "/api/v1/campaigns/{campaignId}/webhooks" ||
     path === "/api/v1/campaigns/{campaignId}/webhooks/{webhookId}/rotate-secret"
   )

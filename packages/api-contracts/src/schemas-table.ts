@@ -2,6 +2,7 @@ import {
   arrayOf, chatMessageBodySchema, dateTimeSchema, expectedTableSeatSchema, idSchema, idTimestampProperties, looseObjectSchema,
   macroInviteSchema, paginatedObjectOf, schemaRef, stringSchema,
 } from "./openapi-helpers.js";
+import { assetDeliveryBatchSize } from "./contract-policy.js";
 import { rollableTableLimits } from "./rollable-table-draw.js";
 
 export const tableSchemas = {
@@ -427,6 +428,31 @@ export const tableSchemas = {
     properties: {
       expiresInSeconds: { type: "integer", minimum: 1 },
       disposition: { type: "string", enum: ["inline", "attachment"] },
+    },
+  },
+  AssetDeliveryUrlsRequest: {
+    type: "object",
+    additionalProperties: false,
+    required: ["assetIds"],
+    properties: {
+      assetIds: { type: "array", items: idSchema, minItems: 1, maxItems: assetDeliveryBatchSize },
+      expiresInSeconds: { type: "integer", minimum: 1 },
+      disposition: { type: "string", enum: ["inline", "attachment"] },
+    },
+  },
+  AssetDeliveryUrlsResponse: {
+    type: "object",
+    additionalProperties: false,
+    required: ["links"],
+    properties: {
+      links: {
+        type: "array", maxItems: assetDeliveryBatchSize,
+        items: {
+          type: "object", additionalProperties: false,
+          required: ["assetId", "url"],
+          properties: { assetId: idSchema, url: stringSchema },
+        },
+      },
     },
   },
   AssetDeliveryUrlResponse: {

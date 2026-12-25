@@ -238,6 +238,15 @@ export const tableOperations: Record<string, Partial<OpenApiOperation>> = {
       ),
     },
   },
+  "POST /api/v1/campaigns/{campaignId}/assets/delivery-urls": {
+    requestBody: jsonRequestBody(schemaRef("AssetDeliveryUrlsRequest")),
+    responses: {
+      "200": jsonResponse(
+        "Unique readable assets in request order. Missing, unavailable and unreadable assets are omitted.",
+        schemaRef("AssetDeliveryUrlsResponse"),
+      ),
+    },
+  },
   "PATCH /api/v1/assets/{assetId}/lifecycle": {
     requestBody: jsonRequestBody(schemaRef("AssetLifecyclePatchRequest")),
     responses: {

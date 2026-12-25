@@ -1,7 +1,7 @@
 /** Campaign records, search, duplication and archives. */
 import {
   appendSceneActivationHistory, type AuditLog, type Campaign, type CampaignArchive, type CampaignPresence, createEvent,
-  createTimestamped, emptyState, type EngineEvent, type JournalEntry, makeArchive, nowIso, type Scene, type MapAsset,
+  createTimestamped, type EngineEvent, type JournalEntry, makeArchive, nowIso, type Scene, type MapAsset,
 } from "@open-tabletop/core";
 import { DND_5E_SRD_SYSTEM_ID } from "@open-tabletop/system-sdk";
 import type { FastifyInstance, FastifyReply } from "fastify";
@@ -58,7 +58,7 @@ import { canExportLinkedSceneContent } from "./scene-payloads.js";
 import type { TokenVisibilityCache } from "./scene-sight.js";
 import { appendServerAuditLog } from "./server-audit.js";
 import { boundCampaignSnapshotHistory } from "./snapshot-history.js";
-import { MemoryStateStore, type StateStore } from "./store.js";
+import type { StateStore } from "./store.js";
 import { hasSystemRuntimeCapability } from "./system-catalog.js";
 import { workerAuthorizationRequested } from "./worker-identity.js";
 import { authorizeWorkerDispatchRoute } from "./worker-route-access.js";

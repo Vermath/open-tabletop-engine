@@ -115,8 +115,6 @@ export function registerAdminAssetRoutes<TWorkerExecution>(
     requireServerAdmin,
     appendReadAudit,
     appendAudit,
-    workerAuthorizationRequested,
-    authorizeWorker,
     workerExecutionUserId,
     appendWorkerAudit,
   } = dependencies;

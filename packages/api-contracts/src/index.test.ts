@@ -1144,6 +1144,9 @@ describe("api contracts", () => {
       hasIdempotencyKey("post", "/api/v1/assets/{assetId}/delivery-url"),
     ).toBe(false);
     expect(
+      hasIdempotencyKey("post", "/api/v1/campaigns/{campaignId}/assets/delivery-urls"),
+    ).toBe(false);
+    expect(
       hasIdempotencyKey("post", "/api/v1/admin/users/{userId}/password-reset"),
     ).toBe(true);
   });

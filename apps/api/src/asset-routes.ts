@@ -1,4 +1,5 @@
 /** Campaign asset records, uploads and delivery. */
+import { pipeline, Transform } from "node:stream";
 import {
   createEvent, createTimestamped, type EngineEvent, isMapVideoMimeType, type MapAsset, nowIso, type Scene,
 } from "@open-tabletop/core";
@@ -49,6 +50,44 @@ export interface AssetRouteDependencies {
   assetReadAudit: ReturnType<typeof createAssetReadAudit>;
   hub: RealtimeHub;
   uploadDir: string;
+}
+
+type DeliveryOptions = { expiresInSeconds?: number; disposition?: "inline" | "attachment" };
+
+function canSignAsset(store: StateStore, userId: string, asset: MapAsset,
+  draft: ReturnType<typeof draftImageForReview>, readableIds?: ReadonlySet<string>): boolean {
+  return draft
+    ? proposalVisibleToUser(store.state, userId, asset.campaignId, permissionsForUser(store, userId, asset.campaignId), draft.proposal)
+    : canReadAssetRecord(store, userId, asset, readableIds);
+}
+
+// Unlike a direct variant hit, the original fallback was audited with the
+// actual body length. Keep that distinction even for stale size metadata.
+function meteredOriginal(source: NodeJS.ReadableStream, length: number | undefined, served: (bytes: number) => void): Transform {
+  let bytes = 0;
+  let recorded = false;
+  function record() {
+    if (recorded) return;
+    recorded = true;
+    served(bytes);
+  }
+  const body = new Transform({
+    transform(chunk: Buffer, _encoding, callback) {
+      bytes += chunk.length;
+      // A client may disconnect after receiving Content-Length bytes but
+      // before the upstream stream emits its end event.
+      if (bytes === length) record();
+      callback(null, chunk);
+    },
+    flush(callback) {
+      record();
+      callback();
+    },
+  });
+  // Fastify handles errors on the returned stream. Pipeline also closes the
+  // provider's stream when the client disconnects partway through the body.
+  pipeline(source, body, () => {});
+  return body;
 }
 
 export function registerAssetRoutes(
@@ -180,7 +219,7 @@ export function registerAssetRoutes(
     return asset;
   });
 
-  app.post<{ Params: { assetId: string }; Body: { expiresInSeconds?: number; disposition?: "inline" | "attachment" } }>("/api/v1/assets/:assetId/delivery-url", async (request, reply) => {
+  app.post<{ Params: { assetId: string }; Body: DeliveryOptions }>("/api/v1/assets/:assetId/delivery-url", async (request, reply) => {
     const body = request.body ?? {};
     const saved = store.state.assets.find((item) => item.id === request.params.assetId);
     const draft = saved ? undefined : draftImageForReview(store, request.params.assetId);
@@ -190,8 +229,7 @@ export function registerAssetRoutes(
     const allowed = requireCampaignPermission(store, reply, request.headers, asset.campaignId, "scene.read");
     if (allowed !== true) return allowed;
     const userId = currentUserId(store, request.headers)!;
-    const canRead = draft ? proposalVisibleToUser(store.state, userId, asset.campaignId, permissionsForUser(store, userId, asset.campaignId), draft.proposal) : canReadAssetRecord(store, userId, asset);
-    if (!canRead) return notFound(reply, "Asset not found");
+    if (!canSignAsset(store, userId, asset, draft)) return notFound(reply, "Asset not found");
     try {
       return signedAssetDelivery(asset, request.headers, body.expiresInSeconds, body.disposition);
     } catch (error) {
@@ -199,6 +237,41 @@ export function registerAssetRoutes(
       store.save();
       return reply.code(500).send({ error: "asset_signing_unavailable", message: errorMessage(error) });
     }
+  });
+
+  app.post<{ Params: { campaignId: string }; Body: DeliveryOptions & { assetIds: string[] } }>("/api/v1/campaigns/:campaignId/assets/delivery-urls", async (request, reply) => {
+    const { campaignId } = request.params;
+    const userId = requireUser(store, reply, request.headers);
+    if (typeof userId !== "string") return userId;
+    const allowed = requireCampaignPermissionForUser(store, reply, request.headers, userId, campaignId, "scene.read");
+    if (allowed !== true) return allowed;
+    const { assetIds, expiresInSeconds, disposition } = request.body;
+    const requested = new Set(assetIds);
+    // As with the single route, the first saved record takes precedence over
+    // any draft. Never share the seat's visibility set across requests.
+    const saved = new Map<string, MapAsset>();
+    for (const asset of store.state.assets) {
+      if (requested.has(asset.id) && !saved.has(asset.id)) saved.set(asset.id, asset);
+      if (saved.size === requested.size) break;
+    }
+    const readableIds = readableAssetIdsForUser(store, userId, campaignId);
+    const links: { assetId: string; url: string }[] = [];
+    let failed = false;
+    for (const assetId of requested) {
+      const draft = saved.has(assetId) ? undefined : draftImageForReview(store, assetId);
+      const asset = saved.get(assetId) ?? draft?.asset;
+      if (!asset || asset.campaignId !== campaignId || !isAssetDeliverable(asset)) continue;
+      if (!canSignAsset(store, userId, asset, draft, readableIds)) continue;
+      try {
+        const { url } = signedAssetDelivery(asset, request.headers, expiresInSeconds, disposition);
+        if (typeof url === "string") links.push({ assetId, url });
+      } catch (error) {
+        store.state.auditLogs.push(assetDeliveryAudit(asset, { status: "signing_failed", accessMode: "signed", reason: errorMessage(error) }));
+        failed = true;
+      }
+    }
+    if (failed) store.save();
+    return { links };
   });
 
   app.patch<{ Params: { assetId: string }; Body: { status?: "active" | "archived" | "deleted"; expiresAt?: string | null; reason?: string; expectedUpdatedAt?: string } }>("/api/v1/assets/:assetId/lifecycle", async (request, reply) => {
@@ -296,7 +369,31 @@ export function registerAssetRoutes(
     if (!body && requestedRendition && deliveryAsset !== asset && asset.storage) {
       deliveryAsset = asset;
       deliveryStorage = sourceStorageForAsset(asset, assetStorage, uploadDir);
-      body = await deliveryStorage.read(asset);
+      // Implicit HEAD historically reports the actual buffered size, even
+      // for an adapter that cannot supply the length before streaming.
+      let length: number | undefined;
+      const head = request.method === "HEAD";
+      const original = head ? undefined : await deliveryStorage.stream?.(asset, (size) => { length = size; });
+      if (original) {
+        const measured = meteredOriginal(original, length, (bytes) => assetReadAudit.record(asset, {
+          status: "served", accessMode: signedAccess ? "signed" : "session", bytes, cacheControl, variant: requestedRendition.kind,
+        }));
+        // Fastify stages stream headers on the response before the first
+        // byte. An opening error must not turn the error into a cache hit.
+        measured.once("error", () => {
+          if (reply.raw.headersSent) return;
+          for (const header of ["x-otte-rendition-fallback", "cache-control", "content-type", "content-length"]) {
+            reply.removeHeader(header);
+            reply.raw.removeHeader(header);
+          }
+        });
+        if (length !== undefined) reply.header("content-length", length);
+        return reply.header("x-otte-rendition-fallback", "original")
+          .header("content-type", asset.mimeType).header("cache-control", cacheControl).send(measured);
+      }
+      // Local and S3 already did the original lookup. Other adapters may
+      // support streaming for only some objects, or only support read().
+      if (head || !deliveryStorage.stream || !deliveryStorage.streamMissIsFinal) body = await deliveryStorage.read(asset);
       reply.header("x-otte-rendition-fallback", "original");
     }
     if (!body) {
