@@ -693,6 +693,8 @@ export interface SystemEncounterPlanResult {
 export interface CampaignSnapshotBundled {
   /** Same-origin clients can read session media directly from the table's blob routes. */
   mediaDelivery?: "session" | "signed";
+  /** Maximum IDs accepted by assetDeliveryUrls when the host advertises batch signing. */
+  mediaDeliveryBatchSize?: number;
   assetStorage?: Record<string, unknown>;
   audioTracks?: AudioTrack[];
   plugins?: PluginCampaignInfo[];
@@ -3954,6 +3956,18 @@ export class OpenTabletopClient {
     } = {},
   ): Promise<{ url: string; expiresAt: string }> {
     return this.post(routes.assetDeliveryUrl(assetId), input);
+  }
+
+  /** The response contains only the links this seat can use, in first-requested order. */
+  async assetDeliveryUrls(
+    campaignId: string,
+    input: {
+      assetIds: string[];
+      expiresInSeconds?: number;
+      disposition?: "inline" | "attachment";
+    },
+  ): Promise<{ links: { assetId: string; url: string }[] }> {
+    return this.post(routes.assetDeliveryUrls(campaignId), input);
   }
 
   async tokens(sceneId: string): Promise<Token[]> {

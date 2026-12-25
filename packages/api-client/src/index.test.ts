@@ -1655,6 +1655,21 @@ describe("OpenTabletopClient", () => {
     });
   });
 
+  it("requests a campaign's signed links in one call and preserves partial results", async () => {
+    const body = { assetIds: ["asset_image", "asset_private"], expiresInSeconds: 20, disposition: "inline" as const };
+    const result = { links: [{ assetId: "asset_image", url: "https://assets.test/visible" }] };
+    const client = new OpenTabletopClient("http://api.test", {
+      token: "ots_test",
+      fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
+        expect(new URL(input.toString()).pathname).toBe("/api/v1/campaigns/table%201/assets/delivery-urls");
+        expect(init?.method).toBe("POST");
+        expect(JSON.parse(String(init?.body))).toEqual(body);
+        return Response.json(result);
+      }) as typeof fetch,
+    });
+    expect(await client.assetDeliveryUrls("table 1", body)).toEqual(result);
+  });
+
   it("covers every public OpenAPI REST route or intentionally excludes it", async () => {
     const calls: string[] = [];
     const client = new OpenTabletopClient("http://api.test", {
@@ -2381,6 +2396,7 @@ describe("OpenTabletopClient", () => {
         "asset-lifecycle-client",
       ),
       client.assetDeliveryUrl(assetId),
+      client.assetDeliveryUrls(campaignId, { assetIds: [assetId] }),
       client.tokens(sceneId),
       client.createToken(
         sceneId,
