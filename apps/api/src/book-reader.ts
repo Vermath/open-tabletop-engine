@@ -61,6 +61,7 @@ export function bookPolicyProblem(store: StateStore, campaignId: string): string
   if (!policy.contextScopes.includes("gm_private")) return "The campaign’s AI settings don’t let the AI see GM material, and a book is GM material until you share it.";
 }
 
+const poolNames = (found: readonly BookFoundEntry[]) => [...new Set(found.flatMap((entry) => entry.pools ?? []))].slice(0, 60);
 const efforts: AiReasoningEffort[] = ["xhigh", "high", "medium", "low", "minimal", "none"];
 
 export function createBookReader(runtime: BookReaderRuntime) {
@@ -222,11 +223,16 @@ export function createBookReader(runtime: BookReaderRuntime) {
           const section = row.sections.find((entry) => entry.first === first && entry.last === last);
           if (!section) return;
           section.found = found ?? [];
-          if (found) delete section.skipped;
+          if (found || row.listed) delete section.skipped;
           else section.skipped = true;
         });
       });
       const known = mergeFoundEntries(reading(id)!.sections.flatMap((section) => section.found ?? []));
+      if (reading(id)!.listed) {
+        // The entries are known already. The look through the classes was for the names of their pools.
+        await commit(id, (row) => { row.pools = poolNames(known); row.mapped = true; });
+        return;
+      }
       const headings = bookHeadings(pages);
       const missed: BookFoundEntry[] = headings.length < 3 ? [] : await ask(
         [{ role: "user", content: bookSweepPrompt(headings, known.map((entry) => `${entry.name} (${entry.kind})`)) }], [], (answer) => readFoundEntries(answer, pages[0]!.page, pages.at(-1)!.page),
@@ -241,7 +247,7 @@ export function createBookReader(runtime: BookReaderRuntime) {
           if (here.has(entry.kind + ":" + bookNameKey(entry.name))) continue;
           store.state.bookReadingEntries.push(createTimestamped("bke", { ...entry, readingId: id, order: entry.pages[0]! * 1_000 + store.state.bookReadingEntries.length % 1_000, state: "waiting" as const, notes: [], byHand: [] }));
         }
-        row.pools = [...new Set(all.flatMap((entry) => entry.pools ?? []))].slice(0, 60);
+        row.pools = poolNames(all);
         row.mapped = true;
       });
     }
@@ -249,7 +255,7 @@ export function createBookReader(runtime: BookReaderRuntime) {
     async function build(batch: readonly StoredBookEntry[]) {
       const pools = bookPools(reading(id)!.pools);
       const wanted: BookPromptEntry[] = batch.map(({ kind, name, pages: own, parent }, index) => ({ ref: index + 1, kind, name, pages: own, ...(parent && { parent }) }));
-      const shown = pagesForEntries(batch, pages);
+      const shown = pagesForEntries(batch, pages, book.listed);
       const drafts = new Map<number, { draft: RulebookDraft; byHand: string[] }>();
       const missing = new Set<number>();
       const problems = new Map<number, string[]>();

@@ -307,6 +307,61 @@ export const systemOperations: Record<string, Partial<OpenApiOperation>> = {
       "409": jsonResponse("The campaign changed, or the AI is still reading", schemaRef("ErrorResponse")),
     },
   },
+  "GET /api/v1/campaigns/{campaignId}/dnd/beyond-copy": {
+    responses: {
+      "200": jsonResponse("What this GM copied from D&D Beyond, and how far a running copy is", schemaRef("BeyondCopyInfo")),
+      "403": jsonResponse("Campaign update permission denied", schemaRef("ErrorResponse")),
+    },
+  },
+  "POST /api/v1/campaigns/{campaignId}/dnd/beyond-copy": {
+    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    requestBody: jsonRequestBody(schemaRef("BeyondCopyStart")),
+    responses: {
+      "202": jsonResponse("Started copying the content this GM's D&D Beyond account can use. The sign-in stays in memory until the copy ends.", schemaRef("BeyondCopyInfo")),
+      "403": jsonResponse("Campaign update permission denied", schemaRef("ErrorResponse")),
+      "409": jsonResponse("A copy is already running", schemaRef("ErrorResponse")),
+    },
+  },
+  "DELETE /api/v1/campaigns/{campaignId}/dnd/beyond-copy": {
+    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    responses: {
+      "200": jsonResponse("Deleted the saved copy", schemaRef("BeyondCopyInfo")),
+      "404": jsonResponse("Nothing is saved yet", schemaRef("ErrorResponse")),
+      "409": jsonResponse("A copy is running", schemaRef("ErrorResponse")),
+    },
+  },
+  "DELETE /api/v1/campaigns/{campaignId}/dnd/beyond-copy/run": {
+    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    responses: {
+      "200": jsonResponse("No copy is running any more. The saved one is untouched.", schemaRef("BeyondCopyInfo")),
+      "403": jsonResponse("Campaign update permission denied", schemaRef("ErrorResponse")),
+    },
+  },
+  "GET /api/v1/campaigns/{campaignId}/dnd/beyond-copy/file": {
+    responses: {
+      "200": jsonResponse("The saved copy as one file", schemaRef("BeyondCopyFile")),
+      "404": jsonResponse("Nothing is saved yet", schemaRef("ErrorResponse")),
+    },
+  },
+  "POST /api/v1/campaigns/{campaignId}/dnd/beyond-copy/file": {
+    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    requestBody: jsonRequestBody(schemaRef("BeyondCopyFile")),
+    responses: {
+      "200": jsonResponse("Added the books of a saved file to this GM's copy. A large file can be sent in several parts.", schemaRef("BeyondCopyInfo")),
+      "400": jsonResponse("The file can't be used", schemaRef("ErrorResponse")),
+      "409": jsonResponse("A copy is running", schemaRef("ErrorResponse")),
+    },
+  },
+  "POST /api/v1/campaigns/{campaignId}/dnd/beyond-copy/readings": {
+    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    requestBody: jsonRequestBody(schemaRef("BeyondReadingStart")),
+    responses: {
+      "202": jsonResponse("The AI started building the chosen parts of a copied book", schemaRef("BookReadingInfo")),
+      "403": jsonResponse("Content or AI permission denied, or the campaign's AI settings rule it out", schemaRef("ErrorResponse")),
+      "404": jsonResponse("Book not found in the copy", schemaRef("ErrorResponse")),
+      "409": jsonResponse("Too many books are waiting already", schemaRef("ErrorResponse")),
+    },
+  },
   "GET /api/v1/campaigns/{campaignId}/dnd/custom-content": {
     responses: {
       "200": jsonResponse("Campaign D&D custom content editable by a GM or campaign editor", arrayOf(schemaRef("DndCustomContentResponse"))),

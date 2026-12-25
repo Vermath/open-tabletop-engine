@@ -451,6 +451,10 @@ export const routes = {
     `/api/v1/campaigns/${pathPart(campaignId)}/dnd/book-readings/${pathPart(readingId)}`,
   dndBookReadingBook: (campaignId: string, readingId: string) =>
     `/api/v1/campaigns/${pathPart(campaignId)}/dnd/book-readings/${pathPart(readingId)}/book`,
+  dndBeyondCopy: (campaignId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/dnd/beyond-copy`,
+  dndBeyondCopyRun: (campaignId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/dnd/beyond-copy/run`,
+  dndBeyondCopyFile: (campaignId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/dnd/beyond-copy/file`,
+  dndBeyondReadings: (campaignId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/dnd/beyond-copy/readings`,
   dndCustomContent: (campaignId: string) =>
     `/api/v1/campaigns/${pathPart(campaignId)}/dnd/custom-content`,
   dndHomebrewPreview: (campaignId: string) =>

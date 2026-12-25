@@ -10,6 +10,8 @@ import { registerDndHomebrewRoutes } from "./dnd-homebrew-routes.js";
 import { registerRulebookRoutes } from "./rulebook-routes.js";
 import { createBookReader } from "./book-reader.js";
 import { registerBookReadingRoutes } from "./book-reading-routes.js";
+import { createBeyondCopier } from "./beyond-copies.js";
+import { registerBeyondRoutes } from "./beyond-routes.js";
 import { registerCompendiumRoutes, registerCustomContentRoutes } from "./compendium-routes.js";
 import { campaignActorOwnerUserId } from "./system-actor-access.js";
 import { registerSystemRoutes, registerSystemInstallRoutes } from "./system-routes.js";
@@ -286,6 +288,8 @@ export interface BuildAppOptions {
   monsterBeatMs?: number;
   /** How long the book reader waits before it asks the AI again. */
   bookRetryMs?: number;
+  /** Stands in for D&D Beyond in tests. */
+  beyond?: { fetch: typeof fetch; pauseMs: number };
 }
 
 export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
@@ -696,8 +700,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   monsterPilot = createMonsterPilot({ app, store, broadcast, durableMutations, aiProvider, beatMs: options.monsterBeatMs });
   aiToolRuntime.runCombat = monsterPilot.runCombat;
   const bookReader = createBookReader({ app, store, durableMutations, aiProvider, retryMs: options.bookRetryMs });
+  const beyondCopier = createBeyondCopier({ app, store, durableMutations, ...options.beyond });
   app.addHook("onReady", async () => { monsterPilot?.resume(); bookReader.resume(); });
-  app.addHook("preClose", async () => { monsterPilot?.close(); bookReader.close(); });
+  app.addHook("preClose", async () => { monsterPilot?.close(); bookReader.close(); beyondCopier.close(); });
   app.addHook("preValidation", async (request, reply) => {
     if (request.method.toUpperCase() !== "POST" || (request.url.split("?")[0] ?? request.url) !== "/api/v1/auth/login") return;
     const decision = loginAttemptThrottle.consume({ account: loginThrottleAccount(request.body), network: authenticationClientIp(request) });
@@ -1676,6 +1681,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   registerDndHomebrewRoutes(app, contentRoutes);
   registerRulebookRoutes(app, contentRoutes);
   registerBookReadingRoutes(app, { ...contentRoutes, bookReader });
+  registerBeyondRoutes(app, { ...contentRoutes, bookReader, beyondCopier });
 
   registerActorCompendiumRoutes(app, contentRoutes);
   registerActorConditionRoutes(app, contentRoutes);

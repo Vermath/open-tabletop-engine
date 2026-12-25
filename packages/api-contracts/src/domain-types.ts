@@ -4134,6 +4134,9 @@ export interface EngineState {
   bookReadings: import("./book-readings.js").StoredBookReading[];
   bookReadingPages: import("./book-readings.js").StoredBookPage[];
   bookReadingEntries: import("./book-readings.js").StoredBookEntry[];
+  /** What a GM copied from their D&D Beyond account. One row per book. */
+  beyondCopies: import("./beyond-copy.js").StoredBeyondCopy[];
+  beyondBooks: import("./beyond-copy.js").StoredBeyondBook[];
   characterTransfers: CharacterTransfer[];
   items: Item[];
   dndRulesMutations: DndRulesMutation[];

@@ -1,3 +1,4 @@
+import type { DndCustomContentKind } from "@open-tabletop/api-contracts";
 import { dndSpellBoostSummary } from "@open-tabletop/api-contracts/dnd-spell-effects";
 import { ruleEventNames, ruleTargetNames, type GameRuleEvent, type RuleProgram, type RuleStep } from "@open-tabletop/api-contracts/table-rules";
 import { intervalNames } from "./table-rule-program.js";
@@ -85,4 +86,10 @@ export function poolLines(value: unknown): string[] {
     return pool.name + " · up to " + steps.map((step) => step.max + (steps.length > 1 ? " at level " + step.level : "")).join(", ") +
       (pool.startsEmpty ? " · starts empty" : pool.recovery === "none" ? "" : " · back on a " + pool.recovery + " rest");
   });
+}
+
+const plurals: Record<string, string> = { class: "classes", subclass: "subclasses", species: "species" };
+export function countText(counts: Partial<Record<DndCustomContentKind, number>>): string {
+  return Object.entries(counts).filter(([, count]) => count).map(([kind, count]) =>
+    count + " " + (count === 1 ? kind : plurals[kind] ?? kind + "s")).join(", ") || "Empty";
 }

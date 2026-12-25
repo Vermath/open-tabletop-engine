@@ -10,6 +10,7 @@ import type { DndWeaponTargetingInput } from "@open-tabletop/api-contracts";
 export type { DndWeaponTargetingInput } from "@open-tabletop/api-contracts";
 import type { AdvancementCantrips, AdvancementWizardBook, AdvancementSkillPool, AdvancementTraining, AdvancementTrainingSelection, CharacterProgression } from "@open-tabletop/api-contracts";
 import type { DndCustomContentKind, DndHomebrewApply, DndHomebrewInput, DndHomebrewPreview, DndHomebrewReceipt } from "@open-tabletop/api-contracts";
+import type { BeyondCopyFile, BeyondCopyInfo, BeyondCopyStart, BeyondReadingStart } from "@open-tabletop/api-contracts";
 import type { BookReadingCommand, BookReadingDetails, BookReadingInfo, BookReadingSave, BookReadingStart } from "@open-tabletop/api-contracts";
 export type {
   BookEntryState, BookReadingCommand, BookReadingDetails, BookReadingEntry, BookReadingInfo, BookReadingPage, BookReadingSave, BookReadingStart,
@@ -5464,6 +5465,38 @@ export class OpenTabletopClient {
   /** Save the reviewed entries as a book and turn it on in this campaign. */
   async saveBookReading(campaignId: string, readingId: string, input: BookReadingSave, idempotencyKey: string): Promise<RulebookCampaignReceipt> {
     return this.post(routes.dndBookReadingBook(campaignId, readingId), input, { "Idempotency-Key": idempotencyKey });
+  }
+
+  /** What this GM copied from their D&D Beyond account. */
+  async beyondCopy(campaignId: string): Promise<BeyondCopyInfo> {
+    return this.get(routes.dndBeyondCopy(campaignId));
+  }
+
+  /** Copies in the background, so ask for its progress afterwards. The cookie is used once and never saved. */
+  async startBeyondCopy(campaignId: string, input: BeyondCopyStart, idempotencyKey: string): Promise<BeyondCopyInfo> {
+    return this.post(routes.dndBeyondCopy(campaignId), input, { "Idempotency-Key": idempotencyKey });
+  }
+
+  /** Stop a running copy. The saved one stays as it is. */
+  async stopBeyondCopy(campaignId: string, idempotencyKey: string): Promise<BeyondCopyInfo> {
+    return this.delete(routes.dndBeyondCopyRun(campaignId), { "Idempotency-Key": idempotencyKey });
+  }
+
+  async deleteBeyondCopy(campaignId: string, idempotencyKey: string): Promise<BeyondCopyInfo> {
+    return this.delete(routes.dndBeyondCopy(campaignId), { "Idempotency-Key": idempotencyKey });
+  }
+
+  async beyondCopyFile(campaignId: string): Promise<BeyondCopyFile> {
+    return this.get(routes.dndBeyondCopyFile(campaignId));
+  }
+
+  async loadBeyondCopyFile(campaignId: string, input: BeyondCopyFile, idempotencyKey: string): Promise<BeyondCopyInfo> {
+    return this.post(routes.dndBeyondCopyFile(campaignId), input, { "Idempotency-Key": idempotencyKey });
+  }
+
+  /** Have the AI build parts of a copied book. Review it like any other reading. */
+  async startBeyondReading(campaignId: string, input: BeyondReadingStart, idempotencyKey: string): Promise<BookReadingInfo> {
+    return this.post(routes.dndBeyondReadings(campaignId), input, { "Idempotency-Key": idempotencyKey });
   }
 
   async rulebooks(campaignId: string): Promise<RulebookList> {

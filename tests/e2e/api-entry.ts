@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import type { AiProvider, AiProviderEvent, AiProviderRequest } from "../../packages/ai-core/src/index.js";
 import { CodexAppServerProvider, LoopbackCodexTransport } from "../../packages/codex-app-server-provider/src/index.js";
+import { beyondStandIn } from "../../apps/api/src/fixtures/beyond.js";
 import { readTestBook } from "./book-reader-ai.js";
 import { registerApiRuntimeShutdown, startApiRuntime } from "../../apps/api/src/runtime.js";
 
@@ -67,6 +68,7 @@ const runtime = await startApiRuntime({
   pluginRoot: process.env.OTTE_PLUGIN_DIR,
   bundledPluginRoot: process.env.OTTE_BUNDLED_PLUGIN_DIR,
   aiProvider,
+  beyond: { fetch: beyondStandIn().fetch, pauseMs: 20 },
   // The browser suite must never resolve or send campaign traffic to a real host.
   webhookTransport: {
     async validateTarget(url) {

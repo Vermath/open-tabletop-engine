@@ -246,7 +246,7 @@ function classifyMcpRouteSurface(method: string, path: string): { tools?: string
   if (path === "/api/v1/plugins" || path.includes("/campaigns/{campaignId}/plugins")) return method === "GET" ? { tools: ["read_plugins"] } : { excluded: "plugin_install_config_or_execution" };
   if (path.includes("/plugins/registry/sync") || path.includes("/plugins/install")) return { excluded: "plugin_install_config_or_execution" };
   if (path === "/api/v1/systems/install") return { excluded: "system_install_config" };
-  if (path.includes("/dnd/custom-content") || path.includes("/dnd/rulebooks") || path.includes("/dnd/book-readings") || path.includes("/dnd/monster-templates") || path.includes("/dnd/monster-bases") || path.includes("/dnd/monster-variants")) {
+  if (path.includes("/dnd/custom-content") || path.includes("/dnd/rulebooks") || path.includes("/dnd/book-readings") || path.includes("/dnd/beyond-copy") || path.includes("/dnd/monster-templates") || path.includes("/dnd/monster-bases") || path.includes("/dnd/monster-variants")) {
     return { excluded: "campaign_admin_content_authoring" };
   }
   if (path.includes("/dnd/inventory") || path.includes("/dnd/party-stash") || path.includes("/dnd/merchants") || path.includes("/dnd/loot")) {
@@ -12320,6 +12320,13 @@ describe("api", () => {
       { method: "PATCH", url: "/api/v1/campaigns/camp_demo/dnd/character-review-policy", headers: { "idempotency-key": "auth-matrix-character-review-policy" }, payload: { mode: "required", expectedCampaignUpdatedAt: "2020-01-01T00:00:00.000Z" } },
       { method: "POST", url: `/api/v1/campaigns/camp_demo/dnd/character-reviews/${authMatrixDndActor.id}/submit`, headers: { "idempotency-key": "auth-matrix-character-review-submit" }, payload: { expectedActorUpdatedAt: "2020-01-01T00:00:00.000Z", expectedItemUpdatedAt: {} } },
       { method: "POST", url: `/api/v1/campaigns/camp_demo/dnd/character-reviews/${authMatrixDndActor.id}/decision`, headers: { "idempotency-key": "auth-matrix-character-review-decision" }, payload: { action: "approve", expectedActorUpdatedAt: "2020-01-01T00:00:00.000Z", expectedFingerprint: "sha256:auth-matrix" } },
+      { method: "GET", url: "/api/v1/campaigns/camp_demo/dnd/beyond-copy" },
+      { method: "POST", url: "/api/v1/campaigns/camp_demo/dnd/beyond-copy", headers: { "idempotency-key": "auth-matrix-beyond-start" }, payload: { cookie: "no" } },
+      { method: "DELETE", url: "/api/v1/campaigns/camp_demo/dnd/beyond-copy", headers: { "idempotency-key": "auth-matrix-beyond-delete" } },
+      { method: "DELETE", url: "/api/v1/campaigns/camp_demo/dnd/beyond-copy/run", headers: { "idempotency-key": "auth-matrix-beyond-stop" } },
+      { method: "GET", url: "/api/v1/campaigns/camp_demo/dnd/beyond-copy/file" },
+      { method: "POST", url: "/api/v1/campaigns/camp_demo/dnd/beyond-copy/file", headers: { "idempotency-key": "auth-matrix-beyond-load" }, payload: { format: "open-tabletop-dndbeyond-copy", version: 1, copiedAt: "2020-01-01T00:00:00.000Z", names: "AA==", books: [] } },
+      { method: "POST", url: "/api/v1/campaigns/camp_demo/dnd/beyond-copy/readings", headers: { "idempotency-key": "auth-matrix-beyond-build" }, payload: { sourceId: 1, kinds: ["spell"] } },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/dnd/book-readings" },
       { method: "POST", url: "/api/v1/campaigns/camp_demo/dnd/book-readings", headers: { "idempotency-key": "auth-matrix-reading-start" }, payload: { name: "Auth Matrix", pages: [{ page: 1, text: "" }] } },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/dnd/book-readings/bkr_auth_matrix" },
@@ -12806,6 +12813,8 @@ describe("api", () => {
       ["GET /api/v1/campaigns/{campaignId}/archive-import-operations", "archive import recovery requires campaign update"],
       ["GET /api/v1/campaigns/{campaignId}/archive-import-operations/{operationId}/preview", "archive import recovery preview requires campaign update"],
       ["GET /api/v1/campaigns/{campaignId}/dnd/custom-content", "custom content authoring requires campaign update"],
+      ["GET /api/v1/campaigns/{campaignId}/dnd/beyond-copy", "a D&D Beyond copy requires campaign update"],
+      ["GET /api/v1/campaigns/{campaignId}/dnd/beyond-copy/file", "a D&D Beyond copy belongs to its GM"],
       ["GET /api/v1/campaigns/{campaignId}/dnd/book-readings", "books in progress require campaign update"],
       ["GET /api/v1/campaigns/{campaignId}/dnd/book-readings/{readingId}", "books in progress belong to their GM"],
       ["GET /api/v1/campaigns/{campaignId}/dnd/rulebooks", "saved books require campaign update"],
@@ -12862,6 +12871,7 @@ describe("api", () => {
     expect(missingPrivilegedReadCompanions).toEqual([]);
     const privilegedReadExpectedStatuses = new Map<string, number>([
       ["GET /api/v1/admin/jobs/{jobId}", 404],
+      ["GET /api/v1/campaigns/{campaignId}/dnd/beyond-copy/file", 404],
       ["GET /api/v1/campaigns/{campaignId}/webhooks/{webhookId}/deliveries", 404],
       ["GET /api/v1/campaigns/{campaignId}/archive-import-operations/{operationId}/preview", 404],
       ["GET /api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/rules-validation", 400]
@@ -13261,6 +13271,10 @@ describe("api", () => {
       ["POST /api/v1/ai/memory/{factId}/reject", 409],
       ["POST /api/v1/campaigns/{campaignId}/content-imports/preview", 400],
       ["POST /api/v1/campaigns/{campaignId}/dnd/custom-content/preview", 200],
+      ["POST /api/v1/campaigns/{campaignId}/dnd/beyond-copy", 400],
+      ["DELETE /api/v1/campaigns/{campaignId}/dnd/beyond-copy", 404],
+      ["POST /api/v1/campaigns/{campaignId}/dnd/beyond-copy/file", 400],
+      ["POST /api/v1/campaigns/{campaignId}/dnd/beyond-copy/readings", 404],
       ["POST /api/v1/campaigns/{campaignId}/dnd/book-readings", 400],
       ["POST /api/v1/campaigns/{campaignId}/dnd/book-readings/{readingId}", 409],
       ["POST /api/v1/campaigns/{campaignId}/dnd/book-readings/{readingId}/book", 409],

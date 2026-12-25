@@ -38,6 +38,8 @@ export interface BookReadingInfo extends Timestamps {
   phase: "finding" | "building" | "done";
   /** Why it stopped, in words for the GM. */
   problem?: string;
+  /** Built from a D&D Beyond copy, where the list of entries is known from the start. */
+  listed?: true;
   /** The problem goes away once the server's AI account is signed in. */
   needsSignIn?: true;
   sections: { done: number; total: number };
@@ -76,6 +78,7 @@ export interface StoredBookReading extends Timestamps {
   status: BookReadingInfo["status"];
   problem?: string;
   needsSignIn?: true;
+  listed?: true;
   /** Parts of the book to look through. `found` appears when one is done. */
   sections: Array<{ first: number; last: number; found?: BookFoundEntry[]; skipped?: true }>;
   /** Set once the sections are merged into entries. */
@@ -97,7 +100,7 @@ const kind = { type: "string", enum: dndCustomContentKinds };
 const name = { type: "string", minLength: 1, maxLength: 160, pattern: "\\S" };
 const info = {
   id, name: text, pageCount: count, status: { type: "string", enum: ["reading", "paused", "ready"] },
-  phase: { type: "string", enum: ["finding", "building", "done"] }, problem: text, needsSignIn: { type: "boolean" },
+  phase: { type: "string", enum: ["finding", "building", "done"] }, problem: text, needsSignIn: { type: "boolean" }, listed: { type: "boolean" },
   sections: { type: "object", additionalProperties: false, required: ["done", "total"], properties: { done: count, total: count } },
   skipped: arrayOf({ type: "object", additionalProperties: false, required: ["first", "last"], properties: { first: page, last: page } }),
   counts: { type: "object", additionalProperties: false, required: [...bookEntryStates], properties: Object.fromEntries(bookEntryStates.map((state) => [state, count])) },
