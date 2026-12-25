@@ -46,18 +46,63 @@ function recipientIdentity(store: StateStore, actor: Actor) {
   return { memberId: member.id, playerName, recipientVersion };
 }
 
-function currentPlayerCharacter(store: StateStore, campaignId: string, row: StoredPartyRollRequest["recipients"][number], userId: string): Actor | undefined {
+// Actor IDs can collide across owners in imported history. Each lookup
+// retains the first eligible actor for that exact pair in this campaign.
+type RequestedCharacters = Map<string, Map<string, Actor | undefined>>;
+
+function currentPlayerCharacter(
+  store: StateStore, campaignId: string, row: StoredPartyRollRequest["recipients"][number], userId: string,
+  characters?: RequestedCharacters,
+): Actor | undefined {
   if (row.userId !== userId || (row.memberId && seat(store, userId, campaignId)?.id !== row.memberId)) return undefined;
+  if (characters) return characters.get(row.actorId)?.get(userId);
   return store.state.actors.find((actor) => actor.id === row.actorId && actor.campaignId === campaignId
     && actor.ownerUserId === userId && eligibleCharacter(store, actor));
 }
 
 export function partyRollForUser(store: StateStore, userId: string, stored: StoredPartyRollRequest): PartyRollRequest | undefined {
-  const { id, campaignId, rollId, label, instruction, challenge, closedAt, createdAt, updatedAt } = stored;
+  return projectPartyRoll(store, userId, stored, managesRequests(store, userId, stored.campaignId));
+}
+
+export function partyRollsForUser(store: StateStore, userId: string, campaignId: string): PartyRollRequest[] {
+  const requests = store.state.partyRollRequests.filter((entry) => entry.campaignId === campaignId);
+  if (requests.length < 2) return requests.flatMap((entry) => partyRollForUser(store, userId, entry) ?? []);
   const manager = managesRequests(store, userId, campaignId);
+  // Index only the requested pairs. A player may have no invitations in
+  // this history, and most actors in a large campaign are NPCs.
+  const characters: RequestedCharacters = new Map();
+  let remaining = 0;
+  for (const request of requests) {
+    for (const { actorId, userId: owner } of request.recipients) {
+      if (!manager && owner !== userId) continue;
+      let owners = characters.get(actorId);
+      if (!owners) {
+        owners = new Map();
+        characters.set(actorId, owners);
+      }
+      if (owners.has(owner)) continue;
+      owners.set(owner, undefined);
+      remaining++;
+    }
+  }
+  if (!remaining) return [];
+  for (const actor of store.state.actors) {
+    if (actor.campaignId !== campaignId || !actor.ownerUserId) continue;
+    const owners = characters.get(actor.id);
+    if (!owners?.has(actor.ownerUserId) || owners.get(actor.ownerUserId) || !eligibleCharacter(store, actor)) continue;
+    owners.set(actor.ownerUserId, actor);
+    if (--remaining === 0) break;
+  }
+  return requests.flatMap((entry) => projectPartyRoll(store, userId, entry, manager, characters) ?? []);
+}
+
+function projectPartyRoll(
+  store: StateStore, userId: string, stored: StoredPartyRollRequest, manager: boolean, characters?: RequestedCharacters,
+): PartyRollRequest | undefined {
+  const { id, campaignId, rollId, label, instruction, challenge, closedAt, createdAt, updatedAt } = stored;
   const recipients: PartyRollRecipient[] = [];
   for (const row of stored.recipients) {
-    const active = currentPlayerCharacter(store, campaignId, row, manager ? row.userId : userId);
+    const active = currentPlayerCharacter(store, campaignId, row, manager ? row.userId : userId, characters);
     if (!manager && !active) continue;
     recipients.push({
       actorId: row.actorId, actorName: row.actorName, userId: row.userId,

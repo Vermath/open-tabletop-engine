@@ -1,9 +1,8 @@
 import { randomUUID } from "node:crypto";
-import type { AreaSpellAim, CombatZoneReceipt, DndRulesMutationUndoDescriptor } from "@open-tabletop/api-contracts";
-import type { Actor, Token } from "@open-tabletop/core";
+import type { Actor } from "@open-tabletop/core";
 import { dnd5eBlocks, dnd5eSrdActorConditions, endDnd5eSrdConcentration, resolveDnd5eSrdAction, withDnd5eSpellCondition } from "@open-tabletop/system-sdk";
 import { describe, expect, it } from "vitest";
-import { campaign, gm, health, peer, player, roll, table } from "./fixtures/area-spells.js";
+import { campaign, gm, health, peer, player, roll } from "./fixtures/area-spells.js";
 import { fight, headers } from "./fixtures/spell-fight.js";
 import { systemActionFormula } from "./system-catalog.js";
 

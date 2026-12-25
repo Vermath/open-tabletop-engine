@@ -12,7 +12,6 @@ import {
   type DndControlledCreatureRecord,
   type DndControlledCreatureRevisionSet,
   type EngineState,
-  type Item,
   type Token,
 } from "@open-tabletop/core";
 import {
