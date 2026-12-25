@@ -198,6 +198,8 @@ function validateClass(data: Record<string, unknown>, errors: DndCustomContentIs
     multiclassPrerequisites,
     spellcastingAbility: optionalEnum(data.spellcastingAbility, "data.spellcastingAbility", castingAbilities, errors),
     spellcastingProgression: optionalEnum(data.spellcastingProgression, "data.spellcastingProgression", new Set(["none", "full", "half", "third", "pact"]), errors) ?? "none",
+    startingEquipment: data.startingEquipment === undefined ? undefined : textList(data.startingEquipment, "data.startingEquipment", 40, 160, errors),
+    startingGp: optionalNumber(data.startingGp, "data.startingGp", 0, 1_000_000, errors),
     manualAdjudication: optionalText(data.manualAdjudication, "data.manualAdjudication", 2_000, errors)
   };
 }

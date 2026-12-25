@@ -1,7 +1,8 @@
 import { calculationOverrideContextForActor, systemSheetForStore } from "./actor-runtime.js";
 import { UnsupportedSystemCapabilityError, characterTemplatesForSystem, systemSheet } from "./system-catalog.js";
-import { actorItems, canReadActorPrivateData, actorPayloadForUser, itemPayloadForUser } from "./campaign-record-access.js";
+import { actorItems, canCampaign, canReadActorPrivateData, actorPayloadForUser, itemPayloadForUser } from "./campaign-record-access.js";
 import { characterOriginOptions, recordedScoreIssue } from "./character-choices.js";
+import { campaignCharacterOptions, usesCampaignOptions } from "./campaign-character-options.js";
 import { reviewableCharacterPlan, characterPlanEvent, changedPlanMessage } from "./character-plan-routes.js";
 import { activeCampaignSeat } from "./campaign-seat.js";
 import { creationIdentity } from "./creation-identity.js";
@@ -14,6 +15,7 @@ import {
   DND_5E_SRD_SYSTEM_ID,
   dnd5eSrdApplyCharacterOrigins,
   dnd5eSrdCharacterOrigins,
+  dndOriginsWithCampaign,
   type CharacterImportInput,
   DND_5E_SRD_LEVEL_ONE_CREATION_MODE,
   dnd5eSrdValidateLevelOneCharacterCreation,
@@ -71,7 +73,13 @@ export function registerCharacterRoutes(app: FastifyInstance, dependencies: Auth
     const system = findRegisteredSystem(store.state, request.params.systemId);
     if (!system) return notFound(reply, "System not found");
     if (system.id !== DND_5E_SRD_SYSTEM_ID) throw new UnsupportedSystemCapabilityError(system.id, "character-origins");
-    return dnd5eSrdCharacterOrigins();
+    const { campaignId } = request.params;
+    const userId = requireUser(store, reply, request.headers);
+    if (typeof userId !== "string") return userId;
+    // Watchers can't make or plan a character, so the GM's own content stays off their list.
+    const chooses = canCampaign(store, userId, campaignId, "actor.create") || canCampaign(store, userId, campaignId, "actor.updateOwned");
+    const campaign = chooses ? campaignCharacterOptions(store, campaignId) : undefined;
+    return campaign ? { ...dndOriginsWithCampaign(campaign), campaignTemplates: campaign.templates, campaignGuides: campaign.guides } : dnd5eSrdCharacterOrigins();
   });
 
   app.post<{ Params: CharacterSystem; Body: Dnd5eSrdCharacterOriginOptions & { templateId?: string; sourcePlanId?: string } }>(
@@ -81,7 +89,8 @@ export function registerCharacterRoutes(app: FastifyInstance, dependencies: Auth
       if (allowed !== true) return allowed;
       if (request.params.systemId !== DND_5E_SRD_SYSTEM_ID)
         return badRequest(reply, "Guided character preview is only supported for the D&D SRD runtime");
-      const template = characterTemplatesForSystem(request.params.systemId).find((item) => item.id === request.body.templateId);
+      const campaign = campaignCharacterOptions(store, request.params.campaignId);
+      const template = [...characterTemplatesForSystem(request.params.systemId), ...campaign?.templates ?? []].find((item) => item.id === request.body.templateId);
       if (!template) return notFound(reply, "Character template not found");
       const { templateId: _templateId, sourcePlanId, ...originOptions } = request.body;
       if (originOptions.scoreRoll !== undefined || sourcePlanId !== undefined) {
@@ -92,7 +101,7 @@ export function registerCharacterRoutes(app: FastifyInstance, dependencies: Auth
         const issue = recordedScoreIssue(store, request.params.campaignId, userId, originOptions, plan);
         if (issue) return { templateId: template.id, preview: { ok: false, issues: [issue] } };
       }
-      return { templateId: template.id, preview: previewDnd5eSrdCharacterOrigins(template, originOptions) };
+      return { templateId: template.id, preview: previewDnd5eSrdCharacterOrigins(template, originOptions, campaign) };
     },
   );
 
@@ -106,7 +115,8 @@ export function registerCharacterRoutes(app: FastifyInstance, dependencies: Auth
     if (!key) return badRequest(reply, "Character creation requires an Idempotency-Key header");
     const userId = requireUser(store, reply, request.headers);
     if (typeof userId !== "string") return userId;
-    const template = characterTemplatesForSystem(request.params.systemId).find((item) => item.id === request.body.templateId);
+    const campaign = request.params.systemId === DND_5E_SRD_SYSTEM_ID ? campaignCharacterOptions(store, request.params.campaignId) : undefined;
+    const template = [...characterTemplatesForSystem(request.params.systemId), ...campaign?.templates ?? []].find((item) => item.id === request.body.templateId);
     if (!template) return notFound(reply, "Character template not found");
     const { campaignId, systemId } = request.params;
     const { prefix, id } = creationIdentity("act", campaignId, userId, key, [systemId, request.body]);
@@ -135,6 +145,9 @@ export function registerCharacterRoutes(app: FastifyInstance, dependencies: Auth
     if (originOptions.abilityScores && request.body.creationMode !== DND_5E_SRD_LEVEL_ONE_CREATION_MODE) {
       return badRequest(reply, "Use guided level-one creation for point buy, rolled or manual scores.");
     }
+    if (usesCampaignOptions(template.id, originOptions) && request.body.creationMode !== DND_5E_SRD_LEVEL_ONE_CREATION_MODE) {
+      return badRequest(reply, "Use guided level-one creation for campaign classes, species, backgrounds and spells.");
+    }
     if (request.body.creationMode && request.body.creationMode !== DND_5E_SRD_LEVEL_ONE_CREATION_MODE) {
       return badRequest(reply, "Unsupported character creation mode");
     }
@@ -145,7 +158,7 @@ export function registerCharacterRoutes(app: FastifyInstance, dependencies: Auth
         return badRequest(reply, "Choose an active campaign member to play this character.");
       const issues = [
         ...(!request.body.name?.trim() ? [{ field: "name", code: "required", message: "Enter a character name" }] : []),
-        ...dnd5eSrdValidateLevelOneCharacterCreation(template, originOptions).issues,
+        ...dnd5eSrdValidateLevelOneCharacterCreation(template, originOptions, campaign).issues,
       ];
       if (issues.length > 0) {
         return reply
@@ -162,14 +175,14 @@ export function registerCharacterRoutes(app: FastifyInstance, dependencies: Auth
     let origins: ReturnType<typeof dnd5eSrdApplyCharacterOrigins> | undefined;
     if (request.params.systemId === DND_5E_SRD_SYSTEM_ID && Object.values(originOptions).some((value) => value !== undefined)) {
       try {
-        origins = dnd5eSrdApplyCharacterOrigins(template, originOptions);
+        origins = dnd5eSrdApplyCharacterOrigins(template, originOptions, campaign);
       } catch (error) {
         return badRequest(reply, error instanceof Error ? error.message : "Invalid D&D SRD character origin choices");
       }
       characterData = origins.data;
       templateItems = origins.items;
     }
-    if (request.body.creationMode === DND_5E_SRD_LEVEL_ONE_CREATION_MODE) {
+    if (request.body.creationMode === DND_5E_SRD_LEVEL_ONE_CREATION_MODE && !usesCampaignOptions(template.id, originOptions)) {
       characterData.dnd5eCharacterCreation = {
         version: 1,
         mode: DND_5E_SRD_LEVEL_ONE_CREATION_MODE,
@@ -187,6 +200,9 @@ export function registerCharacterRoutes(app: FastifyInstance, dependencies: Auth
       permissions: {},
     }) satisfies Actor;
     const items = createTemplateItems(request.params.campaignId, actor, { ...template, items: templateItems });
+    items.push(...(origins?.granted ?? []).map((item) => createTimestamped("itm", {
+      campaignId, systemId: template.systemId, actorId: actor.id, type: item.type, name: item.name, data: cloneRecord(item.data),
+    }) satisfies Item));
     if (plan) store.state.characterPlans.splice(store.state.characterPlans.indexOf(plan), 1);
     const { character } = saveCharacter(dependencies, userId, actor, items);
     if (plan) dependencies.broadcast(characterPlanEvent(plan));

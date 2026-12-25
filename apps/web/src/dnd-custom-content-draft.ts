@@ -52,7 +52,7 @@ export function defaultDndCustomContentDraft(kind: DndCustomContentKind): DndCus
     class: {
       description: "", hitDie: "d8", primaryAbilities: [], savingThrows: [], skillProficiencies: [], skillChoiceCount: 2,
       features: [], featLevels: [4, 8, 12, 16, 19], subclassSelectionLevel: 3,
-      multiclassPrerequisiteMode: "all", multiclassPrerequisites: [], spellcastingProgression: "none",
+      multiclassPrerequisiteMode: "all", multiclassPrerequisites: [], spellcastingProgression: "none", startingEquipment: [],
     },
     subclass: { description: "", parentClass: "", selectionLevel: 3, spellcastingProgression: "none", features: [] },
     condition: { description: "", effects: [], stacking: "manual" },
@@ -166,7 +166,7 @@ const dataRules: Record<DndCustomContentKind, Record<string, Check>> = {
     skillProficiencies: listOf(builderText, 30), skillChoiceCount: numeric, resources, features: visualRows(true),
     featLevels: listOf(numeric, 20), subclassSelectionLevel: numeric, spellcastingProgression: choice(progressions),
     spellcastingAbility: casting, multiclassPrerequisiteMode: choice(["all", "any"]),
-    multiclassPrerequisites: listOf(fields({ ability: choice(abilityNames), minimum: numeric }), 6)
+    multiclassPrerequisites: listOf(fields({ ability: choice(abilityNames), minimum: numeric }), 6), startingEquipment: maybeText, startingGp: optional(numeric)
   },
   subclass: {
     parentClass: builderText, selectionLevel: numeric, spellcastingProgression: choice(progressions), resources, features: visualRows(true), description: builderText

@@ -47,7 +47,7 @@ interface KindGuide { fields: string; pieces?: true; rows?: true; example: { nam
 export const bookKindGuides: Record<DndCustomContentKind, KindGuide> = {
   class: {
     rows: true, pieces: true,
-    fields: `data for a class: description, hitDie ("d6","d8","d10","d12"), primaryAbilities (1-3), savingThrows (exactly 2), skillProficiencies (the list to choose from), skillChoiceCount, features (rows with "level" 1-20; include every level's features, but no row for Ability Score Improvements or for choosing a subclass), resources, featLevels (levels with an Ability Score Improvement or feat), subclassSelectionLevel, multiclassPrerequisites ([{"ability","minimum"}]), multiclassPrerequisiteMode ("all" or "any"), spellcastingAbility ("intelligence","wisdom","charisma"), spellcastingProgression ("none","full","half","third","pact"), manualAdjudication.`,
+    fields: `data for a class: description, hitDie ("d6","d8","d10","d12"), primaryAbilities (1-3), savingThrows (exactly 2), skillProficiencies (the list to choose from), skillChoiceCount, features (rows with "level" 1-20; include every level's features, but no row for Ability Score Improvements or for choosing a subclass), resources, featLevels (levels with an Ability Score Improvement or feat), subclassSelectionLevel, multiclassPrerequisites ([{"ability","minimum"}]), multiclassPrerequisiteMode ("all" or "any"), spellcastingAbility ("intelligence","wisdom","charisma"), spellcastingProgression ("none","full","half","third","pact"), startingEquipment (list of the items in the first package, by their usual names, such as "Chain Mail", "2 Daggers"), startingGp, manualAdjudication.`,
     example: {
       name: "Tidewarden", summary: "A holy guardian who spends the tide's favor to shield friends and drown foes.",
       data: {
@@ -56,6 +56,7 @@ export const bookKindGuides: Record<DndCustomContentKind, KindGuide> = {
         skillProficiencies: ["athletics", "insight", "medicine", "persuasion", "religion"], skillChoiceCount: 2,
         spellcastingAbility: "charisma", spellcastingProgression: "half", subclassSelectionLevel: 3, featLevels: [4, 8, 12, 16, 19],
         multiclassPrerequisites: [{ ability: "strength", minimum: 13 }, { ability: "charisma", minimum: 13 }],
+        startingEquipment: ["Chain Mail", "Trident", "Shield"], startingGp: 9,
         resources: [
           { key: "tide", name: "Tide", maximum: [{ level: 1, max: 3 }, { level: 9, max: 5 }], recovery: "long", startsEmpty: true },
           { key: "mendingWave", name: "Mending Wave", maximum: [{ level: 2, max: 1 }], ability: "charisma", recovery: "long" },

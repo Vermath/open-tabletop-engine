@@ -10,6 +10,17 @@ For your own build, choose **Next**. Species, background and scores start on a p
 
 If the build includes weapons, one starts equipped. **Quick build** pairs a Ranger’s Longbow or a Rogue’s Shortbow with its mastery when available. **Fill choices** keeps the masteries you already picked. Open **Actors → Loadout** after creation to switch weapons or check ammunition before [your first attack](weapon-targeting.md).
 
+## Use classes and origins from your books
+
+Classes, species, backgrounds and spells a GM added to the campaign, by hand or [from a book](dnd-homebrew.md#add-a-whole-book-from-a-pdf), appear next to the bundled choices with the name of their book. Players who can plan a character see them, with their descriptions, as soon as the GM turns the book on. They can pick them, but only a GM can add or change them.
+
+- A book spell joins the list of every class it names, including the bundled ones.
+- A book class starts with its own skills, saves, features, pools, spells and starting gear. If the book gives no starting gear, choose it with your GM. Gear that isn’t in the campaign or the bundled equipment is listed as “add yourself”.
+- A matching subclass from the book is ready when the character reaches its level.
+- A class that chooses its subclass at level 1 stays in the [character workshop](dnd-homebrew.md), and so does an entry that shares its name with a bundled choice.
+
+The new character gets copies. Later changes to the book don’t alter the sheet.
+
 ## Share a plan with the GM
 
 1. Review your name and choices on **Finish**. **Send to GM** stores one plan on the host, visible to you and the table’s GMs. They can edit your choices before creating your character.
@@ -42,7 +53,7 @@ A new sign-in or a removed Chat post can prevent recovery. Check Chat with your 
 
 ## API
 
-Under `/api/v1/campaigns/{campaignId}/systems/dnd-5e-srd`, use `GET character-templates` and `GET character-origins` for the available choices. `POST characters/preview` takes `templateId` and origin options. These reads require `actor.read`. A valid preview includes sheet stats and details for armor, initiative, actions and starting equipment. Check `preview.issues` for invalid choices.
+Under `/api/v1/campaigns/{campaignId}/systems/dnd-5e-srd`, use `GET character-templates` and `GET character-origins` for the available choices. `POST characters/preview` takes `templateId` and origin options. These reads require `actor.read`. In a campaign with its own content, callers with `actor.create` or `actor.updateOwned` also get those entries in `character-origins`: IDs start with `campaign-item:`, classes are in `campaignTemplates` and their texts in `campaignGuides`. Use the IDs like any other, always with `creationMode` set to `level-one-srd`. A valid preview includes sheet stats and details for armor, initiative, actions and starting equipment. Check `preview.issues` for invalid choices.
 
 `POST /api/v1/campaigns/{campaignId}/character-plans` requires an `Idempotency-Key`. Read `characterPlans` in your permission-filtered campaign snapshot after each write. Pending plans and feedback stay out of campaign archives.
 

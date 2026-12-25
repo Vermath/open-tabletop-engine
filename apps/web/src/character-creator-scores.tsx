@@ -2,6 +2,7 @@ import { Dice5, Minus, Plus } from "lucide-react";
 import { useId } from "react";
 import { dnd5eAbilities, dnd5eStandardArray, type Dnd5eAbility, type Dnd5eAbilityScoreMethod } from "@open-tabletop/api-contracts/domain-types";
 import { pointBuyCost, pointBuyBudget, pointBuyCosts, rolledScore } from "@open-tabletop/api-contracts/character-scores";
+import type { CharacterOriginsInfo } from "./character-creator-dialog.js";
 import { abilityGuides } from "./character-guide.js";
 import { classPriorities, suggestScores } from "./character-recommendations.js";
 import { manualScore, scoreLabels, swapCreatorScore, type ScoreChoices } from "./character-score-state.js";
@@ -21,6 +22,7 @@ interface ScoreEditorProps {
   rolling: boolean;
   rollError?: ScoreRollError;
   onClearPending(): void;
+  origins?: CharacterOriginsInfo;
 }
 
 function formatModifier(score: number) {
@@ -37,7 +39,7 @@ export function CharacterCreatorScores(props: ScoreEditorProps) {
   const conflict = props.rollError?.conflict;
   const standard = choices["standard-array"];
   const methods = Object.keys(scoreLabels) as Dnd5eAbilityScoreMethod[];
-  const priority = classPriorities(templateId)[0]!;
+  const priority = classPriorities(templateId, props.origins)[0]!;
   function scoreControl(ability: Dnd5eAbility) {
     const label = prettyOriginId(ability);
     if (method === "manual") {
@@ -139,8 +141,8 @@ export function CharacterCreatorScores(props: ScoreEditorProps) {
       <div className="creator-score-commands">
         <p className="creator-note">{t("Totals include background increases. {0} is a strong fit for this class.", prettyOriginId(priority))}</p>
         {method !== "manual" && <button type="button" className="ghost-button small" disabled={rolling} onClick={() => {
-          if (method === "rolled" && rolled) onChange({ ...choices, rolled: { ...rolled, abilityScores: suggestScores(templateId, rolled.scoreRoll.dice.map(rolledScore)) } });
-          else onChange({ ...choices, [method]: suggestScores(templateId) });
+          if (method === "rolled" && rolled) onChange({ ...choices, rolled: { ...rolled, abilityScores: suggestScores(templateId, rolled.scoreRoll.dice.map(rolledScore), props.origins) } });
+          else onChange({ ...choices, [method]: suggestScores(templateId, undefined, props.origins) });
         }}>{t("Use suggested scores")}</button>}
       </div>
     </>}

@@ -83,13 +83,26 @@ export function suggestCharacterName(previous = ""): string {
   return nameAt(index) === previous ? nameAt(index + 1) : nameAt(index);
 }
 
-export function classPriorities(templateId: string) {
-  return [...new Set([...(classSuggestions[templateId]?.priorities ?? []), ...dnd5eAbilities])];
+/** A class from the campaign says which abilities matter. The rest follows from that. */
+export function classSuggestion(templateId: string, catalog?: CharacterOriginsInfo): ClassSuggestion | undefined {
+  const template = catalog?.campaignTemplates?.find((row) => row.id === templateId);
+  if (!catalog || !template) return classSuggestions[templateId];
+  const listed = template.data?.primaryAbilities;
+  const primary = dnd5eAbilities.filter((ability) => Array.isArray(listed) && listed.includes(ability));
+  const fits = catalog.backgrounds.find((row) => primary.length > 0 && row.abilityScores.includes(primary[0]!));
+  return {
+    species: "human", background: fits?.id ?? "soldier", approach: template.summary, skills: [],
+    priorities: [...new Set<Dnd5eAbility>([...primary, "constitution", "dexterity", "wisdom"])]
+  };
 }
 
-export function suggestScores(templateId: string, scores: readonly number[] = dnd5eStandardArray): Dnd5eAbilityScores {
+export function classPriorities(templateId: string, catalog?: CharacterOriginsInfo) {
+  return [...new Set([...(classSuggestion(templateId, catalog)?.priorities ?? []), ...dnd5eAbilities])];
+}
+
+export function suggestScores(templateId: string, scores: readonly number[] = dnd5eStandardArray, catalog?: CharacterOriginsInfo): Dnd5eAbilityScores {
   const sorted = [...scores].sort((a, b) => b - a);
-  return Object.fromEntries(classPriorities(templateId).map((ability, i) => [ability, sorted[i]!])) as Dnd5eAbilityScores;
+  return Object.fromEntries(classPriorities(templateId, catalog).map((ability, i) => [ability, sorted[i]!])) as Dnd5eAbilityScores;
 }
 
 function choose(available: string[], count: number, preferred: Array<string | undefined> = [], taken: string[] = []) {
@@ -111,7 +124,7 @@ export function suggestCharacter(
   templateId: string, catalog: CharacterOriginsInfo, identity: Pick<CharacterCreateInput, "ownerUserId" | "name">,
   current?: CharacterCreateInput
 ): CharacterCreateInput | undefined {
-  const choice = classSuggestions[templateId];
+  const choice = classSuggestion(templateId, catalog);
   if (!choice) return;
   const speciesId = current?.speciesId ?? choice.species;
   const background = catalog.backgrounds.find((row) => row.id === (current?.backgroundId ?? choice.background));
@@ -132,7 +145,7 @@ export function suggestCharacter(
     [...background.skillProficiencies, ...(speciesId === "human" && current?.skillProficiency ? [current.skillProficiency] : [])]);
   const tools = choose(equipment.toolProficiencyChoice.optionIds, equipment.toolProficiencyChoice.count,
     [...(current?.classToolProficiencyChoices ?? []), "flute", "lute", "drum"]);
-  const priorities = classPriorities(templateId);
+  const priorities = classPriorities(templateId, catalog);
   const boosts = choose(background.abilityScores, 2, priorities);
   const preferredWeapon = dndPreferredStartingWeapon(templateId);
   const kitItems = kit.grants.map((row) => row.entryId);
@@ -153,7 +166,7 @@ export function suggestCharacter(
     weaponMasteryChoices: choose(mastery.weaponIds, mastery.count,
       [...(current?.weaponMasteryChoices ?? []), kitItems.find((id) => id === preferredWeapon), ...kitItems])
   };
-  if (result.abilityScoreMethod === "standard-array") result.standardArrayAssignment = current?.standardArrayAssignment ?? suggestScores(templateId);
+  if (result.abilityScoreMethod === "standard-array") result.standardArrayAssignment = current?.standardArrayAssignment ?? suggestScores(templateId, undefined, catalog);
   else {
     result.abilityScores = current?.abilityScores;
     if (result.abilityScoreMethod === "rolled") result.scoreRoll = current?.scoreRoll;

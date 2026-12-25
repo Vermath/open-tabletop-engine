@@ -93,6 +93,10 @@ export function DndHomebrewFields({ kind, data, setData, replaceData, records, o
       <Choices label="Levels that grant a feat" options={levels}
         selected={Array.isArray(data.featLevels) ? data.featLevels.map(String) : []}
         change={(values) => setData("featLevels", values.map(Number))} />
+      <div className="form-grid">
+        {list("startingEquipment", "Starting equipment")}
+        {number("startingGp", "Starting gp", 0, 0, 1000000, "0.01")}
+      </div>
       <MulticlassRequirements data={data} setData={setData} />
     </>}
     {kind === "subclass" && <>

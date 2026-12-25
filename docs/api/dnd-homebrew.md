@@ -2,6 +2,8 @@
 
 In **Compendium → Campaign builders**, select a content type. Start from an empty form or choose **Try example**. You can edit the example before you publish it. Enter your source and usage declaration, then choose **Preview → Create reviewed content**. Choose **New** to make the next entry.
 
+Classes, species, backgrounds and spells also appear in the regular [character creator](character-creation.md#use-classes-and-origins-from-your-books), for GMs and for players planning a character. Use the workshop below for an existing hero, or for a class that chooses its subclass at level 1.
+
 ## Try the river crew
 
 The seven examples fit together. For a quick start, create **Lockkeeper** and **Ninth Lock**. Add **Otterfolk**, **Boater**, **Steady hands**, **Reed spear** and **River stone** for the full build.
@@ -15,9 +17,9 @@ For an existing hero, choose **Add to existing character** and confirm with **Ap
 
 ## What the rules do
 
-- A class sets its hit die, saves, skill choices, spell progression, features, feat levels and subclass selection level. Attach a matching subclass before reaching that level. Track custom Pact Magic and subclass-specific spell progressions manually. A starter class supplies its core statistics. For the regular SRD path with bundled starting choices, use [Create a character](character-creation.md).
+- A class sets its hit die, saves, skill choices, spell progression, features, feat levels and subclass selection level. Attach a matching subclass before reaching that level. Track custom Pact Magic and subclass-specific spell progressions manually. A starter class supplies its core statistics. Its optional starting equipment and gold apply in the regular creator.
 - Features, traits and benefits can include a roll, a timing and an optional damage or healing effect. Use dice and a constant such as `2d6+3`. Actions appear when the character learns the feature. The ordinary action preview and combat costs apply. The table still adjudicates descriptive effects and any limits written in prose.
-- A species supplies movement, size and languages. A background adds one point to each listed ability, two skill proficiencies and any specified tool and starting gold. Add its named feat and gear separately.
+- A species supplies movement, size and languages. A background adds one point to each listed ability, two skill proficiencies and any specified tool and starting gold. In this workshop, add its named feat and gear separately. The regular creator grants them.
 - A direct feat grant checks its minimum level and applies its specified ability and skill benefits. Review written prerequisites yourself. A General feat from level 4 with no free-text prerequisites or skill grant can instead become an option for level-up.
 - Gear and spells become owned items. Grant a spell to an eligible class with appropriate slots. It stays prepared and uses normal casting resources. Check any attunement requirements after adding equipment.
 
@@ -66,7 +68,7 @@ The server's AI can read a rulebook you own and build its classes, subclasses, s
 2. Several AI workers first list what is in the book, then build the entries. This runs on the server, so you can keep playing or close the page. You can pause it. After a restart it goes on where it stopped.
 3. Every entry is tried in the rules engine and compared with the book's text. An entry that doesn't pass goes back to the AI for repair.
 4. Choose **Review**. Each entry says whether it works by itself, is partly by hand, needs a look, or didn't work. Leave out what you don't want, or have an entry built again.
-5. **Save** makes a book, turns it on in this campaign and removes the reading. Nothing reaches the campaign before that.
+5. **Save** makes a book, turns it on in this campaign and removes the reading. Nothing reaches the campaign before that. Its classes, species, backgrounds and spells are then in the character creator.
 
 The AI only fills in the same fields as the builders below. It never adds code. A rule that fits none of the existing pieces comes in as text for the table, and the entry says which part you run by hand.
 

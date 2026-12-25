@@ -47,7 +47,7 @@ export function draftLines({ kind, data }: RulebookDraft): string[] {
   const facts = {
     spell: [(data.level ? "Level " + data.level + " " + text(data.school) : title(text(data.school)) + " cantrip"), shown("", data.castingTime), shown("Range ", data.range), shown("", data.duration), data.concentration && "Concentration", shown("For ", data.classes)],
     monster: [shown("", data.size) + " " + text(data.creatureType), shown("AC ", data.armorClass), shown("HP ", data.hitPoints), shown("CR ", data.challengeRating)],
-    class: ["Hit die " + text(data.hitDie), shown("Saves ", data.savingThrows), shown("Skills ", data.skillProficiencies), ({ full: "Full caster", half: "Half caster", third: "Third caster", pact: "Pact magic" } as Record<string, string>)[text(data.spellcastingProgression)]],
+    class: ["Hit die " + text(data.hitDie), shown("Saves ", data.savingThrows), shown("Skills ", data.skillProficiencies), ({ full: "Full caster", half: "Half caster", third: "Third caster", pact: "Pact magic" } as Record<string, string>)[text(data.spellcastingProgression)], shown("Equipment ", data.startingEquipment)],
     subclass: [shown("For the class ", data.parentClass), shown("From level ", data.selectionLevel)],
     species: [shown("Speed ", object(data.speed).walk), shown("Languages ", data.languages)],
     background: [shown("Abilities ", data.abilityScoreOptions), shown("Skills ", data.skillProficiencies), shown("Feat ", data.originFeat), shown("Equipment ", data.startingEquipment)],

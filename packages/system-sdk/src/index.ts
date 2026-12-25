@@ -170,6 +170,8 @@ export * from "./dnd-combat-progression.js";
 export * from "./dnd-downtime-and-situational.js";
 export * from "./dnd-class-levels.js";
 export * from "./dnd-monster-core-rolls.js";
+export * from "./dnd-campaign-origins.js";
+import { attachDndCampaignOrigins, dndClassSpellChoicesWithCampaign, type DndCampaignOrigins, type DndGrantedItem } from "./dnd-campaign-origins.js";
 export * from "./dnd-action-economy.js";
 export * from "./dnd-action-continuations.js";
 export * from "./dnd-tactical-mind.js";
@@ -286,9 +288,9 @@ export interface CharacterTemplate {
   items: CharacterTemplateItem[];
 }
 
-export interface Dnd5eSrdCharacterBackground { id: string; name: string; abilityScores: string[]; feat: string; skillProficiencies: string[]; toolProficiencies: string[]; startingGp: number; source: typeof DND_5E_SRD_VERSION; }
+export interface Dnd5eSrdCharacterBackground { id: string; name: string; abilityScores: string[]; feat: string; skillProficiencies: string[]; toolProficiencies: string[]; startingGp: number; /** Campaign options bring their own words. */ summary?: string; source: typeof DND_5E_SRD_VERSION; }
 
-export interface Dnd5eSrdCharacterSpecies { id: string; name: string; creatureType: "Humanoid"; size: string; speed: number; traits: string[]; senses?: string[]; source: typeof DND_5E_SRD_VERSION; }
+export interface Dnd5eSrdCharacterSpecies { id: string; name: string; creatureType: string; size: string; speed: number; traits: string[]; senses?: string[]; summary?: string; source: typeof DND_5E_SRD_VERSION; }
 
 export interface Dnd5eSrdDraconicAncestor { id: string; name: string; damageType: "acid" | "cold" | "fire" | "lightning" | "poison"; source: typeof DND_5E_SRD_VERSION; }
 
@@ -467,6 +469,8 @@ export interface Dnd5eSrdCharacterOriginOptions extends Omit<CharacterScores, "s
 export interface Dnd5eSrdCharacterOriginBuild {
   data: Record<string, unknown>;
   items: CharacterTemplateItem[];
+  /** Abilities and spells from campaign rules. They come with their own data. */
+  granted: DndGrantedItem[];
   background: Dnd5eSrdCharacterBackground;
   species: Dnd5eSrdCharacterSpecies;
 }
@@ -476,6 +480,7 @@ export interface Dnd5eSrdCharacterOriginPreview {
   issues: Dnd5eSrdLevelOneCreationIssue[];
   proposedData?: Record<string, unknown>;
   proposedItems?: CharacterTemplateItem[];
+  proposedGrants?: DndGrantedItem[];
   derived?: {
     details: CharacterPreviewDetails;
     abilityScores: Record<Dnd5eSrdAbility, number>;
@@ -4933,12 +4938,12 @@ function applyMulticlassTraining(actor: Actor, data: Record<string, unknown>, cl
   }
 }
 
-function dnd5eSrdClassSkillChoiceForTemplate(templateId: string): Dnd5eSrdClassSkillChoice | undefined {
-  return DND_5E_SRD_CLASS_SKILL_CHOICES.find((choice) => choice.templateId === templateId);
+function dnd5eSrdClassSkillChoiceForTemplate(templateId: string, campaign?: DndCampaignOrigins): Dnd5eSrdClassSkillChoice | undefined {
+  return [...DND_5E_SRD_CLASS_SKILL_CHOICES, ...campaign?.classSkillChoices ?? []].find((choice) => choice.templateId === templateId);
 }
 
-function dnd5eSrdClassLanguageChoiceForTemplate(templateId: string): Dnd5eSrdClassLanguageChoice | undefined {
-  return DND_5E_SRD_CLASS_LANGUAGE_CHOICES.find((choice) => choice.templateId === templateId);
+function dnd5eSrdClassLanguageChoiceForTemplate(templateId: string, campaign?: DndCampaignOrigins): Dnd5eSrdClassLanguageChoice | undefined {
+  return [...DND_5E_SRD_CLASS_LANGUAGE_CHOICES, ...campaign?.classLanguageChoices ?? []].find((choice) => choice.templateId === templateId);
 }
 
 function dnd5eSrdDraconicAncestorById(value: string): Dnd5eSrdDraconicAncestor | undefined {
@@ -4954,9 +4959,10 @@ function dnd5eSrdGiantAncestryById(value: string): Dnd5eSrdGiantAncestryChoice |
 function dnd5eSrdAssertClassSkillSelection(
   template: CharacterTemplate,
   background: Dnd5eSrdCharacterBackground,
-  value: unknown
+  value: unknown,
+  campaign?: DndCampaignOrigins
 ): string[] {
-  const choice = dnd5eSrdClassSkillChoiceForTemplate(template.id);
+  const choice = dnd5eSrdClassSkillChoiceForTemplate(template.id, campaign);
   if (!choice) throw new Error("D&D SRD class skill choices are unavailable for this class template");
   if (!Array.isArray(value) || value.some((skill) => typeof skill !== "string" || !skill.trim())) {
     throw new Error(`D&D SRD ${choice.className} skill proficiencies must be a list of ${choice.count} skills`);
@@ -5030,16 +5036,17 @@ function dnd5eSrdResolveStartingSelections(
   template: CharacterTemplate,
   background: Dnd5eSrdCharacterBackground | undefined,
   options: Dnd5eSrdCharacterOriginOptions,
-  addIssue: Dnd5eSrdCreationIssueAdder
+  addIssue: Dnd5eSrdCreationIssueAdder,
+  campaign?: DndCampaignOrigins
 ): Dnd5eSrdStartingSelectionBuild | undefined {
   let invalid = false;
   const issue: Dnd5eSrdCreationIssueAdder = (field, code, message) => {
     invalid = true;
     addIssue(field, code, message);
   };
-  const classEquipment = DND_5E_SRD_CLASS_STARTING_EQUIPMENT.find((entry) => entry.templateId === template.id);
+  const classEquipment = [...DND_5E_SRD_CLASS_STARTING_EQUIPMENT, ...campaign?.classStartingEquipment ?? []].find((entry) => entry.templateId === template.id);
   const backgroundEquipment = background
-    ? DND_5E_SRD_BACKGROUND_STARTING_EQUIPMENT.find((entry) => entry.backgroundId === background.id)
+    ? [...DND_5E_SRD_BACKGROUND_STARTING_EQUIPMENT, ...campaign?.backgroundStartingEquipment ?? []].find((entry) => entry.backgroundId === background.id)
     : undefined;
   if (!classEquipment) issue("classEquipmentPackageId", "unsupported_class", "Starting equipment is unavailable for this D&D SRD class template");
   if (background && !backgroundEquipment) issue("backgroundEquipmentPackageId", "unsupported_background", "Starting equipment is unavailable for this D&D SRD background");
@@ -5114,7 +5121,7 @@ function dnd5eSrdResolveStartingSelections(
   const classEquipmentChoices = resolveChoices("classEquipmentChoices", options.classEquipmentChoices, classPackage, "class");
   const backgroundEquipmentChoices = resolveChoices("backgroundEquipmentChoices", options.backgroundEquipmentChoices, backgroundPackage, "background");
 
-  const masteryChoice = DND_5E_SRD_CLASS_WEAPON_MASTERY_CHOICES.find((entry) => entry.templateId === template.id);
+  const masteryChoice = [...DND_5E_SRD_CLASS_WEAPON_MASTERY_CHOICES, ...campaign?.classWeaponMasteryChoices ?? []].find((entry) => entry.templateId === template.id);
   let selectedMasteryIds: string[] = [];
   const rawMasteries = options.weaponMasteryChoices;
   if (!masteryChoice) {
@@ -5225,14 +5232,15 @@ function dnd5eSrdResolveLevelOneRuleSelections(
   species: Dnd5eSrdCharacterSpecies | undefined,
   classSkillProficiencies: string[],
   options: Dnd5eSrdCharacterOriginOptions,
-  addIssue: Dnd5eSrdCreationIssueAdder
+  addIssue: Dnd5eSrdCreationIssueAdder,
+  campaign?: DndCampaignOrigins
 ): Dnd5eSrdLevelOneRuleSelectionBuild | undefined {
   let invalid = false;
   const issue: Dnd5eSrdCreationIssueAdder = (field, code, message) => {
     invalid = true;
     addIssue(field, code, message);
   };
-  const spellChoice = dnd5eSrdClassSpellChoices().find((choice) => choice.templateId === template.id);
+  const spellChoice = (campaign ? dndClassSpellChoicesWithCampaign(campaign, dnd5eSrdClassSpellChoices()) : dnd5eSrdClassSpellChoices()).find((choice) => choice.templateId === template.id);
   if (!spellChoice) {
     issue("classCantripChoices", "unsupported_class", "Spell choices are unavailable for this D&D SRD class template");
     return undefined;
@@ -5310,7 +5318,7 @@ function dnd5eSrdResolveLevelOneRuleSelections(
     DND_5E_SRD_ORIGIN_FEAT_OPTIONS.find((option) => option.id === feat)?.magicInitiateClass;
   const backgroundMagicInitiateClass = magicInitiateClassForFeat(backgroundFeat);
   const originMagicInitiateClass = originFeatOption?.magicInitiateClass;
-  const spellOptions = dnd5eSrdSpellChoiceOptions();
+  const spellOptions = [...dnd5eSrdSpellChoiceOptions(), ...campaign?.spellOptions ?? []];
   const magicInitiateAbilities = ["intelligence", "wisdom", "charisma"];
 
   interface MagicInitiateSelection {
@@ -5347,8 +5355,8 @@ function dnd5eSrdResolveLevelOneRuleSelections(
   const backgroundMagicInitiate = resolveMagicInitiate(backgroundMagicInitiateClass, backgroundFeat, "backgroundMagicInitiateCantrips", "backgroundMagicInitiateSpell", "backgroundMagicInitiateAbility", "backgroundMagicInitiate", "background");
   const originMagicInitiate = resolveMagicInitiate(originMagicInitiateClass, humanOriginFeat, "originFeatMagicInitiateCantrips", "originFeatMagicInitiateSpell", "originFeatMagicInitiateAbility", "humanMagicInitiate", "human-origin-feat");
 
-  const classEquipment = DND_5E_SRD_CLASS_STARTING_EQUIPMENT.find((entry) => entry.templateId === template.id);
-  const backgroundEquipment = background ? DND_5E_SRD_BACKGROUND_STARTING_EQUIPMENT.find((entry) => entry.backgroundId === background.id) : undefined;
+  const classEquipment = [...DND_5E_SRD_CLASS_STARTING_EQUIPMENT, ...campaign?.classStartingEquipment ?? []].find((entry) => entry.templateId === template.id);
+  const backgroundEquipment = background ? [...DND_5E_SRD_BACKGROUND_STARTING_EQUIPMENT, ...campaign?.backgroundStartingEquipment ?? []].find((entry) => entry.backgroundId === background.id) : undefined;
   const selectedClassTools = dnd5eSrdNormalizeStringList(options.classToolProficiencyChoices) ?? [];
   const selectedBackgroundTools = stringValue(options.backgroundToolProficiencyChoice) ? [normalizeDnd5eSrdOriginId(options.backgroundToolProficiencyChoice!)] : [];
   const knownSkills = uniqueStrings([
@@ -5593,7 +5601,8 @@ function dnd5eSrdMergeLevelOneSpellGrants(items: CharacterTemplateItem[]): Chara
 function dnd5eSrdAssertLanguageSelections(
   template: CharacterTemplate,
   originValue: unknown,
-  classValue: unknown
+  classValue: unknown,
+  campaign?: DndCampaignOrigins
 ): Dnd5eSrdLanguageSelectionBuild {
   if (!Array.isArray(originValue) || originValue.some((language) => typeof language !== "string" || !language.trim())) {
     throw new Error(`D&D SRD origin languages must be a list of ${DND_5E_SRD_ORIGIN_LANGUAGE_CHOICE.count} languages`);
@@ -5610,7 +5619,7 @@ function dnd5eSrdAssertLanguageSelections(
     throw new Error("D&D SRD origin languages must come from the selectable Standard Languages list");
   }
 
-  const classChoice = dnd5eSrdClassLanguageChoiceForTemplate(template.id);
+  const classChoice = dnd5eSrdClassLanguageChoiceForTemplate(template.id, campaign);
   if (!classChoice) throw new Error("D&D SRD class language choices are unavailable for this class template");
   if (classValue === undefined && classChoice.count > 0) {
     throw new Error(`D&D SRD ${classChoice.className} requires exactly ${classChoice.count} class language choice`);
@@ -5659,7 +5668,8 @@ function originScoreIssue(options: Dnd5eSrdCharacterOriginOptions) {
  */
 export function dnd5eSrdValidateLevelOneCharacterCreation(
   template: CharacterTemplate,
-  options: Dnd5eSrdCharacterOriginOptions
+  options: Dnd5eSrdCharacterOriginOptions,
+  campaign?: DndCampaignOrigins
 ): Dnd5eSrdLevelOneCreationValidation {
   const issues: Dnd5eSrdLevelOneCreationIssue[] = [];
   const addIssue = (field: Dnd5eSrdLevelOneCreationIssue["field"], code: string, message: string): void => {
@@ -5679,11 +5689,11 @@ export function dnd5eSrdValidateLevelOneCharacterCreation(
   }
 
   const backgroundId = stringValue(options.backgroundId);
-  const background = backgroundId ? dnd5eSrdBackgroundById(backgroundId) : undefined;
+  const background = backgroundId ? campaign?.backgrounds.find((row) => row.id === backgroundId) ?? dnd5eSrdBackgroundById(backgroundId) : undefined;
   if (!backgroundId) addIssue("backgroundId", "required", "Choose a background");
   else if (!background) addIssue("backgroundId", "unknown", "Choose a background from the supported D&D SRD list");
 
-  const classSkillChoice = dnd5eSrdClassSkillChoiceForTemplate(template.id);
+  const classSkillChoice = dnd5eSrdClassSkillChoiceForTemplate(template.id, campaign);
   const rawClassSkills: unknown = options.classSkillProficiencies;
   let classSkillProficiencies: string[] = [];
   if (!classSkillChoice) {
@@ -5737,7 +5747,7 @@ export function dnd5eSrdValidateLevelOneCharacterCreation(
     }
   }
 
-  const classLanguageChoice = dnd5eSrdClassLanguageChoiceForTemplate(template.id);
+  const classLanguageChoice = dnd5eSrdClassLanguageChoiceForTemplate(template.id, campaign);
   const rawClassLanguages: unknown = options.classLanguageChoices;
   let classLanguageChoices: string[] = [];
   if (!classLanguageChoice) {
@@ -5773,7 +5783,7 @@ export function dnd5eSrdValidateLevelOneCharacterCreation(
   }
 
   const speciesId = stringValue(options.speciesId);
-  const species = speciesId ? dnd5eSrdSpeciesById(speciesId) : undefined;
+  const species = speciesId ? campaign?.species.find((row) => row.id === speciesId) ?? dnd5eSrdSpeciesById(speciesId) : undefined;
   if (!speciesId) addIssue("speciesId", "required", "Choose a species");
   else if (!species) addIssue("speciesId", "unknown", "Choose a species from the supported D&D SRD list");
 
@@ -5881,12 +5891,12 @@ export function dnd5eSrdValidateLevelOneCharacterCreation(
     else if (!legacyId || !DND_5E_SRD_TIEFLING_LEGACIES[legacyId]) addIssue("tieflingLegacy", "invalid_choice", "Fiendish Legacy must be Abyssal, Chthonic, or Infernal");
   }
 
-  dnd5eSrdResolveLevelOneRuleSelections(template, background, species, classSkillProficiencies, options, addIssue);
-  dnd5eSrdResolveStartingSelections(template, background, options, addIssue);
+  dnd5eSrdResolveLevelOneRuleSelections(template, background, species, classSkillProficiencies, options, addIssue, campaign);
+  dnd5eSrdResolveStartingSelections(template, background, options, addIssue, campaign);
 
   if (species && issues.length === 0) {
     try {
-      dnd5eSrdApplyCharacterOrigins(template, options);
+      dnd5eSrdApplyCharacterOrigins(template, options, campaign);
     } catch (error) {
       addIssue("speciesId", "inconsistent_choices", error instanceof Error ? error.message : "Origin choices are inconsistent");
     }
@@ -5895,11 +5905,11 @@ export function dnd5eSrdValidateLevelOneCharacterCreation(
   return { ok: issues.length === 0, issues };
 }
 
-export function dnd5eSrdApplyCharacterOrigins(template: CharacterTemplate, options: Dnd5eSrdCharacterOriginOptions = {}): Dnd5eSrdCharacterOriginBuild {
+export function dnd5eSrdApplyCharacterOrigins(template: CharacterTemplate, options: Dnd5eSrdCharacterOriginOptions = {}, campaign?: DndCampaignOrigins): Dnd5eSrdCharacterOriginBuild {
   if (template.systemId !== DND_5E_SRD_SYSTEM_ID) throw new Error("D&D SRD character origins can only be applied to D&D SRD templates");
-  const background = dnd5eSrdBackgroundById(options.backgroundId ?? stringValue(template.data.background) ?? "soldier");
+  const background = campaign?.backgrounds.find((row) => row.id === options.backgroundId) ?? dnd5eSrdBackgroundById(options.backgroundId ?? stringValue(template.data.background) ?? "soldier");
   if (!background) throw new Error("Unknown D&D SRD background");
-  const species = dnd5eSrdSpeciesById(options.speciesId ?? stringValue(template.data.species) ?? "human");
+  const species = campaign?.species.find((row) => row.id === options.speciesId) ?? dnd5eSrdSpeciesById(options.speciesId ?? stringValue(template.data.species) ?? "human");
   if (!species) throw new Error("Unknown D&D SRD species");
   const data = cloneJsonRecord(template.data);
   const templateConstitution = numericValue(recordValue(template.data.attributes).constitution, 10);
@@ -5938,14 +5948,14 @@ export function dnd5eSrdApplyCharacterOrigins(template: CharacterTemplate, optio
     || options.weaponMasteryChoices !== undefined;
   const startingSelectionIssues: Dnd5eSrdLevelOneCreationIssue[] = [];
   const startingSelections = hasStartingSelections
-    ? dnd5eSrdResolveStartingSelections(template, background, options, (field, code, message) => startingSelectionIssues.push({ field, code, message }))
+    ? dnd5eSrdResolveStartingSelections(template, background, options, (field, code, message) => startingSelectionIssues.push({ field, code, message }), campaign)
     : undefined;
   if (hasStartingSelections && !startingSelections) {
     throw new Error(startingSelectionIssues.map((issue) => issue.message).join("; ") || "Invalid D&D SRD starting-equipment choices");
   }
   const hasClassSkillSelection = options.classSkillProficiencies !== undefined;
   const classSkillProficiencies = hasClassSkillSelection
-    ? dnd5eSrdAssertClassSkillSelection(template, background, options.classSkillProficiencies)
+    ? dnd5eSrdAssertClassSkillSelection(template, background, options.classSkillProficiencies, campaign)
     : [];
   const hasRuleSelections = options.classCantripChoices !== undefined
     || options.classPreparedSpellChoices !== undefined
@@ -5966,14 +5976,14 @@ export function dnd5eSrdApplyCharacterOrigins(template: CharacterTemplate, optio
     || options.pactTomeRitualChoices !== undefined;
   const ruleSelectionIssues: Dnd5eSrdLevelOneCreationIssue[] = [];
   const ruleSelections = hasRuleSelections
-    ? dnd5eSrdResolveLevelOneRuleSelections(template, background, species, classSkillProficiencies, options, (field, code, message) => ruleSelectionIssues.push({ field, code, message }))
+    ? dnd5eSrdResolveLevelOneRuleSelections(template, background, species, classSkillProficiencies, options, (field, code, message) => ruleSelectionIssues.push({ field, code, message }), campaign)
     : undefined;
   if (hasRuleSelections && !ruleSelections) {
     throw new Error(ruleSelectionIssues.map((issue) => issue.message).join("; ") || "Invalid D&D SRD level-one class or spell choices");
   }
   const hasLanguageSelection = options.originLanguageChoices !== undefined || options.classLanguageChoices !== undefined;
   const languageSelection = hasLanguageSelection
-    ? dnd5eSrdAssertLanguageSelections(template, options.originLanguageChoices, options.classLanguageChoices)
+    ? dnd5eSrdAssertLanguageSelections(template, options.originLanguageChoices, options.classLanguageChoices, campaign)
     : undefined;
   dnd5eSrdAssertSpeciesSpellcastingAbilityAvailable(species, options);
   const dragonbornChoices = dnd5eSrdDragonbornAncestryChoices(species, options);
@@ -6068,8 +6078,9 @@ export function dnd5eSrdApplyCharacterOrigins(template: CharacterTemplate, optio
     originResources.bardicInspiration = { ...bardicInspiration, current: bardicInspiration.max };
   }
   data.resources = originResources;
-  return {
+  const built = {
     data,
+    granted: [],
     items: dnd5eSrdMergeLevelOneSpellGrants([
       ...(startingSelections
         ? (ruleSelections ? [] : template.items.filter((item) => dnd5eSrdCompendiumEntry(item.entryId)?.type === "spell"))
@@ -6083,17 +6094,21 @@ export function dnd5eSrdApplyCharacterOrigins(template: CharacterTemplate, optio
     background: { ...background },
     species: { ...species, traits: [...species.traits], senses: species.senses ? [...species.senses] : undefined }
   };
+  return campaign ? { ...built, ...attachDndCampaignOrigins(campaign, built, {
+    templateId: template.id, speciesId: species.id, backgroundId: background.id
+  }) } : built;
 }
 
 /** Full, side-effect-free creator preview produced by the same rules path used at commit. */
 export function previewDnd5eSrdCharacterOrigins(
   template: CharacterTemplate,
-  options: Dnd5eSrdCharacterOriginOptions
+  options: Dnd5eSrdCharacterOriginOptions,
+  campaign?: DndCampaignOrigins
 ): Dnd5eSrdCharacterOriginPreview {
-  const validation = dnd5eSrdValidateLevelOneCharacterCreation(template, options);
+  const validation = dnd5eSrdValidateLevelOneCharacterCreation(template, options, campaign);
   let build: Dnd5eSrdCharacterOriginBuild;
   try {
-    build = dnd5eSrdApplyCharacterOrigins(template, options);
+    build = dnd5eSrdApplyCharacterOrigins(template, options, campaign);
   } catch (error) {
     return {
       ok: false,
@@ -6130,6 +6145,10 @@ export function previewDnd5eSrdCharacterOrigins(
       updatedAt: now
     }];
   });
+  items.push(...build.granted.map((item, index): Item => ({
+    ...cloneJsonRecord(item), type: item.type, name: item.name, data: cloneJsonRecord(item.data),
+    id: `preview-grant-${index}`, campaignId: actor.campaignId, actorId: actor.id, systemId: actor.systemId, createdAt: now, updatedAt: now
+  })));
   const attributes = recordValue(build.data.attributes);
   const abilityScores = Object.fromEntries(DND_5E_SRD_ABILITIES.map((ability) => [ability, numericValue(attributes[ability], 10)])) as Record<Dnd5eSrdAbility, number>;
   const abilityModifiers = Object.fromEntries(DND_5E_SRD_ABILITIES.map((ability) => [ability, Math.floor((abilityScores[ability] - 10) / 2)])) as Record<Dnd5eSrdAbility, number>;
@@ -6145,6 +6164,7 @@ export function previewDnd5eSrdCharacterOrigins(
     issues: validation.issues.map((issue) => ({ ...issue })),
     proposedData: cloneJsonRecord(build.data),
     proposedItems: build.items.map((item) => ({ ...item, ...(item.data ? { data: cloneJsonRecord(item.data) } : {}) })),
+    ...(build.granted.length ? { proposedGrants: build.granted.map((item) => ({ ...item, data: cloneJsonRecord(item.data) })) } : {}),
     derived: {
       abilityScores,
       abilityModifiers,
@@ -10735,6 +10755,7 @@ function dnd5eSrdSpeciesById(value: string): Dnd5eSrdCharacterSpecies | undefine
 }
 
 function normalizeDnd5eSrdOriginId(value: string): string {
+  if (value.startsWith("campaign-item:")) return value;
   return value.trim().replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase().replace(/'/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 }
 

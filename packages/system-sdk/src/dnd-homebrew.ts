@@ -37,7 +37,7 @@ const modifier = (score: number) => Math.floor((score - 10) / 2);
 const allowed = new Set(["class", "subclass", "species", "background", "feat", "spell", "item"]);
 
 /** Rebuild from whitelisted builder fields, including when loading older campaign archives. */
-function reviewed(entry: Entry): Entry {
+export function reviewedDndHomebrew(entry: Entry): Entry {
   const source = entry.provenance;
   if (!allowed.has(entry.type) || entry.type !== entry.data.customContentKind || entry.data.builderSchemaVersion !== "1.0.0" ||
       source.sourceKind !== "user" || source.systemId !== DND_5E_SRD_SYSTEM_ID) throw new Error("Choose a campaign character builder entry.");
@@ -167,7 +167,7 @@ function teachSkills(actor: Actor, names: string[]) {
   actor.data.skillProficiencies = known;
 }
 
-function applyOrigin(actor: Actor, entry: Entry, size: string | undefined, report: Report) {
+export function applyDndHomebrewOrigin(actor: Actor, entry: Entry, size: string | undefined, report: Report) {
   const { data } = actor;
   const rules = entry.data;
   if (entry.type === "species") {
@@ -290,7 +290,7 @@ export function planDndHomebrew(
   if (!selections.length || selections.length > 24 || new Set(selections.map((entry) => entry.id)).size !== selections.length) {
     throw new Error("Choose 1 to 24 different campaign entries.");
   }
-  const entries = selections.map(reviewed);
+  const entries = selections.map(reviewedDndHomebrew);
   const custom = only(entries, "class");
   const species = only(entries, "species");
   const background = only(entries, "background");
@@ -305,9 +305,9 @@ export function planDndHomebrew(
     if (target.mode === "create" && unlock === 1) throw new Error(custom.name + " needs a subclass at level 1. Include one in this review.");
     report.warnings.push("Add a " + custom.name + " subclass before advancing to class level " + unlock + ".");
   }
-  if (species) applyOrigin(hero, species, input.size, report);
+  if (species) applyDndHomebrewOrigin(hero, species, input.size, report);
   if (background) {
-    applyOrigin(hero, background, undefined, report);
+    applyDndHomebrewOrigin(hero, background, undefined, report);
     if (!entries.some((choice) => choice.type === "feat" && choice.data.category === "origin" && same(choice.name, String(background.data.originFeat)))) {
       report.warnings.push("Grant the background feat separately — " + background.data.originFeat + ".");
     }
@@ -316,7 +316,7 @@ export function planDndHomebrew(
   if (input.featsForAdvancement && !feats.some((feat) => feat.data.category === "general")) throw new Error("Choose a General feat to offer at advancement.");
   for (const entry of feats) {
     if (input.featsForAdvancement && entry.data.category === "general") offerFeat(hero, entry, report);
-    else applyOrigin(hero, entry, undefined, report);
+    else applyDndHomebrewOrigin(hero, entry, undefined, report);
   }
   const className = String(data.class ?? "Unassigned");
   if (target.mode === "create") {
