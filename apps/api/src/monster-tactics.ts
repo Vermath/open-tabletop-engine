@@ -52,15 +52,19 @@ export function hitPointsOf(actor: Actor): { hp: number; maxHp: number } {
   return { hp: current, maxHp: Math.max(1, typeof hp.max === "number" ? hp.max : current) };
 }
 
-/** "2d6+4" is worth 11. Good enough to tell a dagger from a dragon. */
-export function averageRoll(formula: string | undefined): number {
+function sumRoll(formula: string | undefined, die: (sides: number) => number): number {
   let total = 0;
   for (const [, sign, count, sides, flat] of (formula ?? "").replace(/\s/g, "").matchAll(/([+-]?)(?:(\d*)d(\d+)|(\d+))/gi)) {
-    const value = sides ? Number(count || 1) * (Number(sides) + 1) / 2 : Number(flat);
+    const value = sides ? Number(count || 1) * die(Number(sides)) : Number(flat);
     total += sign === "-" ? -value : value;
   }
   return total;
 }
+
+/** "2d6+4" is worth 11. Good enough to tell a dagger from a dragon. */
+export const averageRoll = (formula: string | undefined) => sumRoll(formula, (sides) => (sides + 1) / 2);
+/** The most "2d6+4" can come to is 16. */
+export const highestRoll = (formula: string | undefined) => sumRoll(formula, (sides) => sides);
 
 /** "reach 5 ft.; wolf or hybrid form only": in a fight, a lycanthrope is a hybrid and can do both. */
 const formOnly = /; [a-z ]+ or hybrid form only$/i;

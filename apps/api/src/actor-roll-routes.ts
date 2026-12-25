@@ -53,6 +53,7 @@ import { planSavageAttack } from "./savage-attacker.js";
 import { createCreatureSight } from "./scene-sight.js";
 import { appendServerAuditLog } from "./server-audit.js";
 import { hashStableJson } from "./stable-json.js";
+import { damageFormulasFor, softensCritical } from "./soft-criticals.js";
 import { spendAttackRiders } from "./spell-aftermath.js";
 import type { StateStore } from "./store.js";
 import { offerStrikeDefense } from "./strike-defense.js";
@@ -306,6 +307,7 @@ export function registerActorRollRoutes(
         targets: targetActorsForResolution.map((target, index) => ({
           actor: target, items: actorItems(store, target), saveOutcome: actionBody.saveOutcomes?.[target.id],
           ...(index === 0 && targeting.target && { weaponTargeting: targeting.target }),
+          ...(softensCritical(store, activeCombat, actor, target, damageFormulasFor(rollDefinition.id, quickRolls)) && { criticalHitsBecomeNormalHits: true }),
         })),
       };
       const strike = actionBody.strike ? planWeaponStrike(resolutionInput, quickRolls, calculationContext) : undefined;

@@ -168,9 +168,10 @@ export function stageStrikeDefense(
 
   // Re-run the attack against the staged AC using the original d20 and timing.
   // This preserves natural 1s, crits, masteries, misses with Graze and ammo.
+  const criticalHitsBecomeNormalHits = dnd5eSrdCriticalOutcomesForCombatAction(original.action.metadata.criticalOutcomes).some(row => row.criticalNegated);
   const input = {
     actor: source, items, combat, roll, now: review.preparedAt,
-    targets: [{ actor: staged, items: targetItems, weaponTargeting: targeting.target, strikeReduction: reduction }],
+    targets: [{ actor: staged, items: targetItems, weaponTargeting: targeting.target, strikeReduction: reduction, criticalHitsBecomeNormalHits }],
     options: {
       ...options, consumeResources: action.consumeResources, commit: true, applyEffect: Boolean(request.applyEffect),
       reactionUse: request.reactionUse, sneakAttackEligible: request.sneakAttackEligible, lightExtraAttack: request.lightExtraAttack,

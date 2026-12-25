@@ -14,7 +14,7 @@ import { gridlessMapGenerationPrompt, normalizeTokenArtReuseKey, reusableTokenAr
 import { dndCharacterIsApproved } from "./dnd-character-review.js";
 import {
   castEncounter, draftedThreatId, encounterDesignPlan, encounterProposalChanges, encounterSceneSize, monsterArtPrompt,
-  parseStructuredEncounterDesign, settleTokens, withTokenArt,
+  parseStructuredEncounterDesign, settleTokens, threatsFor, withTokenArt,
 } from "./encounter-design.js";
 import { groundUnder, type MapReading, mapSquares } from "./map-reading.js";
 import { tokenLayer } from "./request-patches.js";
@@ -83,7 +83,7 @@ export async function draftWholeEncounter(context: AiToolContext, request: Recor
   const party = context.state.actors.filter((actor) => actor.campaignId === campaignId && (wantedParty ? wantedParty.has(actor.id) : actor.type === "character")
     && dndCharacterIsApproved(campaign, actor, context.state.items.filter((item) => item.actorId === actor.id)));
   const brief = { prompt: `${name}. ${summary}`, difficulty: enumStringFromRecord(request, "difficulty", ["easy", "medium", "hard", "deadly"]) ?? "medium", sceneName: stringFromRecord(request, "sceneName"), systemId, party };
-  const design = parseStructuredEncounterDesign(JSON.stringify({ ...request, name, summary, difficulty: brief.difficulty }), brief);
+  const design = parseStructuredEncounterDesign(JSON.stringify({ ...request, name, summary, difficulty: brief.difficulty }), brief, threatsFor(systemId));
   const partyActorIds = party.map((actor) => actor.id);
   const encounter = createTimestamped("enc", { campaignId, name, summary, tokenIds: [], difficulty: design.difficulty, systemId, partyActorIds, threats: design.monsters }) satisfies Encounter as Encounter;
   const suggested = encounterSceneSize(design);

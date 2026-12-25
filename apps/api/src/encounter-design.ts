@@ -6,8 +6,9 @@ import { DND_5E_SRD_SYSTEM_ID, dnd5eSrdMonsterActorData, type EncounterPlan, typ
 import { tokenCoordinatesFromGridCenter } from "./ai-scene-drafts.js";
 import { boundedString, boundedStringArray, parseFirstJsonObject } from "./app-values.js";
 import { type Footprint, type MapReading, markPoint, settleFootprint } from "./map-reading.js";
+import { averageRoll, hitPointsOf } from "./monster-tactics.js";
 import { isRecord } from "./route-input.js";
-import { encounterPlanForSystem, encounterThreatsForSystem, hasSystemRuntimeCapability } from "./system-catalog.js";
+import { encounterPlanForSystem, encounterThreatsForSystem, hasSystemRuntimeCapability, systemQuickRolls } from "./system-catalog.js";
 
 export interface EncounterDesignMonster {
   id: string;
@@ -50,13 +51,63 @@ export function monsterArtPrompt(systemId: string, threatId: string, setting: st
 
 const cellSizes: Record<string, number> = { Large: 2, Huge: 3, Gargantuan: 4 };
 
-function threatsFor(systemId: string): EncounterThreat[] {
+export function threatsFor(systemId: string): EncounterThreat[] {
   return hasSystemRuntimeCapability(systemId, "encounter-builder") ? encounterThreatsForSystem(systemId) : [];
 }
 
 export function encounterDesignPlan(systemId: string, party: Actor[], monsters: EncounterDesignMonster[]): EncounterPlan | undefined {
   if (!monsters.length) return undefined;
   return encounterPlanForSystem(systemId, party, monsters);
+}
+
+const wordsOf = (text: string) => text.toLowerCase().split(/[^a-z]+/).filter(Boolean);
+
+/** A word and what it could be the plural of: "wolves" is also "wolf". */
+function wordForms(word: string): string[] {
+  const forms = [word];
+  if (word.endsWith("s")) forms.push(word.slice(0, -1));
+  if (word.endsWith("es")) forms.push(word.slice(0, -2));
+  if (word.endsWith("ves")) forms.push(word.slice(0, -3) + "f", word.slice(0, -3) + "fe");
+  if (word.endsWith("ies")) forms.push(word.slice(0, -3) + "y");
+  if (word.endsWith("men")) forms.push(word.slice(0, -3) + "man");
+  return forms;
+}
+
+const blows = new Map<string, number>();
+
+/** What a creature's hardest action does when it lands and rolls average damage. */
+function typicalBlow(systemId: string, threat: EncounterThreat): number {
+  const key = `${systemId}:${threat.id}`;
+  let blow = blows.get(key);
+  if (blow === undefined) {
+    const data = systemId === DND_5E_SRD_SYSTEM_ID ? dnd5eSrdMonsterActorData(threat.id) : undefined;
+    const creature = data && createTimestamped("act", { campaignId: "", systemId, type: "monster", name: threat.name, data, permissions: {} }) satisfies Actor | undefined;
+    blow = Math.max(0, ...(creature ? systemQuickRolls(creature, []) : []).filter((roll) => roll.id.endsWith("-damage")).map((roll) => averageRoll(roll.formula)));
+    blows.set(key, blow);
+  }
+  return blow;
+}
+
+/** Everything there is for a hard fight. An easier one leaves out whatever would fell the weakest character with one
+ * ordinary hit, which a budget alone lets through at level 1. A creature the GM asked for by name always stays, and
+ * when every hobgoblin hits too hard, "hobgoblins" still means the plainest one. */
+function fairThreats(brief: EncounterDesignBrief): EncounterThreat[] {
+  const threats = threatsFor(brief.systemId);
+  if (brief.systemId !== DND_5E_SRD_SYSTEM_ID || /hard|high|deadly|extreme|boss/i.test(brief.difficulty)) return threats;
+  const weakest = Math.min(...brief.party.map((actor) => hitPointsOf(actor).maxHp).filter((hp) => hp > 1), brief.party.length ? Infinity : 10);
+  const asked = wordsOf(brief.prompt).map(wordForms);
+  const safe = new Set(threats.filter((threat) => typicalBlow(brief.systemId, threat) < weakest));
+  const kept = new Set(safe);
+  for (const threat of threats) {
+    const name = wordsOf(threat.name);
+    if (asked.some((_, start) => name.every((word, index) => asked[start + index]?.includes(word)))) kept.add(threat);
+  }
+  for (const forms of asked) {
+    const kind = threats.filter((threat) => wordsOf(threat.name).some((word) => word.length > 2 && forms.includes(word)));
+    const plainest = kind.sort((left, right) => left.budget - right.budget || left.id.localeCompare(right.id))[0];
+    if (plainest && !kind.some((threat) => safe.has(threat))) kept.add(plainest);
+  }
+  return kept.size ? threats.filter((threat) => kept.has(threat)) : threats;
 }
 
 /** What a fight of this difficulty may cost in total. Systems without published budgets scale from the party's rating. */
@@ -71,7 +122,7 @@ function targetBudget(brief: EncounterDesignBrief, threats: EncounterThreat[]): 
 }
 
 export function encounterDesignProviderPrompt(brief: EncounterDesignBrief): string {
-  const threats = threatsFor(brief.systemId);
+  const threats = fairThreats(brief);
   const levels = brief.party.map((actor) => Number(actor.data.level ?? actor.data.rank ?? 1) || 1);
   const roster = threats.length
     ? [
@@ -99,13 +150,14 @@ export function localEncounterDesign(brief: EncounterDesignBrief): StructuredEnc
   };
 }
 
-export function parseStructuredEncounterDesign(providerOutput: string, brief: EncounterDesignBrief): StructuredEncounterDesign {
+/** Only monsters from the roster count. That is the one the model was offered, unless a GM picked them some other way. */
+export function parseStructuredEncounterDesign(providerOutput: string, brief: EncounterDesignBrief, roster = fairThreats(brief)): StructuredEncounterDesign {
   const parsed = parseFirstJsonObject(providerOutput);
   const record = isRecord(parsed) ? parsed : {};
   const name = boundedString(record.name, 160) ?? "AI Draft Encounter";
   const summary = boundedString(record.summary, 5_000) ?? brief.prompt;
   const sceneName = brief.sceneName ?? boundedString(record.sceneName, 160) ?? `${name} Scene`;
-  const listed = listedMonsters(record.monsters, threatsFor(brief.systemId));
+  const listed = listedMonsters(record.monsters, roster);
   return {
     name, summary, sceneName,
     difficulty: boundedString(record.difficulty, 40) ?? brief.difficulty,
@@ -119,9 +171,9 @@ export function parseStructuredEncounterDesign(providerOutput: string, brief: En
 
 /** "goblins" means the plainest goblin there is, not no goblin at all. */
 function threatByWords(wanted: string, threats: EncounterThreat[]): EncounterThreat | undefined {
-  const words = wanted.split(/[^a-z]+/).filter((word) => word.length > 2).map((word) => word.replace(/s$/, ""));
+  const words = wordsOf(wanted).filter((word) => word.length > 2).map(wordForms);
   if (!words.length) return undefined;
-  return threats.filter((item) => words.every((word) => item.name.toLowerCase().split(/[^a-z]+/).some((part) => part.replace(/s$/, "") === word)))
+  return threats.filter((item) => words.every((forms) => wordsOf(item.name).some((part) => forms.includes(part))))
     .sort((left, right) => left.budget - right.budget || left.id.localeCompare(right.id))[0];
 }
 
@@ -145,10 +197,10 @@ function listedMonsters(value: unknown, threats: EncounterThreat[]): EncounterDe
 
 /** Without a usable roster from the model, monsters the brief names come first, then whatever fits the budget. */
 function suggestedMonsters(brief: EncounterDesignBrief): EncounterDesignMonster[] {
-  const threats = threatsFor(brief.systemId);
+  const threats = fairThreats(brief);
   if (!threats.length) return [];
   const budget = targetBudget(brief, threats);
-  const words = new Set((brief.prompt.toLowerCase().match(/[a-z]{4,}/g) ?? []).flatMap((word) => word.endsWith("s") ? [word, word.slice(0, -1)] : [word]));
+  const words = new Set((brief.prompt.toLowerCase().match(/[a-z]{4,}/g) ?? []).flatMap(wordForms));
   const mentions = (text: unknown) => typeof text === "string" ? new Set(text.toLowerCase().split(/[^a-z]+/).filter((word) => words.has(word))).size : 0;
   const score = (threat: EncounterThreat) =>
     mentions(threat.name) * 4 + mentions(threat.data?.creatureType) * 2 + Math.min(2, mentions(threat.summary)) +

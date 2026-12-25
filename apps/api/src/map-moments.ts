@@ -139,7 +139,7 @@ export function actionMoment(store: Pick<StateStore, "state">, input: ActionMome
   const results = new Map<string, Pick<MomentTarget, "result" | "down">>();
   for (const row of outcomes) {
     if (typeof row.targetActorId !== "string" || !input.targetActorIds.includes(row.targetActorId)) continue;
-    results.set(row.targetActorId, { result: row.outcome === "miss" ? "miss" : row.finalCritical === true || row.outcome === "critical-hit" ? "critical" : "hit" });
+    results.set(row.targetActorId, { result: row.outcome === "miss" ? "miss" : row.finalCritical === true || row.outcome === "critical-hit" && row.criticalNegated !== true ? "critical" : "hit" });
   }
   for (const { targetActorId, before, after } of harmed) {
     const down = typeof before === "number" && typeof after === "number" && before > 0 && after <= 0;

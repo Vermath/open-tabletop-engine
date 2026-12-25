@@ -9,6 +9,7 @@ import { heldDice } from "./held-dice.js";
 import { OpportunityError, changedOpportunity, type OpportunityContext } from "./opportunity-context.js";
 import { isRecord } from "./route-input.js";
 import { hashStableJson } from "./stable-json.js";
+import { softensCritical } from "./soft-criticals.js";
 import type { StateStore } from "./store.js";
 
 export type OpportunityResolution = ReturnType<typeof resolveOpportunity>;
@@ -42,7 +43,8 @@ export function resolveOpportunity(
   }
 
   const items = inventory.get(actor.id) ?? [];
-  const recipient = { actor: target, items: inventory.get(target.id) ?? [], weaponTargeting: selected.targeting };
+  const recipient = { actor: target, items: inventory.get(target.id) ?? [], weaponTargeting: selected.targeting,
+    criticalHitsBecomeNormalHits: softensCritical(store, combat, actor, target, [strike.damage]) };
   const resolve = (rollTotal?: number, naturalD20?: number) => {
     const resolution = resolveDnd5eSrdAction({
       actor, items, combat, now,

@@ -18,7 +18,9 @@ Turn on **Let the AI play the monsters** while starting a fight, switch them on 
 | --- | --- |
 | Gentle | They go easy. Good for new players. |
 | Fair | A tense fight that sensible players win. This is the default. |
-| Tough | They play to win. |
+| Tough | They play to win, critical hits included. |
+
+On Gentle and Fair, a critical hit from a creature the AI plays counts as a normal hit when its highest damage could drop a character. The host settles that from hit points and the damage formula before rolling damage. It never changes a die, and the result shows the critical as negated. A normal hit can still drop someone who is already hurt. AI Studio also leaves creatures out of Easy and Standard drafts when one ordinary hit would drop the weakest character, unless the brief names them.
 
 - With an AI provider, each round gets a short plan: who goes for whom, and what they shout. The dice, damage and rules stay on the server. Without a provider, or when an answer is late, the monsters still fight.
 - The server acts with the seat of the GM who switched it on and stops if that GM loses permission. Everything it does is in chat and the combat history, and can be undone.
