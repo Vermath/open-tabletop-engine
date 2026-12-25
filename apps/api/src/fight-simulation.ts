@@ -2,15 +2,15 @@
  * Plays a D&D fight from first blow to last a few hundred times, with the party's own sheets and the monsters' own
  * stat blocks, to learn how it tends to go. Nothing here is a roll at the table: no dice are logged and nobody is hurt.
  *
- * There is no map, so everyone can reach everyone. Conditions, reactions and concentration are left out. Both make a
- * careful party do a little better at the table than it does in here.
+ * There is no map, so everyone can reach everyone. Conditions, reactions, concentration and extras such as Rage, Divine
+ * Smite and Hunter's Mark are left out. A careful party tends to do a little better at the table than it does in here.
  */
 import { type Actor, createTimestamped, type Item } from "@open-tabletop/core";
 import { seededRng } from "@open-tabletop/dice-engine";
-import { DND_5E_SRD_SYSTEM_ID, dnd5eSrdActorDamageDefenses, dnd5eSrdMonsterActorData, type QuickRoll } from "@open-tabletop/system-sdk";
+import { DND_5E_SRD_SYSTEM_ID, dnd5eSrdActorDamageDefenses, dnd5eSrdMonsterActorData, dnd5eSrdMonsterRoutines, type QuickRoll } from "@open-tabletop/system-sdk";
 import { hitPointsOf } from "./monster-tactics.js";
 import { isRecord } from "./route-input.js";
-import { systemQuickRolls, systemSheet } from "./system-catalog.js";
+import { systemActionFormula, systemQuickRolls, systemSheet } from "./system-catalog.js";
 
 export interface FightSimulation {
   fights: number;
@@ -35,12 +35,20 @@ interface Dice {
   average: number;
 }
 
+/** Fire and poison in one bite meet different defenses, so each type is rolled on its own. */
+type Damage = Array<Dice & { type?: string }>;
+
 interface Move {
+  /** The quick roll it starts with. */
+  id: string;
   /** Added to the d20. A move without one always lands or allows a save. */
   bonus?: number;
   save?: { ability: string; dc: number; half: boolean };
-  damage: Dice;
-  damageType?: string;
+  damage: Damage;
+  /** What the spell does from each bigger slot. */
+  bigger: Array<{ damage: Damage; swings: number }>;
+  /** May carry Sneak Attack. */
+  sneaky: boolean;
   swings: number;
   /** The most creatures one use can catch. */
   reach: number;
@@ -52,6 +60,7 @@ interface Move {
 
 interface Heal {
   amount: Dice;
+  bigger: Dice[];
   spellLevel: number;
   resource?: string;
   bonusAction: boolean;
@@ -69,6 +78,8 @@ interface Profile {
   immune: Set<string>;
   weak: Set<string>;
   moves: Move[];
+  /** Whole Multiattacks to choose from. Each slot lists the moves that may fill it. */
+  routines: Move[][][];
   heals: Heal[];
   /** Extra damage once a turn, such as Sneak Attack. */
   rider?: Dice;
@@ -128,7 +139,11 @@ function initialSlots(actor: Actor): number[] {
   return slots;
 }
 
-function readMoves(actor: Actor, items: Item[], rolls: QuickRoll[], swings: number): Move[] {
+const slotLevels = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+/** The level of slot a spell takes. Cantrips and spells cast at will take none. */
+const costOf = (spell: Item) => spell.data.atWill === true || spell.data.noSpellSlotRequired === true ? 0 : Number(spell.data.level) || 0;
+
+function readMoves(actor: Actor, items: Item[], rolls: QuickRoll[]): Move[] {
   const byId = new Map(items.map((item) => [item.id, item]));
   return rolls.flatMap((roll): Move[] => {
     if (!roll.id.endsWith("-damage") || roll.id.endsWith("-versatile-damage") || roll.id.startsWith("feature-")) return [];
@@ -139,26 +154,32 @@ function readMoves(actor: Actor, items: Item[], rolls: QuickRoll[], swings: numb
       ? { ability: meta.save.ability.toLowerCase(), dc: meta.save.dc, half: meta.save.success === "half" } : undefined;
     const spell = item?.type === "spell";
     if (!attack && !save && !(spell && item.data.automaticHit === true)) return [];
-    const damage = readDice(roll.formula);
-    if (damage.average <= 0) return [];
     const type = meta.damageType ?? item?.data.damageType;
+    const typed = (formula: string, kind: unknown = type) => ({ ...readDice(formula), ...(typeof kind === "string" ? { type: kind.toLowerCase() } : {}) });
+    const parts = Array.isArray(meta.damageComponents) ? meta.damageComponents.filter(isRecord) : [];
+    const damage = parts.length ? parts.map((part) => typed(String(part.formula), part.damageType)) : [typed(roll.formula)];
+    if (damage.reduce((total, part) => total + part.average, 0) <= 0) return [];
     const action = String(meta.action ?? attack?.metadata?.action ?? item?.data.action ?? "action").toLowerCase();
     if (!/action|bonus/.test(action) || /reaction|legendary|minute|hour/.test(action)) return [];
     const recharge = typeof meta.recharge === "string" ? Number(/^\d/.exec(meta.recharge)?.[0]) : NaN;
     const rays = spell && typeof item.data.rayCount === "number" ? item.data.rayCount : 1;
+    const moreRays = spell && isRecord(item.data.upcastRays) ? Number(item.data.upcastRays.perSlotAbove) || 0 : 0;
+    const spellLevel = spell ? costOf(item) : 0;
     return [{
+      id: attack?.id ?? roll.id,
       ...(attack ? { bonus: flatBonus(attack.formula) } : save ? { save } : {}),
-      damage, swings: spell ? rays : attack ? Math.max(swings, Number(attack.metadata?.attacksPerAction) || 1) : 1,
+      bigger: spellLevel ? slotLevels.map((level) => ({ damage: [typed(systemActionFormula(actor, items, roll.id, { spellSlotLevel: Math.max(level, spellLevel) }) ?? roll.formula)], swings: rays + moreRays * Math.max(0, level - spellLevel) })) : [],
+      sneaky: attack?.metadata?.sneakAttackWeapon === true,
+      damage, swings: spell ? rays : attack ? Number(attack.metadata?.attacksPerAction) || 1 : 1,
       reach: attack ? 1 : catches(meta.area ?? item?.data.area ?? meta.range),
-      spellLevel: spell ? Number(item.data.level) || 0 : 0,
+      spellLevel,
       bonusAction: action.startsWith("bonus"),
-      ...(typeof type === "string" ? { damageType: type.toLowerCase() } : {}),
       ...(Number.isFinite(recharge) ? { recharge } : {}),
     }];
   });
 }
 
-function readHeals(items: Item[], rolls: QuickRoll[]): Heal[] {
+function readHeals(actor: Actor, items: Item[], rolls: QuickRoll[]): Heal[] {
   return rolls.flatMap((roll): Heal[] => {
     if (!roll.id.endsWith("-healing")) return [];
     const meta = roll.metadata ?? {};
@@ -171,14 +192,14 @@ function readHeals(items: Item[], rolls: QuickRoll[]): Heal[] {
     if (/temporary/i.test(String(item?.data.healing ?? meta.healing ?? "")) || !/^(?:bonus|action)/i.test(String(meta.action ?? item?.data.action))) return [];
     const spellLevel = item?.type === "spell" ? Number(item.data.level) || 0 : 0;
     if (!resource && !spellLevel) return [];
-    return [{ amount: readDice(roll.formula), spellLevel, ...(resource ? { resource } : {}), bonusAction: /^bonus/i.test(String(meta.action ?? item?.data.action)), selfOnly: secondWind || item?.data.range === "self" }];
+    const bigger = resource ? [] : slotLevels.map((level) => readDice(systemActionFormula(actor, items, roll.id, { spellSlotLevel: Math.max(level, spellLevel) }) ?? roll.formula));
+    return [{ amount: readDice(roll.formula), bigger, spellLevel, ...(resource ? { resource } : {}), bonusAction: /^bonus/i.test(String(meta.action ?? item?.data.action)), selfOnly: secondWind || item?.data.range === "self" }];
   });
 }
 
 function readProfile(actor: Actor, items: Item[]): Profile {
   const rolls = systemQuickRolls(actor, items);
   const sheet = systemSheet(actor, items).data;
-  const routine = isRecord(sheet.monsterMultiattack) && typeof sheet.monsterMultiattack.remaining === "number" ? sheet.monsterMultiattack.remaining : 1;
   const defenses = dnd5eSrdActorDamageDefenses(actor, items);
   const lower = (values: string[]) => new Set(values.map((value) => value.toLowerCase()));
   const resources: Record<string, number> = {};
@@ -186,19 +207,20 @@ function readProfile(actor: Actor, items: Item[]): Profile {
     if (isRecord(pool) && typeof pool.max === "number") resources[name] = pool.max;
   }
   const sneak = rolls.find((roll) => roll.id === "feature-sneak-attack-damage");
-  const moves = readMoves(actor, items, rolls, routine);
+  const moves = readMoves(actor, items, rolls);
+  const routines = dnd5eSrdMonsterRoutines(actor.data).map((routine) => routine.map((slot) => moves.filter((move) => slot.includes(move.id))));
   // A sheet without any attack isn't finished. Playing it with bare fists would make every fight look hopeless.
   const unarmed = actor.type !== "monster" && !moves.some((move) => !move.bonusAction && !move.spellLevel);
   if (unarmed) {
     const level = Math.max(1, Number(actor.data.level) || 1);
-    moves.push({ bonus: 5 + Math.floor((level - 1) / 4), damage: readDice("1d8+3"), swings: level >= 5 ? 2 : 1, reach: 1, spellLevel: 0, bonusAction: false });
+    moves.push({ id: "typical-weapon", bonus: 5 + Math.floor((level - 1) / 4), damage: [readDice("1d8+3")], bigger: [], sneaky: true, swings: level >= 5 ? 2 : 1, reach: 1, spellLevel: 0, bonusAction: false });
   }
   return {
     id: actor.id, name: actor.name, hp: hitPointsOf(actor).maxHp, armor: typeof sheet.armorClass === "number" ? sheet.armorClass : 10,
     initiative: flatBonus(rolls.find((roll) => roll.id === "initiative")?.formula ?? "0"),
     saves: Object.fromEntries(rolls.filter((roll) => roll.id.startsWith("save-")).map((roll) => [roll.id.slice(5), flatBonus(roll.formula)])),
     resist: lower(defenses.resistance), immune: lower(defenses.immunity), weak: lower(defenses.vulnerability),
-    moves, heals: readHeals(items, rolls), slots: initialSlots(actor), resources,
+    moves, routines, heals: readHeals(actor, items, rolls), slots: initialSlots(actor), resources,
     ...(sneak ? { rider: readDice(sneak.formula) } : {}), ...(unarmed ? { unarmed } : {}),
   };
 }
@@ -217,13 +239,13 @@ function monsterProfile(threatId: string): Profile | undefined {
 const chance = (needed: number) => Math.min(0.95, Math.max(0.05, (21 - needed) / 20));
 
 /** What a move is worth against these foes, before any dice. */
-function worth(move: Move, foes: Fighter[]): number {
+function worth(move: Move, foes: Fighter[], rider?: Dice): number {
   const foe = foes[0]!.profile;
   const lands = move.bonus !== undefined ? chance(foe.armor - move.bonus)
     : move.save ? 1 - chance(move.save.dc - (foe.saves[move.save.ability] ?? 0)) * (move.save.half ? 0.5 : 1) : 1;
-  const type = move.damageType;
-  const felt = type && foe.immune.has(type) ? 0 : type && foe.resist.has(type) ? 0.5 : type && foe.weak.has(type) ? 2 : 1;
-  return move.damage.average * lands * felt * move.swings * Math.min(move.reach, foes.length);
+  const felt = move.damage.reduce((total, { average, type }) =>
+    total + average * (type && foe.immune.has(type) ? 0 : type && foe.resist.has(type) ? 0.5 : type && foe.weak.has(type) ? 2 : 1), 0);
+  return felt * lands * move.swings * Math.min(move.reach, foes.length) + (move.sneaky && rider ? rider.average * lands : 0);
 }
 
 class Fight {
@@ -239,13 +261,15 @@ class Fight {
     return Math.max(0, total);
   }
 
-  private hurt(target: Fighter, amount: number, type?: string) {
+  private hurt(target: Fighter, damage: Array<{ amount: number; type?: string }>) {
     const { immune, resist, weak } = target.profile;
-    let felt = amount;
-    if (type && immune.has(type)) felt = 0;
-    else if (type && resist.has(type)) felt = Math.floor(felt / 2);
-    if (type && felt && weak.has(type)) felt *= 2;
-    target.hp = Math.max(0, target.hp - felt);
+    for (const { amount, type } of damage) {
+      let felt = amount;
+      if (type && immune.has(type)) felt = 0;
+      else if (type && resist.has(type)) felt = Math.floor(felt / 2);
+      if (type && felt && weak.has(type)) felt *= 2;
+      target.hp = Math.max(0, target.hp - felt);
+    }
     if (!target.hp) target.fell = true;
   }
 
@@ -263,10 +287,11 @@ class Fight {
   private strike(self: Fighter, move: Move, enemies: Fighter[], hero: boolean) {
     let rider = self.profile.rider;
     if (move.bonus === undefined) {
-      const damage = this.throwDice(move.damage);
+      const damage = move.damage.map((part) => ({ type: part.type, amount: this.throwDice(part) }));
       for (const target of this.order(enemies, hero).slice(0, move.reach)) {
         const saved = move.save && this.die(20) + (target.profile.saves[move.save.ability] ?? 0) >= move.save.dc;
-        this.hurt(target, !saved ? damage : move.save!.half ? Math.floor(damage / 2) : 0, move.damageType);
+        if (!saved) this.hurt(target, damage);
+        else if (move.save!.half) this.hurt(target, damage.map((part) => ({ ...part, amount: Math.floor(part.amount / 2) })));
       }
       return;
     }
@@ -275,12 +300,12 @@ class Fight {
       if (!target) return;
       const natural = this.die(20);
       if (natural === 1 || (natural < 20 && natural + move.bonus < target.profile.armor)) continue;
-      let damage = this.throwDice(move.damage, natural === 20);
-      if (rider && !move.spellLevel) {
-        damage += this.throwDice(rider, natural === 20);
+      const damage = move.damage.map((part) => ({ type: part.type, amount: this.throwDice(part, natural === 20) }));
+      if (rider && move.sneaky) {
+        damage[0]!.amount += this.throwDice(rider, natural === 20);
         rider = undefined;
       }
-      this.hurt(target, damage, move.damageType);
+      this.hurt(target, damage);
     }
   }
 
@@ -300,13 +325,34 @@ class Fight {
       if (!needy) continue;
       // Lay On Hands is a pool of points. Everything else is spent one use at a time.
       const points = heal.resource === "layOnHands";
-      const amount = points ? Math.min(pool, needy.profile.hp - needy.hp) : this.throwDice(heal.amount);
+      const amount = points ? Math.min(pool, needy.profile.hp - needy.hp) : this.throwDice(slot === undefined ? heal.amount : heal.bigger[slot]!);
       needy.hp = Math.min(needy.profile.hp, needy.hp + Math.max(1, amount));
       if (heal.resource) self.resources[heal.resource] = pool - (points ? amount : 1);
       else self.slots[slot!]! -= 1;
       return true;
     }
     return false;
+  }
+
+  /** The best use of a monster's Multiattack: two claws and a sting, not three stings. */
+  private routine(self: Fighter, targets: Fighter[]): { moves: Move[]; value: number } {
+    let best = { moves: [] as Move[], value: 0 };
+    for (const routine of self.profile.routines) {
+      const moves: Move[] = [];
+      let value = 0;
+      for (const slot of routine) {
+        let pick: Move | undefined;
+        let most = 0;
+        for (const move of slot) {
+          if (self.spent.has(move) || (move.recharge !== undefined && moves.includes(move))) continue;
+          const gain = worth(move, targets);
+          if (gain > most) { pick = move; most = gain; }
+        }
+        if (pick) { moves.push(pick); value += most; }
+      }
+      if (value > best.value) best = { moves, value };
+    }
+    return best;
   }
 
   private turn(self: Fighter, friends: Fighter[], enemies: Fighter[], hero: boolean) {
@@ -328,8 +374,17 @@ class Fight {
         // Monsters cast from their stat block, not from slots.
         if (move.spellLevel && (slot === undefined || slotUsed)) continue;
         // Save the slot when a cantrip or a sword does nearly as well.
-        const value = worth(move, targets) * (slot === undefined ? 1 : 0.75);
-        if (!best || value > best.value) best = { move, value, ...(slot === undefined ? {} : { slot }) };
+        const cast = slot === undefined ? move : { ...move, ...move.bigger[slot]! };
+        const value = worth(cast, targets, self.profile.rider) * (slot === undefined ? 1 : 0.75);
+        if (!best || value > best.value) best = { move: cast, value, ...(slot === undefined ? {} : { slot }) };
+      }
+      const routine = bonusAction ? undefined : this.routine(self, targets);
+      if (routine && routine.value > (best?.value ?? 0)) {
+        for (const move of routine.moves) {
+          if (move.recharge !== undefined) self.spent.add(move);
+          this.strike(self, move, enemies, hero);
+        }
+        return;
       }
       if (!best || best.value <= 0) return;
       if (best.slot !== undefined) { self.slots[best.slot]! -= 1; slotUsed = true; }

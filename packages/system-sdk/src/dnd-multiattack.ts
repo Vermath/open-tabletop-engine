@@ -1,6 +1,6 @@
 import type { Combat } from "@open-tabletop/api-contracts";
 import { DND_5E_SRD_MONSTER_STAT_BLOCKS, type Dnd5eSrdMonsterAction } from "./dnd-monster-stat-blocks.js";
-import { draconicSpiritRoutine, monsterRoutine, type AttackRoutine } from "./dnd-multiattack-profiles.js";
+import { draconicSpiritRoutine, monsterRoutine, type AttackRoutine, type AttackSlot } from "./dnd-multiattack-profiles.js";
 
 type Data = Record<string, unknown>;
 type Turn = Pick<Combat, "id" | "round">;
@@ -31,7 +31,8 @@ const groups = new Set([
   "monster-reel-effect", "monster-fling-damage", "monster-breath-weapon-damage",
 ]);
 
-function primaryId(action: Dnd5eSrdMonsterAction) {
+/** The quick roll that starts a stat block action. */
+export function dnd5eSrdMonsterActionRollId(action: Pick<Dnd5eSrdMonsterAction, "name" | "attackBonus" | "damageFormula">) {
   const type = action.attackBonus !== undefined ? "attack" : action.damageFormula ? "damage" : "effect";
   return "monster-" + action.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") + "-" + type;
 }
@@ -93,12 +94,20 @@ export function resolveMultiattack(data: Data, combat?: Turn): ResolvedMultiatta
         actual.condition !== action.condition || actual.range !== action.range ||
         record(actual.save).ability !== action.save?.ability || record(actual.save).dc !== action.save?.dc ||
         record(actual.save).success !== action.save?.success) return;
-    ids.set(name, name === "Spellcasting" && plan.spell ? spellRoll : primaryId(action));
+    ids.set(name, name === "Spellcasting" && plan.spell ? spellRoll : dnd5eSrdMonsterActionRollId(action));
   }
   return {
     source, summary, ...(plan.spell ? { spell: plan.spell } : {}),
     routines: plan.routines.map((routine) => routine.map((slot) => slot.map((name) => ids.get(name)!))),
   };
+}
+
+/** Every complete Multiattack a monster may choose from. Each slot lists the quick rolls that may fill it. */
+export function dnd5eSrdMonsterRoutines(data: Data): readonly AttackRoutine[] {
+  const monster = record(data.monster);
+  // A Hydra bites once per head. The count changes in play, so its Multiattack isn't guided, but it starts with five.
+  if (monster.threatId === "hydra" && !monster.variant) return [Array<AttackSlot>(5).fill(["monster-bite-attack"])];
+  return resolveMultiattack(data)?.routines ?? [];
 }
 
 /** Try every matching slot. Taking a Rend first must leave both the plain

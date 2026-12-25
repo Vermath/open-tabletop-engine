@@ -66,6 +66,26 @@ describe("simulated fights", () => {
     expect(wizard({ pactSlots: { level2: { current: 2, max: 2 } } }).winRate).toBeGreaterThan(wizard({}).winRate + 0.1);
   });
 
+  it("gets more out of a spell cast from a bigger slot", () => {
+    const caster = (spell: string, slot: string) => play([hero("wizard", { hp: { current: 200, max: 200 }, spellSlots: { [slot]: { current: 3, max: 3 } } }, ["fire-bolt", spell])], { ogre: 1 }).averageRounds;
+    expect(caster("magic-missile", "level5")).toBeLessThan(caster("magic-missile", "level1") - 0.5);
+    expect(caster("scorching-ray", "level5")).toBeLessThan(caster("scorching-ray", "level2") - 0.3);
+  });
+
+  it("keeps Sneak Attack to the weapons that allow it", () => {
+    const rogue = (items: string[]) => play([hero("rogue", { level: 9, hp: { current: 300, max: 300 } }, items)], { ogre: 1 }).averageRounds;
+    expect(rogue(["dagger"])).toBeLessThan(5);
+    expect(rogue(["dagger", "fire-bolt"])).toBeCloseTo(rogue(["dagger"]), 0);
+    expect(rogue(["fire-bolt"])).toBeGreaterThan(6);
+  });
+
+  it("weighs each type of damage in one bite against its own defense", () => {
+    const bitten = (data: Record<string, unknown>) => play([hero("fighter", { hp: { current: 500, max: 500 }, ...data })], { "giant-scorpion": 1 }).healthLeft;
+    const [plain, proof] = [bitten({}), bitten({ damageImmunities: ["poison"] })];
+    expect(1 - proof).toBeLessThan((1 - plain) * 0.75);
+    expect(1 - proof).toBeGreaterThan((1 - plain) * 0.25);
+  });
+
   it("gets nobody back up with temporary hit points", () => {
     const party = (...spells: string[]) => outcome(play([hero("wizard", { spellSlots: { level1: { current: 4, max: 4 } } }, ["fire-bolt", ...spells]), four[0]!], { ogre: 1 }));
     expect(party("false-life")).toEqual(party());
@@ -76,6 +96,15 @@ describe("simulated fights", () => {
     const caster = (spell: string) => hero("wizard", { hp: { current: 60, max: 60 } }, [spell]);
     // Skeletons don't mind poison. Fire hurts them as it should.
     expect(play([caster("poison-spray")], { skeleton: 1 }).averageRounds).toBeGreaterThan(play([caster("fire-bolt")], { skeleton: 1 }).averageRounds * 2);
+  });
+
+  it("keeps to the attacks a monster's Multiattack allows", () => {
+    const health = 2000;
+    const { healthLeft, averageRounds } = play([hero("fighter", { hp: { current: health, max: health } })], { "giant-scorpion": 1 });
+    const perRound = (1 - healthLeft) * health / averageRounds;
+    // Two claws and a sting do 32 when everything lands. Three stings would do 56.
+    expect(perRound).toBeGreaterThan(10);
+    expect(perRound).toBeLessThan(32);
   });
 
   it("lends a typical weapon to a sheet that has none yet", () => {

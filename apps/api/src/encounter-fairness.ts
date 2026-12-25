@@ -1,6 +1,6 @@
 /** Estimates what a drafted fight costs a D&D party, from everyone's own numbers. It chooses monsters; it never touches a roll. */
 import { type Actor, createTimestamped, type Item } from "@open-tabletop/core";
-import { DND_5E_SRD_SYSTEM_ID, dnd5eSrdMonsterActorData, type EncounterThreat } from "@open-tabletop/system-sdk";
+import { DND_5E_SRD_SYSTEM_ID, dnd5eSrdMonsterActionRollId, dnd5eSrdMonsterActorData, dnd5eSrdMonsterRoutines, type EncounterThreat } from "@open-tabletop/system-sdk";
 import { averageRoll, hitPointsOf } from "./monster-tactics.js";
 import { isRecord } from "./route-input.js";
 import { systemSheet } from "./system-catalog.js";
@@ -40,14 +40,19 @@ function monster(threat: EncounterThreat): Fighter | undefined {
   let fighter: Fighter | undefined;
   if (data && stat) {
     const actor = createTimestamped("act", { campaignId: "", systemId: threat.systemId, type: "monster", name: threat.name, data, permissions: {} }) satisfies Actor as Actor;
-    const routine = systemSheet(actor, []).data.monsterMultiattack;
-    const swings = isRecord(routine) && typeof routine.remaining === "number" ? routine.remaining : 1;
     const actions = (Array.isArray(stat.actions) ? stat.actions : []).filter(isRecord)
       .filter((action) => action.kind === "action" && typeof action.damageFormula === "string")
-      .map((action) => ({ blow: averageRoll(String(action.damageFormula)), hits: typeof action.attackBonus === "number" ? action.attackBonus : undefined }));
+      .map((action) => {
+        const hits = typeof action.attackBonus === "number" ? action.attackBonus : undefined;
+        const id = dnd5eSrdMonsterActionRollId({ name: String(action.name), damageFormula: String(action.damageFormula), ...(hits === undefined ? {} : { attackBonus: hits }) });
+        return { id, blow: averageRoll(String(action.damageFormula)), hits };
+      });
     const attacks = actions.filter((action) => action.hits !== undefined).sort((left, right) => right.blow - left.blow);
     const blow = Math.max(0, ...actions.map((action) => action.blow));
-    fighter = { hp: hitPointsOf(actor).maxHp, armor: armorOf(actor, []), blow, turn: Math.max(blow, (attacks[0]?.blow ?? 0) * swings), hits: attacks[0]?.hits ?? 5 };
+    // Two claws and a sting are not three stings.
+    const routines = dnd5eSrdMonsterRoutines(actor.data).map((routine) =>
+      routine.reduce((total, slot) => total + Math.max(0, ...attacks.filter((attack) => slot.includes(attack.id)).map((attack) => attack.blow)), 0));
+    fighter = { hp: hitPointsOf(actor).maxHp, armor: armorOf(actor, []), blow, turn: Math.max(blow, ...routines), hits: attacks[0]?.hits ?? 5 };
   }
   known.set(threat.id, fighter);
   return fighter;

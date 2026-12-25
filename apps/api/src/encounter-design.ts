@@ -169,13 +169,13 @@ function rehearsalLimits(difficulty: string): { wins: number; falls: number; unh
 }
 
 /** Plays a line-up against the party the brief names. There is nothing to play without a D&D party. */
-function rehearse(brief: EncounterDesignBrief): (monsters: EncounterDesignMonster[]) => EncounterRehearsal | undefined {
+function rehearse(brief: EncounterDesignBrief, fights?: number): (monsters: EncounterDesignMonster[]) => EncounterRehearsal | undefined {
   const heroes = dndParty(brief);
   if (!heroes.length) return () => undefined;
   const play = fightSimulator(heroes, brief.items ?? []);
   const limits = rehearsalLimits(brief.difficulty);
   return (monsters) => {
-    const simulation = play(monsters);
+    const simulation = play(monsters, fights);
     if (!simulation) return undefined;
     const hard = limits && (simulation.winRate < limits.wins || simulation.someoneFellRate > limits.falls);
     const easy = limits && simulation.healthLeft > limits.unhurt;
@@ -249,12 +249,22 @@ function namedThreats(prompt: string, threats: EncounterThreat[], safe: Readonly
   return named;
 }
 
+const offered = new WeakMap<EncounterDesignBrief, EncounterThreat[]>();
+
 /** Leaves out whatever is too much for the party even alone, unless the GM asked for it. */
 function fairThreats(brief: EncounterDesignBrief): EncounterThreat[] {
+  const threats = offered.get(brief) ?? readFairThreats(brief);
+  offered.set(brief, threats);
+  return threats;
+}
+
+function readFairThreats(brief: EncounterDesignBrief): EncounterThreat[] {
   const threats = threatsFor(brief.systemId);
   const fair = fairnessJudge(brief, threats);
   if (!fair) return threats;
-  const safe = new Set(threats.filter((threat) => fair([{ id: threat.id, count: 1 }])));
+  // The estimate is quick but rough, so whatever passes also has to go well in a few fights.
+  const play = rehearse(brief, 100);
+  const safe = new Set(threats.filter((threat) => fair([{ id: threat.id, count: 1 }]) && play([{ id: threat.id, count: 1 }])?.verdict !== "too_hard"));
   const named = namedThreats(brief.prompt, threats, safe);
   const kept = threats.filter((threat) => safe.has(threat) || named.has(threat));
   return kept.length ? kept : threats;

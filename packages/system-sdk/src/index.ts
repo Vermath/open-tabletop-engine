@@ -62,6 +62,7 @@ import { dnd5eFightingStyles as DND_5E_SRD_FIGHTING_STYLES, dnd5eFightingStyleCh
 import { dnd5eGreatWeaponBonus } from "./dnd-fighting-styles.js";
 export { dnd5eGreatWeaponBonus };
 import { monsterMultiattackSheet, multiattackSpellAction } from "./dnd-multiattack.js";
+export { dnd5eSrdMonsterActionRollId, dnd5eSrdMonsterRoutines } from "./dnd-multiattack.js";
 import { refreshMultiattack, applyLightExtraAttack, applyDnd5eSrdSlotCast, applyDnd5eSrdStandardActionUse, dnd5eSrdTurnActionLedger, consumeDnd5eSrdContinuation, dnd5eSrdActionKind, grantDnd5eSrdActionSurge, grantDnd5eSrdContinuations, savageAttackerProblem, spendSavageAttacker, type Dnd5eSrdTurnActionLedger } from "./dnd-action-economy.js";
 import { sneakAttackWeaponDamageType, dnd5eSrdResolvedAttacks, dnd5eSrdAttackSourceContinuation, dnd5eSrdContinuationGrantForRoll, dnd5eSrdContinuationTrigger, dnd5eSrdGuardedContinuation, type Dnd5eSrdContinuationRollMetadata, type Dnd5eSrdRollEffectKind } from "./dnd-action-continuations.js";
 import { resolveDnd5eSrdTacticalMind, type Dnd5eSrdTacticalMindCheck, type Dnd5eSrdTacticalMindOutcome } from "./dnd-tactical-mind.js";
