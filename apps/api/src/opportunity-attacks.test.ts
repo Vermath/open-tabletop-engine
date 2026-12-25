@@ -210,6 +210,21 @@ describe("optional opportunity attacks before movement", () => {
     expect(t.store.state.actors.map(row => row.data)).toEqual(before.map(row => row.data));
   });
 
+  it.each([["fair", 20, "hit", "1d10+2"], ["tough", 20, "critical-hit", "2d10+2"], ["fair", 30, "critical-hit", "2d10+2"]] as const)(
+    "in a %s fight, a critical swing at someone with %i hit points is a %s", async (style, hp, outcome, damageFormula) => {
+      chooseNatural(20);
+      const t = await crossing(({ foe, target }) => {
+        foe.type = "monster";
+        target.data.hp = { current: hp, max: 30 };
+      });
+      // Paused, so the test rolls instead of the AI.
+      t.store.state.combats[0]!.monsterPilot = { userId: gm, style, problem: "Paused" };
+      await t.success(gm, attack(await t.request()));
+      const rolled = await t.pending();
+      expect(rolled.review!.result).toMatchObject({ natural: 20, outcome, damageFormula });
+      expect((await t.success(gm, apply(rolled))).status).toBe("applied");
+    });
+
   it("spends on a miss, prevents a second spend and restores the reaction on the observer’s next turn", async () => {
     chooseNatural(1);
     const t = await crossing();

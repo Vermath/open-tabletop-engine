@@ -3,9 +3,9 @@ import { t } from "./i18n.js";
 import "./monster-pilot-choice.css";
 
 const styles: { value: MonsterPilotStyle; name: string; about: string }[] = [
-  { value: "gentle", name: "Gentle", about: "For new players. Monsters hesitate and give up early." },
-  { value: "fair", name: "Fair", about: "A tense fight the party wins by playing sensibly." },
-  { value: "tough", name: "Tough", about: "Monsters play to win. Characters can fall." },
+  { value: "gentle", name: "Gentle", about: "For new players. Monsters hesitate and give up early. A critical hit that could drop a character counts as a normal hit." },
+  { value: "fair", name: "Fair", about: "A tense fight the party wins by playing sensibly. A critical hit that could drop a character counts as a normal hit." },
+  { value: "tough", name: "Tough", about: "Monsters play to win, critical hits included. Characters can fall." },
 ];
 
 /** Who plays the monsters, and how hard they try. */

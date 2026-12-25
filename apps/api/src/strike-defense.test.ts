@@ -185,6 +185,23 @@ describe("reactions to reviewed strikes", () => {
     expect(damage(current())).toBe(damage(pending));
   });
 
+  it("keeps a monster's softened critical hit normal when the hero answers with Shield", async () => {
+    const t = await duel(20);
+    shield(t);
+    // Nobody at the table plays the attacker.
+    Object.assign(t.actor("hero"), { type: "monster", ownerUserId: gm });
+    t.store.state.tokens.push({ ...t.store.state.tokens[0]!, id: "tok-hero", actorId: "hero", ownerUserIds: [] });
+    t.actor("foe").type = "character";
+    Object.assign(t.actor("foe").data, { hp: { current: 8, max: 30 } });
+    t.store.state.combats[0]!.monsterPilot = { userId: gm, style: "fair", problem: "Paused" };
+    const { pending, answer, current } = await incoming(t);
+    expect(pending.criticalOutcomes?.[0]).toMatchObject({ naturalD20: 20, criticalNegated: true, finalCritical: false });
+    const result = await answer(cast, gm);
+    expect(result.statusCode, result.body.slice(0, 250)).toBe(200);
+    expect(current().criticalOutcomes?.[0]).toMatchObject({ criticalNegated: true, finalCritical: false });
+    expect(damage(current())).toBe(damage(pending));
+  });
+
   it("retains an unavoidable critical with both original fair dice even after Shield", async () => {
     const t = await duel(20);
     shield(t);

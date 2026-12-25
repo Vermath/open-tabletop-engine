@@ -7,6 +7,7 @@ import { buildApp } from "./app.js";
 import { zoneMapStamp } from "./combat-zone-state.js";
 import * as dice from "./fair-dice.js";
 import { createUserSession } from "./request-access.js";
+import { softensCritical } from "./soft-criticals.js";
 import { MemoryStateStore } from "./store.js";
 
 const gm = "usr_demo_gm", player = "usr_demo_player", campaignId = "camp_demo", systemId = "dnd-5e-srd";
@@ -154,6 +155,30 @@ describe("the server playing the monsters", () => {
     await t.until(() => t.combat().turnIndex !== 0, "the ogre never finished");
     expect(t.hp("weak")).toBe(4);
     expect(t.hp("strong")).toBeLessThan(30);
+  });
+
+  it.each([
+    ["fair", 12, "1d6+1", true], ["gentle", 12, "1d6+1", true], ["tough", 12, "2d6+1", false], ["fair", 14, "2d6+1", false],
+  ])("on %s, a crab's critical hit on a hero with %i hit points rolls %s", async (style, hp, damage, softened) => {
+    const t = await table([{ id: "crab", at: [5, 4], monster: "giant-crab" }, { id: "hero", at: [6, 4], hp, maxHp: hp }], { d20: 20 });
+    await t.hand(style);
+    await t.until(() => t.combat().turnIndex === 1, "the crab never finished");
+    const rolls = t.store.state.rolls.filter((row) => row.actorId === "crab");
+    expect(rolls.map((row) => row.formula)).toEqual(["1d20+3", damage]);
+    expect(dnd5eSrdNaturalD20FromRollTerms(rolls[0]!.terms)).toBe(20);
+    expect(t.hp("hero")).toBe(hp - rolls[1]!.total);
+    expect(t.store.state.chat.some((row) => row.body.includes("It counts as a normal hit."))).toBe(softened);
+  });
+
+  it("counts temporary hit points, and leaves people's own critical hits alone", async () => {
+    const t = await table([{ id: "crab", at: [5, 4], monster: "giant-crab" }, { id: "hero", at: [6, 4], hp: 12, maxHp: 12 }]);
+    const attack = (from: string, to: string) => softensCritical(t.store, t.combat(), t.actor(from), t.actor(to), ["1d6+1"]);
+    expect(attack("crab", "hero")).toBe(false);
+    t.combat().monsterPilot = { userId: gm, style: "fair" };
+    expect(attack("crab", "hero")).toBe(true);
+    expect(attack("hero", "crab")).toBe(false);
+    t.actor("hero").data.temporaryHitPoints = 2;
+    expect(attack("crab", "hero")).toBe(false);
   });
 
   it("follows the game master's plan for the round and says its line", async () => {

@@ -6,8 +6,9 @@ import { DND_5E_SRD_SYSTEM_ID, dnd5eSrdMonsterActorData, type EncounterPlan, typ
 import { tokenCoordinatesFromGridCenter } from "./ai-scene-drafts.js";
 import { boundedString, boundedStringArray, parseFirstJsonObject } from "./app-values.js";
 import { type Footprint, type MapReading, markPoint, settleFootprint } from "./map-reading.js";
+import { averageRoll, hitPointsOf } from "./monster-tactics.js";
 import { isRecord } from "./route-input.js";
-import { encounterPlanForSystem, encounterThreatsForSystem, hasSystemRuntimeCapability } from "./system-catalog.js";
+import { encounterPlanForSystem, encounterThreatsForSystem, hasSystemRuntimeCapability, systemQuickRolls } from "./system-catalog.js";
 
 export interface EncounterDesignMonster {
   id: string;
@@ -59,6 +60,36 @@ export function encounterDesignPlan(systemId: string, party: Actor[], monsters: 
   return encounterPlanForSystem(systemId, party, monsters);
 }
 
+const blows = new Map<string, number>();
+
+/** What a creature's hardest action does when it lands and rolls average damage. */
+function typicalBlow(systemId: string, threat: EncounterThreat): number {
+  const key = `${systemId}:${threat.id}`;
+  let blow = blows.get(key);
+  if (blow === undefined) {
+    const data = systemId === DND_5E_SRD_SYSTEM_ID ? dnd5eSrdMonsterActorData(threat.id) : undefined;
+    const creature = data && createTimestamped("act", { campaignId: "", systemId, type: "monster", name: threat.name, data, permissions: {} }) satisfies Actor | undefined;
+    blow = Math.max(0, ...(creature ? systemQuickRolls(creature, []) : []).filter((roll) => roll.id.endsWith("-damage")).map((roll) => averageRoll(roll.formula)));
+    blows.set(key, blow);
+  }
+  return blow;
+}
+
+/** Everything there is for a hard fight. An easier one leaves out whatever would fell the weakest character with one
+ * ordinary hit, which a budget alone lets through at level 1. A creature the GM asked for by name always stays. */
+function fairThreats(brief: EncounterDesignBrief): EncounterThreat[] {
+  const threats = threatsFor(brief.systemId);
+  if (brief.systemId !== DND_5E_SRD_SYSTEM_ID || /hard|high|deadly|extreme|boss/i.test(brief.difficulty)) return threats;
+  const weakest = Math.min(...brief.party.map((actor) => hitPointsOf(actor).maxHp).filter((hp) => hp > 1), brief.party.length ? Infinity : 10);
+  const asked = ` ${brief.prompt.toLowerCase().replace(/[^a-z]+/g, " ")} `;
+  const named = (threat: EncounterThreat) => {
+    const name = threat.name.toLowerCase().replace(/[^a-z]+/g, " ").trim();
+    return asked.includes(` ${name} `) || asked.includes(` ${name}s `);
+  };
+  const fair = threats.filter((threat) => typicalBlow(brief.systemId, threat) < weakest || named(threat));
+  return fair.length ? fair : threats;
+}
+
 /** What a fight of this difficulty may cost in total. Systems without published budgets scale from the party's rating. */
 function targetBudget(brief: EncounterDesignBrief, threats: EncounterThreat[]): number {
   const plan = encounterPlanForSystem(brief.systemId, brief.party, [{ id: threats[0]!.id, count: 1 }]);
@@ -71,7 +102,7 @@ function targetBudget(brief: EncounterDesignBrief, threats: EncounterThreat[]): 
 }
 
 export function encounterDesignProviderPrompt(brief: EncounterDesignBrief): string {
-  const threats = threatsFor(brief.systemId);
+  const threats = fairThreats(brief);
   const levels = brief.party.map((actor) => Number(actor.data.level ?? actor.data.rank ?? 1) || 1);
   const roster = threats.length
     ? [
@@ -145,7 +176,7 @@ function listedMonsters(value: unknown, threats: EncounterThreat[]): EncounterDe
 
 /** Without a usable roster from the model, monsters the brief names come first, then whatever fits the budget. */
 function suggestedMonsters(brief: EncounterDesignBrief): EncounterDesignMonster[] {
-  const threats = threatsFor(brief.systemId);
+  const threats = fairThreats(brief);
   if (!threats.length) return [];
   const budget = targetBudget(brief, threats);
   const words = new Set((brief.prompt.toLowerCase().match(/[a-z]{4,}/g) ?? []).flatMap((word) => word.endsWith("s") ? [word, word.slice(0, -1)] : [word]));

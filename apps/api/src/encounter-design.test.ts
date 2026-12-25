@@ -1,0 +1,39 @@
+import { type Actor, createTimestamped } from "@open-tabletop/core";
+import { describe, expect, it } from "vitest";
+import { type EncounterDesignBrief, encounterDesignProviderPrompt, localEncounterDesign } from "./encounter-design.js";
+
+const hero = (name: string, hp: number, level = 1) => createTimestamped("act", {
+  campaignId: "camp", systemId: "dnd-5e-srd", type: "character", name, permissions: {}, data: { level, hp: { current: hp, max: hp } },
+}) as Actor;
+const brief = (over: Partial<EncounterDesignBrief> = {}): EncounterDesignBrief =>
+  ({ prompt: "Trouble on the bridge", difficulty: "standard", systemId: "dnd-5e-srd", party: [hero("Fighter", 12), hero("Cleric", 12)], ...over });
+const offers = (input: EncounterDesignBrief, id: string) => encounterDesignProviderPrompt(input).includes(`\n${id}|`);
+
+describe("monsters for a drafted fight", () => {
+  it("leaves out what would drop a level 1 character with one ordinary hit", () => {
+    // Longbow for 13 on average, and a bite for 14.
+    expect(offers(brief(), "hobgoblin-warrior")).toBe(false);
+    expect(offers(brief(), "giant-spider")).toBe(false);
+    expect(offers(brief(), "goblin-warrior")).toBe(true);
+    expect(offers(brief(), "giant-crab")).toBe(true);
+  });
+
+  it("goes by the weakest character", () => {
+    expect(offers(brief(), "tiger")).toBe(true);
+    expect(offers(brief({ party: [hero("Fighter", 12), hero("Wizard", 7)] }), "tiger")).toBe(false);
+  });
+
+  it("offers everything to tougher parties, for harder fights, and when the GM names it", () => {
+    expect(offers(brief({ party: [hero("Fighter", 28, 3)] }), "hobgoblin-warrior")).toBe(true);
+    expect(offers(brief({ difficulty: "hard" }), "hobgoblin-warrior")).toBe(true);
+    expect(offers(brief({ difficulty: "deadly" }), "giant-spider")).toBe(true);
+    expect(offers(brief({ prompt: "Giant spiders drop from the ceiling" }), "giant-spider")).toBe(true);
+    expect(offers(brief({ prompt: "Giant spiders drop from the ceiling" }), "hobgoblin-warrior")).toBe(false);
+  });
+
+  it("holds without an AI provider too", () => {
+    const picked = localEncounterDesign(brief({ prompt: "A hobgoblin ambush" })).monsters;
+    expect(picked.length).toBeGreaterThan(0);
+    expect(picked.map((row) => row.id)).not.toContain("hobgoblin-warrior");
+  });
+});
