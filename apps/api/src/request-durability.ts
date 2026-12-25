@@ -137,6 +137,7 @@ interface DurableMutationScope {
 
 export class DurableMutationCoordinator {
   private tail = Promise.resolve();
+  readonly storage = new StorageMutationCoordinator(this);
 
   async acquire(): Promise<() => void> {
     const previous = this.tail;
@@ -159,6 +160,51 @@ export class DurableMutationCoordinator {
 
   async runExclusive<T>(operation: () => Promise<T> | T): Promise<T> {
     const release = await this.acquire();
+    try {
+      return await operation();
+    } finally {
+      release();
+    }
+  }
+}
+
+/** Storage checkpoints must include earlier book uploads, even while a codec
+ * runs outside the writer. Keep later requests behind the checkpoint. Existing
+ * owners must still be able to reacquire the writer to commit or roll back. */
+class StorageMutationCoordinator {
+  readonly beyondOwners = new Map<string, { tail: Promise<void>; receipts: Map<string, Promise<void>> }>();
+  private waiting?: Promise<void>;
+
+  constructor(private readonly writer: DurableMutationCoordinator) {}
+
+  acquireRequest(request: FastifyRequest): Promise<() => void> {
+    if (request.method === "POST" && request.routeOptions.url === "/api/v1/admin/storage/restore") return this.acquireStorage();
+    return this.waiting ? this.waiting.then(() => this.writer.acquire()) : this.writer.acquire();
+  }
+
+  private async acquireStorage(): Promise<() => void> {
+    const previous = this.waiting;
+    let open!: () => void;
+    const turn = new Promise<void>((resolve) => { open = resolve; });
+    this.waiting = turn;
+    try {
+      if (previous) await previous;
+      // Take our place in the original queue before reading the reservations.
+      // An earlier upload may still be waiting to register its owner.
+      const release = await this.writer.acquire();
+      if (!this.beyondOwners.size) return release;
+      const owners = Array.from(this.beyondOwners.values(), ({ tail }) => tail);
+      release();
+      await Promise.all(owners);
+      return await this.writer.acquire();
+    } finally {
+      if (this.waiting === turn) this.waiting = undefined;
+      open();
+    }
+  }
+
+  async runExclusive<T>(operation: () => Promise<T> | T): Promise<T> {
+    const release = await this.acquireStorage();
     try {
       return await operation();
     } finally {
@@ -683,7 +729,7 @@ export function registerDurableMutationFlush(app: FastifyInstance, store: StateS
   // Receipts are unique per user, method and key, even across login sessions
   // and endpoints. Queue a conflicting key behind the upload too, so a bad
   // upload leaves the key available and a successful one wins the race.
-  const beyondOwners = new Map<string, { tail: Promise<void>; receipts: Map<string, Promise<void>> }>();
+  const { beyondOwners } = coordinator.storage;
   app.addHook("onRequest", async (request) => {
     // Trust only Fastify's verified upgrade flag, never an Upgrade header.
     if (request.ws) {
@@ -700,7 +746,7 @@ export function registerDurableMutationFlush(app: FastifyInstance, store: StateS
     const copy = copyMethod && request.routeOptions.url?.startsWith(beyondCopyPath);
     if (!flush && !copy) return;
     if (!durableMutationSnapshotRequired(store, request)) return;
-    let release = flush && await coordinator.acquire();
+    let release = flush && await coordinator.storage.acquireRequest(request);
     if (copy || (copyMethod && beyondOwners.size && request.headers["idempotency-key"])) {
       const key = opaqueHeaderText(request.headers["idempotency-key"]);
       const receipt = key && request.method + ":" + key;

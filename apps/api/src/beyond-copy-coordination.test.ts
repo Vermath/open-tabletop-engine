@@ -2,6 +2,10 @@ import type { BeyondCopyFile } from "@open-tabletop/api-contracts";
 import { seedState } from "@open-tabletop/core";
 import fastify from "fastify";
 import { randomUUID } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { setImmediate, setTimeout } from "node:timers/promises";
 import { gzipSync } from "node:zlib";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -11,6 +15,7 @@ import { campaign, campaignId, gm, player } from "./fixtures/area-spells.js";
 import { beyondCookieForTests as cookie, beyondStandIn } from "./fixtures/beyond.js";
 import { createOrganizationMember, createOrganizationWorkspace, createUserSession } from "./request-access.js";
 import { DurableMutationCoordinator } from "./request-durability.js";
+import { SqliteStateStore } from "./sqlite-store.js";
 import { MemoryStateStore } from "./store.js";
 
 type Codec = "gzip" | "gunzip";
@@ -86,6 +91,76 @@ async function table(remote = beyondStandIn()) {
 }
 
 describe("D&D Beyond upload coordination", () => {
+  it.each(["active", "queued", "later", "backup"] as const)("preserves upload order across storage operations (%s)", async (order) => {
+    const directory = await mkdtemp(join(tmpdir(), "beyond-recovery-"));
+    const store = new SqliteStateStore(join(directory, "state.sqlite"), { seedDemo: true });
+    close.push(async () => {
+      store.close();
+      await rm(directory, { recursive: true, force: true });
+    });
+    store.state.users.find(user => user.id === gm)!.serverAdmin = true;
+    store.state.assets = [];
+    const { token } = createUserSession(store, gm);
+    store.save();
+    store.flush();
+    const app = await buildApp({
+      store, seedDemoPresentation: false, uploadDir: join(directory, "media"), pluginRoot: join(directory, "plugins"),
+      rateLimit: { enabled: false }, requestLogStream: { write() {} },
+    });
+    close.push(() => app.close());
+    const post = async (url: string, payload: object) => app.inject({
+      method: "POST", url, headers: { authorization: "Bearer " + token, "idempotency-key": randomUUID() }, payload,
+    });
+    const backup = () => post("/api/v1/admin/storage/backup", { reason: "before import", requireAssetSnapshot: true });
+    const target = await backup();
+    expect(target.statusCode).toBe(200);
+    const { fileName, recoveryPoint } = target.json();
+    const selected = () => store.state.campaigns.find(row => row.id === campaignId)!;
+    selected().description = "After backup";
+    store.save();
+    store.flush();
+    const expectedStateRevision = store.storageOperations().restoreStateRevision;
+    const restore = () => post("/api/v1/admin/storage/restore", {
+      backupFileName: fileName, confirmFileName: fileName, expectedStateRevision,
+      requireAssetSnapshot: true, expectedAssetSnapshot: recoveryPoint.manifest.assetSnapshot,
+    });
+
+    // A damaged upload must release its reservation without invalidating the
+    // restore confirmation. A good one invalidates it only if it was earlier.
+    const upload = (payload: BeyondCopyFile) => post(campaign + "/dnd/beyond-copy/file", payload);
+    compression.hold = "gunzip";
+    const damaged = order === "queued" || order === "later";
+    const first = upload(damaged ? { ...file(501), names: "AAAA" } : file(501));
+    await waitForPause();
+    let second = order === "queued" ? upload(file(502)) : undefined;
+    await setImmediate();
+    const storage = order === "backup" ? backup() : restore();
+    await setImmediate();
+    if (order === "later") second = upload(file(502));
+    await setImmediate();
+    resume();
+    expect((await first).statusCode).toBe(damaged ? 400 : 200);
+    const result = await storage;
+    if (second) expect((await second).statusCode).toBe(200);
+    expect(store.state.beyondBooks.map(row => row.sourceId)).toEqual([damaged ? 502 : 501]);
+    if (order === "backup") {
+      expect(result.statusCode).toBe(200);
+      const db = new DatabaseSync(join(store.backupArtifactDirectory(), result.json().fileName), { readOnly: true });
+      try {
+        expect(db.prepare("SELECT COUNT(*) AS count FROM engine_records WHERE collection = 'beyondBooks'").get()).toEqual({ count: 1 });
+      } finally {
+        db.close();
+      }
+    } else if (order === "later") {
+      expect(result.statusCode).toBe(200);
+      expect(selected().description).not.toBe("After backup");
+    } else {
+      expect(result.statusCode).toBe(409);
+      expect(result.json().actionReasons).toContain("restore_state_revision_mismatch");
+      expect(selected().description).toBe("After backup");
+    }
+  });
+
   it("keeps reservations, saved books and legacy access audits separate for each owner and app", async () => {
     const t = await table(), other = await table();
     t.store.state.members.find(row => row.campaignId === campaignId && row.userId === player)!.role = "gm";

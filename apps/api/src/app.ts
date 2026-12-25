@@ -325,7 +325,7 @@ async function buildAppWithStore(options: BuildAppOptions, store: StateStore, re
   const uploadDir = resolve(options.uploadDir ?? process.env.OTTE_UPLOAD_DIR ?? "uploads");
   const assetStorage = options.assetStorage ?? createAssetStorage({ uploadDir });
   const assetCleanupScheduler = createAssetCleanupScheduler(store, assetStorage, uploadDir, durableMutations);
-  const storageBackupScheduler = createStorageBackupScheduler(store, assetStorage, durableMutations, (run) => {
+  const storageBackupScheduler = createStorageBackupScheduler(store, assetStorage, durableMutations.storage, (run) => {
     if (run.status === "skipped") return;
     const durationMs = Math.max(0, Date.parse(run.completedAt) - Date.parse(run.startedAt));
     operationsObservability.recordRecovery("backup", run.status === "succeeded" ? "succeeded" : "failed", Number.isFinite(durationMs) ? durationMs : 0);
@@ -1058,7 +1058,7 @@ async function buildAppWithStore(options: BuildAppOptions, store: StateStore, re
   registerAdminAuditRoutes(app, { ...adminRoutes, flushAssetReadAudit: assetReadAudit.flush });
 
   registerAdminStorageRoutes(app, {
-    ...adminRoutes, assetStorage, uploadDir, durableMutations, operationsObservability, storageBackupScheduler,
+    ...adminRoutes, assetStorage, uploadDir, durableMutations: durableMutations.storage, operationsObservability, storageBackupScheduler,
     beginRecovery: () => storageRecoveryMaintenance.begin(),
     persistPhase: (request) => persistPhasedMutationState(request, store)
   });
