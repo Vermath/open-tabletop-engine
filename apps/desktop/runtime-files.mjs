@@ -9,11 +9,14 @@ function staleOutput(folder, prefix) {
   if (!existsSync(dist)) return [];
   const exclusions = [];
   for (const file of readdirSync(dist, { recursive: true, withFileTypes: true })) {
-    if (file.isDirectory() || file.name.endsWith(".d.ts")) continue;
+    if (file.isDirectory()) continue;
     const path = relative(dist, join(file.parentPath, file.name));
-    if (path.endsWith(".js") && existsSync(join(folder, "src", path.slice(0, -3) + ".ts"))) continue;
-    // A leftover filename must never turn into a wildcard matching other files.
-    const literal = path.split(sep).join("/").replace(/[*?{}()[\]]/g, "[$&]");
+    const source = path.replace(/(?:\.d\.ts|\.js)$/, ".ts");
+    if (source !== path && existsSync(join(folder, "src", source))) continue;
+    // The matcher expands braces before parsing classes, even in [{]a,b[}].
+    // Keep each brace pair together so stale paths cannot hide live siblings.
+    const literal = path.split(sep).join("/").replace(/[*?{}()[\]]/g,
+      (char) => char === "{" || char === "}" ? "[{}]" : "[" + char + "]");
     exclusions.push("!" + prefix + "dist/" + literal);
   }
   return exclusions;
