@@ -213,6 +213,27 @@ describe("reading a book", () => {
     expect(ai.jobs.filter((job) => job.task === "build" && job.names[0] === "Tidewarden")).toHaveLength(1);
   });
 
+  it("keeps a Continue that comes while the paused run is still ending", async () => {
+    vi.stubEnv("OTTE_BOOK_WORKERS", "1");
+    let hold: (() => void) | undefined;
+    const ai = reader(async ({ task }, usual) => {
+      if (task === "build" && !hold) await new Promise<void>((resolve) => { hold = resolve; });
+      return usual;
+    });
+    const t = await table(ai);
+    // Before the first request goes out, and again with one in flight.
+    const id = await t.begin();
+    for (const moment of ["start", "build"]) {
+      if (moment === "build") await vi.waitFor(() => expect(hold).toBeDefined(), { timeout: 10_000 });
+      expect((await t.send("POST", "/" + id, { action: "pause" })).json()).toMatchObject({ status: "paused" });
+      expect((await t.send("POST", "/" + id, { action: "resume" })).json()).toMatchObject({ status: "reading" });
+    }
+    hold!();
+    const book = await t.until(id, "ready");
+    expect(book).not.toHaveProperty("problem");
+    expect(book.counts).toMatchObject({ ready: 4, by_hand: 1 });
+  });
+
   it("stops with a reason the GM can act on", async () => {
     let answer: Answer | undefined = new Error("You have hit your usage limit.");
     const ai = reader((_job, usual) => answer ?? usual);

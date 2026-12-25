@@ -387,8 +387,8 @@ export function createBookReader(runtime: BookReaderRuntime) {
         const row = reading(id);
         if (row) {
           delete row.threadId;
-          // A GM who paused it already set this.
-          if (row.status === "reading") {
+          // A GM who paused it already set this. If it says "reading" again after a halt, the GM continued it, and the next run takes over.
+          if (row.status === "reading" && (paused || !stop.signal.aborted)) {
             row.status = "paused";
             row.problem = paused?.message ?? "Something went wrong. Everything so far is saved, so you can continue.";
             if (paused?.needsSignIn) row.needsSignIn = true;
@@ -410,6 +410,7 @@ export function createBookReader(runtime: BookReaderRuntime) {
         if (closing.signal.aborted) return;
         // It never got as far as a run of its own.
         const paused = error instanceof Paused ? error : undefined;
+        if (!paused && stop.signal.aborted) return;
         if (!paused) app.log.error({ err: error, readingId: id }, "A book could not be started");
         await commit(id, (row) => {
           row.status = "paused";
