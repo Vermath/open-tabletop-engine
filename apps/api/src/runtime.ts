@@ -135,6 +135,7 @@ export async function startApiRuntime(options: ApiRuntimeOptions = {}): Promise<
   const appOptions: BuildAppOptions = {
     store,
     releaseStore,
+    resumeProvidersOnListen: true,
     seedDemoPresentation: options.seedDemoPresentation ?? (process.env.NODE_ENV !== "test"),
     uploadDir: options.uploadDir,
     pluginRoot,

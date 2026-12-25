@@ -109,6 +109,44 @@ describe("api runtime entrypoint", () => {
     }
   });
 
+  it("resumes saved book work only when a localhost runtime has bound its port", async () => {
+    const root = mkdtempSync(join(tmpdir(), "otte-resume-on-bind-"));
+    const sqlitePath = join(root, "books.sqlite");
+    const signedIn = vi.fn(async () => false);
+    const aiProvider = { id: "test", label: "Test", signedIn, async *stream() { throw new Error("Unexpected model call"); } };
+    const options = { host: "localhost", port: 0, sqlitePath, uploadDir: root, aiProvider };
+    try {
+      const store = new SqliteStateStore(sqlitePath, { seedDemo: true });
+      try {
+        const stamp = "2026-01-01T00:00:00.000Z";
+        store.state.bookReadings.push({
+          id: "book", ownerUserId: "usr_demo_gm", campaignId: "camp_demo", name: "Book", status: "reading",
+          sections: [{ first: 1, last: 1 }], pools: [], pageCount: 1, createdAt: stamp, updatedAt: stamp
+        });
+        store.state.bookReadingPages.push({ id: "book:1", readingId: "book", page: 1, text: "A page" });
+        store.save();
+      } finally {
+        store.close();
+      }
+      const other = await startApiRuntime({ ...options, sqlitePath: join(root, "other.sqlite") });
+      try {
+        await expect(startApiRuntime({ ...options, port: other.port })).rejects.toMatchObject({ code: "EADDRINUSE" });
+        expect(signedIn).not.toHaveBeenCalled();
+      } finally {
+        await other.close();
+      }
+      const runtime = await startApiRuntime(options);
+      try {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        expect(signedIn).toHaveBeenCalledTimes(1);
+      } finally {
+        await runtime.close();
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("leaves caller-owned SQLite stores usable after the app closes", async () => {
     const root = mkdtempSync(join(tmpdir(), "otte-injected-runtime-"));
     const store = new SqliteStateStore(join(root, "injected.sqlite"), { seedDemo: false });
@@ -250,6 +288,15 @@ describe("api runtime entrypoint", () => {
         sqlitePath: join(root, "opentabletop.sqlite"),
         uploadDir: join(root, "uploads")
       });
+
+      if (!failFlush && !failStop) {
+        // A second API that cannot bind must leave this host's child running.
+        await expect(startApiRuntime({
+          host: "127.0.0.1", port: runtime.port,
+          sqlitePath: join(root, "conflict.sqlite"), uploadDir: join(root, "uploads")
+        })).rejects.toMatchObject({ code: "EADDRINUSE" });
+        expect(child.killed).toBe(false);
+      }
 
       const failure = new Error("terminal flush failed");
       const stop = vi.spyOn(child, "kill");

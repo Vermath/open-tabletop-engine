@@ -269,6 +269,8 @@ export interface BuildAppOptions {
   store?: StateStore;
   /** Supplied by the runtime only when it owns the store. */
   releaseStore?: () => void;
+  /** Embedded hosts can fail to bind after Fastify is ready. */
+  resumeProvidersOnListen?: boolean;
   seedDemoPresentation?: boolean;
   uploadDir?: string;
   assetStorage?: AssetStorage;
@@ -734,7 +736,16 @@ async function buildAppWithStore(options: BuildAppOptions, store: StateStore, re
   aiToolRuntime.runCombat = monsterPilot.runCombat;
   const bookReader = createBookReader({ app, store, durableMutations, aiProvider, retryMs: options.bookRetryMs });
   const beyondCopier = createBeyondCopier({ app, store, durableMutations, ...options.beyond });
-  app.addHook("onReady", async () => { monsterPilot?.resume(); bookReader.resume(); });
+  let providersStarted = false;
+  const resumeProviders = () => {
+    providersStarted = true;
+    monsterPilot?.resume();
+    bookReader.resume();
+  };
+  // The primary localhost socket can accept requests before Fastify finishes
+  // resolving secondary interfaces. Start work as soon as that first bind succeeds.
+  if (options.resumeProvidersOnListen) app.server.once("listening", resumeProviders);
+  else app.addHook("onReady", async () => resumeProviders());
   app.addHook("preClose", async () => { monsterPilot?.close(); bookReader.close(); beyondCopier.close(); });
   app.addHook("preValidation", async (request, reply) => {
     if (request.method.toUpperCase() !== "POST" || (request.url.split("?")[0] ?? request.url) !== "/api/v1/auth/login") return;
@@ -2117,7 +2128,10 @@ async function buildAppWithStore(options: BuildAppOptions, store: StateStore, re
   storageBackupScheduler.start();
   const pushSchedule = maintenanceSchedule(() => push.maintain().catch((err) => app.log.error({ err }, "Push reminders failed")), true, 5 * 60);
   pushSchedule.start();
-  onAppClose(stopLocalCodexAppServers);
+  onAppClose(() => {
+    // The registry also contains children belonging to other live hosts.
+    if (providersStarted) return stopLocalCodexAppServers();
+  });
   onAppClose(async () => {
     const drained = await Promise.allSettled([
       assetCleanupScheduler.stop(), storageBackupScheduler.stop(), pushSchedule.stop(),
