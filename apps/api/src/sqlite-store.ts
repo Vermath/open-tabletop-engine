@@ -10,6 +10,7 @@ import {
   mkdirSync,
   mkdtempSync,
   openSync,
+  opendirSync,
   readFileSync,
   readSync,
   readdirSync,
@@ -532,6 +533,17 @@ export class SqliteStateStore implements StateStore {
     this.flush();
     statSync(this.filePath);
     this.integrityResult();
+    // Retention needs to list this directory. Check access before capture
+    // without loading the inventory on the normal path.
+    const directory = this.backupDir();
+    if (existsSync(directory)) {
+      try {
+        opendirSync(directory).closeSync();
+      } catch {
+        // Use the original listing operation to preserve its error details.
+        readdirSync(directory);
+      }
+    }
     return restoreStateRevision(this.state);
   }
 

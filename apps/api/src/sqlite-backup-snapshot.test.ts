@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -65,6 +65,32 @@ describe("standalone SQLite recovery points", () => {
     expect(readdirSync(directory).sort()).toEqual(files);
     expect(store.runRestoreDrill({ backupFileName: first.fileName }).status).toBe("passed");
   });
+
+  it("checks an existing backup path before capture and leaves a missing directory for the first backup", () => {
+    const path = store.backupArtifactDirectory();
+    expect(store.backupStateRevision()).toBe(store.storageOperations().restoreStateRevision);
+    expect(existsSync(path)).toBe(false);
+    writeFileSync(path, "not a directory");
+    expect(() => store.backupStateRevision()).toThrow(expect.objectContaining({ code: "ENOTDIR", syscall: "scandir" }));
+  });
+
+  it.skipIf(process.platform === "win32" || process.geteuid?.() === 0)(
+    "does not publish a backup when the directory permits writes but cannot be listed for retention", async () => {
+      const path = store.backupArtifactDirectory();
+      const coordinator = { async runExclusive<T>(operation: () => T | Promise<T>) { return operation(); } };
+      const assetStorage = new LocalAssetStorage(join(directory, "uploads"));
+      const published = vi.fn();
+      mkdirSync(path, { mode: 0o300 });
+      try {
+        await expect(createPairedBackup({ store, assetStorage, coordinator }, published))
+          .rejects.toMatchObject({ code: "EACCES", syscall: "scandir" });
+      } finally {
+        chmodSync(path, 0o700);
+      }
+      expect(published).not.toHaveBeenCalled();
+      expect(readdirSync(path)).toEqual([]);
+    },
+  );
 
   it("rechecks the flushed revision in both critical sections without loading the status inventory", async () => {
     const fullStatus = vi.spyOn(store, "storageOperations");
