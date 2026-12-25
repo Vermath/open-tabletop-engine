@@ -115,6 +115,13 @@ describe("copying from D&D Beyond", () => {
     expect(t.beyond.calls.at(-1)!.url.pathname).toMatch(/\/items$/);
   });
 
+  it("keeps the spells it already has when a later spell request is refused", async () => {
+    const t = await table(beyondStandIn((to) => to.pathname.endsWith("/always-known-spells") ? new Response(null, { status: 403 }) : undefined));
+    const done = await t.copy();
+    expect(done.missing).toEqual(["spell", "item", "monster"]);
+    expect(done.books.find((book) => book.sourceId === 200)!.counts).toMatchObject({ spell: 2 });
+  });
+
   it("fills a gap from the older copy", async () => {
     let broken = false;
     const t = await table(beyondStandIn((to) => broken && to.pathname.endsWith("/feats") ? new Response(null, { status: 500 }) : undefined));

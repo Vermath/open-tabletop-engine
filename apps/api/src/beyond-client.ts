@@ -195,18 +195,22 @@ export async function pullBeyond({ cookie, signal, onStep, fetch: send = fetch, 
       const casters = classes.filter((row) => row.canCastSpells === true || typeof row.spellCastingAbilityId === "number");
       if (!casters.length) throw new Error("The classes are needed to find the spells.");
       const found = new Map<unknown, { row: Fields; classes: Set<string> }>();
-      for (const [index, caster] of casters.entries()) {
-        say(`${index + 1} of ${casters.length} classes`);
-        for (const path of ["spells", "always-known-spells"]) {
-          for (const { definition } of await lists("spell", `${path}?classId=${Number(caster.id)}&classLevel=20&sharingSetting=2`)) {
-            if (!isRecord(definition)) continue;
-            const spell = found.get(definition.id) ?? { row: definition, classes: new Set<string>() };
-            spell.classes.add(nameOf(caster));
-            found.set(definition.id, spell);
+      try {
+        for (const [index, caster] of casters.entries()) {
+          say(`${index + 1} of ${casters.length} classes`);
+          for (const path of ["spells", "always-known-spells"]) {
+            for (const { definition } of await lists("spell", `${path}?classId=${Number(caster.id)}&classLevel=20&sharingSetting=2`)) {
+              if (!isRecord(definition)) continue;
+              const spell = found.get(definition.id) ?? { row: definition, classes: new Set<string>() };
+              spell.classes.add(nameOf(caster));
+              found.set(definition.id, spell);
+            }
           }
         }
+      } finally {
+        // A refusal halfway keeps the spells that already came.
+        for (const spell of found.values()) add("spell", spell.row, { classes: [...spell.classes].sort() });
       }
-      for (const spell of found.values()) add("spell", spell.row, { classes: [...spell.classes].sort() });
     } },
     { label: "Items", kinds: ["item"], async run() { for (const row of await list("items?sharingSetting=2")) add("item", row); } },
     { label: "Monsters", kinds: ["monster"], async run(say) {
