@@ -83,6 +83,16 @@ describe("SqliteStateStore", () => {
     ]);
   });
 
+  it("keeps iterating extra string fields by code point for restore confirmations", () => {
+    const versioned = { ...store.state, formatVersion: "v1.2 😀e\u0301" };
+    const asRows = { ...versioned, formatVersion: [...versioned.formatVersion] };
+    const expected = restoreStateRevision(asRows);
+    store.replace(versioned);
+
+    expect(store.storageOperations().restoreStateRevision).toBe(expected);
+    expect(store.backupStateRevision()).toBe(expected);
+  });
+
   it("keeps the original locale sort and the order of tied rows in restore confirmations", () => {
     const first = campaign("camp_É", "Campaign");
     const second = campaign("camp_E\u0301", "Campaign");

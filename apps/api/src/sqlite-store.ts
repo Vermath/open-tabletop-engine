@@ -2091,7 +2091,11 @@ export function restoreStateRevision(state: EngineState): string {
   const hash = createHash("sha256").update("{");
   let separator = "";
   for (const collection of Object.keys(collections).sort()) {
-    const rows = collections[collection]!.map(stableJson).sort((a, b) => a.localeCompare(b));
+    // Extra fields can survive normalization. Preserve the original iterable semantics.
+    const records = collections[collection]!;
+    const rows: string[] = [];
+    for (const row of records) rows.push(stableJson(row));
+    rows.sort((a, b) => a.localeCompare(b));
     hash.update(separator + JSON.stringify(collection) + ":[");
     for (const [index, row] of rows.entries()) {
       if (index) hash.update(",");
