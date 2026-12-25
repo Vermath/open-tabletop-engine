@@ -24,6 +24,9 @@ export interface AiStudioEncounter {
   sceneName: string;
   monsters: Array<{ name: string; count: number }>;
   objectives: string[];
+  trial?: EncounterTrial;
+  /** The server changed how many monsters there are after trying the fight. */
+  adjusted?: boolean;
   difficulty?: string;
 }
 
@@ -68,11 +71,24 @@ interface Job {
   work(tools: JobTools): Promise<string>;
 }
 
+/** What happened when the server played a drafted fight against the party, many times over. */
+export interface EncounterTrial {
+  fights: number;
+  winRate: number;
+  someoneFellRate: number;
+  averageRounds: number;
+  withoutAttacks: number;
+}
+
 interface EncounterDraft {
   proposal: Proposal;
   scene: { id: string; name: string };
   encounter: { name: string; summary: string };
-  design: { mapPrompt: string; objectives: string[]; monsters: Array<{ id: string; count: number }> };
+  design: {
+    mapPrompt: string; objectives: string[]; monsters: Array<{ id: string; count: number }>;
+    /** How the fight went when the server played it against the party, and what the monsters were before that changed them. */
+    rehearsal?: { simulation: EncounterTrial }; monstersBefore?: Array<{ id: string; count: number }>;
+  };
   plan?: EncounterPlanInfo;
   memory?: { id: string; approvedByUserId?: string; updatedAt: string };
 }
@@ -226,7 +242,7 @@ export function useAiStudio(context: AiStudioContext) {
       task: "encounter",
       title: t("Encounter"),
       steps: [
-        { id: "design", label: t("Designing the encounter and choosing monsters") },
+        { id: "design", label: input.partyActorIds.length ? t("Designing the encounter and testing it against the party") : t("Designing the encounter and choosing monsters") },
         ...(input.withMap ? [{ id: "map", label: t("Painting the map and finding safe ground") }] : []),
         ...(input.withArt ? [{ id: "art", label: t("Painting the monsters") }] : []),
       ],
@@ -247,6 +263,7 @@ export function useAiStudio(context: AiStudioContext) {
             encounter: {
               name: drafted.encounter.name, summary: drafted.encounter.summary, sceneId: drafted.scene.id, sceneName: drafted.scene.name,
               monsters: (drafted.plan?.threats ?? []).map(({ name, count }) => ({ name, count })), objectives: drafted.design.objectives, difficulty: drafted.plan?.difficulty,
+              trial: drafted.design.rehearsal?.simulation, adjusted: Boolean(drafted.design.monstersBefore),
             },
           });
           addResults({ proposalId: drafted.proposal.id, memoryId: drafted.memory?.id });

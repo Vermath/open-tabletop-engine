@@ -141,6 +141,21 @@ describe("an agent in automatic mode", () => {
     expect(foes).toBeLessThan(5);
   });
 
+  it("tries line-ups against the party without drafting anything", async () => {
+    const outputs: Array<Record<string, unknown>> = [];
+    const t = await table([async (use) => {
+      for (const monsters of [[{ id: "goblin-warrior", count: 1 }], [{ id: "ogre", count: 4 }], [{ id: "ogre" }, { id: "jabberwock" }]]) outputs.push(await use("simulate_encounter", { monsters }));
+      return "They would lose to four ogres.";
+    }]);
+    const before = structuredClone([t.store.state.actors, t.store.state.proposals, t.store.state.rolls]);
+    expect((await t.ask("Could they beat four ogres?", "manual")).statusCode).toBe(200);
+    expect(outputs[0]).toMatchObject({ monsters: [{ id: "goblin-warrior", count: 1 }], simulation: { fights: 300, winRate: expect.any(Number) } });
+    expect(outputs[0]!.simulation).not.toHaveProperty("characters");
+    expect(outputs[1]).toMatchObject({ verdict: "too_hard" });
+    expect(outputs[2]).toMatchObject({ error: "unknown_monsters", unknown: ["jabberwock"] });
+    expect([t.store.state.actors, t.store.state.proposals, t.store.state.rolls]).toEqual(before);
+  });
+
   it("does not nag about art that cannot be painted, and says what is missing", async () => {
     let output: Record<string, unknown> = {};
     const t = await table([async (use) => { output = await use("draft_encounter", bridge); return "Built it."; }], { noPictures: true });

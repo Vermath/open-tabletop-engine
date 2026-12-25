@@ -42,7 +42,7 @@ import { actorItems, canCampaign } from "./campaign-record-access.js";
 import { dndCharacterIsApproved } from "./dnd-character-review.js";
 import {
   castEncounter, encounterDesignPlan, encounterDesignProviderPrompt, encounterProposalChanges, encounterSceneSize,
-  localEncounterDesign, parseStructuredEncounterDesign,
+  localEncounterDesign, parseStructuredEncounterDesign, rehearsalSummary,
 } from "./encounter-design.js";
 import { normalizeOperatorTargetSetHash } from "./operator-mutation.js";
 import { proposalIdsFromAiEvents } from "./proposal-changes.js";
@@ -1345,7 +1345,7 @@ export function registerAiRoutes(
         createdByType: "ai" as const,
         sourceId: thread.id,
         title: `Encounter: ${encounter.name}`,
-        summary: `Drafted ${encounter.difficulty} encounter and prep scene ${scene.name}: ${encounter.summary}`.slice(0, 500),
+        summary: `${design.rehearsal ? `${rehearsalSummary(design.rehearsal)} ` : ""}Drafted ${encounter.difficulty} encounter and prep scene ${scene.name}: ${encounter.summary}`.slice(0, 500),
         status: "pending" as const,
         changesJson: encounterProposalChanges(encounter, scene, cast),
         diffJson: { tokenIds: cast.tokens.map((token) => token.id), sceneId: scene.id, worldId, partyActorIds, objectives: design.objectives, complications: design.complications },

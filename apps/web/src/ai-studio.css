@@ -86,6 +86,7 @@
 .ai-run-encounter dt { color: var(--muted); font-size: var(--type-small); }
 .ai-run-encounter dd { margin: 2px 0 0; font-size: var(--type-control); }
 .ai-run-enemies { margin: 0; padding: 0; list-style: none; }
+.ai-run-trial { display: grid; gap: var(--space-1); }
 .ai-run-images { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: var(--space-3); }
 .ai-run-images[data-single] { grid-template-columns: minmax(0, 560px); }
 .ai-run-images .proposal-asset-preview img { width: 100%; max-height: 380px; border-radius: var(--radius-m); object-fit: contain; }

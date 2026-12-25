@@ -13,7 +13,7 @@ import { enumStringFromRecord, stringArrayFromRecord } from "./app-values.js";
 import { gridlessMapGenerationPrompt, normalizeTokenArtReuseKey, reusableTokenArtAsset } from "./asset-records.js";
 import { dndCharacterIsApproved } from "./dnd-character-review.js";
 import {
-  castEncounter, draftedThreatId, encounterDesignPlan, encounterProposalChanges, encounterSceneSize, gentlerMonsters, monsterArtPrompt,
+  castEncounter, draftedThreatId, encounterDesignPlan, encounterProposalChanges, encounterSceneSize, type EncounterRehearsal, monsterArtPrompt, readMonsters, rehearsalSummary, rehearseEncounter,
   parseStructuredEncounterDesign, settleTokens, withTokenArt,
 } from "./encounter-design.js";
 import { groundUnder, type MapReading, mapSquares } from "./map-reading.js";
@@ -71,6 +71,34 @@ async function paintMap(context: AiToolContext, prompt: string, name: string): P
   return { problem };
 }
 
+/** How a fight went, without saying which character fell. */
+function simulationForModel({ simulation: { characters: _characters, ...rest } }: EncounterRehearsal) {
+  return rest;
+}
+
+function encounterParty(context: AiToolContext, request: Record<string, unknown>) {
+  const campaign = context.state.campaigns.find((item) => item.id === context.campaignId);
+  const wanted = Array.isArray(request.partyActorIds) ? new Set(stringArrayFromRecord(request, "partyActorIds")) : undefined;
+  return campaign ? context.state.actors.filter((actor) => actor.campaignId === campaign.id && (wanted ? wanted.has(actor.id) : actor.type === "character")
+    && dndCharacterIsApproved(campaign, actor, context.state.items.filter((item) => item.actorId === actor.id))) : [];
+}
+
+/** Plays a line-up against the party without drafting anything, so that an agent can try a few before it settles on one. */
+export function simulateEncounter(context: AiToolContext, request: Record<string, unknown>): Record<string, unknown> {
+  const campaign = context.state.campaigns.find((item) => item.id === context.campaignId);
+  if (!campaign) return { ...toolError("not_found", { entity: "campaign", id: context.campaignId }) };
+  const difficulty = enumStringFromRecord(request, "difficulty", ["easy", "medium", "hard", "deadly"]) ?? "medium";
+  const brief = { prompt: "", difficulty, systemId: campaign.defaultSystemId, party: encounterParty(context, request), items: context.state.items };
+  const { monsters, unknown } = readMonsters(brief.systemId, request.monsters);
+  if (unknown.length || !monsters.length) return { ...toolError("unknown_monsters", { unknown, message: "Name monsters by an id or name from read_compendium." }) };
+  const rehearsal = rehearseEncounter(brief, monsters);
+  if (!rehearsal) return { ...toolError("nothing_to_simulate", { message: "Simulated fights need at least one approved D&D character." }) };
+  return {
+    monsters, difficulty, verdict: rehearsal.verdict, simulation: simulationForModel(rehearsal), ...(rehearsal.fairMonsters ? { fairMonsters: rehearsal.fairMonsters } : {}),
+    limits: "No map, conditions, reactions or concentration. Everyone starts at full health.",
+  };
+}
+
 /** Scene, map, monsters, art, party and positions together, so one approval sets the table and one undo clears it. */
 export async function draftWholeEncounter(context: AiToolContext, request: Record<string, unknown>): Promise<ProposalToolOutput | ToolErrorOutput> {
   const { campaignId, userId } = context;
@@ -79,15 +107,15 @@ export async function draftWholeEncounter(context: AiToolContext, request: Recor
   const systemId = campaign.defaultSystemId;
   const name = stringFromRecord(request, "name") ?? "AI Draft Encounter";
   const summary = stringFromRecord(request, "summary") ?? "AI drafted encounter.";
-  const wantedParty = Array.isArray(request.partyActorIds) ? new Set(stringArrayFromRecord(request, "partyActorIds")) : undefined;
-  const party = context.state.actors.filter((actor) => actor.campaignId === campaignId && (wantedParty ? wantedParty.has(actor.id) : actor.type === "character")
-    && dndCharacterIsApproved(campaign, actor, context.state.items.filter((item) => item.actorId === actor.id)));
+  const party = encounterParty(context, request);
   const brief = { prompt: `${name}. ${summary}`, difficulty: enumStringFromRecord(request, "difficulty", ["easy", "medium", "hard", "deadly"]) ?? "medium", sceneName: stringFromRecord(request, "sceneName"), systemId, party, items: context.state.items };
   const design = parseStructuredEncounterDesign(JSON.stringify({ ...request, name, summary, difficulty: brief.difficulty }), brief, true);
-  const gentler = booleanFromRecord(request, "exactMonsters") ? undefined : gentlerMonsters(brief, design.monsters);
-  if (gentler) return toolError("too_hard_for_party", {
-    monsters: design.monsters, fairMonsters: gentler,
-    message: "The party would probably lose this fight, so nothing was drafted. Draft it again with fairMonsters or others that suit the story. If the GM asked for exactly these monsters, repeat the call with exactMonsters.",
+  const rehearsal = rehearseEncounter(brief, design.monsters);
+  if (rehearsal?.verdict === "too_hard" && !booleanFromRecord(request, "exactMonsters")) return toolError("too_hard_for_party", {
+    monsters: design.monsters, simulation: simulationForModel(rehearsal), ...(rehearsal.fairMonsters ? { fairMonsters: rehearsal.fairMonsters } : {}),
+    message: `The fight was played out against this party and went too badly, so nothing was drafted. ${rehearsal.fairMonsters
+      ? "Draft it again with fairMonsters or others that suit the story; simulate_encounter tries a line-up without drafting it. If the GM asked for exactly these monsters, repeat the call with exactMonsters."
+      : "No fairer fight was found for a party this frail. Repeat the call with exactMonsters and the gentlest monsters that suit the story, and tell the GM how it went here."}`,
   });
   const partyActorIds = party.map((actor) => actor.id);
   const encounter = createTimestamped("enc", { campaignId, name, summary, tokenIds: [], difficulty: design.difficulty, systemId, partyActorIds, threats: design.monsters }) satisfies Encounter as Encounter;
@@ -141,12 +169,12 @@ export async function draftWholeEncounter(context: AiToolContext, request: Recor
   changes = [...assets.map((asset): ProposalChange => ({ entity: "asset", action: "create", data: { ...asset } })), ...changes];
 
   const title = `Encounter: ${name}`;
-  const proposalId = await context.createProposal({ title, summary: `${summary} Includes new scene: ${scene.name}.`, changes });
+  const proposalId = await context.createProposal({ title, summary: `${summary} Includes new scene: ${scene.name}.${rehearsal ? ` ${rehearsalSummary(rehearsal)}` : ""}`, changes });
   const plan = encounterDesignPlan(systemId, party, design.monsters);
   return {
     proposalId, title, changeCount: changes.length, encounterId: encounter.id, sceneId: scene.id, sceneName: scene.name,
     monsters: kinds.map(({ threatId, actors }) => ({ threatId, count: actors.length })), partyTokenCount: cast.tokens.filter((token) => token.disposition === "friendly").length,
-    difficulty: plan?.difficulty ?? design.difficulty, mapPainted: Boolean(map && "asset" in map), placedOnClearGround: Boolean(reading),
+    difficulty: plan?.difficulty ?? design.difficulty, ...(rehearsal ? { simulation: simulationForModel(rehearsal), verdict: rehearsal.verdict } : {}), mapPainted: Boolean(map && "asset" in map), placedOnClearGround: Boolean(reading),
     ...(missingArt.length ? { missingArt } : {}), ...(problems.length ? { problems } : {}),
   };
 }

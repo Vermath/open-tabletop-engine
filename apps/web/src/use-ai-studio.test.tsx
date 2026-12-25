@@ -107,6 +107,14 @@ describe("AI Studio jobs", () => {
     expect(studio.announce).toHaveBeenLastCalledWith("Bridge toll is ready on its own scene");
   });
 
+  it("shows how the fight went against the party, and that the numbers were changed", async () => {
+    const studio = table({});
+    const simulation = { fights: 300, winRate: 0.97, someoneFellRate: 0.4, averageRounds: 3.2, withoutAttacks: 0 };
+    studio.post.mockResolvedValueOnce({ ...draft, design: { ...draft.design, rehearsal: { simulation, verdict: "fair" }, monstersBefore: [{ id: "troll", count: 5 }] } }).mockResolvedValue({ proposalId: "prop_1", proposalStatus: "pending" });
+    await studio.render().draftEncounter(request);
+    expect(studio.render().runs[0]!.encounter).toMatchObject({ trial: simulation, adjusted: true });
+  });
+
   it("paints the map and every kind of monster side by side, then applies all of it once", async () => {
     const studio = table({ auto: true });
     const two = { ...draft, design: { ...draft.design, monsters: [{ id: "troll", count: 2 }, { id: "wolf", count: 3 }] }, plan: { difficulty: "hard", threats: [{ id: "troll", name: "Troll", count: 2 }, { id: "wolf", name: "Wolf", count: 3 }] }, memory: undefined };

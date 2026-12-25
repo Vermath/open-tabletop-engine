@@ -3,7 +3,7 @@ import {
   aiMemoryFactStatus, createTimestamped, type Encounter, type JournalEntry, type ProposalChange, type Scene, type Token,
 } from "@open-tabletop/core";
 import { draftActorTokenRosterChanges } from "./ai-actor-roster.js";
-import { draftWholeEncounter, lookAtScene, paintDraftedCreature } from "./ai-encounter-tools.js";
+import { draftWholeEncounter, simulateEncounter, lookAtScene, paintDraftedCreature } from "./ai-encounter-tools.js";
 import {
   createAiEncounterScene, DRAFT_SCENE_GRID_SIZE_DESCRIPTION, DRAFT_SCENE_HEIGHT_DESCRIPTION, DRAFT_SCENE_WIDTH_DESCRIPTION,
   GENERATED_MAP_SIZE_DESCRIPTION, tokenCoordinatesFromGridCenter,
@@ -321,6 +321,19 @@ export function createAiThreadTools(): AiToolDefinition[] {
       },
     },
     {
+      name: "simulate_encounter",
+      description: "Play a D&D fight a few hundred times against the actual party, with their sheets and the monsters' stat blocks, and see how often they win, how many fall and what health is left. Changes nothing. Use it to compare line-ups before draft_encounter, or when the GM asks whether the party could take something on.",
+      requiredPermissions: ["ai.proposeChanges", "campaign.update"],
+      parameters: { type: "object", properties: {
+        monsters: { type: "array", description: "The line-up to try.", items: { type: "object", properties: { id: { type: "string", description: "Stat block id or name, such as goblin-warrior." }, count: { type: "number", description: "How many." } }, required: ["id"], additionalProperties: false } },
+        partyActorIds: { type: "array", description: "Characters who take part. Leave it out for the whole party.", items: { type: "string" } },
+        difficulty: { type: "string", description: "What the verdict is measured against. Leave it out for a fair fight.", enum: ["easy", "medium", "hard", "deadly"] },
+      }, required: ["monsters"], additionalProperties: false },
+      async execute(input: unknown, context: AiToolContext): Promise<unknown> {
+        return simulateEncounter(context, isRecord(input) ? input : {});
+      },
+    },
+    {
       name: "draft_encounter",
       description: "Build a complete encounter in one proposal: a new scene with a painted map, monsters with stat blocks and art, the party's tokens, and everyone standing where the map has room. Choose monsters that fit the story by id from read_compendium. This is the tool for any request to make a fight, ambush or battle.",
       requiredPermissions: ["ai.proposeChanges", "campaign.update", "scene.create", "actor.create", "token.create"],
@@ -329,7 +342,7 @@ export function createAiThreadTools(): AiToolDefinition[] {
         summary: { type: "string", description: "What happens in the encounter." },
         difficulty: { type: "string", description: "Estimated encounter difficulty. Leave it out for a fair fight the party should win.", enum: ["easy", "medium", "hard", "deadly"] },
         monsters: { type: "array", description: "Who the party meets. Name monsters that suit the story; read_compendium lists them. Without them, the host picks one kind from the summary and the party's level.", items: { type: "object", properties: { id: { type: "string", description: "Stat block id or name, such as goblin-warrior." }, count: { type: "number", description: "How many." } }, required: ["id"], additionalProperties: false } },
-        exactMonsters: { type: "boolean", description: "True only when the GM asked for exactly these monsters. Otherwise a fight the party would probably lose comes back with fair numbers to use instead." },
+        exactMonsters: { type: "boolean", description: "True only when the GM asked for exactly these monsters. Otherwise the fight is played out against the party first, and one that goes badly comes back with fair numbers to use instead." },
         partyActorIds: { type: "array", description: "Characters who take part. Leave it out for the whole party; pass an empty array for none.", items: { type: "string" } },
         mapPrompt: { type: "string", description: "What the top-down battle map shows: terrain, cover, entrances, light, and open ground on both sides of the main feature." },
         generateArt: { type: "boolean", description: "Paint the map and the monsters. In the agent panel this is on unless you turn it off." },

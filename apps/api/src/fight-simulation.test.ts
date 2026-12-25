@@ -1,0 +1,71 @@
+import { type Actor, createTimestamped, type Item } from "@open-tabletop/core";
+import { describe, expect, it } from "vitest";
+import { createTemplateItems } from "./character-portability.js";
+import { fightSimulator } from "./fight-simulation.js";
+import { characterTemplatesForSystem } from "./system-catalog.js";
+
+const templates = characterTemplatesForSystem("dnd-5e-srd");
+function hero(id: string, data: Record<string, unknown> = {}, spells?: string[]): { actor: Actor; items: Item[] } {
+  const template = templates.find((row) => row.id === id)!;
+  const actor = createTimestamped("act", { campaignId: "camp", systemId: "dnd-5e-srd", type: "character", name: id, permissions: {}, data: { ...template.data, ...data } }) satisfies Actor as Actor;
+  return { actor, items: createTemplateItems("camp", actor, spells ? { systemId: template.systemId, items: spells.map((entryId) => ({ entryId })) } : template) };
+}
+const play = (heroes: Array<ReturnType<typeof hero>>, monsters: Record<string, number>, fights?: number) =>
+  fightSimulator(heroes.map((row) => row.actor), heroes.flatMap((row) => row.items))(Object.entries(monsters).map(([id, count]) => ({ id, count })), fights)!;
+
+describe("simulated fights", () => {
+  const four = ["fighter", "paladin", "rogue", "wizard"].map((id) => hero(id));
+
+  it("gives the same answer twice and leaves the party alone", () => {
+    const before = structuredClone(four);
+    expect(play(four, { "goblin-warrior": 3 })).toEqual(play(four, { "goblin-warrior": 3 }));
+    expect(four).toEqual(before);
+  });
+
+  it("goes worse the more monsters there are, and better the more heroes", () => {
+    const wins = [1, 3, 5, 8].map((count) => play(four, { "goblin-warrior": count }).winRate);
+    expect(wins[0]).toBeGreaterThan(0.98);
+    expect(wins).toEqual([...wins].sort((left, right) => right - left));
+    expect(wins[3]).toBeLessThan(0.2);
+    expect(play([four[0]!], { "goblin-warrior": 3 }).winRate).toBeLessThan(play(four, { "goblin-warrior": 3 }).winRate);
+  });
+
+  it("knows a lone beginner may well lose to one giant crab", () => {
+    const { winRate, averageDown, characters } = play([hero("fighter")], { "giant-crab": 1 });
+    expect(winRate).toBeGreaterThan(0.6);
+    expect(winRate).toBeLessThan(0.9);
+    expect(averageDown).toBeCloseTo(1 - winRate);
+    expect(characters).toEqual([expect.objectContaining({ name: "fighter", fellRate: averageDown })]);
+  });
+
+  it("uses armor, spell slots, area spells, extra attacks and healing", () => {
+    const foes = { "goblin-warrior": 4 };
+    const better = (one: ReturnType<typeof hero>, other: ReturnType<typeof hero>, against: Record<string, number> = foes) =>
+      expect(play([one, four[1]!], against).healthLeft).toBeGreaterThan(play([other, four[1]!], against).healthLeft + 0.03);
+    const tough = { hp: { current: 40, max: 40 } };
+    const slots = { spellSlots: { level3: { current: 2, max: 2 } } };
+    better(hero("wizard", { ...tough, ...slots }, ["fire-bolt", "fireball"]), hero("wizard", { ...tough, spellSlots: {} }, ["fire-bolt", "fireball"]));
+    better(hero("fighter", { ...tough, level: 5 }), hero("fighter", tough), { ogre: 1 });
+    better(hero("fighter", { ...tough, attributes: { strength: 16, dexterity: 20 } }), hero("fighter", { ...tough, attributes: { strength: 16, dexterity: 8 } }));
+    better(hero("cleric", { ...tough, spellSlots: { level1: { current: 4, max: 4 } } }), hero("cleric", { ...tough, spellSlots: {} }), { ogre: 1 });
+  });
+
+  it("minds what a monster shrugs off", () => {
+    const caster = (spell: string) => hero("wizard", { hp: { current: 60, max: 60 } }, [spell]);
+    // Skeletons don't mind poison. Fire hurts them as it should.
+    expect(play([caster("poison-spray")], { skeleton: 1 }).averageRounds).toBeGreaterThan(play([caster("fire-bolt")], { skeleton: 1 }).averageRounds * 2);
+  });
+
+  it("lends a typical weapon to a sheet that has none yet", () => {
+    const blank = { ...hero("fighter"), items: [] };
+    const { winRate, withoutAttacks } = play([blank], { "goblin-warrior": 1 });
+    expect(withoutAttacks).toBe(1);
+    expect(winRate).toBeGreaterThan(0.4);
+    expect(play(four, { "goblin-warrior": 1 }).withoutAttacks).toBe(0);
+  });
+
+  it("has nothing to say without heroes or monsters it knows", () => {
+    expect(play([], { ogre: 1 })).toBeUndefined();
+    expect(play(four, { nobody: 1 })).toBeUndefined();
+  });
+});
