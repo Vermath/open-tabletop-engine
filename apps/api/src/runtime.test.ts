@@ -5,8 +5,68 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { registerApiRuntimeShutdown, seedBundledPluginPackages, startApiRuntime } from "./runtime.js";
+import { SqliteStateStore } from "./sqlite-store.js";
+import { buildApp } from "./app.js";
+import { maintenanceSchedule } from "./maintenance-schedule.js";
 
 describe("api runtime entrypoint", () => {
+  it("drains a scheduled run that is still waiting for I/O on shutdown", async () => {
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    const schedule = maintenanceSchedule(() => pending, true, 60);
+    schedule.start();
+    let stopped = false;
+    const close = schedule.stop().then(() => { stopped = true; });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(stopped).toBe(false);
+    finish();
+    await close;
+    expect(stopped).toBe(true);
+  });
+
+  it("closes each owned database once, including concurrent shutdown and a failed bind", async () => {
+    const root = mkdtempSync(join(tmpdir(), "otte-owned-runtime-"));
+    const options = { host: "127.0.0.1", port: 0, sqlitePath: join(root, "state.sqlite"), uploadDir: root };
+    const close = vi.spyOn(SqliteStateStore.prototype, "close");
+    try {
+      const runtime = await startApiRuntime(options);
+      try {
+        await expect(startApiRuntime({ ...options, sqlitePath: join(root, "conflict.sqlite"), port: runtime.port }))
+          .rejects.toMatchObject({ code: "EADDRINUSE" });
+        expect(close).toHaveBeenCalledTimes(1);
+        const failed = close.mock.contexts[0];
+        expect(failed instanceof SqliteStateStore && failed.readiness().reason).toBe("sqlite_store_closed");
+        expect((await runtime.app.inject({ url: "/api/v1/health" })).statusCode).toBe(200);
+      } finally {
+        await Promise.all([runtime.close(), runtime.close()]);
+      }
+      await runtime.close();
+      expect(close).toHaveBeenCalledTimes(2);
+      const again = await startApiRuntime({ ...options, requireExistingSqlite: true });
+      await again.app.close();
+      expect(close).toHaveBeenCalledTimes(3);
+      for (const store of close.mock.contexts) {
+        expect(store instanceof SqliteStateStore && store.readiness().reason).toBe("sqlite_store_closed");
+      }
+    } finally {
+      close.mockRestore();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("leaves caller-owned SQLite stores usable after the app closes", async () => {
+    const root = mkdtempSync(join(tmpdir(), "otte-injected-runtime-"));
+    const store = new SqliteStateStore(join(root, "injected.sqlite"), { seedDemo: false });
+    try {
+      const app = await buildApp({ store, uploadDir: root });
+      await app.close();
+      expect(store.readiness()).toEqual({ ok: true });
+    } finally {
+      store.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("refuses to initialize a missing or empty SQLite database for a returning profile", async () => {
     const root = mkdtempSync(join(tmpdir(), "otte-api-profile-"));
     const sqlitePath = join(root, "opentabletop.sqlite");

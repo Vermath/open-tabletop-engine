@@ -64,6 +64,11 @@ const wait = (ms: number, signal: AbortSignal) => new Promise<void>((resolve, re
   signal.addEventListener("abort", stop, { once: true });
 });
 
+// Only successful responses are read. Cleanup must never delay or change a retry or refusal.
+async function discardBody(response: Response): Promise<void> {
+  try { await response.body?.cancel(); } catch { /* Best effort, including a body already closed by abort. */ }
+}
+
 export interface BeyondPullOptions {
   cookie: string;
   signal: AbortSignal;
@@ -88,6 +93,7 @@ export async function pullBeyond({ cookie, signal, onStep, fetch: send = fetch, 
         await wait(pauseMs * 4 ** (attempt + 1), signal);
         continue;
       }
+      if (!response.ok) void discardBody(response);
       // The sign-in never follows a redirect to another address.
       if (response.status >= 300 && response.status < 400) throw new BeyondStopped(refused);
       if (response.status === 429) {

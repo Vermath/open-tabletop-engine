@@ -11,7 +11,7 @@ import { registerRulebookRoutes } from "./rulebook-routes.js";
 import { createBookReader } from "./book-reader.js";
 import { registerBookReadingRoutes } from "./book-reading-routes.js";
 import { createBeyondCopier } from "./beyond-copies.js";
-import { registerBeyondRoutes } from "./beyond-routes.js";
+import { registerBeyondRoutes, registerBeyondUploadPreparation } from "./beyond-routes.js";
 import { registerCompendiumRoutes, registerCustomContentRoutes } from "./compendium-routes.js";
 import { campaignActorOwnerUserId } from "./system-actor-access.js";
 import { registerSystemRoutes, registerSystemInstallRoutes } from "./system-routes.js";
@@ -168,6 +168,7 @@ import { registerCampaignPluginRoutes } from "./campaign-plugin-routes.js";
 import { installationIsCurrent, installationRevision, pluginEventRecipients, pluginProposalStamp } from "./plugin-installation-guards.js";
 import { registerTableRulesRoutes } from "./table-rules-routes.js";
 import { registerTableToolsRoutes } from "./table-tools-routes.js";
+import type { DeckFaceCache } from "./card-deck.js";
 import { broadcastCardDeckChanges, registerCardDeckRoutes } from "./card-deck-routes.js";
 import { registerCampaignSessionRoutes } from "./campaign-session-routes.js";
 import { registerCampaignWebhookRoutes } from "./campaign-webhook-routes.js";
@@ -266,6 +267,8 @@ export type { GeneratedImageAsset, ImageAssetGenerationInput, ImageAssetGenerato
 
 export interface BuildAppOptions {
   store?: StateStore;
+  /** Supplied by the runtime only when it owns the store. */
+  releaseStore?: () => void;
   seedDemoPresentation?: boolean;
   uploadDir?: string;
   assetStorage?: AssetStorage;
@@ -403,6 +406,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   const broadcastToClients = (event: EngineEvent, refreshFor?: BufferedEngineEvent["refreshFor"]) => {
     const refreshPins = mapPinAccessMayChange(store.state, event);
     const visibilityCache = createTokenVisibilityCache();
+    const deckFaces: DeckFaceCache | undefined = event.type === "cardDeck.updated" || event.type === "cardDeck.deleted" ? new Map() : undefined;
     hub.broadcast(event, (candidate, client) => {
       if (!realtimeClientAuthorizationIsCurrent(store, client)) {
         if (client.sessionId) disconnectRealtimeSession(client.sessionId);
@@ -411,7 +415,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       if (refreshPins || (client.userId && refreshFor?.(client.userId))) {
         return { ...candidate, actorUserId: undefined, targetId: undefined, payload: { refreshRequired: true } };
       }
-      return filterRealtimeEvent(store, candidate, client.userId, visibilityCache);
+      return filterRealtimeEvent(store, candidate, client.userId, visibilityCache, deckFaces);
     });
   };
   const prepareWebhookDispatch = (event: EngineEvent) => {
@@ -696,6 +700,11 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     // Legacy content imports can exceed the router's 100-character default.
     routerOptions: { maxParamLength: 512 }
   });
+  // Fastify runs onClose in reverse registration order. Dispose the store
+  // after background work, request hooks and read audits have finished.
+  const { releaseStore } = options;
+  if (releaseStore) app.addHook("onClose", async () => releaseStore());
+  else if (!options.store && store instanceof FileStateStore) app.addHook("onClose", async () => store.close());
   registerOpenApiRuntimeValidation(app);
   monsterPilot = createMonsterPilot({ app, store, broadcast, durableMutations, aiProvider, beatMs: options.monsterBeatMs });
   aiToolRuntime.runCombat = monsterPilot.runCombat;
@@ -897,6 +906,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   registerStorageRecoveryMaintenanceGate(app, storageRecoveryMaintenance);
   registerPhasedMutationResponseGate(app, store, durableMutations);
   const idempotencyFinalizer = registerIdempotencyReplay(app, store);
+  registerBeyondUploadPreparation(app, store, beyondCopier, durableMutations, storageRecoveryMaintenance);
   registerSharedMutationConcurrencyGuard(app, store);
   registerArchivedCampaignMutationGuard(app, store);
   app.addHook("onRequest", (request, _reply, done) => {
@@ -904,7 +914,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     Reflect.set(request, mutationEventScopeSymbol, scope);
     mutationEventScopes.run(scope, done);
   });
-  registerDurableMutationFlush(app, store, durableMutations, operationsObservability, idempotencyFinalizer);
+  const drainDurableRequests = registerDurableMutationFlush(app, store, durableMutations, operationsObservability, idempotencyFinalizer);
 
   app.get("/api/v1/health", async (_request, reply) => {
     const apiCompatibility = WEB_API_COMPATIBILITY_VERSION;
@@ -2084,14 +2094,24 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   const pushSchedule = maintenanceSchedule(() => push.maintain().catch((err) => app.log.error({ err }, "Push reminders failed")), true, 5 * 60);
   pushSchedule.start();
   app.addHook("onClose", async () => {
-    assetCleanupScheduler.stop();
-    storageBackupScheduler.stop();
-    pushSchedule.stop();
-    await push.settled();
-    await pluginEventQueue;
+    const drained = await Promise.allSettled([
+      assetCleanupScheduler.stop(), storageBackupScheduler.stop(), pushSchedule.stop(),
+    ]);
+    await drainDurableRequests();
+    await monsterPilot?.idle();
+    // A plugin may publish another event while its own dispatch is finishing.
+    // Drain that tail before settling the deliveries it enqueued.
+    let tail: Promise<void>;
+    do {
+      tail = pluginEventQueue;
+      await tail;
+    } while (tail !== pluginEventQueue);
     await webhookEventQueue;
+    await push.settled();
     flushStore(store);
     await stopLocalCodexAppServers();
+    const failed = drained.find((result) => result.status === "rejected");
+    if (failed) throw failed.reason;
   });
 
   return app;

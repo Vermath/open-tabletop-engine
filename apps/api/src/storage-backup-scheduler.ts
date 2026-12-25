@@ -37,7 +37,7 @@ export interface StorageBackupSchedulerStatus {
 
 export interface StorageBackupScheduler {
   start(): void;
-  stop(): void;
+  stop(): void | Promise<void>;
   runNow(trigger?: StorageBackupSchedulerTrigger): Promise<void>;
   status(): StorageBackupSchedulerStatus;
 }

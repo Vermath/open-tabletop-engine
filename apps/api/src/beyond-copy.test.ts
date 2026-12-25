@@ -144,6 +144,43 @@ describe("copying from D&D Beyond", () => {
     expect(t.beyond.calls.filter((call) => call.url.host.startsWith("auth"))).toHaveLength(2);
   });
 
+  it.each([
+    { statuses: [503, 503, 503], message: "isn’t answering" },
+    { statuses: [429, 429], message: "turned this server away" },
+    { statuses: [302], message: "turned this server away" },
+    { statuses: [401], message: "didn’t accept that sign-in" },
+    { statuses: [403], message: "turned this server away" },
+  ])("discards every unused response in $statuses even if stream cancellation fails", async ({ statuses, message }) => {
+    const cancelled: number[] = [];
+    let calls = 0;
+    const send: typeof fetch = async () => {
+      const id = calls++;
+      return new Response(new ReadableStream({ cancel() {
+        cancelled.push(id);
+        if (id === 0) throw new Error("stream already closed");
+      } }), { status: statuses[id] ?? 403 });
+    };
+    await expect(pullBeyond({ cookie, signal: new AbortController().signal, onStep() {}, pauseMs: 0, fetch: send })).rejects.toThrow(message);
+    expect(calls).toBe(statuses.length);
+    expect(cancelled).toEqual(statuses.map((_, index) => index));
+  });
+
+  it("reads successes once and cancels the discarded responses on a token refresh and refusal", async () => {
+    let calls = 0;
+    const cancelled: number[] = [], read: number[] = [];
+    const send: typeof fetch = async () => {
+      const id = calls++;
+      if (id === 2 || id === 4) return new Response(new ReadableStream({ cancel() { cancelled.push(id); } }), { status: id === 2 ? 401 : 403 });
+      const response = Response.json(id === 1 ? { sources: [] } : { token: "stub" });
+      const readBody = response.text.bind(response);
+      response.text = () => { read.push(id); return readBody(); };
+      return response;
+    };
+    await expect(pullBeyond({ cookie, signal: new AbortController().signal, onStep() {}, pauseMs: 0, fetch: send })).rejects.toThrow("turned this server away");
+    expect(cancelled).toEqual([2, 4]);
+    expect(read).toEqual([0, 1, 3]);
+  });
+
   it("can be stopped, and stopping never touches the saved copy", async () => {
     let hold: (() => void) | undefined;
     let held = false;
@@ -261,6 +298,25 @@ Slam. Melee Weapon Attack: +6 to hit, reach 5 ft., one target. Hit: 13 (2d8 + 4)
     expect(text("Tidefolk")).toContain("Speed: walk 30 ft., swim 30 ft.");
     expect(text("Dockhand")).toContain("Feat: Tough");
     expect(text("Sea Legs")).toContain("Category: Origin\nPrerequisites: Level 4+");
+  });
+
+  it("matches the first row per ID, with the same names and sections for a single monster or a whole book", () => {
+    const record = { kind: "monster" as const, name: "First", data: {
+      sizeId: 3, typeId: 4, subTypes: [2, "2", 9, 2], specialTraitsDescription: "<b>One</b>", actionsDescription: "<br>",
+    } };
+    const names = {
+      monsterSubTypes: [null, { id: 2, name: "First" }, { id: "2", name: "Second" }, { id: 2, name: "Duplicate" }],
+      creatureSizes: [{ id: 3, name: "Small" }], monsterTypes: [{ id: 4, name: "Beast" }],
+    };
+    const text = beyondText(record, names);
+    expect(text).toContain("Small Beast (First, Second, First), any alignment");
+    expect(text).toContain("## Traits\nOne");
+    expect(text).not.toContain("## Actions");
+    const records = [record, { ...record, name: "Second" }];
+    const book = () => beyondPages(records, names).pages[0]!.text;
+    expect(book()).toBe(text + "\n\n" + text.replace("# First", "# Second"));
+    names.creatureSizes[0]!.name = "Large";
+    expect(book()).toContain("Large Beast");
   });
 
   it("turns markup into plain words", () => {

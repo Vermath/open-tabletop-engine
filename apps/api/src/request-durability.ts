@@ -27,7 +27,7 @@ import { createPreparedPreviewReader, privateActorReviews } from "./prepared-pre
 import { packReceiptBody, receiptBody } from "./receipt-body.js";
 import { rememberIdempotencyRecord } from "./recent-history.js";
 import {
-  activeOrganizationIdForUser, authenticationClientIp, currentUserId, findSessionFromCredential, isActiveUserId,
+  activeOrganizationIdForUser, authenticationClientIp, currentUserId, currentUserIdWithoutSessionTouch, findSessionFromCredential, isActiveUserId,
   isServerAdminUser, SESSION_LAST_SEEN_PERSIST_INTERVAL_MS, sessionFromRequest, sessionTokenFromRequest,
 } from "./request-access.js";
 import { type IdempotencyContext, idempotencyContextSymbol, matchesStoredBody, requestBodyHash } from "./request-body-identity.js";
@@ -490,6 +490,7 @@ function archivedCampaignMutationIsExempt(request: FastifyRequest): boolean {
   if (path === "/api/v1/import/campaign" || path.startsWith("/api/v1/import/campaign/")) return true;
   if (/^\/api\/v1\/campaigns\/[^/]+\/restore$/.test(path)) return true;
   if (/^\/api\/v1\/assets\/[^/]+\/delivery-url$/.test(path)) return true;
+  if (/^\/api\/v1\/campaigns\/[^/]+\/assets\/delivery-urls$/.test(path)) return true;
   if (/\/rules-preview$/.test(path)) return true;
   if (/\/encounter-plan$/.test(path)) return !isRecord(request.body) || request.body.createEncounter !== true;
   return false;
@@ -626,35 +627,111 @@ export function registerPhasedMutationResponseGate(app: FastifyInstance, store: 
   });
 }
 
-export function registerDurableMutationFlush(app: FastifyInstance, store: StateStore, coordinator: DurableMutationCoordinator, operationsObservability: OperationsObservability, idempotencyFinalizer: IdempotencyFinalizer): void {
+const beyondCopyPath = "/api/v1/campaigns/:campaignId/dnd/beyond-copy";
+export const beyondUploadPath = beyondCopyPath + "/file";
+const beyondReservations = new WeakMap<FastifyRequest, { owner: string; release(): void }>();
+
+function beginDurableMutation(request: FastifyRequest, store: StateStore, release: () => void, initial: boolean): void {
+  Reflect.set(request, durableMutationReleaseSymbol, release);
+  try {
+    if (Reflect.get(request, durableMutationAbortedSymbol) || request.raw.aborted || (initial && request.raw.destroyed)) {
+      const error = new Error("Request aborted while waiting for the durable mutation gate") as Error & { statusCode: number };
+      error.statusCode = 499;
+      throw error;
+    }
+    // Production stores reload their last atomic durable commit on rollback.
+    // Compatibility snapshots must start *after* any intervening writes.
+    Reflect.set(request, durableMutationScopeSymbol, {
+      ...(store.restoreDurableState ? {} : { fallbackSnapshot: structuredClone(store.state) }),
+      rolledBack: false,
+    } satisfies DurableMutationScope);
+  } catch (error) {
+    releaseDurableMutation(request);
+    throw error;
+  }
+}
+
+/** Keep the owner's place through response finalization. Only pure upload work can leave the shared gate. */
+export async function prepareBeyondUpload<T>(request: FastifyRequest, owner: string, store: StateStore, coordinator: DurableMutationCoordinator, prepare: () => Promise<T>): Promise<T> {
+  if (beyondReservations.get(request)?.owner !== owner || !Reflect.has(request, durableMutationReleaseSymbol)) return prepare();
+  Reflect.deleteProperty(request, durableMutationScopeSymbol);
+  releaseSharedMutation(request);
+  try {
+    return await prepare();
+  } finally {
+    beginDurableMutation(request, store, await coordinator.acquire(), false);
+  }
+}
+
+/** Drain accepted requests before shutting down persistence and event delivery. */
+export function registerDurableMutationFlush(app: FastifyInstance, store: StateStore, coordinator: DurableMutationCoordinator, operationsObservability: OperationsObservability, idempotencyFinalizer: IdempotencyFinalizer): () => Promise<void> {
   // Memory stores share the accepted-state validation/rollback boundary too.
   const flush = store.flush?.bind(store);
-  if (flush) {
-    app.addHook("onRequest", async (request) => {
-      if (!durableMutationSnapshotRequired(store, request)) return;
-      const release = await coordinator.acquire();
-      Reflect.set(request, durableMutationReleaseSymbol, release);
-      if (!Reflect.has(request, durableMutationReleaseSymbol) || request.raw.aborted || request.raw.destroyed) {
-        releaseDurableMutation(request);
-        const error = new Error("Request aborted while waiting for the durable mutation gate") as Error & { statusCode: number };
-        error.statusCode = 499;
-        throw error;
-      }
-      try {
-        Reflect.set(request, durableMutationScopeSymbol, {
-          // Production stores can reload their last atomic durable commit on
-          // rollback, so request setup stays O(1) instead of cloning all
-          // campaigns. Only third-party stores without that primitive use the
-          // compatibility snapshot.
-          ...(store.restoreDurableState ? {} : { fallbackSnapshot: structuredClone(store.state) }),
-          rolledBack: false,
-        } satisfies DurableMutationScope);
-      } catch (error) {
-        release();
-        throw error;
-      }
-    });
+  // Fastify can close a disconnected socket before its handler finishes. Even
+  // reads and phased requests can flush state onSend. Track their lifetime
+  // separately from the gate, which some requests release and reacquire.
+  const pending = new Set<FastifyRequest>();
+  const drains = new Set<() => void>();
+  function finishRequest(request: FastifyRequest) {
+    releaseDurableMutation(request);
+    releasePhasedMutationResponse(request);
+    if (!pending.delete(request) || pending.size) return;
+    for (const resolve of drains) resolve();
+    drains.clear();
   }
+
+  // Receipts are unique per user, method and key, even across login sessions
+  // and endpoints. Queue a conflicting key behind the upload too, so a bad
+  // upload leaves the key available and a successful one wins the race.
+  const beyondOwners = new Map<string, { tail: Promise<void>; receipts: Map<string, Promise<void>> }>();
+  app.addHook("onRequest", async (request) => {
+    // Trust only Fastify's verified upgrade flag, never an Upgrade header.
+    if (request.ws) {
+      if (request.method === "GET" && request.url.split("?")[0] === "/api/v1/realtime") return;
+      // The websocket plugin also hijacks upgrades to ordinary routes and
+      // closes the socket without running the HTTP handler or response hooks.
+      request.raw.socket.once("close", () => {
+        Reflect.set(request, durableMutationAbortedSymbol, true);
+        finishRequest(request);
+      });
+    }
+    pending.add(request);
+    const copyMethod = request.method === "POST" || request.method === "DELETE";
+    const copy = copyMethod && request.routeOptions.url?.startsWith(beyondCopyPath);
+    if (!flush && !copy) return;
+    if (!durableMutationSnapshotRequired(store, request)) return;
+    let release = flush && await coordinator.acquire();
+    if (copy || (copyMethod && beyondOwners.size && request.headers["idempotency-key"])) {
+      const key = opaqueHeaderText(request.headers["idempotency-key"]);
+      const receipt = key && request.method + ":" + key;
+      // Legacy receipt identity can outlive a session during a transport
+      // change. Reserve it here too, or replay could wait while holding the
+      // shared gate needed by the first request. Route auth is unchanged.
+      const owner = currentUserIdWithoutSessionTouch(store, request.headers)
+        ?? (receipt && beyondOwners.size ? idempotencyIdentityFromHeaders(store, request.headers, true)?.userId : undefined);
+      const previous = owner ? beyondOwners.get(owner) : undefined;
+      if (owner && (copy || (receipt && previous?.receipts.has(receipt)))) {
+        // Queue before parsing the body and checking replay. A later request
+        // must never wait for its predecessor while holding the shared gate.
+        let finish!: () => void;
+        const done = new Promise<void>((resolve) => { finish = resolve; });
+        const receipts = previous?.receipts ?? new Map<string, Promise<void>>();
+        if (receipt) receipts.set(receipt, done);
+        beyondOwners.set(owner, { tail: done, receipts });
+        if (previous) {
+          release?.();
+          await previous.tail;
+          release = flush && await coordinator.acquire();
+        }
+        beyondReservations.set(request, { owner, release() {
+          if (beyondOwners.get(owner)?.tail === done) beyondOwners.delete(owner);
+          if (receipt && receipts.get(receipt) === done) receipts.delete(receipt);
+          finish();
+        } });
+      }
+    }
+    if (release) beginDurableMutation(request, store, release, true);
+  });
   app.addHook("onSend", async (request, reply, payload) => {
     if (Reflect.get(request, durableMutationFinalizedSymbol)) return payload;
     const assetRestore = Reflect.get(request, archiveImportAssetRestoreSymbol) as ArchiveAssetRestoreTransaction | undefined;
@@ -713,8 +790,7 @@ export function registerDurableMutationFlush(app: FastifyInstance, store: StateS
       // Fastify can run onSend again to serialize an error response. Once this
       // request releases its gate, it must never flush or restore shared state.
       Reflect.set(request, durableMutationFinalizedSymbol, true);
-      releaseDurableMutation(request);
-      releasePhasedMutationResponse(request);
+      finishRequest(request);
     }
   });
   app.addHook("onError", async (request) => {
@@ -735,12 +811,11 @@ export function registerDurableMutationFlush(app: FastifyInstance, store: StateS
     } finally {
       Reflect.set(request, durableMutationFinalizedSymbol, true);
       idempotencyFinalizer.settle(request, Reflect.get(request, durableMutationCommittedSymbol) === true);
-      releaseDurableMutation(request);
-      releasePhasedMutationResponse(request);
+      finishRequest(request);
     }
   });
   app.addHook("onResponse", (request, _reply, done) => {
-    releaseDurableMutation(request);
+    finishRequest(request);
     done();
   });
   app.addHook("onRequestAbort", async (request) => {
@@ -752,9 +827,17 @@ export function registerDurableMutationFlush(app: FastifyInstance, store: StateS
     // owns rollback and gate release, preventing later writes from racing a
     // request that is still mutating in-memory state.
   });
+
+  return () => pending.size ? new Promise<void>((resolve) => drains.add(resolve)) : Promise.resolve();
 }
 
 function releaseDurableMutation(request: FastifyRequest): void {
+  releaseSharedMutation(request);
+  beyondReservations.get(request)?.release();
+  beyondReservations.delete(request);
+}
+
+function releaseSharedMutation(request: FastifyRequest): void {
   const release = Reflect.get(request, durableMutationReleaseSymbol) as (() => void) | undefined;
   if (!release) return;
   Reflect.deleteProperty(request, durableMutationReleaseSymbol);
@@ -790,12 +873,6 @@ async function rollbackRequestArchiveImport(request: FastifyRequest, store: Stat
 function durableMutationSnapshotRequired(store: StateStore, request: FastifyRequest): boolean {
   const method = request.method.toUpperCase();
   const path = request.url.split("?")[0];
-  // A websocket request remains open for the life of the connection. Holding
-  // the request-scoped durable gate for stale-session activity would block
-  // every later mutation (including signed asset delivery) until disconnect.
-  // Trust Fastify's verified upgrade flag only on the exact realtime GET route;
-  // a client-supplied Upgrade header must never bypass mutation serialization.
-  if (request.ws && method === "GET" && path === "/api/v1/realtime") return false;
   if (requestUsesPhasedMutation(request)) return false;
   if (!["GET", "HEAD", "OPTIONS"].includes(method)) return true;
   if (method === "GET" && (path === "/api/v1/auth/oidc/start" || path === "/api/v1/auth/oidc/callback")) return true;
@@ -963,6 +1040,7 @@ export function stageRequestEventsUntilDurableSave(request: FastifyRequest, stag
 export function registerIdempotencyReplay(app: FastifyInstance, store: StateStore): IdempotencyFinalizer {
   const saveScopes = new AsyncLocalStorage<IdempotencySaveScope>();
   const inFlight = new Map<string, IdempotencyFlight>();
+  const deferredSessionTouches = new WeakSet<FastifyRequest>();
   const persistState = store.save.bind(store);
   const persistReplace = store.replace.bind(store);
   const retainedRecords = store.state.idempotencyRecords.filter((record) => idempotencyRecordIsSafe(record));
@@ -1088,7 +1166,11 @@ export function registerIdempotencyReplay(app: FastifyInstance, store: StateStor
     if (key.length > IDEMPOTENCY_MAX_KEY_LENGTH) {
       return badRequest(reply, `Idempotency-Key must be ${IDEMPOTENCY_MAX_KEY_LENGTH} characters or fewer`);
     }
-    const identity = idempotencyIdentityFromHeaders(store, request.headers);
+    // Preparation may let unrelated writes through. Defer session activity
+    // until the normal auth checks, or onSend for a replay/conflict.
+    const upload = request.method === "POST" && request.routeOptions.url === beyondUploadPath;
+    const identity = idempotencyIdentityFromHeaders(store, request.headers, upload);
+    if (upload && !workerAuthorizationRequested(request.headers) && !scimIdempotencyIdentityFromHeaders(request.headers)) deferredSessionTouches.add(request);
     // Anonymous mutation responses include bootstrap, login, registration, invite,
     // password-reset, and OIDC credentials. They are deliberately never replayed.
     if (!identity) return;
@@ -1138,6 +1220,7 @@ export function registerIdempotencyReplay(app: FastifyInstance, store: StateStor
   });
 
   app.addHook("onSend", async (request, reply, payload) => {
+    if (deferredSessionTouches.delete(request) && !Reflect.get(request, durableMutationFinalizedSymbol)) sessionFromRequest(store, undefined, request.headers);
     if (Reflect.get(request, idempotencyReplaySymbol)) return payload;
     const context = Reflect.get(request, idempotencyContextSymbol) as IdempotencyContext | undefined;
     if (!context || reply.statusCode < 200 || reply.statusCode >= 300) return payload;
@@ -1206,6 +1289,7 @@ function idempotencyPathIsEligible(path: string): boolean {
   if (pathname === "/api/v1/organization/invites") return false;
   if (/^\/api\/v1\/campaigns\/[^/]+\/invites$/.test(pathname)) return false;
   if (/^\/api\/v1\/assets\/[^/]+\/delivery-url$/.test(pathname)) return false;
+  if (/^\/api\/v1\/campaigns\/[^/]+\/assets\/delivery-urls$/.test(pathname)) return false;
   if (/^\/api\/v1\/admin\/users\/[^/]+\/password-reset$/.test(pathname)) return false;
   if (/^\/api\/v1\/campaigns\/[^/]+\/webhooks$/.test(pathname)) return false;
   if (/^\/api\/v1\/campaigns\/[^/]+\/webhooks\/[^/]+\/rotate-secret$/.test(pathname)) return false;
@@ -1252,14 +1336,14 @@ function isIdempotentReplayCandidate(method: string): boolean {
   return method === "POST" || method === "PUT" || method === "PATCH" || method === "DELETE";
 }
 
-function idempotencyIdentityFromHeaders(store: StateStore, headers: Record<string, string | string[] | undefined>): IdempotencyIdentity | undefined {
+function idempotencyIdentityFromHeaders(store: StateStore, headers: Record<string, string | string[] | undefined>, readOnly = false): IdempotencyIdentity | undefined {
   if (workerAuthorizationRequested(headers)) {
     const worker = workerIdempotencyAuthorizationHash(headers);
     return worker ? { userId: `worker:${worker.workerId}`, authorizationHash: worker.authorizationHash } : undefined;
   }
   const scim = scimIdempotencyIdentityFromHeaders(headers);
   if (scim) return scim;
-  const session = sessionFromRequest(store, undefined, headers);
+  const session = readOnly ? findSessionFromCredential(store, sessionCredentialFromRequest(undefined, headers)) : sessionFromRequest(store, undefined, headers);
   if (session && isActiveUserId(store, session.userId)) {
     return { userId: session.userId, authorizationHash: idempotencyAuthorizationHashForUser(store, session.userId, session.id, session.activeOrganizationId) };
   }

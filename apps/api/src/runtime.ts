@@ -127,10 +127,18 @@ export async function startApiRuntime(options: ApiRuntimeOptions = {}): Promise<
 
   const host = options.host ?? process.env.HOST ?? "0.0.0.0";
   const port = options.port ?? Number(process.env.PORT ?? 4000);
+  const store = new SqliteStateStore(options.sqlitePath ?? process.env.OTTE_SQLITE_PATH, {
+    requireExistingSqlite: options.requireExistingSqlite,
+  });
+  let released = false;
+  const releaseStore = () => {
+    if (released) return;
+    released = true;
+    store.close();
+  };
   const appOptions: BuildAppOptions = {
-    store: new SqliteStateStore(options.sqlitePath ?? process.env.OTTE_SQLITE_PATH, {
-      requireExistingSqlite: options.requireExistingSqlite,
-    }),
+    store,
+    releaseStore,
     seedDemoPresentation: options.seedDemoPresentation ?? (process.env.NODE_ENV !== "test"),
     uploadDir: options.uploadDir,
     pluginRoot,
@@ -138,18 +146,39 @@ export async function startApiRuntime(options: ApiRuntimeOptions = {}): Promise<
     ...(options.webhookTransport ? { webhookTransport: options.webhookTransport } : {}),
     ...(options.beyond ? { beyond: options.beyond } : {})
   };
-  const app = await buildApp(appOptions);
-  await app.listen({ host, port });
-  const address = app.server.address();
-  if (!address || typeof address === "string") throw new Error("API runtime did not bind to a TCP port");
-  const boundHost = host === "0.0.0.0" ? "127.0.0.1" : host;
-  return {
-    app,
-    host: boundHost,
-    port: address.port,
-    url: `http://${boundHost}:${address.port}`,
-    close: () => app.close()
-  };
+  let app: FastifyInstance | undefined;
+  let closing: Promise<void> | undefined;
+  async function closeRuntime() {
+    try {
+      await app?.close();
+    } catch (error) {
+      // An earlier hook may have failed before the disposal hook could run.
+      try { releaseStore(); } catch (secondary) {
+        console.error("SQLite close failed during API shutdown", secondary);
+      }
+      throw error;
+    }
+    releaseStore();
+  }
+  try {
+    app = await buildApp(appOptions);
+    await app.listen({ host, port });
+    const address = app.server.address();
+    if (!address || typeof address === "string") throw new Error("API runtime did not bind to a TCP port");
+    const boundHost = host === "0.0.0.0" ? "127.0.0.1" : host;
+    return {
+      app,
+      host: boundHost,
+      port: address.port,
+      url: `http://${boundHost}:${address.port}`,
+      close: () => closing ??= closeRuntime()
+    };
+  } catch (error) {
+    try { await closeRuntime(); } catch (secondary) {
+      console.error("API cleanup failed after startup error", secondary);
+    }
+    throw error;
+  }
 }
 
 export function validateApiRuntimeEnvironment(options: Pick<ApiRuntimeOptions, "sqlitePath"> = {}): void {

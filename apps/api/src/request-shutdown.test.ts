@@ -1,0 +1,135 @@
+import { randomUUID } from "node:crypto";
+import { request } from "node:http";
+import { PassThrough } from "node:stream";
+import { setImmediate } from "node:timers/promises";
+import { describe, expect, it, vi } from "vitest";
+import { buildApp } from "./app.js";
+import { campaign, gm } from "./fixtures/area-spells.js";
+import { createUserSession } from "./request-access.js";
+import { MemoryStateStore } from "./store.js";
+
+function signal() {
+  let send!: () => void;
+  const received = new Promise<void>(resolve => { send = resolve; });
+  return { send, received };
+}
+
+const listen = { host: "127.0.0.1", port: 0 };
+const headers = () => ({ "x-user-id": gm, "idempotency-key": randomUUID(), "content-type": "application/json", connection: "close" });
+async function fixture() {
+  const store = new MemoryStateStore();
+  const flush = vi.spyOn(store, "flush");
+  const releaseStore = vi.fn();
+  const app = await buildApp({ store, releaseStore, rateLimit: { enabled: false }, requestLogStream: { write() {} } });
+  const closing = signal();
+  app.addHook("preClose", async () => closing.send());
+  return { app, store, releaseStore, flush, closing };
+}
+
+describe("draining HTTP requests before store disposal", () => {
+  it.each(["mutation", "phased error", "read"])("finishes a disconnected %s before releasing the store", async kind => {
+    const { app, store, releaseStore, flush, closing } = await fixture();
+    const entered = signal(), disconnected = signal(), resume = signal();
+    const path = kind === "read" ? "/api/v1/health" : campaign + (kind === "mutation" ? "/scenes" : "/ai/threads");
+    app.addHook("preHandler", async (req, reply) => {
+      if (req.url !== path) return;
+      reply.raw.once("close", disconnected.send);
+      entered.send();
+      await resume.received;
+      // Stop before an AI provider could be invoked. Exercise onError too.
+      if (kind === "phased error") throw new Error("cancelled test turn");
+    });
+    const base = await app.listen(listen);
+    const client = request(base + path, { method: kind === "read" ? "GET" : "POST", headers: headers() });
+    client.on("error", () => {});
+    try {
+      const input = kind === "mutation" ? { name: "Final scene" } : { prompt: "Test turn" };
+      client.end(kind === "read" ? undefined : JSON.stringify({ ...input, expectedUpdatedAt: store.state.campaigns[0]!.updatedAt }));
+      await entered.received;
+      client.destroy();
+      await disconnected.received;
+      const stopped = app.close();
+      await closing.received;
+      await setImmediate();
+      expect(releaseStore).not.toHaveBeenCalled();
+      resume.send();
+      await stopped;
+      expect(releaseStore).toHaveBeenCalledOnce();
+      expect(flush.mock.invocationCallOrder.at(-1)).toBeLessThan(releaseStore.mock.invocationCallOrder[0]!);
+      expect(store.state.scenes.some(row => row.name === "Final scene")).toBe(kind === "mutation");
+    } finally {
+      client.destroy();
+      resume.send();
+      await app.close();
+    }
+  });
+
+  it("releases the gate and the drain after an incomplete request body disconnects", async () => {
+    const { app, store, releaseStore } = await fixture();
+    const parsing = signal(), aborted = signal();
+    app.addHook("preParsing", async (_request, _reply, payload) => { parsing.send(); return payload; });
+    app.addHook("onRequestAbort", async (_request) => aborted.send());
+    const base = await app.listen(listen);
+    const client = request(base + campaign + "/scenes", { method: "POST", headers: headers() });
+    client.on("error", () => {});
+    try {
+      client.write('{"name":"unfinished');
+      await parsing.received;
+      client.destroy();
+      await aborted.received;
+      const result = await app.inject({
+        method: "POST", url: campaign + "/scenes", headers: headers(),
+        payload: { name: "After abort", expectedUpdatedAt: store.state.campaigns[0]!.updatedAt },
+      });
+      expect(result.statusCode).toBe(200);
+      expect(store.state.scenes.some(row => row.name === "After abort")).toBe(true);
+    } finally {
+      client.destroy();
+      await app.close();
+    }
+    expect(releaseStore).toHaveBeenCalledOnce();
+  });
+
+  it("releases a stale-session upgrade when the websocket plugin closes a non-realtime route", async () => {
+    const { app, store, releaseStore } = await fixture();
+    const { session, token } = createUserSession(store, gm);
+    session.lastSeenAt = "2020-01-01T00:00:00.000Z";
+    const base = await app.listen(listen);
+    const socket = new WebSocket(base.replace(/^http/, "ws") + "/api/v1/health", ["otte.v1", "otte.auth." + token]);
+    try {
+      await new Promise<void>((resolve, reject) => {
+        socket.onclose = () => resolve();
+        socket.onerror = () => reject(new Error("The websocket upgrade failed"));
+      });
+      const result = await app.inject({
+        method: "POST", url: campaign + "/scenes", headers: headers(),
+        payload: { name: "After upgrade", expectedUpdatedAt: store.state.campaigns[0]!.updatedAt },
+      });
+      expect(result.statusCode).toBe(200);
+    } finally {
+      socket.close();
+      await app.close();
+    }
+    expect(releaseStore).toHaveBeenCalledOnce();
+  });
+
+  it.each(["text/event-stream", "video/mp4"])("does not retain a disconnected %s stream", async type => {
+    const { app, releaseStore } = await fixture();
+    const stream = new PassThrough();
+    app.get("/test/shutdown-stream", async (_request, reply) => {
+      stream.write("data: fixture\n\n");
+      return reply.type(type).send(stream);
+    });
+    const base = await app.listen(listen);
+    try {
+      const response = await fetch(base + "/test/shutdown-stream", { headers: { connection: "close" } });
+      expect(response.headers.get("content-type")).toContain(type);
+      await response.body!.cancel();
+      await app.close();
+      expect(releaseStore).toHaveBeenCalledOnce();
+    } finally {
+      stream.destroy();
+      await app.close();
+    }
+  });
+});

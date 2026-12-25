@@ -19,7 +19,7 @@ afterEach(async () => {
 interface Piece { id: string; at: [number, number]; monster?: string; hp?: number; maxHp?: number }
 
 /** A flat 20 by 10 square room. Every d20 shows the same face. */
-async function table(pieces: Piece[], options: { d20?: number; aiProvider?: AiProvider; turn?: number } = {}) {
+async function table(pieces: Piece[], options: { d20?: number; aiProvider?: AiProvider; turn?: number; beatMs?: number } = {}) {
   const fair = dice.rollFormulaWithFairness;
   vi.spyOn(dice, "rollFormulaWithFairness").mockImplementation((formula) => {
     for (let i = 0; i < 900; i++) {
@@ -44,7 +44,7 @@ async function table(pieces: Piece[], options: { d20?: number; aiProvider?: AiPr
     combatants: pieces.map((piece, index) => ({ id: "turn-" + piece.id, name: piece.id, actorId: piece.id, tokenId: "tok-" + piece.id, initiative: 20 - index, defeated: (piece.hp ?? 1) <= 0 && Boolean(piece.monster) })) });
   state.combats = [fight];
   const store = new MemoryStateStore(state);
-  const app = await buildApp({ store, rateLimit: { enabled: false }, monsterBeatMs: 0, ...(options.aiProvider && { aiProvider: options.aiProvider }) });
+  const app = await buildApp({ store, rateLimit: { enabled: false }, monsterBeatMs: options.beatMs ?? 0, ...(options.aiProvider && { aiProvider: options.aiProvider }) });
   await app.ready();
   close.push(() => app.close());
   const post = (url: string, payload: object, user = gm) => app.inject({ method: "POST", url: "/api/v1" + url, headers: { "x-user-id": user, "idempotency-key": randomUUID() }, payload });
@@ -77,6 +77,15 @@ function planner(answer: string): AiProvider {
 }
 
 describe("the server playing the monsters", () => {
+  it("retires a temporary GM session before shutdown, even during a long turn", async () => {
+    const t = await table([{ id: "ogre", at: [2, 4], monster: "ogre" }, { id: "hero", at: [8, 4] }], { beatMs: 60_000 });
+    const sessions = t.store.state.sessions.map((row) => row.id);
+    expect((await t.hand()).statusCode).toBe(200);
+    await t.until(() => t.store.state.sessions.length > sessions.length, "no temporary GM session");
+    await t.app.close();
+    expect(t.store.state.sessions.map((row) => row.id)).toEqual(sessions);
+  });
+
   it("walks a monster into reach, attacks, and hands the turn to the player", async () => {
     const t = await table([{ id: "ogre", at: [2, 4], monster: "ogre" }, { id: "hero", at: [8, 4] }], { d20: 15 });
     expect((await t.hand()).statusCode).toBe(200);

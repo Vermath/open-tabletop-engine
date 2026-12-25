@@ -54,6 +54,25 @@ async function packBook(sourceId: number, name: string, records: readonly Beyond
   return { sourceId, name, data: await pack(records), counts, included };
 }
 
+/** Validate and repack only request data. No live store objects may cross this boundary. */
+export async function prepareBeyondFile(file: BeyondCopyFile) {
+  let left = fileBytes;
+  const books = new Map<number, PackedBook>();
+  let names: unknown;
+  try {
+    names = (await unpack(file.names, 4 * 1024 * 1024)).value;
+    for (const book of file.books) {
+      const { value, bytes } = await unpack(book.data, Math.min(left, beyondCopyLimits.bookBytes));
+      left -= bytes;
+      const records = readRecords(value);
+      if (!records) throw new BeyondFileError();
+      books.set(book.sourceId, await packBook(book.sourceId, book.name.trim(), records));
+    }
+  } catch (error) { throw new BeyondFileError("This file isn’t a D&D Beyond copy, or it is damaged.", { cause: error }); }
+  if (!isRecord(names)) throw new BeyondFileError("This file isn’t a D&D Beyond copy, or it is damaged.");
+  return { copiedAt: file.copiedAt, names: await pack(names), books: [...books.values()] };
+}
+
 export interface BeyondCopierRuntime {
   app: FastifyInstance;
   store: StateStore;
@@ -66,6 +85,7 @@ export function createBeyondCopier({ app, store, durableMutations, fetch: send, 
   // The cookie lives in the running job and nowhere else.
   const running = new Map<string, { stop: AbortController; progress: NonNullable<BeyondCopyInfo["copying"]> }>();
   const problems = new Map<string, string>();
+  let closed = false;
 
   const copyOf = (userId: string) => store.state.beyondCopies.find((row) => row.ownerUserId === userId);
   const booksOf = (userId: string) => {
@@ -83,14 +103,22 @@ export function createBeyondCopier({ app, store, durableMutations, fetch: send, 
     for (const book of books) store.state.beyondBooks.push(createTimestamped("bcb", { copyId: id, ...book }));
   }
 
+  function loadPrepared(userId: string, input: Awaited<ReturnType<typeof prepareBeyondFile>>) {
+    problems.delete(userId);
+    save(userId, { ...input, missing: copyOf(userId)?.missing ?? [] }, false);
+  }
+
   /** Parts D&D Beyond didn't send this time stay as they were in the last copy. */
-  async function keepOlder(userId: string, books: Map<number, { name: string; records: BeyondRecord[] }>, missing: readonly DndCustomContentKind[]) {
+  async function keepOlder(userId: string, books: Map<number, { name: string; records: BeyondRecord[] }>, missing: readonly DndCustomContentKind[], signal: AbortSignal) {
     if (!missing.length) return;
     for (const old of booksOf(userId)) {
+      signal.throwIfAborted();
       if (!missing.some((kind) => old.counts[kind])) continue;
       const book = books.get(old.sourceId) ?? { name: old.name, records: [] };
       const known = new Set(book.records.map((record) => record.kind + ":" + String(record.data.id)));
-      book.records.push(...(await recordsOf(old)).filter((record) => missing.includes(record.kind) && !known.has(record.kind + ":" + String(record.data.id))));
+      const records = await recordsOf(old);
+      signal.throwIfAborted();
+      book.records.push(...records.filter((record) => missing.includes(record.kind) && !known.has(record.kind + ":" + String(record.data.id))));
       if (book.records.length) books.set(old.sourceId, book);
     }
   }
@@ -102,10 +130,16 @@ export function createBeyondCopier({ app, store, durableMutations, fetch: send, 
         cookie, signal, ...(send && { fetch: send }), ...(pauseMs !== undefined && { pauseMs }),
         onStep: (step, done, total) => { const job = running.get(userId); if (job?.stop === stop) job.progress = { step, done, total }; },
       });
-      await keepOlder(userId, pulled.books, pulled.missing);
+      signal.throwIfAborted();
+      await keepOlder(userId, pulled.books, pulled.missing, signal);
       const books: PackedBook[] = [];
-      for (const [sourceId, book] of pulled.books) books.push(await packBook(sourceId, book.name, book.records));
+      for (const [sourceId, book] of pulled.books) {
+        signal.throwIfAborted();
+        books.push(await packBook(sourceId, book.name, book.records));
+      }
+      signal.throwIfAborted();
       const names = await pack(pulled.names);
+      signal.throwIfAborted();
       await durableMutations.runExclusive(() => {
         signal.throwIfAborted();
         if (!canReadBooks(store, userId, campaignId)) throw new BeyondStopped("You can no longer add content to this campaign.");
@@ -138,6 +172,8 @@ export function createBeyondCopier({ app, store, durableMutations, fetch: send, 
     },
 
     start(userId: string, campaignId: string, cookie: string) {
+      // A refresh queued behind a file upload can reach us after preClose.
+      if (closed) return;
       const stop = new AbortController();
       problems.delete(userId);
       running.set(userId, { stop, progress: { step: "Signing in", done: 0, total: 1 } });
@@ -164,27 +200,16 @@ export function createBeyondCopier({ app, store, durableMutations, fetch: send, 
       return saved && { format: "open-tabletop-dndbeyond-copy", version: 1, copiedAt: saved.copiedAt, names: saved.names, books: booksOf(userId).map(({ sourceId, name, data }) => ({ sourceId, name, data })) };
     },
 
-    /** Adds the books of a file. Each is unpacked and checked first. The caller saves the store. */
+    /** Adds the books of a file. The caller saves the store. */
+    loadPrepared,
     async load(userId: string, file: BeyondCopyFile) {
-      let left = fileBytes;
-      const books = new Map<number, PackedBook>();
-      let names: unknown;
-      try {
-        names = (await unpack(file.names, 4 * 1024 * 1024)).value;
-        for (const book of file.books) {
-          const { value, bytes } = await unpack(book.data, Math.min(left, beyondCopyLimits.bookBytes));
-          left -= bytes;
-          const records = readRecords(value);
-          if (!records) throw new BeyondFileError();
-          books.set(book.sourceId, await packBook(book.sourceId, book.name.trim(), records));
-        }
-      } catch (error) { throw new BeyondFileError("This file isn’t a D&D Beyond copy, or it is damaged.", { cause: error }); }
-      if (!isRecord(names)) throw new BeyondFileError("This file isn’t a D&D Beyond copy, or it is damaged.");
-      problems.delete(userId);
-      save(userId, { copiedAt: file.copiedAt, names: await pack(names), missing: copyOf(userId)?.missing ?? [], books: [...books.values()] }, false);
+      loadPrepared(userId, await prepareBeyondFile(file));
     },
 
-    close() { for (const { stop } of running.values()) stop.abort(); },
+    close() {
+      closed = true;
+      for (const { stop } of running.values()) stop.abort();
+    },
   };
 }
 

@@ -16,6 +16,7 @@ import {
 } from "@open-tabletop/system-sdk";
 import type { FastifyInstance } from "fastify";
 import { randomUUID } from "node:crypto";
+import { setTimeout as pause } from "node:timers/promises";
 import { calculationOverrideContextForActor, systemSheetForStore } from "./actor-runtime.js";
 import { flushStore, parseFirstJsonObject } from "./app-values.js";
 import { aiModelForCampaign } from "./ai-providers.js";
@@ -93,8 +94,10 @@ export function createMonsterPilot(runtime: MonsterPilotRuntime) {
   const yielded = new Set<string>();
   const waitingSince = new Map<string, number>();
   const closing = new AbortController();
+  let visits = 0;
 
-  const beat = (share = 1) => new Promise<void>((resolve) => { setTimeout(resolve, Math.round(beatMs * share)).unref(); });
+  const delayFor = (ms: number) => pause(ms, undefined, { signal: closing.signal, ref: false });
+  const beat = (share = 1) => delayFor(Math.round(beatMs * share));
   const fight = (combatId: string) => {
     const combat = store.state.combats.find((row) => row.id === combatId);
     return combat?.active && combat.monsterPilot && !combat.monsterPilot.problem ? combat : undefined;
@@ -103,6 +106,7 @@ export function createMonsterPilot(runtime: MonsterPilotRuntime) {
   /** One signed-in visit as the GM, over as soon as the work is. */
   async function asGameMaster<T>({ campaignId, userId }: { campaignId: string; userId: string }, work: (send: Send) => Promise<T>): Promise<T> {
     const opened = await durableMutations.runExclusive(() => {
+      if (closing.signal.aborted) throw new Stopped("The server is closing.");
       if (!canRunPilot(store, userId, campaignId)) throw new Stopped("The GM who switched this on can no longer run fights here.");
       const { token, session } = createUserSession(store, userId);
       session.expiresAt = new Date(Date.now() + 10 * 60_000).toISOString();
@@ -110,6 +114,7 @@ export function createMonsterPilot(runtime: MonsterPilotRuntime) {
       if (organizationId) session.activeOrganizationId = organizationId;
       store.save();
       flushStore(store);
+      visits++;
       return { token, id: session.id };
     });
     const send: Send = async (method, url, payload) => {
@@ -125,11 +130,13 @@ export function createMonsterPilot(runtime: MonsterPilotRuntime) {
     };
     try { return await work(send); }
     finally {
-      await durableMutations.runExclusive(() => {
-        store.state.sessions = store.state.sessions.filter((row) => row.id !== opened.id);
-        store.save();
-        flushStore(store);
-      });
+      try {
+        await durableMutations.runExclusive(() => {
+          store.state.sessions = store.state.sessions.filter((row) => row.id !== opened.id);
+          store.save();
+          flushStore(store);
+        });
+      } finally { visits--; }
     }
   }
 
@@ -356,7 +363,7 @@ export function createMonsterPilot(runtime: MonsterPilotRuntime) {
     let view = look(combat);
     if (!view || !canThreaten(view.self.actor) || !view.foes.length) return;
     if (view.scene.gridType === "gridless") throw new Stopped("This map has no grid, so the AI can’t judge distances. Give it one, or play the monsters yourself.");
-    if (!round.orders) await Promise.race([round.planning, new Promise((resolve) => { setTimeout(resolve, beatMs ? planWaitMs : 0).unref(); })]);
+    if (!round.orders) await Promise.race([round.planning, delayFor(beatMs ? planWaitMs : 0)]);
     if (!stillMine()) return;
     const order = round.orders?.get(current.id);
     const quitting = givesUp({ ...view, style }, view.side);
@@ -542,6 +549,7 @@ export function createMonsterPilot(runtime: MonsterPilotRuntime) {
 
   async function stop(combat: Combat, problem: string) {
     await durableMutations.runExclusive(() => {
+      if (closing.signal.aborted) return;
       const now = store.state.combats.find((row) => row.id === combat.id);
       if (!now?.active || !now.monsterPilot) return;
       now.monsterPilot = { ...now.monsterPilot, problem };
@@ -670,7 +678,7 @@ export function createMonsterPilot(runtime: MonsterPilotRuntime) {
       timers.clear();
     },
     /** Resolves when nothing is being played. For tests and a tidy shutdown. */
-    async idle() { while (running.size || timers.size) await new Promise((resolve) => setTimeout(resolve, 10)); },
+    async idle() { while (running.size || timers.size || visits) await pause(10); },
   };
 }
 
