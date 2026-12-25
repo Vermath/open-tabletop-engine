@@ -13,6 +13,9 @@ function hero(id: string, data: Record<string, unknown> = {}, spells?: string[])
 const play = (heroes: Array<ReturnType<typeof hero>>, monsters: Record<string, number>, fights?: number) =>
   fightSimulator(heroes.map((row) => row.actor), heroes.flatMap((row) => row.items))(Object.entries(monsters).map(([id, count]) => ({ id, count })), fights)!;
 
+/** Two heroes made alike still have their own ids. */
+const outcome = ({ characters: _, ...rest }: ReturnType<typeof play>) => rest;
+
 describe("simulated fights", () => {
   const four = ["fighter", "paladin", "rogue", "wizard"].map((id) => hero(id));
 
@@ -48,6 +51,25 @@ describe("simulated fights", () => {
     better(hero("fighter", { ...tough, level: 5 }), hero("fighter", tough), { ogre: 1 });
     better(hero("fighter", { ...tough, attributes: { strength: 16, dexterity: 20 } }), hero("fighter", { ...tough, attributes: { strength: 16, dexterity: 8 } }));
     better(hero("cleric", { ...tough, spellSlots: { level1: { current: 4, max: 4 } } }), hero("cleric", { ...tough, spellSlots: {} }), { ogre: 1 });
+  });
+
+  it("aims a spell without an area at one creature, however far it reaches", () => {
+    const caster = (spell: string) => play([hero("wizard", { hp: { current: 80, max: 80 }, spellSlots: { level6: { current: 4, max: 4 } } }, ["fire-bolt", spell])], { "goblin-warrior": 6 }).averageRounds;
+    // Disintegrate hits far harder, yet Freezing Sphere clears a crowd sooner.
+    expect(caster("freezing-sphere")).toBeLessThan(caster("disintegrate") - 1);
+    expect(caster("sunbeam")).toBeLessThan(caster("disintegrate") - 1);
+  });
+
+  it("casts from a multiclass Warlock's Pact Magic too", () => {
+    const wizard = (data: Record<string, unknown>) => outcome(play([hero("wizard", { hp: { current: 40, max: 40 }, spellSlots: {}, ...data }, ["fire-bolt", "shatter"])], { "goblin-warrior": 4 }));
+    expect(wizard({ pactSlots: { level2: { current: 2, max: 2 } } })).toEqual(wizard({ spellSlots: { level2: { current: 2, max: 2 } } }));
+    expect(wizard({ pactSlots: { level2: { current: 2, max: 2 } } }).winRate).toBeGreaterThan(wizard({}).winRate + 0.1);
+  });
+
+  it("gets nobody back up with temporary hit points", () => {
+    const party = (...spells: string[]) => outcome(play([hero("wizard", { spellSlots: { level1: { current: 4, max: 4 } } }, ["fire-bolt", ...spells]), four[0]!], { ogre: 1 }));
+    expect(party("false-life")).toEqual(party());
+    expect(party("healing-word")).not.toEqual(party());
   });
 
   it("minds what a monster shrugs off", () => {

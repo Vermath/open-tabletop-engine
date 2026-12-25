@@ -106,16 +106,19 @@ function readDice(formula: string): Dice {
 
 const flatBonus = (formula: string) => readDice(formula).flat;
 
-/** How many creatures bunched up in a fight an area tends to catch. */
+/** How many creatures bunched up in a fight an area tends to catch. Stat blocks write a breath's cone where its range goes,
+ * so only a size with a shape counts: "60 ft" alone is how far something reaches, not how wide it is. */
 function catches(area: unknown): number {
-  const feet = typeof area === "string" ? Number(/(\d+)[- ]f/i.exec(area)?.[1]) : NaN;
+  const feet = isRecord(area) ? Number(area.radiusFt ?? area.lengthFt ?? area.sizeFt)
+    : Number(/(\d+)[- ]f(?:oo)?t[^;,]*(?:cone|line|cube|sphere|cylinder|emanation|radius|square)/i.exec(String(area))?.[1]);
   if (!Number.isFinite(feet)) return 1;
   return feet >= 20 ? 3 : 2;
 }
 
 function initialSlots(actor: Actor): number[] {
   const slots: number[] = [];
-  const pools = isRecord(actor.data.spellSlots) ? actor.data.spellSlots : {};
+  // A multiclass Warlock keeps Pact Magic apart from other slots. Either kind pays for any spell.
+  const pools = { ...(isRecord(actor.data.spellSlots) ? actor.data.spellSlots : {}), ...Object.fromEntries(Object.entries(isRecord(actor.data.pactSlots) ? actor.data.pactSlots : {}).map(([name, pool]) => [`pact-${name}`, pool])) };
   for (const [name, pool] of Object.entries(pools)) {
     // Pact slots carry their level in the pool instead of in its name.
     const level = Number(/(\d)$/.exec(name)?.[1] ?? (isRecord(pool) ? pool.level : NaN));
@@ -164,9 +167,11 @@ function readHeals(items: Item[], rolls: QuickRoll[]): Heal[] {
     const resource = typeof meta.resource === "string" ? meta.resource : secondWind ? "secondWind" : undefined;
     // Without a slot or a pool to pay from, nothing says how often this may be used.
     if (item?.type !== "spell" && !resource) return [];
+    // Temporary hit points get nobody back up, and nobody casts for ten minutes in a fight.
+    if (/temporary/i.test(String(item?.data.healing ?? meta.healing ?? "")) || !/^(?:bonus|action)/i.test(String(meta.action ?? item?.data.action))) return [];
     const spellLevel = item?.type === "spell" ? Number(item.data.level) || 0 : 0;
     if (!resource && !spellLevel) return [];
-    return [{ amount: readDice(roll.formula), spellLevel, ...(resource ? { resource } : {}), bonusAction: /^bonus/i.test(String(meta.action ?? item?.data.action)), selfOnly: secondWind }];
+    return [{ amount: readDice(roll.formula), spellLevel, ...(resource ? { resource } : {}), bonusAction: /^bonus/i.test(String(meta.action ?? item?.data.action)), selfOnly: secondWind || item?.data.range === "self" }];
   });
 }
 
