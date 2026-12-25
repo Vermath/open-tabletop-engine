@@ -60,6 +60,21 @@ describe("campaign spells on the map", () => {
     expect(t.caster.data.spellSlots).toMatchObject({ level3: { current: 2 } });
   });
 
+  it("halves a campaign cantrip for an Evoker's Potent Cantrip, but not a feature's own action", async () => {
+    const taken = async (feature: boolean) => {
+      const t = await fight();
+      t.caster.data.features = ["Potent Cantrip"];
+      const item = spell(t, "Bile Burst", { level: 0, range: "120 feet", duration: "Instantaneous", damageFormula: "2d6", damageType: "acid", saveAbility: "dexterity", saveSuccess: "none", areaEffect: { shape: "sphere", sizeFt: 5 } });
+      if (feature) item.data.homebrewAbility = "campaign-item:shout:0";
+      await cast(t, item, 0);
+      const pending = await t.pending();
+      const done = await t.success(gm, roll(pending, { damage: 9, note: "Dice", targets: pending.review!.targets.map(({ actorId }) => ({ actorId, save: "success" as const })) }, true));
+      return [pending.review?.potent, done.result?.impacts.find((row) => row.actorId === "guard")?.incoming];
+    };
+    expect(await taken(false)).toEqual([true, 4]);
+    expect(await taken(true)).toEqual([undefined, 0]);
+  });
+
   it("keeps consecrated ground on the map, for enemies only and without a save", async () => {
     const t = await fight();
     t.protectedTarget.token.disposition = "friendly";

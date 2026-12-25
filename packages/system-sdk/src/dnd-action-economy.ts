@@ -61,6 +61,8 @@ export function dnd5eSrdActionKind(roll: { id: string; formula: string; metadata
 export interface Dnd5eSrdTurnActionUse {
   rollId: string;
   usedAt: string;
+  /** A feature's own action. It is listed like a spell but isn't a Magic action. */
+  ability?: true;
   /** A separate stat-block action, never an Attack action or Extra Attack. */
   multiattack?: MultiattackProgress;
   /** One Attack action can be resolved over several reviewed rolls. */
@@ -188,7 +190,7 @@ function parsedUse(entry: unknown, data: JsonRecord, combat: Pick<Combat, "id" |
   const rollId = text(value.rollId);
   const usedAt = text(value.usedAt);
   if (!rollId || !usedAt) return [];
-  const use: Dnd5eSrdTurnActionUse = { rollId, usedAt };
+  const use: Dnd5eSrdTurnActionUse = { rollId, usedAt, ...(value.ability === true && { ability: true }) };
   if ("multiattack" in value) {
     const restored = restoreMultiattack(data, combat, rollId, value.multiattack);
     if (restored) use.multiattack = restored;
@@ -229,7 +231,7 @@ export function dnd5eSrdTurnActionLedger(data: JsonRecord, combat: Pick<Combat, 
     actionsUsed: finiteInteger(stored.actionsUsed),
     actionSurgeGrants: Math.min(1, finiteInteger(stored.actionSurgeGrants)),
     uses,
-    ...(stored.magicActionUsed === true || uses.some((use) => use.rollId.startsWith("spell-")) ? { magicActionUsed: true } : {}),
+    ...(stored.magicActionUsed === true || uses.some((use) => use.rollId.startsWith("spell-") && !use.ability) ? { magicActionUsed: true } : {}),
     ...(stored.spellSlotCast === true ? { spellSlotCast: true } : {}),
     ...(stored.lightExtraAttack === "bonus" || stored.lightExtraAttack === "nick" ? { lightExtraAttack: stored.lightExtraAttack } : {}),
     ...(stored.savageAttacker === true ? { savageAttacker: true } : {}),
@@ -506,7 +508,7 @@ export function applyDnd5eSrdStandardActionUse(
   if (cost?.magic && ledger.magicActionUsed) {
     return deny("magic_action_used", "Action Surge cannot grant a second Magic action. Choose a non-Magic action, such as Attack.");
   }
-  const use: Dnd5eSrdTurnActionUse = available || { rollId, usedAt: now };
+  const use: Dnd5eSrdTurnActionUse = available || { rollId, usedAt: now, ...(cost && !cost.magic && rollId.startsWith("spell-") && { ability: true }) };
   if (!available) {
     ledger.actionsUsed += 1;
     ledger.uses.push(use);

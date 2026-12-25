@@ -188,7 +188,7 @@ export function prepareAreaSpell(store: StateStore, seat: CampaignMember, aim: A
     inCombat: !!combat, ignored: 0, targets: directed?.targets ?? [], counters: [], ...(directed && { directed: directed.directed }),
   };
   const sculpt = profile.evocation && action.features.has(DND_5E_SRD_EVOKER_SCULPT_SPELLS_ROLL_ID);
-  const potent = !profile.level && !profile.homebrew && action.features.has(DND_5E_SRD_EVOKER_POTENT_CANTRIP_ROLL_ID);
+  const potent = !profile.level && profile.homebrew !== "ability" && action.features.has(DND_5E_SRD_EVOKER_POTENT_CANTRIP_ROLL_ID);
   if (potent) review.potent = true;
   if (empoweredBonus) review.empoweredBonus = empoweredBonus;
   const hit = new Set(review.targets.map(target => target.actorId));

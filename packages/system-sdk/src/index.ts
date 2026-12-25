@@ -7888,7 +7888,7 @@ export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): Rul
       attempts: input.roll.id.startsWith("monster-") ? Math.max(rolls.length, targetInputs.length) : rolls.length - (cleave ? 1 : 0),
       weapon, lightWeaponId,
       loading: weapon && normalizeStringArray(requestedItem?.data.properties).some((property) => property.toLowerCase() === "loading"),
-      magic: requestedItem?.type === "spell" || metadata.magicAction === true || /^magic( action)?$/i.test(stringValue(metadata.action) ?? "")
+      magic: (requestedItem?.type === "spell" && !requestedItem.data.homebrewAbility) || metadata.magicAction === true || /^magic( action)?$/i.test(stringValue(metadata.action) ?? "")
     });
     actorData = actionResult.data; actionLedger = actionResult.ledger;
     auditEvents.push(...actionResult.auditEvents);

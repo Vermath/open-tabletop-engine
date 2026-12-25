@@ -240,11 +240,13 @@ function equipment(actor: Actor, entry: Entry, owned: Item[], report: Report) {
       throw new Error(entry.name + " is available to " + allowedClasses.join(", ") + ".");
     }
     const level = Number(data.level);
-    if (level && !Object.entries(fields(actor.data.spellSlots)).some(([key, slot]) =>
+    const cost = fields(data.resourceCost);
+    // Points pay for this one at its own level, so it never needs a slot.
+    if (level && !cost.resource && !Object.entries(fields(actor.data.spellSlots)).some(([key, slot]) =>
       /^level\d+$/.test(key) && Number(key.slice(5)) >= level && Number(fields(slot).max) > 0)) {
       throw new Error(entry.name + " needs a level " + level + " spell slot or higher.");
     }
-    report.changes.push(entry.name + " · " + data.spellcastingAbility + " · always prepared" + (level ? " · uses a spell slot." : " · cantrip."));
+    report.changes.push(entry.name + " · " + data.spellcastingAbility + " · always prepared" + (cost.resource ? " · costs " + cost.amount + " " + String(cost.resource).replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase() + "." : level ? " · uses a spell slot." : " · cantrip."));
   } else {
     report.changes.push("Add " + (data.quantity ?? 1) + " × " + entry.name + " to inventory.");
     if (data.requiresAttunement) report.warnings.push("Attune " + entry.name + " after granting it to activate its actions.");

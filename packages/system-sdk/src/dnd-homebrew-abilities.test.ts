@@ -1,8 +1,8 @@
-import type { Actor, DndHomebrewInput, Item } from "@open-tabletop/api-contracts";
+import type { Actor, Combat, DndHomebrewInput, Item } from "@open-tabletop/api-contracts";
 import { dndSpellEffects } from "@open-tabletop/api-contracts/dnd-spell-effects";
 import { describe, expect, it } from "vitest";
 import {
-  applyDnd5eSrdAdvancement, applyDnd5eSrdFeat, applyDnd5eSrdRest, buildDndCustomContent, dnd5eSrdActionFormula, dnd5eSrdQuickRolls, dndHomebrewEquipmentData, missingHomebrewAbilities, planDndHomebrew,
+  applyDnd5eSrdAdvancement, applyDnd5eSrdFeat, applyDnd5eSrdRest, buildDndCustomContent, dnd5eSrdActionFormula, dnd5eSrdQuickRolls, dnd5eSrdTurnActionLedger, dndHomebrewEquipmentData, grantDnd5eSrdActionSurge, missingHomebrewAbilities, planDndHomebrew,
   resolveDnd5eSrdAction, useDnd5eSrdAction, type DndCustomContentKind,
 } from "./index.js";
 import { DND_5E_SRD_RAGE_EFFECT_KIND, DND_5E_SRD_RAGE_EFFECT_VERSION, dnd5eSrdRageActionBlock } from "./dnd-rage-lifecycle.js";
@@ -105,6 +105,43 @@ describe("book abilities", () => {
     expect(after).toMatchObject({ hp: { current: 15 }, conditions: [expect.objectContaining({ id: "stunned" })] });
     expect(failed.actorUpdates.find((row) => row.actorId === actor.id)!.after.resources).toMatchObject({ mana: { current: 2 } });
     expect(use("success").conditions).toEqual([]);
+  });
+
+  it("lets Action Surge pay for a second ability, but not for a second spell", () => {
+    const { actor, items } = start();
+    const combat: Combat = timestampedFixture({
+      id: "cmb", campaignId: "camp", sceneId: "scn", active: true, round: 1, turnIndex: 0,
+      combatants: [{ id: "cbt", actorId: actor.id, tokenId: "tok", name: actor.name, initiative: 10, conditions: [], defeated: false }],
+    });
+    const surged = (rollId: string) => grantDnd5eSrdActionSurge({
+      ...actor.data, rulesEngine: { actionEconomy: { standardActions: { cmb: { round: 1, turnIndex: 0, actorId: actor.id, actionsUsed: 0, actionSurgeGrants: 0, uses: [] } } } },
+    }, actor.id, rollId, combat, "2026-01-01T00:00:00.000Z").data;
+    const ward: Item = { ...items[0]!, id: "itm_spell", name: "Spark", data: { ...items[0]!.data, homebrewAbility: undefined, resourceGain: undefined } };
+    const owned = [...items, ward];
+    const act = (data: Actor["data"], name: string) => resolveDnd5eSrdAction({
+      actor: { ...actor, data }, items: owned, combat, now: "2026-01-01T00:00:00.000Z", options: { commit: true },
+      roll: dnd5eSrdQuickRolls({ ...actor, data }, owned).find((row) => row.id === rollFor(owned, name, "attack"))!,
+    });
+    const once = (name: string) => {
+      const result = act(surged("feature-action-surge"), name);
+      expect(result.blocked).toBeUndefined();
+      return result.actorUpdates.find((row) => row.actorId === actor.id)!.after;
+    };
+    const afterStrike = once("Crusader Strike");
+    expect(dnd5eSrdTurnActionLedger(afterStrike, combat, actor.id)).not.toHaveProperty("magicActionUsed");
+    expect(act(afterStrike, "Crusader Strike").blocked).toBeUndefined();
+    expect(act(afterStrike, "Spark").blocked).toBeUndefined();
+    expect(act(once("Spark"), "Spark").blocked).toMatchObject({ code: "magic_action_used" });
+  });
+
+  it("gives a spell bought with points to a hero without spell slots", () => {
+    const spell = (resourceCost?: object) => entry("spell", "Mana Ward", {
+      level: 1, school: "abjuration", castingTime: "1 action", range: "Self", duration: "1 minute", components: { verbal: true }, classes: [], boost: { armorClass: 1 }, resourceCost,
+    });
+    expect(() => planDndHomebrew(blank, [], { target: create }, [crusader, spell()])).toThrow("needs a level 1 spell slot");
+    const plan = planDndHomebrew(blank, [], { target: create }, [crusader, spell({ resource: "mana", amount: 2 })]);
+    expect(plan.items.map((item) => item.name)).toContain("Mana Ward");
+    expect(plan.preview.changes.join(" ")).toContain("costs 2 mana.");
   });
 
   it("adds the next level's abilities and grows what is there", () => {
