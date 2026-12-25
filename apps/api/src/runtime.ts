@@ -4,6 +4,7 @@ import type { AiProvider } from "@open-tabletop/ai-core";
 import type { FastifyInstance } from "fastify";
 import { buildApp, type BuildAppOptions } from "./app.js";
 import { SqliteStateStore } from "./sqlite-store.js";
+import { createStoreDisposer } from "./store.js";
 
 export interface ApiRuntimeOptions {
   seedDemoPresentation?: boolean;
@@ -130,12 +131,7 @@ export async function startApiRuntime(options: ApiRuntimeOptions = {}): Promise<
   const store = new SqliteStateStore(options.sqlitePath ?? process.env.OTTE_SQLITE_PATH, {
     requireExistingSqlite: options.requireExistingSqlite,
   });
-  let released = false;
-  const releaseStore = () => {
-    if (released) return;
-    released = true;
-    store.close();
-  };
+  const releaseStore = createStoreDisposer(store);
   const appOptions: BuildAppOptions = {
     store,
     releaseStore,

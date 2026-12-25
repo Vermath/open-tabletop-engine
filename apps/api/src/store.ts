@@ -14,6 +14,17 @@ export interface StateStore {
   readiness?(): { ok: boolean; reason?: string } | Promise<{ ok: boolean; reason?: string }>;
 }
 
+// The startup failure path, Fastify close hook and runtime shutdown can
+// all reach the same owned store. A failed terminal flush is still a close.
+export function createStoreDisposer(store: { close(): void }): () => void {
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    store.close();
+  };
+}
+
 export interface StoreSeedOptions {
   seedDemo?: boolean;
 }

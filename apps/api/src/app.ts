@@ -116,7 +116,7 @@ import { tableCallConfig } from "./table-call-config.js";
 import { deliverMoment, freezeMoment, type ShowMoment } from "./map-moments.js";
 import { receiveTableSignal } from "./table-signals.js";
 import { createRequestLoggerOptions, type RequestLogStream } from "./request-logging.js";
-import { FileStateStore, MemoryStateStore, claimFreshDemoState, demoSeedEnabled, type StateStore } from "./store.js";
+import { FileStateStore, MemoryStateStore, claimFreshDemoState, createStoreDisposer, demoSeedEnabled, type StateStore } from "./store.js";
 import { seedDemoPresentation, stageVaultAssets } from "./demo-presentation.js";
 import { linkEncounterToLiveSession, resolveSingleLiveCampaignSession } from "./encounter-session-link.js";
 import { authenticateWorkerPrincipal, workerAuthorizationRequested, workerIdentityRuntimePosture } from "./worker-identity.js";
@@ -296,7 +296,21 @@ export interface BuildAppOptions {
 }
 
 export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
-  const store: StateStore = options.store ?? new FileStateStore();
+  if (options.store) return buildAppWithStore(options, options.store, options.releaseStore);
+  const store = new FileStateStore();
+  const releaseStore = createStoreDisposer(store);
+  try {
+    return await buildAppWithStore(options, store, releaseStore);
+  } catch (error) {
+    // Initialization can fail before Fastify takes ownership of the store.
+    try { releaseStore(); } catch (secondary) {
+      console.error("File store close failed after API startup error", secondary);
+    }
+    throw error;
+  }
+}
+
+async function buildAppWithStore(options: BuildAppOptions, store: StateStore, releaseStore?: () => void): Promise<FastifyInstance> {
   const installDemoPresentation = claimFreshDemoState(store.state) && options.seedDemoPresentation && demoSeedEnabled();
   const passwordVerifier = options.passwordVerifier ?? new BoundedPasswordVerifier();
   const loginAttemptThrottle = options.loginAttemptThrottle ?? new LoginAttemptThrottle();
@@ -700,11 +714,21 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     // Legacy content imports can exceed the router's 100-character default.
     routerOptions: { maxParamLength: 512 }
   });
-  // Fastify runs onClose in reverse registration order. Dispose the store
-  // after background work, request hooks and read audits have finished.
-  const { releaseStore } = options;
-  if (releaseStore) app.addHook("onClose", async () => releaseStore());
-  else if (!options.store && store instanceof FileStateStore) app.addHook("onClose", async () => store.close());
+  // Fastify runs close hooks in reverse order, including after a failure.
+  // Keep the first failure visible if another cleanup or flush retry fails.
+  let shutdownFailed = false;
+  function onAppClose(cleanup: () => void | Promise<void>) {
+    app.addHook("onClose", async () => {
+      try {
+        await cleanup();
+      } catch (error) {
+        if (shutdownFailed) return app.log.error({ err: error }, "Additional API shutdown failure");
+        shutdownFailed = true;
+        throw error;
+      }
+    });
+  }
+  if (releaseStore) onAppClose(releaseStore);
   registerOpenApiRuntimeValidation(app);
   monsterPilot = createMonsterPilot({ app, store, broadcast, durableMutations, aiProvider, beatMs: options.monsterBeatMs });
   aiToolRuntime.runCombat = monsterPilot.runCombat;
@@ -757,7 +781,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         app.log.error(error, "Read audit append failed");
       });
   };
-  app.addHook("onClose", async () => {
+  onAppClose(async () => {
     await readAuditQueue;
     await assetReadAudit.flush();
   });
@@ -2093,7 +2117,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   storageBackupScheduler.start();
   const pushSchedule = maintenanceSchedule(() => push.maintain().catch((err) => app.log.error({ err }, "Push reminders failed")), true, 5 * 60);
   pushSchedule.start();
-  app.addHook("onClose", async () => {
+  onAppClose(stopLocalCodexAppServers);
+  onAppClose(async () => {
     const drained = await Promise.allSettled([
       assetCleanupScheduler.stop(), storageBackupScheduler.stop(), pushSchedule.stop(),
     ]);
@@ -2109,7 +2134,6 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     await webhookEventQueue;
     await push.settled();
     flushStore(store);
-    await stopLocalCodexAppServers();
     const failed = drained.find((result) => result.status === "rejected");
     if (failed) throw failed.reason;
   });

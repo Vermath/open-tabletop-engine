@@ -6,10 +6,65 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { registerApiRuntimeShutdown, seedBundledPluginPackages, startApiRuntime } from "./runtime.js";
 import { SqliteStateStore } from "./sqlite-store.js";
+import { FileStateStore } from "./store.js";
 import { buildApp } from "./app.js";
 import { maintenanceSchedule } from "./maintenance-schedule.js";
 
 describe("api runtime entrypoint", () => {
+  it("closes the default file store exactly once on success and failed startup, leaving supplied stores usable", async () => {
+    const root = mkdtempSync(join(tmpdir(), "otte-app-files-"));
+    const cwd = vi.spyOn(process, "cwd").mockReturnValue(root);
+    const close = vi.spyOn(FileStateStore.prototype, "close");
+    const external = new FileStateStore(join(root, "external.json"), { seedDemo: false });
+    try {
+      vi.stubEnv("OTTE_ASSET_STORAGE", "unsupported-test-provider");
+      await expect(buildApp()).rejects.toThrow("Unsupported OTTE_ASSET_STORAGE provider");
+      expect(close).toHaveBeenCalledTimes(1);
+      await expect(buildApp({ store: external })).rejects.toThrow("Unsupported OTTE_ASSET_STORAGE provider");
+      vi.stubEnv("OTTE_ASSET_STORAGE", "local");
+      const supplied = await buildApp({ store: external });
+      await supplied.close();
+      expect(close).toHaveBeenCalledTimes(1);
+      external.save();
+      external.flush();
+      const app = await buildApp();
+      await app.close();
+      await app.close();
+      expect(close).toHaveBeenCalledTimes(2);
+      expect(close.mock.contexts[0]).not.toBe(close.mock.contexts[1]);
+    } finally {
+      vi.unstubAllEnvs();
+      close.mockRestore();
+      cwd.mockRestore();
+      external.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("preserves the startup error if closing the default file store also fails", async () => {
+    const root = mkdtempSync(join(tmpdir(), "otte-app-files-error-"));
+    const cwd = vi.spyOn(process, "cwd").mockReturnValue(root);
+    const original = FileStateStore.prototype.close;
+    const cleanup = new Error("file cleanup failed");
+    const close = vi.spyOn(FileStateStore.prototype, "close").mockImplementationOnce(function (this: FileStateStore) {
+      original.call(this);
+      throw cleanup;
+    });
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      vi.stubEnv("OTTE_ASSET_STORAGE", "unsupported-test-provider");
+      await expect(buildApp()).rejects.toThrow("Unsupported OTTE_ASSET_STORAGE provider");
+      expect(close).toHaveBeenCalledTimes(1);
+      expect(log).toHaveBeenCalledWith(expect.any(String), cleanup);
+    } finally {
+      vi.unstubAllEnvs();
+      log.mockRestore();
+      close.mockRestore();
+      cwd.mockRestore();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("drains a scheduled run that is still waiting for I/O on shutdown", async () => {
     let finish!: () => void;
     const pending = new Promise<void>((resolve) => { finish = resolve; });
@@ -166,7 +221,12 @@ describe("api runtime entrypoint", () => {
     expect(signals.listenerCount("SIGINT")).toBe(0);
   });
 
-  it("stops a managed Codex app-server child when the API runtime closes", async () => {
+  it.each([
+    { failFlush: false, failStop: false },
+    { failFlush: false, failStop: true },
+    { failFlush: true, failStop: false },
+    { failFlush: true, failStop: true },
+  ])("stops the managed child on close (flush failure $failFlush, stop failure $failStop)", async ({ failFlush, failStop }) => {
     const previousProvider = process.env.OTTE_AI_PROVIDER;
     const root = mkdtempSync(join(tmpdir(), "otte-api-runtime-codex-close-"));
     const child = new FakeManagedCodexChild();
@@ -191,9 +251,22 @@ describe("api runtime entrypoint", () => {
         uploadDir: join(root, "uploads")
       });
 
-      await runtime.close();
-
-      expect(child.killed).toBe(true);
+      const failure = new Error("terminal flush failed");
+      const stop = vi.spyOn(child, "kill");
+      if (failStop) stop.mockImplementationOnce(() => { throw new Error("child stop failed"); });
+      const flush = failFlush ? vi.spyOn(SqliteStateStore.prototype, "flush").mockImplementationOnce(() => { throw failure; }) : undefined;
+      try {
+        const closing = runtime.close();
+        runtime = undefined;
+        if (failFlush) await expect(closing).rejects.toBe(failure);
+        else if (failStop) await expect(closing).rejects.toThrow("child stop failed");
+        else await closing;
+        expect(stop).toHaveBeenCalledTimes(1);
+        expect(child.killed).toBe(!failStop);
+      } finally {
+        stop.mockRestore();
+        flush?.mockRestore();
+      }
     } finally {
       await runtime?.close();
       await stopLocalCodexAppServers({ timeoutMs: 20, forceKillTimeoutMs: 20 });
