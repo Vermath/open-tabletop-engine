@@ -40,7 +40,8 @@ export interface AssetStorage {
   read(asset: MapAsset): Promise<Buffer | undefined>;
   /** If requested, report the length of the opened object, never the stored metadata. */
   stream?(asset: MapAsset, length?: (bytes: number) => void): Promise<NodeJS.ReadableStream | undefined>;
-  /** A missing stream means the same thing as a missing read for this adapter. */
+  /** A missing stream means the same thing as a missing read for this adapter.
+   * Subclasses may override either operation, so opt in only for concrete adapters. */
   readonly streamMissIsFinal?: boolean;
   delete(asset: MapAsset): Promise<boolean>;
   healthCheck?(): Promise<{ ok: boolean; reason?: string }>;
@@ -83,10 +84,12 @@ export function createAssetStorageForProvider(
 }
 
 export class LocalAssetStorage implements AssetStorage {
-  readonly streamMissIsFinal = true;
+  readonly streamMissIsFinal: boolean;
   readonly provider = "local" as const;
 
-  constructor(private readonly uploadDir: string) {}
+  constructor(private readonly uploadDir: string) {
+    this.streamMissIsFinal = new.target === LocalAssetStorage;
+  }
 
   async put(
     asset: MapAsset,
@@ -162,18 +165,21 @@ export class LocalAssetStorage implements AssetStorage {
         ? asset.storage.key
         : assetStorageKey(asset),
     );
-    if (!existsSync(filePath)) return undefined;
-    if (length) {
-      const file = await open(filePath, "r");
-      try {
-        length((await file.stat()).size);
-        return file.createReadStream();
-      } catch (error) {
-        await file.close();
-        throw error;
-      }
+    if (!length) return existsSync(filePath) ? createReadStream(filePath) : undefined;
+    let file: FileHandle;
+    try {
+      file = await open(filePath, "r");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+      throw error;
     }
-    return createReadStream(filePath);
+    try {
+      length((await file.stat()).size);
+      return file.createReadStream();
+    } catch (error) {
+      await file.close();
+      throw error;
+    }
   }
 
   async delete(asset: MapAsset): Promise<boolean> {
@@ -246,12 +252,13 @@ export interface S3AssetStorageOptions {
 }
 
 export class S3AssetStorage implements AssetStorage {
-  readonly streamMissIsFinal = true;
+  readonly streamMissIsFinal: boolean;
   readonly provider = "s3" as const;
   private readonly client: S3Client;
   private ready?: Promise<void>;
 
   constructor(private readonly options: S3AssetStorageOptions) {
+    this.streamMissIsFinal = new.target === S3AssetStorage;
     this.client = new S3Client({
       endpoint: options.endpoint,
       region: options.region,

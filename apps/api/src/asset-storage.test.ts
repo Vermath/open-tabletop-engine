@@ -16,6 +16,20 @@ import {
   S3AssetStorage,
 } from "./asset-storage.js";
 
+it("reserves definitive stream misses for the built-in adapters", () => {
+  class SelectiveStreams extends LocalAssetStorage {
+    override async stream() { return undefined; }
+  }
+  class ReadThroughMirror extends S3AssetStorage {
+    override async read() { return Buffer.from("mirror"); }
+  }
+  const options = { bucket: "fixture", region: "us-east-1", forcePathStyle: true };
+  expect(new LocalAssetStorage(tmpdir()).streamMissIsFinal).toBe(true);
+  expect(new S3AssetStorage(options).streamMissIsFinal).toBe(true);
+  expect(new SelectiveStreams(tmpdir()).streamMissIsFinal).toBe(false);
+  expect(new ReadThroughMirror(options).streamMissIsFinal).toBe(false);
+});
+
 describe("S3AssetStorage", () => {
   it("creates a missing bucket during readiness and repairs later deletion", async () => {
     const storage = new S3AssetStorage({
