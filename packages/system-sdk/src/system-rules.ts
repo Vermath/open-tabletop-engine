@@ -7723,36 +7723,14 @@ export function dnd5eSrdActionFormula(actor: Actor, items: Item[] = [], rollId: 
   const rageDamageBonus = dnd5eSrdRageDamageBonusForRoll(actor, actionItems, rollId);
   return formula && rageDamageBonus > 0 ? appendFormulaBonus(formula, rageDamageBonus) : formula;
 }
-export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): RulesActionResolutionResult {
-  const items = input.items ?? [];
-  const targets = input.targets ?? [];
-  const options = { ...(input.options ?? {}) };
-  const now = input.now ?? new Date().toISOString();
-  const commitMode: RulesResolutionCommitMode = options.commit === false ? "preview" : "commit";
-  const metadata = cloneJsonRecord(recordValue(input.roll.metadata));
-  // Only a resolved hit can mark the spend. The host adds its own comparison.
-  delete metadata.savageAttackerUsed;
-  delete metadata.savageAttacker;
-  const ordinaryKind = dnd5eSrdActionKind(input.roll);
-  const actionKind = options.lightExtraAttack ? "bonusAction" : ordinaryKind;
+
+/** Prepare the item choice and initial restrictions on the roll's private
+ * metadata copy. No target effects, resources or turn ledger are committed here. */
+function prepareDnd5eSrdItemUse(
+  input: Dnd5eSrdActionResolutionInput, items: Item[], options: RulesResolverOptions,
+  actionKind: RulesActionResolutionResult["action"]["kind"], metadata: Record<string, unknown>,
+) {
   const warnings: string[] = [];
-  const conditions: RulesResolutionConditionChange[] = [];
-  const pendingSaves: RulesResolutionPendingSave[] = [];
-  const pendingReactions: RulesResolutionPendingReaction[] = [];
-  let auditEvents: RulesResolutionAuditEvent[] = [];
-  const concentrationCleanups: Dnd5eSrdConcentrationCleanup[] = [];
-  const effects: RulesResolutionEffectResult[] = [];
-  const actorUpdates = new Map<string, RulesResolutionActorUpdate>();
-  const itemUpdates = new Map<string, Item>();
-  const targetDataByActorId = new Map<string, Record<string, unknown>>();
-  let actorData = cloneJsonRecord(input.actor.data);
-  let usage: SystemActionUseResult | undefined;
-  let actionLedger: Dnd5eSrdTurnActionLedger | undefined;
-  let weaponMastery: Dnd5eSrdWeaponMasteryResolution | undefined;
-  let tacticalMind: Dnd5eSrdTacticalMindOutcome | undefined;
-  let authoritativeCriticalHitTargetActorIds: string[] | undefined;
-  const calculationOverride = recordValue(metadata.calculationOverride);
-  if (stringValue(calculationOverride.id)) auditEvents.push({ code: "calculation.override.applied", actorId: input.actor.id, rollId: input.roll.id, message: `Applied calculation override to ${input.roll.label}`, data: { ...cloneJsonRecord(calculationOverride), overrideId: stringValue(calculationOverride.id) } });
   const requestedItem = actionItemForRoll(input.actor, items, input.roll.id, ["spell", "item"]);
   if (
     requestedItem &&
@@ -7784,6 +7762,41 @@ export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): Rul
   if (!blocked) blocked = dnd5eSrdRagePreflight({ actor: input.actor, items, ...(requestedItem ? { requestedItem } : {}), roll: { id: input.roll.id, metadata }, consumeResources: Boolean(options.consumeResources) });
   if (!blocked) blocked = classActionProblem(input);
   if (!blocked && options.savageAttacker) blocked = savageAttackerProblem(input, requestedItem);
+  return { requestedItem, warnings, blocked };
+}
+
+export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): RulesActionResolutionResult {
+  const items = input.items ?? [];
+  const targets = input.targets ?? [];
+  const options = { ...(input.options ?? {}) };
+  const now = input.now ?? new Date().toISOString();
+  const commitMode: RulesResolutionCommitMode = options.commit === false ? "preview" : "commit";
+  const metadata = cloneJsonRecord(recordValue(input.roll.metadata));
+  // Only a resolved hit can mark the spend. The host adds its own comparison.
+  delete metadata.savageAttackerUsed;
+  delete metadata.savageAttacker;
+  const ordinaryKind = dnd5eSrdActionKind(input.roll);
+  const actionKind = options.lightExtraAttack ? "bonusAction" : ordinaryKind;
+  const conditions: RulesResolutionConditionChange[] = [];
+  const pendingSaves: RulesResolutionPendingSave[] = [];
+  const pendingReactions: RulesResolutionPendingReaction[] = [];
+  let auditEvents: RulesResolutionAuditEvent[] = [];
+  const concentrationCleanups: Dnd5eSrdConcentrationCleanup[] = [];
+  const effects: RulesResolutionEffectResult[] = [];
+  const actorUpdates = new Map<string, RulesResolutionActorUpdate>();
+  const itemUpdates = new Map<string, Item>();
+  const targetDataByActorId = new Map<string, Record<string, unknown>>();
+  let actorData = cloneJsonRecord(input.actor.data);
+  let usage: SystemActionUseResult | undefined;
+  let actionLedger: Dnd5eSrdTurnActionLedger | undefined;
+  let weaponMastery: Dnd5eSrdWeaponMasteryResolution | undefined;
+  let tacticalMind: Dnd5eSrdTacticalMindOutcome | undefined;
+  let authoritativeCriticalHitTargetActorIds: string[] | undefined;
+  const calculationOverride = recordValue(metadata.calculationOverride);
+  if (stringValue(calculationOverride.id)) auditEvents.push({ code: "calculation.override.applied", actorId: input.actor.id, rollId: input.roll.id, message: `Applied calculation override to ${input.roll.label}`, data: { ...cloneJsonRecord(calculationOverride), overrideId: stringValue(calculationOverride.id) } });
+  const preparation = prepareDnd5eSrdItemUse(input, items, options, actionKind, metadata);
+  const { requestedItem, warnings } = preparation;
+  let blocked = preparation.blocked;
   // Only a measured attack can establish the five-foot condition rider.
   // Keep the natural die and the weapon's critical threshold unchanged.
   const targetInputs = targets.map(target => ({
