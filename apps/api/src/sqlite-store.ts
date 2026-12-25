@@ -522,6 +522,12 @@ export class SqliteStateStore implements StateStore {
     if (options.flush !== false) this.flush();
   }
 
+  private migrationRows(): MigrationRow[] {
+    return this.db
+      .prepare("select version, name, applied_at from schema_migrations order by version")
+      .all() as MigrationRow[];
+  }
+
   private integrityResult(): string {
     const rows = this.db.prepare("pragma integrity_check").all() as IntegrityCheckRow[];
     return rows.map((row) => row.integrity_check).join("; ") || "unknown";
@@ -530,9 +536,17 @@ export class SqliteStateStore implements StateStore {
   /** Both paired-backup fences still flush and check the live database. They
    * need no inventory of earlier backup files, grouped counts or index list. */
   backupStateRevision(): string {
+    // An embedded store may include additional state in its revision.
+    if (this.storageOperations !== SqliteStateStore.prototype.storageOperations) {
+      return this.storageOperations().restoreStateRevision;
+    }
     this.flush();
     statSync(this.filePath);
+    // A structurally sound database can still lack columns that the restore
+    // drill reads. Reject it before retention can prune a working backup.
+    this.migrationRows();
     this.integrityResult();
+    this.db.prepare("select collection from engine_records limit 0").all();
     // Retention needs to list this directory. Check access before capture
     // without loading the inventory on the normal path.
     const directory = this.backupDir();
@@ -551,11 +565,7 @@ export class SqliteStateStore implements StateStore {
     this.flush();
     const checkedAt = new Date().toISOString();
     const databaseStats = statSync(this.filePath);
-    const appliedRows = this.db
-      .prepare(
-        "select version, name, applied_at from schema_migrations order by version",
-      )
-      .all() as MigrationRow[];
+    const appliedRows = this.migrationRows();
     const appliedVersions = new Set(appliedRows.map((row) => row.version));
     const missingVersions = expectedMigrationVersions.filter(
       (version) => !appliedVersions.has(version),

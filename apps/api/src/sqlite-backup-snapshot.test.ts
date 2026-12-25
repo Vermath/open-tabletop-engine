@@ -18,6 +18,7 @@ describe("standalone SQLite recovery points", () => {
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.restoreAllMocks();
     store.close();
     rmSync(directory, { recursive: true, force: true });
   });
@@ -93,7 +94,7 @@ describe("standalone SQLite recovery points", () => {
   );
 
   it("rechecks the flushed revision in both critical sections without loading the status inventory", async () => {
-    const fullStatus = vi.spyOn(store, "storageOperations");
+    const fullStatus = vi.spyOn(SqliteStateStore.prototype, "storageOperations");
     const revision = vi.spyOn(store, "backupStateRevision");
     const coordinator = { async runExclusive<T>(operation: () => T | Promise<T>) { return operation(); } };
     const assetStorage = new LocalAssetStorage(join(directory, "uploads"));
@@ -106,6 +107,52 @@ describe("standalone SQLite recovery points", () => {
       store.storageOperations().restoreStateRevision, store.storageOperations().restoreStateRevision,
     ]);
     expect(backedUpCampaignName(backup.fileName)).toBe("Pending save");
+  });
+
+  it.each([
+    { fence: 1, table: "schema_migrations", column: "applied_at" },
+    { fence: 2, table: "engine_records", column: "collection" },
+  ])("keeps the last good recovery point when $table is unreadable at fence $fence", async ({ fence, table, column }) => {
+    store.close();
+    store = new SqliteStateStore(join(directory, "live.sqlite"), { backupRetentionCount: 1 });
+    const first = store.createBackup();
+    const assetStorage = new LocalAssetStorage(join(directory, "uploads"));
+    const published = vi.fn();
+    let calls = 0;
+    const coordinator = {
+      async runExclusive<T>(operation: () => T | Promise<T>) {
+        if (++calls === fence) store.db.exec(`ALTER TABLE ${table} RENAME COLUMN ${column} TO old_column`);
+        return operation();
+      },
+    };
+    await expect(createPairedBackup({ store, assetStorage, coordinator }, published))
+      .rejects.toThrow(`no such column: ${column}`);
+    expect(calls).toBe(fence);
+    expect(published).not.toHaveBeenCalled();
+    expect(store.runRestoreDrill({ backupFileName: first.fileName }).status).toBe("passed");
+  });
+
+  it("honors an embedded store's custom revision across both capture fences", async () => {
+    let version = "a";
+    class EmbeddedStore extends SqliteStateStore {
+      override storageOperations() {
+        return { ...super.storageOperations(), restoreStateRevision: "sha256:" + version.repeat(64) };
+      }
+    }
+    store.close();
+    store = new EmbeddedStore(join(directory, "live.sqlite"));
+    const assetStorage = new LocalAssetStorage(join(directory, "uploads"));
+    const published = vi.fn();
+    const coordinator = {
+      async runExclusive<T>(operation: () => T | Promise<T>) {
+        const result = await operation();
+        version = "b";
+        return result;
+      },
+    };
+    await expect(createPairedBackup({ store, assetStorage, coordinator }, published))
+      .rejects.toMatchObject({ kind: "state_changed" });
+    expect(published).not.toHaveBeenCalled();
   });
 
   it("preserves both recovery points when backups start in the same millisecond", () => {
