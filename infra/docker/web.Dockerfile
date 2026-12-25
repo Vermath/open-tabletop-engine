@@ -9,6 +9,7 @@ COPY apps ./apps
 COPY packages ./packages
 COPY plugins ./plugins
 COPY infra/docker/api.Dockerfile ./infra/docker/api.Dockerfile
+COPY infra/docker/stage-api.mjs ./infra/docker/stage-api.mjs
 RUN pnpm install --frozen-lockfile
 
 FROM deps AS build

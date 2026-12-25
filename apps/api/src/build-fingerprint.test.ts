@@ -23,6 +23,7 @@ function fixtureWorkspace(): string {
     ["apps/api/package.json", "{}"],
     ["apps/api/src/server.ts", "export const build = 1;"],
     ["infra/docker/api.Dockerfile", "FROM scratch"],
+    ["infra/docker/stage-api.mjs", "// runtime staging"],
     ["packages/core/src/index.ts", "export {};"],
     ["plugins/example/plugin.manifest.json", "{}"]
   ];
@@ -53,6 +54,8 @@ describe("API source build fingerprint", () => {
     const root = findWorkspaceRoot();
     const dockerfile = readFileSync(join(root, "infra/docker/api.Dockerfile"), "utf8");
     expect(dockerfile).toContain("COPY infra/docker/api.Dockerfile ./infra/docker/api.Dockerfile");
+    const web = readFileSync(join(root, "infra/docker/web.Dockerfile"), "utf8");
+    for (const file of [dockerfile, web]) expect(file).toContain("COPY infra/docker/stage-api.mjs ./infra/docker/stage-api.mjs");
     expect(dockerfile).toContain("computeApiSourceFingerprint('/app')");
     expect(dockerfile).toContain("COPY --from=build /app/api-build-fingerprint ./api-build-fingerprint");
   });
