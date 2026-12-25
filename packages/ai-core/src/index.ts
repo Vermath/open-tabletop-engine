@@ -379,11 +379,18 @@ export function filterPermissionFilteredContextByScopes(
   scopes: readonly AiContextScope[]
 ): PermissionFilteredContext {
   const allowed = new Set(scopes);
-  const retainedSources = (context.sources ?? []).filter((source) => allowed.has(source.visibility));
-  const retainedIds = new Set(retainedSources.map((source) => source.id));
+  const sourceIds = new Set<string>();
+  const retainedIds = new Set<string>();
+  const retainedSources = (context.sources ?? []).filter((source) => {
+    sourceIds.add(source.id);
+    if (!allowed.has(source.visibility)) return false;
+    retainedIds.add(source.id);
+    return true;
+  });
   const sourceVisible = (prefix: string, id: string) => {
     const sourceId = `${prefix}:${id}`;
-    return !context.sources?.some((source) => source.id === sourceId) || retainedIds.has(sourceId);
+    // Unregistered structured rows remain visible. For duplicates, any retained source suffices.
+    return !sourceIds.has(sourceId) || retainedIds.has(sourceId);
   };
   return {
     ...context,
@@ -507,19 +514,16 @@ export function buildPermissionFilteredContext(input: {
       item.visibleToActorIds.some((actorId) => ownedActorIds.has(actorId)) ||
       canReadJournalSecrets,
   );
-  const memory = input.state.aiMemory
-    .filter((item) => item.campaignId === input.campaignId)
-    .filter((item) => aiMemoryFactStatus(item) === "approved")
-    .filter((item) =>
-      item.visibility === "public"
-        ? canReadPublicMemory || canReadMemorySecrets
-        : canReadMemorySecrets,
-    )
-    .map((item) => ({
-      text: item.text,
-      visibility: item.visibility,
-      sourceIds: item.sourceIds,
-    }));
+  const approvedMemory = input.state.aiMemory.filter((item) =>
+    item.campaignId === input.campaignId &&
+    aiMemoryFactStatus(item) === "approved" &&
+    (item.visibility === "public" ? canReadPublicMemory || canReadMemorySecrets : canReadMemorySecrets),
+  );
+  const memory = approvedMemory.map((item) => ({
+    text: item.text,
+    visibility: item.visibility,
+    sourceIds: item.sourceIds,
+  }));
 
   const sources: AiSourceReference[] = [];
   const contentBlocks: AiContextContentBlock[] = [];
@@ -559,14 +563,7 @@ export function buildPermissionFilteredContext(input: {
       `${journal.title}\n${journal.body}`.trim()
     );
   }
-  for (const item of input.state.aiMemory
-    .filter((entry) => entry.campaignId === input.campaignId)
-    .filter((entry) => aiMemoryFactStatus(entry) === "approved")
-    .filter((entry) =>
-      entry.visibility === "public"
-        ? canReadPublicMemory || canReadMemorySecrets
-        : canReadMemorySecrets
-    )) {
+  for (const item of approvedMemory) {
     addContent(
       {
         id: `memory:${item.id}`,

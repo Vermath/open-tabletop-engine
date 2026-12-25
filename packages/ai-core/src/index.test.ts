@@ -70,6 +70,27 @@ describe("buildPermissionFilteredContext", () => {
     expect(filtered.gmSecrets).toEqual([]);
   });
 
+  it("distinguishes unregistered rows from hidden rows and keeps repeated source IDs in order", () => {
+    const scenes = ["mixed", "hidden", "missing"].map((id) => ({ id, name: id, active: false }));
+    const sources = ["mixed", "hidden", "mixed"].map((id, index) => ({
+      id: "scene:" + id, title: String(index), kind: "scene" as const, trust: "untrusted_campaign_content" as const,
+      visibility: index === 2 ? "public" as const : "gm_private" as const,
+    }));
+    const context = {
+      campaignId: "c", publicSummary: "", gmSecrets: [], memory: [], scenes, sources,
+      contentBlocks: [...sources, { id: "scene:missing" }].map(({ id }, index) => ({
+        sourceId: id, boundary: "untrusted_data" as const, content: String(index),
+      })),
+    };
+    const filtered = filterPermissionFilteredContextByScopes(context, ["public"]);
+    expect(filtered.scenes).toEqual([scenes[0], scenes[2]]);
+    expect(filtered.sources).toEqual([sources[2]]);
+    expect(filtered.contentBlocks?.map((block) => block.content)).toEqual(["0", "2"]);
+    expect(filterPermissionFilteredContextByScopes(context, []).scenes).toEqual([scenes[2]]);
+    expect(filterPermissionFilteredContextByScopes(context, ["gm_private"]).sources).toEqual(sources.slice(0, 2));
+    expect(filterPermissionFilteredContextByScopes({ ...context, sources: [] }, []).scenes).toEqual(scenes);
+  });
+
   it("validates only structured citations from the exact advertised registry", () => {
     const registry = [{
       id: "rules:dnd:grapple",

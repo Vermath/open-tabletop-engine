@@ -855,6 +855,41 @@ describe("CodexAppServerWebSocketTransport", () => {
     });
   });
 
+  it.each([
+    ["timeout", "Timed out waiting for Codex app-server method turn/start"],
+    ["error", "Codex app-server socket error: broken"],
+    ["close", "Codex app-server socket closed: gone"],
+    ["throw", "send failed"],
+    ["abort", "Codex app-server turn stopped by the user."],
+  ])("settles text and image requests and clears both timers on %s", async (failure, message) => {
+    vi.useFakeTimers();
+    try {
+      for (const image of [false, true]) {
+        const stop = new AbortController();
+        const socket = new RejectTurnStartCodexSocket(image, () => {
+          if (failure === "throw") throw new Error("send failed");
+          if (failure === "abort") stop.abort();
+          if (failure === "close") socket.emit("close", { reason: "gone" });
+          if (failure === "error") socket.emit("error", { message: "broken" });
+        });
+        const transport = new CodexAppServerWebSocketTransport({
+          url: "ws://codex.test", requestTimeoutMs: 50, turnTimeoutMs: 1_000, webSocketFactory: () => socket,
+        });
+        const turn = image ? transport.generateImage({ prompt: "Test", signal: stop.signal })
+          : transport.request("turn/start", { ...baseRequest, signal: stop.signal });
+        const failed = expect(turn).rejects.toMatchObject({ message });
+        await vi.advanceTimersByTimeAsync(50);
+        await failed;
+        const methods = ["initialize", "account/read", ...(image ? ["modelProvider/capabilities/read"] : []), "thread/start", "turn/start"];
+        expect(socket.requests).toEqual(methods.map((method, i) => ({ method, id: (image ? "otte-img-" : "otte-") + (i + 1) })));
+        socket.emit("message", { data: JSON.stringify({ id: socket.requests.at(-1)!.id, result: {} }) });
+        expect(vi.getTimerCount()).toBe(0);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("does not leak a rejected image-completion promise when turn/start is rejected", async () => {
     const transport = new CodexAppServerWebSocketTransport({
       url: "ws://codex.test",
@@ -929,13 +964,16 @@ class FakeCodexChildProcess {
 class RejectTurnStartCodexSocket {
   private readonly listeners = new Map<string, Set<(event: { data?: unknown; reason?: string; message?: string }) => void>>();
 
-  constructor(private readonly imageGeneration: boolean) {
+  readonly requests: Array<{ id: string | number; method: string }> = [];
+
+  constructor(private readonly imageGeneration: boolean, private readonly onStart?: () => void) {
     queueMicrotask(() => this.emit("open", {}));
   }
 
   send(data: string): void {
     const message = JSON.parse(data) as { id?: string | number; method?: string };
     if (message.method === "initialized") return;
+    if (message.id && message.method) this.requests.push({ id: message.id, method: message.method });
     if (message.method === "initialize") {
       this.emitMessage({ id: message.id, result: { userAgent: "fake" } });
       return;
@@ -953,6 +991,7 @@ class RejectTurnStartCodexSocket {
       return;
     }
     if (message.method === "turn/start") {
+      if (this.onStart) return this.onStart();
       this.emitMessage({ id: message.id, error: { code: -32_000, message: "turn_start_rejected" } });
     }
   }
@@ -975,7 +1014,7 @@ class RejectTurnStartCodexSocket {
     this.emit("message", { data: JSON.stringify(message) });
   }
 
-  private emit(type: string, event: { data?: unknown; reason?: string; message?: string }): void {
+  emit(type: string, event: { data?: unknown; reason?: string; message?: string }): void {
     for (const listener of this.listeners.get(type) ?? []) listener(event);
   }
 }
