@@ -38,6 +38,25 @@ test("a draft shows what it is doing, and a failure stays on screen with a way t
   expect(server.requests[1]).toMatchObject({ prompt: "Goblins hold the bridge" });
 });
 
+for (const [width, height] of [[916, 575], [390, 760]] as const) {
+  test(`the page stays in its frame when the progress comes into view at ${width} by ${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    const server = await studioServer(page);
+    server.finish();
+    await tableSeat(page, "gm");
+    await page.getByRole("button", { name: "AI Studio", exact: true }).click();
+    await page.getByRole("textbox", { name: "What should happen?" }).fill("Goblins hold the bridge");
+    await page.getByRole("button", { name: "Draft Encounter", exact: true }).click();
+    await expect(page.getByText("The model stopped answering.")).toBeInViewport();
+    const stage = page.getByRole("region", { name: "AI Studio workspace" });
+    const frame = await stage.evaluate((element) => {
+      const workspace = element.closest(".workspace")!;
+      return { moved: workspace.scrollTop, gap: Math.round(workspace.getBoundingClientRect().bottom - element.getBoundingClientRect().bottom) };
+    });
+    expect(frame).toEqual({ moved: 0, gap: 0 });
+  });
+}
+
 test("empty pages lead back to drafting, and the privacy choices save", async ({ page }) => {
   const server = await studioServer(page);
   server.finish();

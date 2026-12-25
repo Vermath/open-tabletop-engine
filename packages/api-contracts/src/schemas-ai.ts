@@ -695,11 +695,13 @@ export const aiSchemas = {
   AiGenerateTokenAssetRequest: {
     type: "object",
     additionalProperties: false,
-    required: ["prompt", "expectedUpdatedAt"],
+    required: ["expectedUpdatedAt"],
     properties: {
-      prompt: { type: "string", minLength: 1, maxLength: 10000 },
+      prompt: { type: "string", minLength: 1, maxLength: 10000, description: "What the art shows. Required unless a threatId says which stat block to paint." },
       name: stringSchema,
       tokenId: idSchema,
+      proposalId: { ...idSchema, description: "An encounter draft whose creatures get this art. Use it with threatId." },
+      threatId: { ...idSchema, description: "Which kind of creature in that draft the art shows. All of them share it." },
       sourceAssetId: idSchema,
       reuseKey: stringSchema,
       reuseExisting: { type: "boolean" },

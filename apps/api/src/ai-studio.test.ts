@@ -269,6 +269,29 @@ describe("AI Studio", () => {
     } finally { await close(); }
   });
 
+  it("paints a drafted monster from its stat block, with the request AI Studio sends", async () => {
+    const { store, send, close } = table(design());
+    try {
+      const result = (await send("POST", "campaigns/camp_demo/ai/encounter-design", { prompt: "A bridge" })).json() as DesignResult;
+      const body = { name: "Goblin token", proposalId: result.proposal.id, threatId: "goblin-warrior", size: "1024x1024", quality: "medium", outputFormat: "png", approvalMode: "manual" };
+      const art = await send("POST", "campaigns/camp_demo/ai/generate-token-asset", body);
+      expect(art.statusCode, art.body).toBe(200);
+      expect(art.json()).toMatchObject({ proposalId: result.proposal.id, proposalStatus: "pending", threatId: "goblin-warrior" });
+      const { actors, tokens } = drafted({ ...result, proposal: store.state.proposals[0]! });
+      const goblins = actors.filter((actor) => String(actor.name).startsWith("Goblin"));
+      expect(goblins).toHaveLength(3);
+      for (const goblin of goblins) {
+        expect(goblin.imageAssetId).toBe(art.json().assetId);
+        expect(tokens.find((token) => token.actorId === goblin.id)!.imageAssetId).toBe(art.json().assetId);
+      }
+      expect(actors.find((actor) => actor.name === "Ogre")!.imageAssetId).toBeUndefined();
+      // Without a stat block to paint, somebody has to say what the picture shows.
+      const vague = await send("POST", "campaigns/camp_demo/ai/generate-token-asset", { name: "Token" });
+      expect(vague.statusCode).toBe(400);
+      expect(vague.json().message).toBe("Prompt is required.");
+    } finally { await close(); }
+  });
+
   it("shows a drafted map to its reviewer, and only the file that belongs to it", async () => {
     const { store, send, close } = table(design());
     try {

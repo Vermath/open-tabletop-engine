@@ -22,7 +22,12 @@ function combatPanel(page: Page) {
 
 async function endCombatIfActive(page: Page) {
   const showInspector = page.getByRole("button", { name: "Show inspector", exact: true });
-  if (await showInspector.isVisible()) await showInspector.click();
+  const tab = page.locator("#inspector-tab-combat");
+  // Widening the window brings the inspector back by itself, sometimes just before this click.
+  await expect(async () => {
+    if (!await tab.isVisible()) await showInspector.click({ timeout: 1_000 });
+    await expect(tab).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 10_000 });
   await openInspectorTab(page, "combat");
   const panel = combatPanel(page);
   await expect(panel).toBeVisible();

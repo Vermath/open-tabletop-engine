@@ -4786,7 +4786,8 @@ body {
 
 .workspace {
   grid-template-rows: minmax(62px, auto) minmax(0, 1fr) auto;
-  overflow: hidden;
+  /* The frame never scrolls, not even when a button brings something into view. */
+  overflow: clip;
   background: var(--surface-0);
 }
 
@@ -5512,7 +5513,6 @@ body {
     order: 1;
     grid-template-rows: auto minmax(0, 1fr) auto;
     min-height: 0;
-    overflow: hidden;
     position: relative;
     z-index: 1;
   }
@@ -5622,7 +5622,8 @@ body {
     font-size: var(--type-heading);
   }
 
-  .workspace,
+  .workspace { max-width: 100svw; }
+
   .topbar,
   .table-grid,
   .table-area,
@@ -6966,6 +6967,8 @@ body {
 
 .ai-studio-stage,
 .manage-workspace-stage {
+  /* Hidden inputs scroll with their labels instead of sticking out below. */
+  position: relative;
   min-width: 0;
   min-height: 0;
   overflow: auto;
