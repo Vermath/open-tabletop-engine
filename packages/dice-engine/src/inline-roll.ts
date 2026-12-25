@@ -1,4 +1,4 @@
-import { parseFormula } from "./index.js";
+import { parseFormula } from "./parser.js";
 
 export interface InlineRoll {
   before: string;

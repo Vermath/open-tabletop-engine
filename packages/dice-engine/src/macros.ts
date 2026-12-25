@@ -1,4 +1,4 @@
-import { parseFormula } from "./index.js";
+import { parseFormula } from "./parser.js";
 import { dicePerTermLimit } from "./pools.js";
 
 export type MacroD20 = "normal" | "advantage" | "disadvantage";

@@ -7,7 +7,7 @@ import { nextRevisionTimestamp } from "./revision-timestamp.js";
 import { isRecord } from "./route-input.js";
 import { rulesReviewSeat } from "./rules-review-seat.js";
 import { createTokenVisibilityCache, isScenePositionVisibleToUser, isTokenVisibleToUser, type TokenVisibilityCache } from "./scene-sight.js";
-import { recallSummon, retireSummon } from "./spell-tokens.js";
+import { recallSummon, retireSummon } from "./spell-summons.js";
 import { hashStableJson } from "./stable-json.js";
 import type { StateStore } from "./store.js";
 
