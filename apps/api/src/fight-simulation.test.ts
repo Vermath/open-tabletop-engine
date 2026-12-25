@@ -2,7 +2,7 @@ import { type Actor, createTimestamped, type Item } from "@open-tabletop/core";
 import { describe, expect, it } from "vitest";
 import { createTemplateItems } from "./character-portability.js";
 import { fightSimulator } from "./fight-simulation.js";
-import { characterTemplatesForSystem } from "./system-catalog.js";
+import { characterTemplatesForSystem, systemSheet } from "./system-catalog.js";
 
 const templates = characterTemplatesForSystem("dnd-5e-srd");
 function hero(id: string, data: Record<string, unknown> = {}, spells?: string[]): { actor: Actor; items: Item[] } {
@@ -84,6 +84,44 @@ describe("simulated fights", () => {
     const [plain, proof] = [bitten({}), bitten({ damageImmunities: ["poison"] })];
     expect(1 - proof).toBeLessThan((1 - plain) * 0.75);
     expect(1 - proof).toBeGreaterThan((1 - plain) * 0.25);
+  });
+
+  it("forgets what the last fight left behind", () => {
+    const outcomeOf = (data: Record<string, unknown>) => {
+      const made = hero("fighter");
+      return outcome(play([{ ...made, actor: { ...made.actor, data: { ...made.actor.data, ...data } } }], { "giant-crab": 1 }));
+    };
+    const shield = { reactions: { old: { actorId: "", rollId: "spell-x-effect", shield: true } } };
+    const made = hero("fighter");
+    shield.reactions.old.actorId = made.actor.id;
+    const shielded = { ...made, actor: { ...made.actor, data: { ...made.actor.data, rulesEngine: shield } } };
+    expect(systemSheet(shielded.actor, shielded.items).data.armorClass).toBe(Number(systemSheet(made.actor, made.items).data.armorClass) + 5);
+    expect(outcome(play([shielded], { "giant-crab": 1 }))).toEqual(outcome(play([made], { "giant-crab": 1 })));
+    expect(outcomeOf({ conditions: [{ id: "poisoned", name: "Poisoned" }] })).toEqual(outcomeOf({}));
+  });
+
+  it("casts a feat's own spell without a slot, as often as it lasts", () => {
+    const caster = (spell: string, uses?: number) => {
+      const made = hero("wizard", { hp: { current: 60, max: 60 }, spellSlots: {}, ...(uses ? { resources: { magicInitiate: { current: uses, max: uses } } } : {}) }, ["fire-bolt", spell]);
+      return { ...made, items: made.items.map((item) => ({ ...item, data: { ...item.data, freeCastResource: "magicInitiate" } })) };
+    };
+    const rounds = (uses?: number) => play([caster("burning-hands", uses)], { "goblin-warrior": 3 }).averageRounds;
+    expect(rounds(3)).toBeLessThan(rounds(1));
+    expect(rounds(1)).toBeLessThan(rounds());
+    const saved = (uses?: number) => play([caster("cure-wounds", uses), four[0]!], { ogre: 1 }).winRate;
+    expect(saved(1)).toBeGreaterThan(saved());
+  });
+
+  it("deals both halves of a Meteor Swarm at once", () => {
+    const { averageRounds } = play([hero("wizard", { hp: { current: 200, max: 200 }, spellSlots: { level9: { current: 1, max: 1 } } }, ["fire-bolt", "meteor-swarm"])], { "stone-giant": 1 });
+    // Stone giants have 126 hit points. One roll of 70 would leave over a dozen rounds of Fire Bolt.
+    expect(averageRounds).toBeLessThan(6);
+  });
+
+  it("counts a monster's uses a day instead of rolling for them", () => {
+    const { healthLeft, averageRounds } = play([hero("fighter", { hp: { current: 5000, max: 5000 } })], { "sphinx-of-valor": 1 });
+    // Three Roars of 36 each, and two claws of 20 a round. Roars that came back on a d6 would add about 20 a round.
+    expect((1 - healthLeft) * 5000).toBeLessThan(3 * 36 + averageRounds * 45);
   });
 
   it("gets nobody back up with temporary hit points", () => {

@@ -1,6 +1,7 @@
 /** Estimates what a drafted fight costs a D&D party, from everyone's own numbers. It chooses monsters; it never touches a roll. */
 import { type Actor, createTimestamped, type Item } from "@open-tabletop/core";
 import { DND_5E_SRD_SYSTEM_ID, dnd5eSrdMonsterActionRollId, dnd5eSrdMonsterActorData, dnd5eSrdMonsterRoutines, type EncounterThreat } from "@open-tabletop/system-sdk";
+import { rested } from "./fight-simulation.js";
 import { averageRoll, hitPointsOf } from "./monster-tactics.js";
 import { isRecord } from "./route-input.js";
 import { systemSheet } from "./system-catalog.js";
@@ -27,7 +28,7 @@ const levelOf = (actor: Actor) => Math.max(1, Number(actor.data.level) || 1);
 
 /** The number on the sheet. */
 function armorOf(actor: Actor, items: Item[]): number {
-  const armor = systemSheet(actor, items).data.armorClass;
+  const armor = systemSheet(rested(actor), items).data.armorClass;
   return typeof armor === "number" ? armor : 10;
 }
 

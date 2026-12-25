@@ -7,7 +7,7 @@
  */
 import { type Actor, createTimestamped, type Item } from "@open-tabletop/core";
 import { seededRng } from "@open-tabletop/dice-engine";
-import { DND_5E_SRD_SYSTEM_ID, dnd5eSrdActorDamageDefenses, dnd5eSrdMonsterActorData, dnd5eSrdMonsterRoutines, type QuickRoll } from "@open-tabletop/system-sdk";
+import { DND_5E_SRD_SYSTEM_ID, dnd5eSrdActorDamageDefenses, dnd5eSrdMonsterActorData, dnd5eSrdMonsterRoutines, dnd5eSrdRechargeProfile, type QuickRoll } from "@open-tabletop/system-sdk";
 import { hitPointsOf } from "./monster-tactics.js";
 import { isRecord } from "./route-input.js";
 import { systemActionFormula, systemQuickRolls, systemSheet } from "./system-catalog.js";
@@ -55,6 +55,9 @@ interface Move {
   spellLevel: number;
   /** On a d6, a used move comes back on this or more. */
   recharge?: number;
+  /** Uses for the whole fight, such as 3 a day. */
+  uses?: number;
+  free: string[];
   bonusAction: boolean;
 }
 
@@ -62,6 +65,7 @@ interface Heal {
   amount: Dice;
   bigger: Dice[];
   spellLevel: number;
+  free: string[];
   resource?: string;
   bonusAction: boolean;
   selfOnly: boolean;
@@ -139,6 +143,18 @@ function initialSlots(actor: Actor): number[] {
   return slots;
 }
 
+/** The character without what the last fight left behind: a raised Shield, a spell in progress, a condition. */
+export function rested(actor: Actor): Actor {
+  const { conditions: _, rulesEngine, ...data } = actor.data;
+  if (!isRecord(rulesEngine)) return { ...actor, data };
+  const { activeEffects: _effects, reactions: _reactions, actionEconomy: _economy, concentration: _concentration, recharge: _recharge, legendaryActions: _legendary, ...lasting } = rulesEngine;
+  return { ...actor, data: { ...data, rulesEngine: lasting } };
+}
+
+/** Feats and species let a spell be cast without a slot. Each of these is a pool of such casts. */
+const freeCasts = (meta: Record<string, unknown>) =>
+  [...new Set([meta.freeCastResource, ...(Array.isArray(meta.freeCastResources) ? meta.freeCastResources : [])].filter((name): name is string => typeof name === "string"))];
+
 const slotLevels = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
 /** The level of slot a spell takes. Cantrips and spells cast at will take none. */
 const costOf = (spell: Item) => spell.data.atWill === true || spell.data.noSpellSlotRequired === true ? 0 : Number(spell.data.level) || 0;
@@ -146,35 +162,47 @@ const costOf = (spell: Item) => spell.data.atWill === true || spell.data.noSpell
 function readMoves(actor: Actor, items: Item[], rolls: QuickRoll[]): Move[] {
   const byId = new Map(items.map((item) => [item.id, item]));
   return rolls.flatMap((roll): Move[] => {
-    if (!roll.id.endsWith("-damage") || roll.id.endsWith("-versatile-damage") || roll.id.startsWith("feature-")) return [];
+    if (!roll.id.endsWith("-damage") || roll.id.endsWith("-versatile-damage") || roll.id.endsWith("-secondary-damage") || roll.id.startsWith("feature-")) return [];
     const meta = roll.metadata ?? {};
     const item = typeof meta.sourceItemId === "string" ? byId.get(meta.sourceItemId) : undefined;
     const attack = rolls.find((row) => row.id === `${roll.id.slice(0, -"damage".length)}attack`);
     const save = isRecord(meta.save) && typeof meta.save.ability === "string" && typeof meta.save.dc === "number"
-      ? { ability: meta.save.ability.toLowerCase(), dc: meta.save.dc, half: meta.save.success === "half" } : undefined;
+      ? { ability: meta.save.ability.toLowerCase(), dc: meta.save.dc, half: /^half/.test(String(meta.save.success)) } : undefined;
     const spell = item?.type === "spell";
     if (!attack && !save && !(spell && item.data.automaticHit === true)) return [];
     const type = meta.damageType ?? item?.data.damageType;
     const typed = (formula: string, kind: unknown = type) => ({ ...readDice(formula), ...(typeof kind === "string" ? { type: kind.toLowerCase() } : {}) });
     const parts = Array.isArray(meta.damageComponents) ? meta.damageComponents.filter(isRecord) : [];
-    const damage = parts.length ? parts.map((part) => typed(String(part.formula), part.damageType)) : [typed(roll.formula)];
+    const breakdown = isRecord(meta.damageBreakdown) ? Object.entries(meta.damageBreakdown).filter(([, formula]) => typeof formula === "string") : [];
+    const damage = parts.length ? parts.map((part) => typed(String(part.formula), part.damageType))
+      : breakdown.length ? breakdown.map(([kind, formula]) => typed(String(formula), kind)) : [typed(roll.formula)];
+    // Meteors burn and crush at once. A second roll for a spell that lasts is for later, and is left out.
+    const second = save && item?.data.duration === "instantaneous" ? rolls.find((row) => row.id === `${roll.id.slice(0, -"damage".length)}secondary-damage`) : undefined;
+    if (second) damage.push(typed(second.formula, second.metadata?.damageType));
     if (damage.reduce((total, part) => total + part.average, 0) <= 0) return [];
     const action = String(meta.action ?? attack?.metadata?.action ?? item?.data.action ?? "action").toLowerCase();
     if (!/action|bonus/.test(action) || /reaction|legendary|minute|hour/.test(action)) return [];
-    const recharge = typeof meta.recharge === "string" ? Number(/^\d/.exec(meta.recharge)?.[0]) : NaN;
+    const limit = typeof meta.recharge === "string" ? dnd5eSrdRechargeProfile(meta.recharge) : undefined;
     const rays = spell && typeof item.data.rayCount === "number" ? item.data.rayCount : 1;
     const moreRays = spell && isRecord(item.data.upcastRays) ? Number(item.data.upcastRays.perSlotAbove) || 0 : 0;
     const spellLevel = spell ? costOf(item) : 0;
+    const grown = (level: number): Damage => {
+      const formula = systemActionFormula(actor, items, roll.id, { spellSlotLevel: Math.max(level, spellLevel) }) ?? roll.formula;
+      // What a bigger slot adds goes at the end.
+      const extra = readDice(formula.startsWith(roll.formula) ? formula.slice(roll.formula.length) : "");
+      return [{ ...damage[0]!, dice: [...damage[0]!.dice, ...extra.dice], flat: damage[0]!.flat + extra.flat, average: damage[0]!.average + extra.average }, ...damage.slice(1)];
+    };
     return [{
       id: attack?.id ?? roll.id,
       ...(attack ? { bonus: flatBonus(attack.formula) } : save ? { save } : {}),
-      bigger: spellLevel ? slotLevels.map((level) => ({ damage: [typed(systemActionFormula(actor, items, roll.id, { spellSlotLevel: Math.max(level, spellLevel) }) ?? roll.formula)], swings: rays + moreRays * Math.max(0, level - spellLevel) })) : [],
+      bigger: spellLevel ? slotLevels.map((level) => ({ damage: grown(level), swings: rays + moreRays * Math.max(0, level - spellLevel) })) : [],
       sneaky: attack?.metadata?.sneakAttackWeapon === true,
       damage, swings: spell ? rays : attack ? Number(attack.metadata?.attacksPerAction) || 1 : 1,
       reach: attack ? 1 : catches(meta.area ?? item?.data.area ?? meta.range),
       spellLevel,
       bonusAction: action.startsWith("bonus"),
-      ...(Number.isFinite(recharge) ? { recharge } : {}),
+      free: spell ? freeCasts(meta) : [],
+      ...(limit?.minimumRoll ? { recharge: limit.minimumRoll } : {}), ...(limit?.maxUses ? { uses: limit.maxUses } : {}),
     }];
   });
 }
@@ -193,7 +221,7 @@ function readHeals(actor: Actor, items: Item[], rolls: QuickRoll[]): Heal[] {
     const spellLevel = item?.type === "spell" ? Number(item.data.level) || 0 : 0;
     if (!resource && !spellLevel) return [];
     const bigger = resource ? [] : slotLevels.map((level) => readDice(systemActionFormula(actor, items, roll.id, { spellSlotLevel: Math.max(level, spellLevel) }) ?? roll.formula));
-    return [{ amount: readDice(roll.formula), bigger, spellLevel, ...(resource ? { resource } : {}), bonusAction: /^bonus/i.test(String(meta.action ?? item?.data.action)), selfOnly: secondWind || item?.data.range === "self" }];
+    return [{ amount: readDice(roll.formula), bigger, spellLevel, free: item?.type === "spell" ? freeCasts(meta) : [], ...(resource ? { resource } : {}), bonusAction: /^bonus/i.test(String(meta.action ?? item?.data.action)), selfOnly: secondWind || item?.data.range === "self" }];
   });
 }
 
@@ -206,14 +234,15 @@ function readProfile(actor: Actor, items: Item[]): Profile {
   for (const [name, pool] of Object.entries(isRecord(actor.data.resources) ? actor.data.resources : {})) {
     if (isRecord(pool) && typeof pool.max === "number") resources[name] = pool.max;
   }
-  const sneak = rolls.find((roll) => roll.id === "feature-sneak-attack-damage");
   const moves = readMoves(actor, items, rolls);
+  for (const move of moves) if (move.uses) resources[move.id] = move.uses;
+  const sneak = rolls.find((roll) => roll.id === "feature-sneak-attack-damage");
   const routines = dnd5eSrdMonsterRoutines(actor.data).map((routine) => routine.map((slot) => moves.filter((move) => slot.includes(move.id))));
   // A sheet without any attack isn't finished. Playing it with bare fists would make every fight look hopeless.
   const unarmed = actor.type !== "monster" && !moves.some((move) => !move.bonusAction && !move.spellLevel);
   if (unarmed) {
     const level = Math.max(1, Number(actor.data.level) || 1);
-    moves.push({ id: "typical-weapon", bonus: 5 + Math.floor((level - 1) / 4), damage: [readDice("1d8+3")], bigger: [], sneaky: true, swings: level >= 5 ? 2 : 1, reach: 1, spellLevel: 0, bonusAction: false });
+    moves.push({ id: "typical-weapon", bonus: 5 + Math.floor((level - 1) / 4), damage: [readDice("1d8+3")], bigger: [], free: [], sneaky: true, swings: level >= 5 ? 2 : 1, reach: 1, spellLevel: 0, bonusAction: false });
   }
   return {
     id: actor.id, name: actor.name, hp: hitPointsOf(actor).maxHp, armor: typeof sheet.armorClass === "number" ? sheet.armorClass : 10,
@@ -314,20 +343,35 @@ class Fight {
     return undefined;
   }
 
+  /** A feat's own casting of a spell, if there is one left today. */
+  private freeCast(self: Fighter, names: string[]): string | undefined {
+    return names.find((name) => (self.resources[name] ?? 0) > 0);
+  }
+
+  private ready(self: Fighter, move: Move): boolean {
+    return !self.spent.has(move) && (!move.uses || (self.resources[move.id] ?? 0) > 0);
+  }
+
+  private spend(self: Fighter, move: Move) {
+    if (move.recharge !== undefined) self.spent.add(move);
+    if (move.uses) self.resources[move.id]! -= 1;
+  }
+
   /** Gets a fallen friend up first, then helps whoever is badly hurt. */
   private heal(self: Fighter, friends: Fighter[], bonusAction: boolean): boolean {
     for (const heal of self.profile.heals) {
       if (heal.bonusAction !== bonusAction) continue;
-      const pool = heal.resource ? self.resources[heal.resource] ?? 0 : 0;
-      const slot = heal.resource ? undefined : this.slotFor(self, heal.spellLevel);
-      if (heal.resource ? pool <= 0 : slot === undefined) continue;
+      const resource = heal.resource ?? this.freeCast(self, heal.free);
+      const pool = resource ? self.resources[resource] ?? 0 : 0;
+      const slot = resource ? undefined : this.slotFor(self, heal.spellLevel);
+      if (resource ? pool <= 0 : slot === undefined) continue;
       const needy = (heal.selfOnly ? [self] : friends).filter((friend) => friend.hp <= (bonusAction ? friend.profile.hp / 3 : 0)).sort((left, right) => left.hp - right.hp)[0];
       if (!needy) continue;
       // Lay On Hands is a pool of points. Everything else is spent one use at a time.
       const points = heal.resource === "layOnHands";
       const amount = points ? Math.min(pool, needy.profile.hp - needy.hp) : this.throwDice(slot === undefined ? heal.amount : heal.bigger[slot]!);
       needy.hp = Math.min(needy.profile.hp, needy.hp + Math.max(1, amount));
-      if (heal.resource) self.resources[heal.resource] = pool - (points ? amount : 1);
+      if (resource) self.resources[resource] = pool - (points ? amount : 1);
       else self.slots[slot!]! -= 1;
       return true;
     }
@@ -344,7 +388,7 @@ class Fight {
         let pick: Move | undefined;
         let most = 0;
         for (const move of slot) {
-          if (self.spent.has(move) || (move.recharge !== undefined && moves.includes(move))) continue;
+          if (!this.ready(self, move) || ((move.recharge !== undefined || move.uses) && moves.includes(move))) continue;
           const gain = worth(move, targets);
           if (gain > most) { pick = move; most = gain; }
         }
@@ -367,28 +411,30 @@ class Fight {
       }
       const targets = this.order(enemies, hero);
       if (!targets.length) return;
-      let best: { move: Move; value: number; slot?: number } | undefined;
+      let best: { move: Move; value: number; slot?: number; free?: string } | undefined;
       for (const move of self.profile.moves) {
-        if (move.bonusAction !== bonusAction || self.spent.has(move)) continue;
-        const slot = move.spellLevel ? this.slotFor(self, move.spellLevel) : undefined;
+        if (move.bonusAction !== bonusAction || !this.ready(self, move)) continue;
+        const free = move.spellLevel ? this.freeCast(self, move.free) : undefined;
+        const slot = move.spellLevel && !free ? this.slotFor(self, move.spellLevel) : undefined;
         // Monsters cast from their stat block, not from slots.
-        if (move.spellLevel && (slot === undefined || slotUsed)) continue;
+        if (move.spellLevel && !free && (slot === undefined || slotUsed)) continue;
         // Save the slot when a cantrip or a sword does nearly as well.
         const cast = slot === undefined ? move : { ...move, ...move.bigger[slot]! };
         const value = worth(cast, targets, self.profile.rider) * (slot === undefined ? 1 : 0.75);
-        if (!best || value > best.value) best = { move: cast, value, ...(slot === undefined ? {} : { slot }) };
+        if (!best || value > best.value) best = { move: cast, value, ...(slot === undefined ? {} : { slot }), ...(free ? { free } : {}) };
       }
       const routine = bonusAction ? undefined : this.routine(self, targets);
       if (routine && routine.value > (best?.value ?? 0)) {
         for (const move of routine.moves) {
-          if (move.recharge !== undefined) self.spent.add(move);
+          this.spend(self, move);
           this.strike(self, move, enemies, hero);
         }
         return;
       }
       if (!best || best.value <= 0) return;
       if (best.slot !== undefined) { self.slots[best.slot]! -= 1; slotUsed = true; }
-      if (best.move.recharge !== undefined) self.spent.add(best.move);
+      if (best.free) self.resources[best.free]! -= 1;
+      this.spend(self, best.move);
       this.strike(self, best.move, enemies, hero);
     };
     act(true);
@@ -415,7 +461,7 @@ export interface SimulatedMonsters { id: string; count: number }
 
 /** Reads the party once, so that many line-ups can be tried against it. The same line-up always gives the same answer. */
 export function fightSimulator(party: readonly Actor[], items: readonly Item[]): (monsters: readonly SimulatedMonsters[], fights?: number) => FightSimulation | undefined {
-  const heroes = party.map((actor) => readProfile(actor, items.filter((item) => item.actorId === actor.id)));
+  const heroes = party.map((actor) => readProfile(rested(actor), items.filter((item) => item.actorId === actor.id)));
   const health = heroes.reduce((total, hero) => total + hero.hp, 0);
   const ready = (profile: Profile): Fighter => ({ profile, hp: profile.hp, fell: false, slots: [...profile.slots], resources: { ...profile.resources }, spent: new Set() });
   return (lineUp, fights = 300) => {
