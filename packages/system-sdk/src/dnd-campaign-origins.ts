@@ -1,37 +1,23 @@
-import type { Actor, CompendiumCatalogEntry as Entry, Item } from "@open-tabletop/api-contracts";
-import { dnd5eSrdSkills, normalizeDnd5eSrdSkillId } from "./dnd-check-proficiencies.js";
-import { DND_CUSTOM_CLASSES_DATA_KEY, DND_CUSTOM_SUBCLASSES_DATA_KEY, dataWithDndCustomAdvancementContent } from "./dnd-custom-content.js";
-import { homebrewResourcePools } from "./dnd-homebrew-abilities.js";
-import { dndHomebrewCastingAbility, dndHomebrewEquipmentData } from "./dnd-homebrew-equipment.js";
-import { applyDndHomebrewOrigin, missingHomebrewAbilities, reviewedDndHomebrew } from "./dnd-homebrew.js";
+import type { CompendiumCatalogEntry as Entry } from "@open-tabletop/api-contracts";
+import { dataWithDndCustomAdvancementContent } from "./dnd-custom-content.js";
+import { dndHomebrewCastingAbility } from "./dnd-homebrew-equipment.js";
+import { reviewedDndHomebrew } from "./dnd-homebrew.js";
+import { fields, labels, list } from "./dnd-homebrew-grants.js";
 import { DND_5E_SRD_SYSTEM_ID, DND_5E_SRD_VERSION } from "./dnd-static-content.js";
 import {
+  blankActor, classSpells, dndClassSpellChoicesWithCampaign, key, names, originFeat, type DndCampaignOrigins, type Fields, type Rows,
+} from "./dnd-campaign-assembly.js";
+export { dndClassSpellChoicesWithCampaign, type DndCampaignOrigins, type DndGrantedItem } from "./dnd-campaign-assembly.js";
+import {
   dnd5eSrdAdvancementSpellSlots, dnd5eSrdCharacterOrigins, dnd5eSrdCharacterTemplates, dnd5eSrdClassAdvancementProfile, dnd5eSrdCompendium,
-  type CharacterTemplate, type CharacterTemplateItem, type Dnd5eSrdCharacterOrigins, type Dnd5eSrdClassSpellChoice, type Dnd5eSrdStartingEquipmentPackage,
-} from "./index.js";
+  type Dnd5eSrdCharacterOrigins, type Dnd5eSrdStartingEquipmentPackage,
+} from "./system-rules.js";
+export { attachDndCampaignOrigins } from "./system-rules.js";
+import { dnd5eSrdSkills, normalizeDnd5eSrdSkillId } from "./dnd-check-proficiencies.js";
 
 // Classes, species and backgrounds from the campaign, as the same rows the guided
 // level-one creator uses for the SRD. The creator's rules stay in one place.
 
-type Fields = Record<string, unknown>;
-type Rows = Pick<Dnd5eSrdCharacterOrigins, "backgrounds" | "species" | "classSkillChoices" | "classLanguageChoices" | "classStartingEquipment" |
-  "backgroundStartingEquipment" | "classWeaponMasteryChoices" | "classSpellChoices" | "spellOptions">;
-
-export interface DndCampaignOrigins extends Rows {
-  entries: ReadonlyMap<string, Entry>;
-  templates: CharacterTemplate[];
-  /** The book each option is from, and short text for its traits, features and feat, by option id. */
-  guides: Record<string, { from: string; text: Record<string, string> }>;
-}
-/** Something a campaign rule puts on the new sheet that no catalog lists. */
-export type DndGrantedItem = Pick<Item, "name" | "type" | "data">;
-
-const fields = (value: unknown): Fields => value && typeof value === "object" && !Array.isArray(value) ? value as Fields : {};
-const labels = (value: unknown): string[] => Array.isArray(value) ? value.filter((name): name is string => typeof name === "string") : [];
-const list = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
-const key = (value: string) => value.trim().toLowerCase().replace(/[’']/g, "'").replace(/\s+/g, " ");
-const same = (a: unknown, b: string) => typeof a === "string" && key(a) === key(b);
-const names = (value: unknown) => list(value).map((row) => String(fields(row).name ?? "")).filter(Boolean);
 const short = (text: unknown) => typeof text !== "string" ? "" : text.length > 320 ? text.slice(0, 317).trimEnd() + "…" : text;
 const texts = (rows: unknown) => Object.fromEntries(list(rows).map(fields).map((row) => [String(row.name ?? ""), short(row.description)]).filter(([name, text]) => name && text));
 const source = DND_5E_SRD_VERSION as typeof DND_5E_SRD_VERSION;
@@ -41,11 +27,6 @@ const noPage = { source, sourcePage: 0, sourcePdfPage: 0 };
 const startingSpells: Record<string, { cantrips: number; spells: number; slots: number }> = {
   full: { cantrips: 3, spells: 4, slots: 2 }, half: { cantrips: 0, spells: 2, slots: 2 }, pact: { cantrips: 2, spells: 2, slots: 1 },
 };
-
-function blankActor(data: Fields): Actor {
-  const now = "1970-01-01T00:00:00.000Z";
-  return { id: "new-character", campaignId: "new-character", systemId: DND_5E_SRD_SYSTEM_ID, type: "character", name: "New character", data, permissions: {}, createdAt: now, updatedAt: now };
-}
 
 let gear: Map<string, Entry> | undefined;
 /** "2 Daggers" or "Rope (50 feet)" as something the catalog has. */
@@ -110,23 +91,6 @@ function classRows(entry: Entry, rows: DndCampaignOrigins) {
   });
 }
 
-const classSpells = ({ spellOptions }: Pick<DndCampaignOrigins, "spellOptions">, className: string) => {
-  const own = spellOptions.filter((spell) => spell.classes.includes(key(className)));
-  return { cantripIds: own.filter((spell) => spell.level === 0).map((spell) => spell.id), levelOneSpellIds: own.filter((spell) => spell.level === 1).map((spell) => spell.id) };
-};
-
-/** A new spell joins the list of every class it names, built in or not. */
-export function dndClassSpellChoicesWithCampaign(campaign: DndCampaignOrigins, srd: readonly Dnd5eSrdClassSpellChoice[]): Dnd5eSrdClassSpellChoice[] {
-  return [...srd.map((choice) => {
-    if (!choice.spellcastingAbility) return choice;
-    const own = classSpells(campaign, choice.className);
-    return { ...choice, cantripIds: [...choice.cantripIds, ...own.cantripIds], levelOneSpellIds: [...choice.levelOneSpellIds, ...own.levelOneSpellIds] };
-  }), ...campaign.classSpellChoices];
-}
-
-const originFeat = (entries: Iterable<Entry>, background: Entry) => [...entries].find((entry) =>
-  entry.type === "feat" && entry.data.category === "origin" && same(entry.name, String(background.data.originFeat)));
-
 /** Entries that no longer pass the builder's rules, or that share a name with an SRD option, are left out. */
 export function dndCampaignOrigins(selections: readonly Entry[]): DndCampaignOrigins {
   const rows: DndCampaignOrigins = {
@@ -183,53 +147,4 @@ export function dndOriginsWithCampaign(campaign: DndCampaignOrigins): Dnd5eSrdCh
   const { entries: _entries, templates: _templates, guides: _guides, ...rows } = campaign;
   return { ...origins, ...Object.fromEntries(Object.entries(rows).map(([name, added]) => [name, [...origins[name as keyof Rows], ...added]])),
     classSpellChoices: dndClassSpellChoicesWithCampaign(campaign, origins.classSpellChoices) };
-}
-
-/** Finish a build that used campaign entries. The creator has already placed the scores, skills, coins and gear. */
-export function attachDndCampaignOrigins(
-  campaign: DndCampaignOrigins, build: { data: Fields; items: CharacterTemplateItem[] },
-  chosen: { templateId: string; speciesId: string; backgroundId: string },
-): { data: Fields; items: CharacterTemplateItem[]; granted: DndGrantedItem[] } {
-  const { entries } = campaign, { data } = build;
-  const custom = entries.get(chosen.templateId), species = entries.get(chosen.speciesId), background = entries.get(chosen.backgroundId);
-  const className = String(data.class);
-  const hero = blankActor(data);
-  if (custom) {
-    data[DND_CUSTOM_CLASSES_DATA_KEY] = [structuredClone(custom)];
-    data.spellSlots = structuredClone(campaign.templates.find((row) => row.id === custom.id)!.data.spellSlots);
-    delete data.spellcasting;
-    delete data.primaryAbilities;
-  }
-  // Subclasses for this class wait on the sheet until the level that chooses one.
-  const profile = dnd5eSrdClassAdvancementProfile(hero, className);
-  const subclasses = [...entries.values()].filter((entry) => entry.type === "subclass" && same(entry.data.parentClass, className) && entry.data.selectionLevel === profile?.subclassSelectionLevel);
-  if (subclasses.length) data[DND_CUSTOM_SUBCLASSES_DATA_KEY] = structuredClone(subclasses);
-  if (species) {
-    const traits = new Set(names(species.data.traits));
-    // The sheet lists these with their rules, so they don't need a second mention as bare names.
-    data.features = labels(data.features).filter((name) => !traits.has(name));
-    data.movement = structuredClone(species.data.speed);
-    data.languages = [...new Set([...labels(data.languages), ...labels(species.data.languages).map((name) => name.toLowerCase())])];
-    data.dnd5eHomebrew = [...list(data.dnd5eHomebrew), structuredClone(species)];
-  }
-  if (background) {
-    data.dnd5eHomebrew = [...list(data.dnd5eHomebrew), structuredClone(background)];
-    const feat = originFeat(entries.values(), background);
-    if (feat) {
-      data.feats = labels(data.feats).filter((name) => !same(name, feat.name));
-      applyDndHomebrewOrigin(hero, feat, undefined, { changes: [], warnings: [] });
-    }
-  }
-  const added = Object.entries(homebrewResourcePools(data)).filter(([name]) => !(name in fields(data.resources)));
-  if (added.length) data.resources = { ...fields(data.resources), ...Object.fromEntries(added) };
-  const spells = build.items.flatMap((item): DndGrantedItem[] => {
-    const entry = entries.get(item.entryId);
-    if (!entry) return [];
-    const { prepared, alwaysPrepared, ...rules } = dndHomebrewEquipmentData(entry, hero);
-    const { source: _source, ...grant } = item.data ?? {};
-    // A campaign class has no preparation table, so what it learns stays ready.
-    const own = custom && grant.classSpell ? { prepared, alwaysPrepared } : grant;
-    return [{ type: "spell", name: entry.name, data: { ...rules, ...own, compendiumId: entry.id, compendiumProvenance: structuredClone(entry.provenance) } }];
-  });
-  return { data, items: build.items.filter((item) => !entries.has(item.entryId)), granted: [...missingHomebrewAbilities(hero, []), ...spells] };
 }

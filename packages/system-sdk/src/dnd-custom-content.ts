@@ -6,7 +6,7 @@ import { readDndRowMechanics, type DndRowMechanics } from "./dnd-homebrew-abilit
 import { dndCustomContentKinds as DND_CUSTOM_CONTENT_KINDS } from "@open-tabletop/api-contracts/domain-types";
 import type { CompendiumCatalogEntry, ContentImportLicense } from "@open-tabletop/api-contracts";
 
-import { DND_5E_SRD_SYSTEM_ID, DND_5E_SRD_VERSION } from "./index.js";
+import { DND_5E_SRD_SYSTEM_ID, DND_5E_SRD_VERSION } from "./dnd-static-content.js";
 
 export { DND_CUSTOM_CONTENT_KINDS };
 

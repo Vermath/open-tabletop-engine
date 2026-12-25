@@ -2,7 +2,7 @@ import type { DndControlledCreatureActionHandoff } from "@open-tabletop/api-cont
 import { homebrewLevel } from "@open-tabletop/api-contracts/dnd-homebrew-rows";
 import { dndDurationRounds, type DndMechanicReport } from "@open-tabletop/api-contracts/dnd-mechanics";
 import type { CompanionCaster } from "./dnd-companion-forms.js";
-import { dnd5eMonsterActorData } from "./dnd-monster-variants.js";
+import { dnd5eMonsterActorData } from "./dnd-monster-data.js";
 
 type Fields = Record<string, unknown>;
 type Form = NonNullable<DndControlledCreatureActionHandoff["forms"]>[number];

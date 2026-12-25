@@ -1,7 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-const indexSource = readFileSync(new URL("./index.ts", import.meta.url), "utf8");
+const entrySource = readFileSync(new URL("./index.ts", import.meta.url), "utf8");
+const rulesSource = readFileSync(new URL("./system-rules.ts", import.meta.url), "utf8");
+const indexSource = entrySource + rulesSource;
 const monsterCatalogSource = readFileSync(new URL("./dnd-monster-stat-blocks.ts", import.meta.url), "utf8");
 const staticContentSource = readFileSync(new URL("./dnd-static-content.ts", import.meta.url), "utf8");
 const rollIdentifiersSource = readFileSync(new URL("./dnd-roll-identifiers.ts", import.meta.url), "utf8");
@@ -11,6 +13,13 @@ function physicalLineCount(source: string): number {
 }
 
 describe("System SDK module boundaries", () => {
+  it("keeps the public facade downstream of the rules and their helpers", () => {
+    expect(entrySource).toContain('export * from "./system-rules.js"');
+    for (const name of ["system-rules", "dnd-validation-preview", "dnd-custom-content", "dnd-campaign-origins", "dnd-homebrew"]) {
+      expect(readFileSync(new URL(`./${name}.ts`, import.meta.url), "utf8")).not.toContain('from "./index.js"');
+    }
+  });
+
   it("keeps the public orchestration entrypoint below the remediated architecture budget", () => {
     expect(physicalLineCount(indexSource)).toBeLessThanOrEqual(14_000);
     expect(indexSource).toContain('from "./dnd-check-proficiencies.js"');
