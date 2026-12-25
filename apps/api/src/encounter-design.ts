@@ -51,7 +51,7 @@ export function monsterArtPrompt(systemId: string, threatId: string, setting: st
 
 const cellSizes: Record<string, number> = { Large: 2, Huge: 3, Gargantuan: 4 };
 
-function threatsFor(systemId: string): EncounterThreat[] {
+export function threatsFor(systemId: string): EncounterThreat[] {
   return hasSystemRuntimeCapability(systemId, "encounter-builder") ? encounterThreatsForSystem(systemId) : [];
 }
 
@@ -130,13 +130,14 @@ export function localEncounterDesign(brief: EncounterDesignBrief): StructuredEnc
   };
 }
 
-export function parseStructuredEncounterDesign(providerOutput: string, brief: EncounterDesignBrief): StructuredEncounterDesign {
+/** Only monsters from the roster count. That is the one the model was offered, unless a GM picked them some other way. */
+export function parseStructuredEncounterDesign(providerOutput: string, brief: EncounterDesignBrief, roster = fairThreats(brief)): StructuredEncounterDesign {
   const parsed = parseFirstJsonObject(providerOutput);
   const record = isRecord(parsed) ? parsed : {};
   const name = boundedString(record.name, 160) ?? "AI Draft Encounter";
   const summary = boundedString(record.summary, 5_000) ?? brief.prompt;
   const sceneName = brief.sceneName ?? boundedString(record.sceneName, 160) ?? `${name} Scene`;
-  const listed = listedMonsters(record.monsters, threatsFor(brief.systemId));
+  const listed = listedMonsters(record.monsters, roster);
   return {
     name, summary, sceneName,
     difficulty: boundedString(record.difficulty, 40) ?? brief.difficulty,

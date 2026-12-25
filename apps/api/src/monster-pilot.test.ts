@@ -170,6 +170,16 @@ describe("the server playing the monsters", () => {
     expect(t.store.state.chat.some((row) => row.body.includes("It counts as a normal hit."))).toBe(softened);
   });
 
+  it("doesn't name a hero the table can't see when it softens a critical hit", async () => {
+    const t = await table([{ id: "crab", at: [5, 4], monster: "giant-crab" }, { id: "hero", at: [6, 4], hp: 12, maxHp: 12 }], { d20: 20 });
+    t.combat().combatants[1]!.hidden = true;
+    const before = t.store.state.chat.length;
+    await t.hand();
+    await t.until(() => t.combat().turnIndex === 1, "the crab never finished");
+    expect(t.hp("hero")).toBeLessThan(12);
+    expect(t.store.state.chat.slice(before).filter((row) => row.visibility === "public" && row.body.includes("hero"))).toEqual([]);
+  });
+
   it("counts temporary hit points, and leaves people's own critical hits alone", async () => {
     const t = await table([{ id: "crab", at: [5, 4], monster: "giant-crab" }, { id: "hero", at: [6, 4], hp: 12, maxHp: 12 }]);
     const attack = (from: string, to: string) => softensCritical(t.store, t.combat(), t.actor(from), t.actor(to), ["1d6+1"]);

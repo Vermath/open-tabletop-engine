@@ -261,7 +261,7 @@ export function createMonsterPilot(runtime: MonsterPilotRuntime) {
     const targetActorId = foe.actor.id;
     const whole = await act(send, combat, self.actor, { rollId, targetActorId, strike: true, weaponTargeting });
     const explain = async (body: Record<string, unknown>) => {
-      if (outcomeOf(body).softened) await say(send, combat, `${foe.token.name} rolls with a critical hit from ${self.token.name}. It counts as a normal hit.`, self.token);
+      if (outcomeOf(body).softened) await say(send, combat, `${foe.token.name} rolls with a critical hit from ${self.token.name}. It counts as a normal hit.`, self.token, foe.token);
     };
     if (whole.ok) {
       await explain(whole.body);
@@ -290,8 +290,8 @@ export function createMonsterPilot(runtime: MonsterPilotRuntime) {
   }
 
   /** Tells the table what happened, unless that would give away a creature it can't see. */
-  async function say(send: Send, combat: Combat, body: string, about?: Token) {
-    if (about?.actorId && actsInSecret(store, combat, about.actorId)) return;
+  async function say(send: Send, combat: Combat, body: string, ...about: Token[]) {
+    if (about.some((token) => token.actorId && actsInSecret(store, combat, token.actorId))) return;
     await send("POST", "/chat/messages", { campaignId: combat.campaignId, type: "emote", body: body.slice(0, 400), visibility: "public" });
   }
 

@@ -1,6 +1,6 @@
 import { type Actor, createTimestamped } from "@open-tabletop/core";
 import { describe, expect, it } from "vitest";
-import { type EncounterDesignBrief, encounterDesignProviderPrompt, localEncounterDesign } from "./encounter-design.js";
+import { type EncounterDesignBrief, encounterDesignProviderPrompt, localEncounterDesign, parseStructuredEncounterDesign } from "./encounter-design.js";
 
 const hero = (name: string, hp: number, level = 1) => createTimestamped("act", {
   campaignId: "camp", systemId: "dnd-5e-srd", type: "character", name, permissions: {}, data: { level, hp: { current: hp, max: hp } },
@@ -29,6 +29,15 @@ describe("monsters for a drafted fight", () => {
     expect(offers(brief({ difficulty: "deadly" }), "giant-spider")).toBe(true);
     expect(offers(brief({ prompt: "Giant spiders drop from the ceiling" }), "giant-spider")).toBe(true);
     expect(offers(brief({ prompt: "Giant spiders drop from the ceiling" }), "hobgoblin-warrior")).toBe(false);
+  });
+
+  it("doesn't take one it never offered, and keeps the rest of the answer", () => {
+    const answer = (...ids: string[]) => JSON.stringify({ name: "Ambush", monsters: ids.map((id) => ({ id, count: 2 })) });
+    expect(parseStructuredEncounterDesign(answer("hobgoblin-warrior", "goblin-warrior"), brief()).monsters).toEqual([{ id: "goblin-warrior", count: 2 }]);
+    const fallback = parseStructuredEncounterDesign(answer("hobgoblin-warrior"), brief()).monsters;
+    expect(fallback.length).toBeGreaterThan(0);
+    expect(fallback.map((row) => row.id)).not.toContain("hobgoblin-warrior");
+    expect(parseStructuredEncounterDesign(answer("hobgoblin-warrior"), brief({ prompt: "A hobgoblin warrior blocks the road" })).monsters).toEqual([{ id: "hobgoblin-warrior", count: 2 }]);
   });
 
   it("holds without an AI provider too", () => {
