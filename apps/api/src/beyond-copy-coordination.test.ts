@@ -275,7 +275,7 @@ describe("D&D Beyond upload coordination", () => {
     await waitForPause();
     const refresh = t.app.inject({
       method: "POST", url: t.url, headers: { "x-user-id": gm, "idempotency-key": randomUUID() }, payload: { cookie },
-    }).then(r => r.statusCode);
+    }).then(r => ({ status: r.statusCode, copying: r.json().copying }));
     await setImmediate();
     let closed = false;
     const stopping = t.app.close().then(() => { closed = true; });
@@ -284,7 +284,7 @@ describe("D&D Beyond upload coordination", () => {
     expect(closed).toBe(false);
     resume();
     expect((await first).statusCode).toBe(200);
-    expect(await refresh).toBe(202);
+    expect(await refresh).toEqual({ status: 202, copying: { step: "Signing in", done: 0, total: 7 } });
     await stopping;
     // A started refresh would call the stand-in via a zero-delay timer.
     await setTimeout(0);

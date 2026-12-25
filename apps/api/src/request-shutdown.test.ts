@@ -4,9 +4,10 @@ import { PassThrough } from "node:stream";
 import { setImmediate } from "node:timers/promises";
 import { describe, expect, it, vi } from "vitest";
 import { buildApp } from "./app.js";
-import { campaign, gm } from "./fixtures/area-spells.js";
+import { campaign, campaignId, gm } from "./fixtures/area-spells.js";
 import { createUserSession } from "./request-access.js";
 import { MemoryStateStore } from "./store.js";
+import { createPushSenderKey } from "./web-push.js";
 
 function signal() {
   let send!: () => void;
@@ -27,6 +28,66 @@ async function fixture() {
 }
 
 describe("draining HTTP requests before store disposal", () => {
+  it("persists a withdrawn push device even if webhook dispatch and its fallback both fail at shutdown", async () => {
+    const store = new MemoryStateStore();
+    const stamp = new Date().toISOString();
+    const times = { createdAt: stamp, updatedAt: stamp };
+    const key = createPushSenderKey();
+    store.state.pushKeys = [{ ...times, id: "web-push", ...key }];
+    store.state.pushSubscriptions = [{
+      ...times, id: "device", userId: gm, endpoint: "test", keys: { p256dh: "", auth: "" },
+      topics: { turns: true, rolls: true, sessions: true }, senderKey: key.publicKey, origin: "https://table.example",
+    }];
+    store.state.campaignSessions = [{
+      ...times, id: "game", campaignId, title: "Game", status: "planned", number: 1, agenda: "", notes: "",
+      scheduledFor: new Date(Date.now() + 30 * 60_000).toISOString(), sceneIds: [], encounterIds: [], createdBy: gm, updatedBy: gm,
+    }];
+    store.state.campaignWebhooks = [{
+      ...times, id: "hook", campaignId, name: "Hook", url: "https://hooks.example.test/events", enabled: true,
+      eventTypes: ["campaign.updated"], signingSecret: "otte_whsec_test", secretHint: "test", createdByUserId: gm, updatedByUserId: gm,
+    }];
+    store.save();
+    store.flush();
+    const sending = signal(), dispatching = signal(), failed = signal(), completePush = signal(), completeWebhook = signal();
+    const releaseStore = vi.fn();
+    const app = await buildApp({
+      store, releaseStore, requestLogStream: { write() {} }, rateLimit: { enabled: false },
+      pushTransport: async () => { sending.send(); await completePush.received; return "gone"; },
+      webhookTransport: {
+        async validateTarget(url) { return { ok: true, normalizedUrl: url, resolvedAddresses: ["203.0.113.10"] }; },
+        async send() { dispatching.send(); await completeWebhook.received; return { ok: true, responseStatus: 204, responseBytes: 0 }; },
+      },
+    });
+    let shutdown: Promise<unknown> | undefined;
+    try {
+      const changed = await app.inject({
+        method: "PATCH", url: campaign, headers: headers(),
+        payload: { name: "Updated", expectedUpdatedAt: store.state.campaigns.find(row => row.id === campaignId)!.updatedAt },
+      });
+      expect(changed.statusCode).toBe(200);
+      await Promise.all([sending.received, dispatching.received]);
+      const failure = new Error("webhook failure record could not be saved");
+      vi.spyOn(store, "flush")
+        .mockImplementationOnce(() => { throw new Error("delivery failed"); })
+        .mockImplementationOnce(() => { failed.send(); throw failure; });
+      shutdown = app.close().catch((error: unknown) => error);
+      await setImmediate();
+      completeWebhook.send();
+      await failed.received;
+      await setImmediate();
+      expect(releaseStore).not.toHaveBeenCalled();
+      completePush.send();
+      expect(await shutdown).toBe(failure);
+      expect(releaseStore).toHaveBeenCalledOnce();
+      store.restoreDurableState();
+      expect(store.state.pushSubscriptions).toEqual([]);
+    } finally {
+      completeWebhook.send();
+      completePush.send();
+      await (shutdown ?? app.close());
+    }
+  });
+
   it.each(["mutation", "phased error", "read"])("finishes a disconnected %s before releasing the store", async kind => {
     const { app, store, releaseStore, flush, closing } = await fixture();
     const entered = signal(), disconnected = signal(), resume = signal();

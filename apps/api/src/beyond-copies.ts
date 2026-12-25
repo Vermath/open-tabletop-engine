@@ -172,12 +172,14 @@ export function createBeyondCopier({ app, store, durableMutations, fetch: send, 
     },
 
     start(userId: string, campaignId: string, cookie: string) {
-      // A refresh queued behind a file upload can reach us after preClose.
-      if (closed) return;
       const stop = new AbortController();
       problems.delete(userId);
       running.set(userId, { stop, progress: { step: "Signing in", done: 0, total: 1 } });
       void copy(userId, campaignId, cookie, stop);
+      // An accepted refresh can reach this point after preClose. Initialise its
+      // normal progress and replay response, then cancel the first wait just
+      // as if preClose had arrived immediately after the request.
+      if (closed) stop.abort();
     },
 
     stop(userId: string) {

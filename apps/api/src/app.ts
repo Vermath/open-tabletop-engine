@@ -500,6 +500,8 @@ async function buildAppWithStore(options: BuildAppOptions, store: StateStore, re
       .finally(() => {
         pendingWebhookDeliveryCount = Math.max(0, pendingWebhookDeliveryCount - prepared.deliveries.length);
       });
+      // Observe a failed fallback immediately. Keep the rejected tail for close.
+      void webhookEventQueue.catch((err) => app.log.error({ err }, "Webhook dispatch cleanup failed"));
     });
   };
   const createMutationEventScope = (request?: FastifyRequest, parent?: MutationEventScope): MutationEventScope => {
@@ -633,6 +635,7 @@ async function buildAppWithStore(options: BuildAppOptions, store: StateStore, re
       .finally(() => {
         pendingPluginEventCount -= 1;
       });
+      void pluginEventQueue.catch((err) => app.log.error({ err }, "Plugin dispatch cleanup failed"));
     });
   };
   const sequenceAuthoritativeEvent = (event: EngineEvent): EngineEvent => {
@@ -2132,6 +2135,8 @@ async function buildAppWithStore(options: BuildAppOptions, store: StateStore, re
     // The registry also contains children belonging to other live hosts.
     if (providersStarted) return stopLocalCodexAppServers();
   });
+  // The last flush must run even if a failed dispatcher reported an error.
+  onAppClose(() => flushStore(store));
   onAppClose(async () => {
     const drained = await Promise.allSettled([
       assetCleanupScheduler.stop(), storageBackupScheduler.stop(), pushSchedule.stop(),
@@ -2143,11 +2148,11 @@ async function buildAppWithStore(options: BuildAppOptions, store: StateStore, re
     let tail: Promise<void>;
     do {
       tail = pluginEventQueue;
-      await tail;
+      drained.push(...await Promise.allSettled([tail]));
     } while (tail !== pluginEventQueue);
-    await webhookEventQueue;
-    await push.settled();
-    flushStore(store);
+    // A withdrawn device can still enqueue a write after webhook persistence
+    // fails. Neither delivery queue may outlive the store.
+    drained.push(...await Promise.allSettled([webhookEventQueue, push.settled()]));
     const failed = drained.find((result) => result.status === "rejected");
     if (failed) throw failed.reason;
   });
