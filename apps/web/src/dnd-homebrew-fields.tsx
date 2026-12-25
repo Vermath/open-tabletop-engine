@@ -13,7 +13,7 @@ import { optionList, skillId, skillOptions, type HomebrewOrigins } from "./dnd-h
 import { MechanicFields, ResourcePools, poolKeys, type CreatureChoice } from "./dnd-mechanics-editor.js";
 
 type Props = {
-  kind: Exclude<DndCustomContentKind, "condition" | "monster">;
+  kind: Exclude<DndCustomContentKind, "condition" | "monster" | "rule">;
   data: Record<string, unknown>;
   setData: SetData;
   /** Several fields at once. */

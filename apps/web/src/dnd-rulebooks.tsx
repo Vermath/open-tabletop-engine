@@ -1,13 +1,17 @@
 import type { RulebookCampaignReceipt, RulebookInfo, RulebookList } from "@open-tabletop/api-contracts";
 import { useEffect, useId, useRef, useState } from "react";
+import type { AiSignIn } from "./ai-sign-in.js";
 import { ApiError, apiDelete, apiGet, apiPatch, apiPost } from "./api.js";
 import { browserUuid } from "./browser-uuid.js";
+import { DndBookReadings } from "./dnd-book-readings.js";
 import type { DndCustomContentRecord } from "./dnd-custom-content-panel.js";
 import { TextField } from "./dnd-homebrew-controls.js";
 
 type Props = {
   campaignId: string;
   records: DndCustomContentRecord[];
+  /** Present when this seat may have the AI read a book. */
+  aiSignIn?: Pick<AiSignIn, "open">;
   /** The campaign's entries changed, so load them again. */
   reload(): void;
   onCampaign(updatedAt: string): void;
@@ -25,7 +29,7 @@ export function changeText({ added, changed, removed }: Pick<RulebookCampaignRec
   return [added && added + " added", changed && changed + " updated", removed && removed + " removed"].filter(Boolean).join(", ") || "nothing to change";
 }
 
-export function DndRulebooks({ campaignId, records, reload, onCampaign, onStatus }: Props) {
+export function DndRulebooks({ campaignId, records, aiSignIn, reload, onCampaign, onStatus }: Props) {
   const heading = useId();
   const [list, setList] = useState<RulebookList>();
   const [message, setMessage] = useState("");
@@ -153,6 +157,9 @@ export function DndRulebooks({ campaignId, records, reload, onCampaign, onStatus
         </article>;
       })}
     </div>}
+    {aiSignIn && <DndBookReadings campaignId={campaignId} aiSignIn={aiSignIn} onStatus={onStatus}
+      campaignRevision={async () => (await apiGet<RulebookList>(base)).campaignUpdatedAt}
+      onSaved={(receipt) => { onCampaign(receipt.campaignUpdatedAt); void load(); reload(); }} />}
     {list && !naming && !!loose.length && <button type="button" className="ghost-button" disabled={!!pending}
       onClick={() => setNaming({ name: "", picked: new Set(loose.map((record) => record.item.id)) })}>Save entries as a book</button>}
     {list && !books.length && !loose.length && <p className="empty-state compact">Create an entry below, then save it here as a book.</p>}

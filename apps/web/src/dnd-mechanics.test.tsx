@@ -57,7 +57,7 @@ describe("the pieces a DM can build with", () => {
   it("tells players in plain words what happens by itself", () => {
     const rows = warrior().data.features as Array<Record<string, unknown>>;
     expect(rows.map(featureLines)).toEqual([
-      ["Action · Self", "dexterity save · 2d6 slashing", "10-foot emanation, enemies only", "Costs 3 fury"],
+      ["Action · Self", "Dexterity save · 2d6 slashing", "10-foot emanation, enemies only", "Costs 3 fury"],
       ["Weapon hits → gain 1 fury (you, once per turn)"],
       ["Always · +1 AC", "Always · Resistance to cold", "Always · Can’t be frightened"],
       ["Bonus action · 30 ft", "Calls Wolf"],

@@ -3,6 +3,7 @@ import { browserUuid } from "./browser-uuid.js";
 import type { CompendiumCatalogEntry, ContentImportLicense, Item } from "@open-tabletop/core";
 import { useEffect, useId, useRef, useState } from "react";
 
+import type { AiSignIn } from "./ai-sign-in.js";
 import { ApiError, apiDelete, apiGet, apiPatch, apiPost, type CampaignMemberInfo } from "./api.js";
 import { builderDraftKey, formatList, formatNamed, monsterSizes } from "./dnd-builder-inputs.js";
 import {
@@ -40,6 +41,7 @@ interface DndCustomContentPanelProps {
   campaignUpdatedAt: string;
   seat?: CampaignMemberInfo;
   workshop?: Workshop;
+  aiSignIn?: Pick<AiSignIn, "open">;
   onMutation(result: { item?: Item; deletedItemId?: string; campaignUpdatedAt?: string }): void;
   onStatus(message: string): void;
 }
@@ -65,7 +67,7 @@ export function DndCustomContentPanel(props: DndCustomContentPanelProps) {
   return <CustomContentEditor key={draftKey ?? props.campaignId} {...props} draftKey={draftKey} />;
 }
 
-function CustomContentEditor({ campaignId, campaignUpdatedAt, onMutation, onStatus, seat, draftKey, workshop }: DndCustomContentPanelProps & { draftKey?: string }) {
+function CustomContentEditor({ campaignId, campaignUpdatedAt, onMutation, onStatus, seat, draftKey, workshop, aiSignIn }: DndCustomContentPanelProps & { draftKey?: string }) {
   const headingId = useId();
   const [search, setSearch] = useState("");
   const [booksVersion, setBooksVersion] = useState(0);
@@ -282,6 +284,7 @@ function CustomContentEditor({ campaignId, campaignUpdatedAt, onMutation, onStat
         </div>
       )}
       {loadState !== "error" && <DndRulebooks key={booksVersion} campaignId={campaignId} records={records} onStatus={onStatus}
+        aiSignIn={seat?.permissions.includes("ai.proposeChanges") ? aiSignIn : undefined}
         reload={() => setReloadVersion((version) => version + 1)} onCampaign={(updatedAt) => onMutation({ campaignUpdatedAt: updatedAt })} />}
       {loadState === "ready" && records.length === 0 && <p className="empty-state compact">No D&amp;D custom content yet.</p>}
       {records.length > listLimit && <label className="compact-field"><span>Find an entry</span>
@@ -357,7 +360,7 @@ function CustomContentEditor({ campaignId, campaignUpdatedAt, onMutation, onStat
           <button className="ghost-button small" type="button" onClick={() => changeLicenseUrl("")}>Continue without a URL</button>
         </div>}
 
-        {draft.kind === "monster" || draft.kind === "condition"
+        {draft.kind === "monster" || draft.kind === "condition" || draft.kind === "rule"
           ? <KindFields kind={draft.kind} data={draft.data} setData={setData} />
           : <DndHomebrewFields key={editingItemId ?? draft.kind} kind={draft.kind} data={draft.data} records={records} setData={setData} replaceData={(data) => replaceDraft({ ...draft, data })} origin={origin} />}
 
@@ -421,6 +424,12 @@ function KindFields({ kind, data, setData }: { kind: DndCustomContentKind; data:
       <TextAreaField label="Traits (one per line: Name: Description)" value={formatNamed(data.traits)} onChange={(value) => setData("traits", value)} rows={4} />
       <TextField label="Senses (comma separated)" value={formatList(data.senses)} onChange={(value) => setData("senses", value)} />
       <TextField label="Languages (comma separated)" value={formatList(data.languages)} onChange={(value) => setData("languages", value)} />
+    </div></fieldset>
+  );
+  if (kind === "rule") return (
+    <fieldset><legend>Rule</legend><div className="form-grid two-column">
+      <TextField label="Topic" value={text(data.topic)} onChange={(value) => setData("topic", value)} />
+      <TextAreaField label="Description" value={text(data.description)} onChange={(value) => setData("description", value)} rows={8} required />
     </div></fieldset>
   );
   return (

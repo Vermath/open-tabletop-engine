@@ -78,7 +78,8 @@ describe("D&D custom content API contract", () => {
       "background",
       "class",
       "subclass",
-      "condition"
+      "condition",
+      "rule"
     ]);
     expect(draft.properties.data.description).toContain("not a universal rules DSL");
   });

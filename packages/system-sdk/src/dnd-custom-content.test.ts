@@ -106,7 +106,8 @@ const validData: Record<DndCustomContentKind, Record<string, unknown>> = {
     effects: [{ name: "Hindered", description: "The affected creature loses 5 feet of Speed." }],
     stacking: "refresh",
     defaultDuration: "Until the end of the source creature's next turn"
-  }
+  },
+  rule: { description: "Each day aboard costs one ration for every five sailors.", topic: "Sailing" }
 };
 
 describe("D&D custom content builders", () => {

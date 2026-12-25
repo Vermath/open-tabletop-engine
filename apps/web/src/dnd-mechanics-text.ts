@@ -7,7 +7,11 @@ const object = (value: unknown): Fields => value && typeof value === "object" &&
 const words = (value: unknown) => typeof value === "string" ? value : "";
 const list = (value: unknown) => Array.isArray(value) ? value.filter((row): row is string => typeof row === "string").join(", ") : "";
 const rows = (value: unknown) => Array.isArray(value) ? value.map(object) : [];
+const capital = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
 const resource = (value: unknown) => words(value).replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
+
+/** Dice the way a person would say them. */
+export const diceText = (value: unknown) => words(value).replace("+@spellcasting", " + spellcasting modifier");
 
 const zoneTimes: Record<string, string> = { entry: "when a creature enters", start: "at the start of its turn", end: "at the end of its turn" };
 const timings: Record<string, string> = { action: "Action", bonus: "Bonus action", reaction: "Reaction" };
@@ -16,12 +20,12 @@ const timings: Record<string, string> = { action: "Action", bonus: "Bonus action
 export function mechanicLines(data: Fields): string[] {
   const { areaEffect, zone, resourceCost, resourceGain, creature } = data;
   const area = object(areaEffect), lasting = object(zone), cost = object(resourceCost), gain = object(resourceGain), called = object(creature);
-  const grown = rows(data.levelScaling).map((row) => row.formula + " at level " + row.level).join(", ");
+  const grown = rows(data.levelScaling).map((row) => diceText(row.formula) + " at level " + row.level).join(", ");
   return [
     areaEffect && area.sizeFt + "-foot " + area.shape + (data.affects === "allies" ? ", allies only" : data.affects === "enemies" ? ", enemies only" : ""),
     data.targetCount && "Up to " + data.targetCount + (data.targetCount === 1 ? " target" : " targets") + (data.targetsPerSlot ? ", " + data.targetsPerSlot + " more for each higher slot level" : ""),
-    data.secondaryDamageFormula && "Also " + data.secondaryDamageFormula + " " + data.secondaryDamageType + " damage",
-    data.upcastFormula && "+" + data.upcastFormula + " for each higher slot level",
+    data.secondaryDamageFormula && "Also " + diceText(data.secondaryDamageFormula) + " " + data.secondaryDamageType + " damage",
+    data.upcastFormula && "+" + diceText(data.upcastFormula) + " for each higher slot level",
     grown && "Grows to " + grown,
     data.temporaryHitPoints && "Gives temporary Hit Points",
     list(data.conditions) && "Target is " + list(data.conditions) + (data.conditionDuration ? " for " + data.conditionDuration : "") + (data.repeatSave ? ", with a new save each turn" : ""),
@@ -67,8 +71,8 @@ export function featureLines(row: Fields): string[] {
   const ability = object(row.ability);
   const uses = row.ability ? [
     [timings[words(ability.timing)], words(ability.range), words(ability.duration), ability.concentration && "Concentration"].filter(Boolean).join(" · "),
-    [ability.attackType && words(ability.attackType) + " attack", ability.saveAbility && words(ability.saveAbility) + " save" + (ability.saveSuccess === "half" ? " for half" : ""),
-      ability.damageFormula && ability.damageFormula + " " + ability.damageType, ability.healingFormula && ability.healingFormula + (ability.temporaryHitPoints ? "" : " healing")].filter(Boolean).join(" · "),
+    [ability.attackType && capital(words(ability.attackType)) + " attack", ability.saveAbility && capital(words(ability.saveAbility)) + " save" + (ability.saveSuccess === "half" ? " for half" : ""),
+      ability.damageFormula && diceText(ability.damageFormula) + " " + ability.damageType, ability.healingFormula && diceText(ability.healingFormula) + (ability.temporaryHitPoints ? "" : " healing")].filter(Boolean).join(" · "),
     ...mechanicLines(ability),
   ] : [];
   const passive = mechanicLines(object(row.passive)).map((line) => "Always · " + line);

@@ -388,4 +388,6 @@ Production AI is off until a server admin turns it on. The setup wizard asks on 
 
 You can set the policy with environment variables instead, and each one wins over the saved choice. To keep AI off, set `OTTE_AI_ENABLED=false`. To enable it, set `OTTE_AI_ENABLED=true` together with `OTTE_AI_CONTEXT_SCOPES=public` or `public,gm_private`, a bounded `OTTE_AI_RETENTION_DAYS`, and user-facing `OTTE_AI_PROVIDER_TRANSMISSION_DISCLOSURE`. Review each campaign policy in AI Studio; a legacy campaign without reviewed policy remains disabled in production.
 
+Reading a PDF book sends its text to the AI provider in many separate requests. `OTTE_BOOK_WORKERS` sets how many run at the same time for the whole server (default `6`, from `1` to `16`). `OTTE_BOOK_REASONING_EFFORT` overrides the effort, which is otherwise the highest the chosen model offers, up to `xhigh`. Lower either one if the account runs into its usage limits. The book's text stays in the server's database until the GM saves or removes the book, and is left out of campaign archives.
+
 Use the campaign privacy preview before pruning local AI operational history. Pruning is bounded and preserves proposals, AI memory/canon, and aggregate audit. It does not request or verify deletion by Codex app-server or any upstream model provider; follow the provider/account retention controls separately.

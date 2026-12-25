@@ -2,6 +2,7 @@ import { areaSpellSchemas } from "./area-spells.js";
 import { characterManagementSchemas } from "./character-management.js";
 import { characterPlanSchemas } from "./character-plans.js";
 import { rulebookSchemas } from "./rulebooks.js";
+import { bookReadingSchemas } from "./book-readings.js";
 import { characterPortabilitySchemas } from "./character-portability.js";
 import { combatZoneSchemas } from "./combat-zones.js";
 import { apiContractPolicy } from "./contract-policy.js";
@@ -32,6 +33,7 @@ export const identitySchemas = {
   ...characterPortabilitySchemas,
   ...characterPlanSchemas,
   ...rulebookSchemas,
+  ...bookReadingSchemas,
   ...characterManagementSchemas,
   ...detectionSchemas,
   ...diceFairnessSchemas,

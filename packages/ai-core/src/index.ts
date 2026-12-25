@@ -267,6 +267,8 @@ export interface AiProviderModel {
   description: string;
   /** The model the provider uses when nobody picks one. */
   isDefault: boolean;
+  /** How hard the model can think, when the provider says. */
+  efforts?: AiReasoningEffort[];
 }
 
 export interface AiProviderSignIn {

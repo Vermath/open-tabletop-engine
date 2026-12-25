@@ -58,6 +58,20 @@ A book holds a set of campaign entries on the server, so you can use them again 
 
 Books belong to the GM who saved them. Another GM of the same campaign can see a book that is on there and can turn it off. Players and assistant GMs can't open, add or change books. Campaign archives carry the entries, not the books.
 
+## Add a whole book from a PDF
+
+The server's AI can read a rulebook you own and build its classes, subclasses, species, backgrounds, feats, spells, items, monsters, conditions and other rules. The campaign needs AI turned on, and you need to be a GM there.
+
+1. Open **Compendium**, find **Books** and choose **Choose a PDF**. The PDF stays on your device. Only its text goes to the server and its AI account. A scanned book needs text recognition (OCR) first.
+2. Several AI workers first list what is in the book, then build the entries. This runs on the server, so you can keep playing or close the page. You can pause it. After a restart it goes on where it stopped.
+3. Every entry is tried in the rules engine and compared with the book's text. An entry that doesn't pass goes back to the AI for repair.
+4. Choose **Review**. Each entry says whether it works by itself, is partly by hand, needs a look, or didn't work. Leave out what you don't want, or have an entry built again.
+5. **Save** makes a book, turns it on in this campaign and removes the reading. Nothing reaches the campaign before that.
+
+The AI only fills in the same fields as the builders below. It never adds code. A rule that fits none of the existing pieces comes in as text for the table, and the entry says which part you run by hand.
+
+A PDF can have up to 1,500 pages. A big book makes hundreds of AI requests, which count toward the account's usage limits. When the account reaches a limit, the reading pauses and you can continue later.
+
 ## Privacy and changes
 
 The editor needs `campaign.update`. Character review and application also require `actor.read`, `actor.readPrivate` and either `actor.create` or `actor.update` for the chosen operation. Before granting anything, check that its source information, license link and manual notes are appropriate for people who can read the character. Campaign rules on the sheet are copies. Changing or removing a library original leaves existing copies intact.
@@ -88,3 +102,16 @@ All routes need `campaign.update` in the campaign. Changes need an `Idempotency-
 | `DELETE /api/v1/campaigns/:campaignId/dnd/rulebooks/:bookId?expectedUpdatedAt=` | Delete it from the server |
 | `POST /api/v1/campaigns/:campaignId/dnd/rulebooks/:bookId/campaign` | Turn it on or bring the campaign up to date |
 | `DELETE /api/v1/campaigns/:campaignId/dnd/rulebooks/:bookId/campaign?expectedUpdatedAt=` | Turn it off |
+
+### Reading a book
+
+All routes need `campaign.update` and `ai.proposeChanges` in the campaign. A reading belongs to the GM who started it. Changes need an `Idempotency-Key`.
+
+| Route | Purpose |
+| --- | --- |
+| `GET /api/v1/campaigns/:campaignId/dnd/book-readings` | List your readings and how far they are |
+| `POST /api/v1/campaigns/:campaignId/dnd/book-readings` | Start one with a `name` and the `pages` text |
+| `GET /api/v1/campaigns/:campaignId/dnd/book-readings/:readingId` | Get the entries to review |
+| `POST /api/v1/campaigns/:campaignId/dnd/book-readings/:readingId` | `pause`, `resume` or `retry`, optionally for some `entryIds` |
+| `DELETE /api/v1/campaigns/:campaignId/dnd/book-readings/:readingId` | Remove it with everything built from it |
+| `POST /api/v1/campaigns/:campaignId/dnd/book-readings/:readingId/book` | Save the entries as a book and turn it on |

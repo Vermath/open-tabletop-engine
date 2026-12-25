@@ -158,6 +158,8 @@ function validateKindData(
       return validateSubclass(data, errors, warnings);
     case "condition":
       return validateCondition(data, errors, warnings);
+    case "rule":
+      return validateRule(data, errors);
     default:
       return {};
   }
@@ -435,6 +437,15 @@ function validateSubclass(data: Record<string, unknown>, errors: DndCustomConten
     features,
     resources: resourcePools(data.resources, errors),
     spellcastingProgression: optionalEnum(data.spellcastingProgression, "data.spellcastingProgression", new Set(["none", "full", "half", "third", "pact"]), errors) ?? "none",
+    manualAdjudication: optionalText(data.manualAdjudication, "data.manualAdjudication", 2_000, errors)
+  };
+}
+
+/** Rules the table applies by hand, such as a book's travel or crafting rules. */
+function validateRule(data: Record<string, unknown>, errors: DndCustomContentIssue[]): Record<string, unknown> {
+  return {
+    description: boundedText(data.description, "data.description", 20_000, errors),
+    topic: optionalText(data.topic, "data.topic", 80, errors),
     manualAdjudication: optionalText(data.manualAdjudication, "data.manualAdjudication", 2_000, errors)
   };
 }

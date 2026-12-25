@@ -261,6 +261,52 @@ export const systemOperations: Record<string, Partial<OpenApiOperation>> = {
       "409": jsonResponse("The campaign changed after this review", schemaRef("ErrorResponse")),
     },
   },
+  "GET /api/v1/campaigns/{campaignId}/dnd/book-readings": {
+    responses: {
+      "200": jsonResponse("Books the AI is reading for this GM", { type: "object", additionalProperties: false, required: ["readings"], properties: { readings: { type: "array", items: schemaRef("BookReadingInfo") } } }),
+      "403": jsonResponse("Campaign update permission denied", schemaRef("ErrorResponse")),
+    },
+  },
+  "POST /api/v1/campaigns/{campaignId}/dnd/book-readings": {
+    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    requestBody: jsonRequestBody(schemaRef("BookReadingStart")),
+    responses: {
+      "202": jsonResponse("Started turning the text of a book into entries. The AI works in the background.", schemaRef("BookReadingInfo")),
+      "403": jsonResponse("Content or AI permission denied, or the campaign's AI settings rule it out", schemaRef("ErrorResponse")),
+      "409": jsonResponse("Too many books are waiting already", schemaRef("ErrorResponse")),
+    },
+  },
+  "GET /api/v1/campaigns/{campaignId}/dnd/book-readings/{readingId}": {
+    responses: {
+      "200": jsonResponse("Progress and every entry found so far", schemaRef("BookReadingDetails")),
+      "404": jsonResponse("Book not found", schemaRef("ErrorResponse")),
+    },
+  },
+  "POST /api/v1/campaigns/{campaignId}/dnd/book-readings/{readingId}": {
+    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    requestBody: jsonRequestBody(schemaRef("BookReadingCommand")),
+    responses: {
+      "200": jsonResponse("Paused, continued or tried again", schemaRef("BookReadingInfo")),
+      "404": jsonResponse("Book not found", schemaRef("ErrorResponse")),
+      "409": jsonResponse("That isn't possible at this point", schemaRef("ErrorResponse")),
+    },
+  },
+  "DELETE /api/v1/campaigns/{campaignId}/dnd/book-readings/{readingId}": {
+    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    responses: {
+      "200": jsonResponse("Stopped reading and removed the text and entries", deletedBook),
+      "404": jsonResponse("Book not found", schemaRef("ErrorResponse")),
+    },
+  },
+  "POST /api/v1/campaigns/{campaignId}/dnd/book-readings/{readingId}/book": {
+    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    requestBody: jsonRequestBody(schemaRef("BookReadingSave")),
+    responses: {
+      "201": jsonResponse("Saved the reviewed entries as a book and turned it on in this campaign. The text is removed.", schemaRef("RulebookCampaignReceipt")),
+      "404": jsonResponse("Book not found", schemaRef("ErrorResponse")),
+      "409": jsonResponse("The campaign changed, or the AI is still reading", schemaRef("ErrorResponse")),
+    },
+  },
   "GET /api/v1/campaigns/{campaignId}/dnd/custom-content": {
     responses: {
       "200": jsonResponse("Campaign D&D custom content editable by a GM or campaign editor", arrayOf(schemaRef("DndCustomContentResponse"))),

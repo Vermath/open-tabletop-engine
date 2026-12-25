@@ -55,7 +55,8 @@ export function defaultDndCustomContentDraft(kind: DndCustomContentKind): DndCus
       multiclassPrerequisiteMode: "all", multiclassPrerequisites: [], spellcastingProgression: "none",
     },
     subclass: { description: "", parentClass: "", selectionLevel: 3, spellcastingProgression: "none", features: [] },
-    condition: { description: "", effects: [], stacking: "manual" }
+    condition: { description: "", effects: [], stacking: "manual" },
+    rule: { description: "" }
   };
   return { ...common, data: dataByKind[kind] };
 }
@@ -173,7 +174,8 @@ const dataRules: Record<DndCustomContentKind, Record<string, Check>> = {
   condition: {
     stacking: choice(stackingRules), defaultDuration: maybeText, endSaveAbility: optional(choice(["", ...abilityNames])),
     effects: rows, description: builderText
-  }
+  },
+  rule: { topic: maybeText, description: builderText }
 };
 
 // Allow unfinished fields, but never accept server metadata or hidden inputs

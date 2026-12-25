@@ -682,7 +682,7 @@ describe("CodexAppServerWebSocketTransport", () => {
 
   it("lists the account's models and only uses a picked one while it is offered", async () => {
     const models = [
-      [{ model: "gpt-9-flagship", displayName: "GPT-9 Flagship", description: "Most capable.", hidden: false, isDefault: true }, { model: "internal", hidden: true }],
+      [{ model: "gpt-9-flagship", displayName: "GPT-9 Flagship", description: "Most capable.", hidden: false, isDefault: true, supportedReasoningEfforts: ["low", "xhigh", "beyond"].map((reasoningEffort) => ({ reasoningEffort, description: "" })) }, { model: "internal", hidden: true }],
       [{ model: "gpt-9-mini", displayName: "GPT-9 Mini", description: "Faster.", hidden: false, isDefault: false }]
     ];
     const sockets: FakeCodexSocket[] = [];
@@ -693,7 +693,7 @@ describe("CodexAppServerWebSocketTransport", () => {
       })
     });
     await expect(provider.listModels()).resolves.toEqual([
-      { id: "gpt-9-flagship", name: "GPT-9 Flagship", description: "Most capable.", isDefault: true },
+      { id: "gpt-9-flagship", name: "GPT-9 Flagship", description: "Most capable.", isDefault: true, efforts: ["low", "xhigh"] },
       { id: "gpt-9-mini", name: "GPT-9 Mini", description: "Faster.", isDefault: false }
     ]);
     const modelUsed = async (choice: { model?: string; preferredModel?: string }) => {

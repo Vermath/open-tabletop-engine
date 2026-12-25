@@ -90,3 +90,56 @@
   max-height: 260px;
   overflow-y: auto;
 }
+
+.book-readings,
+.book-review,
+.book-entry > div {
+  display: grid;
+  gap: 8px;
+}
+
+.book-readings {
+  padding-block-start: 8px;
+  border-block-start: 1px solid var(--line);
+}
+
+.book-readings p,
+.book-readings ul,
+.book-review p {
+  margin: 0;
+}
+
+.book-readings ul {
+  padding-inline-start: 1.25em;
+}
+
+.book-readings progress {
+  inline-size: 100%;
+  accent-color: var(--brass);
+}
+
+.book-file {
+  justify-self: start;
+  cursor: pointer;
+}
+
+.book-file input {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  opacity: 0;
+}
+
+.book-file:focus-within {
+  outline: 2px solid var(--brass);
+  outline-offset: 2px;
+}
+
+.book-entry-note {
+  color: var(--brass);
+}
+
+.book-entry-row {
+  display: grid;
+  gap: 4px;
+}

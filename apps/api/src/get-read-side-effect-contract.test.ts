@@ -60,7 +60,7 @@ describe("GET read-side-effect contract", () => {
   const byPath = new Map(getRoutes.map((route) => [route.path, route]));
 
   it("locks the audited GET inventory, including the delegated read audits", () => {
-    expect(getRoutes).toHaveLength(142);
+    expect(getRoutes).toHaveLength(144);
     expect(byPath.size).toBe(getRoutes.length);
     for (const { name, reads } of routeSources) {
       expect(getRoutes.filter((route) => route.sourceName === name), name).toHaveLength(reads);
