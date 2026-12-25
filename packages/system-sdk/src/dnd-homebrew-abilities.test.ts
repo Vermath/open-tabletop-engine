@@ -232,6 +232,15 @@ describe("book abilities", () => {
     expect(dnd5eSrdActionFormula(actor, [free], "spell-itm_a-damage", { spellSlotLevel: 5 })).toBe("2d6+4d6");
   });
 
+  it("keeps Disciple of Life for healing that spends a spell slot", () => {
+    const { actor } = start();
+    const cleric = { ...actor, data: { ...actor.data, class: "Cleric", level: 3, classes: [{ className: "Cleric", level: 3 }], subclass: "Life Domain" } };
+    const slot = ward("itm_a", cleric, { healingFormula: "2d8" });
+    const points = ward("itm_a", cleric, { healingFormula: "2d8", resourceCost: { resource: "mana", amount: 1 } });
+    expect(dnd5eSrdActionFormula(cleric, [slot], "spell-itm_a-healing", {})).toBe("2d8+3");
+    expect(dnd5eSrdActionFormula(cleric, [points], "spell-itm_a-healing", {})).toBe("2d8");
+  });
+
   it("fills the pool a feat brings when it is taken at a level", () => {
     const feat = entry("feat", "Runeblade", { category: "general", benefits: [{ name: "Runes", description: "Text" }], resources: [{ name: "Runes", maximum: [{ level: 1, max: 3 }], recovery: "long" }] });
     const { data: fresh } = planDndHomebrew(blank, [], { target: create, featsForAdvancement: true }, [crusader, feat]);

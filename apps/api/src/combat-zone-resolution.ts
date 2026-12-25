@@ -22,6 +22,8 @@ export function resolveContact(
   const { scene, combat, caster } = frame;
   const { campaignId, source } = zone;
   const sheets = areaSheets(store, campaignId);
+  const spell = source.kind === "spell" && zone.spell?.custom && caster
+    ? sheets.inventory.get(caster.id)?.find(row => row.id === source.itemId) : undefined;
   const targets: AreaSpellTarget[] = [];
   for (const hit of event.targets) {
     const actor = sheets.actors.get(hit.actorId);
@@ -37,8 +39,9 @@ export function resolveContact(
       targets.push({ ...hit, clear: 0, visible: false, saveFormula: "0" });
       continue;
     }
+    // An ability's area isn't a spell, so Magic Resistance doesn't help on a later turn either.
     const save = spellSave(store, actor, sheets.inventory.get(actor.id) ?? [], zone.ability,
-      zone.spell?.id ?? (source.kind === "moonbeam" ? "moonbeam" : undefined));
+      spell?.data.homebrewAbility ? undefined : zone.spell?.id ?? (source.kind === "moonbeam" ? "moonbeam" : undefined));
     targets.push({ ...hit, clear: 0, visible: false, saveFormula: save.formula,
       automaticFailure: !!save.metadata?.automaticFailure, evasion: hasEvasion(actor, zone) });
   }
@@ -62,8 +65,6 @@ export function resolveContact(
   if (cast) outcome.combat = applySpellCondition({ ...sheets, changed }, {
     impacts: outcome.impacts, condition: zone.condition!, cast, dc: zone.dc, combat, tracker: outcome.combat, now,
   });
-  const spell = source.kind === "spell" && zone.spell?.custom && caster
-    ? sheets.inventory.get(caster.id)?.find(row => row.id === source.itemId) : undefined;
   if (spell && caster && source.kind === "spell") outcome.combat = applyHomebrewAftermath({ ...sheets, changed }, {
     impacts: outcome.impacts, spell, casterId: caster.id, rollId: "spell-" + spell.id + (zone.formula === "0" ? "-effect" : "-damage"), dc: zone.dc,
     ...(spellZoneRule(zone.spell!)?.concentration && { startedAt: zone.sourceStamp }), combat, tracker: outcome.combat, now,

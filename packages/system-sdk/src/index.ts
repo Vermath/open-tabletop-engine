@@ -11124,7 +11124,8 @@ function genericFantasyHealingFormula(actor: Actor, item: Item, options: SystemA
   // requires a spell slot and actual HP restoration (SRD 5.2.1, p. 40).
   const dndSpell = actor.systemId === DND_5E_SRD_SYSTEM_ID && item.type === "spell";
   const slotless = dndSpell &&
-    (options.useFreeResource || options.ritualCast || booleanValue(data.atWill) || booleanValue(data.noSpellSlotRequired));
+    (options.useFreeResource || options.ritualCast || booleanValue(data.atWill) || booleanValue(data.noSpellSlotRequired) ||
+      (data.customContentKind === "spell" && Boolean(data.resourceCost)));
   const slotLevel = slotless ? spellLevel : spellActionSlotLevel(spellLevel, options.spellSlotLevel);
   const upcastFormula = stringValue(data.upcastFormula);
   let formula = spellLevel <= 0 || slotLevel <= spellLevel || !upcastFormula ? baseFormula : appendFormulaTerm(baseFormula, scaleDiceFormula(resolveGenericFantasyFormulaTokens(upcastFormula, actor, data), slotLevel - spellLevel));

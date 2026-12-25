@@ -140,6 +140,25 @@ describe("campaign spells on the map", () => {
     expect(effects(t.guard.actor)).toEqual([]);
   });
 
+  it("gives Magic Resistance against a lasting spell, but not a lasting ability", async () => {
+    const saves = async (feature: boolean) => {
+      const t = await fight();
+      t.guard.token.x = 150;
+      t.guard.actor.data.monster = { statBlock: { traits: [{ name: "Magic Resistance", description: "Advantage on saves against spells." }] } };
+      const item = spell(t, "Chilling Aura", {
+        level: 0, range: "Self", duration: "10 minutes", saveAbility: "wisdom", damageFormula: "1d6", damageType: "cold",
+        areaEffect: { shape: "emanation", sizeFt: 15 }, affects: "enemies", zone: { triggers: ["end"], followsCaster: true, waits: true },
+      });
+      if (feature) item.data.homebrewAbility = "campaign-item:chill:0";
+      await cast(t, item, 0);
+      while (!t.zone().pending.length) await t.advance();
+      await t.area({ action: "review", triggerId: t.zone().pending[0]!.id, rulings: {} });
+      return t.zone().pending[0]!.dice!.map(({ roll }) => roll.formula).filter((formula) => formula.includes("d20"));
+    };
+    expect(await saves(false)).toEqual([expect.stringMatching(/^2d20kh1/)]);
+    expect(await saves(true)).toEqual([expect.stringMatching(/^1d20/)]);
+  });
+
   it("reaches the caster when an aura helps their own side", async () => {
     const t = await fight();
     const item = spell(t, "Mending Tide", {
