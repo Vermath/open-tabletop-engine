@@ -40,6 +40,7 @@ api_address=$("${compose[@]}" port api 4000)
 web_address=$("${compose[@]}" port web 80)
 node --input-type=module - "$api_address" "$web_address" <<'JS'
 import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
 
 const [api, web] = process.argv.slice(2).map((address) => new URL("http://" + address));
 async function get(base, path) {
@@ -58,6 +59,14 @@ const entry = html.match(/<script\b[^>]*\bsrc="([^"]+)"/i);
 assert.ok(entry, "Packaged frontend must serve a script entry point");
 const script = await get(web, entry[1]);
 assert.match(script.headers.get("content-type") ?? "", /javascript/);
+// Check copied public assets as well as the generated JS. A fallback HTML
+// page can also return 200 when a manifest or icon is missing.
+for (const file of readdirSync("apps/web/public", { withFileTypes: true })) {
+  if (!file.isFile() || file.name.startsWith(".")) continue;
+  const asset = await get(web, "/" + encodeURIComponent(file.name));
+  const bytes = Buffer.from(await asset.arrayBuffer());
+  assert.ok(bytes.equals(readFileSync("apps/web/public/" + file.name)), file.name);
+}
 console.log("Packaged frontend, API and proxy passed");
 JS
 "${compose[@]}" run --rm --no-deps -T -e OTTE_WORKER_LEASE_POLL=false -e OTTE_WORKER_LEASE_ONCE=true worker |
