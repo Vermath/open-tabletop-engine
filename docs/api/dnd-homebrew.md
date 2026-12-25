@@ -45,6 +45,19 @@ A builder entry is plain data made of the pieces below. There are no scripts, li
 
 Areas go through the same map review as bundled spells, and creatures through the same placement review. An undo of an attack also undoes what the character’s own triggers added to it. The game master sees each trigger in the table rule history and can undo it there.
 
+## Keep content in a book
+
+A book holds a set of campaign entries on the server, so you can use them again without rebuilding them. Open **Compendium** and find **Books** at the top of the campaign builders.
+
+- **Save entries as a book** copies the entries you choose.
+- **Turn on** adds the book's entries to the campaign you have open. You can use the same book in as many campaigns as you like.
+- **Update** appears when the book has changed. Entries you edited or deleted in this campaign stay the way you left them.
+- **Save changes to book** puts your edits from this campaign into the book, so other campaigns can update.
+- **Turn off** takes the entries out of the campaign. Characters keep what they already have.
+- **Delete** removes the book from the server. Campaigns that use it keep their entries.
+
+Books belong to the GM who saved them. Another GM of the same campaign can see a book that is on there and can turn it off. Players and assistant GMs can't open, add or change books. Campaign archives carry the entries, not the books.
+
 ## Privacy and changes
 
 The editor needs `campaign.update`. Character review and application also require `actor.read`, `actor.readPrivate` and either `actor.create` or `actor.update` for the chosen operation. Before granting anything, check that its source information, license link and manual notes are appropriate for people who can read the character. Campaign rules on the sheet are copies. Changing or removing a library original leaves existing copies intact.
@@ -61,3 +74,17 @@ Under `/api/v1/campaigns/{campaignId}/dnd/custom-content`, get the editor's entr
 | `mode: "grant"` | Character | `actorId` |
 
 Pass `size` if needed and `featsForAdvancement: true` to offer eligible General feats later. Send the same input plus the returned `reviewHash` to `POST characters/apply` with an `Idempotency-Key`. Retry an uncertain response with that exact request and key. On a conflict, reload, review the current choices and use a new key. The typed client methods are `previewDndHomebrew` and `applyDndHomebrew`.
+
+### Books
+
+All routes need `campaign.update` in the campaign. Changes need an `Idempotency-Key`.
+
+| Route | Purpose |
+| --- | --- |
+| `GET /api/v1/campaigns/:campaignId/dnd/rulebooks` | List your books and the books that are on here |
+| `POST /api/v1/campaigns/:campaignId/dnd/rulebooks` | Save entries from this campaign as a book |
+| `GET /api/v1/campaigns/:campaignId/dnd/rulebooks/:bookId` | Read a book with its entries |
+| `PATCH /api/v1/campaigns/:campaignId/dnd/rulebooks/:bookId` | Rename it, add entries or save this campaign's edits |
+| `DELETE /api/v1/campaigns/:campaignId/dnd/rulebooks/:bookId?expectedUpdatedAt=` | Delete it from the server |
+| `POST /api/v1/campaigns/:campaignId/dnd/rulebooks/:bookId/campaign` | Turn it on or bring the campaign up to date |
+| `DELETE /api/v1/campaigns/:campaignId/dnd/rulebooks/:bookId/campaign?expectedUpdatedAt=` | Turn it off |

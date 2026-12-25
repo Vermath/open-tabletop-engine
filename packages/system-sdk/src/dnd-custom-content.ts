@@ -669,9 +669,13 @@ function optionalAbility(value: unknown, path: string, errors: DndCustomContentI
   return optionalEnum(value, path, allowedAbilities, errors);
 }
 
+// The same terms the dice roller reads: dice, numbers and references to a sheet.
+const formulaTerm = "(?:\\d*d(?:\\d+|%)[a-z0-9!]*|\\d+|@[a-z][\\w.]*)";
+const rollable = new RegExp("^[+-]?" + formulaTerm + "(?:[+-]" + formulaTerm + ")*$", "i");
+
 function optionalFormula(value: unknown, path: string, errors: DndCustomContentIssue[]): string | undefined {
   const formula = optionalText(value, path, 160, errors);
   if (!formula) return undefined;
-  if (!/^[0-9dD+\-*/() @._a-zA-Z]+$/.test(formula)) errors.push({ path, code: "invalid_formula", message: `${path} contains unsupported formula characters.` });
+  if (!rollable.test(formula.replace(/\s+/g, ""))) errors.push({ path, code: "invalid_formula", message: `${path} must be dice and numbers, like 2d6+3.` });
   return formula;
 }

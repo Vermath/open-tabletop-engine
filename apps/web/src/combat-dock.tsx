@@ -52,7 +52,7 @@ type Run = (work: () => Promise<unknown>) => void;
 /** Everything a turn needs, under the map: who to hit, how far to walk, and End turn. */
 export default function CombatDock({ zones, ...rest }: CombatDockProps) {
   // Measure the same ground as the host does, or it turns the move down.
-  const ground = useMemo(() => walkedScene(rest.scene, zones), [rest.scene, zones]);
+  const ground = useMemo(() => walkedScene(rest.scene, zones, rest.tokens), [rest.scene, zones, rest.tokens]);
   const props = { ...rest, scene: ground };
   const { combat, scene, tokens, actors, permissions, userId } = props;
   const [busy, setBusy] = useState(false);

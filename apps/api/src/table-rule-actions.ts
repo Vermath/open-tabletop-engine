@@ -62,9 +62,11 @@ export function dispatchAreaImpact(runtime: RuleRuntime, input: Omit<RuleAction,
   impacts: readonly { actorId: string; damage: number }[];
   strikes?: readonly { actorId: string; outcome: "hit" | "miss" | "critical-hit" | "shielded" | "immune" | "skipped" }[];
   cast?: boolean;
+  /** A class ability shaped like a spell. */
+  ability?: boolean;
 }, preceding: RuleAction[] = []) {
   const events = [...preceding];
-  const { impacts, strikes, cast, ...action } = input;
+  const { impacts, strikes, cast, ability, ...action } = input;
   // A creature can be hit by several rays, missed by another, and immune to
   // the resulting damage. Bind it once for each applicable trigger.
   const attempts = (strikes ?? []).filter((row) => row.outcome !== "skipped");
@@ -75,7 +77,7 @@ export function dispatchAreaImpact(runtime: RuleRuntime, input: Omit<RuleAction,
     });
   };
   if (cast) {
-    events.push({ ...action, targetActorIds, event: "spellCast" });
+    if (!ability) events.push({ ...action, targetActorIds, event: "spellCast" });
     send("hit", attempts.filter((row) => row.outcome === "hit" || row.outcome === "critical-hit"));
     send("criticalHit", attempts.filter((row) => row.outcome === "critical-hit"));
     send("attackMiss", attempts.filter((row) => row.outcome === "miss" || row.outcome === "shielded"));
@@ -117,7 +119,8 @@ export function dispatchResolvedAction(runtime: RuleRuntime, { source, eventId, 
     if (criticals.length) emit("criticalHit", criticals, label + " critical hit");
     if (misses.length) emit("attackMiss", misses, label + " missed");
   }
-  if (item?.type === "spell" && !["follow-up", "on-hit"].includes(String(metadata.activation))) emit("spellCast", targetActorIds);
+  // A class ability runs like a spell, but using it isn't casting one.
+  if (item?.type === "spell" && !item.data.homebrewAbility && !["follow-up", "on-hit"].includes(String(metadata.activation))) emit("spellCast", targetActorIds);
   // Temporary HP can absorb real damage. Healing amounts, however, include
   // overhealing and temporary HP grants, so only count actual HP gained.
   const damaged = effects.filter(row => row.type === "damage" && (row.amount ?? 0) > 0);

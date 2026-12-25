@@ -441,6 +441,11 @@ export const routes = {
     const suffix = params.toString();
     return suffix ? `${path}?${suffix}` : path;
   },
+  dndRulebooks: (campaignId: string) => `/api/v1/campaigns/${pathPart(campaignId)}/dnd/rulebooks`,
+  dndRulebook: (campaignId: string, bookId: string) =>
+    `/api/v1/campaigns/${pathPart(campaignId)}/dnd/rulebooks/${pathPart(bookId)}`,
+  dndRulebookCampaign: (campaignId: string, bookId: string) =>
+    `/api/v1/campaigns/${pathPart(campaignId)}/dnd/rulebooks/${pathPart(bookId)}/campaign`,
   dndCustomContent: (campaignId: string) =>
     `/api/v1/campaigns/${pathPart(campaignId)}/dnd/custom-content`,
   dndHomebrewPreview: (campaignId: string) =>

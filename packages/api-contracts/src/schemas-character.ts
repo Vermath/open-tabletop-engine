@@ -1714,6 +1714,10 @@ export const characterSchemas = {
       item: schemaRef("Item"),
       entry: schemaRef("CompendiumCatalogEntry"),
       draft: schemaRef("DndCustomContentDraft"),
+      book: {
+        type: "object", additionalProperties: false, required: ["id", "name", "edited"], description: "The saved book this entry came from",
+        properties: { id: stringSchema, name: stringSchema, edited: { type: "boolean" } },
+      },
       warnings: arrayOf(schemaRef("DndCustomContentIssue")),
       campaignUpdatedAt: { type: "string", format: "date-time" },
     },

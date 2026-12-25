@@ -305,21 +305,27 @@ export function sweptByZone(
 
 type ShownZone = { id: string; sceneId: string; point?: VisionPoint; spell?: CombatZoneSpell };
 
-/** The map as walkers find it, with webs and ice in the way. */
-export function walkedScene<S extends MapGrid & { difficultTerrain?: DifficultTerrainRegion[] }>(scene: S, zones: readonly ShownZone[] = []): S {
-  const slow = zoneTerrain(scene, zones);
+/** The map as walkers find it, with webs, ice and auras in the way. */
+export function walkedScene<S extends MapGrid & { difficultTerrain?: DifficultTerrainRegion[] }>(scene: S, zones: readonly ShownZone[] = [], tokens: readonly Token[] = []): S {
+  const slow = zoneTerrain(scene, zones, tokens);
   return slow.length ? { ...scene, difficultTerrain: [...scene.difficultTerrain ?? [], ...slow] } : scene;
 }
 
-/** Webs and ice slow walkers down. Movement measures them like painted terrain. */
-export function zoneTerrain(scene: MapGrid, zones: readonly ShownZone[]): DifficultTerrainRegion[] {
+/** Ground that moves along with a piece never slows that piece. */
+export interface ZoneTerrain extends DifficultTerrainRegion { followsTokenId?: string }
+
+/** Webs and ice slow walkers down. Movement measures them like painted terrain.
+ * An area that follows someone lies around the piece in `tokens`. */
+export function zoneTerrain(scene: MapGrid, zones: readonly ShownZone[], tokens: readonly Token[] = []): ZoneTerrain[] {
   return zones.flatMap(({ id, sceneId, point, spell }) => {
     if (sceneId !== scene.id || !point || !spell || !spellZoneRule(spell)?.terrain) return [];
-    const shape = spellZoneRegion(scene, spell, point)?.shape;
+    const anchor = spell.anchorTokenId ? tokens.find((token) => token.id === spell.anchorTokenId && token.sceneId === scene.id) : undefined;
+    if (spell.anchorTokenId && !anchor) return [];
+    const shape = spellZoneRegion(scene, spell, anchor ? tokenCenter(anchor) : point, anchor)?.shape;
     if (shape?.kind !== "circle" && shape?.kind !== "polygon") return [];
     const points = shape.kind === "polygon" ? shape.points : Array.from({ length: 48 }, (_, i) => ({
       x: shape.center.x + shape.radius * Math.cos(i * Math.PI / 24), y: shape.center.y + shape.radius * Math.sin(i * Math.PI / 24),
     }));
-    return [{ id, sceneId, label: spell.id, points, createdByUserId: "", createdAt: "", updatedAt: "" }];
+    return [{ id, sceneId, label: spell.id, points, createdByUserId: "", createdAt: "", updatedAt: "", ...(anchor && { followsTokenId: anchor.id }) }];
   });
 }

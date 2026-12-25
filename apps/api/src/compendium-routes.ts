@@ -19,6 +19,7 @@ import { createId, type Item } from "@open-tabletop/core";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { findRegisteredSystem } from "./registries.js";
 import { requireContentEditor, createContentItem } from "./dnd-content-items.js";
+import { editedStamp, markRemoved } from "./rulebook-stamp.js";
 import type { StateStore } from "./store.js";
 import type { AuthenticatedCampaignRoutes, ContentRouteDependencies } from "./campaign-route-types.js";
 
@@ -172,7 +173,7 @@ export function registerCustomContentRoutes(app: FastifyInstance, dependencies: 
       const changedAt = nextRevisionTimestamp(item.updatedAt);
       item.type = result.entry.type;
       item.name = result.entry.name;
-      item.data = { ...cloneRecord(result.entry.data), compendiumProvenance: cloneCompendiumProvenance(result.entry.provenance) };
+      item.data = { ...cloneRecord(result.entry.data), compendiumProvenance: cloneCompendiumProvenance(result.entry.provenance), ...editedStamp(item) };
       item.updatedAt = changedAt;
       const campaign = advanceCampaignAggregateRevision(store, item.campaignId);
       saveCampaignRecord(dependencies, userId, item, {
@@ -198,7 +199,8 @@ export function registerCustomContentRoutes(app: FastifyInstance, dependencies: 
     const reviewed = reviewedCustomItem(store, reply, request.params, request.body?.expectedUpdatedAt ?? request.query.expectedUpdatedAt, "delete");
     if ("response" in reviewed) return reviewed.response;
     const { item, index } = reviewed;
-    store.state.items.splice(index, 1);
+    if (markRemoved(item)) item.updatedAt = nextRevisionTimestamp(item.updatedAt);
+    else store.state.items.splice(index, 1);
     const campaign = advanceCampaignAggregateRevision(store, item.campaignId);
     saveCampaignRecord(dependencies, userId, item, {
       action: "dnd.customContent.delete",

@@ -27,6 +27,8 @@ export function emptyState(): EngineState {
     actors: [],
     calculationOverrides: [],
     characterPlans: [],
+    rulebooks: [],
+    rulebookEntries: [],
     characterTransfers: [],
     items: [],
     dndRulesMutations: [],
@@ -347,6 +349,9 @@ export function makeArchive(state: EngineState, campaignId: string): CampaignArc
     calculationOverrides: state.calculationOverrides.filter((item) => item.campaignId === campaignId),
     // Active proposals and private feedback stay with their original seats.
     characterPlans: [],
+    // A saved book stays on its server. The entries a campaign uses are library items.
+    rulebooks: [],
+    rulebookEntries: [],
     characterTransfers: state.characterTransfers.filter((item) => item.campaignId === campaignId),
     items: state.items.filter((item) => item.campaignId === campaignId),
     dndRulesMutations: state.dndRulesMutations.filter((item) => item.campaignId === campaignId),

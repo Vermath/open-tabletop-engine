@@ -131,7 +131,7 @@ export function dndCastFields(data: Fields): Fields {
     ...(temporaryHitPoints && { healing: "temporaryHitPoints" }),
     ...(conditions && {
       condition: title(conditions[0]!), ...(conditions.length > 1 && { additionalConditions: conditions.slice(1).map(title) }),
-      ...(conditionDuration && { conditionDuration }), ...(repeatSave && { repeatSave: "end of each target turn" }),
+      ...(conditionDuration && { conditionDuration }), ...(repeatSave && { repeatSave: "end of each turn" }),
     }),
     ...(controlledCreature && { controlledCreature }),
     ...(conditionsEnded && { conditionsEnded: conditionsEnded.map(title) }),

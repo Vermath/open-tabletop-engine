@@ -25,6 +25,15 @@ function spell(t: Fight, name: string, data: Record<string, unknown>) {
   if (!draft.ok) throw new Error(JSON.stringify(draft.errors));
   return own(t, name, { ...dndHomebrewEquipmentData(draft.entry, t.caster), compendiumId: id });
 }
+/** A pinned feat that reacts to its owner. */
+function featWith(name: string, triggers: object[]) {
+  const draft = buildDndCustomContent({
+    id: "campaign-item:" + name.toLowerCase(), kind: "feat", name, summary: "From a book.", sourceName: "Test book", sourceVersion: "1", contentVersion: "1",
+    license: { usage: "private_home_game", name: "Private" }, data: { description: "Text", category: "origin", benefits: triggers.map((trigger, index) => ({ name: ["Spellblade", "Busy"][index], description: "Text", triggers: [trigger] })) },
+  });
+  if (!draft.ok) throw new Error(JSON.stringify(draft.errors));
+  return draft.entry;
+}
 const cast = (t: Fight, item: Item, slot: number, point = { x: 525, y: 325 }, user = player) => t.success(user, { action: "aim", aim: { ...t.aim(slot, item), point } });
 
 describe("campaign spells on the map", () => {
@@ -148,7 +157,14 @@ describe("campaign spells on the map", () => {
     await cast(t, shout, 0);
     const pending = await t.pending();
     expect(pending.review?.counters).toEqual([]);
+    const watch = (event: "spellCast" | "actionUsed") => ({ event, program: { target: "source", limit: "none", predicates: [], steps: [{ kind: "resource", resource: "focus", delta: 1 }] } });
+    t.caster.data.dnd5eHomebrew = [featWith("Watcher", [watch("spellCast"), watch("actionUsed")])];
+    t.caster.data.feats = ["Watcher"];
+    Object.assign(t.caster.data.resources as object, { focus: { current: 0, max: 5, recovery: "none", label: "Focus" } });
     await t.success(gm, roll(pending, {}, true));
+    // Shouting is an action, but it isn't casting a spell.
+    expect(t.state.tableRules[0]!.history.map((row) => row.name)).toEqual(["Busy"]);
+    expect(t.caster.data.resources).toMatchObject({ focus: { current: 1 } });
     expect(t.caster.data.resources).toMatchObject({ fury: { current: 2 } });
     expect(effects(t.guard.actor)).toMatchObject([{ kind: "spellBoost", customBoost: { attackDie: "-1d4" } }]);
     await t.advance(); await t.advance();

@@ -151,6 +151,12 @@ const SPECIALIZED_ROUTE_EVIDENCE: ReadonlyArray<{ pattern: RegExp; helper?: stri
     evidence: ["idempotency-key", "requireExpectedRevision"]
   },
   {
+    // One helper checks the seat and the key, and each handler compares the book's or the campaign's revision.
+    pattern: /^(?:POST|PATCH|DELETE) \/api\/v1\/campaigns\/:campaignId\/dnd\/rulebooks(?:\/|$)/,
+    helper: "bookEditor",
+    evidence: ["requireContentEditor", "idempotency-key", "requireExpectedRevision", "sameCampaign", "sameBook"]
+  },
+  {
     // A picture touches nothing the rules use, so damage taken meanwhile never blocks it. The last picture wins.
     pattern: /^(?:POST|PUT) \/api\/v1\/actors\/:actorId\/art$/,
     helper: "artist",
@@ -258,7 +264,7 @@ describe("non-AI mutation route contract", () => {
   const centralDescriptors = extractCentralGuardDescriptors(readFileSync(new URL("./request-durability.ts", import.meta.url), "utf8"));
 
   it("keeps the current mutation inventory explicit and classified", () => {
-    expect(routes).toHaveLength(305);
+    expect(routes).toHaveLength(310);
     for (const { name, mutations } of routeSources) {
       expect(routes.filter((route) => route.sourceName === name), name).toHaveLength(mutations);
     }

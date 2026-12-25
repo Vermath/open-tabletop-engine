@@ -137,3 +137,67 @@ test("a GM builds an ability that spends a resource and a feature that builds it
     await campaign.remove();
   }
 });
+
+test("a GM saves a book in one campaign, turns it on in another and brings it up to date", async ({ page: gm }) => {
+  test.setTimeout(120_000);
+  const title = "Library " + randomUUID().slice(0, 8);
+  const home = await temporaryChat(gm, title);
+  const away = await temporaryChat(gm, title + " away");
+  const open = async (campaign: typeof home, name: string) => {
+    await gm.goto(campaign.live);
+    await expectCurrentCampaign(gm, name);
+    await selectInspectorPanel(gm, "Compendium");
+  };
+  try {
+    await gm.setViewportSize({ width: 1500, height: 960 });
+    await open(home, title);
+    const builder = gm.locator("section.dnd-custom-content");
+    const form = builder.locator("form.custom-content-form");
+    const books = builder.getByRole("region", { name: "Books" });
+    for (const [kind, name] of [["class", "Lockkeeper"], ["spell", "River stone"]] as const) {
+      await form.getByRole("combobox", { name: "Content type" }).selectOption(kind);
+      await form.getByRole("button", { name: "Try example · " + name }).click();
+      await form.getByRole("button", { name: "Preview", exact: true }).click();
+      await form.getByRole("button", { name: "Create reviewed content" }).click();
+      await form.getByRole("button", { name: "New", exact: true }).click();
+    }
+    await books.getByRole("button", { name: "Save entries as a book" }).click();
+    await books.getByRole("textbox", { name: "Book name" }).fill(title);
+    await books.getByRole("button", { name: "Save book" }).click();
+    const book = books.getByRole("listitem", { name: title });
+    await expect(book).toContainText("1 class, 1 spell");
+    await expect(book).toContainText("On in this campaign");
+
+    await open(away, title + " away");
+    await expect(book).toContainText("Off in this campaign");
+    await book.getByRole("button", { name: "Turn on" }).click();
+    await expect(book).toContainText("On in this campaign");
+    const entries = builder.getByRole("list", { name: "Campaign custom content" });
+    await expect(entries.getByRole("listitem")).toHaveCount(2);
+
+    // Change the spell here, keep it in the book, then update the first table.
+    await entries.getByRole("listitem").filter({ hasText: "River stone" }).getByRole("button", { name: "Edit" }).click();
+    await form.getByRole("textbox", { name: "Damage formula" }).fill("5d6");
+    await form.getByRole("button", { name: "Preview", exact: true }).click();
+    await form.getByRole("button", { name: "Save reviewed update" }).click();
+    await expect(book).toContainText("1 changed here");
+    await book.getByRole("button", { name: "Save changes to book" }).click();
+    await expect(book).not.toContainText("changed here");
+    await open(home, title);
+    await book.getByRole("button", { name: "Update", exact: true }).click();
+    await expect(book.getByRole("button", { name: "Update", exact: true })).toHaveCount(0);
+    await entries.getByRole("listitem").filter({ hasText: "River stone" }).getByRole("button", { name: "Edit" }).click();
+    await expect(form.getByRole("textbox", { name: "Damage formula" })).toHaveValue("5d6");
+
+    await book.getByRole("button", { name: "Turn off" }).click();
+    await book.getByRole("group", { name: "Confirm for " + title }).getByRole("button", { name: "Turn off" }).click();
+    await expect(book).toContainText("Off in this campaign");
+    await expect(entries).toHaveCount(0);
+    await book.getByRole("button", { name: "Delete" }).click();
+    await book.getByRole("button", { name: "Delete book" }).click();
+    await expect(book).toHaveCount(0);
+  } finally {
+    await home.remove();
+    await away.remove();
+  }
+});

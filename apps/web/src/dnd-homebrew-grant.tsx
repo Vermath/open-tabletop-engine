@@ -29,6 +29,9 @@ type Props = {
 };
 type Review = { request: DndHomebrewInput; preview: DndHomebrewPreview; key: string };
 
+const matchesSearch = (row: DndCustomContentRecord, search: string) =>
+  (row.entry.name + " " + row.entry.type + " " + (row.book?.name ?? "")).toLowerCase().includes(search.trim().toLowerCase());
+
 export function characterWorkshopAllowed(seat?: CampaignMemberInfo) {
   return !!seat?.active && seat.permissions.includes("campaign.read") && seat.permissions.includes("campaign.update") && seat.permissions.includes("actor.read") &&
     seat.permissions.includes("actor.readPrivate") && (seat.permissions.includes("actor.create") || seat.permissions.includes("actor.update"));
@@ -42,6 +45,7 @@ export function DndHomebrewGrant({ campaignId, campaignUpdatedAt, records, seat,
   const [pending, setPending] = useState<"confirm" | "review">();
   const [message, setMessage] = useState("");
   const [discard, setDiscard] = useState(false);
+  const [search, setSearch] = useState("");
   const live = useRef(true);
   const confirmation = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -162,7 +166,9 @@ export function DndHomebrewGrant({ campaignId, campaignUpdatedAt, records, seat,
         <legend>Campaign entries · {draft.selected.length} of 24</legend>
         <small>The sheet keeps a copy. Editing or deleting the library original leaves that character’s rules intact.</small>
         {ready && !selected.choices.length && <p>Create a class, subclass, species, background, feat, spell or item in Campaign builders first.</p>}
-        {assemblyKinds.map((kind) => selected.choices.filter((row) => row.entry.type === kind).map((row) => {
+        {selected.choices.length > 20 && <label className="compact-field"><span>Find an entry</span>
+          <input type="search" value={search} placeholder={"Search " + selected.choices.length + " entries"} onChange={({ target }) => setSearch(target.value)} /></label>}
+        {assemblyKinds.map((kind) => selected.choices.filter((row) => row.entry.type === kind && (draft.selected.includes(row.item.id) || matchesSearch(row, search))).map((row) => {
           const checked = draft.selected.includes(row.item.id);
           const disable = !checked && (draft.selected.length >= 24 ||
             (["class", "species", "background"].includes(kind) && selected.selected.some((item) => item.entry.type === kind)));

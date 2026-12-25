@@ -4128,6 +4128,8 @@ export interface EngineState {
   actors: Actor[];
   calculationOverrides: CalculationOverride[];
   characterPlans: StoredCharacterPlan[];
+  rulebooks: import("./rulebooks.js").StoredRulebook[];
+  rulebookEntries: import("./rulebooks.js").StoredRulebookEntry[];
   characterTransfers: CharacterTransfer[];
   items: Item[];
   dndRulesMutations: DndRulesMutation[];

@@ -2,10 +2,11 @@ import type { Actor, DndHomebrewInput, Item } from "@open-tabletop/api-contracts
 import { dndSpellEffects } from "@open-tabletop/api-contracts/dnd-spell-effects";
 import { describe, expect, it } from "vitest";
 import {
-  applyDnd5eSrdAdvancement, applyDnd5eSrdRest, buildDndCustomContent, dnd5eSrdQuickRolls, dndHomebrewEquipmentData, missingHomebrewAbilities, planDndHomebrew,
+  applyDnd5eSrdAdvancement, applyDnd5eSrdFeat, applyDnd5eSrdRest, buildDndCustomContent, dnd5eSrdActionFormula, dnd5eSrdQuickRolls, dndHomebrewEquipmentData, missingHomebrewAbilities, planDndHomebrew,
   resolveDnd5eSrdAction, useDnd5eSrdAction, type DndCustomContentKind,
 } from "./index.js";
 import { DND_5E_SRD_RAGE_EFFECT_KIND, DND_5E_SRD_RAGE_EFFECT_VERSION, dnd5eSrdRageActionBlock } from "./dnd-rage-lifecycle.js";
+import { advanceDnd5eSrdEffectLifecycle } from "./dnd-effect-lifecycle.js";
 import { DND_5E_SRD_RAGE_ROLL_ID } from "./dnd-roll-identifiers.js";
 import { timestampedFixture } from "./test-fixtures.js";
 
@@ -154,6 +155,53 @@ describe("book abilities", () => {
     const { actor } = start();
     const after = landed(castOn(actor, ward("itm_a", actor, { vulnerability: ["fire"] }), foe(), "2026-01-01T00:00:00.000Z"));
     expect(after.rulesEngine).toMatchObject({ activeEffects: [{ vulnerability: ["fire"] }] });
+  });
+
+  const battle = (round: number, ...ids: string[]) => timestampedFixture({
+    id: "battle", campaignId: "camp", active: true, turnIndex: 0, round,
+    combatants: ids.map((id) => ({ id: "turn-" + id, tokenId: "token-" + id, actorId: id, name: id, initiative: 10, defeated: false })),
+  });
+
+  it("asks for the repeat save at the end of each of the target's turns", () => {
+    const { actor, items } = start();
+    const roll = dnd5eSrdQuickRolls(actor, items).find((row) => row.id === rollFor(items, "Hammer of Justice", "damage"))!;
+    const result = resolveDnd5eSrdAction({
+      actor, items, roll, targets: [{ actor: foe(), items: [], rollTotal: 5, saveOutcome: "failure" }], now: "2026-01-01T00:00:00.000Z",
+      combat: battle(1, actor.id, "foe"), options: { commit: true, applyEffect: true, consumeResources: true },
+    });
+    const effects = (result.actorUpdates.find((row) => row.actorId === "foe")!.after.rulesEngine as { activeEffects: unknown[] }).activeEffects;
+    expect(effects).toMatchObject([{ schedule: { timing: "end_turn", anchorActorId: "foe", repeatSave: { ability: "constitution", endsOn: "success" } } }]);
+  });
+
+  it("ends a timed resistance on its round", () => {
+    const { actor } = start();
+    const item = ward("itm_a", actor, { resistance: ["fire"] });
+    const data = landed(resolveDnd5eSrdAction({
+      actor, items: [item], roll: dnd5eSrdQuickRolls(actor, [item]).find((row) => row.id === "spell-itm_a-effect")!,
+      targets: [{ actor: foe(), items: [], rollTotal: 0 }], now: "2026-01-01T00:00:00.000Z", combat: battle(3, actor.id, "foe"), options: { commit: true, applyEffect: true },
+    }));
+    const [effect] = (data.rulesEngine as { activeEffects: Record<string, unknown>[] }).activeEffects;
+    expect(effect).toMatchObject({ resistance: ["fire"], expiresAtRound: 13 });
+    const updates = (round: number) => advanceDnd5eSrdEffectLifecycle([foe(data)], battle(round, actor.id, "foe"), { phase: "start_round" }).actorUpdates;
+    expect(updates(12)).toEqual([]);
+    expect(updates(13)).toHaveLength(1);
+  });
+
+  it("casts a spell bought with points at its own level, whatever slot is asked for", () => {
+    const { actor } = start();
+    const item = ward("itm_a", actor, { damageFormula: "2d6", damageType: "fire", upcastFormula: "1d6", resourceCost: { resource: "mana", amount: 1 } });
+    expect(dnd5eSrdActionFormula(actor, [item], "spell-itm_a-damage", { spellSlotLevel: 5 })).toBe("2d6");
+    const free = { ...item, data: { ...item.data, resourceCost: undefined } };
+    expect(dnd5eSrdActionFormula(actor, [free], "spell-itm_a-damage", { spellSlotLevel: 5 })).toBe("2d6+4d6");
+  });
+
+  it("fills the pool a feat brings when it is taken at a level", () => {
+    const feat = entry("feat", "Runeblade", { category: "general", benefits: [{ name: "Runes", description: "Text" }], resources: [{ name: "Runes", maximum: [{ level: 1, max: 3 }], recovery: "long" }] });
+    const { data: fresh } = planDndHomebrew(blank, [], { target: create, featsForAdvancement: true }, [crusader, feat]);
+    const hero = { ...blank, data: { ...fresh, level: 4, classes: [{ className: "Crusader", level: 4 }], resources: { ...fresh.resources as object, mana: { ...pool(fresh, "mana"), current: 1 } } } };
+    const data = applyDnd5eSrdFeat(hero, feat.id, { advancement: { nextClassLevel: 4, nextCharacterLevel: 4 } });
+    expect(pool(data, "runes")).toMatchObject({ current: 3, max: 3 });
+    expect(pool(data, "mana")).toMatchObject({ current: 1 });
   });
 
   it("lets a raging hero use abilities, but not one that needs concentration", () => {

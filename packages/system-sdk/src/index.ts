@@ -3688,9 +3688,10 @@ export function applyDnd5eSrdFeat(
     const hp = normalizePool(data.hp, 1);
     data.hp = { ...recordValue(data.hp), current: hp.current + hpMaximumBonus, max: hp.max + hpMaximumBonus };
   }
-  if (choices.advancement && (abilityChoices.charisma || abilityChoices.wisdom)) {
+  if (choices.advancement && (abilityChoices.charisma || abilityChoices.wisdom || Object.keys(homebrewResourcePools(data)).length)) {
     // Bardic Inspiration and subclass pools can increase with the newly
-    // selected score. A greater maximum does not restore spent uses.
+    // selected score, and a campaign feat can bring a pool of its own.
+    // A greater maximum does not restore spent uses.
     data.resources = normalizeDnd5eSrdResources(data.resources, dnd5eSrdAdvancementClassName(actor), dnd5eSrdCharacterLevel(actor), data, { raiseMaxToDefault: true });
   }
   return data;
@@ -8995,6 +8996,8 @@ function dnd5eSrdApplyUtilityEffectResolution(
   // A condition from the same roll keeps its own row and its own end.
   if (stringValue(metadata.condition)) nextEffect.id += ":effect";
   const drink = dnd5ePotionEffect(nextEffect);
+  const durationRounds = traits.boosted || drink ? undefined : dnd5eSrdDurationRounds(duration);
+  if (durationRounds) Object.assign(nextEffect, { durationRounds, ...(!/day|24 hours/.test(duration!) && { endsOnLongRest: true }), ...(combat && { startedAtRound: combat.round, expiresAtRound: combat.round + durationRounds }) });
   if (drink && combat) Object.assign(nextEffect, { potionCombatId: combat.id, expiresAtRound: combat.round + drink.rounds });
   // The same spell again, or from another caster, replaces the earlier casting unless its choice differs.
   const sameSpell = (effect: Record<string, unknown>) => traits.boosted && effect.kind === "spellBoost" &&
@@ -13572,6 +13575,8 @@ function dnd5eSrdSpellActionSlotLevel(actor: Actor, items: Item[], rollId: strin
   const data = recordValue(item.data);
   const spellLevel = Math.floor(numericValue(data.level, 0));
   if (spellLevel <= 0) return undefined;
+  // Points buy the spell at its own level. Only a slot can raise it.
+  if (data.customContentKind === "spell" && data.resourceCost) return spellLevel;
   const out = dnd5eSpellOutLevel(actor, item);
   if (out) return out;
   if (options.useFreeResource && (stringValue(data.freeCastResource) || stringValue(data.speciesSpellResource))) return spellLevel;

@@ -15,6 +15,7 @@ import { DndHomebrewFields } from "./dnd-homebrew-fields.js";
 import { DndHomebrewGrant, characterWorkshopAllowed } from "./dnd-homebrew-grant.js";
 import { useHomebrewOrigins } from "./dnd-homebrew-options.js";
 import type { Workshop } from "./dnd-homebrew-assembly.js";
+import { DndRulebooks } from "./dnd-rulebooks.js";
 import { DndMonsterVariantPanel } from "./dnd-monster-variant-panel.js";
 import { useDeviceDraft } from "./use-device-draft.js";
 
@@ -28,6 +29,8 @@ export interface DndCustomContentRecord {
   item: Item;
   entry: CompendiumCatalogEntry;
   draft: DndCustomContentDraft;
+  /** The saved book it came from. */
+  book?: { id: string; name: string; edited: boolean };
   warnings?: DndCustomContentIssue[];
   campaignUpdatedAt?: string;
 }
@@ -54,6 +57,9 @@ interface Review extends PreviewResponse {
   idempotencyKey: string;
 }
 
+/** A whole book can hold hundreds of entries. */
+const listLimit = 20;
+
 export function DndCustomContentPanel(props: DndCustomContentPanelProps) {
   const draftKey = builderDraftKey("dnd-custom-content", props.campaignId, props.seat);
   return <CustomContentEditor key={draftKey ?? props.campaignId} {...props} draftKey={draftKey} />;
@@ -61,6 +67,8 @@ export function DndCustomContentPanel(props: DndCustomContentPanelProps) {
 
 function CustomContentEditor({ campaignId, campaignUpdatedAt, onMutation, onStatus, seat, draftKey, workshop }: DndCustomContentPanelProps & { draftKey?: string }) {
   const headingId = useId();
+  const [search, setSearch] = useState("");
+  const [booksVersion, setBooksVersion] = useState(0);
   const [records, setRecords] = useState<DndCustomContentRecord[]>([]);
   const [loadState, setLoadState] = useState<"loading" | "ready" | "error">("loading");
   const [loadError, setLoadError] = useState("");
@@ -101,6 +109,9 @@ function CustomContentEditor({ campaignId, campaignUpdatedAt, onMutation, onStat
     return () => controller.abort();
   }, [campaignId, reloadVersion]);
 
+  const wanted = records.length > listLimit ? search.trim().toLowerCase() : "";
+  const matches = wanted ? records.filter((record) => (record.item.name + " " + record.entry.type + " " + (record.book?.name ?? "")).toLowerCase().includes(wanted)) : records;
+  const shown = matches.slice(0, listLimit);
   const draft = editing?.input ?? newDraft;
   const editingItemId = editing?.itemId;
   const hasNewWork = newDraft !== baseline;
@@ -205,6 +216,7 @@ function CustomContentEditor({ campaignId, campaignUpdatedAt, onMutation, onStat
         ? current.map((record) => record.item.id === result.item.id ? result : record)
         : [...current, result].sort((left, right) => left.item.name.localeCompare(right.item.name)));
       onMutation({ item: result.item, campaignUpdatedAt: result.campaignUpdatedAt });
+      setBooksVersion((version) => version + 1);
       onStatus(`${result.item.name} ${editingItemId ? "updated" : "created"}.`);
       if (submitted !== changes.current) return;
       editRecord(result);
@@ -232,6 +244,7 @@ function CustomContentEditor({ campaignId, campaignUpdatedAt, onMutation, onStat
       if (!active.current) return;
       setRecords((current) => current.filter((candidate) => candidate.item.id !== result.itemId));
       onMutation({ deletedItemId: result.itemId, campaignUpdatedAt: result.campaignUpdatedAt });
+      setBooksVersion((version) => version + 1);
       onStatus(`${record.item.name} deleted.`);
       if (editingItemId === result.itemId) returnToDraft();
     } catch (error) {
@@ -268,15 +281,20 @@ function CustomContentEditor({ campaignId, campaignUpdatedAt, onMutation, onStat
           <button className="ghost-button" type="button" onClick={() => setReloadVersion((value) => value + 1)}>Retry</button>
         </div>
       )}
+      {loadState !== "error" && <DndRulebooks key={booksVersion} campaignId={campaignId} records={records} onStatus={onStatus}
+        reload={() => setReloadVersion((version) => version + 1)} onCampaign={(updatedAt) => onMutation({ campaignUpdatedAt: updatedAt })} />}
       {loadState === "ready" && records.length === 0 && <p className="empty-state compact">No D&amp;D custom content yet.</p>}
+      {records.length > listLimit && <label className="compact-field"><span>Find an entry</span>
+        <input type="search" value={search} placeholder={"Search " + records.length + " entries"} onChange={({ target }) => setSearch(target.value)} /></label>}
       {records.length > 0 && (
         <div className="custom-content-list" role="list" aria-label="Campaign custom content">
-          {records.map((record) => {
+          {shown.map((record) => {
             const immutableVariant = isDndMonsterVariantRecord(record);
             return <article className="operator-row" role="listitem" key={record.item.id}>
               <div>
                 <strong>{record.item.name}</strong>
                 <p>{record.entry.type} · version {record.entry.provenance.contentVersion} · {record.entry.provenance.license.name}</p>
+                {record.book && <p>{record.book.name}{record.book.edited && " · changed here"}</p>}
               </div>
               <div className="row-actions">
                 <button className="ghost-button small" type="button" onClick={() => editRecord(record)} disabled={Boolean(pending) || immutableVariant} title={immutableVariant ? "Create another variant from this campaign monster in the Monster workshop." : undefined}>{immutableVariant ? "Variant snapshot" : "Edit"}</button>
@@ -286,6 +304,8 @@ function CustomContentEditor({ campaignId, campaignUpdatedAt, onMutation, onStat
               </div>
             </article>;
           })}
+          {matches.length > shown.length && <small>Showing {shown.length} of {matches.length}. Search to find the rest.</small>}
+          {!matches.length && <small role="status">Nothing matches that search.</small>}
         </div>
       )}
 

@@ -37,6 +37,7 @@ const inventory = {
   "actor-compendium-routes.ts": [0, 2],
   "compendium-routes.ts": [2, 4],
   "dnd-homebrew-routes.ts": [0, 2],
+  "rulebook-routes.ts": [2, 5],
   "character-plan-routes.ts": [0, 1],
   "character-routes.ts": [3, 4],
   "system-routes.ts": [3, 3],

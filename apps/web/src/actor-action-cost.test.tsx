@@ -35,6 +35,13 @@ it("strikes with a weapon that is already out for free, at the level that called
   expect(actorActionResourcePlan(actor, [weapon], "spell-blade-attack", true).control?.kind).toBe("cast");
 });
 
+it("offers no bigger slot for a book spell that is paid for with points", () => {
+  const smite = { ...healing, id: "smite", data: { ...healing.data, customContentKind: "spell", level: 1, resourceCost: { resource: "layOnHands", amount: 3 } } };
+  expect(actorActionResourcePlan(actor, [smite], "spell-smite-healing", true, "2")).toMatchObject({
+    input: {}, control: { kind: "fixed", label: expect.stringMatching(/^Costs 3 .* · 9 left$/) },
+  });
+});
+
 const cast = (value?: string, consume = true) => actorActionResourcePlan(actor, [healing], action, consume, value);
 const render = (plan: ActorResourcePlan, consume = true) =>
   renderToStaticMarkup(<ActorActionCost plan={plan} consume={consume} disabled={false} onChange={vi.fn()} />);

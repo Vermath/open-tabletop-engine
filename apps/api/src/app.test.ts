@@ -246,7 +246,7 @@ function classifyMcpRouteSurface(method: string, path: string): { tools?: string
   if (path === "/api/v1/plugins" || path.includes("/campaigns/{campaignId}/plugins")) return method === "GET" ? { tools: ["read_plugins"] } : { excluded: "plugin_install_config_or_execution" };
   if (path.includes("/plugins/registry/sync") || path.includes("/plugins/install")) return { excluded: "plugin_install_config_or_execution" };
   if (path === "/api/v1/systems/install") return { excluded: "system_install_config" };
-  if (path.includes("/dnd/custom-content") || path.includes("/dnd/monster-templates") || path.includes("/dnd/monster-bases") || path.includes("/dnd/monster-variants")) {
+  if (path.includes("/dnd/custom-content") || path.includes("/dnd/rulebooks") || path.includes("/dnd/monster-templates") || path.includes("/dnd/monster-bases") || path.includes("/dnd/monster-variants")) {
     return { excluded: "campaign_admin_content_authoring" };
   }
   if (path.includes("/dnd/inventory") || path.includes("/dnd/party-stash") || path.includes("/dnd/merchants") || path.includes("/dnd/loot")) {
@@ -12062,6 +12062,7 @@ describe("api", () => {
     store.state.worldRecords.push(authMatrixWorldRecordOne, authMatrixWorldRecordTwo);
     store.state.worldRelations.push(authMatrixWorldRelation);
     store.state.calculationOverrides.push(authMatrixCalculationOverride);
+    store.state.rulebooks.push(createTimestamped("rbk", { id: "rbk_auth_matrix", ownerUserId: "usr_demo_gm", systemId: "dnd-5e-srd", name: "Auth Matrix Book" }));
     store.state.permissionGrants.push(
       createTimestamped("grant", {
         id: "grant_auth_matrix_plugin_configure",
@@ -12318,6 +12319,13 @@ describe("api", () => {
       { method: "PATCH", url: "/api/v1/campaigns/camp_demo/dnd/character-review-policy", headers: { "idempotency-key": "auth-matrix-character-review-policy" }, payload: { mode: "required", expectedCampaignUpdatedAt: "2020-01-01T00:00:00.000Z" } },
       { method: "POST", url: `/api/v1/campaigns/camp_demo/dnd/character-reviews/${authMatrixDndActor.id}/submit`, headers: { "idempotency-key": "auth-matrix-character-review-submit" }, payload: { expectedActorUpdatedAt: "2020-01-01T00:00:00.000Z", expectedItemUpdatedAt: {} } },
       { method: "POST", url: `/api/v1/campaigns/camp_demo/dnd/character-reviews/${authMatrixDndActor.id}/decision`, headers: { "idempotency-key": "auth-matrix-character-review-decision" }, payload: { action: "approve", expectedActorUpdatedAt: "2020-01-01T00:00:00.000Z", expectedFingerprint: "sha256:auth-matrix" } },
+      { method: "GET", url: "/api/v1/campaigns/camp_demo/dnd/rulebooks" },
+      { method: "POST", url: "/api/v1/campaigns/camp_demo/dnd/rulebooks", headers: { "idempotency-key": "auth-matrix-book-create" }, payload: { name: "Auth Matrix", itemIds: ["item_auth_matrix"], expectedUpdatedAt: "2020-01-01T00:00:00.000Z" } },
+      { method: "GET", url: "/api/v1/campaigns/camp_demo/dnd/rulebooks/rbk_auth_matrix" },
+      { method: "PATCH", url: "/api/v1/campaigns/camp_demo/dnd/rulebooks/rbk_auth_matrix", headers: { "idempotency-key": "auth-matrix-book-update" }, payload: { name: "Auth Matrix", expectedUpdatedAt: "2020-01-01T00:00:00.000Z" } },
+      { method: "DELETE", url: "/api/v1/campaigns/camp_demo/dnd/rulebooks/rbk_auth_matrix?expectedUpdatedAt=2020-01-01T00%3A00%3A00.000Z", headers: { "idempotency-key": "auth-matrix-book-delete" } },
+      { method: "POST", url: "/api/v1/campaigns/camp_demo/dnd/rulebooks/rbk_auth_matrix/campaign", headers: { "idempotency-key": "auth-matrix-book-on" }, payload: { expectedUpdatedAt: "2020-01-01T00:00:00.000Z" } },
+      { method: "DELETE", url: "/api/v1/campaigns/camp_demo/dnd/rulebooks/rbk_auth_matrix/campaign?expectedUpdatedAt=2020-01-01T00%3A00%3A00.000Z", headers: { "idempotency-key": "auth-matrix-book-off" } },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/dnd/custom-content" },
       { method: "POST", url: "/api/v1/campaigns/camp_demo/dnd/custom-content/preview", payload: authMatrixCustomContentDraft },
       { method: "POST", url: "/api/v1/campaigns/camp_demo/dnd/custom-content/characters/preview", payload: authMatrixHomebrew },
@@ -12791,6 +12799,8 @@ describe("api", () => {
       ["GET /api/v1/campaigns/{campaignId}/archive-import-operations", "archive import recovery requires campaign update"],
       ["GET /api/v1/campaigns/{campaignId}/archive-import-operations/{operationId}/preview", "archive import recovery preview requires campaign update"],
       ["GET /api/v1/campaigns/{campaignId}/dnd/custom-content", "custom content authoring requires campaign update"],
+      ["GET /api/v1/campaigns/{campaignId}/dnd/rulebooks", "saved books require campaign update"],
+      ["GET /api/v1/campaigns/{campaignId}/dnd/rulebooks/{bookId}", "saved books belong to their owner"],
       ["GET /api/v1/campaigns/{campaignId}/dnd/monster-bases", "monster workshop base catalog requires campaign update"],
       ["GET /api/v1/campaigns/{campaignId}/dnd/monster-templates", "monster template authoring requires campaign update"],
       ["GET /api/v1/campaigns/{campaignId}/dnd/inventory", "actor inventory aggregation requires private actor access"],
@@ -13242,6 +13252,11 @@ describe("api", () => {
       ["POST /api/v1/ai/memory/{factId}/reject", 409],
       ["POST /api/v1/campaigns/{campaignId}/content-imports/preview", 400],
       ["POST /api/v1/campaigns/{campaignId}/dnd/custom-content/preview", 200],
+      ["POST /api/v1/campaigns/{campaignId}/dnd/rulebooks", 409],
+      ["PATCH /api/v1/campaigns/{campaignId}/dnd/rulebooks/{bookId}", 409],
+      ["DELETE /api/v1/campaigns/{campaignId}/dnd/rulebooks/{bookId}", 409],
+      ["POST /api/v1/campaigns/{campaignId}/dnd/rulebooks/{bookId}/campaign", 409],
+      ["DELETE /api/v1/campaigns/{campaignId}/dnd/rulebooks/{bookId}/campaign", 404],
       ["POST /api/v1/campaigns/{campaignId}/dnd/custom-content/characters/preview", 409],
       ["POST /api/v1/campaigns/{campaignId}/dnd/custom-content/characters/apply", 409],
       ["POST /api/v1/campaigns/{campaignId}/dnd/custom-content", 409],

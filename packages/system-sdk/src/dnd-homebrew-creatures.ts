@@ -114,7 +114,7 @@ function plus(formula: unknown, extra: number): unknown {
 export function calledCreatureForms(data: Fields, source: Fields, actor: Fields, spellLevel: number | undefined, caster?: CompanionCaster): Form[] | undefined {
   const creature = fields(data.creature) as unknown as DndCalledCreature;
   if (!creature.kind || !Array.isArray(creature.forms)) return;
-  const level = data.homebrewAbility ? homebrewLevel(actor, typeof data.scalingClass === "string" ? data.scalingClass : undefined) : spellLevel ?? Number(data.level ?? 0);
+  const level = data.homebrewAbility ? homebrewLevel(actor, typeof data.scalingClass === "string" ? data.scalingClass : undefined) : (data.resourceCost ? undefined : spellLevel) ?? Number(data.level ?? 0);
   const { above = 0, hitPoints = 0, armorClass = 0, damage = 0 } = creature.perLevel ?? {};
   const steps = Math.max(0, level - above);
   const bonus = creature.usesCallerBonus ? caster?.(typeof data.spellcastingAbility === "string" ? data.spellcastingAbility : "intelligence") : undefined;

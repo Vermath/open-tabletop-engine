@@ -15,19 +15,23 @@
 
 .homebrew-workshop,
 .homebrew-feature,
+.rulebooks,
 .homebrew-options {
   display: grid;
   gap: 8px;
 }
 
 .homebrew-workshop,
+.rulebooks,
 .homebrew-feature {
   padding: 10px;
   border-radius: var(--radius-s);
   background: color-mix(in srgb, var(--brass) 6%, transparent);
 }
 
-.homebrew-workshop h4 {
+.homebrew-workshop h4,
+.rulebooks h4,
+.rulebooks > p {
   margin: 0;
 }
 
@@ -71,4 +75,18 @@
 
 .homebrew-part-body > button {
   justify-self: start;
+}
+
+.rulebooks .operator-row {
+  display: grid;
+  gap: 8px;
+}
+
+.rulebooks .operator-row p {
+  margin: 2px 0 0;
+}
+
+.rulebooks .homebrew-options {
+  max-height: 260px;
+  overflow-y: auto;
 }

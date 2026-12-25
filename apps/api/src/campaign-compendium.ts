@@ -17,6 +17,7 @@ import {
   dndHomebrewEquipmentData,
   type GenericFantasyCompendiumEntry,
 } from "@open-tabletop/system-sdk";
+import { rulebookStamp } from "./rulebook-stamp.js";
 import type { StateStore } from "./store.js";
 import { actorItems } from "./campaign-record-access.js";
 
@@ -86,10 +87,12 @@ function campaignHomebrewEntry(
 ): CompendiumCatalogEntry | undefined {
   if (item.campaignId !== campaignId || item.systemId !== systemId || item.actorId !== undefined) return undefined;
   if (item.data.compendiumId && item.data.builderSchemaVersion === "1.0.0") return undefined;
+  if (rulebookStamp(item.data)?.removed) return undefined;
   const provenance = compendiumProvenanceFromValue(item.data.compendiumProvenance, systemId);
   if (provenance?.sourceKind !== "user") return undefined;
   const data = cloneRecord(item.data);
   delete data.compendiumProvenance;
+  delete data.rulebook;
   return {
     id: `campaign-item:${item.id}`,
     type: item.type,
@@ -103,7 +106,7 @@ function campaignHomebrewEntry(
 export function isDndCustomContentItem(item: Item, campaignId: string): boolean {
   if (item.campaignId !== campaignId || item.systemId !== DND_5E_SRD_SYSTEM_ID || item.actorId !== undefined)
     return false;
-  if (item.data.compendiumId) return false;
+  if (item.data.compendiumId || rulebookStamp(item.data)?.removed) return false;
   if (!DND_CUSTOM_CONTENT_KINDS.includes(item.type as (typeof DND_CUSTOM_CONTENT_KINDS)[number])) return false;
   if (item.data.customContentKind !== item.type || item.data.builderSchemaVersion !== "1.0.0") return false;
   const provenance = compendiumProvenanceFromValue(item.data.compendiumProvenance, item.systemId);
@@ -112,8 +115,10 @@ export function isDndCustomContentItem(item: Item, campaignId: string): boolean 
 
 export function dndCustomContentPayload(item: Item) {
   const provenance = compendiumProvenanceFromValue(item.data.compendiumProvenance, item.systemId)!;
+  const book = rulebookStamp(item.data);
   const data = cloneRecord(item.data);
   delete data.compendiumProvenance;
+  delete data.rulebook;
   const summary = normalizeNonEmptyString(data.summary) ?? `Campaign-owned ${item.type}.`;
   const draftData = cloneRecord(data);
   delete draftData.summary;
@@ -130,6 +135,7 @@ export function dndCustomContentPayload(item: Item) {
       data,
       provenance: cloneCompendiumProvenance(provenance),
     } satisfies CompendiumCatalogEntry,
+    ...(book && { book: { id: book.bookId, name: book.bookName, edited: !!book.edited } }),
     draft: {
       kind: item.type,
       name: item.name,

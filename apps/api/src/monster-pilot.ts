@@ -162,7 +162,7 @@ export function createMonsterPilot(runtime: MonsterPilotRuntime) {
     const party = everyone.filter(against).length;
     const side = everyone.filter((row) => row.token.disposition === self.token.disposition).length + 1;
     // Plan over the same webs and ice the move will be checked against.
-    const ground = walkedScene(scene, combatZonesForUser(store, combat.campaignId, combat.monsterPilot!.userId));
+    const ground = walkedScene(scene, combatZonesForUser(store, combat.campaignId, combat.monsterPilot!.userId), tokens);
     return { self, scene: ground, foes, allies, tokens, down, hazard, party, side };
   }
 

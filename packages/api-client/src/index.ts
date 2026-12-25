@@ -10,6 +10,8 @@ import type { DndWeaponTargetingInput } from "@open-tabletop/api-contracts";
 export type { DndWeaponTargetingInput } from "@open-tabletop/api-contracts";
 import type { AdvancementCantrips, AdvancementWizardBook, AdvancementSkillPool, AdvancementTraining, AdvancementTrainingSelection, CharacterProgression } from "@open-tabletop/api-contracts";
 import type { DndCustomContentKind, DndHomebrewApply, DndHomebrewInput, DndHomebrewPreview, DndHomebrewReceipt } from "@open-tabletop/api-contracts";
+import type { RulebookCampaignReceipt, RulebookCreate, RulebookDetails, RulebookInfo, RulebookList, RulebookPatch } from "@open-tabletop/api-contracts";
+export type { RulebookCampaignReceipt, RulebookCreate, RulebookDetails, RulebookEntry, RulebookInfo, RulebookList, RulebookPatch } from "@open-tabletop/api-contracts";
 export type { DndCustomContentKind, DndHomebrewApply, DndHomebrewInput, DndHomebrewPreview, DndHomebrewReceipt } from "@open-tabletop/api-contracts";
 import type { CampaignArchiveReview, CampaignArchiveReviewOptions } from "@open-tabletop/api-contracts";
 export type { CampaignArchiveApplyMode, CampaignArchiveReview, CampaignArchiveReviewOptions } from "@open-tabletop/api-contracts";
@@ -5430,6 +5432,38 @@ export class OpenTabletopClient {
     campaignId: string,
   ): Promise<DndCustomContentResult[]> {
     return this.get(routes.dndCustomContent(campaignId));
+  }
+
+  /** Books this GM saved, plus any that are on in the campaign. */
+  async rulebooks(campaignId: string): Promise<RulebookList> {
+    return this.get(routes.dndRulebooks(campaignId));
+  }
+
+  async rulebook(campaignId: string, bookId: string): Promise<RulebookDetails> {
+    return this.get(routes.dndRulebook(campaignId, bookId));
+  }
+
+  async createRulebook(campaignId: string, input: RulebookCreate, idempotencyKey: string): Promise<RulebookCampaignReceipt> {
+    return this.post(routes.dndRulebooks(campaignId), input, { "Idempotency-Key": idempotencyKey });
+  }
+
+  async updateRulebook(campaignId: string, bookId: string, input: RulebookPatch, idempotencyKey: string): Promise<RulebookInfo> {
+    return this.patch(routes.dndRulebook(campaignId, bookId), input, { "Idempotency-Key": idempotencyKey });
+  }
+
+  async deleteRulebook(campaignId: string, bookId: string, expectedUpdatedAt: string, idempotencyKey: string): Promise<{ deleted: true }> {
+    return this.delete(routes.dndRulebook(campaignId, bookId) + "?expectedUpdatedAt=" + encodeURIComponent(expectedUpdatedAt),
+      undefined, { "Idempotency-Key": idempotencyKey });
+  }
+
+  /** Turn a book on, or bring an older copy up to date. */
+  async useRulebook(campaignId: string, bookId: string, expectedUpdatedAt: string, idempotencyKey: string): Promise<RulebookCampaignReceipt> {
+    return this.post(routes.dndRulebookCampaign(campaignId, bookId), { expectedUpdatedAt }, { "Idempotency-Key": idempotencyKey });
+  }
+
+  async stopUsingRulebook(campaignId: string, bookId: string, expectedUpdatedAt: string, idempotencyKey: string): Promise<RulebookCampaignReceipt> {
+    return this.delete(routes.dndRulebookCampaign(campaignId, bookId) + "?expectedUpdatedAt=" + encodeURIComponent(expectedUpdatedAt),
+      undefined, { "Idempotency-Key": idempotencyKey });
   }
 
   async previewDndHomebrew(campaignId: string, input: DndHomebrewInput): Promise<DndHomebrewPreview> {

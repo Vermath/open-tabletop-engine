@@ -7,6 +7,7 @@ import { registerBoardArtRoutes } from "./board-art-routes.js";
 import { registerActorCompendiumRoutes } from "./actor-compendium-routes.js";
 import { registerActorConditionRoutes } from "./actor-condition-routes.js";
 import { registerDndHomebrewRoutes } from "./dnd-homebrew-routes.js";
+import { registerRulebookRoutes } from "./rulebook-routes.js";
 import { registerCompendiumRoutes, registerCustomContentRoutes } from "./compendium-routes.js";
 import { campaignActorOwnerUserId } from "./system-actor-access.js";
 import { registerSystemRoutes, registerSystemInstallRoutes } from "./system-routes.js";
@@ -1668,6 +1669,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   registerDndMonsterVariantRoutes(app, contentRoutes);
   registerCustomContentRoutes(app, contentRoutes);
   registerDndHomebrewRoutes(app, contentRoutes);
+  registerRulebookRoutes(app, contentRoutes);
 
   registerActorCompendiumRoutes(app, contentRoutes);
   registerActorConditionRoutes(app, contentRoutes);
