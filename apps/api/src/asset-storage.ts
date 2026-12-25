@@ -349,6 +349,13 @@ export class S3AssetStorage implements AssetStorage {
         new GetObjectCommand({ Bucket: this.options.bucket, Key: key }),
       );
       if (!object.Body) return undefined;
+      // Older SDK adapters may supply only a byte-array reader. Preserve the
+      // original fallback read without issuing another GetObject request.
+      if (length && !(object.Body instanceof Readable) && isTransformableBody(object.Body)) {
+        const bytes = await bodyToBuffer(object.Body);
+        length(bytes.length);
+        return Readable.from([bytes]);
+      }
       if (object.ContentLength !== undefined) length?.(object.ContentLength);
       return object.Body as NodeJS.ReadableStream;
     } catch (error) {

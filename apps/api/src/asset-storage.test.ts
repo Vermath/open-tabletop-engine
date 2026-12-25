@@ -8,6 +8,7 @@ import {
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { buffer } from "node:stream/consumers";
 import type { MapAsset } from "@open-tabletop/core";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -31,6 +32,24 @@ it("reserves definitive stream misses for the built-in adapters", () => {
 });
 
 describe("S3AssetStorage", () => {
+  it("keeps byte-array-only SDK responses readable on the original fallback path", async () => {
+    const storage = new S3AssetStorage({ bucket: "assets", region: "us-east-1", forcePathStyle: false });
+    const transformToByteArray = vi.fn(async () => new Uint8Array([1, 2, 3]));
+    const send = vi.fn(async (command: unknown) => command instanceof GetObjectCommand
+      ? { Body: { transformToByteArray } }
+      : {});
+    Reflect.set(storage, "client", { send });
+    const report = vi.fn();
+    const stream = await storage.stream({
+      id: "asset_map", campaignId: "camp_test", name: "Map", url: "/api/v1/assets/asset_map/blob",
+      mimeType: "image/png", sizeBytes: 1, storage: { provider: "s3", bucket: "assets", key: "map.png" },
+      createdAt: "2026-07-11T00:00:00.000Z", updatedAt: "2026-07-11T00:00:00.000Z",
+    }, report);
+    expect(await buffer(stream!)).toEqual(Buffer.from([1, 2, 3]));
+    expect(report).toHaveBeenCalledWith(3);
+    expect(transformToByteArray).toHaveBeenCalledOnce();
+  });
+
   it("creates a missing bucket during readiness and repairs later deletion", async () => {
     const storage = new S3AssetStorage({
       bucket: "fresh-compose-assets",

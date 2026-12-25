@@ -1,3 +1,4 @@
+import { get } from "node:http";
 import { Readable } from "node:stream";
 import type { AssetStorageRef, MapAsset } from "@open-tabletop/core";
 import sharp from "sharp";
@@ -120,7 +121,7 @@ describe("asset thumbnail, compression, and deduplication API", () => {
     }
   });
 
-  it.each(["retry", "stream", "head", "buffer", "unknown length", "missing", "startup error", "read error"])("keeps both rendition attempts and original delivery semantics for %s", async (scenario) => {
+  it.each(["retry", "stream", "head", "buffer", "unknown length", "wrong length", "missing", "startup error", "read error", "late error"])("keeps both rendition attempts and original delivery semantics for %s", async (scenario) => {
     const calls: string[] = [];
     const content = Buffer.from("original body");
     const thumbnail = Buffer.from("thumbnail body");
@@ -131,8 +132,12 @@ describe("asset thumbnail, compression, and deduplication API", () => {
         calls.push(`stream ${key}`);
         if (key === "tiny" || scenario === "buffer" || scenario === "missing") return undefined;
         if (scenario === "startup error") throw new Error("Original could not be opened");
-        if (scenario !== "unknown length") length?.(content.length);
+        if (scenario !== "unknown length") length?.(scenario === "wrong length" ? 1 : content.length);
         if (scenario === "read error") return new Readable({ read() { this.destroy(new Error("Original could not be read")); } });
+        if (scenario === "late error") return Readable.from((async function* () {
+          yield content.subarray(0, 5);
+          throw new Error("Original failed after the first chunk");
+        })());
         return Readable.from([content.subarray(0, 5), content.subarray(5)]);
       }
       override async read(asset: MapAsset) {
@@ -185,6 +190,62 @@ describe("asset thumbnail, compression, and deduplication API", () => {
       expect(audit[0]?.after).toMatchObject({ status: "served", bytes: scenario === "retry" ? thumbnail.length : content.length,
         variant: "thumbnail", accessMode: "session", cacheControl: "private, max-age=60" });
     }
+  });
+
+  it.each(["opening", "reading"])("keeps the original byte audit and closes the source if a client leaves while %s", async (stage) => {
+    const length = 1024 * 1024;
+    let opened!: () => void, allow!: () => void;
+    const opening = new Promise<void>(resolve => { opened = resolve; });
+    const proceed = new Promise<void>(resolve => { allow = resolve; });
+    let reading!: () => void;
+    const started = new Promise<void>(resolve => { reading = resolve; });
+    const source = new Readable({ read() { reading(); } });
+    const closed = new Promise<void>(resolve => source.once("close", resolve));
+    class SlowOriginal extends MemoryAssetStorage {
+      async stream(asset: MapAsset, report?: (bytes: number) => void) {
+        if (asset.storage!.key !== "full") return;
+        opened();
+        await proceed;
+        report?.(length);
+        source.push(Buffer.from("partial"));
+        return source;
+      }
+    }
+    const store = new MemoryStateStore();
+    const now = new Date().toISOString();
+    const url = "/api/v1/assets/asset_disconnect/blob";
+    store.state.assets.push({
+      id: "asset_disconnect", campaignId: "camp_demo", name: "map.png", mimeType: "image/png", sizeBytes: 1,
+      url, createdAt: now, updatedAt: now, storage: { provider: "local", key: "full" },
+      renditions: [{ kind: "thumbnail", mimeType: "image/webp", storage: { provider: "local", key: "tiny" },
+        sizeBytes: 5, width: 20, height: 20, checksum: "sha256:thumbnail", createdAt: now }],
+    });
+    const app = await buildApp({ store, assetStorage: new SlowOriginal(), requestLogStream: { write() {} } });
+    let lost!: () => void;
+    const disconnected = new Promise<void>(resolve => { lost = resolve; });
+    app.addHook("onRequest", async (_request, reply) => { reply.raw.once("close", lost); });
+    const address = await app.listen({ host: "127.0.0.1", port: 0 });
+    const client = get(address + url + "?variant=thumbnail", { headers: { "x-user-id": "usr_demo_gm" } });
+    client.on("error", () => {});
+    try {
+      await opening;
+      if (stage === "reading") {
+        allow();
+        await started;
+      }
+      client.destroy();
+      await disconnected;
+      allow();
+      await closed;
+    } finally {
+      client.destroy();
+      allow();
+      source.destroy();
+      await app.close();
+    }
+    const audit = store.state.auditLogs.filter(row => row.action === "asset.delivery");
+    expect(audit).toHaveLength(1);
+    expect(audit[0]?.after).toMatchObject({ status: "served", bytes: length, variant: "thumbnail", accessMode: "session" });
   });
 
   it("falls back to the authoritative original when a rebuildable rendition is missing", async () => {

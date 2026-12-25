@@ -1,7 +1,6 @@
 /** Campaign asset records, uploads and delivery. */
 import type { ServerResponse } from "node:http";
-import { addAbortSignal, pipeline, Transform } from "node:stream";
-import { buffer } from "node:stream/consumers";
+import { addAbortSignal, Readable } from "node:stream";
 import {
   createEvent, createTimestamped, type EngineEvent, isMapVideoMimeType, type MapAsset, nowIso, type Scene,
 } from "@open-tabletop/core";
@@ -63,47 +62,43 @@ function canSignAsset(store: StateStore, userId: string, asset: MapAsset,
     : canReadAssetRecord(store, userId, asset, readableIds);
 }
 
-// Unlike a direct variant hit, the original fallback was audited with the
-// actual body length. Keep that distinction even for stale size metadata.
-function meteredOriginal(source: NodeJS.ReadableStream, length: number, served: (bytes: number) => void): Transform {
+// Wait for the complete original before sending headers. A late provider
+// failure must still produce the same error as a buffered read. Reuse the
+// provider's chunks instead of concatenating a second copy of the object.
+async function originalDelivery(source: NodeJS.ReadableStream, length: number | undefined, response: ServerResponse) {
+  const chunks: Buffer[] = [];
   let bytes = 0;
-  let recorded = false;
-  function record() {
-    if (recorded) return;
-    recorded = true;
-    served(bytes);
-  }
-  const body = new Transform({
-    transform(chunk: Buffer, _encoding, callback) {
+  const controller = new AbortController();
+  const disconnect = () => {
+    chunks.length = 0;
+    // The audit counts the full object made available, not network traffic.
+    // If the provider has no length, keep counting but discard the body.
+    if (length !== undefined) controller.abort();
+  };
+  if (response.destroyed) disconnect();
+  else response.once("close", disconnect);
+  try {
+    for await (const piece of addAbortSignal(controller.signal, source)) {
+      const chunk = Buffer.isBuffer(piece) ? piece : Buffer.from(piece);
       bytes += chunk.length;
-      // A client may disconnect after receiving Content-Length bytes but
-      // before the upstream stream emits its end event.
-      if (bytes === length) record();
-      callback(null, chunk);
-    },
-    flush(callback) {
-      record();
-      callback();
+      if (!response.destroyed && chunk.length) chunks.push(chunk);
+    }
+  } catch (error) {
+    if (!controller.signal.aborted || length === undefined || (error as NodeJS.ErrnoException)?.code !== "ABORT_ERR") throw error;
+    bytes = length;
+  } finally {
+    response.off("close", disconnect);
+  }
+  // Release each chunk as the client consumes it, including a slow reader.
+  chunks.reverse();
+  const body = new Readable({
+    read() { this.push(chunks.pop() ?? null); },
+    destroy(error, done) {
+      chunks.length = 0;
+      done(error);
     },
   });
-  // Fastify handles errors on the returned stream. Pipeline also closes the
-  // provider's stream when the client disconnects partway through the body.
-  pipeline(source, body, () => {});
-  return body;
-}
-
-// Older adapters can open an object without reporting its current size.
-// Keep the original Content-Length without issuing another storage request.
-async function bufferUnsizedOriginal(source: NodeJS.ReadableStream, response: ServerResponse): Promise<Buffer> {
-  const controller = new AbortController();
-  const stop = () => controller.abort();
-  if (response.destroyed) stop();
-  else response.once("close", stop);
-  try {
-    return await buffer(addAbortSignal(controller.signal, source));
-  } finally {
-    response.off("close", stop);
-  }
+  return { body, bytes };
 }
 
 export function registerAssetRoutes(
@@ -390,27 +385,17 @@ export function registerAssetRoutes(
       let length: number | undefined;
       const head = request.method === "HEAD";
       const original = head ? undefined : await deliveryStorage.stream?.(asset, (size) => { length = size; });
-      if (original && length !== undefined) {
-        const measured = meteredOriginal(original, length, (bytes) => assetReadAudit.record(asset, {
-          status: "served", accessMode: signedAccess ? "signed" : "session", bytes, cacheControl, variant: requestedRendition.kind,
-        }));
-        // Fastify stages stream headers on the response before the first
-        // byte. An opening error must not turn the error into a cache hit.
-        measured.once("error", () => {
-          if (reply.raw.headersSent) return;
-          for (const header of ["x-otte-rendition-fallback", "cache-control", "content-type", "content-length"]) {
-            reply.removeHeader(header);
-            reply.raw.removeHeader(header);
-          }
+      if (original) {
+        const result = await originalDelivery(original, length, reply.raw);
+        assetReadAudit.record(asset, {
+          status: "served", accessMode: signedAccess ? "signed" : "session", bytes: result.bytes, cacheControl, variant: requestedRendition.kind,
         });
-        reply.header("content-length", length);
-        return reply.header("x-otte-rendition-fallback", "original")
-          .header("content-type", asset.mimeType).header("cache-control", cacheControl).send(measured);
+        return reply.header("content-length", result.bytes).header("x-otte-rendition-fallback", "original")
+          .header("content-type", asset.mimeType).header("cache-control", cacheControl).send(result.body);
       }
       // Local and S3 already did the original lookup. Other adapters may
       // support streaming for only some objects, or only support read().
-      if (original) body = await bufferUnsizedOriginal(original, reply.raw);
-      else if (head || !deliveryStorage.stream || !deliveryStorage.streamMissIsFinal) body = await deliveryStorage.read(asset);
+      if (head || !deliveryStorage.stream || !deliveryStorage.streamMissIsFinal) body = await deliveryStorage.read(asset);
       reply.header("x-otte-rendition-fallback", "original");
     }
     if (!body) {
