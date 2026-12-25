@@ -23,7 +23,8 @@ export interface ExclusiveMutationCoordinator {
   runExclusive<T>(operation: () => Promise<T> | T): Promise<T>;
 }
 
-type BackupStore = StateStore & Pick<SqliteStateStore, "storageOperations" | "backupArtifactDirectory" | "createBackup" | "runRestoreDrill">;
+type BackupStore = StateStore & Pick<SqliteStateStore, "storageOperations" | "backupArtifactDirectory" | "createBackup" | "runRestoreDrill">
+  & Partial<Pick<SqliteStateStore, "backupStateRevision">>;
 export type RecoveryStore = BackupStore & Pick<SqliteStateStore, "restoreBackup">;
 
 /** The scheduler needs backup and drill support. Destructive recovery also requires restoreBackup. */
@@ -42,7 +43,9 @@ export function asRecoveryStore(store: StateStore): RecoveryStore | undefined {
 }
 
 function restoreRevision(store: BackupStore): string {
-  const revision = store.storageOperations().restoreStateRevision;
+  const revision = typeof store.backupStateRevision === "function"
+    ? store.backupStateRevision()
+    : store.storageOperations().restoreStateRevision;
   if (typeof revision !== "string" || !/^sha256:[a-f0-9]{64}$/.test(revision)) {
     throw new Error("SQLite storage restore-state revision is unavailable");
   }

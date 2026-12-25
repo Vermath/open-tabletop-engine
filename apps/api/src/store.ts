@@ -86,8 +86,13 @@ export class CoalescedStateWriter {
   }
 
   close(): void {
-    this.flush();
-    this.unregisterShutdownFlush();
+    try {
+      this.flush();
+    } finally {
+      // A terminal write failure must not keep the closed database alive
+      // or make a process exit handler try to write to it again.
+      this.unregisterShutdownFlush();
+    }
   }
 
   discard(): void {

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { emptyState, type Campaign, type EngineState } from "@open-tabletop/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FileStateStore } from "./store.js";
+import { CoalescedStateWriter, FileStateStore } from "./store.js";
 
 const fsMock = vi.hoisted(() => ({
   failNextRename: undefined as Error | undefined,
@@ -36,6 +36,18 @@ describe("FileStateStore", () => {
   afterEach(() => {
     vi.useRealTimers();
     rmSync(directory, { recursive: true, force: true });
+  });
+
+  it("retires a writer even when its last flush fails", () => {
+    const write = vi.fn(() => { throw new Error("terminal write"); });
+    const writer = new CoalescedStateWriter(write);
+    writer.save();
+    expect(() => writer.close()).toThrow("terminal write");
+    // Only invoke the store's own registered flush, never unrelated exit hooks.
+    const flush = process.listeners("beforeExit").find((listener) => listener.name === "flushRegisteredStores");
+    expect(flush).toBeDefined();
+    flush!.call(process, 0);
+    expect(write).toHaveBeenCalledTimes(1);
   });
 
   it("saves state to disk and loads it in a new store instance", () => {

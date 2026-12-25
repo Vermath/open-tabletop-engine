@@ -66,6 +66,22 @@ describe("standalone SQLite recovery points", () => {
     expect(store.runRestoreDrill({ backupFileName: first.fileName }).status).toBe("passed");
   });
 
+  it("rechecks the flushed revision in both critical sections without loading the status inventory", async () => {
+    const fullStatus = vi.spyOn(store, "storageOperations");
+    const revision = vi.spyOn(store, "backupStateRevision");
+    const coordinator = { async runExclusive<T>(operation: () => T | Promise<T>) { return operation(); } };
+    const assetStorage = new LocalAssetStorage(join(directory, "uploads"));
+    store.state.campaigns[0]!.name = "Pending save";
+    store.save();
+    const { backup } = await createPairedBackup({ store, assetStorage, coordinator }, () => {});
+    expect(revision).toHaveBeenCalledTimes(2);
+    expect(fullStatus).not.toHaveBeenCalled();
+    expect(revision.mock.results.map(({ value }) => value)).toEqual([
+      store.storageOperations().restoreStateRevision, store.storageOperations().restoreStateRevision,
+    ]);
+    expect(backedUpCampaignName(backup.fileName)).toBe("Pending save");
+  });
+
   it("preserves both recovery points when backups start in the same millisecond", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-12-18T10:00:00.000Z"));

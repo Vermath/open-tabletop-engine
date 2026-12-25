@@ -209,6 +209,7 @@ describe("campaign archive import recovery", () => {
 
   it("persists exact pre-import bytes through the inverse reference", async () => {
     const { storage, inverse } = await importedMap();
+    expect(inverse.checksum).toBe(`sha256:${createHash("sha256").update("old").digest("hex")}`);
     expect(await storage.read(inverse)).toEqual(Buffer.from("old"));
   });
 

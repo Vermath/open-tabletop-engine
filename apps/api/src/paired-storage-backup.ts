@@ -141,7 +141,7 @@ export async function createManagedAssetSnapshot(
         entries.push(base);
         continue;
       }
-      const sourceStorage = storageForRef(item.storage, storage, options, storages);
+      const sourceStorage = storageForRef(item.storage, options, storages);
       const body = await sourceStorage.read(assetView(item));
       if (!body) throw new Error(`Asset snapshot source object is missing: ${item.asset.id}/${item.object}`);
       const checksum = checksumBuffer(body);
@@ -266,7 +266,7 @@ export async function restoreManagedAssetSnapshot(
     if (!asset || asset.campaignId !== entry.campaignId) throw new Error(`Managed asset snapshot record is missing: ${entry.assetId}`);
     const view = entryAssetView(asset, entry);
     const body = readFileSync(safeSnapshotObjectPath(verified.directory, entry.relativePath!));
-    const targetStorage = storageForRef(entry.storage, storage, options, storages);
+    const targetStorage = storageForRef(entry.storage, options, storages);
     const restoredRef = await targetStorage.put(view, body, { operationId: `restore-${identity.snapshotId.slice(-16)}` });
     if (!sameStorageRef(restoredRef, entry.storage)) throw new Error(`Managed asset snapshot target identity changed: ${entry.assetId}/${entry.object}`);
     const restoredBody = await targetStorage.read(view);
@@ -337,7 +337,6 @@ function entryAssetView(asset: MapAsset, entry: ManagedAssetSnapshotEntry): MapA
 
 function storageForRef(
   ref: AssetStorageRef,
-  activeStorage: AssetStorage,
   options: ManagedAssetSnapshotStorageOptions,
   storages: Map<AssetStorage["provider"], AssetStorage>,
 ): AssetStorage {
@@ -369,7 +368,7 @@ async function deleteObjectsOutsideSnapshot(
     if (item.object === "primary" && !item.asset.storage) continue;
     const identity = storageRefIdentity(item.storage);
     if (retained.has(identity) || deleted.has(identity)) continue;
-    const objectStorage = storageForRef(item.storage, activeStorage, options, storages);
+    const objectStorage = storageForRef(item.storage, options, storages);
     await objectStorage.delete(assetView(item));
     deleted.add(identity);
   }
