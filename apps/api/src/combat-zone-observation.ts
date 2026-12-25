@@ -1,6 +1,6 @@
 import type { CombatZoneHit, StoredCombatZone, StoredZoneTrigger } from "@open-tabletop/api-contracts";
 import {
-  reachesSide, checkFire, createId, createTimestamped, crossesZone, estimateSpellCover, moonbeamArea, sceneGridSize, spellZoneRegion, spellZoneRule,
+  reachesSide, checkFire, createId, createTimestamped, crossesZone, emanationOrigin, estimateSpellCover, moonbeamArea, sceneGridSize, spellZoneRegion, spellZoneRule,
   sweptByZone, templateTargets, tokenCenter, tokenElevation, zoneEntry,
   type Actor, type Combat, type DndRulesMutation, type Scene, type Token, type VisionPoint,
 } from "@open-tabletop/core";
@@ -52,16 +52,19 @@ export function startSpellZone(
   const { ring, flip, morePoints } = review.aim;
   const anchor = rule.follows === "summon" ? summon : rule.follows === "caster" ? casterToken : undefined;
   if (rule.follows && !anchor) return;
+  // An emanation that stays behind keeps the size and height its caster had.
+  const left = !rule.follows && profile.shape === "emanation" ? casterToken : undefined;
+  const custom = left && profile.custom ? { ...profile.custom, origin: emanationOrigin(scene, left) } : profile.custom;
   // Empowered Evocation adds to one damage roll, and the cast had it.
   const empowered = profile.homebrew === "ability" ? 0 : dnd5eSrdEmpoweredEvocationBonusForSpell(caster, spell.data);
   const suffix = "+" + empowered;
   const zone: StoredCombatZone = createTimestamped("zone", {
     campaignId: scene.campaignId, sceneId: scene.id, combatId: combat.id,
-    point: placed?.center ?? (anchor ? tokenCenter(anchor) : review.aim.point),
+    point: placed?.center ?? (anchor ?? left ? tokenCenter((anchor ?? left)!) : review.aim.point),
     label: spell.name.slice(0, 512), damageType: review.damageType, dc: review.dc, half: !!profile.half,
     formula: empowered && review.formula.endsWith(suffix) ? review.formula.slice(0, -suffix.length) : review.formula,
     ability: rule.automatic ? "automatic" : review.ability, ...(profile.condition && rule.triggers.length && { condition: profile.condition }),
-    spell: { id: profile.id, ...(profile.custom && { custom: profile.custom }), ...(ring && { ring }), ...(flip && { flip }), ...(morePoints?.[0] && { end: morePoints[0] }), ...(anchor && { anchorTokenId: anchor.id }) },
+    spell: { id: profile.id, ...(custom && { custom }), ...(ring && { ring }), ...(flip && { flip }), ...(morePoints?.[0] && { end: morePoints[0] }), ...(anchor && { anchorTokenId: anchor.id }) },
     source: { kind: "spell" as const, casterId: caster.id, itemId: spell.id, level: review.level, castRound: combat.round,
       expiresAtRound: combat.round + rule.rounds, shared: !casterToken.hidden && (casterToken.layer ?? "player") === "player" },
     sourceStamp, mapStamp: zoneMapStamp(scene), pending: [],
@@ -127,9 +130,11 @@ const spellHit = (token: Token): CombatZoneHit => ({ actorId: token.actorId!, to
  * and the GM can still spare or add someone in the review. */
 function spared(store: StateStore, zone: StoredCombatZone, anchor: Token | undefined, token: Token) {
   const affects = spellZoneRule(zone.spell!)?.affects;
-  if (!affects) return false;
   const { source } = zone;
   const own = source.kind === "spell" && token.actorId === source.casterId;
+  // The creature an emanation came from isn't caught in it.
+  if (own && zone.spell!.custom?.origin && affects !== "allies") return true;
+  if (!affects) return false;
   // Ground that stays put still belongs to its caster's side.
   const side = anchor ?? (source.kind === "spell" ? store.state.tokens.find(row => row.sceneId === zone.sceneId && row.actorId === source.casterId && row.layer !== "map") : undefined);
   return own ? affects === "enemies" : !!side && !reachesSide(affects, token, side);

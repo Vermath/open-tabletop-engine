@@ -2,9 +2,11 @@ import type { Actor, DndHomebrewInput, Item } from "@open-tabletop/api-contracts
 import { dndSpellEffects } from "@open-tabletop/api-contracts/dnd-spell-effects";
 import { describe, expect, it } from "vitest";
 import {
-  applyDnd5eSrdAdvancement, applyDnd5eSrdRest, buildDndCustomContent, dnd5eSrdQuickRolls, missingHomebrewAbilities, planDndHomebrew,
+  applyDnd5eSrdAdvancement, applyDnd5eSrdRest, buildDndCustomContent, dnd5eSrdQuickRolls, dndHomebrewEquipmentData, missingHomebrewAbilities, planDndHomebrew,
   resolveDnd5eSrdAction, useDnd5eSrdAction, type DndCustomContentKind,
 } from "./index.js";
+import { DND_5E_SRD_RAGE_EFFECT_KIND, DND_5E_SRD_RAGE_EFFECT_VERSION, dnd5eSrdRageActionBlock } from "./dnd-rage-lifecycle.js";
+import { DND_5E_SRD_RAGE_ROLL_ID } from "./dnd-roll-identifiers.js";
 import { timestampedFixture } from "./test-fixtures.js";
 
 function draft(kind: DndCustomContentKind, name: string, data: Record<string, unknown>) {
@@ -121,5 +123,45 @@ describe("book abilities", () => {
     expect(bad.errors.map((error) => error.path)).toEqual(expect.arrayContaining([
       "data.features.0.ability.script", "data.features.0.ability.damageFormula", "data.features.0.ability.areaEffect",
     ]));
+  });
+
+  /** The way a grant puts a campaign spell on a sheet. */
+  const ward = (id: string, owner: Actor, data: Record<string, unknown>): Item => {
+    const spell = entry("spell", "Ward", { description: "Text", level: 1, school: "abjuration", castingTime: "1 action", range: "30 ft", duration: "1 minute", classes: [], components: { verbal: true }, ...data });
+    return timestampedFixture({ id, campaignId: "camp", systemId: owner.systemId, actorId: owner.id, type: "spell", name: "Ward",
+      data: { ...dndHomebrewEquipmentData(spell, owner), compendiumId: spell.id, prepared: true } });
+  };
+  const castOn = (caster: Actor, item: Item, target: Actor, now: string) => resolveDnd5eSrdAction({
+    actor: caster, items: [item], roll: dnd5eSrdQuickRolls(caster, [item]).find((row) => row.id === "spell-" + item.id + "-effect")!,
+    targets: [{ actor: target, items: [], rollTotal: 0 }], now, options: { commit: true, applyEffect: true },
+  });
+  const foe = (data: Record<string, unknown> = {}): Actor => ({ ...blank, id: "foe", name: "Ghoul", data: { hp: { current: 20, max: 20 }, attributes: {}, ...data } });
+  const landed = (result: ReturnType<typeof castOn>) => {
+    expect(result.blocked).toBeUndefined();
+    return result.actorUpdates.find((row) => row.actorId === "foe")!.after;
+  };
+
+  it("doesn't add up two casters' copies of one spell", () => {
+    const { actor } = start();
+    const second = { ...actor, id: "second" };
+    const boost = { armorClass: 2 };
+    const once = landed(castOn(actor, ward("itm_a", actor, { boost }), foe(), "2026-01-01T00:00:00.000Z"));
+    const twice = landed(castOn(second, ward("itm_b", second, { boost }), foe(once), "2026-01-01T00:01:00.000Z"));
+    expect(dndSpellEffects(twice).map((row) => row.boost)).toEqual([boost]);
+  });
+
+  it("makes a target vulnerable without any damage of its own", () => {
+    const { actor } = start();
+    const after = landed(castOn(actor, ward("itm_a", actor, { vulnerability: ["fire"] }), foe(), "2026-01-01T00:00:00.000Z"));
+    expect(after.rulesEngine).toMatchObject({ activeEffects: [{ vulnerability: ["fire"] }] });
+  });
+
+  it("lets a raging hero use abilities, but not one that needs concentration", () => {
+    const { actor, items } = start();
+    const strike = items.find((item) => item.name === "Crusader Strike")!;
+    const raging = { ...actor, data: { ...actor.data, rulesEngine: { activeEffects: [{ id: "rage", kind: DND_5E_SRD_RAGE_EFFECT_KIND, lifecycleVersion: DND_5E_SRD_RAGE_EFFECT_VERSION, rollId: DND_5E_SRD_RAGE_ROLL_ID }] } } };
+    const roll = { id: "spell-" + strike.id + "-damage" };
+    expect(dnd5eSrdRageActionBlock(raging, strike, roll)).toBeUndefined();
+    expect(dnd5eSrdRageActionBlock(raging, { ...strike, data: { ...strike.data, concentration: true } }, roll)).toMatchObject({ code: "rage_concentration_blocked" });
   });
 });

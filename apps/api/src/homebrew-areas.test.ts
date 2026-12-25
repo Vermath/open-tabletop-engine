@@ -97,6 +97,43 @@ describe("campaign spells on the map", () => {
     expect(effects(t.guard.actor)).toEqual([]);
   });
 
+  it("takes back a condition its area gave twice", async () => {
+    const t = await fight();
+    t.guard.token.x = 150;
+    const item = spell(t, "Dread Presence", {
+      level: 2, range: "Self", duration: "10 minutes", concentration: true, saveAbility: "wisdom",
+      areaEffect: { shape: "emanation", sizeFt: 15 }, affects: "enemies", conditions: ["frightened"], zone: { triggers: ["entry", "end"], followsCaster: true, waits: true },
+    });
+    await cast(t, item, 2);
+    for (let i = 0; i < 2; i++) {
+      await t.advance(); await t.advance();
+      while (!t.zone().pending.length) await t.advance();
+      await t.settle({ note: "Dice", targets: [{ actorId: "guard", save: "failure" }] });
+      expect(conditions(t.guard.actor)).toContain("frightened");
+    }
+    await t.endConcentration();
+    expect(conditions(t.guard.actor)).toEqual([]);
+    expect(effects(t.guard.actor)).toEqual([]);
+  });
+
+  it("leaves an emanation behind unless it moves with its caster", async () => {
+    const t = await fight();
+    const item = spell(t, "Blighted Ground", {
+      level: 2, range: "Self", duration: "10 minutes", damageFormula: "1d8", damageType: "necrotic",
+      areaEffect: { shape: "emanation", sizeFt: 15 }, zone: { triggers: ["entry", "end"], difficultTerrain: true, waits: true },
+    });
+    const start = { x: t.origin.x + t.origin.width / 2, y: t.origin.y + t.origin.height / 2 };
+    await cast(t, item, 2);
+    expect(t.zone()).toMatchObject({ point: start, spell: { custom: { shape: "emanation", length: 15, origin: { body: 2.5, elevation: 0 } } } });
+    expect(t.zone().spell?.anchorTokenId).toBeUndefined();
+    await t.walk(t.origin, t.origin.x + 500);
+    // The caster isn't caught in it, and neither is anyone at the new place.
+    expect(t.zone()).toMatchObject({ point: start, pending: [] });
+    t.guard.token.x = start.x + 400;
+    await t.walk(t.guard.token, start.x + 25);
+    expect(t.zone().pending).toMatchObject([{ cause: "entry", targets: [{ actorId: "guard" }] }]);
+  });
+
   it("pays for a class ability with its own points and never offers Counterspell", async () => {
     const t = await fight();
     t.caster.data.resources = { rage: { current: 0, max: 0 }, fury: { current: 5, max: 10, recovery: "none", label: "Fury" } };

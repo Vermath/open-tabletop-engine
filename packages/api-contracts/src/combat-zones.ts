@@ -56,6 +56,8 @@ export interface CustomSpellArea {
   shape: "circle" | "cube" | "emanation";
   length: number;
   height?: number;
+  /** Half the width and the height, in feet, of the creature an emanation left behind. */
+  origin?: { body: number; elevation: number };
   affects?: "allies" | "enemies";
   rule?: { rounds: number; concentration: boolean; triggers: Array<"entry" | "start" | "end">; terrain?: true; follows?: "caster" };
 }
@@ -128,7 +130,7 @@ const source = { oneOf: [
   object({ kind: choice("spell"), casterId: id, itemId: id, level: integer(0, 9), castRound: round, expiresAtRound: round, shared: flag }),
 ] };
 const custom = object({
-  shape: choice("circle", "cube", "emanation"), length: integer(5, 500), height: integer(0, 500), affects: choice("allies", "enemies"),
+  shape: choice("circle", "cube", "emanation"), length: integer(5, 500), height: integer(0, 500), origin: object({ body: numeric, elevation: numeric }), affects: choice("allies", "enemies"),
   rule: object({ rounds: integer(1, 144_000), concentration: flag, triggers: array(choice("entry", "start", "end"), 3), terrain: { const: true }, follows: choice("caster") },
     ["rounds", "concentration", "triggers"]),
 }, ["shape", "length"]);

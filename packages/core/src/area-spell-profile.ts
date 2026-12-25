@@ -122,7 +122,7 @@ function homebrewProfile(data: Item["data"], id: string): AreaSpellProfile | und
   const triggers = (["entry", "start", "end"] as const).filter((moment) => Array.isArray(zone?.triggers) && zone.triggers.includes(moment));
   const rule = zone && rounds && shape !== "cone" && shape !== "line" ? {
     rounds, concentration: data.concentration === true, triggers, ...(zone.difficultTerrain === true && { terrain: true as const }),
-    ...(shape === "emanation" && { follows: "caster" as const }),
+    ...(shape === "emanation" && zone.followsCaster === true && { follows: "caster" as const }),
   } : undefined;
   // Concentration without a lasting area belongs to the bonus or condition it leaves.
   const custom: CustomSpellArea | undefined = shape === "cone" || shape === "line" ? undefined : { shape, length, ...height, ...(affects && { affects }), ...(rule && { rule }) };

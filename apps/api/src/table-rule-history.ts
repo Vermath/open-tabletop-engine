@@ -1,3 +1,4 @@
+import { tableRuleHistoryLimit } from "@open-tabletop/api-contracts/table-rules";
 import type {
   RuleBinding, RuleRevisionPoint, StoredRuleReversal, StoredTableRuleEvent, TableRuleEvent,
 } from "@open-tabletop/api-contracts/table-rules";
@@ -178,7 +179,7 @@ export function reverseRuleEvent(runtime: RuleRuntime, member: CampaignMember, b
 
 export function visibleRuleHistory(store: StateStore, member: CampaignMember, events: StoredTableRuleEvent[]): TableRuleEvent[] {
   const permitted = canManageGameRules(store, member);
-  return events.flatMap(({ game, reversal, ...entry }) => {
+  return events.slice(0, tableRuleHistoryLimit).flatMap(({ game, reversal, ...entry }) => {
     if (game && !permitted) return [];
     if (!reversal || !permitted) return [entry];
     const problem = canReverse(store, member.campaignId, reversal) ? undefined : missing;

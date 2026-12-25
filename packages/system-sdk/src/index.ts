@@ -2282,7 +2282,8 @@ function applyHomebrewEffects(metadata: Record<string, unknown>, item: Item): vo
     if (data[key] !== undefined) metadata[key] = structuredClone(data[key]);
   }
   const boost = readDndBoost(data.boost);
-  if (boost) Object.assign(metadata, { boostSpellId: item.id, customBoost: boost });
+  // Two owned copies of one campaign spell are still the same spell.
+  if (boost) Object.assign(metadata, { boostSpellId: stringValue(data.compendiumId) ?? item.id, customBoost: boost });
 }
 
 function dnd5eSrdActionAvailableItems(actor: Actor, items: Item[]): Item[] {
@@ -2467,8 +2468,10 @@ function dnd5eSrdEffectRoll(actor: Actor, item: Item, data: Record<string, unkno
   if (item.type === "spell" && data.compendiumId === "hideous-laughter") metadata.additionalConditions = normalizeStringArray(data.conditions);
   if (item.type === "spell" && data.compendiumId === "sleep") metadata.condition = data.firstFailedSaveCondition;
   if (item.type === "spell" && data.compendiumId === "spare-the-dying") metadata.stabilizes = true;
-  const customBoost = item.type === "spell" && data.customContentKind === "spell" ? readDndBoost(data.boost) : undefined;
-  if (customBoost) Object.assign(metadata, { boostSpellId: item.id, customBoost, effectType: data.condition ? "condition" : "utility" });
+  if (item.type === "spell" && data.customContentKind === "spell") {
+    applyHomebrewEffects(metadata, item);
+    if (metadata.customBoost) metadata.effectType = data.condition ? "condition" : "utility";
+  }
   const potionId = dnd5eTimedPotionId(item);
   if (potionId) metadata.srdPotionId = potionId;
   const activation = stringValue(metadata.activation)?.toLowerCase();
@@ -9458,11 +9461,14 @@ function dnd5eSrdApplyTargetConditionResolution(
   // An overlapping effect shares ownership only when a previous effect
   // introduced Invisible. A pre-existing manual condition still belongs to the table.
   const invisibleDrink = metadata.srdPotionId === "potion-of-invisibility";
-  const ownedConditionIds = conditionIds.filter((id) => !existingConditionIds.includes(id) ||
+  const effectId = `${roll.id}:${target.id}:${now}`;
+  // The same casting reaching someone again still owns what it put on them.
+  const alreadyOwned = activeEffects.filter((effect) => stringValue(effect.id) === effectId).flatMap((effect) => normalizeStringArray(effect.ownedConditionIds));
+  const ownedConditionIds = conditionIds.filter((id) => !existingConditionIds.includes(id) || alreadyOwned.includes(id) ||
     (id === "invisible" && activeEffects.some(effect => (invisibleDrink || effect.srdPotionId === "potion-of-invisibility") &&
       normalizeStringArray(effect.ownedConditionIds).includes(id))));
   const nextEffect = {
-    id: `${roll.id}:${target.id}:${now}`,
+    id: effectId,
     rollId: roll.id,
     label: roll.label,
     sourceActorId,

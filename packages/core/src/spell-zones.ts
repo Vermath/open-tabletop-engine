@@ -169,6 +169,11 @@ export function wallAreaPoints(from: VisionPoint, to: VisionPoint, depth: number
   return [from, to, { x: to.x + nx, y: to.y + ny }, { x: from.x + nx, y: from.y + ny }];
 }
 
+/** What an emanation left behind needs to know about the creature it came from, in feet. */
+export function emanationOrigin(scene: MapGrid, token: Token) {
+  return { body: reach(token) / pixels(scene, 1), elevation: tokenElevation(token) };
+}
+
 /** The area where it stands right now. `center` moves with the piece it follows,
  * so the same rule can also be asked about any step along the way. */
 export function spellZoneRegion(scene: MapGrid, spell: CombatZoneSpell, center: VisionPoint, anchor?: Token): SpellZoneRegion | undefined {
@@ -178,12 +183,14 @@ export function spellZoneRegion(scene: MapGrid, spell: CombatZoneSpell, center: 
   const same = (inside: SpellZoneRegion["holds"], shape?: SpellZoneShape): SpellZoneRegion => ({ touches: inside, holds: inside, ...(shape && { shape }) });
   if (!length) return same(() => false);
   if (profile.shape === "emanation" || profile.shape === "place") {
-    if (!anchor) return;
+    const origin = anchor ? undefined : spell.custom?.origin;
+    if (!anchor && !origin) return;
     const projected = isProjectedGrid(scene.gridType);
-    const body = reach(anchor);
+    const body = anchor ? reach(anchor) : pixels(scene, origin!.body);
+    const base = anchor ? tokenElevation(anchor) : origin!.elevation;
     const inside = (token: Token) => {
-      if (token.id === anchor.id) return false;
-      const rise = pixels(scene, tokenElevation(token) - tokenElevation(anchor));
+      if (token.id === anchor?.id) return false;
+      const rise = pixels(scene, tokenElevation(token) - base);
       const at = tokenCenter(token);
       const gap = projected
         ? gridAreaLength(scene, center, at) - Math.max(0, body - scene.gridSize / 2) - Math.max(0, reach(token) - scene.gridSize / 2)

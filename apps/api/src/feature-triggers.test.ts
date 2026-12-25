@@ -1,10 +1,11 @@
 import type { DndFeatureTrigger } from "@open-tabletop/api-contracts/dnd-mechanics";
 import type { Actor, Item } from "@open-tabletop/api-contracts";
-import { createTimestamped } from "@open-tabletop/core";
+import { createTimestamped, type StoredTableRule, type StoredTableRules } from "@open-tabletop/core";
 import { buildDndCustomContent } from "@open-tabletop/system-sdk";
 import { describe, expect, it } from "vitest";
 import { campaign, campaignId, gm, health, player } from "./fixtures/area-spells.js";
 import { fight, headers } from "./fixtures/spell-fight.js";
+import { recordRuleEvent } from "./table-rules.js";
 
 type Fight = Awaited<ReturnType<typeof fight>>;
 const fury = (actor: Actor) => (actor.data.resources as { fury: { current: number } }).fury.current;
@@ -51,6 +52,22 @@ describe("triggers written into a character's own features", () => {
     expect((await t.undo(first.undo!)).statusCode).toBe(409);
     expect(t.state.actors.find((row) => row.id === t.caster.id)).toEqual(caster);
     expect(t.state.tableRules[0]!.history[0]!.reversal?.next).toBe("undo");
+  });
+
+  it("keeps every effect of one action together, however many it set off", () => {
+    const board = createTimestamped("rules", { campaignId, paused: false, rules: [], pending: [], history: [], receipts: [] }) as StoredTableRules;
+    const rule = { id: "feature:x", name: "Thorns", mode: "automatic", repeat: true, trigger: { kind: "game", event: "damaged" }, effects: {} } as unknown as StoredTableRule;
+    const record = (mutationId?: string) => recordRuleEvent(board, rule, "Hit", "ran", "Feature",
+      { reversal: { next: "undo", revision: "", actors: [], binding: { targetActorIds: [] }, ...(mutationId && { mutationId }) } });
+    const undoable = (id: string) => board.history.filter((row) => row.reversal?.mutationId === id).length;
+    for (let i = 0; i < 60; i++) record("blast");
+    expect(undoable("blast")).toBe(60);
+    for (let i = 0; i < 9; i++) record();
+    expect(undoable("blast")).toBe(60);
+    record();
+    expect(undoable("blast")).toBe(0);
+    expect(board.history).toHaveLength(40);
+    expect(board.history.filter((row) => row.reversal)).toHaveLength(10);
   });
 
   it("answers damage taken, and acts at the start of the owner's turn", async () => {

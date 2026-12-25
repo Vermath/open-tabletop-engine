@@ -30,9 +30,28 @@ export function recordRuleEvent(board: StoredTableRules, rule: StoredTableRule, 
     ...(status === "ran" && rule.effects.notice && { notice: rule.effects.notice }),
     ...(characterRule(rule) && { game: true }), ...game,
   });
-  board.history.length = Math.min(board.history.length, tableRuleHistoryLimit);
-  // Bound the private undo data independently from the human-readable history.
-  for (const old of board.history.slice(10)) delete old.reversal;
+  board.history = boundedHistory(board.history);
+}
+
+/** Undo data is kept for the newest ten actions. One action can set off a feature on everyone it
+ * reached, and undoing it needs all of them, so an action's effects are kept or dropped together. */
+function boundedHistory(history: StoredTableRuleEvent[]): StoredTableRuleEvent[] {
+  const group = (row: StoredTableRuleEvent) => row.reversal?.mutationId ?? row.id;
+  const sizes = new Map<string, number>();
+  for (const row of history) sizes.set(group(row), (sizes.get(group(row)) ?? 0) + 1);
+  const kept = new Set<string>();
+  let rows = 0;
+  for (const [id, size] of sizes) {
+    rows += size;
+    if (kept.size === 10 || (kept.size && rows > tableRuleHistoryLimit * 3)) break;
+    kept.add(id);
+  }
+  return history.flatMap((row, index) => {
+    if (row.reversal && kept.has(group(row))) return [row];
+    if (index >= tableRuleHistoryLimit) return [];
+    const { reversal: _dropped, ...entry } = row;
+    return [entry];
+  });
 }
 
 /** Check every linked definition and permission before committing any part of the batch. */
