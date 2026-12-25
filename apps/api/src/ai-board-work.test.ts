@@ -4,6 +4,7 @@ import sharp from "sharp";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildApp, type ImageAssetGenerator } from "./app.js";
 import { type AssetStorage, assetStorageKey } from "./asset-storage.js";
+import { lookAtScene } from "./ai-encounter-tools.js";
 import { groundUnder, savedMapReading } from "./map-reading.js";
 import { MemoryStateStore } from "./store.js";
 
@@ -82,6 +83,27 @@ async function table(turns: Work[], options: { noPictures?: boolean } = {}) {
 }
 
 const bridge = { name: "Rope Bridge", summary: "Goblins wait at a rope bridge over a river.", monsters: [{ id: "goblin-warrior", count: 4 }, { id: "goblin-boss", count: 1 }], exactMonsters: true };
+
+describe("scene inspection", () => {
+  it("preserves the first actor picture lookup, token art priority, ordering and 99-token limit", async () => {
+    const { state } = new MemoryStateStore();
+    const scene = state.scenes.find((s) => s.campaignId === "camp_demo")!;
+    const actor = state.actors[0]!;
+    state.actors = [{ ...actor, imageAssetId: undefined }, { ...actor, imageAssetId: "later" }, { ...actor, id: "painted", imageAssetId: "first" }];
+    state.tokens = Array.from({ length: 101 }, (_, index) => ({
+      ...state.tokens[0]!, id: "token-" + index, sceneId: scene.id, actorId: index === 2 ? "painted" : actor.id,
+      imageAssetId: index === 1 ? "token-art" : undefined,
+    }));
+    const unused = async (): Promise<never> => { throw new Error("No writes or AI tools during inspection"); };
+    const result = await lookAtScene({
+      campaignId: scene.campaignId, userId: "usr_demo_gm", state, permissions: [],
+      createProposal: unused, generateImageAsset: unused, createMemory: unused, rollDice: unused, useActorAction: unused,
+    }, scene);
+    const tokens = result.tokens as Array<{ tokenId: string; hasArt: boolean }>;
+    expect(tokens.map((token) => token.tokenId)).toEqual(state.tokens.slice(0, 99).map((row) => row.id));
+    expect(tokens.slice(0, 4).map((token) => token.hasArt)).toEqual([false, true, true, false]);
+  });
+});
 
 describe("an agent in automatic mode", () => {
   it("builds the whole rope bridge from one request: map, painted goblins, and nobody in the river", async () => {

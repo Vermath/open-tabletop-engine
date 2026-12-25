@@ -39,8 +39,32 @@ const dice = (value: unknown) => isRecord(value) ? word(value.diceString) || wor
 const wordy = (value: string) => value.replace(/-/g, " ");
 
 export type BeyondNames = Record<string, unknown>;
-const named = (names: BeyondNames, list: string, id: unknown) => rows(names[list]).find((row) => row.id === id);
-const nameIn = (names: BeyondNames, list: string, id: unknown) => word(named(names, list, id)?.name);
+type NameLookup = (list: string, id: unknown) => Fields | undefined;
+
+function nameLookup(names: BeyondNames, multiple: boolean): NameLookup {
+  if (!multiple) return (list, id) => {
+    const entries = names[list];
+    return Array.isArray(entries) ? entries.find((row): row is Fields => isRecord(row) && row.id === id) : undefined;
+  };
+
+  // Index only lists this book uses. Keep the first match, just as Array.find does.
+  const lists = new Map<string, Map<unknown, Fields>>();
+  return (list, id) => {
+    if (Number.isNaN(id)) return undefined;
+    let entries = lists.get(list);
+    if (!entries) {
+      entries = new Map();
+      const source = names[list];
+      if (Array.isArray(source)) for (const row of source) {
+        if (!isRecord(row)) continue;
+        const key = row.id;
+        if (!entries.has(key)) entries.set(key, row);
+      }
+      lists.set(list, entries);
+    }
+    return entries.get(id);
+  };
+}
 
 const times: Record<number, string> = { 1: "Action", 3: "Bonus Action", 4: "Reaction", 6: "minute", 7: "hour", 8: "Special" };
 function castingTime(value: unknown): string {
@@ -84,29 +108,33 @@ function itemLines({ data }: BeyondRecord): unknown[] {
   ];
 }
 
-function monsterLines({ data }: BeyondRecord, names: BeyondNames): unknown[] {
-  const rating = named(names, "challengeRatings", data.challengeRatingId), proficiency = Number(rating?.proficiencyBonus) || 2;
+function monsterLines({ data }: BeyondRecord, named: NameLookup): unknown[] {
+  const nameIn = (list: string, id: unknown) => word(named(list, id)?.name);
+  const rating = named("challengeRatings", data.challengeRatingId), proficiency = Number(rating?.proficiencyBonus) || 2;
   const scores = new Map(rows(data.stats).map((row) => [Number(row.statId), Number(row.value) || 10]));
   const modifier = (id: number) => Math.floor(((scores.get(id) ?? 10) - 10) / 2);
   const adjusted = (type: number) => (Array.isArray(data.damageAdjustments) ? data.damageAdjustments : []).flatMap((id) => {
-    const row = named(names, "damageAdjustments", id);
+    const row = named("damageAdjustments", id);
     return row?.type === type ? [word(row.name)] : [];
   }).join(", ");
   const list = (values: unknown, words: (row: Fields) => string) => rows(values).map(words).filter(Boolean).join(", ");
   const health = isRecord(data.hitPointDice) ? word(data.hitPointDice.diceString) : "";
-  const kinds = (Array.isArray(data.subTypes) ? data.subTypes : []).map((id) => nameIn(names, "monsterSubTypes", id)).filter(Boolean).join(", ");
-  const section = (heading: string, value: unknown) => plainText(value) && `\n## ${heading}\n${plainText(value)}`;
+  const kinds = (Array.isArray(data.subTypes) ? data.subTypes : []).map((id) => nameIn("monsterSubTypes", id)).filter(Boolean).join(", ");
+  const section = (heading: string, value: unknown) => {
+    const text = plainText(value);
+    return text && `\n## ${heading}\n${text}`;
+  };
   return [
-    `${nameIn(names, "creatureSizes", data.sizeId)} ${nameIn(names, "monsterTypes", data.typeId)}${kinds && ` (${kinds})`}, ${nameIn(names, "alignments", data.alignmentId) || "any alignment"}`,
+    `${nameIn("creatureSizes", data.sizeId)} ${nameIn("monsterTypes", data.typeId)}${kinds && ` (${kinds})`}, ${nameIn("alignments", data.alignmentId) || "any alignment"}`,
     line("Armor class", word(data.armorClass) + (word(data.armorClassDescription) && " " + plainText(data.armorClassDescription))), line("Hit points", word(data.averageHitPoints) + (health && ` (${health})`)),
-    line("Speed", list(data.movements, (row) => `${nameIn(names, "movements", row.movementId)} ${word(row.speed)} ft. ${word(row.notes)}`.trim())),
+    line("Speed", list(data.movements, (row) => `${nameIn("movements", row.movementId)} ${word(row.speed)} ft. ${word(row.notes)}`.trim())),
     [1, 2, 3, 4, 5, 6].map((id) => `${abilities[id]} ${scores.get(id) ?? 10} (${signed(modifier(id))})`).join(", "),
     line("Saving throws", list(data.savingThrows, (row) => `${ability(row.statId)} ${signed(modifier(Number(row.statId)) + proficiency + (Number(row.bonusModifier) || 0))}`)),
-    line("Skills", plainText(data.skillsHtml) || list(data.skills, (row) => nameIn(names, "abilitySkills", row.skillId))),
+    line("Skills", plainText(data.skillsHtml) || list(data.skills, (row) => nameIn("abilitySkills", row.skillId))),
     line("Resistances", adjusted(1)), line("Immunities", adjusted(2)), line("Vulnerabilities", adjusted(3)),
-    line("Condition immunities", (Array.isArray(data.conditionImmunities) ? data.conditionImmunities : []).map((id) => nameIn(names, "conditions", id)).filter(Boolean).join(", ")),
-    line("Senses", [list(data.senses, (row) => `${nameIn(names, "senses", row.senseId)} ${word(row.notes)}`.trim()), Number(data.passivePerception) && `passive Perception ${word(data.passivePerception)}`].filter(Boolean).join(", ")),
-    line("Languages", word(data.languageDescription) || list(data.languages, (row) => `${nameIn(names, "languages", row.languageId)} ${word(row.notes)}`.trim())),
+    line("Condition immunities", (Array.isArray(data.conditionImmunities) ? data.conditionImmunities : []).map((id) => nameIn("conditions", id)).filter(Boolean).join(", ")),
+    line("Senses", [list(data.senses, (row) => `${nameIn("senses", row.senseId)} ${word(row.notes)}`.trim()), Number(data.passivePerception) && `passive Perception ${word(data.passivePerception)}`].filter(Boolean).join(", ")),
+    line("Languages", word(data.languageDescription) || list(data.languages, (row) => `${nameIn("languages", row.languageId)} ${word(row.notes)}`.trim())),
     line("Challenge rating", rating && `${word(rating.value)} (proficiency bonus ${signed(proficiency)})`), line("Initiative", typeof data.initiativeBonus === "number" ? signed(data.initiativeBonus) : ""),
     section("Traits", data.specialTraitsDescription), section("Actions", data.actionsDescription), section("Bonus actions", data.bonusActionsDescription), section("Reactions", data.reactionsDescription),
     section("Legendary actions", data.legendaryActionsDescription), section("Mythic actions", data.mythicActionsDescription), section("Lair", data.lairDescription),
@@ -154,12 +182,16 @@ const featLines = ({ data }: BeyondRecord): unknown[] => [
   "", plainText(data.description),
 ];
 
-const writers: Partial<Record<DndCustomContentKind, (record: BeyondRecord, names: BeyondNames) => unknown[]>> = {
+const writers: Partial<Record<DndCustomContentKind, (record: BeyondRecord, named: NameLookup) => unknown[]>> = {
   spell: spellLines, item: itemLines, monster: monsterLines, class: classLines, subclass: classLines, species: speciesLines, background: backgroundLines, feat: featLines,
 };
 
 export function beyondText(record: BeyondRecord, names: BeyondNames): string {
-  const lines = writers[record.kind]?.(record, names) ?? [plainText(record.data.description)];
+  return renderText(record, nameLookup(names, false));
+}
+
+function renderText(record: BeyondRecord, named: NameLookup): string {
+  const lines = writers[record.kind]?.(record, named) ?? [plainText(record.data.description)];
   return `# ${record.name}\n` + lines.filter((entry) => typeof entry === "string").join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
@@ -182,9 +214,10 @@ export interface BeyondEntry { kind: DndCustomContentKind; name: string; pages: 
 /** Puts short entries of one kind on a page together, the way a book would, so each AI request carries little it doesn't need. */
 export function beyondPages(records: readonly BeyondRecord[], names: BeyondNames): { pages: BookReadingPage[]; entries: BeyondEntry[] } {
   const pages: BookReadingPage[] = [], entries = new Map<string, BeyondEntry>();
+  const named = nameLookup(names, records.length > 1);
   let open: { page: BookReadingPage; kind: DndCustomContentKind } | undefined;
   for (const record of records) {
-    const text = beyondText(record, names), { kind, name, parent } = record;
+    const text = renderText(record, named), { kind, name, parent } = record;
     let own: BookReadingPage[];
     if (open?.kind === kind && open.page.text.length + text.length < pageSize) {
       open.page.text += "\n\n" + text;

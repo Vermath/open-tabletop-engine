@@ -1,14 +1,14 @@
 import type { AiBoardCaptureResult, AiToolContext, AiToolDefinition } from "@open-tabletop/ai-core";
 import {
-  aiMemoryFactStatus, createTimestamped, type Encounter, type JournalEntry, type ProposalChange, type Scene, type Token,
+  aiMemoryFactStatus, createTimestamped, type JournalEntry, type ProposalChange, type Scene, type Token,
 } from "@open-tabletop/core";
 import { draftActorTokenRosterChanges } from "./ai-actor-roster.js";
 import { draftWholeEncounter, simulateEncounter, lookAtScene, paintDraftedCreature } from "./ai-encounter-tools.js";
 import {
-  createAiEncounterScene, DRAFT_SCENE_GRID_SIZE_DESCRIPTION, DRAFT_SCENE_HEIGHT_DESCRIPTION, DRAFT_SCENE_WIDTH_DESCRIPTION,
+  DRAFT_SCENE_GRID_SIZE_DESCRIPTION, DRAFT_SCENE_HEIGHT_DESCRIPTION, DRAFT_SCENE_WIDTH_DESCRIPTION,
   GENERATED_MAP_SIZE_DESCRIPTION, tokenCoordinatesFromGridCenter,
 } from "./ai-scene-drafts.js";
-import { mapReadingForScene, pictureOfScene, sourceImageUrlForInternalAgent } from "./ai-tool-context.js";
+import { mapReadingForScene, sourceImageUrlForInternalAgent } from "./ai-tool-context.js";
 import {
   actorReadToolSummary, draftAiEditLayerApplyToolOutput, draftDiceMacroToolOutput, draftFogPresetToolOutput,
   readAccountToolOutput, readAiActivityToolOutput, readBoardStateToolOutput, readCampaignSessionToolOutput,

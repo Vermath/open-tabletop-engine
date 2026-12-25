@@ -17,7 +17,8 @@ import { aiPhasePolicyFailure, cancelAiThread, completeAiThread, failAiThread, p
 import { flushStore, parseFirstJsonObject } from "./app-values.js";
 import { bookEntryProblems, bookUnrolledParts } from "./book-check.js";
 import {
-  bookDraft, bookHeadings, bookNameKey, bookPools, checkBookDraft, crossCheckNotes, issueLines, mergeFoundEntries, nextBookBatch, pagesForEntries,
+  bookDraft, bookHeadings, bookNameKey, bookPools, bookReferences, checkBookDraft, crossCheckNotes, issueLines, mergeFoundEntries, pagesForEntries,
+  queueBookBatches,
   readFoundEntries, readWrittenEntries, withoutBrokenPieces, type WrittenEntry,
 } from "./book-entries.js";
 import { bookBuildPrompt, bookCheckPrompt, bookMapPrompt, bookRepairPrompt, bookSweepPrompt, type BookPromptEntry } from "./book-guide.js";
@@ -93,6 +94,8 @@ export function createBookReader(runtime: BookReaderRuntime) {
 
   function commit(id: string, change: (row: StoredBookReading) => void): Promise<void> {
     return durableMutations.runExclusive(() => {
+      // Providers can finish after shutdown, even when passed a signal.
+      if (closing.signal.aborted) return;
       const row = reading(id);
       if (!row) return;
       change(row);
@@ -107,6 +110,7 @@ export function createBookReader(runtime: BookReaderRuntime) {
     const wanted = process.env.OTTE_BOOK_REASONING_EFFORT;
     if (wanted) return agentReasoningEffort(wanted);
     const models = await aiProvider.listModels?.(closing.signal).catch(() => []) ?? [];
+    closing.signal.throwIfAborted();
     const chosen = store.state.campaigns.find((row) => row.id === campaignId)?.aiModel ?? serverAiModel();
     const offered = (models.find((model) => model.id === chosen) ?? models.find((model) => model.isDefault))?.efforts;
     return efforts.find((effort) => offered?.includes(effort)) ?? "high";
@@ -124,7 +128,9 @@ export function createBookReader(runtime: BookReaderRuntime) {
     };
     allowed();
     if (await aiProvider.signedIn?.(signal) === false) throw new Paused(signInNeeded, true);
+    if (closing.signal.aborted) return;
     const effort = await effortFor(campaignId);
+    if (closing.signal.aborted) return;
     const policy = resolveEffectiveAiPolicy(store.state.campaigns.find((row) => row.id === campaignId)!, installationAiPolicy(store.state));
     const startedAtMs = Date.now(), startedAt = nowIso();
     const prompt = `Read ${book.name} (${pages.length} pages) and build its rules.`;
@@ -343,9 +349,18 @@ export function createBookReader(runtime: BookReaderRuntime) {
     }
 
     async function buildEntries() {
+      // A retry or resume creates a fresh run. Within one run a rollback or deletion can
+      // replace the collection while a worker is away. Rebuild without its reservations.
       const taken = new Set<string>();
+      let rows = store.state.bookReadingEntries;
+      const queueWaiting = () => queueBookBatches(rows.filter((entry) => entry.readingId === id && entry.state === "waiting" && !taken.has(entry.id)));
+      let take = queueWaiting();
       const next = () => {
-        const batch = nextBookBatch(entriesOf(id).filter((entry) => entry.state === "waiting" && !taken.has(entry.id)));
+        if (rows !== store.state.bookReadingEntries) {
+          rows = store.state.bookReadingEntries;
+          take = queueWaiting();
+        }
+        const batch = take();
         for (const entry of batch) taken.add(entry.id);
         return batch;
       };
@@ -370,8 +385,9 @@ export function createBookReader(runtime: BookReaderRuntime) {
       thread.assistantMessage = `Built ${entriesOf(id).filter((entry) => entry.draft).length} of ${entriesOf(id).length} entries.`;
       await commit(id, (row) => {
         const all = entriesOf(id);
+        const references = bookReferences(all);
         for (const entry of all) {
-          const wider = crossCheckNotes(entry, all).filter((note) => !entry.notes.includes(note));
+          const wider = crossCheckNotes(entry, references).filter((note) => !entry.notes.includes(note));
           if (!wider.length) continue;
           entry.notes = [...entry.notes, ...wider];
           entry.state = "look";
@@ -389,6 +405,7 @@ export function createBookReader(runtime: BookReaderRuntime) {
       if (paused || !stop.signal.aborted) failAiThread(thread, startedAtMs, retries, events, 0, paused?.message ?? "The book could not be read to the end.");
       else cancelAiThread(thread, startedAtMs, retries, events, 0);
       await durableMutations.runExclusive(() => {
+        if (closing.signal.aborted) return;
         persistAiThreadSnapshot(store, thread);
         const row = reading(id);
         if (row) {
@@ -411,7 +428,8 @@ export function createBookReader(runtime: BookReaderRuntime) {
   function wake(id: string) {
     if (closing.signal.aborted || running.has(id) || reading(id)?.status !== "reading") return;
     const stop = new AbortController();
-    const finished = new Promise<void>((resolve) => setImmediate(resolve)).then(() => reading(id)?.status === "reading" ? read(id, stop) : undefined)
+    const finished = new Promise<void>((resolve) => setImmediate(resolve))
+      .then(() => !closing.signal.aborted && reading(id)?.status === "reading" ? read(id, stop) : undefined)
       .catch(async (error: unknown) => {
         if (closing.signal.aborted) return;
         // It never got as far as a run of its own.

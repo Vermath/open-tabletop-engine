@@ -5,7 +5,7 @@ import {
   validateAiCitationClaims,
 } from "@open-tabletop/ai-core";
 import {
-  type Actor, type AiContextScope, type AiMemoryFact, aiMemoryFactStatus, type AiSourceReference, type AiThread, type AiToolCall,
+  type AiContextScope, type AiMemoryFact, aiMemoryFactStatus, type AiSourceReference, type AiThread, type AiToolCall,
   type CampaignSession, type ChatMessage, createEvent, createTimestamped, type Encounter, type EngineEvent, normalizeAiMemoryFact,
   nowIso, type PermissionName, type Proposal, type ProposalChange, proposalHistoryEntry, type Scene,
 } from "@open-tabletop/core";

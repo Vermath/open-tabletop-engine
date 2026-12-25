@@ -90,6 +90,25 @@ async function table(ai: ReturnType<typeof reader>, store = new MemoryStateStore
 const entry = (book: BookReadingDetails, name: string) => book.entries.find((row) => row.name === name)!;
 
 describe("reading a book", () => {
+  it.each(["signedIn", "listModels"])("does not create a thread after shutdown while waiting for %s", async (stage) => {
+    const ai = reader();
+    const t = await table(ai);
+    let resume!: () => void;
+    const wait = vi.fn(() => new Promise<void>((resolve) => { resume = resolve; }));
+    if (stage === "signedIn") ai.provider.signedIn = async () => { await wait(); return true; };
+    else ai.provider.listModels = async () => { await wait(); return []; };
+    const id = await t.begin();
+    await vi.waitFor(() => expect(wait).toHaveBeenCalled());
+    await t.app.close();
+    const save = vi.spyOn(t.store, "save");
+    resume();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(save).not.toHaveBeenCalled();
+    expect(t.store.state.bookReadings.find((row) => row.id === id)).toMatchObject({ status: "reading" });
+    expect(t.store.state.bookReadings.find((row) => row.id === id)?.threadId).toBeUndefined();
+    expect(ai.jobs).toHaveLength(0);
+  });
+
   it("builds the whole book with several workers and saves it for good", async () => {
     const ai = reader();
     const t = await table(ai);

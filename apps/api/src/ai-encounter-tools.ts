@@ -205,7 +205,13 @@ export async function lookAtScene(context: AiToolContext, scene: Scene): Promise
   const tokens = visibleTokensForUser(readOnlyToolStore(context), context.userId, context.campaignId, onScene).slice(0, 99);
   const [picture, reading] = await Promise.all([pictureOfScene(context, scene, tokens), mapReadingForScene(context, scene)]);
   const squares = mapSquares(scene);
-  const check = checkBoard(context.state, scene, tokens, reading);
+  // Resolve art only for visible tokens without a picture. Keep the first matching actor, as find did.
+  const needed = new Set(tokens.filter((token) => token.imageAssetId == null && token.actorId !== undefined).map((token) => token.actorId));
+  const actorArt = new Map<string, string | undefined>();
+  if (needed.size) for (const actor of context.state.actors) {
+    if (needed.delete(actor.id)) actorArt.set(actor.id, actor.imageAssetId);
+    if (!needed.size) break;
+  }
   return {
     ...picture,
     sceneId: scene.id, sceneName: scene.name, hasMap: Boolean(scene.backgroundAssetId), columns: squares.columns, rows: squares.rows,
@@ -213,7 +219,7 @@ export async function lookAtScene(context: AiToolContext, scene: Scene): Promise
     tokens: tokens.map((token, index) => ({
       ring: index + 1, tokenId: token.id, name: token.name, disposition: token.disposition, hidden: token.hidden,
       column: Math.floor((token.x + token.width / 2 - squares.x) / squares.size), row: Math.floor((token.y + token.height / 2 - squares.y) / squares.size),
-      hasArt: Boolean(token.imageAssetId ?? context.state.actors.find((actor) => actor.id === token.actorId)?.imageAssetId), ...(reading ? { standsOn: groundWords[groundUnder(scene, reading, token)] } : {}),
+      hasArt: Boolean(token.imageAssetId ?? (token.actorId !== undefined && actorArt.get(token.actorId))), ...(reading ? { standsOn: groundWords[groundUnder(scene, reading, token)] } : {}),
     })),
     ...(reading ? { mapSquares: reading.rows, mapLegend: '"." can be stood on, "~" is water, a drop or fire, "#" is solid' } : {}),
   };

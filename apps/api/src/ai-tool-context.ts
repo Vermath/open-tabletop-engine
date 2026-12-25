@@ -2,10 +2,10 @@ import type { AiBoardCaptureResult, AiProvider, AiToolContext, PermissionFiltere
 import {
   type Actor, type AiMemoryFact, applyProposal, type ChatMessage, createEvent, createTimestamped, type DiceRoll, type EngineEvent,
   type EngineState, type Item, type MapAsset, type MessageType, normalizeAiMemoryFact, nowIso, type PermissionName, type Proposal,
-  type ProposalChange, proposalHistoryEntry, type Scene, type Token, type TokenLayer,
+  type ProposalChange, proposalHistoryEntry, type Scene, type Token,
 } from "@open-tabletop/core";
 import {
-  DND_5E_SRD_SYSTEM_ID, dnd5eSrdEncounterThreats, dnd5eSrdMonsterActorData, dnd5eSrdNaturalD20FromRollTerms,
+  DND_5E_SRD_SYSTEM_ID, dnd5eSrdNaturalD20FromRollTerms,
   resolveDnd5eSrdAction, type SystemActionUseResult,
 } from "@open-tabletop/system-sdk";
 import {
@@ -13,31 +13,22 @@ import {
 } from "./actor-action-resolution.js";
 import { calculationOverrideContextForActor, systemActionOptions, systemQuickRollsForStore } from "./actor-runtime.js";
 import { aiModelForCampaign, type ImageAssetGenerator, rasterMimeTypeForGeneratedImage } from "./ai-providers.js";
-import { agentTokenDimensionFromRecord, rosterFallbackTokenCenter, tokenCoordinatesFromGridCenter } from "./ai-scene-drafts.js";
 import { normalizeActionLookup, resolveSystemActionRoll } from "./ai-tool-outputs.js";
-import {
-  isGeneratedImageAssetToolOutput, isToolErrorOutput, missingPermissionToolOutput, toolError, type ToolErrorOutput,
-} from "./ai-tool-results.js";
-import { deepFreeze, enumStringFromRecord, recordFromRecord } from "./app-values.js";
+import { missingPermissionToolOutput, toolError, type ToolErrorOutput } from "./ai-tool-results.js";
+import { deepFreeze } from "./app-values.js";
 import { checksumForBuffer } from "./archive-operations.js";
 import { assetQuotaExceeded, defaultAssetLifecycle } from "./asset-operations.js";
-import {
-  adoptAiGeneratedAssets, imageAssetForCampaign, normalizeGeneratedAssetName, normalizeTokenArtReuseKey,
-  registerAiGeneratedAssetForRollback, reusableTokenArtAsset, rosterActorArtPrompt, tokenArtAssetTags,
-} from "./asset-records.js";
+import { adoptAiGeneratedAssets, normalizeGeneratedAssetName, registerAiGeneratedAssetForRollback } from "./asset-records.js";
 import type { AssetStorage } from "./asset-storage.js";
 import { actorItems, canReadActorPrivateData, canUpdateActorForUser } from "./campaign-record-access.js";
 import { campaignIdForToken } from "./campaign-records.js";
-import { createTemplateItems } from "./character-portability.js";
 import { applySystemRollEffect } from "./combat-rules.js";
 import { declarativeRuntimeForActor, isDeclarativeSystem } from "./declarative-system-host.js";
 import { assertDeclarativeSystemStateCandidate } from "./declarative-system-state.js";
 import { rollFormulaWithFairness } from "./fair-dice.js";
 import type { SystemRollPoolEffectResult } from "./pending-combat-action.js";
 import type { FairActionRollResult } from "./prepared-actor-roll.js";
-import {
-  drawMapPicture, type Footprint, type MapPicture, type MapReading, markPoint, readMapWithAi, savedMapReading, settleFootprint,
-} from "./map-reading.js";
+import { drawMapPicture, type MapPicture, type MapReading, readMapWithAi, savedMapReading } from "./map-reading.js";
 import {
   broadcastProposalEntityChanges, linkAppliedRecapToSessionState, missingProposalChangePermission, normalizeProposalChanges,
   prepareProposalChanges, proposalToolSummary, proposalTouchesBoardState, proposalVisibleToUser, visibleProposalsForUser,
@@ -45,13 +36,12 @@ import {
 import type { MonsterPilotService } from "./monster-pilot.js";
 import { isServerAdminUser, permissionsForUser } from "./request-access.js";
 import { normalizeAssetFolder, normalizeAssetTags, tokenLayer } from "./request-patches.js";
-import { booleanFromRecord, isRecord, numberFromRecord, stringFromRecord } from "./route-input.js";
+import { isRecord } from "./route-input.js";
 import { envNumber } from "./runtime-settings.js";
 import { canReadHiddenTokens, isTokenVisibleToUser } from "./scene-sight.js";
 import { appendServerAuditLog } from "./server-audit.js";
-import { cloneRecord } from "./stable-json.js";
 import type { StateStore } from "./store.js";
-import { characterTemplatesForSystem, systemActionFormula, systemQuickRolls, useSystemAction } from "./system-catalog.js";
+import { systemActionFormula, systemQuickRolls, useSystemAction } from "./system-catalog.js";
 
 type OpenTabletopAiToolContext = AiToolContext & {
   sourceImageDataUrlForAsset?(asset: MapAsset): Promise<string | undefined>;
