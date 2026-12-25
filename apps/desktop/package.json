@@ -40,10 +40,18 @@
       "output": "release"
     },
     "files": [
-      "dist/**",
-      "package.json"
+      "dist/**/*.js",
+      "package.json",
+      "!dist/**/*.{test,spec}.js",
+      "!**/node_modules/@open-tabletop/*/!(dist|package.json|LICENSE|*NOTICE*|demo-art|node_modules)",
+      "!**/node_modules/@open-tabletop/*/dist/**/{*.test.*,*.spec.*,fixtures,test-fixtures.*,test-fixture-lifecycle.*,test-resource-diagnostics.*,vitest.setup.*}",
+      "!**/node_modules/@open-tabletop/web/dist/!(server)"
     ],
     "extraResources": [
+      {
+        "from": "../../LICENSE",
+        "to": "OpenTabletop-LICENSE"
+      },
       {
         "from": "../web/dist",
         "to": "web"

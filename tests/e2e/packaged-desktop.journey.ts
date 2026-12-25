@@ -32,6 +32,27 @@ test("the packaged app opens, creates a campaign and finds it again", async () =
       const app = await launch();
       try {
         expect(await app.evaluate((main) => main.app.isPackaged)).toBe(true);
+        if (first) {
+          const inventory = await app.evaluate(({ app }) => {
+            // Inspect the files Electron can actually open inside the ASAR.
+            const fs = process.getBuiltinModule("node:fs");
+            const root = app.getAppPath();
+            const workspace = root + "/node_modules/@open-tabletop";
+            const files = fs.readdirSync(root + "/dist", { recursive: true, encoding: "utf8" });
+            for (const name of fs.readdirSync(workspace)) {
+              const base = workspace + "/" + name;
+              files.push(...fs.readdirSync(base, { recursive: true, encoding: "utf8" })
+                .map((path) => name + "/" + path.replaceAll("\\", "/"))
+                .filter((path) => !path.includes("/node_modules/")));
+            }
+            const forbidden = files.filter((file) =>
+              /(?:^|\/)(?:src|storage|uploads|fixtures)(?:\/|$)|\.(?:test|spec)\.|\bvitest\.setup\./.test(file));
+            const required = ["main.js", "api/dist/runtime.js", "api/demo-art/NOTICE", "web/dist/server/static-runtime.js",
+              "api-contracts/TYPE_CONTRACT_NOTICE.md", "system-sdk/CONTENT_NOTICE.md"];
+            return { forbidden, missing: required.filter((file) => !files.includes(file)) };
+          });
+          expect(inventory).toEqual({ forbidden: [], missing: [] });
+        }
         const window = await app.firstWindow();
         if (first) {
           await createOwner(window, campaign, email, password);
