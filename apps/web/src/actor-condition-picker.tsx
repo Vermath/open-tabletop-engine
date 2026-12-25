@@ -1,6 +1,7 @@
 import { Check } from "lucide-react";
 import { useMemo } from "react";
-import { quickActorConditionIds, type RulesCompendiumEntry } from "./actor-sheet-data.js";
+import { quickActorConditionIds } from "./actor-sheet-model.js";
+import { type RulesCompendiumEntry } from "./actor-sheet-data.js";
 import { titleCaseLabel } from "./sheet-format.js";
 import { conditionIcons } from "./status-icons.js";
 import "./actor-condition-picker.css";

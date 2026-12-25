@@ -2,7 +2,6 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { readUiSource } from "./source-text.js";
 
-const appSource = readUiSource(resolve(__dirname, "App.tsx"), "utf8");
 const advancementSource = readUiSource(resolve(__dirname, "use-character-advancement.tsx"), "utf8");
 const combatSource = readUiSource(resolve(__dirname, "use-combat-session.ts"), "utf8");
 const sheetSource = readUiSource(resolve(__dirname, "use-actor-sheet.ts"), "utf8");

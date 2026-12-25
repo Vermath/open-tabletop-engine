@@ -1,5 +1,6 @@
 import { Dices } from "lucide-react";
-import { actorActionDiceFormula, actorCoreStatisticRoll, type ActorActionOption, type ActorCoreStatisticRoll, type ActorSheetQuickRoll } from "./actor-sheet-data.js";
+import { actorActionDiceFormula, type ActorActionOption, type ActorSheetQuickRoll } from "./actor-sheet-data.js";
+import { actorCoreStatisticRoll, type ActorCoreStatisticRoll } from "./actor-sheet-model.js";
 import { t } from "./i18n.js";
 
 interface SourcedD20Roll extends Partial<Omit<ActorCoreStatisticRoll, "d20Mode">> {

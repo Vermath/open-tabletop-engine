@@ -8,7 +8,7 @@ import { Activity, Check, FileText, RefreshCw, RotateCcw, Shield, Sparkles, X } 
 import type React from "react";
 import { useEffect, useState } from "react";
 import { apiGet, apiPatch, apiPost, type AiUsageSummary, type Snapshot } from "./api.js";
-import { aiPolicyChanged, aiStudioProviderActionAvailable, aiStudioReadiness, useAiStudioReadiness, type AiStudioReadiness, type AiStudioReadinessPolicy } from "./ai-readiness.js";
+import { aiPolicyChanged, aiStudioProviderActionAvailable, useAiStudioReadiness, type AiStudioReadinessPolicy } from "./ai-readiness.js";
 import { t } from "./i18n.js";
 import { aiToolCallErrorCode } from "./admin-panel-utils.js";
 import { MetricTile } from "./metric-tile.js";

@@ -1,7 +1,28 @@
+import type { Actor, Scene, Token } from "@open-tabletop/core";
+import { createElement, useState } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { createInterfaceSoundPlayer, defaultInterfaceSounds, interfaceTurnKey } from "./interface-sounds.js";
+import { createInterfaceSoundPlayer, defaultInterfaceSounds, interfaceTurnKey, useInterfaceSounds } from "./interface-sounds.js";
 
 describe("interface sounds", () => {
+  it("tracks owned health while muted without rescanning unchanged placements", () => {
+    const readScene = vi.fn(() => "map");
+    const tokens = [{ get sceneId() { return readScene(); }, actorId: "hero", layer: "map" } as Token];
+    const actors: Actor[] = [{ id: "hero", ownerUserId: "player", campaignId: "camp", name: "Hero",
+      type: "character", systemId: "generic-fantasy", createdAt: "", updatedAt: "", permissions: {}, data: { hp: { current: 4, max: 5 } } }];
+    const reads: number[] = [];
+    function Probe() {
+      const [step, advance] = useState(0);
+      useInterfaceSounds({ preferences: undefined, muted: step === 0, masterVolume: 1,
+        actors, tokens, userId: "player", scene: { id: step < 2 ? "map" : "other" } as Scene, onSettingsChange: vi.fn() });
+      reads.push(readScene.mock.calls.length);
+      if (step < 2) advance(step + 1);
+      return null;
+    }
+    renderToStaticMarkup(createElement(Probe));
+    expect(reads).toEqual([1, 1, 2]);
+  });
+
   it("defaults to a quiet enabled setting", () => {
     expect(defaultInterfaceSounds.enabled).toBe(true);
     expect(defaultInterfaceSounds.volume).toBeLessThan(0.3);

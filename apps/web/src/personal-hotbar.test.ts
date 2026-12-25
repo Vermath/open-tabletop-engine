@@ -3,12 +3,35 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { hotbarRolls } from "./hotbar-actor-sheets.js";
 import {
   activeHotbarPage, canOpenHotbarActor, canUseHotbarActor, hotbarAttackTarget, hotbarItems, hotbarPagePrefix, hotbarShortcut,
-  hotbarStoragePrefix, hotbarTokens, readHotbar, saveHotbarPage, validHotbarFormula, writeHotbar,
+  hotbarStoragePrefix, hotbarTokens, readHotbar, readHotbarPage, saveHotbarPage, validHotbarFormula, writeHotbar,
 } from "./personal-hotbar-state.js";
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe("personal hotbar", () => {
+  it("loads active slots once, including when only a different page has a valid pin", () => {
+    const values = new Map<string, string>();
+    const getItem = vi.fn((key: string) => values.get(key) ?? null);
+    vi.stubGlobal("window", { localStorage: { getItem } });
+    const base = hotbarStoragePrefix("host", "user", "campaign");
+    const combat = hotbarPagePrefix(base, "Combat"), social = hotbarPagePrefix(base, "Social");
+    values.set(combat + 1, "broken");
+    values.set(social + 2, JSON.stringify({ kind: "sheet", actorId: "hero" }));
+    const play = readHotbarPage(base, "Play");
+    expect(play.pinned).toBe(true);
+    expect(play.pins.some(Boolean)).toBe(false);
+    expect(getItem).toHaveBeenCalledTimes(18);
+    expect(new Set(getItem.mock.calls.map(([key]) => key)).size).toBe(18);
+    getItem.mockClear();
+    expect(readHotbarPage(base, "Social").pins[2]).toEqual({ kind: "sheet", actorId: "hero" });
+    expect(getItem).toHaveBeenCalledTimes(6);
+    expect(readHotbarPage(hotbarStoragePrefix("host", "other", "campaign"), "Play").pinned).toBe(false);
+    values.delete(social + 2);
+    expect(readHotbarPage(base, "Combat").pinned).toBe(false);
+    getItem.mockImplementation(() => { throw new Error("storage blocked"); });
+    expect(readHotbarPage(base, "Social")).toEqual({ page: "Social", pins: Array(6).fill(undefined), pinned: false });
+  });
+
   it("waits for matching actor and condition revisions before using a bundled quick roll", () => {
     const actor = { id: "hero", systemId: "dnd-5e-srd", updatedAt: "2026-07-17T12:00:00.000Z" } as Actor;
     const quickRolls = [{ id: "save-dexterity", label: "Dexterity", formula: "0", metadata: { automaticFailure: true } }];

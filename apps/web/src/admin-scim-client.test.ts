@@ -31,7 +31,7 @@ describe("admin SCIM mapping client", () => {
 
   it("previews once and preserves the exact prepared body across an ambiguous retry", async () => {
     let postAttempts = 0;
-    const fetchMock = vi.fn(async (request: RequestInfo | URL, init?: RequestInit) => {
+    const fetchMock = vi.fn(async (_request: RequestInfo | URL, init?: RequestInit) => {
       if (init?.method === "POST") {
         postAttempts += 1;
         if (postAttempts === 1) throw new Error("connection closed after commit");

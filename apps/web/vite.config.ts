@@ -223,6 +223,7 @@ interface ChunkGraph {
 }
 
 const webSource = resolve(projectDir, "src").replaceAll("\\", "/") + "/";
+const contracts = resolve(projectDir, "../../packages/api-contracts/dist").replaceAll("\\", "/") + "/";
 const tableEntry = webSource + "App.tsx";
 
 // Group shared modules already needed at the table. Follow static parents
@@ -230,7 +231,9 @@ const tableEntry = webSource + "App.tsx";
 // at sign-in or offline. A lazy panel alone never qualifies.
 export function sharedTableChunk(id: string, graph: ChunkGraph): string | undefined {
   const path = id.replaceAll("\\", "/");
-  if (!path.startsWith(webSource) || !/\.tsx?$/.test(path) || path === tableEntry) return;
+  const tableCandidate = (path.startsWith(webSource) && /\.tsx?$/.test(path)) ||
+    (path.startsWith(contracts) && path.endsWith(".js"));
+  if (!tableCandidate || path === tableEntry) return;
   const pending = new Set([id]);
   let table = false;
   for (const current of pending) {
@@ -264,6 +267,7 @@ const apiSourceFingerprintWatchFiles = new Set([
   "turbo.json",
   "apps/api/package.json",
   "infra/docker/api.Dockerfile",
+  "infra/docker/stage-api.mjs",
 ]);
 const apiSourceFingerprintWatchDirectories = ["apps/api/src", "packages", "plugins"] as const;
 const apiSourceFingerprintIgnoredDirectories = new Set([".turbo", "artifacts", "dist", "node_modules"]);

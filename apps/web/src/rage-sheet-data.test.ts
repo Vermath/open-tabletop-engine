@@ -1,7 +1,8 @@
 import type { Actor, Item } from "@open-tabletop/core";
 import { describe, expect, it } from "vitest";
 
-import { actorActionOptions, actorDamageTraitValues, actorRageStatus } from "./actor-sheet-data.js";
+import { actorActionOptions, actorRageStatus } from "./actor-sheet-data.js";
+import { actorDamageTraitValues } from "./templates/conditions.js";
 
 const timestamp = "2026-07-15T00:00:00.000Z";
 

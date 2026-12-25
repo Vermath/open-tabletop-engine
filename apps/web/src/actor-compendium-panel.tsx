@@ -2,7 +2,8 @@ import { dnd5eAmmunitionBundle } from "@open-tabletop/api-contracts/dnd-gear";
 import type { Actor } from "@open-tabletop/core";
 import { Boxes, ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
-import { isPurchasableCompendiumEntry, type RulesCompendiumEntry } from "./actor-sheet-data.js";
+import { isPurchasableCompendiumEntry } from "./actor-sheet-model.js";
+import { type RulesCompendiumEntry } from "./actor-sheet-data.js";
 import { compendiumCatalogWindow } from "./compendium-catalog-window.js";
 import { formatGp, formatNumber, numericValue, titleCaseLabel } from "./sheet-format.js";
 

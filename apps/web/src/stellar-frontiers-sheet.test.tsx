@@ -3,7 +3,8 @@ import { stellarFrontiersCharacterTemplates, stellarFrontiersCompendiumEntry, st
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import { CoreStatisticsSection } from "./actor-panel.js";
-import { actorActionOptions, actorActionSupportsEffect, actorCoreStatistics } from "./actor-sheet-data.js";
+import { actorActionOptions } from "./actor-sheet-data.js";
+import { actorActionSupportsEffect, actorCoreStatistics } from "./actor-sheet-model.js";
 
 const at = "2026-07-01T12:00:00.000Z";
 const base = { campaignId: "camp", systemId: "stellar-frontiers", createdAt: at, updatedAt: at };

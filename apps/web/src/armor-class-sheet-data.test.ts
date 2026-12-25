@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { actorCoreStatistics } from "./actor-sheet-data.js";
+import { actorCoreStatistics } from "./actor-sheet-model.js";
 
 describe("authoritative Armor Class sheet data", () => {
   it("keeps derived, override, and legacy-review provenance from the server sheet", () => {

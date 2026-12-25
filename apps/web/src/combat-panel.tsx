@@ -12,15 +12,14 @@ import type { Actor, AuditLog, Combat, CombatAction, CombatLegendaryActionPrompt
 import { actorPortraitImage, Portrait } from "./actor-identity.js";
 import { EncounterRewards, type RewardControls } from "./encounter-rewards.js";
 import { actorHealth } from "./actor-rails.js";
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Clock, HeartPulse, Plus, ScrollText, ShieldPlus, Swords, Trash2, X } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, HeartPulse, Plus, ScrollText, ShieldPlus, Swords, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { actorCombatResource } from "./actor-sheet-data.js";
 import type { Dnd5eSrdLegendaryActionUse } from "@open-tabletop/core";
 import type { LegendaryChoices, SpendLegendary } from "./legendary-action-client.js";
 import { LegendaryChoicesEditor, LegendaryStrikeReview, legendaryAuditLabel, legendaryTargets } from "./legendary-action-review.js";
 import { EnvironmentReminder } from "./combat-environment.js";
 import { AdvancedCombatMechanics } from "./advanced-combat-mechanics.js";
-import { errorMessage, formatDateTime, formatNumber, numericValue, titleCaseLabel } from "./sheet-format.js";
+import { errorMessage, formatDateTime, formatNumber, titleCaseLabel } from "./sheet-format.js";
 import { RetryableActionNotice, useRetryableAction } from "./retryable-action.js";
 import { TypedDamageCard, type TypedDamageApplyResult } from "./typed-damage-card.js";
 import type { EndConcentration } from "./concentration-review.js";

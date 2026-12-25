@@ -132,7 +132,11 @@ describe("web bundle boundaries", () => {
 
   it("groups table helpers without pulling sign-in, offline or lazy-only modules into the table", () => {
     const path = (name: string) => join(__dirname, name);
+    const gear = path("../../../packages/api-contracts/dist/dnd-gear.js");
+    const model = path("actor-sheet-model.ts");
     const imports = new Map([
+      [gear, [path("shared.ts")]],
+      [model, [path("panel.tsx")]],
       [path("shared.ts"), [path("tool.tsx"), path("loop.ts")]],
       [path("loop.ts"), [path("shared.ts")]],
       [path("tool.tsx"), [path("App.tsx")]],
@@ -147,11 +151,14 @@ describe("web bundle boundaries", () => {
       }
     };
     expect(sharedTableChunk(path("shared.ts"), graph)).toBe("table-support");
+    expect(sharedTableChunk(gear, graph)).toBe("table-support");
+    expect(sharedTableChunk(model, graph)).toBeUndefined();
     expect(sharedTableChunk(path("panel.tsx"), graph)).toBeUndefined();
     expect(sharedTableChunk(path("App.tsx"), graph)).toBeUndefined();
     for (const other of ["index.html", "offline.html", "unknown.ts"]) {
       imports.set(path("loop.ts"), [path("shared.ts"), path(other)]);
       expect(sharedTableChunk(path("shared.ts"), graph)).toBeUndefined();
+      expect(sharedTableChunk(gear, graph)).toBeUndefined();
     }
   });
 
@@ -229,6 +236,7 @@ describe("local API proxy identity", () => {
     expect(apiSourceFingerprintInputChanged("add", join(root, "packages/core/src/new-domain.ts"), root)).toBe(true);
     expect(apiSourceFingerprintInputChanged("unlink", join(root, "plugins/example/index.ts"), root)).toBe(true);
     expect(apiSourceFingerprintInputChanged("change", join(root, "pnpm-lock.yaml"), root)).toBe(true);
+    expect(apiSourceFingerprintInputChanged("change", join(root, "infra/docker/stage-api.mjs"), root)).toBe(true);
     expect(apiSourceFingerprintInputChanged("change", join(root, "apps/web/src/App.tsx"), root)).toBe(false);
     expect(apiSourceFingerprintInputChanged("change", join(root, "apps/api/artifacts/report.json"), root)).toBe(false);
     expect(apiSourceFingerprintInputChanged("change", join(root, "packages/core/dist/index.js"), root)).toBe(false);

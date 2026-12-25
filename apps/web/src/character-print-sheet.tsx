@@ -1,7 +1,7 @@
 import type { Item } from "@open-tabletop/core";
-import {
-  actorArmorClass, actorConditionLabels, actorResourceLabels, itemPreparedLabel, type ActorCoreStatisticRoll,
-} from "./actor-sheet-data.js";
+import { actorArmorClass, itemPreparedLabel } from "./actor-sheet-data.js";
+import { actorConditionLabels } from "./actor-conditions.js";
+import { actorResourceLabels, type ActorCoreStatisticRoll } from "./actor-sheet-model.js";
 import { dnd5eSrdActorClassLevels } from "./dnd-class-levels.js";
 import { actorAggregateHitDice, actorHitDicePools } from "./hit-dice-rest-card.js";
 import { numericValue, recordValue, stringArrayValue, stringValue, titleCaseLabel } from "./sheet-format.js";

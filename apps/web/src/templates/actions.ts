@@ -2,7 +2,8 @@ import type { Actor, DiceRoll, PermissionName, SceneAnnotation, Token } from "@o
 import type { RefObject } from "react";
 import { apiPatch, apiPost } from "../api.js";
 import { actorActionRequest } from "../actor-action-review.js";
-import { actorHitPoints, actorSaveFormula, adjustedTemplateDamage, appendActorCondition, type ActorSheetQuickRoll } from "../actor-sheet-data.js";
+import { actorHitPoints, type ActorSheetQuickRoll } from "../actor-sheet-data.js";
+import { actorSaveFormula, adjustedTemplateDamage, appendActorCondition } from "./conditions.js";
 import { sharedMutationIdempotencyKey } from "../shared-mutation.js";
 import { slugId, titleCaseLabel } from "../sheet-format.js";
 import type { useActorActions } from "../use-actor-actions.js";

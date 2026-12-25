@@ -10,7 +10,7 @@ import { hotbarRolls, useHotbarSheets } from "./hotbar-actor-sheets.js";
 import { useModalAccessibility } from "./modal-accessibility.js";
 import {
   activeHotbarPage, canOpenHotbarActor, hotbarAttackTarget, hotbarChange, hotbarItems, hotbarPagePrefix, hotbarPages,
-  hotbarShortcut, hotbarTokens, readHotbar, saveHotbarPage, writeHotbar, type HotbarPage, type HotbarPin,
+  hotbarShortcut, hotbarTokens, readHotbarPage, saveHotbarPage, writeHotbar, type HotbarPage, type HotbarPin,
 } from "./personal-hotbar-state.js";
 import { HotbarItemCard, hotbarItemRolls } from "./personal-hotbar-item.js";
 import { privateMacro, type MacroControls } from "./dice-macro-state.js";
@@ -48,9 +48,9 @@ interface Props {
 }
 
 export function PersonalHotbar(props: Props) {
-  const [page, setPage] = useState(() => activeHotbarPage(props.storagePrefix));
-  const prefix = hotbarPagePrefix(props.storagePrefix, page);
-  const [pins, setPins] = useState(() => readHotbar(prefix));
+  const { storagePrefix } = props;
+  const [{ page, pins, pinned }, setPage] = useState(() => readHotbarPage(storagePrefix, activeHotbarPage(storagePrefix)));
+  const prefix = hotbarPagePrefix(storagePrefix, page);
   const [editIndex, setEditIndex] = useState<number>();
   const [itemRequest, showItem] = useState<ItemPin>();
   const [targetRequest, setTargetRequest] = useState<{ pin: ActorPin; sceneId: string }>();
@@ -80,9 +80,8 @@ export function PersonalHotbar(props: Props) {
 
   function changePage(next: HotbarPage) {
     if (pending.current || next === page) return;
-    saveHotbarPage(props.storagePrefix, next);
-    setPins(readHotbar(hotbarPagePrefix(props.storagePrefix, next)));
-    setPage(next);
+    saveHotbarPage(storagePrefix, next);
+    setPage(readHotbarPage(storagePrefix, next));
     buttons.current[0]?.parentElement?.scrollTo({ left: 0 });
   }
   function save(index: number, pin?: HotbarPin) {
@@ -94,16 +93,29 @@ export function PersonalHotbar(props: Props) {
     }
   }
   useEffect(() => {
+    function refresh() {
+      // A page change and a slot write can arrive together. Keep the tab's latest page.
+      setPage((current) => readHotbarPage(storagePrefix, current.page));
+    }
     function reload(event: StorageEvent) {
-      if (!event.key || event.key.startsWith(prefix)) setPins(readHotbar(prefix));
+      if (!event.key || event.key.startsWith(storagePrefix)) refresh();
     }
     function reloadLocal(event: Event) {
-      if ((event as CustomEvent<string>).detail === prefix) setPins(readHotbar(prefix));
+      const { detail } = event as CustomEvent<unknown>;
+      if (typeof detail === "string" && detail.startsWith(storagePrefix)) refresh();
+    }
+    function restore(event: PageTransitionEvent) {
+      if (event.persisted) refresh();
     }
     window.addEventListener("storage", reload);
     window.addEventListener(hotbarChange, reloadLocal);
-    return () => { window.removeEventListener("storage", reload); window.removeEventListener(hotbarChange, reloadLocal); };
-  }, [prefix]);
+    window.addEventListener("pageshow", restore);
+    return () => {
+      window.removeEventListener("storage", reload);
+      window.removeEventListener(hotbarChange, reloadLocal);
+      window.removeEventListener("pageshow", restore);
+    };
+  }, [storagePrefix]);
   // Number keys must work in the same commit that re-enables the slots.
   useLayoutEffect(() => {
     if (editIndex !== undefined || busy || itemRequest || targetRequest) return;
@@ -204,7 +216,6 @@ export function PersonalHotbar(props: Props) {
     try { await run(); } catch (error) { props.onError(error); }
     finally { pending.current = false; setBusy(false); }
   }
-  const pinned = pins.some(Boolean) || hotbarPages.some((name) => readHotbar(hotbarPagePrefix(props.storagePrefix, name)).some(Boolean));
   const offered = ready && canRoll ? readyActions(ready, hotbarItems(ready, props.items), sheets.resultFor(ready.id)?.sheet, canWriteChat) : [];
   const card = itemRequest && bagItem(itemRequest);
   const cardResult = card && sheets.resultFor(card.actor.id);

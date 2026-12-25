@@ -6,7 +6,7 @@ import { ProjectedGridOverlay, templateSpan } from "./projected-grid.js";
 import type { GridAlignment } from "./grid-alignment.js";
 import { GridAlignmentSurface } from "./grid-alignment-surface.js";
 import { gridMetrics, gridPathLength, isHexGrid, isProjectedGrid, sceneGridOverlayVisible, annotationTranslationDelta, clampScenePoint, normalizeAnnotationRadius, sceneGridOrigin, sceneGridSize } from "@open-tabletop/core";
-import type { Actor, CombatZone, FogMode, MapAsset, Scene, SceneAnnotation, SceneAnnotationKind, SceneAnnotationLayer, SceneTemplateShape, Token, TokenLayer, VisionPoint, VisionPolygon, VisionSnapshot } from "@open-tabletop/core";
+import type { Actor, CombatZone, FogMode, MapAsset, Scene, SceneAnnotation, SceneAnnotationKind, SceneAnnotationLayer, SceneTemplateShape, Token, TokenLayer, VisionPoint, VisionSnapshot } from "@open-tabletop/core";
 import { mapCrossOrigin } from "./board-map-image.js";
 import { assetBlobUrl, baseUrl, getSessionTransportEpoch, type CampaignMemberInfo } from "./api.js";
 import { seatStorageScope } from "./table-seat.js";
@@ -30,7 +30,7 @@ import { AnimatedMap } from "./animated-map.js";
 import { hasLampMotion, mapHasMotion, useBoardMotionPaused } from "./scene-motion.js";
 import { SceneWeatherLayer } from "./scene-weather.js";
 import { DaylightTint } from "./scene-daylight.js";
-import { BrickWall, ChevronLeft, ChevronRight, ChevronUp, Circle, Crosshair, Eraser, Eye, Grip, Image as ImageIcon, Layers, Map as MapIcon, MapPin, Paintbrush, PencilLine, PencilRuler, Pentagon, Plus, Ruler, Shapes, Swords, Trash2, Triangle, X, ZoomIn, ZoomOut, RefreshCw, Hand, RotateCcw, Boxes, ScrollText } from "lucide-react";
+import { BrickWall, ChevronUp, Circle, Crosshair, Eraser, Eye, Layers, Map as MapIcon, MapPin, Paintbrush, PencilLine, PencilRuler, Pentagon, Plus, Ruler, Shapes, Swords, Triangle, X, ZoomIn, ZoomOut, RefreshCw, Hand, RotateCcw, Boxes, ScrollText } from "lucide-react";
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from "react";
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -39,7 +39,7 @@ import type { BoardTokenFrameChange, UndoBoardMove } from "./board-history.js";
 import { computeTokenMovements, formatGridDistance } from "./board-animation.js";
 import { scenePointFromClient } from "./board-geometry.js";
 import { activeSceneAnnotations, nextAnnotationExpiryMs, pingAnnotationTtlSeconds } from "./annotation-expiry.js";
-import { actorConditionLabels } from "./actor-sheet-data.js";
+import { actorConditionLabels } from "./actor-conditions.js";
 import { HitNumbers, MomentWords } from "./hit-numbers.js";
 import { actorHealth, canShowVitals } from "./actor-rails.js";
 import { templateTargets, tokenCenter, walkedScene } from "@open-tabletop/core";
@@ -320,6 +320,28 @@ export function sceneMapImageKey(asset: MapAsset, scene: Pick<Scene, "campaignId
     asset.campaignId, asset.id, asset.updatedAt, asset.checksum]);
   return scope + (verified && asset.checksum ? asset.url : assetBlobUrl(asset));
 }
+
+/** Keep the real light elements for the DOM renderer and for captures. */
+const BoardLightSources = memo(function BoardLightSources({ lights, width, height }: Pick<Scene, "lights" | "width" | "height">) {
+  return lights.map((light) => {
+    const color = safeLightCssColor(light.color, light.kind);
+    return (
+      <div
+        className={`light-source ${light.kind ?? "light"}`}
+        key={light.id}
+        style={{
+          left: `${(light.x / width) * 100}%`,
+          top: `${(light.y / height) * 100}%`,
+          width: `${(light.radius / width) * 200}%`,
+          background: `radial-gradient(circle, ${color} 0%, ${color} 22%, transparent 72%)`,
+          opacity: light.intensity ?? 0.18,
+          pointerEvents: "none"
+        }}
+        aria-hidden="true"
+      />
+    );
+  });
+});
 
 /** Only these fading labels need a follow-up render after a move. */
 const TokenMoveDistances = memo(function TokenMoveDistances({ scene, orderedTokens, plannedIds }: {
@@ -692,7 +714,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     boardRef,
     imageRef: mapImageRef,
     imageKey,
-    scene: props.scene,
+    scene: { width: props.scene.width, height: props.scene.height, lights: sceneLights },
     boardWidth: boardDimensions.width,
     boardHeight: boardDimensions.height
   });
@@ -1583,24 +1605,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
           }}
         />
       )}
-      {props.scene.lights.map((light) => {
-        const color = safeLightCssColor(light.color, light.kind);
-        return (
-          <div
-            className={`light-source ${light.kind ?? "light"}`}
-            key={light.id}
-            style={{
-              left: `${(light.x / props.scene.width) * 100}%`,
-              top: `${(light.y / props.scene.height) * 100}%`,
-              width: `${(light.radius / props.scene.width) * 200}%`,
-              background: `radial-gradient(circle, ${color} 0%, ${color} 22%, transparent 72%)`,
-              opacity: light.intensity ?? 0.18,
-              pointerEvents: "none"
-            }}
-            aria-hidden="true"
-          />
-        );
-      })}
+      <BoardLightSources lights={sceneLights} width={props.scene.width} height={props.scene.height} />
       {props.combatZones?.length ? <LazyZoneMarks scene={props.scene} zones={props.combatZones} tokens={tokens} frame={renderedTokenFrame} motion={tokenMotion} still={motionPaused} /> : null}
       <BoardLightingLayer width={props.scene.width} height={props.scene.height} polygons={lightPolygons} lights={sceneLights} animateLamps={lampMotion && !motionPaused} />
       <BoardDarknessLayer

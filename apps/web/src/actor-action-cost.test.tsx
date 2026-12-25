@@ -6,7 +6,8 @@ import { actionPreviewContinuationTickets, createActionPreviewFingerprint } from
 import { actorActionRequest, unspentRollRequiresPreparation } from "./actor-action-review.js";
 import { ActorActionCost } from "./actor-action-cost.js";
 import { actorActionResourcePlan, type ActorResourcePlan } from "./actor-action-resources.js";
-import { actorActionDiceFormula, actorActionOptions, actorCoreStatistics, actorSheetItems } from "./actor-sheet-data.js";
+import { actorActionDiceFormula, actorActionOptions } from "./actor-sheet-data.js";
+import { actorCoreStatistics, actorSheetItems } from "./actor-sheet-model.js";
 import { actionRollDisplay, ActionRollPreview, sourcedD20Description } from "./actor-roll-mode.js";
 import { CoreStatisticsSection } from "./actor-panel.js";
 

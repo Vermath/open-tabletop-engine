@@ -2,7 +2,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 import { CoreStatisticsSection } from "./actor-panel.js";
-import { actorCoreStatistics, deathSaveStatusText, rollFormulaModifier } from "./actor-sheet-data.js";
+import { actorCoreStatistics, rollFormulaModifier } from "./actor-sheet-model.js";
+import { deathSaveStatusText } from "./actor-sheet-data.js";
 
 const sheet = {
   data: { attributes: { strength: 16, dexterity: 14, constitution: 13, intelligence: 10, wisdom: 12, charisma: 8 }, effectiveSpeed: 30 },

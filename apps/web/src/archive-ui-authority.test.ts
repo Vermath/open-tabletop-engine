@@ -3,11 +3,12 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8").replace(/\r\n/g, "\n");
+const accessSource = readFileSync(resolve(__dirname, "workspace-access.ts"), "utf8").replace(/\r\n/g, "\n");
 const archivesSource = readFileSync(resolve(__dirname, "use-campaign-archives.tsx"), "utf8").replace(/\r\n/g, "\n");
 
 describe("Archive UI authority", () => {
   it("requires campaign.update instead of organization owner or admin status", () => {
-    const authority = appSource.match(/const canManageArchives = ([^;]+);/)?.[1];
+    const authority = accessSource.match(/const canManageArchives = ([^;]+);/)?.[1];
 
     expect(authority).toBe('hasPermission("campaign.update")');
     expect(authority).not.toContain("canManageActiveOrganization");

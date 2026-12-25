@@ -2,7 +2,7 @@ import type { AdvancementSkillPool } from "@open-tabletop/api-contracts/characte
 import type { Actor, Dnd5eSrdPendingAdvancement } from "@open-tabletop/core";
 import { ChevronRight, Plus, RefreshCw, Swords, Upload, UserPlus } from "lucide-react";
 import { CampaignPluginMarketplace, type CampaignPluginMarketplaceProps } from "./campaign-plugin-marketplace.js";
-import { dnd5eSrdArcaneRecoverySelection } from "./actor-sheet-data.js";
+import { dnd5eSrdArcaneRecoverySelection } from "./actor-sheet-model.js";
 import type { CharacterTemplateInfo, SystemRuntimeInfo } from "./api.js";
 import { DeclarativeSystemControls, type SystemManagementContext } from "./declarative-system-controls.js";
 import { SheetBuilderLauncher } from "./sheet-builder-launcher.js";

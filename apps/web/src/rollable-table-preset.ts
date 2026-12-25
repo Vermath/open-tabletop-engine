@@ -1,6 +1,6 @@
 import { rollableTableLimits as limits } from "@open-tabletop/api-contracts/rollable-table-draw";
 import type { RollableTableEntry } from "@open-tabletop/core";
-import { checkPresetSize, delimiters, exportPresetRows, presetRows, readPresetCell, type PresetFormat } from "./tabular-preset.js";
+import { checkPresetSize, exportPresetRows, presetRows, readPresetCell, type PresetFormat } from "./tabular-preset.js";
 
 export type TableFormat = "auto" | "list" | "ranges" | PresetFormat;
 const resultHeaders = ["result", "text", "entry"];
