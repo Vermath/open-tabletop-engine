@@ -31,6 +31,19 @@ describe("monsters for a drafted fight", () => {
     expect(offers(brief({ prompt: "Giant spiders drop from the ceiling" }), "hobgoblin-warrior")).toBe(false);
   });
 
+  it("understands how people ask for monsters", () => {
+    const frail = [hero("Wizard", 8), hero("Rogue", 9), hero("Bard", 9)];
+    expect(offers(brief({ party: frail }), "dire-wolf")).toBe(false);
+    expect(offers(brief({ party: frail, prompt: "Dire wolves ambush the party" }), "dire-wolf")).toBe(true);
+    expect(localEncounterDesign(brief({ party: frail, prompt: "Dire wolves ambush the party" })).monsters[0]!.id).toBe("dire-wolf");
+    // Every hobgoblin hits this hard, so asking for them brings the plainest.
+    const hobgoblins = brief({ prompt: "Hobgoblins hold the bridge" });
+    expect(offers(hobgoblins, "hobgoblin-warrior")).toBe(true);
+    expect(offers(hobgoblins, "hobgoblin-captain")).toBe(false);
+    // There are gentler spiders than the giant one.
+    expect(offers(brief({ prompt: "Spiders in the cellar" }), "giant-spider")).toBe(false);
+  });
+
   it("doesn't take one it never offered, and keeps the rest of the answer", () => {
     const answer = (...ids: string[]) => JSON.stringify({ name: "Ambush", monsters: ids.map((id) => ({ id, count: 2 })) });
     expect(parseStructuredEncounterDesign(answer("hobgoblin-warrior", "goblin-warrior"), brief()).monsters).toEqual([{ id: "goblin-warrior", count: 2 }]);
@@ -41,7 +54,7 @@ describe("monsters for a drafted fight", () => {
   });
 
   it("holds without an AI provider too", () => {
-    const picked = localEncounterDesign(brief({ prompt: "A hobgoblin ambush" })).monsters;
+    const picked = localEncounterDesign(brief({ prompt: "Soldiers wait in ambush" })).monsters;
     expect(picked.length).toBeGreaterThan(0);
     expect(picked.map((row) => row.id)).not.toContain("hobgoblin-warrior");
   });

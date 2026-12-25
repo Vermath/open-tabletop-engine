@@ -60,6 +60,19 @@ export function encounterDesignPlan(systemId: string, party: Actor[], monsters: 
   return encounterPlanForSystem(systemId, party, monsters);
 }
 
+const wordsOf = (text: string) => text.toLowerCase().split(/[^a-z]+/).filter(Boolean);
+
+/** A word and what it could be the plural of: "wolves" is also "wolf". */
+function wordForms(word: string): string[] {
+  const forms = [word];
+  if (word.endsWith("s")) forms.push(word.slice(0, -1));
+  if (word.endsWith("es")) forms.push(word.slice(0, -2));
+  if (word.endsWith("ves")) forms.push(word.slice(0, -3) + "f", word.slice(0, -3) + "fe");
+  if (word.endsWith("ies")) forms.push(word.slice(0, -3) + "y");
+  if (word.endsWith("men")) forms.push(word.slice(0, -3) + "man");
+  return forms;
+}
+
 const blows = new Map<string, number>();
 
 /** What a creature's hardest action does when it lands and rolls average damage. */
@@ -76,18 +89,25 @@ function typicalBlow(systemId: string, threat: EncounterThreat): number {
 }
 
 /** Everything there is for a hard fight. An easier one leaves out whatever would fell the weakest character with one
- * ordinary hit, which a budget alone lets through at level 1. A creature the GM asked for by name always stays. */
+ * ordinary hit, which a budget alone lets through at level 1. A creature the GM asked for by name always stays, and
+ * when every hobgoblin hits too hard, "hobgoblins" still means the plainest one. */
 function fairThreats(brief: EncounterDesignBrief): EncounterThreat[] {
   const threats = threatsFor(brief.systemId);
   if (brief.systemId !== DND_5E_SRD_SYSTEM_ID || /hard|high|deadly|extreme|boss/i.test(brief.difficulty)) return threats;
   const weakest = Math.min(...brief.party.map((actor) => hitPointsOf(actor).maxHp).filter((hp) => hp > 1), brief.party.length ? Infinity : 10);
-  const asked = ` ${brief.prompt.toLowerCase().replace(/[^a-z]+/g, " ")} `;
-  const named = (threat: EncounterThreat) => {
-    const name = threat.name.toLowerCase().replace(/[^a-z]+/g, " ").trim();
-    return asked.includes(` ${name} `) || asked.includes(` ${name}s `);
-  };
-  const fair = threats.filter((threat) => typicalBlow(brief.systemId, threat) < weakest || named(threat));
-  return fair.length ? fair : threats;
+  const asked = wordsOf(brief.prompt).map(wordForms);
+  const safe = new Set(threats.filter((threat) => typicalBlow(brief.systemId, threat) < weakest));
+  const kept = new Set(safe);
+  for (const threat of threats) {
+    const name = wordsOf(threat.name);
+    if (asked.some((_, start) => name.every((word, index) => asked[start + index]?.includes(word)))) kept.add(threat);
+  }
+  for (const forms of asked) {
+    const kind = threats.filter((threat) => wordsOf(threat.name).some((word) => word.length > 2 && forms.includes(word)));
+    const plainest = kind.sort((left, right) => left.budget - right.budget || left.id.localeCompare(right.id))[0];
+    if (plainest && !kind.some((threat) => safe.has(threat))) kept.add(plainest);
+  }
+  return kept.size ? threats.filter((threat) => kept.has(threat)) : threats;
 }
 
 /** What a fight of this difficulty may cost in total. Systems without published budgets scale from the party's rating. */
@@ -151,9 +171,9 @@ export function parseStructuredEncounterDesign(providerOutput: string, brief: En
 
 /** "goblins" means the plainest goblin there is, not no goblin at all. */
 function threatByWords(wanted: string, threats: EncounterThreat[]): EncounterThreat | undefined {
-  const words = wanted.split(/[^a-z]+/).filter((word) => word.length > 2).map((word) => word.replace(/s$/, ""));
+  const words = wordsOf(wanted).filter((word) => word.length > 2).map(wordForms);
   if (!words.length) return undefined;
-  return threats.filter((item) => words.every((word) => item.name.toLowerCase().split(/[^a-z]+/).some((part) => part.replace(/s$/, "") === word)))
+  return threats.filter((item) => words.every((forms) => wordsOf(item.name).some((part) => forms.includes(part))))
     .sort((left, right) => left.budget - right.budget || left.id.localeCompare(right.id))[0];
 }
 
@@ -180,7 +200,7 @@ function suggestedMonsters(brief: EncounterDesignBrief): EncounterDesignMonster[
   const threats = fairThreats(brief);
   if (!threats.length) return [];
   const budget = targetBudget(brief, threats);
-  const words = new Set((brief.prompt.toLowerCase().match(/[a-z]{4,}/g) ?? []).flatMap((word) => word.endsWith("s") ? [word, word.slice(0, -1)] : [word]));
+  const words = new Set((brief.prompt.toLowerCase().match(/[a-z]{4,}/g) ?? []).flatMap(wordForms));
   const mentions = (text: unknown) => typeof text === "string" ? new Set(text.toLowerCase().split(/[^a-z]+/).filter((word) => words.has(word))).size : 0;
   const score = (threat: EncounterThreat) =>
     mentions(threat.name) * 4 + mentions(threat.data?.creatureType) * 2 + Math.min(2, mentions(threat.summary)) +
