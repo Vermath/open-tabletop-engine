@@ -189,11 +189,15 @@ describe("campaign media delivery", () => {
       const snapshot = async () => (await app.inject({ method: "GET", url: "/api/v1/campaigns/camp_demo/snapshot", headers })).json().bundled;
       vi.stubEnv("OTTE_ASSET_CDN_BASE_URL", "");
       vi.stubEnv("OTTE_PUBLIC_URL", "");
-      expect(await snapshot()).not.toHaveProperty("mediaDeliveryBatchSize");
+      const session = await snapshot();
+      expect(session.mediaDelivery).toBe("session");
+      expect(session.assetStorage).not.toHaveProperty("mediaDeliveryBatchSize");
       vi.stubEnv("OTTE_PUBLIC_URL", "https://table.example.test");
       const signed = await snapshot();
-      expect(signed).toMatchObject({ mediaDelivery: "signed", mediaDeliveryBatchSize: 64 });
-      const limit = Array.from({ length: signed.mediaDeliveryBatchSize }, (_, i) => `id_${i}`);
+      expect(Object.keys(signed).sort()).toEqual(Object.keys(session).sort());
+      expect(signed).not.toHaveProperty("mediaDeliveryBatchSize");
+      expect(signed).toMatchObject({ mediaDelivery: "signed", assetStorage: { mediaDeliveryBatchSize: 64 } });
+      const limit = Array.from({ length: signed.assetStorage.mediaDeliveryBatchSize }, (_, i) => `id_${i}`);
       expect((await app.inject({ method: "POST", url, headers, payload: { assetIds: limit } })).statusCode).toBe(200);
       for (const assetIds of [[], [""], [...limit, "one-too-many"]]) {
         expect((await app.inject({ method: "POST", url, headers, payload: { assetIds } })).statusCode).toBe(400);

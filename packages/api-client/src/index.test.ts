@@ -753,6 +753,9 @@ describe("OpenTabletopClient", () => {
     expectTypeOf<
       CampaignSnapshot["bundled"]
     >().toEqualTypeOf<CampaignSnapshotBundled>();
+    expectTypeOf<
+      NonNullable<CampaignSnapshotBundled["assetStorage"]>["mediaDeliveryBatchSize"]
+    >().toEqualTypeOf<number | undefined>();
     expectTypeOf<CampaignSnapshot["presences"]>().toEqualTypeOf<
       CampaignPresence[]
     >();

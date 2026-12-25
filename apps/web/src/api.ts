@@ -885,7 +885,6 @@ interface CampaignSnapshotPayload {
 
 interface CampaignSnapshotBundled {
   mediaDelivery?: "session" | "signed";
-  mediaDeliveryBatchSize?: number;
   assetStorage?: CampaignAssetStorageInfo;
   audioTracks?: AudioTrack[];
   plugins?: PluginRuntimeInfo[];
@@ -910,6 +909,7 @@ export interface DiceRollVerification {
 
 export interface CampaignAssetStorageInfo {
   campaignId: string;
+  mediaDeliveryBatchSize?: number;
   assetCount: number;
   activeAssetCount: number;
   usedBytes: number;
@@ -3751,7 +3751,7 @@ export async function loadSnapshot(campaignId?: string, sceneId?: string, onCamp
   const sameOrigin = !baseUrl || baseUrl === globalThis.location?.origin;
   const direct = tableMount || (sameOrigin && bundled.mediaDelivery === "session");
   const delivery = { expiresInSeconds: 300, disposition: "inline" };
-  const batchSize = !direct && bundled.mediaDeliveryBatchSize;
+  const batchSize = !direct && bundled.mediaDelivery === "signed" && bundled.assetStorage?.mediaDeliveryBatchSize;
   const [displayAssets, displayAudioTracks] = await mediaForSnapshot(
     campaignSnapshot.assets, audioTracks,
     direct ? undefined : (id, signal) => apiPost(`/api/v1/assets/${encodeURIComponent(id)}/delivery-url`, delivery, { signal }),

@@ -1293,6 +1293,12 @@ describe("api contracts", () => {
       items: { $ref: "#/components/schemas/CampaignPresence" },
     });
     expect(bundled.properties.mediaDelivery.enum).toEqual(["session", "signed"]);
+    expect(bundled.additionalProperties).toBe(false);
+    expect(bundled.properties).not.toHaveProperty("mediaDeliveryBatchSize");
+    expect(bundled.properties.assetStorage).toMatchObject({
+      additionalProperties: true,
+      properties: { mediaDeliveryBatchSize: { type: "integer", minimum: 1, maximum: 64 } },
+    });
     expect(snapshot.properties.bundled).toEqual({
       $ref: "#/components/schemas/CampaignSnapshotBundled",
     });

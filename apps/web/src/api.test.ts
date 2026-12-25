@@ -1097,7 +1097,7 @@ describe("loadSnapshot", () => {
       id: "sound", campaignId: "camp_demo", name: "Song", playing: true,
       url: "/api/v1/assets/song/blob", deliveryUrl: "https://invalid.example/old"
     };
-    const bundled = { ...bundledSnapshotResources(), mediaDelivery: "session", mediaDeliveryBatchSize: 64, audioTracks: [track] };
+    const bundled = { ...bundledSnapshotResources(64), mediaDelivery: "session", audioTracks: [track] };
     const { requests } = mockLoadSnapshotFetch({ bundled, assets });
     const snapshot = await loadSnapshot("camp_demo");
     expect(requests.filter(path => path.includes("/delivery-url"))).toHaveLength(0);
@@ -1113,7 +1113,7 @@ describe("loadSnapshot", () => {
   ])("stops queueing signed links if a sibling tab switches users $when", async ({ switchOn, expected }) => {
     const hints = new Map([["otte:userId", "usr_demo_gm"], ["otte:sessionTransport", "cookie"]]);
     stubMutableSessionStorage(hints);
-    const bundled = { ...bundledSnapshotResources(), mediaDelivery: "signed", mediaDeliveryBatchSize: 2 };
+    const bundled = { ...bundledSnapshotResources(2), mediaDelivery: "signed" };
     const assets = Array.from({ length: 12 }, (_, i) => assetFixture({
       id: "map_" + i, url: "/api/v1/assets/map_" + i + "/blob",
     }));
@@ -1131,8 +1131,18 @@ describe("loadSnapshot", () => {
     for (const image of snapshot.assets) expect(image).not.toHaveProperty("deliveryUrl");
   });
 
+  it("keeps legacy hosts on individual requests when storage metadata alone mentions a batch size", async () => {
+    const bundled = bundledSnapshotResources(64);
+    const audio = assetFixture({ id: "asset_audio", url: "/api/v1/assets/asset_audio/blob" });
+    const { requests } = mockLoadSnapshotFetch({ bundled, assets: [audio, assetFixture()] });
+    await loadSnapshot("camp_demo");
+    expect(requests.filter((url) => url.includes("/delivery-url"))).toEqual([
+      "/api/v1/assets/asset_audio/delivery-url", "/api/v1/assets/asset_fixture/delivery-url",
+    ]);
+  });
+
   it("uses the campaign route only when the snapshot advertises batch signing", async () => {
-    const bundled = { ...bundledSnapshotResources(), mediaDelivery: "signed", mediaDeliveryBatchSize: 64 };
+    const bundled = { ...bundledSnapshotResources(64), mediaDelivery: "signed" };
     const audio = assetFixture({ id: "asset_audio", url: "/api/v1/assets/asset_audio/blob" });
     const { requests } = mockLoadSnapshotFetch({ bundled, assets: [audio, assetFixture()] });
     const snapshot = await loadSnapshot("camp_demo");
@@ -1337,9 +1347,9 @@ function campaignSnapshotFixture(bundled?: Partial<BundledSnapshotResources>, pe
   };
 }
 
-function bundledSnapshotResources() {
+function bundledSnapshotResources(mediaDeliveryBatchSize?: number) {
   return {
-    assetStorage: { campaignId: "camp_demo", assetCount: 2 },
+    assetStorage: { campaignId: "camp_demo", assetCount: 2, ...(mediaDeliveryBatchSize ? { mediaDeliveryBatchSize } : {}) },
     audioTracks: [{ id: "aud_bundle", campaignId: "camp_demo", name: "Bundled Audio" }],
     plugins: [{ id: "plugin_bundle", installed: true }],
     systems: [{ id: "dnd-5e-srd", active: true }],

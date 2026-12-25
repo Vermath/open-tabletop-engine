@@ -181,8 +181,7 @@ interface CampaignSnapshotResult {
 
 interface CampaignSnapshotBundled {
   mediaDelivery?: "session" | "signed";
-  mediaDeliveryBatchSize?: number;
-  assetStorage?: Record<string, unknown>;
+  assetStorage?: Record<string, unknown> & { mediaDeliveryBatchSize?: number };
   audioTracks?: AudioTrack[];
   plugins?: ReturnType<typeof pluginCampaignInfo>[];
   systems?: Array<ReturnType<typeof systemRuntimeInfo>>;
@@ -255,7 +254,6 @@ export function buildCampaignSnapshot(store: StateStore, userId: string, campaig
     // Proxied clients can use their current cookie for media, even when the
     // API host is private. Explicit public or CDN delivery remains opt-in.
     mediaDelivery: signedMedia ? "signed" : "session",
-    ...(signedMedia && canScene ? { mediaDeliveryBatchSize: assetDeliveryBatchSize } : {}),
     ...(canScene ? { assetStorage: canViewPrep ? campaignAssetStorageInfo(store, campaignId, options.assetStorage) : { campaignId, assetCount: readableAssets.length, activeAssetCount: readableAssets.filter((asset) => asset.lifecycle?.status !== "deleted").length, usedBytes: readableAssets.filter((asset) => asset.lifecycle?.status !== "deleted").reduce((total, asset) => total + assetStoredBytes(asset), 0), allBytes: readableAssets.reduce((total, asset) => total + assetStoredBytes(asset), 0), lifecycleCounts: countBy(readableAssets, (asset) => asset.lifecycle?.status ?? "active"), providerCounts: countBy(readableAssets, (asset) => asset.storage?.provider ?? "external"), largestAssets: [] } } : {}),
     ...(canReadCampaign
       ? {
@@ -269,6 +267,9 @@ export function buildCampaignSnapshot(store: StateStore, userId: string, campaig
     ...(canManage ? { contentImports: store.state.contentImports.filter((item) => item.campaignId === campaignId && item.status !== "deleted") } : {}),
     ...(canAiOperations ? { aiThreads, aiUsage: summarizeAiUsage(campaignId, aiThreads), aiToolCalls: store.state.aiToolCalls.filter((call) => aiThreadIds.has(call.threadId)) } : {}),
   };
+  // The v1 bundle has a closed schema. Advertise this capability inside its
+  // extensible, seat-specific storage summary so older validators accept it.
+  if (signedMedia && bundled.assetStorage) bundled.assetStorage.mediaDeliveryBatchSize = assetDeliveryBatchSize;
 
   return {
     generatedAt: nowIso(),

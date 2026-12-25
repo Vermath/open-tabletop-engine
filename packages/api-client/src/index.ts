@@ -693,9 +693,10 @@ export interface SystemEncounterPlanResult {
 export interface CampaignSnapshotBundled {
   /** Same-origin clients can read session media directly from the table's blob routes. */
   mediaDelivery?: "session" | "signed";
-  /** Maximum IDs accepted by assetDeliveryUrls when the host advertises batch signing. */
-  mediaDeliveryBatchSize?: number;
-  assetStorage?: Record<string, unknown>;
+  assetStorage?: Record<string, unknown> & {
+    /** Maximum IDs accepted by assetDeliveryUrls when the host advertises batch signing. */
+    mediaDeliveryBatchSize?: number;
+  };
   audioTracks?: AudioTrack[];
   plugins?: PluginCampaignInfo[];
   systems?: SystemRuntimeInfo[];
