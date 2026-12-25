@@ -33,6 +33,13 @@ describe("bundled SRD encounter threats", () => {
     expect(dnd5eSrdEncounterPlan([], [selections[1]!]).threats).toEqual([]);
   });
 
+  it("skips unfilled slots without treating a sparse selection as the empty default", () => {
+    const selections = new Array<{ id: string; count: number }>(3);
+    expect(dnd5eSrdEncounterPlan([], selections).threats).toEqual([]);
+    selections[1] = { id: "aboleth", count: 2 };
+    expect(dnd5eSrdEncounterPlan([], selections)).toEqual(dnd5eSrdEncounterPlan([], [selections[1]]));
+  });
+
   it("maps every encounter picker entry to its stat block, actor and compendium record", () => {
     const threats = dnd5eSrdEncounterThreats();
     const catalog = dnd5eSrdMonsterCatalog();

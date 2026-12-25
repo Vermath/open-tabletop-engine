@@ -862,9 +862,13 @@ describe("CodexAppServerWebSocketTransport", () => {
     ["throw", "send failed"],
     ["abort", "Codex app-server turn stopped by the user."],
   ])("settles text and image requests and clears both timers on %s", async (failure, message) => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const scheduled = vi.spyOn(globalThis, "setTimeout");
+    const cancelled = vi.spyOn(globalThis, "clearTimeout");
     try {
       for (const image of [false, true]) {
+        scheduled.mockClear();
+        cancelled.mockClear();
         const stop = new AbortController();
         const socket = new RejectTurnStartCodexSocket(image, () => {
           if (failure === "throw") throw new Error("send failed");
@@ -873,19 +877,32 @@ describe("CodexAppServerWebSocketTransport", () => {
           if (failure === "error") socket.emit("error", { message: "broken" });
         });
         const transport = new CodexAppServerWebSocketTransport({
-          url: "ws://codex.test", requestTimeoutMs: 50, turnTimeoutMs: 1_000, webSocketFactory: () => socket,
+          url: "ws://codex.test", requestTimeoutMs: 47, turnTimeoutMs: 1_091, webSocketFactory: () => socket,
         });
         const turn = image ? transport.generateImage({ prompt: "Test", signal: stop.signal })
           : transport.request("turn/start", { ...baseRequest, signal: stop.signal });
         const failed = expect(turn).rejects.toMatchObject({ message });
-        await vi.advanceTimersByTimeAsync(50);
+        await vi.advanceTimersByTimeAsync(47);
         await failed;
         const methods = ["initialize", "account/read", ...(image ? ["modelProvider/capabilities/read"] : []), "thread/start", "turn/start"];
         expect(socket.requests).toEqual(methods.map((method, i) => ({ method, id: (image ? "otte-img-" : "otte-") + (i + 1) })));
         socket.emit("message", { data: JSON.stringify({ id: socket.requests.at(-1)!.id, result: {} }) });
-        expect(vi.getTimerCount()).toBe(0);
+        // Assert on the transport's timers. The concurrent test runner can
+        // schedule its own callbacks while the fake clock is installed.
+        const timers = (ms: number) => scheduled.mock.calls.flatMap((args, i) =>
+          args[1] === ms ? [scheduled.mock.results[i]!.value] : []);
+        const requests = timers(47);
+        const turns = timers(1_091);
+        expect(requests.length).toBeGreaterThanOrEqual(methods.length);
+        expect(turns).toHaveLength(1);
+        const cleared = cancelled.mock.calls.map(([timer]) => timer);
+        for (const timer of [...turns, ...(failure === "timeout" ? requests.slice(0, -1) : requests)]) {
+          expect(cleared).toContain(timer);
+        }
       }
     } finally {
+      scheduled.mockRestore();
+      cancelled.mockRestore();
       vi.useRealTimers();
     }
   });

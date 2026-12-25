@@ -76,10 +76,11 @@ export function encounterPlanThreats(selections: readonly EncounterThreatSelecti
   }
   if (selections.length >= index.size) return dnd5eSrdEncounterThreats();
   const selected = new Set<IndexedThreat>();
-  for (const { id } of selections) {
-    const threat = index.get(id);
+  // Like the plan's flatMap, skip gaps in a partially filled selection.
+  selections.forEach((selection) => {
+    const threat = index.get(selection.id);
     if (threat) selected.add(threat);
-  }
+  });
   return Array.from(selected, copyThreat);
 }
 
