@@ -119,7 +119,7 @@ function askedCount(prompt: string, threat: EncounterThreat): number {
   }));
 }
 
-/** Takes monsters away, dearest first, until the party can win. Numbers in `asked` are the GM's own, so they stay. */
+/** Takes monsters away, dearest first, until the party can win. As many as the GM `asked` for stay. */
 function trimToFair(fair: (monsters: EncounterDesignMonster[]) => boolean, monsters: EncounterDesignMonster[], threats: EncounterThreat[], asked: (threat: EncounterThreat) => number): EncounterDesignMonster[] {
   const byId = new Map(threats.map((threat) => [threat.id, threat]));
   const left = monsters.map((monster) => ({ ...monster, threat: byId.get(monster.id)!, keep: asked(byId.get(monster.id)!) }));
@@ -134,34 +134,42 @@ function trimToFair(fair: (monsters: EncounterDesignMonster[]) => boolean, monst
   return rows();
 }
 
-/** A gentler version of a fight the party would probably lose, or nothing when it is fair as it is. */
+/** A gentler version of a fight the party would probably lose, or nothing when it is fair as it is or nothing is. */
 export function gentlerMonsters(brief: EncounterDesignBrief, monsters: EncounterDesignMonster[]): EncounterDesignMonster[] | undefined {
   const threats = threatsFor(brief.systemId);
   const fair = monsters.length ? fairnessJudge(brief, threats) : undefined;
   if (!fair || fair(monsters)) return undefined;
   const fewer = trimToFair(fair, monsters, threats, () => 0);
-  return fair(fewer) ? fewer : suggestedMonsters(brief);
+  // The story may name something no number of which is fair, so what comes back instead must not be that again.
+  const instead = fair(fewer) ? fewer : suggestedMonsters(brief, threats.filter((threat) => fair([{ id: threat.id, count: 1 }])));
+  return instead.length && fair(instead) ? instead : undefined;
 }
 
-/** Leaves out whatever is too much for the party even alone. A creature the GM asked for by name always stays, and
- * when every hobgoblin is too much, "hobgoblins" still means the plainest one. */
+/** The creatures the GM asked for by name. When every hobgoblin is too much for the party, "hobgoblins" still means the
+ * plainest one. */
+function namedThreats(prompt: string, threats: EncounterThreat[], safe: ReadonlySet<EncounterThreat>): Set<EncounterThreat> {
+  const asked = wordsOf(prompt).map(wordForms);
+  const named = new Set(threats.filter((threat) => {
+    const name = wordsOf(threat.name);
+    return asked.some((_, start) => name.every((word, index) => asked[start + index]?.includes(word)));
+  }));
+  for (const forms of asked) {
+    const kind = threats.filter((threat) => wordsOf(threat.name).some((word) => word.length > 2 && forms.includes(word)));
+    const plainest = kind.sort((left, right) => left.budget - right.budget || left.id.localeCompare(right.id))[0];
+    if (plainest && !kind.some((threat) => safe.has(threat))) named.add(plainest);
+  }
+  return named;
+}
+
+/** Leaves out whatever is too much for the party even alone, unless the GM asked for it. */
 function fairThreats(brief: EncounterDesignBrief): EncounterThreat[] {
   const threats = threatsFor(brief.systemId);
   const fair = fairnessJudge(brief, threats);
   if (!fair) return threats;
-  const asked = wordsOf(brief.prompt).map(wordForms);
   const safe = new Set(threats.filter((threat) => fair([{ id: threat.id, count: 1 }])));
-  const kept = new Set(safe);
-  for (const threat of threats) {
-    const name = wordsOf(threat.name);
-    if (asked.some((_, start) => name.every((word, index) => asked[start + index]?.includes(word)))) kept.add(threat);
-  }
-  for (const forms of asked) {
-    const kind = threats.filter((threat) => wordsOf(threat.name).some((word) => word.length > 2 && forms.includes(word)));
-    const plainest = kind.sort((left, right) => left.budget - right.budget || left.id.localeCompare(right.id))[0];
-    if (plainest && !kind.some((threat) => safe.has(threat))) kept.add(plainest);
-  }
-  return kept.size ? threats.filter((threat) => kept.has(threat)) : threats;
+  const named = namedThreats(brief.prompt, threats, safe);
+  const kept = threats.filter((threat) => safe.has(threat) || named.has(threat));
+  return kept.length ? kept : threats;
 }
 
 /** What a fight of this difficulty may cost in total. Systems without published budgets scale from the party's rating. */
@@ -216,7 +224,8 @@ export function parseStructuredEncounterDesign(providerOutput: string, brief: En
   const roster = asGiven ? threatsFor(brief.systemId) : fairThreats(brief);
   const picked = listedMonsters(record.monsters, roster);
   const fair = asGiven || !picked.length ? undefined : fairnessJudge(brief, roster);
-  const listed = fair ? trimToFair(fair, picked, roster, (threat) => askedCount(brief.prompt, threat)) : picked;
+  const named = fair && namedThreats(brief.prompt, roster, new Set(roster.filter((threat) => fair([{ id: threat.id, count: 1 }]))));
+  const listed = fair ? trimToFair(fair, picked, roster, (threat) => askedCount(brief.prompt, threat) || (named!.has(threat) ? 1 : 0)) : picked;
   return {
     name, summary, sceneName,
     difficulty: boundedString(record.difficulty, 40) ?? brief.difficulty,
@@ -255,8 +264,7 @@ function listedMonsters(value: unknown, threats: EncounterThreat[]): EncounterDe
 }
 
 /** Without a usable roster from the model, monsters the brief names come first, then whatever fits the budget. */
-function suggestedMonsters(brief: EncounterDesignBrief): EncounterDesignMonster[] {
-  const threats = fairThreats(brief);
+function suggestedMonsters(brief: EncounterDesignBrief, threats = fairThreats(brief)): EncounterDesignMonster[] {
   if (!threats.length) return [];
   const budget = targetBudget(brief, threats);
   const words = new Set((brief.prompt.toLowerCase().match(/[a-z]{4,}/g) ?? []).flatMap(wordForms));

@@ -73,6 +73,8 @@ describe("monsters for a drafted fight", () => {
     expect(fallback.length).toBeGreaterThan(0);
     expect(fallback).not.toContain("hobgoblin-warrior");
     expect(drafted({ "hobgoblin-warrior": 1 }, brief({ prompt: "A hobgoblin warrior blocks the road" }))).toEqual({ "hobgoblin-warrior": 1 });
+    const both = brief({ prompt: "A hobgoblin warrior leads a goblin warrior" });
+    expect(drafted({ "hobgoblin-warrior": 2, "goblin-warrior": 3, "giant-rat": 4 }, both)).toEqual({ "hobgoblin-warrior": 1, "goblin-warrior": 1 });
   });
 
   it("holds without an AI provider too", () => {
@@ -88,6 +90,11 @@ describe("monsters for a drafted fight", () => {
     const instead = gentlerMonsters(brief(), [{ id: "ogre", count: 1 }])!;
     expect(instead.map((row) => row.id)).not.toContain("ogre");
     expect(gentlerMonsters(brief(), instead)).toBeUndefined();
+    // The agent's own story names the monster, and it still gets something it can draft.
+    const story = brief({ prompt: "Ambush. A hobgoblin warrior attacks." });
+    const swapped = gentlerMonsters(story, [{ id: "hobgoblin-warrior", count: 1 }])!;
+    expect(swapped.length).toBeGreaterThan(0);
+    expect(gentlerMonsters(story, swapped)).toBeUndefined();
     expect(gentlerMonsters(brief({ difficulty: "deadly" }), [{ id: "ogre", count: 3 }])).toBeUndefined();
   });
 });
