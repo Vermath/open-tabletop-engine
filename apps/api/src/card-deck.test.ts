@@ -7,7 +7,8 @@ import type { CampaignArchive, CardDeck, CardDeckAction, CardDeckInput, EngineEv
 import { makeArchive } from "@open-tabletop/core";
 import { describe, expect, it } from "vitest";
 import { buildApp } from "./app.js";
-import { cardFaces, restoreCardDeck, shuffleCards } from "./card-deck.js";
+import { cardDeckSummary, cardFaces, restoreCardDeck, shuffleCards, type DeckFaceCache } from "./card-deck.js";
+import { cardDeckEventForUser } from "./card-deck-routes.js";
 import { activeCampaignSeat } from "./campaign-seat.js";
 import { readCardDeckInput } from "./card-deck-validation.js";
 import { wsUpgradeContext } from "./fixtures/websocket-upgrade.js";
@@ -94,6 +95,33 @@ describe("card deck rules", () => {
       expect(new Set(faces.map((face) => face.name)).size).toBe(faces.length);
     }
     expect(cardFaces(custom.contents).map((face) => face.name)).toEqual(["Falling star", "Falling star", "camp_demo"]);
+  });
+
+  it("shares custom faces without sharing hands, visibility or subsequent definitions", () => {
+    const store = sandbox();
+    const time = "2026-01-01T00:00:00.000Z";
+    const game: StoredCardGame = {
+      drawPile: [1], hands: [{ userId: player, cards: [{ id: "mine", position: 2 }] }],
+      table: [{ id: "hidden", position: 0, userId: other, faceDown: true }], discard: [],
+    };
+    const deck = { id: "deck", campaignId: "camp_demo", createdAt: time, updatedAt: time, input: custom, game };
+    store.state.cardDecks.push(deck);
+    const event: EngineEvent = {
+      id: "event", timestamp: time, campaignId: deck.campaignId, targetId: deck.id, type: "cardDeck.updated", payload: { wasPublic: true },
+    };
+    const cache: DeckFaceCache = new Map();
+    expect(cardDeckSummary(deck)).toMatchObject({ size: 3, draw: 1, hands: 1, table: 1 });
+    for (const userId of [player, gm, observer, other]) {
+      const view = cardDeckEventForUser(store, event, userId, cache);
+      expect(view).toEqual(cardDeckEventForUser(store, event, userId));
+      expect(view?.payload).toMatchObject({ viewerUserId: userId, hand: userId === player ? [{ id: "mine" }] : [] });
+      expect((view?.payload as CardDeck).table[0]).not.toHaveProperty("face");
+    }
+    expect(cache.size).toBe(1);
+    deck.input = { ...standard, visibility: "gm_only" };
+    expect(cardDeckEventForUser(store, event, player, cache)?.type).toBe("cardDeck.deleted");
+    expect(cache.size).toBe(1);
+    expect(cardDeckEventForUser(store, event, gm, cache)?.payload).toMatchObject({ size: 54 });
   });
 
   it("bounds the expanded definition and rejects forged fields", () => {

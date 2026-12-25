@@ -48,6 +48,26 @@ describe("campaign snapshot history bounds", () => {
     expect(rolls).toEqual([first, tail, ...tied]);
   });
 
+  it("agrees with a complete priority sort on large imports, tied clocks and too many actionable rows", () => {
+    const imported = Array.from({ length: 1_023 }, (_, id) => ({
+      id, active: id % 3 === 1, updatedAt: String(id * 113 % 43), createdAt: id % 7 ? String(id * 53 % 17) : undefined,
+    }));
+    const newestFirst = imported.map((row) => ({ ...row, createdAt: String(imported.length - row.id).padStart(4, "0") }));
+    for (const rows of [
+      imported, imported.slice().reverse(), imported.map((row) => ({ ...row, active: row.id % 29 === 0 })),
+      newestFirst, imported.slice(0, 201), imported.slice(0, 400), imported.slice(0, 401),
+    ]) {
+      for (const limit of [1, 2, 17, 200]) {
+        const expected = rows.map((row, index) => ({ index, active: row.active, time: row.createdAt ?? row.updatedAt }))
+          .sort((a, b) => Number(b.active) - Number(a.active) || b.time.localeCompare(a.time) || b.index - a.index)
+          .slice(0, limit).map(({ index }) => index).sort((a, b) => a - b);
+        const result = boundCampaignSnapshotHistory({ combats: rows }, limit);
+        expect(result.combats).toEqual(expected.map((index) => rows[index]));
+        expect(result.history.collections.combats).toEqual({ total: rows.length, returned: limit, truncated: true });
+      }
+    }
+  });
+
   it("prioritizes actionable state ahead of newer completed history", () => {
     const snapshot = {
       campaignSessions: [

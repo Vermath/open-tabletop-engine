@@ -13,7 +13,7 @@ export function privateCardChoice(action: CardDeckAction) {
   return action.type === "round.choose" || action.type === "round.withdraw";
 }
 
-export function cardRoundView(round: StoredRound, faces: CardFace[], participant?: string): CardDeckRound {
+export function cardRoundView(round: StoredRound, faces: readonly CardFace[], participant?: string): CardDeckRound {
   const { phase, prompt } = round;
   if (phase === "choosing") {
     const mine = round.choices.find((row) => row.userId === participant);

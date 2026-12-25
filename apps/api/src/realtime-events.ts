@@ -12,6 +12,7 @@ import {
   handoutPayloadForUser, inventoryEventForUser, journalPayloadForUser, readableScenesForUser, redactedActorPayload,
 } from "./campaign-record-access.js";
 import { characterTransferInvolves } from "./campaign-snapshot.js";
+import type { DeckFaceCache } from "./card-deck.js";
 import { cardDeckEventForUser } from "./card-deck-routes.js";
 import { characterPlanEventForReader } from "./character-plan-routes.js";
 import { combatPayloadForUser } from "./combat-payloads.js";
@@ -35,7 +36,9 @@ function levelRefreshEvent(event: EngineEvent): EngineEvent {
   return { ...event, type: "scene.levels.changed", targetId: event.campaignId, actorUserId: undefined, payload: { refreshRequired: true } };
 }
 
-export function filterRealtimeEvent(store: StateStore, event: EngineEvent, userId: string | undefined, visibilityCache?: TokenVisibilityCache): EngineEvent | undefined {
+export function filterRealtimeEvent(
+  store: StateStore, event: Readonly<EngineEvent>, userId: string | undefined, visibilityCache?: TokenVisibilityCache, deckFaces?: DeckFaceCache,
+): EngineEvent | undefined {
   if (!userId || !canCampaign(store, userId, event.campaignId, "campaign.read")) return undefined;
   if (event.type === "scene.levels.changed") return canCampaign(store, userId, event.campaignId, "scene.read")
     ? redactedRealtimeEvent(event, { refreshRequired: true }) : undefined;
@@ -56,7 +59,7 @@ export function filterRealtimeEvent(store: StateStore, event: EngineEvent, userI
     return redactedRealtimeEvent(event, tableToolsForEvent(store.state, event.campaignId, userId, safety));
   }
   if (event.type === "cardDeck.updated" || event.type === "cardDeck.deleted") {
-    return cardDeckEventForUser(store, event, userId);
+    return cardDeckEventForUser(store, event, userId, deckFaces);
   }
   if (event.type === "areaSpell.updated" || event.type === "combatZone.updated") {
     const manager = areaSpellSeat(store, event.campaignId, userId);

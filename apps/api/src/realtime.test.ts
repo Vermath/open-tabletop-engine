@@ -56,6 +56,42 @@ describe("RealtimeHub", () => {
     expect(events).toEqual(["connected", "connected", "revoked"]);
   });
 
+  it("shares only the unchanged encoding after authorization for each client", () => {
+    const hub = new RealtimeHub();
+    const calls: string[] = [];
+    const original = vi.fn(() => ({ audience: "table" }));
+    const projection = vi.fn(() => ({ audience: "private" }));
+    const event = Object.freeze(createEvent({
+      campaignId: "camp_test", type: "chat.message.created", targetId: "message", payload: Object.freeze({ toJSON: original }),
+    }));
+    const privateEvent = { ...event, payload: { toJSON: projection } };
+    for (const userId of ["hidden", "failed", "gm", "player", "revoked", "display", "owner"]) {
+      hub.add({ campaignId: event.campaignId, userId, sessionId: userId, send: (text) => {
+        calls.push(userId + ":" + JSON.parse(text).payload.audience);
+        if (userId === "failed") throw new Error("disconnected");
+      } });
+    }
+
+    hub.broadcast(event, () => undefined);
+    expect(original).not.toHaveBeenCalled();
+    hub.broadcast(event, (candidate, client) => {
+      const id = client.userId;
+      calls.push("check " + id);
+      if (id === "hidden") return;
+      if (id === "revoked") { hub.disconnectSession(id); return; }
+      return id === "gm" || id === "owner" ? privateEvent : candidate;
+    });
+    expect(calls).toEqual([
+      "check hidden", "check failed", "failed:table", "check gm", "gm:private", "check player", "player:table",
+      "check revoked", "check display", "display:table", "check owner", "owner:private",
+    ]);
+    expect(original).toHaveBeenCalledOnce();
+    expect(projection).toHaveBeenCalledTimes(2);
+    expect(hub.countMatching({ campaignId: event.campaignId })).toBe(5);
+    hub.broadcast(event);
+    expect(original).toHaveBeenCalledTimes(2);
+  });
+
   it("propagates serialization defects without evicting healthy clients", () => {
     const hub = new RealtimeHub();
     const send = vi.fn();

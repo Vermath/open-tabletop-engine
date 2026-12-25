@@ -1,12 +1,41 @@
 import { createTimestamped, type PermissionName, type Token, type VisionSnapshot } from "@open-tabletop/core";
 import { describe, expect, it } from "vitest";
 import { buildApp } from "./fixtures/legacy-build-app.js";
+import { createTokenVisibilityCache, isScenePositionVisibleToUser, visionPointSampleForUser, visionSnapshotForUser } from "./scene-sight.js";
 import { MemoryStateStore } from "./store.js";
 
 const gmHeaders = { "x-user-id": "usr_demo_gm" };
 const playerHeaders = { "x-user-id": "usr_demo_player" };
 
 describe("map vision basics", () => {
+  it("keeps ordinary lights in fog snapshots and diagnostics without revealing hidden positions", () => {
+    const store = new MemoryStateStore();
+    const scene = store.state.scenes[0]!;
+    const user = playerHeaders["x-user-id"];
+    const cache = createTokenVisibilityCache();
+    store.state.tokens = [];
+    scene.walls = [];
+    scene.visibilityMode = "fog";
+    scene.fog = [
+      { id: "clearing", x: 250, y: 200, radius: 180, mode: "reveal", hidden: false },
+      { id: "veil", x: 150, y: 200, radius: 35, mode: "hide", hidden: false },
+    ];
+    scene.lights = [
+      { id: "torch", x: 300, y: 200, radius: 270, color: "#ffeeaa" },
+      { id: "shadow", x: 350, y: 200, radius: 35, kind: "darkness", color: "#080808" },
+    ];
+    const points = [150, 250, 350, 450].map((x) => ({ x, y: 200 }));
+    const visible = points.map((point) => isScenePositionVisibleToUser(store, user, scene, point, cache));
+    expect(visible).toEqual([false, true, false, false]);
+    const snapshot = visionSnapshotForUser(store, user, scene.campaignId, scene, cache);
+    expect(snapshot).toEqual(visionSnapshotForUser(store, user, scene.campaignId, scene));
+    for (const [i, point] of points.entries()) {
+      const sample = visionPointSampleForUser(store, user, scene.campaignId, scene, point, cache);
+      expect(sample.visible).toBe(visible[i]);
+      expect(sample.illuminatedBy.some((p) => p.sourceId === "torch")).toBe(true);
+    }
+  });
+
   it("identifies the scene revision on a sight-only read without granting token access", async () => {
     const store = new MemoryStateStore();
     const scene = store.state.scenes.find((item) => item.id === "scn_vault_entry")!;

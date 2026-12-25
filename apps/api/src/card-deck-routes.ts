@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { createEvent, createTimestamped, type CardDeck, type CardDeckActionRequest, type ChatMessage, type EngineEvent, type StoredCardDeck } from "@open-tabletop/core";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { applyCardDeckAction, cardDeckForSeat, cardDeckSeat, cardDeckSummary, freshCardGame, visibleCardDecks } from "./card-deck.js";
+import { applyCardDeckAction, cardDeckForSeat, cardDeckSeat, cardDeckSummary, freshCardGame, visibleCardDecks, type DeckFaceCache } from "./card-deck.js";
 import { readCardDeckInput } from "./card-deck-validation.js";
 import { privateCardChoice } from "./card-deck-round.js";
 import { isCardTradeAction } from "./card-deck-trade.js";
@@ -72,11 +72,11 @@ export function broadcastCardDeckChanges(before: StoredCardDeck[], after: Stored
 }
 
 /** The shared event contains no cards. Each authenticated socket gets a projection after durable commit. */
-export function cardDeckEventForUser(store: StateStore, event: EngineEvent, userId: string): EngineEvent | undefined {
+export function cardDeckEventForUser(store: StateStore, event: EngineEvent, userId: string, faces?: DeckFaceCache): EngineEvent | undefined {
   const seat = cardDeckSeat(store.state, event.campaignId, userId);
   if (!seat.canRead) return;
   const deck = store.state.cardDecks.find((item) => item.id === event.targetId && item.campaignId === event.campaignId);
-  const view = deck && cardDeckForSeat(store.state, deck, seat);
+  const view = deck && cardDeckForSeat(store.state, deck, seat, faces);
   if (view) return { ...event, type: "cardDeck.updated", payload: view };
   // Hiding a previously public deck must remove it from every player's local state.
   if (seat.canManage || (event.payload as { wasPublic?: boolean }).wasPublic) {

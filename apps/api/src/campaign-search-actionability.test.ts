@@ -1,11 +1,25 @@
 import type { Actor, CampaignSearchResult, Item } from "@open-tabletop/core";
 import { describe, expect, it } from "vitest";
 import { buildApp } from "./app.js";
+import { campaignSearchResults } from "./campaign-search.js";
 import { MemoryStateStore } from "./store.js";
 
 const headers = { "x-user-id": "usr_demo_gm" };
 
 describe("actionable campaign search", () => {
+  it("searches only readable journals without loading scenes or tokens", () => {
+    const store = new MemoryStateStore();
+    const journal = store.state.journals[0]!;
+    journal.title = "Café d’Automne";
+    journal.visibility = "public";
+    store.state.journals.push({ ...journal, id: "private", visibility: "gm_only" });
+    const unexpected = () => { throw new Error("Journal-only search visited the board"); };
+    Object.defineProperties(store.state, { scenes: { get: unexpected }, tokens: { get: unexpected } });
+    const results = campaignSearchResults(store, "usr_demo_player", "camp_demo", "cafe dautomne", new Set(["journal"]));
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({ id: journal.id, score: 1000, matchKind: "normalized_name" });
+  });
+
   it("ranks exact, normalized, fuzzy and duplicate names deterministically with typed targets", async () => {
     const store = new MemoryStateStore();
     const baseActor = store.state.actors.find((actor) => actor.id === "act_valen")!;
