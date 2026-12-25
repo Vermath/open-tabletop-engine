@@ -120,7 +120,7 @@ describe("asset thumbnail, compression, and deduplication API", () => {
     }
   });
 
-  it.each(["retry", "stream", "head", "buffer", "missing", "startup error", "read error"])("keeps both rendition attempts and original delivery semantics for %s", async (scenario) => {
+  it.each(["retry", "stream", "head", "buffer", "unknown length", "missing", "startup error", "read error"])("keeps both rendition attempts and original delivery semantics for %s", async (scenario) => {
     const calls: string[] = [];
     const content = Buffer.from("original body");
     const thumbnail = Buffer.from("thumbnail body");
@@ -131,7 +131,7 @@ describe("asset thumbnail, compression, and deduplication API", () => {
         calls.push(`stream ${key}`);
         if (key === "tiny" || scenario === "buffer" || scenario === "missing") return undefined;
         if (scenario === "startup error") throw new Error("Original could not be opened");
-        length?.(content.length);
+        if (scenario !== "unknown length") length?.(content.length);
         if (scenario === "read error") return new Readable({ read() { this.destroy(new Error("Original could not be read")); } });
         return Readable.from([content.subarray(0, 5), content.subarray(5)]);
       }

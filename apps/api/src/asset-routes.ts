@@ -1,5 +1,7 @@
 /** Campaign asset records, uploads and delivery. */
-import { pipeline, Transform } from "node:stream";
+import type { ServerResponse } from "node:http";
+import { addAbortSignal, pipeline, Transform } from "node:stream";
+import { buffer } from "node:stream/consumers";
 import {
   createEvent, createTimestamped, type EngineEvent, isMapVideoMimeType, type MapAsset, nowIso, type Scene,
 } from "@open-tabletop/core";
@@ -63,7 +65,7 @@ function canSignAsset(store: StateStore, userId: string, asset: MapAsset,
 
 // Unlike a direct variant hit, the original fallback was audited with the
 // actual body length. Keep that distinction even for stale size metadata.
-function meteredOriginal(source: NodeJS.ReadableStream, length: number | undefined, served: (bytes: number) => void): Transform {
+function meteredOriginal(source: NodeJS.ReadableStream, length: number, served: (bytes: number) => void): Transform {
   let bytes = 0;
   let recorded = false;
   function record() {
@@ -88,6 +90,20 @@ function meteredOriginal(source: NodeJS.ReadableStream, length: number | undefin
   // provider's stream when the client disconnects partway through the body.
   pipeline(source, body, () => {});
   return body;
+}
+
+// Older adapters can open an object without reporting its current size.
+// Keep the original Content-Length without issuing another storage request.
+async function bufferUnsizedOriginal(source: NodeJS.ReadableStream, response: ServerResponse): Promise<Buffer> {
+  const controller = new AbortController();
+  const stop = () => controller.abort();
+  if (response.destroyed) stop();
+  else response.once("close", stop);
+  try {
+    return await buffer(addAbortSignal(controller.signal, source));
+  } finally {
+    response.off("close", stop);
+  }
 }
 
 export function registerAssetRoutes(
@@ -374,7 +390,7 @@ export function registerAssetRoutes(
       let length: number | undefined;
       const head = request.method === "HEAD";
       const original = head ? undefined : await deliveryStorage.stream?.(asset, (size) => { length = size; });
-      if (original) {
+      if (original && length !== undefined) {
         const measured = meteredOriginal(original, length, (bytes) => assetReadAudit.record(asset, {
           status: "served", accessMode: signedAccess ? "signed" : "session", bytes, cacheControl, variant: requestedRendition.kind,
         }));
@@ -387,13 +403,14 @@ export function registerAssetRoutes(
             reply.raw.removeHeader(header);
           }
         });
-        if (length !== undefined) reply.header("content-length", length);
+        reply.header("content-length", length);
         return reply.header("x-otte-rendition-fallback", "original")
           .header("content-type", asset.mimeType).header("cache-control", cacheControl).send(measured);
       }
       // Local and S3 already did the original lookup. Other adapters may
       // support streaming for only some objects, or only support read().
-      if (head || !deliveryStorage.stream || !deliveryStorage.streamMissIsFinal) body = await deliveryStorage.read(asset);
+      if (original) body = await bufferUnsizedOriginal(original, reply.raw);
+      else if (head || !deliveryStorage.stream || !deliveryStorage.streamMissIsFinal) body = await deliveryStorage.read(asset);
       reply.header("x-otte-rendition-fallback", "original");
     }
     if (!body) {
