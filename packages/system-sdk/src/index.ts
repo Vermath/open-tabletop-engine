@@ -99,6 +99,8 @@ import * as dndRollIds from "./dnd-roll-identifiers.js";
 import { dnd5eSrdSpellEntries } from "./dnd-spell-catalog.js";
 import * as dndStaticContent from "./dnd-static-content.js";
 import { dnd5eSrdShieldActive, dnd5eSrdWithShield } from "./dnd-shield.js";
+import { readDndBoost, readDndMechanics } from "@open-tabletop/api-contracts/dnd-mechanics";
+import { homebrewPassives, homebrewResourcePools } from "./dnd-homebrew-abilities.js";
 import { aidMaximumIncrease, boostSpellId, spellAttackedModes, spellRollFormula, spellRollModes, spellRollTerms, withoutSpellHitPoints } from "./dnd-spell-boosts.js";
 import { dndSpellBoost, dndSpellBoostChoices, dndSpellEffect, dndSpellEffects } from "@open-tabletop/api-contracts/dnd-spell-effects";
 export * from "./dnd-shield.js";
@@ -121,6 +123,8 @@ import { dndHomebrewFeatureRolls } from "./dnd-homebrew.js";
 import { dndHomebrewCastingAbility } from "./dnd-homebrew-equipment.js";
 export * from "./dnd-homebrew-equipment.js";
 export * from "./dnd-homebrew.js";
+export type { DndCalledCreature } from "./dnd-homebrew-creatures.js";
+export { homebrewTriggers, type DndActorTrigger, type DndFeatureAbility } from "./dnd-homebrew-abilities.js";
 export * from "./dnd-monster-variants.js";
 export * from "./dnd-inventory-commerce.js";
 import { companionDescriptor } from "./dnd-companion-forms.js";
@@ -2253,6 +2257,10 @@ function applyDnd5eSrdActionMetadata(actor: Actor, item: Item, roll: QuickRoll):
       if (grant) metadata.freeCastResource = grant;
     }
   }
+  if ((isDamage || isHealing) && !isSecondaryDamage && item.type === "spell" && data.customContentKind === "spell") {
+    applyHomebrewEffects(metadata, item);
+    hasResolutionMetadata = true;
+  }
   if (isDamage && !isSecondaryDamage && item.type === "spell" && data.compendiumId === "divine-smite") {
     Object.assign(metadata, divineSmiteEffect());
   }
@@ -2265,6 +2273,16 @@ function applyDnd5eSrdActionMetadata(actor: Actor, item: Item, roll: QuickRoll):
     if (duration) metadata.duration = duration;
     if (booleanValue(data.concentration)) metadata.concentration = true;
   }
+}
+
+/** Campaign spells and abilities can hurt or heal and leave something behind with the same roll. */
+function applyHomebrewEffects(metadata: Record<string, unknown>, item: Item): void {
+  const { data } = item;
+  for (const key of ["condition", "additionalConditions", "conditionDuration", "repeatSave", "conditionsEnded", "resistance", "immunity", "vulnerability", "targetCount", "upcastTargets"]) {
+    if (data[key] !== undefined) metadata[key] = structuredClone(data[key]);
+  }
+  const boost = readDndBoost(data.boost);
+  if (boost) Object.assign(metadata, { boostSpellId: item.id, customBoost: boost });
 }
 
 function dnd5eSrdActionAvailableItems(actor: Actor, items: Item[]): Item[] {
@@ -2385,6 +2403,7 @@ function castOnly(data: Record<string, unknown>): boolean {
 
 function dnd5eSrdHasEffectRollData(data: Record<string, unknown>): boolean {
   if (stringValue(data.damageFormula) || stringValue(data.healingFormula)) return false;
+  if (data.customContentKind === "spell") return true;
   return Boolean(
     Object.keys(recordValue(data.controlledCreature)).length > 0 || companionDescriptor(data) ||
     booleanValue(data.concentration) ||
@@ -2448,6 +2467,8 @@ function dnd5eSrdEffectRoll(actor: Actor, item: Item, data: Record<string, unkno
   if (item.type === "spell" && data.compendiumId === "hideous-laughter") metadata.additionalConditions = normalizeStringArray(data.conditions);
   if (item.type === "spell" && data.compendiumId === "sleep") metadata.condition = data.firstFailedSaveCondition;
   if (item.type === "spell" && data.compendiumId === "spare-the-dying") metadata.stabilizes = true;
+  const customBoost = item.type === "spell" && data.customContentKind === "spell" ? readDndBoost(data.boost) : undefined;
+  if (customBoost) Object.assign(metadata, { boostSpellId: item.id, customBoost, effectType: data.condition ? "condition" : "utility" });
   const potionId = dnd5eTimedPotionId(item);
   if (potionId) metadata.srdPotionId = potionId;
   const activation = stringValue(metadata.activation)?.toLowerCase();
@@ -3756,6 +3777,7 @@ function dnd5eSrdCombinedClassCombat(baseCombat: Record<string, unknown>, classe
 function dnd5eSrdCombinedClassResources(value: unknown, classes: Dnd5eSrdClassLevel[], data: Record<string, unknown>, totalLevel: number, options: { raiseMaxToDefault?: boolean; previousClasses?: Dnd5eSrdClassLevel[] } = {}): Record<string, Record<string, unknown> & { current: number; max: number }> {
   const defaults: Record<string, Record<string, unknown>> = { ...defaultDnd5eSrdSpeciesResourcesForData(data, totalLevel) };
   for (const entry of classes) Object.assign(defaults, defaultDnd5eSrdClassResources(entry.className, entry.level, data));
+  Object.assign(defaults, homebrewResourcePools({ ...data, classes }));
   const sources = defaults.paladinChannelDivinity ? channelUsesByClass(recordValue(value), options.previousClasses) : value;
   const pools = normalizeResourcePools(sources, defaults, options);
   for (const [key, defaultPool] of Object.entries(defaults)) {
@@ -8912,7 +8934,7 @@ function spellBoostEffect({ targetActorId, sourceActorId, roll, metadata, combat
   const durationRounds = dnd5eSrdDurationRounds(duration);
   return {
     id: `${roll.id}:${targetActorId}:${now}`, rollId: roll.id, label: roll.label, sourceActorId, targetActorId, startedAt: now,
-    kind: "spellBoost", boostSpellId: metadata.boostSpellId, name: roll.label.replace(/ (?:Effect|Healing)$/, ""),
+    kind: "spellBoost", boostSpellId: metadata.boostSpellId, ...(metadata.customBoost ? { customBoost: metadata.customBoost } : {}), name: roll.label.replace(/ (?:Effect|Healing|Damage)$/, ""),
     // A long rest takes 8 hours. Every spell here except those lasting days is over by then.
     ...(duration && !/day|24 hours/.test(duration) ? { endsOnLongRest: true } : {}),
     ...(metadata.concentration === true ? { concentration: true } : {}),
@@ -8926,7 +8948,7 @@ function dnd5eSrdUtilityTraits(metadata: Record<string, unknown>, options: Rules
   const selected = dnd5eSrdResolvedChoice(metadata, options);
   const selectedEffectOption = dnd5eSrdSelectedEffectOption(metadata, options);
   const traitSource = selected?.kind === "effect" && Array.isArray(metadata.effectOptions) ? selectedEffectOption ?? {} : metadata;
-  const boosted = Boolean(dndSpellBoost(metadata.boostSpellId, selected?.value));
+  const boosted = Boolean(metadata.customBoost ?? dndSpellBoost(metadata.boostSpellId, selected?.value));
   const resistance = uniqueStrings([
     ...normalizeStringArray(traitSource.resistance).flatMap((value) => value === "all damage" ? [...DND_5E_SRD_DAMAGE_TYPE_IDS] : [value.toLowerCase()]),
     ...(selected?.kind === "resistance" ? [selected.value.toLowerCase()] : [])
@@ -8967,6 +8989,8 @@ function dnd5eSrdApplyUtilityEffectResolution(
     ...(resolvedChoice ? { effectChoice: resolvedChoice.value, choiceKind: resolvedChoice.kind } : {})
   };
   if (traits.boosted) Object.assign(nextEffect, spellBoostEffect({ targetActorId: target.id, sourceActorId, roll, metadata, combat, now, extra: {} }));
+  // A condition from the same roll keeps its own row and its own end.
+  if (stringValue(metadata.condition)) nextEffect.id += ":effect";
   const drink = dnd5ePotionEffect(nextEffect);
   if (drink && combat) Object.assign(nextEffect, { potionCombatId: combat.id, expiresAtRound: combat.round + drink.rounds });
   // The same spell again, or from another caster, replaces the earlier casting unless its choice differs.
@@ -9034,8 +9058,10 @@ export function dnd5eSrdActorDamageDefenses(actor: Actor, items: Item[] = []): {
     .filter((item) => dnd5eSrdItemModifiersAreActive(actor, item))
     .map((item) => recordValue(item.data));
   const monster = dnd5eSrdMonsterTraitDamageDefenses(actor);
+  const passives = homebrewPassives(actor.data);
   return {
     resistance: uniqueStrings([
+      ...passives.flatMap((passive) => passive.resistance ?? []),
       ...dnd5eSrdDamageDefenseValues(actor.data, ["resistance", "resistances", "damageResistance", "damageResistances"]),
       ...activeEffects.flatMap((effect) => dnd5ePotionEffect(effect)?.srdPotionId === "potion-of-invulnerability"
         ? [...DND_5E_SRD_DAMAGE_TYPE_IDS] : dnd5eSrdDamageDefenseValues(effect, ["resistance", "resistances"])),
@@ -9043,6 +9069,7 @@ export function dnd5eSrdActorDamageDefenses(actor: Actor, items: Item[] = []): {
       ...monster.resistance
     ]),
     immunity: uniqueStrings([
+      ...passives.flatMap((passive) => passive.immunity ?? []),
       ...dnd5eSrdDamageDefenseValues(actor.data, ["immunity", "immunities", "damageImmunity", "damageImmunities"]),
       ...activeEffects.flatMap((effect) => dnd5eSrdDamageDefenseValues(effect, ["immunity", "immunities"])),
       ...activeItems.flatMap((item) => dnd5eSrdDamageDefenseValues(item, ["immunity", "immunities", "damageImmunity", "damageImmunities"])),
@@ -9351,6 +9378,34 @@ export function dnd5eSrdSunburstBlindness(target: Actor, items: Item[], dc: numb
     "failure", {}, combat, now);
   if (!applied?.conditions.length) return { status: "manual" as const };
   return { status: "blinded" as const, data: applied.data, conditions: applied.conditions };
+}
+
+/** What a campaign spell or ability leaves on someone it reached: conditions with
+ * their own length and repeat saves, plus bonuses, penalties and resistances. */
+export function applyDnd5eSrdHomebrewEffects(
+  target: Actor, items: Item[], spell: Item,
+  cast: { actorId: string; rollId: string; dc?: number; saved?: boolean; startedAt?: string }, combat: Combat | undefined, now: string,
+) {
+  const { data } = spell;
+  const saveAbility = stringValue(recordValue(data.save).ability);
+  if (saveAbility && cast.saved) return;
+  const metadata: Record<string, unknown> = {
+    duration: data.duration, ...(cast.startedAt ? { concentration: true } : {}),
+    ...(saveAbility ? { save: { ability: saveAbility, ...(cast.dc === undefined ? {} : { dc: cast.dc }) } } : {}),
+  };
+  applyHomebrewEffects(metadata, spell);
+  // Linked effects end together with the concentration that started them.
+  const applied = dnd5eSrdApplyTargetEffectResolution(target, items, cast.actorId, { id: cast.rollId, label: spell.name, formula: "0" },
+    metadata, undefined, saveAbility ? "failure" : undefined, {}, combat, cast.startedAt ?? now);
+  if (!applied) return;
+  const immune = applied.auditEvents.filter((event) => event.code === "condition.immune").map((event) => stringValue(event.data?.conditionId)).filter((id) => id !== undefined);
+  const gained = applied.conditions.filter((row) => row.operation === "apply" && row.conditionName).map((row) => row.conditionName!);
+  const ended = applied.conditions.filter((row) => row.operation === "remove" && row.conditionName).map((row) => row.conditionName!);
+  const note = [
+    gained.length && gained.join(", "), applied.effects.some((effect) => effect.type !== "condition") && spell.name + " takes effect",
+    ended.length && "No longer " + ended.join(", "), immune.length && "Immune to " + immune.join(", "),
+  ].filter(Boolean).join(" · ");
+  return { data: applied.data, conditions: applied.conditions, note };
 }
 
 function dnd5eSrdApplyTargetConditionResolution(
@@ -10510,6 +10565,7 @@ export function dnd5eSrdConditionImmunities(actor: Actor, items: Item[] = []): s
   const statBlock = recordValue(recordValue(actor.data.monster).statBlock);
   return uniqueStrings([
     ...collect(actor.data),
+    ...homebrewPassives(actor.data).flatMap((passive) => passive.conditionImmunity ?? []),
     ...collect(statBlock),
     ...activeEffects.flatMap(collect),
     ...activeItems.flatMap((item) => collect(recordValue(item.data)))
@@ -11052,7 +11108,8 @@ function resolveGenericFantasyFormulaTokens(formula: string, actor: Actor, data:
 
 function genericFantasyHealingFormula(actor: Actor, item: Item, options: SystemActionUseOptions = {}): string {
   const data = recordValue(item.data);
-  const baseFormula = resolveGenericFantasyFormulaTokens(stringValue(data.healingFormula) ?? "0", actor, data);
+  const scaledHealing = Array.isArray(data.levelScaling) ? dnd5eCantripScalingFormula(data, homebrewScalingLevel(actor, data)) : undefined;
+  const baseFormula = resolveGenericFantasyFormulaTokens(scaledHealing ?? stringValue(data.healingFormula) ?? "0", actor, data);
   const spellLevel = Math.floor(numericValue(data.level, 0));
   // A free cast still has a spell level for its dice. Disciple of Life
   // requires a spell slot and actual HP restoration (SRD 5.2.1, p. 40).
@@ -11094,8 +11151,11 @@ export function dnd5eSrdEmpoweredEvocationBonusForSpell(actor: Actor, data: Item
   return dnd5eSrdEvokerEmpoweredEvocationBonus(actor);
 }
 
+const homebrewScalingLevel = (actor: Actor, data: Record<string, unknown>) =>
+  typeof data.scalingClass === "string" ? dnd5eSrdClassLevel(actor, data.scalingClass) : dnd5eSrdCharacterLevel(actor);
+
 function genericFantasyCantripDamageFormula(actor: Actor, data: Record<string, unknown>, baseFormula: string): string {
-  const formula = dnd5eCantripScalingFormula(data, dnd5eSrdCharacterLevel(actor));
+  const formula = dnd5eCantripScalingFormula(data, homebrewScalingLevel(actor, data));
   return formula ? resolveGenericFantasyFormulaTokens(formula, actor, data) : baseFormula;
 }
 
@@ -13522,11 +13582,31 @@ function dnd5eSrdSpellActionSlotLevel(actor: Actor, items: Item[], rollId: strin
   return undefined;
 }
 
+/** Pay a campaign ability's cost, then add what using it builds up. */
+function homebrewResourceUse(actor: Actor, item: Item): Pick<SystemActionUseResult, "consumed" | "data"> {
+  const { resourceCost: cost, resourceGain: gain } = readDndMechanics(item.data, "data", () => {});
+  let pools = normalizeDnd5eSrdResources(actor.data.resources, stringValue(actor.data.class) ?? "", numericValue(actor.data.level, 1), actor.data, { raiseMaxToDefault: true });
+  const consumed: SystemActionUseResult["consumed"] = [];
+  if (cost) {
+    const label = stringValue(pools[cost.resource]?.label) ?? titleCaseWords(cost.resource.replace(/([A-Z])/g, " $1").toLowerCase());
+    const result = consumeResourcePool(pools, cost.resource, cost.amount, label, "resource");
+    pools = result.pools;
+    consumed.push(result.consumed);
+  }
+  const target = gain && pools[gain.resource];
+  if (gain && target) pools = { ...pools, [gain.resource]: { ...target, current: Math.min(target.max, target.current + gain.amount) } };
+  return { consumed, data: { ...actor.data, resources: pools } };
+}
+
 function useDnd5eSrdSpellAction(actor: Actor, items: Item[], rollId: string, options: SystemActionUseOptions): SystemActionUseResult | undefined {
   const item = actionItemForRoll(actor, items, rollId, ["spell"]);
   if (!item || item.type !== "spell" || !rollId.startsWith(`spell-${item.id}-`)) return undefined;
   const data = recordValue(item.data);
   const spellLevel = Math.floor(numericValue(data.level, 0));
+  if (data.customContentKind === "spell" && (data.resourceCost || data.resourceGain) && !options.ritualCast) {
+    const paid = homebrewResourceUse(actor, item);
+    if (data.resourceCost || spellLevel <= 0) return { systemId: DND_5E_SRD_SYSTEM_ID, actorId: actor.id, rollId, ...(spellLevel > 0 ? { slotLevel: spellLevel } : {}), ...paid, items: [] };
+  }
   if (options.ritualCast) {
     if (!dnd5eSrdRitualSource(actor, item)) throw new Error(`${item.name} is not an eligible ritual`);
     return {

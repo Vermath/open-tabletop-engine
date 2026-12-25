@@ -1,7 +1,7 @@
 import type { AreaSpellImpact, VisionPoint } from "@open-tabletop/api-contracts";
 import { pushedAway, tokenCenter, type Actor, type Combat, type DndRulesMutation, type Item, type Scene, type Token } from "@open-tabletop/core";
 import {
-  dnd5eSrdConditionImmunities, withDnd5eConcentrationTargets, withDnd5eSpellCondition, withDnd5eSpellRider, withoutSpentDnd5eRiders, type Dnd5eSpellCast,
+  applyDnd5eSrdHomebrewEffects, dnd5eSrdConditionImmunities, withDnd5eConcentrationTargets, withDnd5eSpellCondition, withDnd5eSpellRider, withoutSpentDnd5eRiders, type Dnd5eSpellCast,
 } from "@open-tabletop/system-sdk";
 import { fallen } from "./area-spell-actions.js";
 import { syncDnd5eSrdResolvedConditionToCombat } from "./combat-actor-sync.js";
@@ -109,6 +109,36 @@ export function applySpellCondition(sheets: SpellSheets, input: {
     if (result.added) tracker = track(combat, tracker, target.id, condition);
   }
   const caster = sheets.changed.get(cast.casterId) ?? sheets.actors.get(cast.casterId);
+  if (caster && held.length) sheets.changed.set(caster.id, { ...caster, data: withDnd5eConcentrationTargets(caster.data, held) });
+  return tracker;
+}
+
+/** Conditions, bonuses and penalties written into a campaign spell or ability. */
+export function applyHomebrewAftermath(sheets: SpellSheets, input: {
+  impacts: AreaSpellImpact[]; spell: Item; casterId: string; rollId: string; dc: number; startedAt?: string;
+  combat?: Combat; tracker?: Combat; now: string;
+}): Combat | undefined {
+  const { impacts, spell, casterId, rollId, dc, startedAt, combat, now } = input;
+  let { tracker } = input;
+  const held: string[] = [];
+  for (const impact of impacts) {
+    const target = sheets.changed.get(impact.actorId) ?? sheets.actors.get(impact.actorId);
+    if (!target || fallen(target)) continue;
+    const applied = applyDnd5eSrdHomebrewEffects(target, sheets.inventory.get(target.id) ?? [], spell,
+      { actorId: casterId, rollId, dc, saved: impact.save?.passed, startedAt }, tracker ?? combat, now);
+    if (!applied) continue;
+    if (applied.note) impact.note = applied.note.slice(0, 300);
+    if (JSON.stringify(applied.data) !== JSON.stringify(target.data)) {
+      sheets.changed.set(target.id, { ...target, data: applied.data });
+      if (startedAt) held.push(target.id);
+    }
+    if (!combat) continue;
+    for (const condition of applied.conditions) {
+      tracker ??= structuredClone(combat);
+      syncDnd5eSrdResolvedConditionToCombat(tracker, condition);
+    }
+  }
+  const caster = sheets.changed.get(casterId) ?? sheets.actors.get(casterId);
   if (caster && held.length) sheets.changed.set(caster.id, { ...caster, data: withDnd5eConcentrationTargets(caster.data, held) });
   return tracker;
 }

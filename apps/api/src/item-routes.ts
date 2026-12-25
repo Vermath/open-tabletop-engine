@@ -13,7 +13,7 @@ import { findRegisteredSystem } from "./registries.js";
 import { currentUserId, requireCampaignActiveOrganization, requireCampaignPermission, requireUser } from "./request-access.js";
 import type { EngineEventDispatchOptions } from "./request-durability.js";
 import {
-  DND_RAW_ITEM_MANAGED_DATA_ROOTS, dndManagedDataBoundaryError, type ItemPatchBody, rawPatchManualOverrideReason,
+  dndManagedItemRoots, dndManagedDataBoundaryError, type ItemPatchBody, rawPatchManualOverrideReason,
 } from "./request-patches.js";
 import { advanceCampaignAggregateRevision, requireExpectedRevision } from "./resource-revision.js";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
@@ -111,7 +111,7 @@ export function registerItemRoutes(
     const nextItemType = request.body.type ?? item.type;
     const nextItemData = request.body.data ?? item.data;
     const changedDataRoots = request.body.data === undefined ? [] : changedRecordRoots(item.data, request.body.data);
-    const dndManagedRoots = item.systemId === DND_5E_SRD_SYSTEM_ID ? [...(reassignsItem ? ["actorId"] : []), ...(request.body.type !== undefined && request.body.type !== item.type ? ["type"] : []), ...changedDataRoots.filter((root) => DND_RAW_ITEM_MANAGED_DATA_ROOTS.has(root))] : [];
+    const dndManagedRoots = item.systemId === DND_5E_SRD_SYSTEM_ID ? [...(reassignsItem ? ["actorId"] : []), ...(request.body.type !== undefined && request.body.type !== item.type ? ["type"] : []), ...dndManagedItemRoots(item.data, nextItemData, changedDataRoots)] : [];
     const uniqueDndManagedRoots = [...new Set(dndManagedRoots)].sort();
     if (uniqueDndManagedRoots.length > 0) {
       if (!manualOverrideReason.value) {

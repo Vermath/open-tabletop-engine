@@ -39,6 +39,7 @@ import { type EngineEventDispatchOptions, readPreparedPreview, stageRequestEvent
 import { ownedItemRevisionMismatch, requireExpectedRevision, staleWriteConflict } from "./resource-revision.js";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
 import { badRequest, conflict, forbidden, notFound } from "./route-errors.js";
+import { withFeatureEffectsUndone } from "./feature-triggers.js";
 import { isRecord, isStringRecord, normalizeNonEmptyString, opaqueHeaderText } from "./route-input.js";
 import { appendServerAuditLog } from "./server-audit.js";
 import { hashStableJson } from "./stable-json.js";
@@ -485,92 +486,94 @@ export function registerActorRulesRoutes(
     const mutation = store.state.dndRulesMutations.find((candidate) => candidate.id === request.params.mutationId && candidate.campaignId === request.params.campaignId);
     if (!mutation) return notFound(reply, "D&D rules mutation not found");
     if (mutation.status !== "applied") return conflict(reply, "D&D rules mutation is no longer current and cannot be undone again");
-    if (mutation.tableEffects?.outstanding) return conflict(reply, "A related effect is still applied. Ask a GM to undo the effects in Table tools before undoing the action.");
-    if (!isStringRecord(request.body?.expectedActorUpdatedAt) || !isStringRecord(request.body?.expectedItemUpdatedAt)) {
-      return badRequest(reply, "Exact actor and item revisions are required for undo");
-    }
-    const expectedActorUpdatedAt = Object.fromEntries(mutation.roots.actors.map((root) => [root.actorId, root.afterRevision]));
-    const expectedItemUpdatedAt = Object.fromEntries(mutation.roots.items.map((root) => [root.itemId, root.afterRevision]));
-    if (hashStableJson(request.body.expectedActorUpdatedAt) !== hashStableJson(expectedActorUpdatedAt) || hashStableJson(request.body.expectedItemUpdatedAt) !== hashStableJson(expectedItemUpdatedAt)) {
-      return conflict(reply, "Undo revisions do not match the committed D&D rules mutation");
-    }
-    if (mutation.roots.combat && request.body.expectedCombatUpdatedAt !== mutation.roots.combat.afterRevision) {
-      return conflict(reply, "Undo combat revision does not match the committed D&D rules mutation");
-    }
-    const actors: Actor[] = [];
-    for (const root of mutation.roots.actors) {
-      const actor = store.state.actors.find((candidate) => candidate.id === root.actorId && candidate.campaignId === mutation.campaignId);
-      if (!actor) return conflict(reply, "An actor from the committed mutation no longer exists; undo requires manual resolution");
-      if (!canUpdateActorForUser(store, userId, actor)) return forbidden(reply, "Missing permission: actor.update");
-      const restored = mutation.tableEffects?.actors.find((row) => row.actorId === root.actorId);
-      if (actor.updatedAt !== (restored?.updatedAt ?? root.afterRevision)) return conflict(reply, `${actor.name} changed after the committed mutation; undo requires manual resolution`);
-      actors.push(actor);
-    }
-    const items: Item[] = [];
-    for (const root of mutation.roots.items) {
-      const item = store.state.items.find((candidate) => candidate.id === root.itemId && candidate.campaignId === mutation.campaignId);
-      if (!item) return conflict(reply, "An item from the committed mutation no longer exists; undo requires manual resolution");
-      const owner = item.actorId ? store.state.actors.find((candidate) => candidate.id === item.actorId && candidate.campaignId === mutation.campaignId) : undefined;
-      if (!owner || !canUpdateActorForUser(store, userId, owner)) return forbidden(reply, "Missing permission: actor.update");
-      if (item.updatedAt !== root.afterRevision) {
-        const visible = itemPayloadForUser(store, userId, item);
-        return conflict(reply, `${visible.redacted ? "An item" : visible.name} changed after the committed mutation; undo requires manual resolution`);
+    return withFeatureEffectsUndone({ store, broadcast }, mutation, () => {
+      if (mutation.tableEffects?.outstanding) return conflict(reply, "A related effect is still applied. Ask a GM to undo the effects in Table tools before undoing the action.");
+      if (!isStringRecord(request.body?.expectedActorUpdatedAt) || !isStringRecord(request.body?.expectedItemUpdatedAt)) {
+        return badRequest(reply, "Exact actor and item revisions are required for undo");
       }
-      items.push(item);
-    }
-    let combat: Combat | undefined;
-    if (mutation.roots.combat) {
-      const allowed = requireCampaignPermission(store, reply, request.headers, mutation.campaignId, "combat.manage");
-      if (allowed !== true) return allowed;
-      combat = store.state.combats.find((candidate) => candidate.id === mutation.roots.combat!.combatId && candidate.campaignId === mutation.campaignId);
-      if (!combat || combat.updatedAt !== (mutation.tableEffects?.combatUpdatedAt ?? mutation.roots.combat.afterRevision)) return conflict(reply, "Combat changed after the committed mutation; undo requires manual resolution");
-    }
-    if (mutation.combatZoneChange && !managesZones(store, mutation.campaignId, userId)) return forbidden(reply, "A GM must undo changes to a combat area.");
-    const undoZone = mutation.combatZoneChange && zoneInverse(store, mutation);
-    if (mutation.combatZoneChange && !undoZone) return conflict(reply, "The area changed or ended. Check the latest saves before adjusting these sheets.");
-    const pieces = tokenMoveInverse(store, userId, mutation);
-    if ("problem" in pieces) {
-      return pieces.problem === "forbidden" ? forbidden(reply, "A GM must undo a move of someone else's piece.")
-        : conflict(reply, "A piece has moved since. Undo requires manual resolution.");
-    }
-    const actorRoots = new Map(mutation.roots.actors.map((root) => [root.actorId, root]));
-    for (const actor of actors) {
-      const root = actorRoots.get(actor.id)!;
-      actor.data = structuredClone(root.before.data);
-      actor.updatedAt = nextRevisionTimestamp(actor.updatedAt);
-    }
-    const itemRoots = new Map(mutation.roots.items.map((root) => [root.itemId, root]));
-    for (const item of items) {
-      const root = itemRoots.get(item.id)!;
-      item.data = structuredClone(root.before.data);
-      item.updatedAt = nextRevisionTimestamp(item.updatedAt);
-    }
-    if (combat && mutation.roots.combat) {
-      const restored = combatBeforeMutation(mutation.roots.combat, combat);
-      restored.updatedAt = nextRevisionTimestamp(combat.updatedAt);
-      const index = store.state.combats.findIndex((candidate) => candidate.id === combat!.id);
-      store.state.combats[index] = restored;
-      combat = restored;
-    }
-    if (undoZone) undoZone();
-    const restoredTokens = pieces.restore();
-    const lit = restoreSpentRiders(store, mutation).filter((actor) => !actors.includes(actor));
-    const undoneAt = nowIso();
-    mutation.status = "undone";
-    mutation.undoneAt = undoneAt;
-    mutation.undoneByUserId = userId;
-    delete mutation.tableEffects;
-    mutation.updatedAt = undoneAt;
-    restoreHeldDice(store, mutation.campaignId, mutation.preparedPreviewKey);
-    appendServerAuditLog(store, userId, { campaignId: mutation.campaignId, action: "dnd.rulesMutationUndone", targetType: "dndRulesMutation", targetId: mutation.id, before: { kind: mutation.kind, status: "applied", preparedPreviewKey: mutation.preparedPreviewKey }, after: { kind: mutation.kind, status: "undone", actorIds: actors.map((actor) => actor.id), itemIds: items.map((item) => item.id), combatId: combat?.id } });
-    store.save();
-    stageRequestEventsUntilDurableSave(request, () => {
-      broadcastItemsUpdated(broadcast, userId, items);
-      for (const actor of [...actors, ...lit]) broadcastActorUpdated(broadcast, actor);
-      for (const token of restoredTokens) broadcast(createEvent({ campaignId: mutation.campaignId, type: "token.moved", actorUserId: userId, targetId: token.id, payload: token }));
-      if (combat) broadcast(createEvent({ campaignId: combat.campaignId, type: "combat.turnChanged", actorUserId: userId, targetId: combat.id, payload: combat }));
+      const expectedActorUpdatedAt = Object.fromEntries(mutation.roots.actors.map((root) => [root.actorId, root.afterRevision]));
+      const expectedItemUpdatedAt = Object.fromEntries(mutation.roots.items.map((root) => [root.itemId, root.afterRevision]));
+      if (hashStableJson(request.body.expectedActorUpdatedAt) !== hashStableJson(expectedActorUpdatedAt) || hashStableJson(request.body.expectedItemUpdatedAt) !== hashStableJson(expectedItemUpdatedAt)) {
+        return conflict(reply, "Undo revisions do not match the committed D&D rules mutation");
+      }
+      if (mutation.roots.combat && request.body.expectedCombatUpdatedAt !== mutation.roots.combat.afterRevision) {
+        return conflict(reply, "Undo combat revision does not match the committed D&D rules mutation");
+      }
+      const actors: Actor[] = [];
+      for (const root of mutation.roots.actors) {
+        const actor = store.state.actors.find((candidate) => candidate.id === root.actorId && candidate.campaignId === mutation.campaignId);
+        if (!actor) return conflict(reply, "An actor from the committed mutation no longer exists; undo requires manual resolution");
+        if (!canUpdateActorForUser(store, userId, actor)) return forbidden(reply, "Missing permission: actor.update");
+        const restored = mutation.tableEffects?.actors.find((row) => row.actorId === root.actorId);
+        if (actor.updatedAt !== (restored?.updatedAt ?? root.afterRevision)) return conflict(reply, `${actor.name} changed after the committed mutation; undo requires manual resolution`);
+        actors.push(actor);
+      }
+      const items: Item[] = [];
+      for (const root of mutation.roots.items) {
+        const item = store.state.items.find((candidate) => candidate.id === root.itemId && candidate.campaignId === mutation.campaignId);
+        if (!item) return conflict(reply, "An item from the committed mutation no longer exists; undo requires manual resolution");
+        const owner = item.actorId ? store.state.actors.find((candidate) => candidate.id === item.actorId && candidate.campaignId === mutation.campaignId) : undefined;
+        if (!owner || !canUpdateActorForUser(store, userId, owner)) return forbidden(reply, "Missing permission: actor.update");
+        if (item.updatedAt !== root.afterRevision) {
+          const visible = itemPayloadForUser(store, userId, item);
+          return conflict(reply, `${visible.redacted ? "An item" : visible.name} changed after the committed mutation; undo requires manual resolution`);
+        }
+        items.push(item);
+      }
+      let combat: Combat | undefined;
+      if (mutation.roots.combat) {
+        const allowed = requireCampaignPermission(store, reply, request.headers, mutation.campaignId, "combat.manage");
+        if (allowed !== true) return allowed;
+        combat = store.state.combats.find((candidate) => candidate.id === mutation.roots.combat!.combatId && candidate.campaignId === mutation.campaignId);
+        if (!combat || combat.updatedAt !== (mutation.tableEffects?.combatUpdatedAt ?? mutation.roots.combat.afterRevision)) return conflict(reply, "Combat changed after the committed mutation; undo requires manual resolution");
+      }
+      if (mutation.combatZoneChange && !managesZones(store, mutation.campaignId, userId)) return forbidden(reply, "A GM must undo changes to a combat area.");
+      const undoZone = mutation.combatZoneChange && zoneInverse(store, mutation);
+      if (mutation.combatZoneChange && !undoZone) return conflict(reply, "The area changed or ended. Check the latest saves before adjusting these sheets.");
+      const pieces = tokenMoveInverse(store, userId, mutation);
+      if ("problem" in pieces) {
+        return pieces.problem === "forbidden" ? forbidden(reply, "A GM must undo a move of someone else's piece.")
+          : conflict(reply, "A piece has moved since. Undo requires manual resolution.");
+      }
+      const actorRoots = new Map(mutation.roots.actors.map((root) => [root.actorId, root]));
+      for (const actor of actors) {
+        const root = actorRoots.get(actor.id)!;
+        actor.data = structuredClone(root.before.data);
+        actor.updatedAt = nextRevisionTimestamp(actor.updatedAt);
+      }
+      const itemRoots = new Map(mutation.roots.items.map((root) => [root.itemId, root]));
+      for (const item of items) {
+        const root = itemRoots.get(item.id)!;
+        item.data = structuredClone(root.before.data);
+        item.updatedAt = nextRevisionTimestamp(item.updatedAt);
+      }
+      if (combat && mutation.roots.combat) {
+        const restored = combatBeforeMutation(mutation.roots.combat, combat);
+        restored.updatedAt = nextRevisionTimestamp(combat.updatedAt);
+        const index = store.state.combats.findIndex((candidate) => candidate.id === combat!.id);
+        store.state.combats[index] = restored;
+        combat = restored;
+      }
+      if (undoZone) undoZone();
+      const restoredTokens = pieces.restore();
+      const lit = restoreSpentRiders(store, mutation).filter((actor) => !actors.includes(actor));
+      const undoneAt = nowIso();
+      mutation.status = "undone";
+      mutation.undoneAt = undoneAt;
+      mutation.undoneByUserId = userId;
+      delete mutation.tableEffects;
+      mutation.updatedAt = undoneAt;
+      restoreHeldDice(store, mutation.campaignId, mutation.preparedPreviewKey);
+      appendServerAuditLog(store, userId, { campaignId: mutation.campaignId, action: "dnd.rulesMutationUndone", targetType: "dndRulesMutation", targetId: mutation.id, before: { kind: mutation.kind, status: "applied", preparedPreviewKey: mutation.preparedPreviewKey }, after: { kind: mutation.kind, status: "undone", actorIds: actors.map((actor) => actor.id), itemIds: items.map((item) => item.id), combatId: combat?.id } });
+      store.save();
+      stageRequestEventsUntilDurableSave(request, () => {
+        broadcastItemsUpdated(broadcast, userId, items);
+        for (const actor of [...actors, ...lit]) broadcastActorUpdated(broadcast, actor);
+        for (const token of restoredTokens) broadcast(createEvent({ campaignId: mutation.campaignId, type: "token.moved", actorUserId: userId, targetId: token.id, payload: token }));
+        if (combat) broadcast(createEvent({ campaignId: combat.campaignId, type: "combat.turnChanged", actorUserId: userId, targetId: combat.id, payload: combat }));
+      });
+      return dndUndoPayloadForUser(store, userId, { undone: true, mutation, actors, items, ...(combat ? { combat } : {}) }, combatPayloadForUser);
     });
-    return dndUndoPayloadForUser(store, userId, { undone: true, mutation, actors, items, ...(combat ? { combat } : {}) }, combatPayloadForUser);
   });
 
   app.post<{

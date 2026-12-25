@@ -88,7 +88,7 @@ describe("campaign builders and character workshop", () => {
     const feature = { level: 1, name: "Group signal", description: "", roll: { timing: "reaction", effect: "roll", formula: "2d" } };
     draft.data.features = [feature];
     expect(storedCustomInput(draft)).toEqual(draft);
-    const markup = renderToStaticMarkup(<DndHomebrewFields kind="class" records={[]} data={draft.data} setData={vi.fn()} />);
+    const markup = renderToStaticMarkup(<DndHomebrewFields kind="class" records={[]} data={draft.data} setData={vi.fn()} replaceData={vi.fn()} />);
     expect(markup).toContain("Group signal");
     expect(markup).toContain("Dice formula");
     expect(markup).toContain('value="2d"');

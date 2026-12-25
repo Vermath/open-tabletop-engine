@@ -24,7 +24,7 @@ export function suspended(store: StateStore, campaignId: string) {
     || store.state.campaigns.find((row) => row.id === campaignId)?.archivedAt);
 }
 
-function record(board: StoredTableRules, rule: StoredTableRule, reason: string, status: TableRuleEvent["status"], detail: string, game?: Pick<StoredTableRuleEvent, "changes" | "rolls" | "reversal">) {
+export function recordRuleEvent(board: StoredTableRules, rule: StoredTableRule, reason: string, status: TableRuleEvent["status"], detail: string, game?: Pick<StoredTableRuleEvent, "changes" | "rolls" | "reversal">) {
   board.history.unshift({
     id: createId("rule_event"), at: nowIso(), ruleId: rule.id, name: rule.name, reason, status, detail,
     ...(status === "ran" && rule.effects.notice && { notice: rule.effects.notice }),
@@ -92,7 +92,7 @@ function run(runtime: RuleRuntime, board: StoredTableRules, rule: StoredTableRul
   if (reversal) applyRuleChanges(runtime, campaignId, reversal, "after");
   if (batch && rule.authorization) rule.authorization.uses = batch.uses;
   const detail = [reviewer ? "GM confirmed" : "Ran automatically", ...preview.shared].join(" · ");
-  record(board, rule, reason, "ran", detail, batch && {
+  recordRuleEvent(board, rule, reason, "ran", detail, batch && {
     ...(batch.changes.length && { changes: batch.changes }), ...(batch.rolls.length && { rolls: batch.rolls }), ...(reversal && { reversal }),
   });
   if (!rule.repeat) delete rule.authorization;
@@ -105,7 +105,7 @@ function run(runtime: RuleRuntime, board: StoredTableRules, rule: StoredTableRul
 
 function dismiss(board: StoredTableRules, rule: StoredTableRule, prompt: StoredTableRulePrompt, detail: string) {
   board.pending = board.pending.filter((item) => item.id !== prompt.id);
-  record(board, rule, prompt.reason, "dismissed", detail);
+  recordRuleEvent(board, rule, prompt.reason, "dismissed", detail);
 }
 
 /** Run a command's automatic effects in event order, then decide which
@@ -151,7 +151,7 @@ function receiveTrigger(runtime: RuleRuntime, board: StoredTableRules, rule: Sto
     else problem = run(runtime, board, rule, prompt.reason, undefined, prompt.binding, prompt.sourceId);
   }
   if (problem) {
-    record(board, rule, prompt.reason, "blocked", problem);
+    recordRuleEvent(board, rule, prompt.reason, "blocked", problem);
     delete rule.authorization;
   }
   return true;

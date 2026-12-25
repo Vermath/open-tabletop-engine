@@ -339,7 +339,7 @@ function CustomContentEditor({ campaignId, campaignUpdatedAt, onMutation, onStat
 
         {draft.kind === "monster" || draft.kind === "condition"
           ? <KindFields kind={draft.kind} data={draft.data} setData={setData} />
-          : <DndHomebrewFields key={editingItemId ?? draft.kind} kind={draft.kind} data={draft.data} records={records} setData={setData} origin={origin} />}
+          : <DndHomebrewFields key={editingItemId ?? draft.kind} kind={draft.kind} data={draft.data} records={records} setData={setData} replaceData={(data) => replaceDraft({ ...draft, data })} origin={origin} />}
 
         <TextAreaField label="Manual adjudication notes" value={text(draft.data.manualAdjudication)} onChange={(value) => setData("manualAdjudication", value)} rows={3} />
 

@@ -4,7 +4,7 @@ import { spellZoneRule, type CombatZone } from "@open-tabletop/core";
 export function summonGlyphs(zones: readonly CombatZone[] | undefined): Map<string, "sword" | "paw"> {
   const glyphs = new Map<string, "sword" | "paw">();
   for (const { spell } of zones ?? []) {
-    if (spell?.anchorTokenId && spellZoneRule(spell.id)?.follows === "summon") {
+    if (spell?.anchorTokenId && spellZoneRule(spell)?.follows === "summon") {
       glyphs.set(spell.anchorTokenId, spell.id === "spiritual-weapon" ? "sword" : "paw");
     }
   }

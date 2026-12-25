@@ -6,7 +6,7 @@ import { dnd5eSrdCoverBonus, dnd5eSrdSunburstBlindness, type SystemActionConsump
 import { AreaSpellError, fallen, spellImpact, spellSave, validateSpellSheet } from "./area-spell-actions.js";
 import { changedSpell, type AreaSpellContext } from "./area-spell-context.js";
 import { resolveSpellStrikes, validateStrikeRulings } from "./area-spell-strikes.js";
-import { applySpellCondition, pushSpellTargets } from "./spell-aftermath.js";
+import { applyHomebrewAftermath, applySpellCondition, pushSpellTargets } from "./spell-aftermath.js";
 import { concentrationOn } from "./combat-zone-state.js";
 import { syncDnd5eSrdResolvedConditionToCombat } from "./combat-actor-sync.js";
 import { resolveDamageBatch, type DamageBatchHit } from "./dnd-damage-batch.js";
@@ -167,6 +167,10 @@ export function resolveAreaSpell(
       impacts: outcome.impacts, condition, dc: review.dc, combat: context.combat, tracker, now,
       cast: { spellId: context.profile.id, name: context.spell.name, rollId: context.action.rollId, casterId: caster.id,
         startedAt: changed.has(caster.id) ? concentrationOn(changed.get(caster.id)!, context.spell.id) : undefined },
+    });
+    if (context.profile.homebrew) tracker = applyHomebrewAftermath({ actors: context.actors, inventory, changed }, {
+      impacts: outcome.impacts, spell: context.spell, casterId: caster.id, rollId: context.action.rollId, dc: review.dc,
+      combat: context.combat, tracker, now, startedAt: changed.has(caster.id) ? concentrationOn(changed.get(caster.id)!, context.spell.id) : undefined,
     });
     if (context.profile.id === "thunderwave") {
       const { scene, casterToken } = context;

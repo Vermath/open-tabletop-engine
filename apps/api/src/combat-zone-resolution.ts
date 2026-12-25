@@ -1,6 +1,6 @@
 import type { AreaSpellRulings, AreaSpellTarget, AreaSpellResult, StoredCombatZone, StoredZoneTrigger } from "@open-tabletop/api-contracts";
 import { spellZoneRule, type Actor, type Combat, type Scene } from "@open-tabletop/core";
-import { applySpellCondition } from "./spell-aftermath.js";
+import { applyHomebrewAftermath, applySpellCondition } from "./spell-aftermath.js";
 import { AreaSpellError, hasEvasion, spellSave } from "./area-spell-actions.js";
 import { areaSheets, dependencyRevision } from "./area-spell-context.js";
 import { castDice, resolveAreaDamage, validateRulings } from "./area-spell-resolution.js";
@@ -57,10 +57,16 @@ export function resolveContact(
   const outcome = resolveAreaDamage(store, { campaignId, spellName: zone.label }, context, rulings, changed, roll, now, zone.half);
   const cast = source.kind === "spell" && zone.condition && caster ? {
     spellId: zone.spell!.id, name: zone.label, rollId: "spell-" + source.itemId + "-effect", casterId: caster.id,
-    ...(spellZoneRule(zone.spell!.id)?.concentration && { startedAt: zone.sourceStamp }),
+    ...(spellZoneRule(zone.spell!)?.concentration && { startedAt: zone.sourceStamp }),
   } : undefined;
   if (cast) outcome.combat = applySpellCondition({ ...sheets, changed }, {
     impacts: outcome.impacts, condition: zone.condition!, cast, dc: zone.dc, combat, tracker: outcome.combat, now,
+  });
+  const spell = source.kind === "spell" && zone.spell?.custom && caster
+    ? sheets.inventory.get(caster.id)?.find(row => row.id === source.itemId) : undefined;
+  if (spell && caster && source.kind === "spell") outcome.combat = applyHomebrewAftermath({ ...sheets, changed }, {
+    impacts: outcome.impacts, spell, casterId: caster.id, rollId: "spell-" + spell.id + (zone.formula === "0" ? "-effect" : "-damage"), dc: zone.dc,
+    ...(spellZoneRule(zone.spell!)?.concentration && { startedAt: zone.sourceStamp }), combat, tracker: outcome.combat, now,
   });
   for (const sheet of changed.values()) {
     if (!canReadActorPrivateData(store, userId, campaignId, sheet) || !canUpdateActorForUser(store, userId, sheet)) {

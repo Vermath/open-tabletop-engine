@@ -1,4 +1,6 @@
 import { dnd5eAbilities, type Dnd5eAbility } from "./domain-types.js";
+import { homebrewRows } from "./dnd-homebrew-rows.js";
+import { readDndBoost, readDndPassive } from "./dnd-boosts.js";
 
 /** Numbers and roll modes that an SRD spell gives its target while it lasts.
  * Only effects the sheet can apply without a ruling belong here. */
@@ -117,20 +119,22 @@ export interface DndSpellEffect {
   duration?: string;
   expiresAtRound?: number;
   hitPointMaximum?: number;
+  /** Always on, from a class feature or trait. It can't be ended. */
+  passive?: true;
 }
 
 const text = (value: unknown) => typeof value === "string" && value ? value : undefined;
 const finite = (value: unknown) => typeof value === "number" && Number.isFinite(value) ? value : undefined;
 
-/** The stored row names a spell and choice. Its numbers always come from the table above,
- * so an imported or edited sheet can't invent a boost. */
+/** The stored row names a spell and choice, and its numbers come from the table above.
+ * Campaign content carries its own, held to the limits of the rules pieces. */
 export function dndSpellEffect(value: unknown): DndSpellEffect | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return;
   const row = value as Record<string, unknown>;
   const id = text(row.id), spellId = text(row.boostSpellId);
   if (row.kind !== "spellBoost" || !id || !spellId) return;
   const added = spellId === "aid" ? finite(row.hitPointMaximum) : undefined;
-  const boost = dndSpellBoost(spellId, row.effectChoice) ?? dndSpellRider(spellId)?.boost ?? (added ? {} : undefined);
+  const boost = (row.customBoost !== undefined ? readDndBoost(row.customBoost) : undefined) ?? dndSpellBoost(spellId, row.effectChoice) ?? dndSpellRider(spellId)?.boost ?? (added ? {} : undefined);
   if (!boost) return;
   return {
     id, spellId, boost, name: text(row.name) ?? spellId, concentration: row.concentration === true,
@@ -149,7 +153,15 @@ export function dndSpellEffects(data: Record<string, unknown> | undefined): DndS
     const effect = dndSpellEffect(row);
     if (effect) effects.set(effect.spellId === "guidance" ? `${effect.spellId}:${effect.boost.skill}` : effect.spellId, effect);
   }
-  return [...effects.values()];
+  return data ? [...effects.values(), ...passiveEffects(data)] : [];
+}
+
+function passiveEffects(data: Record<string, unknown>): DndSpellEffect[] {
+  return homebrewRows(data).flatMap(({ source, index, name, row }) => {
+    const boost = row.passive === undefined ? undefined : readDndPassive(row.passive)?.boost;
+    const id = source.id + ":" + index;
+    return boost ? [{ id, spellId: id, name, boost, concentration: false, passive: true as const }] : [];
+  });
 }
 
 const signed = (value: number) => value < 0 ? String(value) : `+${value}`;

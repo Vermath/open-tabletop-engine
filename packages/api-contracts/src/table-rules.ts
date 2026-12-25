@@ -143,6 +143,8 @@ export interface StoredTableRules extends Timestamps {
   pending: StoredTableRulePrompt[];
   history: StoredTableRuleEvent[];
   receipts: Array<{ keyHash: string; inputHash: string }>;
+  /** Once-per-turn limits of triggers written into characters' own features. */
+  featureUses?: Record<string, StoredRuleUse[]>;
 }
 
 const date = { type: "string", format: "date-time" };

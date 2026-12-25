@@ -10,11 +10,14 @@ import {
 } from "./dnd-homebrew-controls.js";
 import { FeatureRows, MulticlassRequirements, type SetData } from "./dnd-homebrew-features.js";
 import { optionList, skillId, skillOptions, type HomebrewOrigins } from "./dnd-homebrew-options.js";
+import { MechanicFields, ResourcePools, poolKeys, type CreatureChoice } from "./dnd-mechanics-editor.js";
 
 type Props = {
   kind: Exclude<DndCustomContentKind, "condition" | "monster">;
   data: Record<string, unknown>;
   setData: SetData;
+  /** Several fields at once. */
+  replaceData(next: Record<string, unknown>): void;
   records: DndCustomContentRecord[];
   origin?: HomebrewOrigins;
 };
@@ -23,7 +26,7 @@ const casting = choices("intelligence", "wisdom", "charisma");
 const attacks = choices("melee", "ranged");
 const levels = choices(...Array.from({ length: 20 }, (_, i) => String(i + 1)));
 
-export function DndHomebrewFields({ kind, data, setData, records, origin }: Props) {
+export function DndHomebrewFields({ kind, data, setData, replaceData, records, origin }: Props) {
   const parentList = useId();
   const set = (key: string) => (value: unknown) => setData(key, value);
   const select = (key: string, label: string, options: Option[], optional?: string) => (
@@ -45,8 +48,16 @@ export function DndHomebrewFields({ kind, data, setData, records, origin }: Prop
     <Choices label={label} selected={optionList(data[key]).map(key === "skillProficiencies" ? skillId : (name) => name.toLowerCase())}
       options={options} change={set(key)} max={max} />
   );
+  // Other campaign classes may own the resource a new spell or feat uses.
+  const pools = [...new Set([data, ...records.map((row) => object(row.entry.data))].flatMap((row) => poolKeys(row.resources)))];
+  const monsters = records.flatMap((row): CreatureChoice[] => {
+    if (row.entry.type !== "monster") return [];
+    const { customContentKind: _kind, builderSchemaVersion: _version, summary: _summary, monsterVariant: _variant, ...statBlock } = object(row.entry.data);
+    return [{ name: row.entry.name, statBlock }];
+  });
+  const resources = (levels: string) => <ResourcePools value={data.resources} change={set("resources")} levels={levels} />;
   const rules = (key: string, label: string, startAt?: number) => (
-    <FeatureRows key={key} label={label} startAt={startAt} value={data[key]} change={set(key)} />
+    <FeatureRows key={key} label={label} startAt={startAt} value={data[key]} change={set(key)} pools={pools} monsters={monsters} />
   );
   const progression = select("spellcastingProgression", "Spellcasting progression", choices(...progressions));
   const castingAbility = select("spellcastingAbility", "Casting ability", casting, "Automatic");
@@ -77,6 +88,7 @@ export function DndHomebrewFields({ kind, data, setData, records, origin }: Prop
       {choicesFor("savingThrows", "Saving throw proficiencies · choose 2", abilities, 2)}
       {number("skillChoiceCount", "Skills each character picks", 2, 0, 18)}
       {choicesFor("skillProficiencies", "Available class skills", skills)}
+      {resources("class level")}
       {rules("features", "Feature", 1)}
       <Choices label="Levels that grant a feat" options={levels}
         selected={Array.isArray(data.featLevels) ? data.featLevels.map(String) : []}
@@ -95,6 +107,7 @@ export function DndHomebrewFields({ kind, data, setData, records, origin }: Prop
         {progression}
       </div>
       <small>Match the parent’s selection level. Track extra subclass spell slots manually.</small>
+      {resources("class level")}
       {rules("features", "Feature", numberValue(data.selectionLevel, 3))}
     </>}
     {kind === "species" && <>
@@ -108,6 +121,7 @@ export function DndHomebrewFields({ kind, data, setData, records, origin }: Prop
             change={(feet) => setData("speed", { ...speed, [mode]: feet })} />)}
       </div>
       {list("languages", "Languages")}
+      {resources("character level")}
       {rules("traits", "Trait")}
     </>}
     {kind === "background" && <>
@@ -133,6 +147,7 @@ export function DndHomebrewFields({ kind, data, setData, records, origin }: Prop
       </div>
       {list("prerequisites", "Prerequisites")}
       {data.category === "general" && <small>To offer this feat at level-up, require level 4 or higher and leave skills and text prerequisites blank. A GM can also grant it directly.</small>}
+      {resources("character level")}
       {rules("benefits", "Benefit")}
     </>}
     {kind === "spell" && <>
@@ -161,6 +176,7 @@ export function DndHomebrewFields({ kind, data, setData, records, origin }: Prop
           [{ label: "Half damage", value: "half" }, { label: "No damage", value: "none" }], "No damage")}
         {damage}
       </div>
+      <MechanicFields slots data={data} pools={pools} monsters={monsters} change={replaceData} />
       <TextAreaField label="At higher levels" value={text(data.higherLevels)} onChange={set("higherLevels")} rows={3} />
     </>}
     {kind === "item" && <>

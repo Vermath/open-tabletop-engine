@@ -88,9 +88,10 @@ export function CompanionFields({ forms, draft, change }: {
     {showStats && <>
       <strong>{String(stats.size)} {type} · AC {String(stats.armorClass)} · {draft.hpMax} HP</strong>
       <small>{String(stats.speed)} · {senses}</small>
-      {attacks.map((row) => <p key={String(row.name)}>{String(row.name)} · {String(row.range)} · {typeof row.attackBonus === "number"
+      {attacks.map((row) => <p key={String(row.name)}>{String(row.name)}{row.range ? " · " + String(row.range) : ""} · {typeof row.attackBonus === "number"
         ? (row.attackBonus >= 0 ? "+" : "") + row.attackBonus + " to hit"
-        : String(record(row.save).ability) + " save DC " + String(record(row.save).dc) + " for half"} · {String(row.damageFormula)} {String(row.damageType)}</p>)}
+        : row.save ? String(record(row.save).ability) + " save DC " + String(record(row.save).dc) + (record(row.save).success === "half" ? " for half" : "") : String(row.summary ?? "")}{row.damageFormula
+        ? " · " + String(row.damageFormula) + " " + String(row.damageType ?? "") : ""}</p>)}
       <p>{form.summary}</p>
     </>}
   </section>;

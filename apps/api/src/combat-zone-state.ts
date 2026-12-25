@@ -35,7 +35,7 @@ export function activeZone(store: StateStore, zone: StoredCombatZone, restoring?
   if (source.kind !== "hazard") {
     const caster = state.actors.find(row => row.id === source.casterId && row.campaignId === campaignId);
     if (!caster || !zone.point || combat.round >= source.expiresAtRound) return;
-    if ((source.kind === "moonbeam" || spellZoneRule(zone.spell!.id)?.concentration) &&
+    if ((source.kind === "moonbeam" || spellZoneRule(zone.spell!)?.concentration) &&
         concentrationOn(restoring ? { ...caster, data: restoring } : caster, source.itemId) !== zone.sourceStamp) return;
     const anchorId = zone.spell?.anchorTokenId;
     // A piece taken off the map together with its spell is waiting in the zone.
@@ -157,7 +157,7 @@ function collect(store: StateStore): Revisions {
         seenBy: store.state.members.filter(member => member.campaignId === row.campaignId && member.role === "player" &&
           seesZone(store, member.userId, row, frame, cache)).map(member => member.userId).join(),
       }),
-      ...(row.spell && spellZoneRule(row.spell.id)?.follows === "summon" && { summonId: row.spell.anchorTokenId }) });
+      ...(row.spell && spellZoneRule(row.spell)?.follows === "summon" && { summonId: row.spell.anchorTokenId }) });
   }
   return revisions;
 }

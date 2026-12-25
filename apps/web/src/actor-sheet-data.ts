@@ -726,7 +726,7 @@ export function dnd5eSrdActionOptions(actor: Actor, items: Item[], quickRolls?: 
   if (actor.data.familiarCannotAttack === true) return [];
   const local = [...dnd5eSrdClassFeatureActionOptions(actor), ...dnd5eSrdSpeciesTraitActionOptions(actor), ...dnd5eSrdMonsterActionOptions(actor, quickRolls), ...dnd5eSrdItemActionOptions(actor, items)];
   const options = new Map(local.map((option) => [option.rollId, option]));
-  for (const roll of homebrewFeatureActions(actor, dnd5eSrdClassLevel)) {
+  for (const roll of homebrewFeatureActions(actor)) {
     const kind = roll.timing === "bonus" ? "bonusAction" : roll.timing;
     const purpose = roll.effect === "roll" ? "" : " " + (roll.damageType ? roll.damageType + " " : "") + roll.effect;
     options.set(roll.id, { rollId: roll.id, label: roll.label, actionKind: kind, description: roll.formula + purpose + " · " + roll.source });

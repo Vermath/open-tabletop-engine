@@ -26,7 +26,7 @@ export function SpellAim(props: AimProps) {
     return <p role="alert">Choose a prepared map spell from a character you control.</p>;
   }
   if (!scene) return <p role="status">Open a live map with the caster in view.</p>;
-  if ((profile.id === "moonbeam" || profile.zone?.concentration) && !snapshot.combats.some(row => row.active && row.campaignId === seat.campaignId)) {
+  if ((profile.id === "moonbeam" || profile.zone?.concentration || (profile.zone && profile.onCast === "none")) && !snapshot.combats.some(row => row.active && row.campaignId === seat.campaignId)) {
     return <p role="status">Start initiative to keep <bdi>{spell.name}</bdi> on the map.</p>;
   }
   const problem = spellMapProblem(scene, profile);
@@ -113,11 +113,11 @@ function AimForm({ launch, table, busy, send, actor, spell, profile, scene, toke
         <span><bdi>{actor.name}</bdi>{!profile.harmless && " · " + profile.damageType} · {place && profile.harmless ? profile.piece === "caster" ? "Teleport" : "Summon"
           : profile.condition ? profile.ability + " save or " + profile.condition : profile.unit
           ? unit === "dart" ? "Automatic hits" : profile.melee ? "Melee spell attack" : "Ranged spell attack"
-          : profile.ability + " save" + (profile.half ? " for half" : "")}</span>
+          : profile.ability === "automatic" ? "No save" : profile.ability + " save" + (profile.half ? " for half" : "")}</span>
       </header>
       {profile.height && !profile.zone && <small>Cylinder · {profile.height} ft high
         {profile.id === "moonbeam" && " · Concentration. The GM watches for entry and turn ends, and can move the beam on your later turns."}</small>}
-      {profile.zone && <small>{lingeringRules(profile.id)}</small>}
+      {profile.zone && <small>{lingeringRules(profile)}</small>}
       <fieldset className="spell-inputs" disabled={busy}>
         {(casters.length > 1 || !caster) && <label>Caster token
           <select value={source} onChange={e => { setSource(e.target.value); setPoint(undefined); setAssignments([]); setPlaced([]); }}>
@@ -125,13 +125,13 @@ function AimForm({ launch, table, busy, send, actor, spell, profile, scene, toke
             {casters.map(row => <option key={row.id} value={row.id}>{row.name} · {row.x}, {row.y}</option>)}
           </select>
         </label>}
-        {profile.level === 0 ? <span>Cantrip · no slot</span> : <label>Cast with
+        {profile.homebrew && cost?.slot === 0 ? <span>{cost.label}</span> : profile.level === 0 ? <span>Cantrip · no slot</span> : <label>Cast with
           <select value={slot} onChange={e => setSlot(e.target.value)}>
             {!cost && <option value={slot} disabled>Choose a casting option</option>}
             {costs.map(row => <option key={row.slot} value={row.slot} disabled={row.empty}>{row.label}</option>)}
           </select>
         </label>}
-        {cost?.empty && <p role="alert">{slot === "feature" ? "No feature uses left." : "No slots left at this level."}</p>}
+        {cost?.empty && <p role="alert">{slot === "feature" ? "No feature uses left." : cost.slot === 0 ? "Not enough left to use this." : "No slots left at this level."}</p>}
         {wall && <>
           <label>Shape
             <select value={ring ? "ring" : "line"} onChange={e => { setRing(e.target.value === "ring"); setPlaced([]); setPoint(undefined); }}>
@@ -184,7 +184,7 @@ function AimForm({ launch, table, busy, send, actor, spell, profile, scene, toke
       <small>Projected from visible pieces and barriers. The GM checks cover and reactions before resolving.
         A cast uses {spell.data.action === "bonus" ? "a Bonus Action" : "an Action"} in combat.
         {cost?.slot === "feature" ? " The feature use is spent even if the spell is interrupted."
-          : !!profile.level && " A completed cast spends the selected slot."}</small>
+          : !!profile.level && cost?.slot !== 0 && " A completed cast spends the selected slot."}</small>
       <button type="button" className={blocked ? "ghost-button" : "primary-button"} onClick={submit}
         disabled={busy || !caster || !ready || !cost || cost.empty}>{profile.onCast === "none" && !blocked ? "Cast " + spell.name : player ? "Ask GM to resolve" : "Review cast"}</button>
       <small>No roll or resource spent yet.</small>

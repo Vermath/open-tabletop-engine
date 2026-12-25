@@ -52,3 +52,23 @@
 .homebrew-options .check-row:has(input:disabled:not(:checked)) {
   color: var(--muted);
 }
+
+.homebrew-part > summary {
+  cursor: pointer;
+  padding-block: 6px;
+}
+
+.homebrew-part > summary > small {
+  display: block;
+  color: var(--muted);
+}
+
+.homebrew-part-body {
+  display: grid;
+  gap: 8px;
+  padding-block-start: 6px;
+}
+
+.homebrew-part-body > button {
+  justify-self: start;
+}

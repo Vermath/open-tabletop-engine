@@ -21,6 +21,30 @@ For an existing hero, choose **Add to existing character** and confirm with **Ap
 - A direct feat grant checks its minimum level and applies its specified ability and skill benefits. Review written prerequisites yourself. A General feat from level 4 with no free-text prerequisites or skill grant can instead become an option for level-up.
 - Gear and spells become owned items. Grant a spell to an eligible class with appropriate slots. It stays prepared and uses normal casting resources. Check any attunement requirements after adding equipment.
 
+## Rules that run by themselves
+
+Only a game master can add or change campaign rules. A player can equip an item they own or write notes on it, nothing else. Assistant GMs and players get `403` from every route that adds content.
+
+A builder entry is plain data made of the pieces below. There are no scripts, links or references into a sheet. Anything the pieces can’t express belongs in the description or in **Manual adjudication notes**, where the table reads it.
+
+| Piece | Where | What it does |
+| --- | --- | --- |
+| `resources` | class, subclass, species, feat | A pool such as Rage or Mana. `maximum` lists the total from each level, `ability` adds a modifier, `recovery` is `short`, `long` or `none`, and `startsEmpty` makes it build from nothing. |
+| `ability` | one feature, trait or benefit | An action, bonus action or reaction with its own range, attack or save, damage or healing, and every shared piece below. It appears on the sheet when the character reaches the level. |
+| `passive` | one feature, trait or benefit | Always on: a `boost`, `resistance`, `immunity` or `conditionImmunity`. |
+| `triggers` | one feature, trait or benefit | Up to four “when this happens, do that” rules. They use the table rule events, tests and effects. `received` means it happened to the owner. A trigger never costs anything and never sets off another trigger. |
+| `areaEffect`, `affects` | spell, ability | A `sphere`, `cylinder`, `cone`, `line`, `cube` or `emanation` aimed on the map, for everyone, `allies` or `enemies`. |
+| `zone` | spell, ability with an area | Stays on the map for the duration and acts on `entry`, `start` or `end`. It can be difficult terrain, follow its caster, or wait until a later turn. |
+| `conditions`, `conditionDuration`, `repeatSave`, `conditionsEnded` | spell, ability | Gives or ends conditions. |
+| `boost`, `resistance`, `immunity`, `vulnerability` | spell, ability | Holds for the duration. |
+| `secondaryDamageFormula`, `secondaryDamageType`, `temporaryHitPoints`, `targetCount` | spell, ability | A second damage type, temporary Hit Points instead of healing, more targets. |
+| `upcastFormula`, `targetsPerSlot` | spell | Growth for each higher slot level. |
+| `levelScaling` | spell, ability | Replaces the dice from a character level (cantrips) or class level (abilities). |
+| `resourceCost`, `resourceGain` | spell, ability | Spends or builds a pool. |
+| `creature` | spell, ability | Calls a `summon` for a while, a `companion` until dismissed, or a `transformation` of its user. Each form carries a full stat block. It can grow with level and use its caller’s attack bonus and save DC. |
+
+Areas go through the same map review as bundled spells, and creatures through the same placement review. An undo of an attack also undoes what the character’s own triggers added to it. The game master sees each trigger in the table rule history and can undo it there.
+
 ## Privacy and changes
 
 The editor needs `campaign.update`. Character review and application also require `actor.read`, `actor.readPrivate` and either `actor.create` or `actor.update` for the chosen operation. Before granting anything, check that its source information, license link and manual notes are appropriate for people who can read the character. Campaign rules on the sheet are copies. Changing or removing a library original leaves existing copies intact.

@@ -387,6 +387,8 @@ export function dnd5eSrdRageActionBlock(
   roll: { id: string; metadata?: JsonRecord },
 ): { code: "rage_spellcasting_blocked" | "rage_concentration_blocked"; reason: string } | undefined {
   if (!dnd5eSrdActiveRageEffect(actor)) return undefined;
+  // A class ability can share the spell machinery without being a spell.
+  if (requestedItem?.data.homebrewAbility) return undefined;
   if (requestedItem?.type === "spell" || roll.id.startsWith("spell-") || classSpellActions.has(roll.id)) {
     return { code: "rage_spellcasting_blocked", reason: "Rage is active, so this actor cannot cast spells. End Rage before reviewing this spell action." };
   }

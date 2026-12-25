@@ -1,4 +1,5 @@
 import type { AreaSpellAim, AreaSpellReview, AreaSpellSlot } from "@open-tabletop/api-contracts";
+import type { QuickRoll } from "@open-tabletop/system-sdk";
 import {
   areaSpellComponents, areaSpellMap, areaSpellProfile, checkFire, measureTokenRange, spellMapProblem, spellPatternProblem,
   type Actor, type CampaignMember, type Combat, type Item, type Scene, type StoredAreaSpell, type Token,
@@ -125,14 +126,15 @@ export function prepareAreaSpell(store: StateStore, seat: CampaignMember, aim: A
   const combat = active[0];
   // Grease and Ice Storm still do their first work outside initiative. The
   // others only exist as something that stays, so they need turns to count.
-  const lasting = profile.id === "moonbeam" || !!profile.zone?.concentration;
+  const focus = profile.id === "moonbeam" || !!profile.zone?.concentration;
+  const lasting = focus || (!!profile.zone && profile.onCast === "none");
   if (lasting) {
     const rules = caster.data.rulesEngine;
     if (!combat) throw new AreaSpellError("Start initiative to keep " + spell.name + " on the map.");
     const turn = combat.combatants[combat.turnIndex];
     if (!turn || turn.defeated || turn.actorId !== caster.id) throw new AreaSpellError("Place " + spell.name + " on the caster's turn.");
     if (!roomForZone(store, combat)) throw new AreaSpellError("Finish a watched area before starting another.");
-    if (isRecord(rules) && isRecord(rules.concentration) && Object.keys(rules.concentration).length) {
+    if (focus && isRecord(rules) && isRecord(rules.concentration) && Object.keys(rules.concentration).length) {
       throw new AreaSpellError("End the caster's current concentration before placing " + spell.name + ".");
     }
   }
@@ -145,19 +147,20 @@ export function prepareAreaSpell(store: StateStore, seat: CampaignMember, aim: A
   }
   if (profile.shape !== "targets" && aim.assignments) throw new AreaSpellError("Only directed spells take assigned targets.");
   const mode = profile.unit === "dart" ? "darts" : profile.unit ? "attack" : profile.id === "spiritual-weapon" ? "weapon"
-    : profile.harmless ? "effect" : "save";
+    : profile.harmless ? "effect" : profile.homebrew && profile.ability === "automatic" ? "automatic" : "save";
   const action = spellAction(store, caster, items, spell, combat, mode);
   const use = action.use(aim.slot, now);
-  const components = areaSpellComponents(profile, use.level);
+  const second = profile.homebrew && use.secondary ? { damageType: String(spell.data.secondaryDamageType), formula: use.secondary } : undefined;
+  const components = second ? [{ damageType: profile.damageType, formula: use.formula }, second] : areaSpellComponents(profile, use.level);
   // One spell damage roll can benefit. Ordinary single rolls already include
   // it via the SDK. Splitting the formula must never duplicate that modifier.
-  const empoweredBonus = (components || (profile.unit && profile.unit !== "attack"))
+  const empoweredBonus = !second && (components || (profile.unit && profile.unit !== "attack"))
     ? dnd5eSrdEmpoweredEvocationBonusForSpell(caster, spell.data) : 0;
   if (components?.[0] && empoweredBonus) components[0].formula += "+" + empoweredBonus;
   if (components && action.roll.metadata?.calculationOverride) {
     throw new AreaSpellError("Review the custom damage calculation on this sheet before splitting the spell.");
   }
-  if (lasting && (!use.actor || !concentrationOn(use.actor, spell.id))) {
+  if (focus && (!use.actor || !concentrationOn(use.actor, spell.id))) {
     throw new AreaSpellError("This spell must start concentration before it can stay on the map.");
   }
   const allocation = {
@@ -185,7 +188,7 @@ export function prepareAreaSpell(store: StateStore, seat: CampaignMember, aim: A
     inCombat: !!combat, ignored: 0, targets: directed?.targets ?? [], counters: [], ...(directed && { directed: directed.directed }),
   };
   const sculpt = profile.evocation && action.features.has(DND_5E_SRD_EVOKER_SCULPT_SPELLS_ROLL_ID);
-  const potent = !profile.level && action.features.has(DND_5E_SRD_EVOKER_POTENT_CANTRIP_ROLL_ID);
+  const potent = !profile.level && !profile.homebrew && action.features.has(DND_5E_SRD_EVOKER_POTENT_CANTRIP_ROLL_ID);
   if (potent) review.potent = true;
   if (empoweredBonus) review.empoweredBonus = empoweredBonus;
   const hit = new Set(review.targets.map(target => target.actorId));
@@ -198,7 +201,8 @@ export function prepareAreaSpell(store: StateStore, seat: CampaignMember, aim: A
     if (!actor || fallen(actor) || hit.has(actor.id)) { review.ignored++; continue; }
     if (hit.size >= 48) { review.manualReason = "More than 48 characters are affected. Resolve this area manually."; break; }
     hit.add(actor.id);
-    const save = spellSave(store, actor, inventory.get(actor.id) ?? [], profile.ability, profile.id);
+    const save: QuickRoll = profile.ability === "automatic" ? { id: "automatic", label: "", formula: "0" }
+      : spellSave(store, actor, inventory.get(actor.id) ?? [], profile.ability, profile.homebrew === "ability" ? undefined : profile.id);
     const seen = row.visible && visible(store, userId, campaignId, token) && sight(scene, casterToken, token).visible;
     review.targets.push({
       actorId: actor.id, tokenId: token.id, cover, clear, visible: seen, saveFormula: save.formula,
@@ -212,7 +216,8 @@ export function prepareAreaSpell(store: StateStore, seat: CampaignMember, aim: A
   const defenders = directed?.defenders ?? new Map<string, ShieldReaction>();
   const options: InvitedSeat[] = [];
   for (const { participant } of defenders.values()) if (participant) options.push(participant);
-  for (const token of tokens) {
+  // Counterspell answers spells, not a warrior's shout.
+  for (const token of profile.homebrew === "ability" ? [] : tokens) {
     const actor = actors.get(token.actorId!);
     if (!actor || reactors.has(actor.id)) continue;
     const reactor = counterspell(store, scene, caster, casterToken, actor, token, inventory.get(actor.id) ?? [], visible, sight, now, combat);

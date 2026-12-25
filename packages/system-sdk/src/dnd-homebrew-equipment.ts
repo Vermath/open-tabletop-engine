@@ -1,6 +1,7 @@
 import type { Actor, CompendiumCatalogEntry } from "@open-tabletop/api-contracts";
 import { dnd5eSrdActorClassLevels } from "./dnd-class-levels.js";
 import { dnd5eSrdSpellcastingClassProfile } from "./dnd-spell-grants.js";
+import { dndCastFields } from "./dnd-homebrew-abilities.js";
 import { DND_5E_SRD_SYSTEM_ID } from "./dnd-static-content.js";
 
 const mentalAbilities = new Set(["intelligence", "wisdom", "charisma"]);
@@ -16,6 +17,9 @@ export function dndHomebrewCastingAbility(actor: Actor, className: string): stri
   const primary = entry.data.primaryAbilities;
   return (Array.isArray(primary) && primary.find((ability) => mentalAbilities.has(ability))) || "intelligence";
 }
+
+/** The ability a class uses for its save DCs, or the character's best guess. */
+export const dndHomebrewClassAbility = (actor: Actor, className?: string) => castingAbility(actor, className ? [className] : undefined);
 
 function castingAbility(actor: Actor, allowedClasses: unknown) {
   const allowed = Array.isArray(allowedClasses) ? allowedClasses.map((name) => String(name).toLowerCase()) : [];
@@ -40,8 +44,8 @@ export function dndHomebrewEquipmentData(entry: CompendiumCatalogEntry, actor?: 
     data.prepared = true;
     data.alwaysPrepared = true;
     if (data.level === 0) data.cantrip = true;
-    if (typeof data.castingTime === "string") data.action = data.castingTime.toLowerCase();
-    if (!data.attackType && !data.damageFormula && !data.healingFormula && !data.saveAbility) data.effects = [entry.summary];
+    Object.assign(data, dndCastFields(data));
+    if (!data.boost && !data.condition && !data.conditionsEnded && !data.resistance && !data.immunity && !data.attackType && !data.damageFormula && !data.healingFormula && !data.saveAbility) data.effects = [entry.summary];
   } else if (entry.type === "item") {
     if (data.category === "consumable") data.consumable = true;
     if (data.category === "weapon" && data.damageFormula) {

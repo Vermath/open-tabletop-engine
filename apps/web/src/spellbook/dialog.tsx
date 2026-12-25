@@ -7,7 +7,7 @@ import { useMedia } from "../use-media.js";
 import { bookSpells, filters, matchesSpell, type BookSpell, type SpellFilter } from "./actions.js";
 import { SpellCast } from "./cast.js";
 import type { SpellbookProps } from "./launcher.js";
-import { spellEntryId, spellLevel, spellLevelLabel } from "./spells.js";
+import { isAbility, spellEntryId, spellLevel, spellLevelLabel } from "./spells.js";
 import "./dialog.css";
 
 type Props = SpellbookProps & { pools: ReturnType<typeof actorSpellPools>; onClose(): void; prepare?(): void };
@@ -106,7 +106,7 @@ export default function Spellbook(props: Props) {
         <select aria-label="Filter spells" value={filter} onChange={(event) => {
           setFilter(event.currentTarget.value as SpellFilter);
           setSelectedId("");
-        }}>{filters.map((value) => <option key={value}>{value}</option>)}</select>
+        }}>{filters.filter((value) => value !== "Abilities" || rows.some((row) => isAbility(row.item))).map((value) => <option key={value}>{value}</option>)}</select>
       </div>
       <div className="book-count">
         <strong role="status">{visible.length === rows.length ? rows.length : visible.length + " of " + rows.length} {rows.length === 1 ? "spell" : "spells"}</strong>

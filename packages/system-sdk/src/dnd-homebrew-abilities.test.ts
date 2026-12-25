@@ -1,0 +1,125 @@
+import type { Actor, DndHomebrewInput, Item } from "@open-tabletop/api-contracts";
+import { dndSpellEffects } from "@open-tabletop/api-contracts/dnd-spell-effects";
+import { describe, expect, it } from "vitest";
+import {
+  applyDnd5eSrdAdvancement, applyDnd5eSrdRest, buildDndCustomContent, dnd5eSrdQuickRolls, missingHomebrewAbilities, planDndHomebrew,
+  resolveDnd5eSrdAction, useDnd5eSrdAction, type DndCustomContentKind,
+} from "./index.js";
+import { timestampedFixture } from "./test-fixtures.js";
+
+function draft(kind: DndCustomContentKind, name: string, data: Record<string, unknown>) {
+  return buildDndCustomContent({
+    id: "campaign-item:" + name.toLowerCase().replaceAll(" ", "-"), kind, name, summary: "From a book.",
+    sourceName: "Test book", sourceVersion: "1", contentVersion: "1", license: { usage: "private_home_game", name: "Private" },
+    data: { description: "Description", ...data },
+  });
+}
+function entry(...args: Parameters<typeof draft>) {
+  const result = draft(...args);
+  if (!result.ok) throw new Error(JSON.stringify(result.errors));
+  return result.entry;
+}
+
+const blank: Actor = timestampedFixture({
+  id: "act", campaignId: "camp", systemId: "dnd-5e-srd", type: "character", name: "Uther", data: {}, permissions: {},
+});
+const create: Extract<DndHomebrewInput["target"], { mode: "create" }> = {
+  mode: "create", name: blank.name, classSkills: ["athletics", "insight"],
+  standardArrayAssignment: { strength: 15, dexterity: 10, constitution: 14, intelligence: 8, wisdom: 12, charisma: 13 },
+};
+const crusader = entry("class", "Crusader", {
+  hitDie: "d10", primaryAbilities: ["strength"], savingThrows: ["strength", "wisdom"], skillChoiceCount: 2,
+  skillProficiencies: ["Athletics", "Insight", "Religion"], spellcastingProgression: "none",
+  multiclassPrerequisites: [{ ability: "strength", minimum: 13 }],
+  resources: [
+    { name: "Holy Power", maximum: [{ level: 1, max: 3 }, { level: 2, max: 5 }], recovery: "none", startsEmpty: true },
+    { name: "Mana", maximum: [{ level: 1, max: 4 }], recovery: "long" },
+  ],
+  features: [
+    { level: 1, name: "Crusader Strike", description: "Build power.", ability: { timing: "action", range: "Touch", attackType: "melee",
+      damageFormula: "1d8", damageType: "radiant", levelScaling: [{ level: 2, formula: "2d8" }], resourceGain: { resource: "holyPower", amount: 1 } } },
+    { level: 1, name: "Hammer of Justice", description: "Stun.", ability: { timing: "bonus", range: "60 feet", saveAbility: "constitution",
+      damageFormula: "1d6", damageType: "radiant", conditions: ["stunned"], conditionDuration: "1 minute", repeatSave: true, resourceCost: { resource: "mana", amount: 2 } } },
+    { level: 1, name: "Devotion Aura", description: "Stand firm.", passive: { boost: { armorClass: 1 }, resistance: ["necrotic"], conditionImmunity: ["frightened"] } },
+    { level: 2, name: "Word of Glory", description: "Heal.", ability: { timing: "action", range: "30 ft", healingFormula: "2d8", resourceCost: { resource: "holyPower", amount: 3 } } },
+  ],
+});
+
+function start() {
+  const plan = planDndHomebrew(blank, [], { target: create }, [crusader]);
+  const actor = { ...blank, data: plan.data };
+  const items = plan.items.map((item, index): Item => timestampedFixture({
+    id: "itm_" + index, campaignId: "camp", systemId: actor.systemId, actorId: actor.id, ...item,
+  }));
+  return { plan, actor, items };
+}
+const pool = (data: Record<string, unknown>, key: string) => (data.resources as Record<string, { current: number; max: number }>)[key]!;
+const rollFor = (items: Item[], name: string, kind: string) => "spell-" + items.find((item) => item.name === name)!.id + "-" + kind;
+
+describe("book abilities", () => {
+  it("gives a new hero the level's abilities, pools and lasting bonuses", () => {
+    const { plan, actor, items } = start();
+    expect(items.map((item) => item.name)).toEqual(["Crusader Strike", "Hammer of Justice"]);
+    expect(pool(actor.data, "holyPower")).toMatchObject({ current: 0, max: 3 });
+    expect(pool(actor.data, "mana")).toMatchObject({ current: 4, max: 4 });
+    expect(plan.preview.changes.join(" ")).toMatch(/Holy Power · builds up to 3/);
+    expect(dndSpellEffects(actor.data).map(({ name, boost, passive }) => ({ name, boost, passive }))).toEqual([
+      { name: "Devotion Aura", boost: { armorClass: 1 }, passive: true },
+    ]);
+    const rolls = dnd5eSrdQuickRolls(actor, items);
+    expect(rolls.find((roll) => roll.id === rollFor(items, "Crusader Strike", "damage"))?.formula).toBe("1d8");
+    expect(rolls.find((roll) => roll.id === rollFor(items, "Hammer of Justice", "damage"))?.metadata).toMatchObject({
+      condition: "Stunned", save: { ability: "constitution" },
+    });
+  });
+
+  it("builds, spends and refuses points", () => {
+    const { actor, items } = start();
+    const attack = rollFor(items, "Crusader Strike", "attack");
+    let data = actor.data;
+    for (let i = 0; i < 4; i++) data = useDnd5eSrdAction({ ...actor, data }, items, attack).data;
+    expect(pool(data, "holyPower").current).toBe(3);
+    const hammer = rollFor(items, "Hammer of Justice", "damage");
+    const once = useDnd5eSrdAction({ ...actor, data }, items, hammer);
+    expect(once.consumed).toMatchObject([{ type: "resource", key: "mana", amount: 2, remaining: 2 }]);
+    const twice = useDnd5eSrdAction({ ...actor, data: once.data }, items, hammer);
+    expect(() => useDnd5eSrdAction({ ...actor, data: twice.data }, items, hammer)).toThrow(/Insufficient mana/i);
+    const rested = applyDnd5eSrdRest({ ...actor, data: twice.data }, "long").data;
+    expect([pool(rested, "holyPower").current, pool(rested, "mana").current]).toEqual([0, 4]);
+  });
+
+  it("damages, stuns and respects a passive immunity in one use", () => {
+    const { actor, items } = start();
+    const foe: Actor = { ...blank, id: "foe", name: "Ghoul", data: { hp: { current: 20, max: 20 }, attributes: {} } };
+    const roll = dnd5eSrdQuickRolls(actor, items).find((row) => row.id === rollFor(items, "Hammer of Justice", "damage"))!;
+    const use = (saveOutcome: "failure" | "success") => resolveDnd5eSrdAction({
+      actor, items, roll, targets: [{ actor: foe, items: [], rollTotal: 5, saveOutcome }], now: "2026-01-01T00:00:00.000Z",
+      options: { commit: true, applyEffect: true, consumeResources: true },
+    });
+    const failed = use("failure");
+    expect(failed.blocked).toBeUndefined();
+    const after = failed.actorUpdates.find((row) => row.actorId === "foe")!.after;
+    expect(after).toMatchObject({ hp: { current: 15 }, conditions: [expect.objectContaining({ id: "stunned" })] });
+    expect(failed.actorUpdates.find((row) => row.actorId === actor.id)!.after.resources).toMatchObject({ mana: { current: 2 } });
+    expect(use("success").conditions).toEqual([]);
+  });
+
+  it("adds the next level's abilities and grows what is there", () => {
+    const { actor, items } = start();
+    const next = applyDnd5eSrdAdvancement(actor, "level-up");
+    expect(missingHomebrewAbilities({ ...actor, data: next }, items).map((item) => item.name)).toEqual(["Word of Glory"]);
+    const rolls = dnd5eSrdQuickRolls({ ...actor, data: next }, items);
+    expect(rolls.find((roll) => roll.id === rollFor(items, "Crusader Strike", "damage"))?.formula).toBe("2d8");
+    expect(pool(next, "holyPower").max).toBe(5);
+  });
+
+  it("names the exact field that needs repair", () => {
+    const bad = draft("class", "Broken", { ...crusader.data, features: [{ level: 1, name: "Boom", description: "Text",
+      ability: { timing: "action", range: "60 ft", damageFormula: "2d6", script: "alert(1)", areaEffect: { shape: "blob", sizeFt: 20 } } }] });
+    expect(bad.ok).toBe(false);
+    if (bad.ok) return;
+    expect(bad.errors.map((error) => error.path)).toEqual(expect.arrayContaining([
+      "data.features.0.ability.script", "data.features.0.ability.damageFormula", "data.features.0.ability.areaEffect",
+    ]));
+  });
+});

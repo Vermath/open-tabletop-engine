@@ -14,6 +14,10 @@ export function dnd5eSpellUsesAttack(data: Item["data"]): boolean {
 /** Both level5 and 5 occur in stored spell grants. Preserve an explicit
  * named override. Never replace the original formula with an empty value. */
 export function dnd5eCantripScalingFormula(data: Item["data"], level: number): string | undefined {
+  if (Array.isArray(data.levelScaling)) {
+    const steps = data.levelScaling.filter((step) => typeof step?.formula === "string" && typeof step.level === "number" && step.level <= level);
+    return steps.sort((a, b) => b.level - a.level)[0]?.formula;
+  }
   const raw = data.cantripScaling;
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
   const scaling = raw as Record<string, unknown>;
@@ -33,4 +37,12 @@ export function dnd5eIndependentSpellOrigin(data: Item["data"], classAbility?: s
   if (data.classSpell === true || data.preparedForClass || data.spellcastingClass) return false;
   if (!data.speciesSpell && !data.originFeatSpell && !data.invocationSpell && !data.pactTomeSpell) return false;
   return !classAbility || (typeof data.spellcastingAbility === "string" && data.spellcastingAbility !== classAbility);
+}
+
+/** Combat rounds in a length of time. A minute is ten. */
+export function dndDurationRounds(value: unknown): number | undefined {
+  const match = typeof value === "string" ? /(\d{1,4}) (round|minute|hour|day)s?\b/i.exec(value) : undefined;
+  if (!match) return;
+  const unit = { round: 1, minute: 10, hour: 600, day: 14_400 }[match[2]!.toLowerCase() as "round" | "minute" | "hour" | "day"];
+  return Math.min(144_000, Number(match[1]) * unit) || undefined;
 }

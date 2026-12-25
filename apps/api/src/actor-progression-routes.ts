@@ -25,7 +25,7 @@ import {
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { StateStore } from "./store.js";
 import { dnd5eSrdAdvancementPath, actorAdvancementInfo, pendingAdvancementForActor } from "./actor-advancement.js";
-import { dnd5eSrdSpellAdvancementPlanFromValue, planAdvancementSpells, writeAdvancementSpells } from "./advancement-spells.js";
+import { dnd5eSrdSpellAdvancementPlanFromValue, planAdvancementSpells, planHomebrewAbilities, writeAdvancementSpells } from "./advancement-spells.js";
 import type { AuthenticatedCampaignRoutes, MomentRouteDependencies } from "./campaign-route-types.js";
 import { restMoment } from "./map-moments.js";
 import { actorSpellItems, nextSpellRevision } from "./actor-spells.js";
@@ -308,6 +308,7 @@ export function registerActorProgressionRoutes(app: FastifyInstance, dependencie
 
       const nextData = prepared ? structuredClone(prepared.proposedData) : applySystemAdvancement(actor, option.id);
       const changedAt = nextSpellRevision(actor, prepared?.spellItems ?? []);
+      if (isSrd) planned.changes.push(...planHomebrewAbilities(store, actor, nextData));
       const prior = captureAdvancement(actor, planned.changes);
       actor.data = nextData;
       actor.updatedAt = changedAt;

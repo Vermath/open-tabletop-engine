@@ -7,7 +7,8 @@ import {
   DND_CUSTOM_SUBCLASSES_DATA_KEY, type DndCustomContentKind,
 } from "./dnd-custom-content.js";
 import { DND_CUSTOM_FEATS_DATA_KEY, dnd5eSrdCustomAdvancementFeats } from "./dnd-homebrew-feats.js";
-import { dndHomebrewEquipmentData } from "./dnd-homebrew-equipment.js";
+import { homebrewAbilityItems, homebrewResourcePools } from "./dnd-homebrew-abilities.js";
+import { dndHomebrewCastingAbility, dndHomebrewClassAbility, dndHomebrewEquipmentData } from "./dnd-homebrew-equipment.js";
 import { defaultDnd5eSrdClassResources } from "./dnd-progression-resources.js";
 import { dnd5eSrdSubclassFeatures } from "./dnd-rules-completion.js";
 import { dnd5eSrdValidateStandardArrayAssignment } from "./dnd-standard-array.js";
@@ -251,9 +252,23 @@ function equipment(actor: Actor, entry: Entry, owned: Item[], report: Report) {
   return { type: entry.type, name: entry.name, data: { ...data, compendiumId: entry.id, compendiumProvenance: entry.provenance } };
 }
 
+/** Abilities the character has earned but doesn't hold yet. The host adds them
+ * when content is granted and at each new level. */
+export function missingHomebrewAbilities(actor: Actor, owned: readonly Item[]) {
+  if (actor.systemId !== DND_5E_SRD_SYSTEM_ID || actor.type !== "character") return [];
+  const held = new Set(owned.filter((item) => item.actorId === actor.id).map((item) => item.data.homebrewAbility));
+  return homebrewAbilityItems(actor, (className) => {
+    const name = className ?? String(actor.data.class ?? "");
+    const custom = list(actor.data[DND_CUSTOM_CLASSES_DATA_KEY]).map(fields).find((entry) => same(entry.name, name));
+    // A warrior without spells still sets its save DCs with its main ability.
+    return (custom && (dndHomebrewCastingAbility(actor, name) ?? labels(fields(custom.data).primaryAbilities)[0])) ??
+      dndHomebrewClassAbility(actor, className);
+  }).filter((item) => !held.has(item.data.homebrewAbility));
+}
+
 /** Use the same identity, timing and formula for the action menu and actual resolution. */
 export function dndHomebrewFeatureRolls(actor: Actor) {
-  return homebrewFeatureActions(actor, dnd5eSrdClassLevel).map(({ id, label, source, sourceId, formula, timing, effect, damageType }) => ({
+  return homebrewFeatureActions(actor).map(({ id, label, source, sourceId, formula, timing, effect, damageType }) => ({
     id, label, formula, metadata: {
       action: timing === "bonus" ? "Bonus Action" : timing === "reaction" ? "Reaction" : "Action",
       ...(timing !== "action" ? { activation: timing === "bonus" ? "bonus-action" : "reaction" } : {}),
@@ -309,7 +324,16 @@ export function planDndHomebrew(
     data.resources = pools;
     if (pools.bardicInspiration) report.changes.push("Bardic Inspiration · " + pools.bardicInspiration.max + " per Long Rest.");
   }
-  const items = entries.filter((entry) => entry.type === "item" || entry.type === "spell").map((entry) => equipment(hero, entry, owned, report));
+  // A new pool starts full, or empty if it builds up. Pools already on the sheet keep their points.
+  const pools = homebrewResourcePools(data);
+  const added = Object.entries(pools).filter(([key]) => !(key in fields(data.resources)));
+  if (added.length) {
+    data.resources = { ...fields(data.resources), ...Object.fromEntries(added) };
+    report.changes.push(...added.map(([, pool]) => pool.label + " · " + (pool.startsEmpty ? "builds up to " + pool.max : pool.max) + "."));
+  }
+  const abilities = missingHomebrewAbilities(hero, owned);
+  if (abilities.length) report.changes.push("Abilities: " + abilities.map((item) => item.name).join(", ") + ".");
+  const items = [...abilities, ...entries.filter((entry) => entry.type === "item" || entry.type === "spell").map((entry) => equipment(hero, entry, owned, report))];
   const previewItems = items.map((item, index) => ({
     ...item, id: "preview-" + index, actorId: actor.id, systemId: actor.systemId, campaignId: actor.campaignId,
     createdAt: actor.createdAt, updatedAt: actor.updatedAt,

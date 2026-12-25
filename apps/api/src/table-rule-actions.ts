@@ -2,11 +2,12 @@ import type { GameRuleEvent, RuleBinding } from "@open-tabletop/api-contracts/ta
 import { createId, nowIso, type Actor, type Combat, type StoredTableRules, type StoredTableRulePrompt } from "@open-tabletop/core";
 import { dnd5eSrdActionItem, gameRuleMatches, type RulesActionResolutionResult } from "@open-tabletop/system-sdk";
 import { actorItems } from "./campaign-record-access.js";
+import { hasFeatureTriggers, runFeatureTriggers } from "./feature-triggers.js";
 import { isRecord } from "./route-input.js";
 import { findRuleActor } from "./table-rule-characters.js";
 import { deliverRuleTriggers, suspended, type RuleRuntime } from "./table-rules.js";
 
-interface RuleAction extends RuleBinding {
+export interface RuleAction extends RuleBinding {
   campaignId: string;
   event: GameRuleEvent;
   sourceActorId: string;
@@ -37,9 +38,10 @@ function promptsForAction(runtime: RuleRuntime, board: StoredTableRules, action:
 export function dispatchRuleAction(runtime: RuleRuntime, ...actions: RuleAction[]) {
   const campaignId = actions[0]?.campaignId;
   if (!campaignId) return;
+  if (suspended(runtime.store, campaignId)) return;
   const board = runtime.store.state.tableRules.find((row) => row.campaignId === campaignId);
-  if (!board || board.paused || suspended(runtime.store, campaignId)) return;
-  deliverRuleTriggers(runtime, board, actions.flatMap((action) => promptsForAction(runtime, board, action)));
+  if (board && !board.paused) deliverRuleTriggers(runtime, board, actions.flatMap((action) => promptsForAction(runtime, board, action)));
+  runFeatureTriggers(runtime, campaignId, actions);
 }
 
 /** Reaction spells share the parent mutation ID so a rule caused by the
@@ -96,7 +98,8 @@ export function dispatchResolvedAction(runtime: RuleRuntime, { source, eventId, 
   const { store } = runtime;
   const campaignId = source.campaignId;
   if (!store.state.tableRules.some((row) => row.campaignId === campaignId && !row.paused &&
-    row.rules.some((rule) => rule.authorization && rule.trigger.kind === "game"))) return;
+    row.rules.some((rule) => rule.authorization && rule.trigger.kind === "game")) &&
+    ![source.id, ...targetActorIds].some((id) => hasFeatureTriggers(findRuleActor(store, campaignId, id)))) return;
   const { rollId, action: { metadata, label }, effects } = resolution;
   const item = dnd5eSrdActionItem(source, actorItems(store, source), rollId);
   const events = [...preceding];
@@ -130,14 +133,25 @@ export function dispatchResolvedAction(runtime: RuleRuntime, { source, eventId, 
 export function dispatchRuleTurn(runtime: RuleRuntime, combat: Combat, before?: { round: number; actorId?: string; advanced: boolean }) {
   if (!combat.active) return;
   const { campaignId } = combat;
-  const board = runtime.store.state.tableRules.find((row) => row.campaignId === campaignId);
-  if (!board || board.paused || suspended(runtime.store, campaignId)) return;
-  const prompts: StoredTableRulePrompt[] = [];
-  const send = (event: "turnStart" | "turnEnd", actorId?: string) => {
-    if (actorId) prompts.push(...promptsForAction(runtime, board, { event, campaignId, sourceActorId: actorId, targetActorIds: [actorId],
-      eventId: combat.id, label: event === "turnStart" ? "Turn began" : "Turn ended" }));
+  if (suspended(runtime.store, campaignId)) return;
+  const turns: RuleAction[] = [];
+  const turn = (event: "turnStart" | "turnEnd", actorId?: string) => {
+    if (actorId) turns.push({ event, campaignId, sourceActorId: actorId, targetActorIds: [actorId],
+      eventId: combat.id, label: event === "turnStart" ? "Turn began" : "Turn ended" });
   };
-  if (before?.advanced) send("turnEnd", before.actorId);
+  if (before?.advanced) turn("turnEnd", before.actorId);
+  if (!before || before.advanced) turn("turnStart", combat.combatants[combat.turnIndex]?.actorId);
+  deliverTurnRules(runtime, combat, before, turns);
+  runFeatureTriggers(runtime, campaignId, turns);
+}
+
+function deliverTurnRules(runtime: RuleRuntime, combat: Combat, before: Parameters<typeof dispatchRuleTurn>[2], turns: RuleAction[]) {
+  const { campaignId } = combat;
+  const board = runtime.store.state.tableRules.find((row) => row.campaignId === campaignId);
+  if (!board || board.paused) return;
+  const prompts: StoredTableRulePrompt[] = [];
+  const send = (event: "turnStart" | "turnEnd") => prompts.push(...turns.filter((row) => row.event === event).flatMap((row) => promptsForAction(runtime, board, row)));
+  send("turnEnd");
   if (before?.round !== combat.round) {
     for (const rule of board.rules) {
       if (!rule.authorization || rule.trigger.kind !== "round" || rule.trigger.round !== combat.round) continue;
@@ -146,6 +160,6 @@ export function dispatchRuleTurn(runtime: RuleRuntime, combat: Combat, before?: 
       });
     }
   }
-  if (!before || before.advanced) send("turnStart", combat.combatants[combat.turnIndex]?.actorId);
+  send("turnStart");
   deliverRuleTriggers(runtime, board, prompts);
 }

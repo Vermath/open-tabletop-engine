@@ -3,11 +3,12 @@ import { useState } from "react";
 import { parseNamedFeatures, unparsedLines } from "./dnd-builder-inputs.js";
 import { abilityNames, parseCustomFeatureRows } from "./dnd-custom-content-draft.js";
 import { NumberField, SelectField, TextAreaField, TextField, choices, numberValue, object, text, title } from "./dnd-homebrew-controls.js";
+import { FeatureMechanics, type CreatureChoice } from "./dnd-mechanics-editor.js";
 
 export type SetData = (key: string, value: unknown) => void;
 
-export function FeatureRows({ label, startAt, value, change }: {
-  label: string; startAt?: number; value: unknown; change(rows: unknown): void;
+export function FeatureRows({ label, startAt, value, change, pools = [], monsters = [] }: {
+  pools?: string[]; monsters?: CreatureChoice[]; label: string; startAt?: number; value: unknown; change(rows: unknown): void;
 }) {
   const [confirm, setConfirm] = useState<number>();
   const levels = startAt !== undefined;
@@ -43,6 +44,8 @@ export function FeatureRows({ label, startAt, value, change }: {
         <TextAreaField label={name + " description"} value={text(row.description)}
           onChange={(next) => edit("description", next)} rows={3} required />
         <FeatureRoll name={name} value={row.roll} change={(roll) => edit("roll", roll)} />
+        <FeatureMechanics name={name} row={row} pools={pools} monsters={monsters}
+          change={(next) => update(rows.map((item, i) => i === index ? next : item))} />
         <div className="row-actions">
           {confirm === index
             ? <>

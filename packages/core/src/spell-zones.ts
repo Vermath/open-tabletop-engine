@@ -20,8 +20,8 @@ export interface SpellZoneRule {
   /** Every arrival asks, and so does ending the turn. Most areas ask a creature only once per turn. */
   everyTime?: true;
   follows?: "caster" | "summon";
-  /** The caster picks who is left alone. Their own side is the usual choice. */
-  sparesAllies?: true;
+  /** One side only. The GM can still spare or add someone in the review. */
+  affects?: "allies" | "enemies";
   /** Moving it onto a creature counts only when the caster can see that creature. */
   strikesSeen?: true;
   /** Feet it rolls away from its caster at the start of each of their turns. */
@@ -63,7 +63,7 @@ const staying: Record<string, StayingSpell> = {
     level: 3, range: "self", area: "15-foot emanation", ability: "wisdom", damage: "3d8",
     profile: { shape: "emanation", length: 15, range: 0, half: true, onCast: "none",
       reminder: "The caster’s side is left alone. Everyone else moves at half Speed inside.",
-      zone: { rounds: tenMinutes, concentration: true, triggers: ["entry", "end"], follows: "caster", sparesAllies: true } },
+      zone: { rounds: tenMinutes, concentration: true, triggers: ["entry", "end"], follows: "caster", affects: "enemies" } },
   },
   "wall-of-fire": {
     level: 4, range: "120 ft", ability: "dexterity", damage: "5d8",
@@ -74,7 +74,7 @@ const staying: Record<string, StayingSpell> = {
   "conjure-animals": {
     level: 3, range: "60 ft", ability: "dexterity", damage: "3d10",
     profile: { shape: "place", length: 10, range: 60, onCast: "none", piece: "summon", size: 10,
-      zone: { rounds: tenMinutes, concentration: true, triggers: ["entry", "end"], follows: "summon", sparesAllies: true, strikesSeen: true } },
+      zone: { rounds: tenMinutes, concentration: true, triggers: ["entry", "end"], follows: "summon", affects: "enemies", strikesSeen: true } },
   },
   "spiritual-weapon": {
     level: 2, action: "bonus", range: "60 ft",
@@ -101,7 +101,12 @@ const iceStorm: SpellZoneRule = { rounds: 2, concentration: false, triggers: [],
 
 const own = <T>(table: Record<string, T>, id: string): T | undefined => Object.hasOwn(table, id) ? table[id] : undefined;
 
-export function spellZoneRule(id: string): SpellZoneRule | undefined {
+export function spellZoneRule(spell: string | CombatZoneSpell): SpellZoneRule | undefined {
+  if (typeof spell === "object" && spell.custom) {
+    const { rule, affects } = spell.custom;
+    return rule && { ...rule, ...(affects && { affects }) };
+  }
+  const id = typeof spell === "string" ? spell : spell.id;
   return id === "ice-storm" ? iceStorm : own(staying, id)?.profile.zone;
 }
 
@@ -130,6 +135,10 @@ export function stayingSpellProfile(id: string, data: Record<string, unknown>): 
 export function alliedPieces(a: Token, b: Token): boolean {
   return a.id === b.id || (a.disposition === b.disposition &&
     (a.disposition !== "neutral" || !!a.ownerUserIds?.some((id) => b.ownerUserIds?.includes(id))));
+}
+
+export function reachesSide(affects: "allies" | "enemies" | undefined, token: Token, caster: Token): boolean {
+  return !affects || alliedPieces(token, caster) === (affects === "allies");
 }
 
 type MapGrid = Pick<Scene, "id" | "gridType" | "gridSize" | "gridOrigin">;
@@ -163,7 +172,7 @@ export function wallAreaPoints(from: VisionPoint, to: VisionPoint, depth: number
 /** The area where it stands right now. `center` moves with the piece it follows,
  * so the same rule can also be asked about any step along the way. */
 export function spellZoneRegion(scene: MapGrid, spell: CombatZoneSpell, center: VisionPoint, anchor?: Token): SpellZoneRegion | undefined {
-  const profile = own(staying, spell.id)?.profile ?? (spell.id === "ice-storm" ? { shape: "circle", length: 20, height: 40 } as const : undefined);
+  const profile = spell.custom ?? own(staying, spell.id)?.profile ?? (spell.id === "ice-storm" ? { shape: "circle", length: 20, height: 40 } as const : undefined);
   if (!profile) return;
   const length = pixels(scene, profile.length);
   const same = (inside: SpellZoneRegion["holds"], shape?: SpellZoneShape): SpellZoneRegion => ({ touches: inside, holds: inside, ...(shape && { shape }) });
@@ -298,7 +307,7 @@ export function walkedScene<S extends MapGrid & { difficultTerrain?: DifficultTe
 /** Webs and ice slow walkers down. Movement measures them like painted terrain. */
 export function zoneTerrain(scene: MapGrid, zones: readonly ShownZone[]): DifficultTerrainRegion[] {
   return zones.flatMap(({ id, sceneId, point, spell }) => {
-    if (sceneId !== scene.id || !point || !spell || !spellZoneRule(spell.id)?.terrain) return [];
+    if (sceneId !== scene.id || !point || !spell || !spellZoneRule(spell)?.terrain) return [];
     const shape = spellZoneRegion(scene, spell, point)?.shape;
     if (shape?.kind !== "circle" && shape?.kind !== "polygon") return [];
     const points = shape.kind === "polygon" ? shape.points : Array.from({ length: 48 }, (_, i) => ({

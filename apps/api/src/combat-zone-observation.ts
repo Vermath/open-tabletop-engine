@@ -1,6 +1,6 @@
 import type { CombatZoneHit, StoredCombatZone, StoredZoneTrigger } from "@open-tabletop/api-contracts";
 import {
-  alliedPieces, checkFire, createId, createTimestamped, crossesZone, estimateSpellCover, moonbeamArea, sceneGridSize, spellZoneRegion, spellZoneRule,
+  reachesSide, checkFire, createId, createTimestamped, crossesZone, estimateSpellCover, moonbeamArea, sceneGridSize, spellZoneRegion, spellZoneRule,
   sweptByZone, templateTargets, tokenCenter, tokenElevation, zoneEntry,
   type Actor, type Combat, type DndRulesMutation, type Scene, type Token, type VisionPoint,
 } from "@open-tabletop/core";
@@ -53,7 +53,7 @@ export function startSpellZone(
   const anchor = rule.follows === "summon" ? summon : rule.follows === "caster" ? casterToken : undefined;
   if (rule.follows && !anchor) return;
   // Empowered Evocation adds to one damage roll, and the cast had it.
-  const empowered = dnd5eSrdEmpoweredEvocationBonusForSpell(caster, spell.data);
+  const empowered = profile.homebrew === "ability" ? 0 : dnd5eSrdEmpoweredEvocationBonusForSpell(caster, spell.data);
   const suffix = "+" + empowered;
   const zone: StoredCombatZone = createTimestamped("zone", {
     campaignId: scene.campaignId, sceneId: scene.id, combatId: combat.id,
@@ -61,7 +61,7 @@ export function startSpellZone(
     label: spell.name.slice(0, 512), damageType: review.damageType, dc: review.dc, half: !!profile.half,
     formula: empowered && review.formula.endsWith(suffix) ? review.formula.slice(0, -suffix.length) : review.formula,
     ability: rule.automatic ? "automatic" : review.ability, ...(profile.condition && rule.triggers.length && { condition: profile.condition }),
-    spell: { id: profile.id, ...(ring && { ring }), ...(flip && { flip }), ...(morePoints?.[0] && { end: morePoints[0] }), ...(anchor && { anchorTokenId: anchor.id }) },
+    spell: { id: profile.id, ...(profile.custom && { custom: profile.custom }), ...(ring && { ring }), ...(flip && { flip }), ...(morePoints?.[0] && { end: morePoints[0] }), ...(anchor && { anchorTokenId: anchor.id }) },
     source: { kind: "spell" as const, casterId: caster.id, itemId: spell.id, level: review.level, castRound: combat.round,
       expiresAtRound: combat.round + rule.rounds, shared: !casterToken.hidden && (casterToken.layer ?? "player") === "player" },
     sourceStamp, mapStamp: zoneMapStamp(scene), pending: [],
@@ -85,7 +85,7 @@ export function enqueueZone(
   store: StateStore, zone: StoredCombatZone, tick: Turn, cause: StoredZoneTrigger["cause"], hits: CombatZoneHit[],
 ) {
   if (!hits.length) return;
-  const rule = zone.spell && spellZoneRule(zone.spell.id);
+  const rule = zone.spell && spellZoneRule(zone.spell);
   // A turn still ends only once, even if the GM steps back and forward again.
   const once = !rule?.everyTime || cause === "end";
   const seen = new Set(!once ? [] : zone.seen.filter(row => row.round === tick.round && row.turn === tick.turn).map(row => row.actorId));
@@ -125,9 +125,15 @@ type Frame = NonNullable<ReturnType<typeof activeZone>>;
 const spellHit = (token: Token): CombatZoneHit => ({ actorId: token.actorId!, tokenId: token.id, cover: "none" });
 /** The caster picks who the guardians and the pack leave alone. Their own side is the sensible default,
  * and the GM can still spare or add someone in the review. */
-const spared = (zone: StoredCombatZone, anchor: Token | undefined, token: Token) =>
-  !!spellZoneRule(zone.spell!.id)?.sparesAllies && !!anchor &&
-  (alliedPieces(token, anchor) || (zone.source.kind === "spell" && token.actorId === zone.source.casterId));
+function spared(store: StateStore, zone: StoredCombatZone, anchor: Token | undefined, token: Token) {
+  const affects = spellZoneRule(zone.spell!)?.affects;
+  if (!affects) return false;
+  const { source } = zone;
+  const own = source.kind === "spell" && token.actorId === source.casterId;
+  // Ground that stays put still belongs to its caster's side.
+  const side = anchor ?? (source.kind === "spell" ? store.state.tokens.find(row => row.sceneId === zone.sceneId && row.actorId === source.casterId && row.layer !== "map") : undefined);
+  return own ? affects === "enemies" : !!side && !reachesSide(affects, token, side);
+}
 
 function zoneRegion(scene: Scene, zone: StoredCombatZone, { anchor }: Pick<Frame, "anchor">, center = anchor ? tokenCenter(anchor) : zone.point!) {
   return spellZoneRegion(scene, zone.spell!, center, anchor);
@@ -136,7 +142,7 @@ function zoneRegion(scene: Scene, zone: StoredCombatZone, { anchor }: Pick<Frame
 /** A caster without a piece here leaves that call to the GM. */
 function casterSees(store: StateStore, scene: Scene, zone: StoredCombatZone): (token: Token) => boolean {
   const { source, spell } = zone;
-  const caster = source.kind === "spell" && spellZoneRule(spell!.id)?.strikesSeen
+  const caster = source.kind === "spell" && spellZoneRule(spell!)?.strikesSeen
     ? store.state.tokens.find(row => row.sceneId === scene.id && row.actorId === source.casterId && row.layer !== "map") : undefined;
   if (!caster) return () => true;
   const sight = createCreatureSight(store);
@@ -144,7 +150,7 @@ function casterSees(store: StateStore, scene: Scene, zone: StoredCombatZone): (t
 }
 
 function observeSpellMoves(store: StateStore, scene: Scene, zone: StoredCombatZone, frame: Frame, moves: Moves, tick: Turn) {
-  if (!spellZoneRule(zone.spell!.id)?.triggers.includes("entry")) return;
+  if (!spellZoneRule(zone.spell!)?.triggers.includes("entry")) return;
   const { anchor } = frame;
   const checked = moves.checkedPlan;
   const leader = checked?.group?.leaderTokenId ?? moves.changes[0]?.token.id;
@@ -157,12 +163,12 @@ function observeSpellMoves(store: StateStore, scene: Scene, zone: StoredCombatZo
   const from = anchor && movedFrom.get(anchor.id);
   if (from) {
     const hits = sweptByZone(scene, at => zoneRegion(scene, zone, frame, at), { from, to: tokenCenter(anchor), checked: route(anchor.id) },
-      store.state.tokens.filter(row => row.id !== anchor.id && !spared(zone, anchor, row)), movedFrom);
+      store.state.tokens.filter(row => row.id !== anchor.id && !spared(store, zone, anchor, row)), movedFrom);
     return enqueueZone(store, zone, tick, "beam", hits.filter(casterSees(store, scene, zone)).map(spellHit));
   }
   const region = zoneRegion(scene, zone, frame);
   if (!region) return;
-  const hits = moves.changes.filter(({ token }) => token.actorId && token.layer !== "map" && movedFrom.has(token.id) && !spared(zone, anchor, token) &&
+  const hits = moves.changes.filter(({ token }) => token.actorId && token.layer !== "map" && movedFrom.has(token.id) && !spared(store, zone, anchor, token) &&
     crossesZone(scene, region, token, movedFrom.get(token.id)!, route(token.id)));
   enqueueZone(store, zone, tick, "entry", hits.map(({ token }) => spellHit(token)));
 }
@@ -207,7 +213,7 @@ export function observeZoneTurnEnd(
   if (!prior?.actorId || !store.state.combatZones.length || suspended(store, combat.campaignId)) return;
   // Hail melts away with the caster's next turn.
   store.state.combatZones = store.state.combatZones.filter(({ combatId, source, spell }) => combatId !== combat.id || source.kind !== "spell" ||
-    source.casterId !== prior.actorId || oldRound <= source.castRound || !spellZoneRule(spell!.id)?.untilNextTurn);
+    source.casterId !== prior.actorId || oldRound <= source.castRound || !spellZoneRule(spell!)?.untilNextTurn);
   const token = store.state.tokens.find(row => row.id === prior.tokenId && row.actorId === prior.actorId && row.layer !== "map");
   if (!token) return;
   for (const zone of store.state.combatZones) {
@@ -215,7 +221,7 @@ export function observeZoneTurnEnd(
     const frame = activeZone(store, zone);
     if (!frame) continue;
     if (zone.spell) {
-      if (spellZoneRule(zone.spell.id)?.triggers.includes("end") && !spared(zone, frame.anchor, token) &&
+      if (spellZoneRule(zone.spell)?.triggers.includes("end") && !spared(store, zone, frame.anchor, token) &&
           zoneRegion(frame.scene, zone, frame)?.holds(token)) enqueueZone(store, zone, { round: oldRound, turn: prior.id }, "end", [spellHit(token)]);
       continue;
     }
@@ -234,7 +240,7 @@ export function observeZoneTurnStart(store: StateStore, combat: Combat) {
   const tick = { round: combat.round, turn: current.id };
   for (const zone of store.state.combatZones) {
     if (zone.combatId !== combat.id || !zone.spell || zone.source.kind !== "spell") continue;
-    const rule = spellZoneRule(zone.spell.id);
+    const rule = spellZoneRule(zone.spell);
     const frame = rule && activeZone(store, zone);
     if (!frame) continue;
     const { scene } = frame;
@@ -255,6 +261,6 @@ export function observeZoneTurnStart(store: StateStore, combat: Combat) {
       }
     }
     const token = rule.triggers.includes("start") && pieces.find(row => row.id === current.tokenId && row.actorId === current.actorId);
-    if (token && !spared(zone, frame.anchor, token) && zoneRegion(scene, zone, frame)?.holds(token)) enqueueZone(store, zone, tick, "start", [spellHit(token)]);
+    if (token && !spared(store, zone, frame.anchor, token) && zoneRegion(scene, zone, frame)?.holds(token)) enqueueZone(store, zone, tick, "start", [spellHit(token)]);
   }
 }

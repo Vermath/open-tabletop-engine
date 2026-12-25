@@ -88,3 +88,52 @@ test("a GM builds a homebrew hero whose player can use the authored feature", as
     await campaign.remove();
   }
 });
+
+test("a GM builds an ability that spends a resource and a feature that builds it", async ({ page: gm }) => {
+  test.setTimeout(90_000);
+  const title = "Fury " + randomUUID().slice(0, 8);
+  const campaign = await temporaryChat(gm, title);
+  try {
+    await gm.setViewportSize({ width: 1500, height: 960 });
+    await gm.goto(campaign.live);
+    await expectCurrentCampaign(gm, title);
+    await selectInspectorPanel(gm, "Compendium");
+    const builder = gm.locator("section.dnd-custom-content");
+    const form = builder.locator("form.custom-content-form");
+    await form.getByRole("combobox", { name: "Content type" }).selectOption("class");
+    await form.getByRole("button", { name: "Try example · Lockkeeper" }).click();
+
+    await form.getByRole("button", { name: "Add resource" }).click();
+    await form.getByRole("textbox", { name: "Resource 1 name" }).fill("Fury");
+    await form.getByRole("checkbox", { name: "Starts empty and builds up" }).check();
+    const feature = form.locator(".homebrew-feature").filter({ has: gm.getByRole("textbox", { name: "Feature 1 name" }) });
+    await feature.locator("summary", { hasText: "Works by itself" }).click();
+    await feature.getByRole("button", { name: "Add an ability to use" }).click();
+    const ability = feature.getByRole("group", { name: "Feature 1 ability" });
+    await ability.getByRole("combobox", { name: "Saving throw" }).selectOption("dexterity");
+    await ability.getByRole("textbox", { name: "Damage dice", exact: true }).fill("2d6");
+    await ability.getByRole("combobox", { name: "Damage type", exact: true }).selectOption("slashing");
+    await ability.locator("summary", { hasText: "What it does by itself" }).click();
+    await ability.getByRole("combobox", { name: "Area" }).selectOption("emanation");
+    await ability.getByRole("spinbutton", { name: "Radius (feet)" }).fill("10");
+    await ability.getByRole("combobox", { name: "Who it reaches" }).selectOption("enemies");
+    await ability.getByRole("combobox", { name: "Costs", exact: true }).selectOption("fury");
+    await ability.getByRole("spinbutton", { name: "Costs (points)" }).fill("2");
+    await feature.getByRole("button", { name: "Add something that happens by itself" }).click();
+    await expect(feature.getByRole("group", { name: "Feature 1 trigger 1" })).toBeVisible();
+
+    await form.getByRole("button", { name: "Preview", exact: true }).click();
+    await expect(form.getByRole("article", { name: "Custom content preview" })).toContainText("Lockkeeper");
+    const create = gm.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/dnd/custom-content"));
+    await form.getByRole("button", { name: "Create reviewed content" }).click();
+    const response = await create;
+    expect(response.ok(), await response.text()).toBe(true);
+
+    // A saved entry opens with every part still in place.
+    await builder.getByRole("list", { name: "Campaign custom content" }).getByRole("button", { name: "Edit" }).first().click();
+    await expect(form.getByRole("textbox", { name: "Resource 1 name" })).toHaveValue("Fury");
+    await expect(feature.locator("summary", { hasText: "Works by itself" })).toContainText("Costs 2 fury");
+  } finally {
+    await campaign.remove();
+  }
+});

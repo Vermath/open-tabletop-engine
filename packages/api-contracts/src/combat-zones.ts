@@ -51,8 +51,18 @@ export interface CombatZone {
   review?: CombatZoneReview;
 }
 
+/** The shape and rule of a campaign spell, saved with its area. Bundled spells look theirs up. */
+export interface CustomSpellArea {
+  shape: "circle" | "cube" | "emanation";
+  length: number;
+  height?: number;
+  affects?: "allies" | "enemies";
+  rule?: { rounds: number; concentration: boolean; triggers: Array<"entry" | "start" | "end">; terrain?: true; follows?: "caster" };
+}
+
 export interface CombatZoneSpell {
   id: string;
+  custom?: CustomSpellArea;
   /** Far end of a wall. */
   end?: VisionPoint;
   ring?: true;
@@ -115,9 +125,14 @@ const event = object({ id, round, cause: choice("entry", "start", "end", "beam")
 const source = { oneOf: [
   object({ kind: choice("moonbeam"), casterId: id, itemId: id, level: integer(2, 9), castRound: round, expiresAtRound: round, shared: flag }),
   object({ kind: choice("hazard"), annotationId: id, timing }),
-  object({ kind: choice("spell"), casterId: id, itemId: id, level: integer(1, 9), castRound: round, expiresAtRound: round, shared: flag }),
+  object({ kind: choice("spell"), casterId: id, itemId: id, level: integer(0, 9), castRound: round, expiresAtRound: round, shared: flag }),
 ] };
-const spell = object({ id: text(80), end: point, ring: { const: true }, flip: { const: true }, anchorTokenId: id }, ["id"]);
+const custom = object({
+  shape: choice("circle", "cube", "emanation"), length: integer(5, 500), height: integer(0, 500), affects: choice("allies", "enemies"),
+  rule: object({ rounds: integer(1, 144_000), concentration: flag, triggers: array(choice("entry", "start", "end"), 3), terrain: { const: true }, follows: choice("caster") },
+    ["rounds", "concentration", "triggers"]),
+}, ["shape", "length"]);
+const spell = object({ id: text(120), custom, end: point, ring: { const: true }, flip: { const: true }, anchorTokenId: id }, ["id"]);
 const review = {
   combatId: id, updatedAt: date, source, label: text(512), ability: text(24), dc: numeric, formula: text(512),
   damageType: text(80), half: flag, pending: array(event, 24),

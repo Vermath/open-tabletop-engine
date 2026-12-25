@@ -1,5 +1,5 @@
-import { dnd5eSpellUsesAttack } from "@open-tabletop/api-contracts/dnd-spells";
-import type { AreaSpellCover, AreaSpellUnit } from "@open-tabletop/api-contracts";
+import { dndDurationRounds, dnd5eSpellUsesAttack } from "@open-tabletop/api-contracts/dnd-spells";
+import type { AreaSpellCover, AreaSpellUnit, CustomSpellArea } from "@open-tabletop/api-contracts";
 import { spellZoneRule, stayingSpellProfile, type SpellZoneRule } from "./spell-zones.js";
 import type { Item } from "./types.js";
 
@@ -35,6 +35,10 @@ export interface AreaSpellProfile {
   size?: number;
   /** What stays on the map afterwards. */
   zone?: SpellZoneRule;
+  /** Campaign content. Its conditions, bonuses and penalties are read off the item. */
+  homebrew?: "spell" | "ability";
+  affects?: "allies" | "enemies";
+  custom?: CustomSpellArea;
 }
 
 export const moonbeamProfile: AreaSpellProfile = {
@@ -97,6 +101,41 @@ export function areaSpellComponents(profile: AreaSpellProfile, level: number) {
   }));
 }
 
+/** A campaign spell or ability with an area. Everything comes from its own validated fields. */
+function homebrewProfile(data: Item["data"], id: string): AreaSpellProfile | undefined {
+  const area = data.areaEffect as { shape?: unknown; sizeFt?: unknown } | undefined;
+  const length = Number(area?.sizeFt);
+  if (!Number.isInteger(length) || length < 5 || length > 500 || data.attackType || data.healingFormula || data.temporaryHitPoints ||
+      (data.action !== "action" && data.action !== "bonus")) return;
+  const self = data.range === "self" || area?.shape === "emanation" || area?.shape === "cone" || area?.shape === "line";
+  const range = self ? 0 : data.range === "touch" ? 5 : Number(/^(\d{1,5}) ft$/.exec(String(data.range))?.[1]);
+  if (!self && !range) return;
+  const round = area?.shape === "sphere" || area?.shape === "cylinder";
+  const shape = area?.shape === "emanation" || (round && self) ? "emanation" : round ? "circle"
+    : area?.shape === "cone" || area?.shape === "line" || area?.shape === "cube" ? area.shape : undefined;
+  if (!shape) return;
+  const save = data.save as { ability?: unknown; success?: unknown } | undefined;
+  const zone = data.zone as { triggers?: unknown; difficultTerrain?: unknown; followsCaster?: unknown; waits?: unknown } | undefined;
+  const rounds = dndDurationRounds(data.duration);
+  const affects = data.affects === "allies" || data.affects === "enemies" ? data.affects : undefined;
+  const height = area?.shape === "cylinder" && shape === "circle" ? { height: 40 } : {};
+  const triggers = (["entry", "start", "end"] as const).filter((moment) => Array.isArray(zone?.triggers) && zone.triggers.includes(moment));
+  const rule = zone && rounds && shape !== "cone" && shape !== "line" ? {
+    rounds, concentration: data.concentration === true, triggers, ...(zone.difficultTerrain === true && { terrain: true as const }),
+    ...(shape === "emanation" && { follows: "caster" as const }),
+  } : undefined;
+  // Concentration without a lasting area belongs to the bonus or condition it leaves.
+  const custom: CustomSpellArea | undefined = shape === "cone" || shape === "line" ? undefined : { shape, length, ...height, ...(affects && { affects }), ...(rule && { rule }) };
+  const harmless = typeof data.damageFormula !== "string";
+  return {
+    id, shape, length, range, ...height, level: Number(data.level), half: !harmless && save?.success === "half",
+    ability: typeof save?.ability === "string" ? save.ability : "automatic", evocation: !data.homebrewAbility && data.school === "evocation",
+    damageType: harmless ? "force" : String(data.damageType), ...(harmless && { harmless: true as const }),
+    homebrew: data.homebrewAbility ? "ability" : "spell", ...(affects && { affects }), ...(custom && { custom }),
+    ...(rule && custom && { zone: spellZoneRule({ id, custom }) }), ...(rule && zone?.waits === true && { onCast: "none" as const }),
+  };
+}
+
 /** Use the actual item's action, range, area and save. Other spells retain their usual actions. */
 export function areaSpellProfile(item: Pick<Item, "systemId" | "type" | "data">): AreaSpellProfile | undefined {
   const data = item.data;
@@ -104,6 +143,9 @@ export function areaSpellProfile(item: Pick<Item, "systemId" | "type" | "data">)
   if (item.systemId !== "dnd-5e-srd" || item.type !== "spell" || typeof id !== "string"
       || data.atWill || data.noSpellSlotRequired
       || typeof data.level !== "number" || !Number.isInteger(data.level) || data.level < 0 || data.level > 9) return;
+  if (data.customContentKind === "spell") {
+    return homebrewProfile(data, String(data.homebrewAbility ?? id).slice(0, 120));
+  }
   const stays = stayingSpellProfile(id, data);
   if (stays) return stays;
   if (data.action !== "action" || typeof data.damageFormula !== "string" || typeof data.range !== "string") return;
