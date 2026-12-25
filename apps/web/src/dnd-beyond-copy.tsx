@@ -42,7 +42,7 @@ export function BeyondBook({ book, busy, onBuild }: { book: BeyondBookInfo; busy
     if (!next.delete(kind)) next.add(kind);
     setOff(next);
   };
-  return <details className="homebrew-part"><summary>{book.name}<small> · {countText(book.counts)}</small></summary>
+  return <details className="homebrew-part"><summary>{book.name}<small>{countText(book.counts)}</small></summary>
     <fieldset className="homebrew-part-body" disabled={busy}>
       <legend className="sr-only">What to build from {book.name}</legend>
       {all.map((kind) => <label className="check-row" key={kind}><input type="checkbox" checked={!off.has(kind)} onChange={() => toggle(kind)} />{countText({ [kind]: book.counts[kind] })}</label>)}
