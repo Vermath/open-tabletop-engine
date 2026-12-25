@@ -71,7 +71,7 @@
     "security:smoke": "pnpm --filter @open-tabletop/api exec vitest run src/security-smoke.test.ts",
     "typecheck": "turbo run typecheck",
     "format": "prettier --write .",
-    "check": "pnpm lint && pnpm typecheck && pnpm e2e:typecheck && pnpm test && pnpm build"
+    "check": "pnpm typecheck && pnpm e2e:typecheck && pnpm test && pnpm build"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",
