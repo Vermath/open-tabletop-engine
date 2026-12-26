@@ -103,9 +103,19 @@ function summarizeAiProposalReview(store: StateStore) {
     .filter((log) => log.action === "ai.proposal.apply.failed")
     .sort(sortTimestampsDesc)
     .map((log) => redactedAiProposalApplyFailureInfo(log, campaignById));
-  // Keep every failed attempt visible in history, including when a later retry succeeded.
-  const resolved = new Set(aiProposals.filter((proposal) => proposal.status === "applied" || proposal.status === "reverted" || proposal.status === "rejected").map((proposal) => proposal.id));
-  const unresolvedApplyFailures = applyFailures.filter((failure) => !failure.proposalId || !resolved.has(failure.proposalId));
+  // Keep every attempt in history. Queue only the newest failure for each
+  // unresolved proposal, even if a turn retried the same change at completion.
+  const resolvedOrQueued = new Set<string>();
+  for (const { campaignId, id, status } of aiProposals) {
+    if (status === "applied" || status === "reverted" || status === "rejected") resolvedOrQueued.add(JSON.stringify([campaignId, id]));
+  }
+  const unresolvedApplyFailures = applyFailures.filter(({ campaignId, proposalId }) => {
+    if (!campaignId || !proposalId) return true;
+    const key = JSON.stringify([campaignId, proposalId]);
+    if (resolvedOrQueued.has(key)) return false;
+    resolvedOrQueued.add(key);
+    return true;
+  });
   const pendingByCampaign = store.state.campaigns
     .map((campaign) => {
       const campaignPending = pending.filter((proposal) => proposal.campaignId === campaign.id);
