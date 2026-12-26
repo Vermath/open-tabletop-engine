@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Proposal } from "@open-tabletop/core";
 import type { Snapshot } from "./api.js";
-import { aiResultsForReview, applyProposalChangesToSnapshot, proposalChangesExternalLore, proposalQueueAction, proposalReviewActionLabel, proposalReviewSteps, setProposalHidden, visibleAiAgentProposals } from "./proposal-review.js";
+import { AgentProposalDecisions, aiResultsForReview, applyProposalChangesToSnapshot, proposalChangesExternalLore, proposalQueueAction, proposalReviewActionLabel, proposalReviewSteps, recordProposalDecision, setProposalHidden, visibleAiAgentProposals } from "./proposal-review.js";
 
 describe("proposal review helpers", () => {
   it("approves pending proposals before applying them", () => {
@@ -48,6 +48,50 @@ describe("proposal review helpers", () => {
     expect(aiResultsForReview(snapshot, [{ ...run, autoApprove: false }])).toEqual(snapshot);
   });
 
+  it("keeps a decision pending across new chats without hiding history or unrelated reviews", () => {
+    let pending: ReadonlySet<string> = new Set();
+    const decisions = new AgentProposalDecisions((ids) => { pending = ids; });
+    const draft = proposalFixture({ id: "draft" });
+    const other = proposalFixture({ id: "other" });
+    const visible = (proposal: Proposal) => aiResultsForReview({ proposals: [proposal, other], memory: [] }, [], undefined, pending).proposals;
+    const decision = decisions.begin(draft.id, () => true)!;
+    expect(decision.inChat()).toBe(true);
+    expect(visible(draft)).toEqual([other]);
+    decisions.resetChat();
+    expect(decision.inChat()).toBe(false);
+    expect(decision.inWorkspace()).toBe(true);
+    expect(decisions.begin(draft.id, () => true)).toBeUndefined();
+    expect(visible({ ...draft, status: "approved" })).toEqual([other]);
+    for (const status of ["applied", "rejected"] as const) {
+      const committed = { ...draft, status };
+      expect(visible(committed)).toEqual([committed, other]);
+      expect(visibleAiAgentProposals(visible(committed), [])).toEqual([other]);
+    }
+    decision.finish();
+    expect(pending.size).toBe(0);
+  });
+
+  it("silences late workspace results and permits a retry only after the old decision settles", () => {
+    let pending: ReadonlySet<string> = new Set();
+    const decisions = new AgentProposalDecisions((ids) => { pending = ids; });
+    const seat = new AbortController();
+    const first = decisions.begin("draft", () => !seat.signal.aborted)!;
+    seat.abort();
+    expect(first.inWorkspace()).toBe(false);
+    expect(first.inChat()).toBe(false);
+    expect(decisions.begin("other", () => false)).toBeUndefined();
+    const other = decisions.begin("other", () => true)!;
+    expect(decisions.begin("draft", () => true)).toBeUndefined();
+    first.finish();
+    expect([...pending]).toEqual(["other"]);
+    const retry = decisions.begin("draft", () => true)!;
+    expect(retry.inChat()).toBe(true);
+    expect([...pending]).toEqual(["other", "draft"]);
+    other.finish();
+    retry.finish();
+    expect(pending.size).toBe(0);
+  });
+
   it("hides agent proposals as soon as an action starts", () => {
     const pending = proposalFixture({ id: "prop_pending", status: "pending", title: "Pending board edit" });
     const approved = proposalFixture({ id: "prop_approved", status: "approved", title: "Approved board edit" });
@@ -87,6 +131,34 @@ describe("proposal review helpers", () => {
     const visible = visibleAiAgentProposals([unrelatedUserProposal, pluginProposal], []);
 
     expect(visible.map((proposal) => proposal.id)).toEqual(["prop_plugin"]);
+  });
+
+  it("keeps the approved revision for an apply retry without applying changes to the board", () => {
+    const draft = proposalFixture({ changesJson: [{ entity: "scene", action: "update", id: "scene", data: { name: "Edited" } }] });
+    const snapshot = snapshotFixture({ proposals: [draft], scenes: [{ id: "scene", name: "Original" } as Snapshot["scenes"][number]] });
+    const approved = { ...draft, status: "approved" as const, updatedAt: "2026-05-24T03:00:01.000Z" };
+    const next = recordProposalDecision(snapshot, approved);
+    expect(next.proposals).toEqual([approved]);
+    expect(proposalReviewSteps(next.proposals[0]!)).toEqual(["apply"]);
+    expect(next.scenes).toBe(snapshot.scenes);
+    expect(next.scenes[0]?.name).toBe("Original");
+    expect(snapshot.proposals[0]?.status).toBe("pending");
+    const rejected = { ...approved, status: "rejected" as const, updatedAt: "2026-05-24T03:00:02.000Z" };
+    const final = recordProposalDecision(next, rejected);
+    expect(final.proposals).toEqual([rejected]);
+    expect(final.scenes).toBe(snapshot.scenes);
+    expect(visibleAiAgentProposals(final.proposals, [])).toEqual([]);
+  });
+
+  it("ignores a late approval after a newer edit, removal or terminal decision", () => {
+    const approved = proposalFixture({ status: "approved" });
+    for (const proposals of [
+      [], [proposalFixture({ updatedAt: "2026-05-24T03:00:02.000Z" })], [proposalFixture({ campaignId: "other" })],
+      [proposalFixture({ status: "applied" })], [proposalFixture({ status: "reverted" })], [proposalFixture({ status: "rejected" })],
+    ]) {
+      const snapshot = snapshotFixture({ proposals });
+      expect(recordProposalDecision(snapshot, approved)).toBe(snapshot);
+    }
   });
 
   it("applies returned proposal changes into the local snapshot", () => {

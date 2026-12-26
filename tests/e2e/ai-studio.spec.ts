@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
-import { expectCurrentCampaign, tableSeat, temporaryCampaign } from "./table-seats.js";
+import { expectCurrentCampaign, prepareTableSeat, tableApi, tableSeat, temporaryCampaign } from "./table-seats.js";
 
 /** Sign-in and models are local stand-ins. Changes still go through the fixture API. */
 async function signedInStudio(page: Page) {
@@ -226,6 +226,248 @@ test("an automatic encounter waits for artwork without asking for a second decis
     await expect(page.getByRole("button", { name: "Applied 1" })).toBeVisible();
   } finally {
     release();
+    await campaign.remove();
+  }
+});
+
+test("live approval permission changes keep only the assistant GM's new draft waiting for the owner", async ({ browser, page: owner }) => {
+  test.setTimeout(90_000);
+  const name = "Live approval " + randomUUID().slice(0, 8);
+  const campaign = await temporaryCampaign(owner, name, "dnd-5e-srd");
+  const member = await browser.newPage();
+  const headers = () => ({ "idempotency-key": randomUUID() });
+  const decisions: string[] = [];
+  let turns = 0;
+  async function openReview(page: Page) {
+    await signedInStudio(page);
+    page.on("request", (request) => {
+      if (request.method() !== "POST") return;
+      const path = new URL(request.url()).pathname;
+      if (path.endsWith("/ai/threads")) turns++;
+      if (/\/proposals\/[^/]+\/(approve|apply)$/.test(path)) decisions.push((page === owner ? "owner " : "member ") + path);
+    });
+    await page.goto(campaign.live);
+    await expectCurrentCampaign(page, name);
+    await page.getByRole("button", { name: "AI Studio", exact: true }).click();
+    const review = page.getByRole("navigation", { name: "AI Studio pages" }).getByRole("button", { name: /^Review\b/ });
+    await review.click();
+    return { review, results: page.getByRole("region", { name: "AI results" }) };
+  }
+
+  try {
+    await prepareTableSeat(member, "player");
+    const invite = await owner.request.post(campaign.url + "/invites", { headers: headers(), data: { email: "player@example.test", role: "gm" } });
+    await expect(invite).toBeOK();
+    const invitation = await invite.json();
+    const accepted = await member.request.post(tableApi + "/invites/accept", {
+      headers: headers(), data: { token: invitation.token, expectedUpdatedAt: invitation.invite.updatedAt },
+    });
+    await expect(accepted).toBeOK();
+    let seat = (await accepted.json()).membership as { id: string; updatedAt: string };
+
+    const { review, results } = await openReview(member);
+    const toggle = member.getByRole("switch", { name: /^Auto-approve/ });
+    await member.getByRole("button", { name: "AI Agent", exact: true }).click();
+    const panel = member.getByRole("complementary", { name: "AI Agent" });
+    const mode = panel.getByRole("combobox", { name: "AI Agent approval mode" });
+    const prompt = panel.getByLabel("AI Agent prompt");
+    async function changeRole(role: "assistant_gm" | "gm") {
+      await expect(member.locator(".session-pulse")).toHaveAttribute("data-connection-state", "connected");
+      const updated = await owner.request.patch(campaign.url + "/members/" + seat.id, {
+        headers: headers(), data: { role, expectedUpdatedAt: seat.updatedAt },
+      });
+      await expect(updated).toBeOK();
+      seat = await updated.json();
+      // Both controls must follow the role change while the same Agent stays open.
+      const canApply = role === "gm";
+      await expect(mode).toHaveValue(canApply ? "auto" : "manual", { timeout: 12_000 });
+      await expect(mode).toBeEnabled({ enabled: canApply });
+      await expect(toggle).toBeChecked({ checked: canApply });
+      await expect(toggle).toBeEnabled({ enabled: canApply });
+    }
+    async function propose(expected: "manual" | "auto") {
+      await prompt.fill("Create a prep proposal for session " + (turns + 1));
+      const answer = member.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/ai/threads"));
+      await prompt.press("Control+Enter");
+      const response = await answer;
+      expect(response.ok(), await response.text()).toBe(true);
+      const { thread, events } = await response.json() as { thread: { approvalMode: string }; events: { type: string; proposalId?: string }[] };
+      expect(thread.approvalMode).toBe(expected);
+      const created = events.filter((event) => event.type === "proposal.created");
+      expect(created).toHaveLength(1);
+      const id = created[0]!.proposalId;
+      expect(events.filter((event) => event.type === "proposal.applied").map((event) => event.proposalId)).toEqual(expected === "auto" ? [id] : []);
+      await expect(prompt).toBeEnabled();
+      await expect(panel.locator(".ai-agent-proposal-row")).toHaveCount(0);
+      await expect(review).toHaveAccessibleName("Review");
+      return id;
+    }
+
+    await mode.selectOption("auto");
+    await expect(toggle).toBeChecked();
+    await propose("auto");
+    await changeRole("assistant_gm");
+    const pending = await propose("manual");
+    await expect(results.getByRole("button", { name: "Applied 1" })).toBeVisible();
+    expect(decisions).toEqual([]);
+
+    const ownerStudio = await openReview(owner);
+    await expect(ownerStudio.review).toHaveAccessibleName("Review 1");
+    await ownerStudio.results.getByRole("button", { name: "Use this", exact: true }).click();
+    await expect(ownerStudio.results.getByText("Nothing needs review")).toBeVisible();
+    await changeRole("gm");
+    await propose("auto");
+    await panel.getByRole("button", { name: "Close AI Agent" }).click();
+    await expect(results.getByText("Nothing needs review")).toBeVisible();
+    await results.getByRole("button", { name: "Applied 3" }).click();
+    const applied = results.getByRole("article");
+    await expect(applied).toHaveCount(3);
+    await expect(applied.getByRole("button", { name: /Use this|Reject/ })).toHaveCount(0);
+    await expect(applied.getByRole("button", { name: "Undo", exact: true })).toHaveCount(3);
+    expect(turns).toBe(3);
+    expect(decisions).toEqual(["approve", "apply"].map((action) => "owner /api/v1/proposals/" + pending + "/" + action));
+  } finally {
+    await member.close();
+    await campaign.remove();
+  }
+});
+
+async function manualAgentDraft(page: Page, url: string, name: string) {
+  await signedInStudio(page);
+  await page.goto(url);
+  await expectCurrentCampaign(page, name);
+  await page.getByRole("button", { name: "AI Agent", exact: true }).click();
+  const panel = page.getByRole("complementary", { name: "AI Agent" });
+  const prompt = panel.getByLabel("AI Agent prompt");
+  const newChat = panel.getByRole("button", { name: "Start new AI Agent chat" });
+  await panel.getByRole("combobox", { name: "AI Agent approval mode" }).selectOption("manual");
+  await prompt.fill("Create a prep proposal.");
+  await prompt.press("Control+Enter");
+  const decision = panel.getByRole("button", { name: "Approve and apply" });
+  await expect(decision).toBeEnabled();
+  await expect(newChat).toBeEnabled();
+  return { decision, newChat, panel, prompt };
+}
+
+test("a new Agent chat neither repeats a manual decision nor inherits its late result", async ({ page }) => {
+  const name = "Manual decision " + randomUUID().slice(0, 8);
+  const campaign = await temporaryCampaign(page, name, "dnd-5e-srd");
+  let approve!: (proceed: boolean) => void;
+  let refresh!: () => void;
+  const beforeApproval = new Promise<boolean>((resolve) => { approve = resolve; });
+  const beforeRefresh = new Promise<void>((resolve) => { refresh = resolve; });
+  try {
+    const { panel, prompt, newChat, decision } = await manualAgentDraft(page, campaign.live, name);
+    const writes: string[] = [];
+    let committed = false, holdingSnapshot = false;
+    await page.route(/\/proposals\/[^/]+\/(approve|apply)$/, async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      writes.push(path);
+      if (path.endsWith("/approve") && !(await beforeApproval)) return route.abort();
+      const response = await route.fetch();
+      await expect(response).toBeOK();
+      if (path.endsWith("/apply")) committed = (await response.json()).status === "applied";
+      await route.fulfill({ response });
+    });
+    await page.route("**/api/v1/campaigns/" + campaign.id + "/snapshot*", async (route) => {
+      if (!committed) return route.continue();
+      const response = await route.fetch();
+      const snapshot = await response.json();
+      // Mark the refresh so the final assertions wait for the UI to consume it.
+      snapshot.scenes[0].name = "Refreshed after applying";
+      holdingSnapshot = true;
+      await beforeRefresh;
+      await route.fulfill({ response, json: snapshot });
+    });
+
+    await decision.click();
+    await expect.poll(() => writes).toEqual([expect.stringMatching(/\/approve$/)]);
+    await newChat.click();
+    await expect(panel.getByText("New agent chat started")).toBeVisible();
+    await expect(panel.locator(".ai-agent-proposal-row")).toHaveCount(0);
+    approve(true);
+    await expect.poll(() => holdingSnapshot, { timeout: 15_000 }).toBe(true);
+    await newChat.click();
+    await prompt.fill("This is a different conversation");
+    refresh();
+    await expect(page.getByText("Refreshed after applying", { exact: true }).first()).toBeVisible();
+    await expect(panel.getByText("New agent chat started")).toBeVisible();
+    await expect(panel.getByRole("region", { name: "AI Agent messages" }).getByRole("article")).toHaveCount(0);
+    await expect(prompt).toHaveValue("This is a different conversation");
+    expect(writes).toEqual([writes[0], writes[0]!.replace(/approve$/, "apply")]);
+    const journal = await page.request.get(campaign.url + "/journal");
+    await expect(journal).toBeOK();
+    expect((await journal.json()).filter((entry: { title: string }) => entry.title === "Codex Loopback Prep")).toHaveLength(1);
+  } finally {
+    // Don't start a write during campaign deletion if a pre-approval assertion failed.
+    approve(false);
+    refresh();
+    await campaign.remove();
+  }
+});
+
+async function draftWithoutUpdates(page: Page, campaign: { live: string; id: string }, name: string) {
+  // Drop push updates and fail subsequent snapshots. Only the HTTP receipts
+  // can tell the client what was saved and which action is still available.
+  await page.routeWebSocket(/\/api\/v1\/realtime\?/, () => {});
+  const draft = await manualAgentDraft(page, campaign.live, name);
+  await page.route("**/api/v1/campaigns/" + campaign.id + "/snapshot*", (route) =>
+    route.fulfill({ status: 503, json: { message: "Snapshot temporarily unavailable" } })
+  );
+  return draft;
+}
+
+test("a committed Agent proposal stays applied when the workspace refresh fails", async ({ page }) => {
+  const name = "Apply receipt " + randomUUID().slice(0, 8);
+  const campaign = await temporaryCampaign(page, name, "dnd-5e-srd");
+  try {
+    const { panel, decision } = await draftWithoutUpdates(page, campaign, name);
+    const [applied] = await Promise.all([
+      page.waitForResponse((r) => r.request().method() === "POST" && /\/proposals\/[^/]+\/apply$/.test(r.url())),
+      decision.click()
+    ]);
+    expect(applied.ok()).toBe(true);
+    expect((await applied.json()).status).toBe("applied");
+    await expect(panel.getByRole("region", { name: "AI Agent messages" })).toContainText("Proposal applied");
+    await expect(panel).not.toContainText("Apply failed");
+    await expect(panel.locator(".ai-agent-proposal-row")).toHaveCount(0);
+    await expect(page.getByRole("status").filter({ hasText: "Proposal applied; background refresh failed" })).toBeAttached();
+    await panel.getByRole("button", { name: "Close AI Agent" }).click();
+    await page.getByRole("button", { name: "AI Studio", exact: true }).click();
+    const review = page.getByRole("navigation", { name: "AI Studio pages" }).getByRole("button", { name: /^Review\b/ });
+    await expect(review).toHaveAccessibleName("Review");
+    await review.click();
+    const results = page.getByRole("region", { name: "AI results" });
+    await expect(results.getByText("Nothing needs review")).toBeVisible();
+    await results.getByRole("button", { name: "Applied 1", exact: true }).click();
+    await expect(results.getByRole("article").getByRole("button", { name: "Undo", exact: true })).toBeEnabled();
+  } finally {
+    await campaign.remove();
+  }
+});
+
+test("retrying an approved draft after a failed apply sends only the missing step", async ({ page }) => {
+  const name = "Partial decision " + randomUUID().slice(0, 8);
+  const campaign = await temporaryCampaign(page, name, "dnd-5e-srd");
+  try {
+    const { panel, decision } = await draftWithoutUpdates(page, campaign, name);
+    const writes: string[] = [];
+    await page.route(/\/proposals\/[^/]+\/(approve|apply)$/, (route) => {
+      const step = new URL(route.request().url()).pathname.split("/").at(-1)!;
+      writes.push(step);
+      if (step === "apply" && writes.length === 2) {
+        return route.fulfill({ status: 503, json: { message: "Try this change later" } });
+      }
+      return route.continue();
+    });
+    await decision.click();
+    await expect(panel.getByText("Apply failed: Try this change later", { exact: true })).toBeVisible();
+    await expect(decision).toHaveCount(0);
+    await panel.getByRole("button", { name: "Apply", exact: true }).click();
+    await expect(panel.getByRole("region", { name: "AI Agent messages" })).toContainText("Proposal applied");
+    await expect(panel.locator(".ai-agent-proposal-row")).toHaveCount(0);
+    expect(writes).toEqual(["approve", "apply", "apply"]);
+  } finally {
     await campaign.remove();
   }
 });

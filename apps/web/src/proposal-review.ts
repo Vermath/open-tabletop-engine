@@ -5,6 +5,35 @@ import type { Snapshot } from "./api.js";
 export type ProposalReviewStep = "approve" | "apply";
 export type AiAgentProposalMessageRef = { proposalIds?: string[] };
 
+/** A new chat discards messages but does not cancel a decision made at the table. */
+export class AgentProposalDecisions {
+  private readonly pending = new Set<string>();
+  private chat = 0;
+
+  constructor(private readonly onPending: (ids: ReadonlySet<string>) => void) {}
+
+  resetChat() {
+    this.chat++;
+  }
+
+  begin(id: string, inWorkspace: () => boolean) {
+    if (!inWorkspace() || this.pending.has(id)) return;
+    this.pending.add(id);
+    this.onPending(new Set(this.pending));
+    const chat = this.chat;
+    return {
+      inWorkspace,
+      inChat: () => this.chat === chat && inWorkspace(),
+      finish: () => {
+        this.pending.delete(id);
+        this.onPending(new Set(this.pending));
+      },
+    };
+  }
+}
+
+export type AgentProposalDecision = NonNullable<ReturnType<AgentProposalDecisions["begin"]>>;
+
 export function proposalReviewSteps(proposal: Pick<Proposal, "status">): ProposalReviewStep[] {
   if (proposal.status === "pending") return ["approve", "apply"];
   if (proposal.status === "approved") return ["apply"];
@@ -43,11 +72,13 @@ export function aiResultsForReview(
   snapshot: Pick<Snapshot, "proposals" | "memory">,
   runs: Pick<AiStudioRun, "status" | "autoApprove" | "proposalIds" | "memoryIds">[],
   activeAutoThreadId?: string,
+  deciding?: ReadonlySet<string>,
 ) {
   const running = runs.filter((run) => run.autoApprove && run.status === "running");
-  if (!running.length && !activeAutoThreadId) return snapshot;
+  if (!running.length && !activeAutoThreadId && !deciding?.size) return snapshot;
   const proposals = snapshot.proposals.filter((proposal) => {
     if (proposalQueueAction(proposal) !== "review") return true;
+    if (deciding?.has(proposal.id)) return false;
     if (activeAutoThreadId && proposal.createdByType === "ai" && proposal.sourceId === activeAutoThreadId) return false;
     return !running.some((run) => run.proposalIds.includes(proposal.id));
   });
@@ -65,6 +96,14 @@ export function setProposalHidden(hiddenProposalIds: ReadonlySet<string>, propos
 
 export function proposalChangesExternalLore(proposal: Pick<Proposal, "changesJson">): boolean {
   return proposal.changesJson.some((change) => change.entity === "world" || change.entity === "handout");
+}
+
+/** Approval and rejection update history only. A delayed receipt must not reopen a completed proposal. */
+export function recordProposalDecision(snapshot: Snapshot, decision: Proposal): Snapshot {
+  if (decision.status !== "approved" && decision.status !== "rejected") return snapshot;
+  const previous = snapshot.proposals.find((item) => item.id === decision.id && item.campaignId === decision.campaignId);
+  if (!previous || proposalQueueAction(previous) !== "review" || previous.updatedAt > decision.updatedAt) return snapshot;
+  return { ...snapshot, proposals: snapshot.proposals.map((item) => item === previous ? decision : item) };
 }
 
 export function applyProposalChangesToSnapshot(snapshot: Snapshot, proposal: Proposal): Snapshot {

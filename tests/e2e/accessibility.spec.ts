@@ -397,7 +397,7 @@ async function selectInspectorPanelWithKeyboard(page: Page, name: string) {
   await expect(tab).toBeFocused();
 }
 
-test("multi-panel keyboard journey remains operable without pointer input", async ({ page }, info) => {
+test("multi-panel keyboard journey remains operable without pointer input", async ({ page, browserName }, info) => {
   test.setTimeout(60_000);
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
@@ -441,8 +441,19 @@ test("multi-panel keyboard journey remains operable without pointer input", asyn
   await expect(chatCommandLine).toHaveValue("Valen");
 
   const prepWorkspace = page.getByRole("button", { name: "Prep", exact: true });
-  await tabUntilFocused(page, prepWorkspace);
-  await prepWorkspace.press("Enter");
+  if (browserName === "firefox") {
+    // Firefox can cycle back to chat after Send instead of wrapping to the workspace buttons.
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", { name: "Send chat command" })).toBeFocused();
+    await page.keyboard.press("Control+k");
+    await expect(page.getByRole("combobox", { name: "Command palette search" })).toBeFocused();
+    await page.keyboard.insertText("Go to Prep");
+    await expect(page.getByRole("listbox", { name: "Command results" }).getByRole("option").first()).toContainText("Go to Prep");
+  } else {
+    await tabUntilFocused(page, prepWorkspace);
+  }
+  await page.keyboard.press("Enter");
+  await expect(prepWorkspace).toHaveAttribute("aria-pressed", "true");
 
   await selectInspectorPanelWithKeyboard(page, "Assets");
   await expect(page.getByRole("region", { name: "Asset library" })).toBeVisible();
