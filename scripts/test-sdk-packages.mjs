@@ -84,6 +84,9 @@ function checkConsumer(label, names) {
     const files = readdirSync(join(source, "src"), { recursive: true })
       .filter((file) => file.endsWith(".ts") && !/(\.(test|spec|d)|test-fixtures)\.ts$/.test(file))
       .flatMap((file) => [file.replace(/\.ts$/, ".js"), file.replace(/\.ts$/, ".d.ts")]);
+    // A clean build alone cannot expose broad globs that ship old dist files.
+    const publishFiles = [...docs, ...files.map((file) => "dist/" + file.split(sep).join("/"))];
+    assert.deepEqual(original.files.toSorted(), publishFiles.sort(), name + " package allowlist");
     const contents = readdirSync(pkg, { recursive: true, withFileTypes: true })
       .filter((file) => !file.isDirectory())
       .map((file) => relative(pkg, join(file.parentPath, file.name)));
