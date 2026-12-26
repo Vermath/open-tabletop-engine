@@ -700,9 +700,10 @@ export function createAiThreadTools(): AiToolDefinition[] {
       description: "Save a campaign memory fact. It awaits GM approval unless the host returns autoApproved true.",
       requiredPermissions: ["ai.proposeChanges"],
       parameters: { type: "object", properties: { text: { type: "string", description: "Durable campaign fact to remember." }, visibility: { type: "string", description: "Who can read the memory after approval.", enum: ["public", "gm_only"] }, sourceIds: { type: "array", description: "Optional source ids that support this fact.", items: { type: "string" } } }, required: ["text"], additionalProperties: false },
-      async execute(input: unknown, context: AiToolContext): Promise<MemoryToolOutput> {
+      async execute(input: unknown, context: AiToolContext): Promise<MemoryToolOutput | ToolErrorOutput> {
         const request = isRecord(input) ? input : {};
-        const text = stringFromRecord(request, "text") ?? "AI queued campaign memory.";
+        const text = stringFromRecord(request, "text");
+        if (!text) return toolError("invalid_tool_input", { message: "Memory text is required." });
         const visibility = visibilityFromRecord(request, "visibility", "gm_only");
         const sourceIds = stringArrayFromRecord(request, "sourceIds");
         const memoryId = await context.createMemory({ text, visibility, sourceIds });
@@ -1122,6 +1123,8 @@ export function createAiThreadTools(): AiToolDefinition[] {
         const action = enumStringFromRecord(request, "action", ["start", "monsters_on", "monsters_off"] as const);
         if (!action) return toolError("invalid_tool_input", { message: "action is required." });
         if (!context.runCombat) return toolError("approval_required", { message: "The person reviews every change themselves. Ask them to start the fight from the Combat panel and choose AI monsters there." });
+        // The turn opted in at startup, but the caller's permissions are refreshed for every tool.
+        if (!context.permissions.includes("ai.applyChanges")) return missingPermissionToolOutput("ai.applyChanges");
         return context.runCombat({ action, sceneId: stringFromRecord(request, "sceneId"), tokenIds: stringArrayFromRecord(request, "tokenIds"), style: enumStringFromRecord(request, "style", ["gentle", "fair", "tough"] as const) });
       },
     },

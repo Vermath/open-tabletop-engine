@@ -176,7 +176,7 @@ export function createAiToolContext(
     keepPicture: runtime.keepPicture && ((picture, sceneId) => runtime.keepPicture!({ campaignId, userId, sceneId, body: picture.body, width: picture.width, height: picture.height })),
     createProposal: createAiProposal,
     listProposals: async ({ status, limit }) => {
-      const proposals = visibleProposalsForUser(store.state, userId, campaignId, permissions).filter((proposal) => !status || proposal.status === status);
+      const proposals = visibleProposalsForUser(store.state, userId, campaignId, context.permissions).filter((proposal) => !status || proposal.status === status);
       return {
         status,
         count: proposals.length,
@@ -189,12 +189,13 @@ export function createAiToolContext(
     getProposal: async ({ proposalId }) => {
       const proposal = store.state.proposals.find((item) => item.id === proposalId && item.campaignId === campaignId);
       if (!proposal) return toolError("not_found", { entity: "proposal", id: proposalId });
-      if (!proposalVisibleToUser(store.state, userId, campaignId, permissions, proposal)) return toolError("not_found", { entity: "proposal", id: proposalId });
+      if (!proposalVisibleToUser(store.state, userId, campaignId, context.permissions, proposal)) return toolError("not_found", { entity: "proposal", id: proposalId });
       return { proposal: proposalToolSummary(proposal), changes: proposal.changesJson };
     },
     reviseProposal: async ({ proposalId, title, summary, changes }) => {
       const revised = await runMutation(() => {
         refreshMutationPermissions(context);
+        if (!context.permissions.includes("ai.proposeChanges")) return missingPermissionToolOutput("ai.proposeChanges");
         const proposal = store.state.proposals.find((item) => item.id === proposalId && item.campaignId === campaignId);
         if (!proposal) return toolError("not_found", { entity: "proposal", id: proposalId });
         if (!proposalVisibleToUser(store.state, userId, campaignId, context.permissions, proposal)) return toolError("not_found", { entity: "proposal", id: proposalId });

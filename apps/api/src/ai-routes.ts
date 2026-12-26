@@ -377,6 +377,8 @@ export function registerAiRoutes(
     const runGovernedToolMutation: AiToolMutationRunner = (operation) => runPhasedAiMutation(request, store, durableMutations, () => {
       const policyFailure = aiPhasePolicyFailure(store, request.params.campaignId, thread);
       if (policyFailure) throw new Error(String(policyFailure.body.message ?? "AI policy changed before the tool mutation could commit"));
+      // Rendering and uploads can outlive the permissions checked when the tool started.
+      if (!canCampaign(store, userId, request.params.campaignId, "ai.use")) throw new Error("Missing permission: ai.use");
       return operation();
     });
     const autoApproveTurn = approvalMode === "auto" && permissions.includes("ai.applyChanges");

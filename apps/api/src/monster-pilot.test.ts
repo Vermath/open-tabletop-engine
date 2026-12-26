@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type Actor, type Combat, createTimestamped, type Scene, seedState, type Token, turnMovementUsed } from "@open-tabletop/core";
+import { type Actor, type Combat, createTimestamped, type PermissionName, type Scene, seedState, type Token, turnMovementUsed } from "@open-tabletop/core";
 import type { AiProvider, AiProviderEvent } from "@open-tabletop/ai-core";
 import { dnd5eSrdCompendiumEntry, dnd5eSrdMonsterActorData, dnd5eSrdNaturalD20FromRollTerms } from "@open-tabletop/system-sdk";
 import { buildApp } from "./app.js";
@@ -311,6 +311,29 @@ describe("the assistant running a fight", () => {
     const answer = await ask(t, "manual");
     expect(answer.body).toContain("approval_required");
     expect(t.store.state.combats).toHaveLength(0);
+  });
+
+  it("honors revoked auto-approval without taking away direct control of the monsters", async () => {
+    const aiProvider: AiProvider = {
+      id: "revoked-fight", label: "Revoked fight",
+      async *stream() {
+        const active = t.store.state.permissionGrants.find((row) => row.id === grant.id)!;
+        active.permissions = active.permissions.filter((permission) => permission !== "ai.applyChanges");
+        yield { type: "tool.started", toolName: "run_combat", input: { action: "monsters_on" } };
+        yield { type: "message.completed", content: "Done" };
+      },
+    };
+    const t = await table(pieces, { aiProvider, turn: 1 });
+    const permissions: PermissionName[] = ["ai.use", "ai.proposeChanges", "ai.applyChanges", "combat.manage", "actor.update", "actor.readPrivate", "token.move", "dice.roll", "chat.write"];
+    const grant = createTimestamped("grant", { campaignId, subjectType: "user" as const, subjectId: player, permissions });
+    t.store.state.permissionGrants.push(grant);
+    const answer = await t.post(`/campaigns/${campaignId}/ai/threads`, { prompt: "Run the monsters", surface: "agent_panel", approvalMode: "auto",
+      expectedUpdatedAt: t.store.state.campaigns.find((row) => row.id === campaignId)!.updatedAt }, player);
+    expect(answer.statusCode, answer.body).toBe(200);
+    expect(t.store.state.aiToolCalls.find((call) => call.threadId === answer.json().thread.id)?.output).toMatchObject({ error: "missing_permission", permission: "ai.applyChanges" });
+    expect(t.combat().monsterPilot).toBeUndefined();
+    expect((await t.hand("gentle", player)).statusCode).toBe(200);
+    expect(t.combat().monsterPilot).toEqual({ userId: player, style: "gentle" });
   });
 });
 

@@ -10,6 +10,68 @@ const gm = "usr_demo_gm";
 const player = "usr_demo_player";
 
 describe("AI Agent approvals", () => {
+  it("rejects empty memory without approving a placeholder fact", async () => {
+    const store = new MemoryStateStore();
+    const before = structuredClone(store.state.aiMemory);
+    const aiProvider: AiProvider = {
+      id: "empty-memory", label: "Empty memory",
+      async *stream() {
+        yield { type: "tool.started", toolName: "create_memory", input: { text: " \t\n ", visibility: "public" } };
+        yield { type: "message.completed", content: "Done" };
+      },
+    };
+    const app = await buildApp({ store, aiProvider });
+    try {
+      const response = await app.inject({
+        method: "POST", url: "/api/v1/campaigns/camp_demo/ai/threads",
+        headers: { "x-user-id": gm, "idempotency-key": "empty-memory" },
+        payload: { prompt: "Remember this", approvalMode: "auto", expectedUpdatedAt: store.state.campaigns.find((campaign) => campaign.id === campaignId)!.updatedAt },
+      });
+      expect(response.statusCode, response.body).toBe(200);
+      expect(store.state.aiToolCalls.find((call) => call.threadId === response.json().thread.id)?.output).toMatchObject({ error: "invalid_tool_input" });
+      expect(store.state.aiMemory).toEqual(before);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("stops showing pending drafts as soon as approval permission is withdrawn", async () => {
+    const store = new MemoryStateStore();
+    const permissions: PermissionName[] = ["ai.use", "ai.applyChanges"];
+    const grant = createTimestamped("grant", { campaignId, subjectType: "user" as const, subjectId: player, permissions });
+    store.state.permissionGrants.push(grant);
+    const draft = createTimestamped("prop", {
+      campaignId, createdByType: "ai" as const, createdByUserId: gm, title: "GM draft", summary: "A hidden plot",
+      status: "pending" as const, changesJson: [], diffJson: {}, approvalRequired: true,
+    });
+    store.state.proposals.push(draft);
+    const aiProvider: AiProvider = {
+      id: "draft-access", label: "Draft access",
+      async *stream() {
+        yield { type: "tool.started", toolName: "get_proposal", input: { proposalId: draft.id } };
+        store.state.permissionGrants.find((item) => item.id === grant.id)!.permissions = ["ai.use"];
+        yield { type: "tool.started", toolName: "get_proposal", input: { proposalId: draft.id } };
+        yield { type: "tool.started", toolName: "list_proposals", input: { status: "pending" } };
+        yield { type: "message.completed", content: "Done" };
+      },
+    };
+    const app = await buildApp({ store, aiProvider });
+    try {
+      const response = await app.inject({
+        method: "POST", url: "/api/v1/campaigns/camp_demo/ai/threads",
+        headers: { "x-user-id": player, "idempotency-key": "proposal-access" },
+        payload: { prompt: "Check the drafts", approvalMode: "auto", expectedUpdatedAt: store.state.campaigns.find((campaign) => campaign.id === campaignId)!.updatedAt },
+      });
+      expect(response.statusCode, response.body).toBe(200);
+      const calls = store.state.aiToolCalls.filter((call) => call.threadId === response.json().thread.id);
+      expect(calls.map((call) => call.output)).toMatchObject([
+        { proposal: { id: draft.id } }, { error: "not_found" }, { proposals: [] },
+      ]);
+    } finally {
+      await app.close();
+    }
+  });
+
   it("keeps an earlier draft pending when another turn mentions its ID or tries to apply it", async () => {
     const store = new MemoryStateStore();
     let previousId = "";
