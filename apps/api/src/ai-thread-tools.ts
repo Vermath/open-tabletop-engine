@@ -69,9 +69,9 @@ export function createAiThreadTools(): AiToolDefinition[] {
   return [
     {
       name: "create_proposal",
-      description: "Create a pending OpenTabletop proposal for GM approval.",
+      description: "Create an OpenTabletop proposal using the current approval mode. If the host returns autoApplied true, the changes are complete.",
       requiredPermissions: ["ai.proposeChanges"],
-      parameters: { type: "object", properties: { title: { type: "string", description: "Short GM-facing proposal title." }, summary: { type: "string", description: "Concise proposal summary." }, changes: { type: "array", description: "OpenTabletop proposal changes that will require GM approval.", items: { type: "object", additionalProperties: true } } }, required: ["title", "summary"], additionalProperties: false },
+      parameters: { type: "object", properties: { title: { type: "string", description: "Short GM-facing proposal title." }, summary: { type: "string", description: "Concise proposal summary." }, changes: { type: "array", description: "Changes to include in the OpenTabletop proposal.", items: { type: "object", additionalProperties: true } } }, required: ["title", "summary"], additionalProperties: false },
       async execute(input: unknown, context: AiToolContext): Promise<ProposalToolOutput | ToolErrorOutput> {
         const request = isRecord(input) ? input : {};
         const title = stringFromRecord(request, "title") ?? "AI Tool Proposal";
@@ -227,7 +227,7 @@ export function createAiThreadTools(): AiToolDefinition[] {
     },
     {
       name: "draft_dice_macro",
-      description: "Draft a pending proposal to create, update, or delete a campaign dice macro for GM approval.",
+      description: "Propose creating, updating, or deleting a campaign dice macro.",
       requiredPermissions: ["ai.proposeChanges", "campaign.update"],
       parameters: { type: "object", properties: { action: { type: "string", description: "Dice macro change action.", enum: ["create", "update", "delete"] }, macroId: { type: "string", description: "Existing macro id for update or delete." }, name: { type: "string", description: "Macro display name for create or update." }, formula: { type: "string", description: "Dice formula for create or update." }, visibility: { type: "string", description: "Macro visibility.", enum: ["public", "gm_only"] } }, required: ["action"], additionalProperties: false },
       async execute(input: unknown, context: AiToolContext): Promise<ProposalToolOutput | ToolErrorOutput> {
@@ -247,7 +247,7 @@ export function createAiThreadTools(): AiToolDefinition[] {
     },
     {
       name: "draft_fog_preset",
-      description: "Draft a pending proposal to create, update, or delete a fog preset for GM approval.",
+      description: "Propose creating, updating, or deleting a fog preset.",
       requiredPermissions: ["ai.proposeChanges", "token.reveal"],
       parameters: { type: "object", properties: { action: { type: "string", description: "Fog preset change action.", enum: ["create", "update", "delete"] }, presetId: { type: "string", description: "Existing preset id for update or delete." }, name: { type: "string", description: "Preset name for create or update." }, description: { type: "string", description: "Optional preset description." }, sceneId: { type: "string", description: "Optional source scene id." }, regions: { type: "array", description: "Fog preset regions for create or update.", items: { type: "object", additionalProperties: true } } }, required: ["action"], additionalProperties: false },
       async execute(input: unknown, context: AiToolContext): Promise<ProposalToolOutput | ToolErrorOutput> {
@@ -312,7 +312,7 @@ export function createAiThreadTools(): AiToolDefinition[] {
     },
     {
       name: "draft_ai_edit_layer_apply",
-      description: "Legacy migration tool: draft a pending proposal that applies an existing AI edit scene layer onto its target scene for GM approval. Do not create new AI edit layers.",
+      description: "Legacy migration tool: propose applying an existing AI edit scene layer to its target scene. Do not create new AI edit layers.",
       requiredPermissions: ["ai.proposeChanges", "scene.update", "token.create"],
       parameters: { type: "object", properties: { aiEditSceneId: { type: "string", description: "AI edit scene id. Defaults to the latest AI edit layer for targetSceneId or the active scene." }, targetSceneId: { type: "string", description: "Target main scene id when aiEditSceneId is omitted." }, title: { type: "string", description: "Optional proposal title." }, summary: { type: "string", description: "Optional proposal summary." } }, additionalProperties: false },
       async execute(input: unknown, context: AiToolContext): Promise<ProposalToolOutput | ToolErrorOutput> {
@@ -358,7 +358,7 @@ export function createAiThreadTools(): AiToolDefinition[] {
     },
     {
       name: "draft_journal_entry",
-      description: "Draft a pending journal-entry proposal for GM approval.",
+      description: "Draft a journal-entry proposal.",
       requiredPermissions: ["ai.proposeChanges", "journal.create"],
       parameters: { type: "object", properties: { title: { type: "string", description: "Journal entry title." }, body: { type: "string", description: "Journal entry body." }, visibility: { type: "string", description: "Who can read the journal entry after approval.", enum: ["public", "gm_only"] }, tags: { type: "array", description: "Optional journal tags.", items: { type: "string" } } }, required: ["title", "body"], additionalProperties: false },
       async execute(input: unknown, context: AiToolContext): Promise<ProposalToolOutput> {
@@ -374,7 +374,7 @@ export function createAiThreadTools(): AiToolDefinition[] {
     },
     {
       name: "draft_scene",
-      description: "Draft a pending scene proposal for GM approval.",
+      description: "Draft a scene proposal.",
       requiredPermissions: ["ai.proposeChanges", "scene.create"],
       parameters: { type: "object", properties: { name: { type: "string", description: "Scene name." }, width: { type: "number", description: DRAFT_SCENE_WIDTH_DESCRIPTION }, height: { type: "number", description: DRAFT_SCENE_HEIGHT_DESCRIPTION }, gridSize: { type: "number", description: DRAFT_SCENE_GRID_SIZE_DESCRIPTION } }, required: ["name"], additionalProperties: false },
       async execute(input: unknown, context: AiToolContext): Promise<ProposalToolOutput> {
@@ -390,7 +390,7 @@ export function createAiThreadTools(): AiToolDefinition[] {
     },
     {
       name: "draft_token_update",
-      description: "Draft a pending token update proposal for GM approval.",
+      description: "Draft a token update proposal.",
       requiredPermissions: ["ai.proposeChanges", "token.update"],
       parameters: { type: "object", properties: { tokenId: { type: "string", description: "Token id to update." }, name: { type: "string", description: "Optional new token name." }, x: { type: "number", description: "Optional x position." }, y: { type: "number", description: "Optional y position." }, layer: { type: "string", description: "Optional token layer.", enum: ["map", "player", "gm"] }, hidden: { type: "boolean", description: "Optional hidden flag." }, disposition: { type: "string", description: "Optional token disposition.", enum: ["friendly", "neutral", "hostile"] } }, required: ["tokenId"], additionalProperties: false },
       async execute(input: unknown, context: AiToolContext): Promise<ProposalToolOutput | ToolErrorOutput> {
@@ -457,7 +457,7 @@ export function createAiThreadTools(): AiToolDefinition[] {
     },
     {
       name: "draft_actor_token_roster",
-      description: "Draft a pending proposal that creates character sheets, monster actors, and linked tokens directly on the target scene for GM approval.",
+      description: "Draft a proposal that creates character sheets, monster actors, and linked tokens directly on the target scene.",
       requiredPermissions: ["ai.proposeChanges", "actor.create", "actor.update", "token.create"],
       parameters: {
         type: "object",
@@ -485,7 +485,7 @@ export function createAiThreadTools(): AiToolDefinition[] {
     },
     {
       name: "generate_map_asset",
-      description: "Generate a map image asset and draft a pending proposal that stores it and applies it to the target scene background when a scene is available. Use asset-library-only output only when the user explicitly asks for a detached/library asset.",
+      description: "Generate a map image asset and draft a proposal that stores it and applies it to the target scene background when a scene is available. Use asset-library-only output only when the user explicitly asks for a detached/library asset.",
       requiredPermissions: ["ai.proposeChanges", "scene.update"],
       parameters: { type: "object", properties: { prompt: { type: "string", description: "Visual prompt for the generated battlemap." }, name: { type: "string", description: "Asset and proposal display name." }, sceneId: { type: "string", description: "Scene id that should receive this generated map as its background. In the agent panel this defaults to the selected scene when available." }, proposalId: { type: "string", description: "Pending proposal that creates the scene which should receive this map. The map joins that proposal instead of a new one." }, sourceAssetId: { type: "string", description: "Optional reference image asset id used as the visual style, composition, or sketch-layout source for the generated map." }, size: { type: "string", description: GENERATED_MAP_SIZE_DESCRIPTION, enum: ["auto", "1024x1024", "1536x1024", "1024x1536", "2048x2048", "2048x1152"] }, quality: { type: "string", description: "Requested render quality.", enum: ["auto", "low", "medium", "high"] }, outputFormat: { type: "string", description: "Requested raster output format.", enum: ["png", "jpeg", "webp"] } }, required: ["prompt"], additionalProperties: false },
       async execute(input: unknown, context: AiToolContext): Promise<ProposalToolOutput | ToolErrorOutput> {
@@ -554,7 +554,7 @@ export function createAiThreadTools(): AiToolDefinition[] {
     },
     {
       name: "generate_token_asset",
-      description: "Generate token art and draft a pending proposal that stores it and applies it to the target token plus its linked actor when those targets are available. For new actor/token batches, prefer draft_actor_token_roster with generateArt enabled.",
+      description: "Generate token art and draft a proposal that stores it and applies it to the target token plus its linked actor when those targets are available. For new actor/token batches, prefer draft_actor_token_roster with generateArt enabled.",
       requiredPermissions: ["ai.proposeChanges", "token.update"],
       parameters: {
         type: "object",
@@ -619,7 +619,7 @@ export function createAiThreadTools(): AiToolDefinition[] {
     },
     {
       name: "modify_asset_image",
-      description: "Generate a new image asset using an existing campaign image asset as the visual reference, then draft a pending proposal to store the result and apply it to the same scene background, selected token, and linked actor when those targets match. Use asset_only only when the user explicitly asks for a detached/library edit.",
+      description: "Generate a new image asset using an existing campaign image asset as the visual reference, then draft a proposal to store the result and apply it to the same scene background, selected token, and linked actor when those targets match. Use asset_only only when the user explicitly asks for a detached/library edit.",
       requiredPermissions: ["ai.proposeChanges", "scene.update", "token.update", "actor.update"],
       parameters: {
         type: "object",
@@ -677,7 +677,7 @@ export function createAiThreadTools(): AiToolDefinition[] {
     },
     {
       name: "draft_actor_update",
-      description: "Draft a pending actor update proposal for GM approval.",
+      description: "Draft an actor update proposal.",
       requiredPermissions: ["ai.proposeChanges", "actor.update"],
       parameters: { type: "object", properties: { actorId: { type: "string", description: "Actor id to update." }, name: { type: "string", description: "Optional new actor name." }, data: { type: "object", description: "Optional actor data patch.", additionalProperties: true } }, required: ["actorId"], additionalProperties: false },
       async execute(input: unknown, context: AiToolContext): Promise<ProposalToolOutput | ToolErrorOutput> {
@@ -1074,7 +1074,7 @@ export function createAiThreadTools(): AiToolDefinition[] {
     },
     {
       name: "use_actor_action",
-      description: "Draft a visible actor's system quick action, resource consumption, optional target effect, and action roll for GM approval.",
+      description: "Propose a visible actor's system quick action, resource consumption, optional target effect, and action roll.",
       requiredPermissions: ["ai.proposeChanges", "actor.read", "actor.update", "dice.roll", "chat.write"],
       parameters: {
         type: "object",

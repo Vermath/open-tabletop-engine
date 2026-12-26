@@ -129,7 +129,9 @@ describe("desktop layout regressions", () => {
     expect(appSource).toContain("const [aiAgentApprovalMode, setAiAgentApprovalModeState] = useState<AiAgentApprovalMode>(() => initialAiAgentApprovalMode(campaignId, currentUserId));");
     expect(appSource).toContain('approvalMode={aiAgentApprovalMode}');
     expect(appSource).toContain('onApprovalModeChange={setAiAgentApprovalMode}');
-    expect(appSource).toContain('aria-label="AI Agent approval mode"');
+    const approvalSelect = appSource.match(/<select\s+aria-label="AI Agent approval mode"[\s\S]*?<\/select>/)?.[0];
+    expect(approvalSelect).toContain('value={props.canApply ? props.approvalMode : "manual"}');
+    expect(approvalSelect).toContain("disabled={!props.canApply}");
     expect(appSource).toContain("approvalMode: aiAgentApprovalMode,");
     expect(appSource).toContain('event.type === "proposal.applied"');
     expect(appSource).toContain("autoApplyAiAgentProposals(pendingProposalIds, refreshedSnapshot, { campaignId: requestCampaignId, userId: requestUserId, sourceId: result.thread.id })");

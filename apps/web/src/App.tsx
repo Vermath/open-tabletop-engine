@@ -4207,7 +4207,7 @@ function AiAgentPanel(props: {
             <span>{t("Approval")}</span>
             <select
               aria-label={t("AI Agent approval mode")}
-              value={props.approvalMode}
+              value={props.canApply ? props.approvalMode : "manual"}
               onChange={(event) => props.onApprovalModeChange(event.target.value as AiAgentApprovalMode)}
               disabled={!props.canApply}
             >

@@ -106,6 +106,14 @@ describe("scene inspection", () => {
 });
 
 describe("an agent in automatic mode", () => {
+  it("advertises proposal tools without telling the agent to wait for GM approval", async () => {
+    const t = await table([]);
+    expect((await t.ask("What can you do?")).statusCode).toBe(200);
+    const tools = t.asked[0]!.tools;
+    expect(tools.find((tool) => tool.name === "create_proposal")?.description).toContain("approval mode");
+    expect(JSON.stringify(tools)).not.toMatch(/(?:for|will require) GM approval|(?:draft|create) a pending/i);
+  });
+
   it("builds the whole rope bridge from one request: map, painted goblins, and nobody in the river", async () => {
     const t = await table([async (use) => { await use("draft_encounter", bridge); return "The bridge is ready."; }]);
     const response = await t.ask("Goblins at a rope bridge");

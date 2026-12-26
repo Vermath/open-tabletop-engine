@@ -3,6 +3,7 @@ import { Brain, Check, History, Plus, RefreshCw, Save, Search, Shield, Trash2, X
 import { useEffect, useMemo, useState } from "react";
 import { apiDelete, apiPatch, apiPost } from "./api.js";
 import { campaignSearchAnchorId } from "./campaign-search-navigation.js";
+import { t } from "./i18n.js";
 import { errorMessage, formatDateTime, formatNumber } from "./sheet-format.js";
 import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
 
@@ -257,7 +258,7 @@ export function CampaignMemoryPanel(props: {
       {props.canCreate && (
         <div className="button-row wrap memory-actions">
           <button className="ghost-button" type="button" onClick={() => setCreating((open) => !open)}><Plus size={14} /> Add fact</button>
-          <button className="ghost-button" type="button" onClick={props.onExtract}><RefreshCw size={14} /> Extract candidates</button>
+          <button className="ghost-button" type="button" onClick={props.onExtract}><RefreshCw size={14} /> {t("Extract Memory")}</button>
         </div>
       )}
       {creating && <MemoryEditor busy={busyId === "new"} onSave={createFact} onCancel={() => setCreating(false)} />}
