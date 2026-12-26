@@ -5,6 +5,8 @@ import type { FastifyInstance } from "fastify";
 import { buildApp, type BuildAppOptions } from "./app.js";
 import { SqliteStateStore } from "./sqlite-store.js";
 
+export { beyondSignInWorks } from "./beyond-client.js";
+
 export interface ApiRuntimeOptions {
   seedDemoPresentation?: boolean;
   host?: string;

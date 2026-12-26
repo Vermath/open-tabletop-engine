@@ -79,7 +79,9 @@ A PDF can have up to 1,500 pages. A big book makes hundreds of AI requests, whic
 If you own your books on D&D Beyond, the server can copy what your account can use and build from that copy.
 
 1. Open **Compendium**, choose **Add a rulebook** and then **Copy from D&D Beyond**.
-2. On a computer, sign in on dndbeyond.com and open the browser's developer tools. Under **Application**, **Cookies** (in Firefox **Storage**, **Cookies**), copy the value of `CobaltSession` and paste it.
+2. In the desktop app, choose **Sign in to D&D Beyond** and sign in on the page that opens. The copy then starts by itself. Google often refuses to sign people in inside other apps. If that happens, use the way below.
+
+   In a browser, use a computer. Sign in on dndbeyond.com and open the browser's developer tools. Under **Application**, **Cookies** (in Firefox **Storage**, **Cookies**), copy the value of `CobaltSession` and paste it.
 3. The server copies classes, subclasses, species, backgrounds, feats, spells, items and monsters, sorted by book. It asks one thing at a time, so this can take a while. You can close the page.
 4. Open a copied book, choose the kinds you want and choose **Build with the AI**. It goes through the same review as a PDF. You can do this at any time, and D&D Beyond isn't needed again.
 
@@ -88,8 +90,9 @@ What the app already includes is left out unless you ask for it, because buildin
 Know this before you start:
 
 - The cookie works like your password. The server keeps it in memory while it copies, sends it only to D&D Beyond's sign-in address, and never saves or logs it.
+- The desktop app's sign-in window shows D&D Beyond's own page, with the address of the current site in its title. The app reads only that one cookie, and drops everything the window stored when it closes.
 - D&D Beyond doesn't offer this officially. It can stop working at any time, and its terms apply to your account. Copy only what you own, and keep the copy to your own table.
-- D&D Beyond may turn a hosted server away. The app doesn't try to get around that. Make the copy on a server at home, such as the desktop app, and load its file on the hosted one.
+- D&D Beyond may turn a hosted server away. The app doesn't try to get around that. Make the copy in the desktop app or on another server at home, choose **Download copy**, and load that file on the hosted one.
 - The copy belongs to the GM who made it. Other GMs, players and campaign archives never get it. The server's own backups include it.
 
 The addresses come from the work of MrPrimate and others on [DDB Importer](https://github.com/MrPrimate/ddb-importer) for Foundry VTT.

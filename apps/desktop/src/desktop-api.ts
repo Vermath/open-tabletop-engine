@@ -22,6 +22,12 @@ export interface StartInternetShareInput {
   inviteToken?: string;
 }
 
+/** Neither field is set when the window was closed before anyone signed in. */
+export interface BeyondSignIn {
+  cookie?: string;
+  problem?: string;
+}
+
 export interface DesktopPreloadApi {
   getDesktopStatus(): Promise<DesktopStatus>;
   startInternetShare(input?: StartInternetShareInput): Promise<DesktopStatus>;
@@ -31,4 +37,6 @@ export interface DesktopPreloadApi {
   copyInviteLink(): Promise<string>;
   openDataFolder(): Promise<string>;
   exportLogs(): Promise<string>;
+  /** Opens D&D Beyond's own sign-in page in a separate window. */
+  signInToBeyond(): Promise<BeyondSignIn>;
 }
