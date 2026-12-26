@@ -175,7 +175,7 @@ test("a new GM can replay a lost Ember Vault creation response and open the play
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto("/");
-  await page.getByRole("group", { name: "Account mode" }).getByRole("button", { name: "Register" }).click();
+  await page.getByRole("group", { name: "Account mode" }).getByRole("button", { name: "New account" }).click();
   await page.getByLabel("Register email").fill(`ember-${Date.now()}@example.test`);
   await page.getByLabel("Register display name").fill("Starter GM");
   await page.getByLabel("Register password").fill("ember-starter-test");

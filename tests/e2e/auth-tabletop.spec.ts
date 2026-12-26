@@ -4014,8 +4014,9 @@ test("closing a delayed invite cannot replace a newer login", async ({ page }) =
   });
 
   await page.goto("/");
-  await page.getByRole("button", { name: "Have an invite token?" }).click();
-  await page.getByRole("textbox", { name: "Public invite token" }).fill("oti_delayed");
+  await page.getByRole("button", { name: "Join a game" }).click();
+  await page.getByRole("textbox", { name: "Invite link or code" }).fill("oti_delayed");
+  await page.getByRole("button", { name: "New account", exact: true }).click();
   await page.getByRole("textbox", { name: "Join email" }).fill("delayed@example.test");
   await page.getByLabel("Join password").fill("correct horse");
   await page.getByRole("button", { name: "Accept Invite" }).click();
@@ -4053,9 +4054,10 @@ test("invite acceptance sends only one in-flight one-time-token request", async 
   });
 
   await page.goto("/");
-  await page.getByRole("button", { name: "Have an invite token?" }).click();
+  await page.getByRole("button", { name: "Join a game" }).click();
   const inviteForm = page.locator("form.invite-accept-form");
-  await inviteForm.getByRole("textbox", { name: "Public invite token" }).fill("oti_single_flight");
+  await inviteForm.getByRole("textbox", { name: "Invite link or code" }).fill("oti_single_flight");
+  await inviteForm.getByRole("button", { name: "New account", exact: true }).click();
   await inviteForm.getByRole("textbox", { name: "Join email" }).fill("single-flight@example.test");
   await inviteForm.getByLabel("Join password").fill("correct horse");
   const submit = inviteForm.locator('button[type="submit"]');
@@ -4075,8 +4077,50 @@ test("invite acceptance sends only one in-flight one-time-token request", async 
   releaseInvite();
   await expect(inviteForm).toHaveAttribute("aria-busy", "false");
   await expect(submit).toBeEnabled();
-  await expect(page.getByText("Invite request rejected for test")).toBeVisible();
+  await expect(page.getByRole("status")).toHaveText("Could not join. Check the invitation, account choice and credentials.");
+  await expect(page.getByText("Invite request rejected for test")).toHaveCount(0);
   expect(requestCount).toBe(1);
+});
+
+test("leaving People cancels an authenticated invitation and clears its credentials", async ({ page }) => {
+  await mockInvitePreview(page);
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  const accept = "**/api/v1/invites/accept";
+  await page.route(accept, async route => {
+    await pending;
+    await route.fulfill({ status: 401, json: { mfaRequired: true, message: "Delayed MFA" } }).catch(() => undefined);
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Explore demo" }).click();
+  const panel = await openManageCategory(page, "People");
+  const details = panel.locator("details", { hasText: "Join a game" });
+  await openDetails(details);
+  const link = details.getByLabel("Invite link or code");
+  await link.fill("oti_leaving");
+  await details.getByRole("button", { name: "Existing account" }).click();
+  await details.getByLabel("Join email").fill("guest@example.test");
+  await details.getByLabel("Join password").fill("test password");
+  const started = page.waitForRequest(accept);
+  await details.getByRole("button", { name: "Join", exact: true }).click();
+  await started;
+  const aborted = page.waitForEvent("requestfailed", { predicate: request => request.url().endsWith("/invites/accept") });
+  await panel.locator(".manage-category-button", { hasText: "Account" }).click();
+  await aborted;
+  release();
+  await panel.locator(".manage-category-button", { hasText: "People" }).click();
+  await openDetails(details);
+  await expect(link).toHaveValue("");
+  await expect(details.getByLabel("Join password")).toHaveCount(0);
+  await details.getByRole("button", { name: "Existing account" }).click();
+  await expect(details.getByLabel("Join email")).toHaveValue("");
+  await expect(details.getByLabel("Join password")).toHaveValue("");
+  await expect(details.getByLabel("Invite MFA code or recovery code")).toHaveCount(0);
+  await link.fill("oti_closing");
+  await closeManage(page);
+  await openManageCategory(page, "People");
+  await openDetails(details);
+  await expect(link).toHaveValue("");
 });
 
 test("a delayed invite cannot replace a newer session switch", async ({ page }) => {
@@ -4104,10 +4148,11 @@ test("a delayed invite cannot replace a newer session switch", async ({ page }) 
   await page.goto("/");
   await page.getByRole("button", { name: "Explore demo" }).click();
   await openManageCategory(page, "People");
-  await openDetails(page.locator("details", { hasText: "Join with an invite token" }));
+  await openDetails(page.locator("details", { hasText: "Join a game" }));
   const joinButton = page.getByRole("button", { name: "Join", exact: true });
   const joinForm = page.locator("form", { has: joinButton });
-  await joinForm.getByRole("textbox", { name: "Invite token" }).fill("oti_delayed_authenticated");
+  await joinForm.getByRole("textbox", { name: "Invite link or code" }).fill("oti_delayed_authenticated");
+  await joinForm.getByRole("button", { name: "Existing account", exact: true }).click();
   await joinForm.getByRole("textbox", { name: "Join email" }).fill("delayed-authenticated@example.test");
   await joinForm.getByLabel("Password").fill("correct horse");
   await joinButton.click();
@@ -4414,7 +4459,8 @@ test("player can accept an invite from a private browser session", async ({ brow
   try {
     await privatePage.goto(`${origin}/join?invite=${encodeURIComponent(inviteToken)}`);
     await expect(privatePage.getByRole("heading", { name: "Accept Invite", exact: true })).toBeVisible();
-    await expect(privatePage.getByRole("textbox", { name: "Public invite token" })).toHaveValue(inviteToken);
+    await expect(privatePage.getByRole("textbox", { name: "Invite link or code" })).toHaveValue(inviteToken);
+    await privatePage.getByRole("button", { name: "New account", exact: true }).click();
     await privatePage.getByRole("textbox", { name: "Join email" }).fill("e2e.invited@example.test");
     await privatePage.getByRole("textbox", { name: "Display name" }).fill("E2E Invited Player");
     await privatePage.getByLabel("Join password").fill("correct horse");

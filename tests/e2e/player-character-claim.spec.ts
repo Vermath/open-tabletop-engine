@@ -48,6 +48,7 @@ test("an invited player claims a GM-prepared character, reconnects to its token 
       }
     });
     await player.goto("/join?invite=" + encodeURIComponent(invite));
+    await player.getByRole("button", { name: "New account", exact: true }).click();
     await player.getByRole("textbox", { name: "Join email" }).fill(email);
     await player.getByRole("textbox", { name: "Display name" }).fill("Invited player");
     await player.getByLabel("Join password").fill("correct horse battery staple");

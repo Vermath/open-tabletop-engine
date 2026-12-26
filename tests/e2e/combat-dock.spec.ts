@@ -70,6 +70,39 @@ async function missed(page: Page, settled: Locator) {
 
 const dock = (page: Page) => page.getByRole("region", { name: "Current turn", exact: true });
 
+test("an empty Play page leaves Combat pins reachable on your turn", async ({ activeTestScene, seat }) => {
+  const gm = await seat("gm");
+  const player = await seat("player");
+  const hotbar = player.getByRole("group", { name: "Personal action hotbar" });
+  const picker = hotbar.getByRole("combobox", { name: "Hotbar page" });
+  const edit = hotbar.getByRole("button", { name: "Edit hotbar" });
+  const shortcut = hotbar.getByRole("button", { name: /Slot 1: Message GMs/ });
+  await hotbar.getByRole("button", { name: /^Actions for/ }).press("Shift+2");
+  await edit.click();
+  const dialog = player.getByRole("dialog", { name: "Edit hotbar" });
+  await dialog.getByRole("combobox", { name: "Shortcut type" }).selectOption("chat");
+  await dialog.getByRole("button", { name: "Pin to slot 1" }).click();
+  await expect(picker).toHaveValue("Combat");
+  await picker.selectOption("Play");
+  await hotbar.getByRole("button", { name: "Show map tools" }).click();
+  const table = await duel(gm, activeTestScene);
+  try {
+    await expect(dock(player)).toHaveAttribute("data-turn", "true", { timeout: 20_000 });
+    await hotbar.getByRole("button", { name: "Show hotbar slots" }).tap();
+    await expect(picker).toHaveValue("Play");
+    await expect(hotbar.locator(".ready-actions")).toBeHidden();
+    await picker.selectOption("Combat");
+    await expect(shortcut).toBeInViewport({ ratio: 1 });
+    await edit.press("Shift+1");
+    await expect(picker).toHaveValue("Play");
+    await edit.press("Shift+2");
+    await expect(shortcut).toBeEnabled();
+    await expect(dock(player).getByRole("button", { name: "End turn" })).toBeInViewport({ ratio: 1 });
+  } finally {
+    await table.end();
+  }
+});
+
 test("a phone fights without leaving the map: walk in, strike, confirm, end the turn", async ({ activeTestScene, seat }) => {
   test.slow();
   const gm = await seat("gm");

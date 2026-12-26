@@ -194,6 +194,53 @@ test("competitive map upload preserves native edges, offset calibration, and fra
   writeFileSync(resolve(artifactDir, "map-metrics.json"), JSON.stringify({ ...mapEvidence, status: "passed", boardBeforeDrag: boardBox, boardDuringDrag, tokenAfterDrag: { x: moved.x, y: moved.y }, tokenAfterReload: { x: reloadedToken.x, y: reloadedToken.y } }, null, 2));
 });
 
+test("Prep leaves a live scene alone until the GM explicitly chooses to work on a draft copy", async ({ page }, info) => {
+  await login(page, "Demo GM");
+  const scene = await createRecord<Scene>(page, "scenes", {
+    name: `Live cave ${crypto.randomUUID().slice(0, 8)}`, width: 800, height: 600, gridType: "square", gridSize: 50, active: true,
+  } satisfies Partial<Scene>);
+  const token = await createToken(page, scene.id, { name: "Cave marker", x: 100, y: 100, ownerUserIds: [gmId] });
+  const before = await tableSnapshot(page, scene.id);
+  const writes: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && request.url().endsWith("/scene-duplications")) writes.push(request.url());
+  });
+  await openScene(page, scene, true);
+  const heading = page.locator(".workspace-heading");
+  const copy = heading.getByRole("button", { name: "Work on a copy", exact: true });
+  for (const width of [901, 768, 390, 320, 1180]) {
+    await page.setViewportSize({ width, height: 757 });
+    await expect(heading.getByRole("button", { name: /View as player/ })).toBeInViewport({ ratio: 0.99 });
+    await expect(copy).toBeInViewport({ ratio: 0.99 });
+    await expect.poll(() => heading.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+  }
+  expect(writes).toHaveLength(0);
+  // A protected part of the scene can still make the server decline the copy.
+  await page.route("**/scene-duplications", (route) => route.request().method() === "POST"
+    ? route.fulfill({ status: 403, json: { error: "forbidden", message: "Only a GM can copy map sounds." } })
+    : route.continue());
+  await copy.click();
+  await expect(page.locator(".toast-error")).toContainText("Only a GM can copy map sounds.");
+  await expect(page.locator(".toast-error")).toBeInViewport();
+  if (process.env.OTTE_E2E_EVIDENCE) await page.screenshot({ path: info.outputPath("copy-declined.png"), animations: "disabled" });
+  await expect(heading.getByRole("heading")).toHaveText(scene.name);
+  await expect(copy).toBeEnabled();
+  expect(writes).toHaveLength(1);
+  await page.unroute("**/scene-duplications");
+  await copy.click();
+  await expect(heading.getByRole("heading")).toHaveText(`${scene.name} Copy`);
+  await expect(heading.getByText("Draft preview", { exact: true })).toBeVisible();
+  await expect(copy).toHaveCount(0);
+  await expect(heading.getByRole("button", { name: /View as player/ })).toHaveCount(0);
+  await expect(page.getByRole("group", { name: `${scene.name} Copy interactive battle map` }).getByRole("button", { name: /token Cave marker$/ })).toBeVisible();
+  expect(writes).toHaveLength(2);
+  const after = await tableSnapshot(page, scene.id);
+  expect(after.scenes).toHaveLength(before.scenes.length + 1);
+  expect(after.scenes.find((candidate) => candidate.id === scene.id)).toEqual(before.scenes.find((candidate) => candidate.id === scene.id));
+  expect(after.scenes.find((candidate) => candidate.name === `${scene.name} Copy`)).toMatchObject({ active: false });
+  expect(after.tokens.find((candidate) => candidate.id === token.id)).toEqual(before.tokens.find((candidate) => candidate.id === token.id));
+});
+
 test("competitive player preview matches a separate authenticated player's table and preserves the GM workspace", async ({ page, browser }) => {
   test.setTimeout(180_000);
   await login(page, "Demo GM");

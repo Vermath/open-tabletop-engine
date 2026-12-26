@@ -85,9 +85,9 @@ The AI can play every creature no person plays. See [AI monsters](../api/dnd-gm-
 
 ### Auto-approve
 
-Turn on `Auto-approve` in AI Studio to apply eligible changes from both Studio and AI Agent without a second approval. The Studio API accepts `approvalMode: "auto"`. The server checks `ai.applyChanges` and the permissions for each change. Manual drafts and changes that still need a decision appear under `Review → Waiting for you`. If approval succeeded but applying a draft failed, choose `Apply` to finish it.
+Turn on `Auto-approve` in AI Studio to apply eligible changes from both Studio and AI Agent without a second approval. The Studio API accepts `approvalMode: "auto"`. The server checks `ai.applyChanges` and the permissions for each change. The text beside the create button tells you what happens on submission. The `Results` badge counts only changes waiting for your decision. Open `Results → Waiting for you` to see them. If approval succeeded but applying a draft failed, choose `Apply` to finish it.
 
-To inspect a completed change, open `AI Studio → Review → Applied`. Choose `All` to include rejected and undone changes. You can use `Undo` if you have permission, the server saved the information needed to reverse the change, and later edits do not conflict.
+To inspect a completed change, open `AI Studio → Results → Applied`. Choose `Open scene` when available to view the scene without activating it. Choose `All` to include rejected and undone changes. You can use `Undo` if you have permission, the server saved the information needed to reverse the change, and later edits do not conflict.
 
 Signing back in after a change takes effect does not resubmit the prompt. In `Activity and privacy`, `Run again` repeats the whole request and uses manual approval if any changes already took effect. `Try again` retries just the failed step. It can apply a new result automatically if the original author chose Auto, still has it enabled and still has permission. Combat commands require a live turn and cannot be retried here.
 

@@ -6,7 +6,7 @@ Use this guide to take a new campaign from account setup to a playable table. Ch
 
 Choose the access path you have:
 
-- **A server already exists:** open the web address supplied by its administrator. Use **Login** with your account or follow a GM invitation. **Register** appears only when that server allows public registration.
+- **A server already exists:** open the web address supplied by its administrator. Use **Login** with your account or **Join a game** with a GM invitation. For public registration, choose **New account**, enter your details and select **Register**.
 - **You have a desktop installer/build:** install and launch the supplied OpenTabletop desktop app. It starts its local server and opens the table. See [Desktop Hosting](../deployment/desktop-hosting.md) and the [desktop release/build instructions](../../README.md#desktop-releases) for packaging details; this guide does not assume a published installer is available.
 - **You are setting up the server yourself:** complete [Self-Hosting](../deployment/self-hosting.md), then return here. Contributors running from source can use the separate [Development instructions](../../README.md#development).
 
@@ -24,7 +24,11 @@ On a completely new installation, Thistlewick the setup wizard walks you through
 
 You can close the wizard after step 3. To open it again, search for **Setup wizard** with **Find tools**.
 
-If the installation already has accounts, use **Login**, **Register** when available, or your GM invitation. Registering an account does not by itself create a campaign. Verify your name and email under **Manage → Account**. Select an existing campaign from the campaign selector, or create one:
+On a server with accounts, choose **Start a campaign** when available, then sign in or use **New account** if registration is open. You can also sign in directly and open **Manage**. Registering alone leaves your campaign list unchanged.
+
+After either ending of the solo adventure, eligible hosts can choose **Run this with friends**. **Continue to setup** ends the solo run in this tab. After you sign in, setup opens with **Play Ember Vault** selected for a fresh, private campaign. Your solo rolls and edits stay local. To keep an edited map, download it from **Manage → Campaign** before leaving the demo. If the browser already has a setup draft, choose whether to keep it or discard it before starting fresh.
+
+To finish setup, follow these steps.
 
 1. Open **Manage → Campaign → New campaign**.
 2. In **Campaign**, choose **Blank campaign** or **Play Ember Vault** under **Starting adventure**. Ember Vault uses D&D 5.5e SRD and suggests a name. Set the campaign name and visibility, then select **Next: Scene & map**.

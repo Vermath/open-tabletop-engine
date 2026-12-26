@@ -70,7 +70,7 @@ for (const storage of ["default", "temporary"]) {
           await gm.getByRole("button", { name: "Close my notes" }).click();
           await gm.getByRole("button", { name: "Manage", exact: true }).click();
           await gm.getByRole("button", { name: /^People\b/ }).click();
-          await gm.getByText("Join with an invite token", { exact: true }).click();
+          await gm.getByText("Join a game", { exact: true }).click();
           await expect(gm.getByRole("button", { name: "Join", exact: true })).toHaveAccessibleDescription(/Accepting an invitation clears temporary notes.*My notes/);
         } else await expect(notes).toContainText("Autosaves on this device");
         await editor.fill(clue);

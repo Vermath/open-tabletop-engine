@@ -105,7 +105,7 @@ Unsent session plans, date proposals and partial replies save on this device for
 
 **Withdraw shared dates** clears options and replies while keeping the GM’s saved plan. To reschedule, withdraw first, then share new times. Starting or deleting the session also retires its shared dates. During play, the live session banner takes over until the GM completes it.
 
-Before play, use [Check table](./session-check.md) to preview the starting map through each player’s eyes and review pieces, lighting and art. After play, use [Session highlights](./session-highlights.md) to review the timeline, write a recap and replay it from the journal.
+Before play, use [Check table](./session-check.md) to preview the starting map through each player’s eyes and review pieces, lighting and art. During play, [run the session](./run-session.md) beside the map. After play, use [Session highlights](./session-highlights.md) to review the timeline, write a recap and replay it from the journal.
 
 ## Privacy and storage
 

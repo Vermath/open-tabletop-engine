@@ -2,7 +2,7 @@
 
 Choose an empty slot below the live map, select a shortcut type and pin it. Long action and item lists include a name filter. To change an occupied slot, use **Edit hotbar**, choose its number, then replace or clear the shortcut.
 
-On phones, tap **Slots** beside the map tools and swipe the slots sideways. The page selector and edit button stay in view. Tap **Map** or press **Escape** on a slot to bring the map tools back.
+On phones, tap **Actions** beside the map tools for the current character’s ready rolls. Once you pin a shortcut, tap **Slots** to switch pages, including during your turn. Swipe sideways or tap the right arrow to see more. The arrow returns to the beginning after the last group. Tap **Map** or press **Escape** on a shortcut to bring the map tools back.
 
 | Page | Switch with | Example setup |
 | --- | --- | --- |

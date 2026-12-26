@@ -125,7 +125,7 @@ test("a player can switch hotbar pages, review bag actions and draft without sen
     await page.setViewportSize({ width: 375, height: 770 });
     const show = page.getByRole("button", { name: "Show scene", exact: true });
     if (await show.isVisible()) await show.click();
-    const slots = bar.getByRole("button", { name: /^(Act with|Show hotbar slots)/ });
+    const slots = bar.getByRole("button", { name: /^(Actions for|Show hotbar slots)/ });
     const tools = page.getByRole("group", { name: "Map tools", exact: true });
     await expect(slots).toBeInViewport({ ratio: 1 });
     await expect(current).toBeHidden();
@@ -176,7 +176,7 @@ test("map tools and personal slots stay reachable as a signed-in GM rotates the 
   await page.evaluate(() => document.fonts.ready);
   const tools = page.getByRole("group", { name: "Map tools", exact: true });
   const bar = page.getByRole("group", { name: "Personal action hotbar" });
-  const slots = bar.getByRole("button", { name: /^(Act with|Show hotbar slots)/ });
+  const slots = bar.getByRole("button", { name: /^(Actions for|Show hotbar slots)/ });
   const back = bar.getByRole("button", { name: "Show map tools" });
   const show = page.getByRole("button", { name: "Show scene", exact: true });
   const inspect = page.getByRole("button", { name: "Show inspector", exact: true });

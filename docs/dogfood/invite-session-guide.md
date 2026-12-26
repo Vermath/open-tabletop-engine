@@ -21,17 +21,17 @@ As campaign GM, you can replace a lost link without workspace admin access. In *
 
 In the desktop app, create the campaign invitation first. Under **Desktop Host**, select **Share**, wait for **Connected**, then use **Copy** for the public table link. The desktop sharing link can include the invitation that was selected when sharing started. Keep the desktop app running and internet sharing active while remote players are using the table.
 
-For additional players, create a new invitation for each person. If the copied desktop link contains an earlier person's invite, share the public table address and the new **Invite token** separately; the player can use **Have an invite token?** on the sign-in screen. Do not send a local desktop address to a remote player. If sharing reports an error, resolve it with the host before expecting the invite to open. See [Desktop Hosting](../deployment/desktop-hosting.md) for host setup.
+For additional players, create a new invitation for each person. If the copied desktop link contains an earlier person's invite, share the public table address and the new **Invite token** separately. The player can use **Join a game** on the sign-in screen. Do not send a local desktop address to a remote player. If sharing reports an error, resolve it with the host before expecting the invite to open. See [Desktop Hosting](../deployment/desktop-hosting.md) for host setup.
 
 ## Player: accept your invitation
 
-1. Open the link your GM sent. The **Accept Invite** form uses the invitation from the link. If you received a table address and token separately, open the address, choose **Have an invite token?**, and paste the token into **Invite Token**.
-2. Enter the email used for your invitation. An email-restricted invite cannot be accepted with a different address.
-3. If this is a new account on that server, enter your name and choose a password of at least eight characters. If you already have an account there, use its existing password; the name field is for new accounts.
+1. Open the link your GM sent, or choose **Join a game** and paste it into **Invite link or code**. You can also paste a code that begins with `oti_`. A link must match the server and table you opened. For a link to a different table, verify the address with your GM and open that link directly.
+2. Check the game and role in **Invitation details**. Choose **New account** or **Existing account** for this server. You can switch between them without losing the invitation or your email.
+3. Enter the email used for your invitation. For a new account, add an optional display name and choose a password of at least eight characters. For an existing account, use your current password.
 4. Choose **Accept Invite**. If prompted, enter your MFA code or recovery code and try again.
 5. Confirm the campaign opens. Under **Manage → Account**, check your name and email, then return to **Live**. Keep the table address for next time.
 
-If a different account is already open, use **Manage → Account → Logout**, then open the invitation again. GMs who already have access to **Manage → People** can also expand **Join with an invite token** and use its **Join** form.
+If a different account is already open, use **Manage → Account → Logout**, then open the invitation again. GMs who already have access to **Manage → People** can also expand **Join a game** and use its **Join** form.
 
 An expired, revoked, or invalid invitation needs a new link from the GM. If the invitation says it has already been accepted, use **Login** with the account that accepted it and select the campaign. Accepting an invitation is a one-time step.
 

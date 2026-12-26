@@ -23,7 +23,7 @@ test("a new visitor can sign in, review an invite or recover an account before d
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({ path: info.outputPath("welcome.png") });
   }
-  await page.getByRole("button", { name: "Have an invite token?" }).click();
+  await page.getByRole("button", { name: "Join a game" }).click();
   await expect(page.getByRole("heading", { name: "Accept Invite" })).toBeVisible();
   await page.getByRole("button", { name: "Use sign in instead" }).click();
   await page.getByRole("button", { name: "Forgot password?" }).click();

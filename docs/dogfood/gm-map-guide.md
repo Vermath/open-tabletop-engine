@@ -6,6 +6,8 @@ Start as GM with an active scene, [an invited player](first-run-gm-guide.md#invi
 
 ## Prepare the floors
 
+Switching to **Prep** keeps the current scene live. If you see **Live to players** beside its name, choose **Work on a copy** to duplicate the scene and work privately. The new scene says **Draft preview**. Only activate it when you want the players to see it.
+
 1. Use **Manage → Scenes → New scene** twice. Name the floors **Gatehouse** and **Cistern**. Choose **Player visibility → Dynamic lighting**, leave **Activate for players** unchecked and select **Add Scene**.
 2. Use blank grids or [align](grid-alignment.md) your [still or animated maps](living-maps.md). Keep secrets out of shared artwork. Leave **Pin audience** set to **GM only** for secret locations. Readers of a linked entry can see a shared pin through fog on their own maps. To speed up prep, [trace walls](map-tracing.md), [import Universal VTT](../api/universal-vtt.md) or [generate a dungeon](dungeon-builder.md).
 3. In **Prep**, select **Gatehouse** and open [Walls & lights](walls-and-lights.md). Draw a **Room**, cut a **Door** into a wall and add **More → Window** beside it. Set the door’s **Player access** to [Nearby players](interactive-doors.md). Place a **Light** inside and another outside. Choose **Save map edits**. Light the cistern landing too.
@@ -23,7 +25,7 @@ Start as GM with an active scene, [an invited player](first-run-gm-guide.md#invi
 
 1. In **Prep → Sessions → Plan session**, enter a title, tick both floors under **Linked scenes** and **Save**. In **Check table**, pick **Gatehouse** and the player. This previews an inactive map privately. Use **Open map** to fix **Movement locked** or **No sight source**, then **Run again**.
 2. Select **Gatehouse** under **Activate on start** and choose **Start session**. In **Soundboard → Map**, choose [Play map ambience](soundboard.md#place-a-sound-on-the-map).
-3. Open **More → Preview player view** and select the player under **View as**. Check the window, door and any [roof](scene-foreground.md) or [fog](map-memory.md). This preview is read-only. Choose **Exit player view**. Have the player [move](movement-planner.md) beside the door, open it and listen for louder water.
+3. Choose **Live to players** beside the scene name, or search **Find tools** for “player preview”. Select the player under **View as**. Check the window, door and any [roof](scene-foreground.md) or [fog](map-memory.md). This preview is read-only. Choose **Exit player view** to return to the same GM selection. Have the player [move](movement-planner.md) beside the door, open it and listen for louder water.
 4. For solo scouting, the player centres the scout on the entrance and chooses **Take Spiral stair**. For a group crossing, use **Levels → Move party** on the active floor, select the whole party and check **Switch the active table**. Avoid duplicate characters downstairs.
 5. Finish crossing before combat. In **Live Table → Combat → Plan encounter**, select the party, add threats and choose **Place & review combat**. Check initiative before starting the fight.
 

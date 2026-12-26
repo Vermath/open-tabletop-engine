@@ -63,6 +63,33 @@ test("asking the agent while signed out leads to OpenAI and then answers by itse
   expect(server.actions.map((action) => [action.path, action.body.prompt])).toEqual(Array(3).fill(["threads", "Who guards the gate?"]));
 });
 
+test("an Agent retry after sign-in honors a switch back to manual approval", async ({ page }) => {
+  const server = await signedOutServer(page, true);
+  let release = () => {};
+  const waiting = new Promise<void>((resolve) => { release = resolve; });
+  await page.route(/\/ai\/threads$/, async (route) => { await waiting; await route.fallback(); });
+  await tableSeat(page, "gm");
+  await page.getByRole("button", { name: "Tools", exact: true }).tap();
+  await page.getByRole("button", { name: "AI Agent", exact: true }).tap();
+  const agent = page.getByRole("complementary", { name: "AI Agent" });
+  const mode = agent.getByRole("combobox", { name: "AI Agent approval mode" });
+  try {
+    await mode.selectOption("auto");
+    await agent.getByLabel("AI Agent prompt").fill("Who guards the gate?");
+    const sent = page.waitForRequest(/\/ai\/threads$/);
+    await agent.getByRole("button", { name: "Send", exact: true }).tap();
+    await sent;
+    await mode.selectOption("manual");
+    release();
+    await expect(signIn(page)).toContainText("ABCD-0001");
+    server.signedIn = true;
+    await expect(agent).toContainText("The gate is guarded.", { timeout: 10_000 });
+    expect(server.actions.map(({ body }) => body.approvalMode)).toEqual(["auto", "manual"]);
+  } finally {
+    release();
+  }
+});
+
 test("an AI Studio action leads to the same sign-in, and closing it drops the action", async ({ page }) => {
   const server = await signedOutServer(page, true);
   await tableSeat(page, "gm");
