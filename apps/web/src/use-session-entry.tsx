@@ -60,7 +60,6 @@ export function useSessionEntry() {
   const [joinFormOpen, setJoinFormOpen] = useState(() => Boolean(initialInviteToken()));
   const [inviteDrawerOpen, setInviteDrawerOpen] = useState(false);
   const [joinMode, setJoinMode] = useState<"existing" | "new" | { userId: string }>();
-  const [joiningWithSso, setJoiningWithSso] = useState(false);
   const [hostSetup, setHostSetup] = useState<HostSetup>();
   const entryTitle = useRef<HTMLHeadingElement>(null);
   const focusEntry = useRef(false);
@@ -96,7 +95,7 @@ export function useSessionEntry() {
   const activeInvite = showInvite && !resetMode && !bootstrapRequired;
   const invitation = useInvitePreview(activeInvite ? joinToken : "");
   const preview = invitation.current?.preview;
-  const account = useInviteAccount(activeInvite && Boolean(resumeLaunch || inviteDrawerOpen || joiningWithSso), credentials.sessionTransportEpoch);
+  const account = useInviteAccount(activeInvite && Boolean(resumeLaunch || inviteDrawerOpen || ssoEnabled), credentials.sessionTransportEpoch);
   const signedIn = account.user;
   const staleChoice = typeof joinMode === "object" && signedIn?.id !== joinMode.userId;
   const missingCredentials = typeof joinMode === "string" &&
@@ -117,7 +116,6 @@ export function useSessionEntry() {
     setJoinFormOpen(false);
     setInviteDrawerOpen(false);
     setJoinMode(undefined);
-    setJoiningWithSso(false);
     setJoinEmail("");
     setJoinName("");
     clearInviteSecrets();
@@ -472,7 +470,6 @@ export function useSessionEntry() {
         <div className="account-summary">
           <a href={apiBase + "/api/v1/auth/oidc/start?returnTo=" + encodeURIComponent(window.location.origin + tableRoot)}
             target="_blank" rel="noreferrer noopener" onClick={() => {
-              setJoiningWithSso(true);
               clearInviteSecrets();
               setJoinMode(undefined);
               setAuthStatus("");

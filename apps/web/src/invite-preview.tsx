@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { loadInvitePreview, readBrowserAccount, type InvitePreviewInfo } from "./api.js";
+import { getSessionToken, loadInvitePreview, readBrowserAccount, type InvitePreviewInfo } from "./api.js";
 import { t } from "./i18n.js";
 import { tableStorageKey } from "./table-path.js";
 const inviteRoleLabels = { owner: "Owner", gm: "GM", assistant_gm: "Assistant GM", player: "Player", observer: "Observer", plugin: "Plugin", ai_assistant: "AI Assistant" };
@@ -54,6 +54,7 @@ export function useInviteAccount(enabled: boolean, epoch: number) {
   useEffect(() => {
     if (!enabled) {
       setUser(undefined);
+      setRevision(0);
       return;
     }
     let load: AbortController | undefined;
@@ -67,9 +68,15 @@ export function useInviteAccount(enabled: boolean, epoch: number) {
       );
     }
     function accountChanged(event: StorageEvent) {
-      if (!event.key || event.key === tableStorageKey("otte:userId")) refresh();
+      const transport = event.key === tableStorageKey("otte:sessionTransport");
+      if (!event.key || (transport && !event.newValue)) {
+        load?.abort();
+        setUser(undefined);
+      } else if (transport || event.key === tableStorageKey("otte:userId")) refresh();
     }
-    refresh();
+    // A tab that logged out ignores stored hints. After a rejected choice,
+    // verify the cookie directly even if another tab completed sign-in.
+    if (revision || getSessionToken()) refresh();
     window.addEventListener("focus", refresh);
     window.addEventListener("storage", accountChanged);
     return () => {
@@ -78,7 +85,13 @@ export function useInviteAccount(enabled: boolean, epoch: number) {
       window.removeEventListener("storage", accountChanged);
     };
   }, [enabled, epoch, revision]);
-  return { user: enabled ? user : undefined, refresh: () => setRevision(count => count + 1) };
+  return {
+    user: enabled ? user : undefined,
+    refresh() {
+      setUser(undefined);
+      setRevision(count => count + 1);
+    },
+  };
 }
 
 export function InvitePreview({ current }: { current?: InvitePreviewState }) {

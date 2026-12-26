@@ -204,80 +204,117 @@ test("a signed-in player can dismiss a link, use its code from Account and accep
   }
 });
 
-test("a passwordless player keeps the invite through SSO and a changed session cannot accept it for someone else", async ({ page, browser }) => {
-  test.setTimeout(90_000);
-  const host = await browser.newPage();
-  const name = "Moon Door " + randomUUID().slice(0, 8);
-  const game = await temporaryCampaign(host, name, "dnd-5e-srd");
-  try {
-    const invite = await playerInvite(host, game);
-    const writes = watchWrites(page);
-    await page.route("**/api/v1/auth/oidc/config", route => route.fulfill({ json: { enabled: true } }));
-    let start: URL | undefined;
-    let referer: string | undefined;
-    const signIn = async (seat: "player" | "gm") => {
-      const response = await page.request.post(tableApi + "/auth/login", { data: { email: seat + "@example.test" } });
-      await expect(response).toBeOK();
-      return (await response.json()).user.id as string;
-    };
-    // Stand in only for the provider redirect. Both tabs share a real cookie,
-    // and the table must verify it before displaying a choice or accepting.
-    await page.context().route("**/api/v1/auth/oidc/start?*", async route => {
-      start = new URL(route.request().url());
-      referer = route.request().headers().referer;
-      const id = await signIn("player");
-      const location = start.searchParams.get("returnTo") + "#ssoToken=otte-cookie-session&ssoUserId=" + id;
-      // WebKit does not support a synthetic 302 in route.fulfill.
-      await route.fulfill({ contentType: "text/html", body: `<!doctype html><meta http-equiv="refresh" content="0;url=${location}">` });
-    });
-    await page.goto("/join?invite=" + invite.token);
-    const preview = page.getByRole("region", { name: "Invitation details" });
-    const submit = page.getByRole("button", { name: "Accept Invite" });
-    const current = page.getByRole("button", { name: "Use player@example.test", exact: true });
-    await expect(preview).toContainText(name);
-    const tab = page.context().waitForEvent("page");
-    await page.getByRole("link", { name: "Sign in with SSO in a new tab" }).click();
-    const callback = await tab;
-    await expect(callback.getByLabel("Current campaign", { exact: true })).toBeVisible({ timeout: 20_000 });
-    await callback.close();
-    await page.bringToFront();
-    expect(start?.searchParams.get("returnTo")).toBe(new URL("/", page.url()).href);
-    expect(start?.href).not.toContain(invite.token);
-    expect(referer).toBeFalsy();
-    await expect(preview).toContainText(name);
-    await expect(current).toHaveAttribute("aria-pressed", "false");
-    await expect(submit).toBeDisabled();
-    expect(writes.filter(path => path.endsWith("/invites/accept"))).toEqual([]);
-    await current.click();
-    await expect(page.getByLabel("Join password")).toHaveCount(0);
-    await expect(submit).toBeEnabled();
-    const playerId = await page.evaluate(() => localStorage.getItem("otte:userId"));
-    expect(playerId).toBeTruthy();
-    // Replace only the cookie, leaving this page and the visible choice intact.
-    await signIn("gm");
-    const rejected = page.waitForResponse(response => response.url().endsWith("/invites/accept"));
-    await submit.click();
-    expect((await rejected).status()).toBe(401);
-    await expect(page.getByRole("status").filter({ hasText: "Your session changed" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Use gm@example.test", exact: true })).toHaveAttribute("aria-pressed", "false");
-    await expect(submit).toBeDisabled();
-    await signIn("player");
-    await page.reload();
-    await expect(preview).toContainText(name);
-    await current.click();
-    const accepted = page.waitForResponse(response => response.url().endsWith("/invites/accept"));
-    await submit.click();
-    const response = await accepted;
-    expect(response.ok()).toBe(true);
-    expect(response.request().postDataJSON()).toEqual({
-      token: invite.token, expectedUpdatedAt: invite.invite.updatedAt, expectedUserId: playerId
-    });
-    await expectCurrentCampaign(page, name);
-    expect(page.url()).not.toContain("invite=");
-  } finally {
-    await game.remove();
-    await host.close();
-  }
+test.describe("SSO invitations", () => {
+  // Keep the fixture's OIDC configuration and redirects visible to Playwright
+  // after reload. WebKit can otherwise route them through the service worker.
+  test.use({ serviceWorkers: "block" });
+
+  test("a passwordless player keeps the invite through SSO and a changed session cannot accept it for someone else", async ({ page, browser }) => {
+    test.setTimeout(90_000);
+    const host = await browser.newPage();
+    const name = "Moon Door " + randomUUID().slice(0, 8);
+    const game = await temporaryCampaign(host, name, "dnd-5e-srd");
+    try {
+      const invite = await playerInvite(host, game);
+      const writes = watchWrites(page);
+      await page.route("**/api/v1/auth/oidc/config", route => route.fulfill({ json: { enabled: true } }));
+      let start: URL | undefined;
+      let referer: string | undefined;
+      const signIn = async (seat: "player" | "gm") => {
+        const response = await page.request.post(tableApi + "/auth/login", { data: { email: seat + "@example.test" } });
+        await expect(response).toBeOK();
+        return (await response.json()).user.id as string;
+      };
+      const signOut = async (tab: Page) => {
+        await tab.bringToFront();
+        await tab.getByRole("group", { name: "Workspace mode" }).getByRole("button", { name: "Account" }).click();
+        await tab.getByRole("button", { name: "Logout", exact: true }).click();
+        await expect(tab.getByLabel("Login email")).toBeVisible();
+      };
+      // Stand in only for the provider redirect. Both tabs share a real cookie,
+      // and the table must verify it before displaying a choice or accepting.
+      await page.context().route("**/api/v1/auth/oidc/start?*", async route => {
+        start = new URL(route.request().url());
+        referer = route.request().headers().referer;
+        const id = await signIn("player");
+        const location = start.searchParams.get("returnTo") + "#ssoToken=otte-cookie-session&ssoUserId=" + id;
+        // WebKit does not support a synthetic 302 in route.fulfill.
+        await route.fulfill({ contentType: "text/html", body: `<!doctype html><meta http-equiv="refresh" content="0;url=${location}">` });
+      });
+      await page.goto("/join?invite=" + invite.token);
+      const preview = page.getByRole("region", { name: "Invitation details" });
+      const submit = page.getByRole("button", { name: "Accept Invite" });
+      const current = page.getByRole("button", { name: "Use player@example.test", exact: true });
+      await expect(preview).toContainText(name);
+      const link = page.getByRole("link", { name: "Sign in with SSO in a new tab" });
+      const tab = page.context().waitForEvent("page");
+      await link.click();
+      const callback = await tab;
+      await expect(callback.getByLabel("Current campaign", { exact: true })).toBeVisible({ timeout: 20_000 });
+      await page.bringToFront();
+      expect(start?.searchParams.get("returnTo")).toBe(new URL("/", page.url()).href);
+      expect(start?.href).not.toContain(invite.token);
+      expect(referer).toBeFalsy();
+      await expect(preview).toContainText(name);
+      await expect(current).toHaveAttribute("aria-pressed", "false");
+      await expect(submit).toBeDisabled();
+      expect(writes.filter(path => path.endsWith("/invites/accept"))).toEqual([]);
+      await current.click();
+      await expect(page.getByLabel("Join password")).toHaveCount(0);
+      await expect(submit).toBeEnabled();
+      const playerId = await page.evaluate(() => localStorage.getItem("otte:userId"));
+      expect(playerId).toBeTruthy();
+      // Logging out leaves the user ID hint in place. Remove the stale choice
+      // without requiring focus to return to the invitation.
+      await signOut(callback);
+      await expect(current).toHaveCount(0);
+      await expect(submit).toBeDisabled();
+      await callback.close();
+
+      // Log out in the original tab too. It no longer trusts stored session
+      // hints, so a later 401 must recheck the cookie directly.
+      await signIn("player");
+      await page.goto("/#ssoToken=otte-cookie-session");
+      await signOut(page);
+      await page.getByRole("button", { name: "Join a game" }).click();
+      await page.getByRole("textbox", { name: "Invite link or code" }).fill(invite.token);
+      await expect(link).toBeVisible();
+      // Native "open link in new tab" bypasses React's click handler.
+      const nextTab = await page.context().newPage();
+      await nextTab.goto(await link.evaluate(anchor => (anchor as HTMLAnchorElement).href));
+      await expect(nextTab.getByLabel("Current campaign", { exact: true })).toBeVisible({ timeout: 20_000 });
+      await nextTab.close();
+      await page.bringToFront();
+      await expect(current).toHaveAttribute("aria-pressed", "false");
+      await current.click();
+      await expect(submit).toBeEnabled();
+      // Replace only the cookie, leaving this page and the visible choice intact.
+      await signIn("gm");
+      const rejected = page.waitForResponse(response => response.url().endsWith("/invites/accept"));
+      await submit.click();
+      expect((await rejected).status()).toBe(401);
+      await expect(page.getByRole("status").filter({ hasText: "Your session changed" })).toBeVisible();
+      await expect(current).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Use gm@example.test", exact: true })).toHaveAttribute("aria-pressed", "false");
+      await expect(submit).toBeDisabled();
+      await signIn("player");
+      await page.goto("/join?invite=" + invite.token);
+      await expect(preview).toContainText(name);
+      await current.click();
+      const accepted = page.waitForResponse(response => response.url().endsWith("/invites/accept"));
+      await submit.click();
+      const response = await accepted;
+      expect(response.ok()).toBe(true);
+      expect(response.request().postDataJSON()).toEqual({
+        token: invite.token, expectedUpdatedAt: invite.invite.updatedAt, expectedUserId: playerId
+      });
+      await expectCurrentCampaign(page, name);
+      expect(page.url()).not.toContain("invite=");
+    } finally {
+      await game.remove();
+      await host.close();
+    }
+  });
 });
 
 test("leaving a host sign-in clears the pending attempt and a late challenge cannot leak into joining", async ({ page }) => {
