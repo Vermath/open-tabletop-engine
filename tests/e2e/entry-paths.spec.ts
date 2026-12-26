@@ -204,12 +204,12 @@ test("a signed-in player can dismiss a link, use its code from Account and accep
   }
 });
 
-test.describe("SSO invitations", () => {
-  // Keep the fixture's OIDC configuration and redirects visible to Playwright
-  // after reload. WebKit can otherwise route them through the service worker.
-  test.use({ serviceWorkers: "block" });
+// WebKit's installed worker can bypass page.route. Block it only for tests
+// that supply their own sign-in, recovery or invitation responses.
+const routedTest = test.extend({ serviceWorkers: "block" });
 
-  test("a passwordless player keeps the invite through SSO and a changed session cannot accept it for someone else", async ({ page, browser }) => {
+routedTest.describe("SSO invitations", () => {
+  routedTest("a passwordless player keeps the invite through SSO and a changed session cannot accept it for someone else", async ({ page, browser }) => {
     test.setTimeout(90_000);
     const host = await browser.newPage();
     const name = "Moon Door " + randomUUID().slice(0, 8);
@@ -317,7 +317,7 @@ test.describe("SSO invitations", () => {
   });
 });
 
-test("leaving a host sign-in clears the pending attempt and a late challenge cannot leak into joining", async ({ page }) => {
+routedTest("leaving a host sign-in clears the pending attempt and a late challenge cannot leak into joining", async ({ page }) => {
   let count = 0;
   let release!: () => void;
   const pending = new Promise<void>(resolve => { release = resolve; });
@@ -345,7 +345,7 @@ test("leaving a host sign-in clears the pending attempt and a late challenge can
   expect(count).toBe(1);
 });
 
-test("changing the host account clears its recovery code before another login", async ({ page }) => {
+routedTest("changing the host account clears its recovery code before another login", async ({ page }) => {
   const logins: { email: string; recoveryCode?: string }[] = [];
   await page.route("**/api/v1/auth/login", async route => {
     logins.push(route.request().postDataJSON());
@@ -364,7 +364,7 @@ test("changing the host account clears its recovery code before another login", 
   await expect(mfa).toHaveValue("");
 });
 
-test("canceling account recovery drops late reset credentials, reset messages and SSO errors", async ({ page }) => {
+routedTest("canceling account recovery drops late reset credentials, reset messages and SSO errors", async ({ page }) => {
   const writes = watchWrites(page);
   let release!: () => void;
   const pending = new Promise<void>(resolve => { release = resolve; });
@@ -415,7 +415,7 @@ test("canceling account recovery drops late reset credentials, reset messages an
   expect(writes).not.toContain("/api/v1/auth/session/upgrade-cookie");
 });
 
-test("invite credentials wait for a pending preview, including after a network error", async ({ page }) => {
+routedTest("invite credentials wait for a pending preview, including after a network error", async ({ page }) => {
   const writes = watchWrites(page);
   let attempts = 0;
   await page.route("**/api/v1/invites/preview?*", async route => {
@@ -438,7 +438,7 @@ test("invite credentials wait for a pending preview, including after a network e
   expect(attempts).toBe(2);
 });
 
-test("MFA belongs to the returning account and an expired preview prevents credential submission", async ({ page }) => {
+routedTest("MFA belongs to the returning account and an expired preview prevents credential submission", async ({ page }) => {
   const attempts: { accountMode: string; mfaCode?: string }[] = [];
   await page.route("**/api/v1/invites/preview?*", async route => {
     const expired = route.request().url().endsWith("oti_expired");
@@ -482,7 +482,7 @@ test("MFA belongs to the returning account and an expired preview prevents crede
   expect(attempts).toHaveLength(2);
 });
 
-test("an invite-only server keeps joining available without offering public registration or hosting", async ({ page }) => {
+routedTest("an invite-only server keeps joining available without offering public registration or hosting", async ({ page }) => {
   await page.route("**/api/v1/auth/bootstrap", async route => {
     const response = await route.fetch();
     await route.fulfill({ response, json: { ...await response.json(), publicRegistration: false } });
