@@ -11,6 +11,7 @@ import type { CampaignSessionInfo } from "./api.js";
 
 const noop = vi.fn();
 const refreshNoop = vi.fn(async () => undefined);
+const memoryDecisions = { decidingIds: new Set<string>(), beginDecision: () => undefined };
 
 describe("feature-surface states and permissions", () => {
   it("renders World Atlas loading and empty states without mutation controls for readers", () => {
@@ -76,7 +77,7 @@ describe("feature-surface states and permissions", () => {
 
   it("renders empty canon and session views without GM-only controls", () => {
     const memory = renderToStaticMarkup(
-      <CampaignMemoryPanel campaignId="camp-1" campaignUpdatedAt="2026-07-17T00:00:00.000Z" facts={[]} canCreate={false} canReview={false} onFactsChange={noop} onExtract={noop} onStatus={noop} />
+      <CampaignMemoryPanel campaignId="camp-1" campaignUpdatedAt="2026-07-17T00:00:00.000Z" facts={[]} canCreate={false} canReview={false} {...memoryDecisions} onFactsChange={noop} onExtract={noop} onStatus={noop} />
     );
     const sessions = renderToStaticMarkup(
       <SessionDeskPanel campaignId="camp-1" sessions={[]} scenes={[]} encounters={[]} canManage={false} canStart={false} onSessionsChange={noop} onSceneActivated={noop} onStatus={noop} />
@@ -89,7 +90,7 @@ describe("feature-surface states and permissions", () => {
   });
 
   it("labels memory extraction without promising a review step", async () => {
-    const memory = <CampaignMemoryPanel campaignId="camp-1" campaignUpdatedAt="" facts={[]} canCreate canReview onFactsChange={noop} onExtract={noop} onStatus={noop} />;
+    const memory = <CampaignMemoryPanel campaignId="camp-1" campaignUpdatedAt="" facts={[]} canCreate canReview {...memoryDecisions} onFactsChange={noop} onExtract={noop} onStatus={noop} />;
     expect(renderToStaticMarkup(memory)).toContain("Extract Memory");
     try {
       await loadLocale("es");

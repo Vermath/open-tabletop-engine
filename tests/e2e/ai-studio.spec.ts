@@ -535,6 +535,102 @@ async function draftWithoutUpdates(page: Page, campaign: { live: string; id: str
   return draft;
 }
 
+test("Prep preserves a memory edit when a save fails and retries the same draft", async ({ page }) => {
+  const name = "Memory draft " + randomUUID().slice(0, 8);
+  const campaign = await temporaryCampaign(page, name, "dnd-5e-srd");
+  try {
+    const { panel } = await draftWithoutUpdates(page, campaign, name, "Create a prep proposal and save a memory.");
+    await panel.getByRole("button", { name: "Close AI Agent" }).click();
+    await page.getByRole("button", { name: "Prep", exact: true }).click();
+    await selectInspectorPanel(page, "Canon");
+    const card = page.getByRole("region", { name: "Campaign Memory" }).getByRole("listitem");
+    await card.getByRole("button", { name: "Edit", exact: true }).click();
+    const text = card.getByLabel("Memory fact");
+    const save = card.getByRole("button", { name: "Save candidate" });
+    const draft = "The bridge is made of obsidian.";
+    await text.fill(draft);
+    const attempts: string[] = [];
+    await page.route(/\/ai\/memory\/[^/?]+$/, async (route) => {
+      if (route.request().method() !== "PATCH") return route.continue();
+      attempts.push(route.request().headers()["idempotency-key"]!);
+      if (attempts.length === 1) return route.fulfill({ status: 503, json: { message: "Please retry" } });
+      return route.continue();
+    });
+    await save.click();
+    await expect.poll(() => attempts.length).toBe(1);
+    await expect(save).toBeEnabled();
+    await expect(text).toHaveValue(draft);
+    await save.click();
+    await expect(text).toHaveCount(0);
+    await expect(card.getByText(draft)).toBeVisible();
+    expect(attempts[0]).toBeTruthy();
+    expect(attempts).toEqual([attempts[0], attempts[0]]);
+  } finally {
+    await campaign.remove();
+  }
+});
+
+test("Studio and Prep share a memory decision until it succeeds or fails", async ({ page }) => {
+  const name = "Shared memory " + randomUUID().slice(0, 8);
+  const campaign = await temporaryCampaign(page, name, "dnd-5e-srd");
+  let releaseStudio = () => {};
+  let releasePrep = () => {};
+  const fromStudio = new Promise<void>((resolve) => { releaseStudio = resolve; });
+  const fromPrep = new Promise<void>((resolve) => { releasePrep = resolve; });
+  try {
+    const { panel } = await draftWithoutUpdates(page, campaign, name, "Create a prep proposal and save a memory.");
+    await panel.getByRole("button", { name: "Close AI Agent" }).click();
+    const writes: string[] = [];
+    await page.route(/\/ai\/memory\/[^/?]+(\/(approve|reject)|\?.*)?$/, async (route) => {
+      const method = route.request().method();
+      if (!["POST", "DELETE", "PATCH"].includes(method)) return route.continue();
+      writes.push(method + " " + new URL(route.request().url()).pathname.split("/").pop());
+      if (writes.length === 1) {
+        await fromStudio;
+        return route.fulfill({ status: 503, json: { message: "Please retry" } });
+      }
+      await fromPrep;
+      return route.continue();
+    });
+
+    const studio = page.getByRole("button", { name: "AI Studio", exact: true });
+    const tab = page.getByRole("navigation", { name: "AI Studio pages" }).getByRole("button", { name: /^Memory\b/ });
+    const memory = page.getByRole("region", { name: "What AI remembers" });
+    await studio.click();
+    await tab.click();
+    await memory.getByRole("button", { name: "Approve" }).click();
+    await expect.poll(() => writes).toEqual(["POST approve"]);
+
+    await page.getByRole("button", { name: "Prep", exact: true }).click();
+    await selectInspectorPanel(page, "Canon");
+    const prep = page.getByRole("region", { name: "Campaign Memory" });
+    const card = prep.getByRole("listitem");
+    await expect(card.getByRole("status")).toHaveText("Saving your decision…");
+    for (const action of ["Approve", "Reject", "Edit", "Delete"]) {
+      await expect(card.getByRole("button", { name: action, exact: true })).toBeDisabled();
+    }
+    releaseStudio();
+    const approve = card.getByRole("button", { name: "Approve", exact: true });
+    await expect(approve).toBeEnabled();
+    await approve.click();
+    await expect.poll(() => writes).toEqual(["POST approve", "POST approve"]);
+
+    await studio.click();
+    await expect(tab).toHaveAccessibleName("Memory");
+    await tab.click();
+    await expect(memory.getByRole("status")).toHaveText("Saving your decision…");
+    await expect(memory.getByRole("button", { name: /Approve|Delete/ })).toHaveCount(0);
+    releasePrep();
+    await expect(memory).toContainText("AI uses this");
+    await expect(memory.getByRole("button", { name: "Delete" })).toBeEnabled();
+    expect(writes).toEqual(["POST approve", "POST approve"]);
+  } finally {
+    releaseStudio();
+    releasePrep();
+    await campaign.remove();
+  }
+});
+
 test("Memory reports failed decisions and keeps approval and deletion receipts when refresh fails", async ({ page }) => {
   test.setTimeout(60_000);
   const name = "Memory receipt " + randomUUID().slice(0, 8);
