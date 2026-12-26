@@ -1,6 +1,6 @@
 import { annotationTranslationDelta, createTimestamped, normalizeAnnotationRadius, templateTargets, tokenCenter, type FogHistoryEntry, type FogMode, type Scene, type SceneAnnotation, type SceneAnnotationKind, type SceneAnnotationLayer, type VisionPoint, type VisionPointSample } from "@open-tabletop/core";
 import { Grip, Hand, X } from "lucide-react";
-import { lazy, useEffect, useLayoutEffect, useState, type RefObject } from "react";
+import { lazy, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { apiGet, type CampaignMemberInfo, type Snapshot } from "./api.js";
 import { DeferredPanel, deferredPanelImporters } from "./deferred-panels.js";
 import { useMapToolPreferences } from "./map-tool-preferences.js";
@@ -86,6 +86,12 @@ export function useSceneTools(options: SceneToolOptions) {
   const ink = canSave ? drawingStyle : { ...drawingStyle, temporary: true };
   const drawing = terrain.active ?? ink;
   const painting = annotationTool === "drawing" && !!terrain.active;
+  const terrainLauncher = useRef<HTMLButtonElement | null>(null);
+  const annotationClose = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (!annotationPanelOpen || !painting) terrainLauncher.current = null;
+    else if (terrainLauncher.current) annotationClose.current?.focus({ preventScroll: true });
+  }, [annotationPanelOpen, painting]);
   const temporary = annotationTool === "drawing" && drawing.temporary;
   const annotationGroupColor = annotationTool === "template" ? templateBrush.color : drawing.color;
   useLayoutEffect(() => {
@@ -163,8 +169,11 @@ export function useSceneTools(options: SceneToolOptions) {
     setQuietStatus(`${titleCaseLabel(layer)} annotations ${visible ? "shown" : "hidden"}`);
   }
 
-  function openTerrain() {
+  function openTerrain(launcher: HTMLButtonElement | null) {
     if (!canSave) return;
+    // Paint terrain disappears when Layers collapses. Its toggle stays mounted.
+    terrainLauncher.current = launcher;
+    if (annotationPanelOpen && painting) annotationClose.current?.focus({ preventScroll: true });
     closeCalibration();
     setFogBrushMode(null);
     setAnnotationTool("drawing");
@@ -428,7 +437,10 @@ export function useSceneTools(options: SceneToolOptions) {
               <strong>{painting ? t("Paint terrain") : temporary ? t("Party sketch") : t("Annotations")}</strong>
               <span>{painting ? t("Difficult ground") : temporary ? t("Live only") : annotationTool ? annotationToolLabel(annotationTool) + " settings" : ""}</span>
             </div>
-            <button className="icon-button" type="button" aria-label={t("Close annotation settings")} onClick={() => setAnnotationPanelOpen(false)}>
+            <button ref={annotationClose} className="icon-button" type="button" aria-label={t("Close annotation settings")} onClick={() => {
+              setAnnotationPanelOpen(false);
+              terrainLauncher.current?.focus({ preventScroll: true });
+            }}>
               <X size={15} />
             </button>
           </header>

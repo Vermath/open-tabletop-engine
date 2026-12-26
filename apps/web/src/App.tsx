@@ -117,10 +117,10 @@ import { canonicalSceneIdForWorldFilter, selectedSceneForWorldFilter, worldFilte
 import type { WorldAtlasWorld } from "./world-atlas-panel.js";
 import { handoutEventUpdate, handoutsForSeat, updateHandoutsForSeat, type HandoutLibraryUpdate } from "./handout-library-state.js";
 import { campaignSearchAnchorId, campaignSearchDestination, campaignSearchTypeHasRenderedAnchor, type CampaignSearchResult } from "./campaign-search-navigation.js";
-import { TacticalMapAids } from "./tactical-map-aids.js";
 import { fireReviewer } from "./line-of-fire/control.js";
 import {
   LazyDesktopHost,
+  LazyTacticalMapAids,
   LazySceneDelegationPanel,
   LazyEncounterBuilderDialog as EncounterBuilderDialog,
   LazyCombatPanel as CombatPanel,
@@ -392,6 +392,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const [memoryDecisions] = useState(() => new AiDecisions(setDecidingMemoryIds));
   const aiAgentAbortRef = useRef<AbortController | null>(null);
   const tableFocusToggleRef = useRef<HTMLButtonElement | null>(null);
+  const mapLayerToggleRef = useRef<HTMLButtonElement | null>(null);
   const tableFocusRestoreRef = useRef<HTMLElement | null>(null);
   const aiAgentToggleRef = useRef<HTMLButtonElement | null>(null);
   const workspaceModeButtonRefs = useRef<Partial<Record<WorkspaceMode, HTMLButtonElement | null>>>({});
@@ -3890,7 +3891,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                 <kbd aria-hidden="true">F</kbd>
               </button>
               {(!compactMap || !layersShown) && selectionStatus}
-              <button className="ghost-button map-layer-dock-toggle" type="button" aria-expanded={layersShown} aria-label={layersShown ? t("Collapse layer panel") : t("Expand layer panel")} onClick={toggleMapDock}>
+              <button ref={mapLayerToggleRef} className="ghost-button map-layer-dock-toggle" type="button" aria-expanded={layersShown} aria-label={layersShown ? t("Collapse layer panel") : t("Expand layer panel")} onClick={toggleMapDock}>
                 <Layers size={15} />
                 <span>{t("Layers")}</span>
                 {layersShown ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
@@ -3899,11 +3900,13 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                 {compactMap && selectionStatus}
                 <LiveMapLayerStack visionStore={visionStore} vision={snapshot.vision} userId={currentUserId} scene={selectedScene} tokens={snapshot.tokens} activeTokenLayer={activeTokenLayer} visibleAnnotationLayers={visibleAnnotationLayers} onSelectTokenLayer={selectTokenLayer} onToggleAnnotationLayer={setAnnotationLayerVisible}
                   showGeometry={geometry.shown} onToggleGeometry={geometry.toggle} onEditGeometry={geometry.open} />
-                {selectedScene && <TacticalMapAids key={`tactical:${selectedScene.id}`} scene={selectedScene} tokens={snapshot.tokens}
-                  reviewer={reviewer} selected={selectedToken?.id}
-                  canManage={hasPermission("scene.update")} canMoveTokens={hasPermission("token.move")} local={blankCanvasDemoOpen}
-                  onPaintTerrain={() => { toggleMapDock(); openTerrain(); }} combat={activeCombat} onSceneChange={applySceneToSnapshot}
-                  onTokenChange={(token) => applyTokensToSnapshot([token])} onStatus={setStatus} />}
+                {selectedScene && <DeferredPanel label={t("Map tools")} compact>
+                  <LazyTacticalMapAids key={`tactical:${selectedScene.id}`} scene={selectedScene} tokens={snapshot.tokens}
+                    reviewer={reviewer} selected={selectedToken?.id}
+                    canManage={hasPermission("scene.update")} canMoveTokens={hasPermission("token.move")} local={blankCanvasDemoOpen}
+                    onPaintTerrain={() => { toggleMapDock(); openTerrain(mapLayerToggleRef.current); }} combat={activeCombat} onSceneChange={applySceneToSnapshot}
+                    onTokenChange={(token) => applyTokensToSnapshot([token])} onStatus={setStatus} />
+                </DeferredPanel>}
               </div>}
             </div>
             {hasPermission("token.reveal") && renderFogPanel()}

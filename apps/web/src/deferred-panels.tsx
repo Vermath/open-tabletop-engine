@@ -11,6 +11,7 @@ import { DeferredPanelErrorBoundary, type DeferredPanelBoundaryProps } from "./d
  */
 export const deferredPanelImporters = {
   desktopHost: () => import("./desktop-host.js"),
+  tactical: () => import("./tactical-map-aids.js"),
   search: () => import("./campaign-search-panel.js"),
   preview: () => import("./player-preview-panel.js"),
   soundboard: () => import("./audio-soundboard.js"),
@@ -101,6 +102,7 @@ export function useNotebookAccess(seat: CampaignMemberInfo | undefined, userId: 
   return { session: enabled ? writing : undefined, needsRefresh: eligible && !enabled, temporaryNotebook: writing.size > 0 };
 }
 
+export const LazyTacticalMapAids = lazy(async () => ({ default: (await deferredPanelImporters.tactical()).TacticalMapAids }));
 export const LazyDesktopHost = lazy(async () => ({ default: (await deferredPanelImporters.desktopHost()).DesktopHost }));
 export const LazyPersonalNotebook = lazy(deferredPanelImporters.notebook);
 export const LazyAudioSoundboard = lazy(async () => ({ default: (await deferredPanelImporters.soundboard()).AudioSoundboard }));
