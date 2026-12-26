@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { expect, type Browser, type Locator, type Page } from "@playwright/test";
+import { expect, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import type { Actor, Combat, Item, Scene, Token } from "../../packages/core/src/types.js";
-import { placeSceneToken, test } from "./active-scene-fixture.js";
+import { placeSceneToken, test as base } from "./active-scene-fixture.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { tableApi, tableSeat } from "./table-seats.js";
 
@@ -42,12 +42,24 @@ async function duel(gm: Page, scene: Scene, { threatId = "ogre", ...start }: { t
   };
 }
 
-async function seat(browser: Browser, who: "gm" | "player") {
-  const context = await browser.newContext(phone);
-  const page = await context.newPage();
-  await tableSeat(page, who);
-  return page;
-}
+// Playwright shares the browser between journeys. Close every phone, including
+// seats whose login fails, so later games have no leftover sockets or boards.
+const test = base.extend<{ seat: (who: "gm" | "player") => Promise<Page> }>({
+  seat: async ({ browser }, use) => {
+    const contexts: BrowserContext[] = [];
+    try {
+      await use(async (who) => {
+        const context = await browser.newContext(phone);
+        contexts.push(context);
+        const page = await context.newPage();
+        await tableSeat(page, who);
+        return page;
+      });
+    } finally {
+      await Promise.all(contexts.map((context) => context.close()));
+    }
+  },
+});
 
 /** A natural 1 still misses. A miss changes nothing, so nobody has to confirm it. */
 async function missed(page: Page, settled: Locator) {
@@ -58,13 +70,13 @@ async function missed(page: Page, settled: Locator) {
 
 const dock = (page: Page) => page.getByRole("region", { name: "Current turn", exact: true });
 
-test("a phone fights without leaving the map: walk in, strike, confirm, end the turn", async ({ browser, activeTestScene }) => {
+test("a phone fights without leaving the map: walk in, strike, confirm, end the turn", async ({ activeTestScene, seat }) => {
   test.slow();
-  const gm = await seat(browser, "gm");
+  const gm = await seat("gm");
   const table = await duel(gm, activeTestScene);
   try {
     await gm.getByRole("button", { name: activeTestScene.name }).first().click();
-    const player = await seat(browser, "player");
+    const player = await seat("player");
     const bar = dock(player);
     await expect(bar).toBeVisible({ timeout: 20_000 });
     await expect(bar.getByRole("button", { name: "Grub, 25 feet away" })).toHaveAttribute("aria-pressed", "true");
@@ -108,13 +120,13 @@ test("a phone fights without leaving the map: walk in, strike, confirm, end the 
   }
 });
 
-test("the AI takes the monsters' turns and settles players' attacks", async ({ browser, activeTestScene }) => {
+test("the AI takes the monsters' turns and settles players' attacks", async ({ activeTestScene, seat }) => {
   test.slow();
-  const gm = await seat(browser, "gm");
+  const gm = await seat("gm");
   const table = await duel(gm, activeTestScene, { monsterPilot: "fair", threatId: "giant-rat" });
   try {
     await gm.getByRole("button", { name: activeTestScene.name }).first().click();
-    const player = await seat(browser, "player");
+    const player = await seat("player");
     const bar = dock(player);
     await expect(bar).toBeVisible({ timeout: 20_000 });
     await bar.getByRole("button", { name: "End turn", exact: true }).click();
@@ -132,9 +144,9 @@ test("the AI takes the monsters' turns and settles players' attacks", async ({ b
   }
 });
 
-test("a GM hands the monsters to the AI while starting a fight, and takes them back", async ({ browser, activeTestScene }) => {
+test("a GM hands the monsters to the AI while starting a fight, and takes them back", async ({ activeTestScene, seat }) => {
   test.slow();
-  const gm = await seat(browser, "gm");
+  const gm = await seat("gm");
   // Only for its creatures. The fight itself starts from the dialog.
   const table = await duel(gm, activeTestScene, { threatId: "giant-rat" });
   try {
@@ -169,8 +181,8 @@ test("a GM hands the monsters to the AI while starting a fight, and takes them b
   }
 });
 
-test("another game's attack and damage are two presses, since its rules don't link them", async ({ browser, activeTestScene }) => {
-  const gm = await seat(browser, "gm");
+test("another game's attack and damage are two presses, since its rules don't link them", async ({ activeTestScene, seat }) => {
+  const gm = await seat("gm");
   const campaignUrl = tableApi + "/campaigns/camp_demo";
   async function post<T>(url: string, data: object): Promise<T> {
     const response = await gm.request.post(url, { headers: { "idempotency-key": randomUUID() }, data });
