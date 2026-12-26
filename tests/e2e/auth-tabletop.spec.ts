@@ -1771,20 +1771,18 @@ test("demo GM can reach campaign, scene, and tabletop controls", async ({ page }
   await page.getByRole("tab", { name: "Loadout" }).click();
   const assignment = page.getByLabel("Assign item to actor");
   await expect(assignment.getByRole("combobox", { name: "Unassigned item" })).toContainText("E2E Import Ledger");
-  await page.getByRole("button", { name: "Drag E2E Import Ledger to actor loadout" }).dragTo(page.getByRole("region", { name: "Actor loadout sheet" }));
-  const assignmentStatus = statusMessage(page, "Gave E2E Import Ledger to Valen Ash");
-  let assignedByDrag = false;
-  try {
-    await expect(assignmentStatus).toBeVisible({ timeout: 2000 });
-    assignedByDrag = true;
-  } catch {
-    assignedByDrag = false;
-  }
-  if (!assignedByDrag) {
-    await assignment.getByRole("combobox", { name: "Unassigned item" }).selectOption({ label: "E2E Import Ledger" });
-    await assignment.getByRole("button", { name: "Assign selected item" }).click();
-  }
-  await expect(assignmentStatus).toBeVisible();
+  // A slow refresh can outlive a toast. Verify the drop itself without trying to
+  // assign an already moved item a second time through the keyboard control.
+  const [assigned] = await Promise.all([
+    page.waitForResponse((response) => response.request().method() === "PATCH"
+      && new URL(response.url()).pathname === "/api/v1/items/" + importedLedgerId),
+    page.getByRole("button", { name: "Drag E2E Import Ledger to actor loadout" })
+      .dragTo(page.getByRole("region", { name: "Actor loadout sheet" })),
+  ]);
+  const savedLedger = await expectJsonResponse<{ actorId: string }>(assigned);
+  expect(savedLedger.actorId).toBe("act_valen");
+  await expect(statusMessage(page, "Gave E2E Import Ledger to Valen Ash")).toBeVisible();
+  await expect(assignment.getByRole("option", { name: "E2E Import Ledger", exact: true })).toHaveCount(0);
   await expect(page.getByRole("region", { name: "Actor loadout sheet" })).toContainText("E2E Import Ledger");
   const importedLoadoutItem = page.getByRole("region", { name: "Actor loadout sheet" }).locator("article", { hasText: "E2E Import Ledger" });
   await importedLoadoutItem.getByRole("button", { name: "Add one" }).click();
