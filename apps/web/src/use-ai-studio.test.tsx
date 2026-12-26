@@ -56,7 +56,7 @@ function table(options: { auto?: boolean } = {}) {
   const post = vi.spyOn(api, "apiPost");
   const sent = () => post.mock.calls.map(([path, body]) => [path.split("/ai/")[1], body] as [string, Record<string, unknown>]);
   render();
-  return { render, post, sent, handle, announce, approveAndApply, reload, open };
+  return { render, post, sent, handle, announce, approveAndApply, reload, open, snapshotRef };
 }
 
 /** The server turns away a request that misses a field it needs, or has one it doesn't know. */
@@ -105,6 +105,44 @@ describe("AI Studio jobs", () => {
     expect(studio.sent().map(([path, body]) => [path, body.approvalMode])).toEqual([["encounter-design", "manual"], ["generate-map-asset", "manual"], ["memory/mem_1/approve", undefined]]);
     expect(studio.approveAndApply).toHaveBeenCalledOnce();
     expect(studio.announce).toHaveBeenLastCalledWith("Bridge toll is ready on its own scene");
+  });
+
+  it.each(["approved", "applied", "rejected"] as const)("finishes only this job's separate art after another GM has %s the encounter", async (status) => {
+    const studio = table({ auto: true });
+    const map = proposal("pending", "map");
+    const portrait = proposal("pending", "portrait");
+    const other = proposal("pending", "unrelated");
+    studio.post.mockResolvedValueOnce(draft)
+      .mockResolvedValueOnce({ proposalId: map.id, proposalStatus: "pending" })
+      .mockResolvedValueOnce({ proposalId: portrait.id, proposalStatus: "pending" })
+      .mockResolvedValueOnce({});
+    const changed = [other, proposal(status), map, portrait];
+    studio.reload.mockImplementationOnce(async () => { studio.snapshotRef.current.proposals = [draft.proposal]; })
+      .mockImplementation(async () => { studio.snapshotRef.current.proposals = changed; });
+    await studio.render().draftEncounter({ ...request, withArt: true });
+    const ids = studio.approveAndApply.mock.calls.map(([item]) => item.id);
+    expect(ids).toEqual(status === "rejected" ? [] : [...(status === "approved" ? ["prop_1"] : []), "map", "portrait"]);
+    expect(studio.render().runs[0]?.proposalIds).toEqual(["prop_1", "map", "portrait"]);
+    expect(studio.sent().some(([path]) => path === "memory/mem_1/approve")).toBe(status !== "rejected");
+    expect(other.status).toBe("pending");
+  });
+
+  it("checks current consent again between adding an encounter and its separate art", async () => {
+    const mode = { auto: true };
+    const studio = table(mode);
+    const pending = [proposal("approved"), proposal("pending", "map")];
+    studio.post.mockResolvedValueOnce(draft).mockResolvedValueOnce({ proposalId: "map", proposalStatus: "pending" });
+    studio.reload.mockImplementation(async () => { studio.snapshotRef.current.proposals = pending; });
+    studio.approveAndApply.mockImplementationOnce(async (item) => {
+      item.status = "applied";
+      mode.auto = false;
+      studio.render();
+    });
+    await studio.render().draftEncounter(request);
+    expect(studio.approveAndApply).toHaveBeenCalledOnce();
+    expect(pending[1]?.status).toBe("pending");
+    expect(studio.post).toHaveBeenCalledTimes(2);
+    expect(studio.announce).toHaveBeenLastCalledWith("Bridge toll is ready to review");
   });
 
   it.each([true, false])("does not apply a draft when approval changes from %s during painting", async (auto) => {

@@ -246,6 +246,7 @@ export function useAiStudio(context: AiStudioContext) {
     let painted = !input.withMap;
     let needsAssembly = input.withMap || input.withArt;
     const portraits = new Map<string, string>();
+    const separateArt = new Set<string>();
     return start({
       task: "encounter",
       title: t("Encounter"),
@@ -277,7 +278,13 @@ export function useAiStudio(context: AiStudioContext) {
           addResults({ proposalId: drafted.proposal.id, memoryId: drafted.memory?.id });
         }
         const { proposal, scene, design } = drafted;
-        const status = () => latest.current.snapshotRef.current.proposals.find((item) => item.id === proposal.id)?.status;
+        const status = (id = proposal.id) => latest.current.snapshotRef.current.proposals.find((item) => item.id === id)?.status;
+        const saveArt = (art: ArtResult) => {
+          // If another GM already approved the draft, its art arrives as
+          // separate proposals. Remember only the results of this job.
+          if (art.proposalId && art.proposalId !== proposal.id) separateArt.add(art.proposalId);
+          addResults(art);
+        };
         const failures: unknown[] = [];
         if (input.withArt && !portraits.size) step("art", "done");
         if (!painted || portraits.size) {
@@ -287,14 +294,14 @@ export function useAiStudio(context: AiStudioContext) {
           const approvalMode = status() === "applied" ? undefined : "manual";
           const paintMap = async () => {
             step("map", "active");
-            addResults(await post<ArtResult>(request, "generate-map-asset", { ...mapArt, approvalMode, prompt: design.mapPrompt, name: t("{0} map", scene.name).slice(0, 160), proposalId: proposal.id }));
+            saveArt(await post<ArtResult>(request, "generate-map-asset", { ...mapArt, approvalMode, prompt: design.mapPrompt, name: t("{0} map", scene.name).slice(0, 160), proposalId: proposal.id }));
             painted = true;
             step("map", "done");
           };
           const kinds = design.monsters.length;
           const progress = () => step("art", portraits.size ? "active" : "done", kinds > 1 ? t("{0} of {1}", kinds - portraits.size, kinds) : undefined);
           const paintMonster = async (threatId: string, name: string) => {
-            addResults(await post<ArtResult>(request, "generate-token-asset", { ...tokenArt, approvalMode, name: t("{0} token", name).slice(0, 160), proposalId: proposal.id, threatId }));
+            saveArt(await post<ArtResult>(request, "generate-token-asset", { ...tokenArt, approvalMode, name: t("{0} token", name).slice(0, 160), proposalId: proposal.id, threatId }));
             portraits.delete(threatId);
             progress();
           };
@@ -311,21 +318,28 @@ export function useAiStudio(context: AiStudioContext) {
         if (needsAssembly && autoApprove && latest.current.autoApprove && isCurrent()) {
           // The encounter is usable even without some of its art. Its plot hook
           // can only become canon once the encounter is actually on the table.
-          await applyEncounter(proposal.id);
-          if (isCurrent() && latest.current.autoApprove && status() === "applied") await keepMemory(request, drafted.memory);
+          await applyDraft(proposal.id);
+          const mayFinish = () => isCurrent() && latest.current.autoApprove && status() === "applied";
+          for (const id of separateArt) {
+            if (!mayFinish()) break;
+            await applyDraft(id);
+          }
+          if (mayFinish()) await keepMemory(request, drafted.memory);
           needsAssembly = false;
           if (isCurrent()) await latest.current.reload(request.campaignId);
         }
         // Trying again paints only what is missing.
         if (failures.length) throw failures[0];
+        if ([proposal.id, ...separateArt].some((id) => status(id) === "pending" || status(id) === "approved")) {
+          return t("{0} is ready to review", drafted.encounter.name);
+        }
         if (status() === "applied") return t("{0} is ready on its own scene", drafted.encounter.name);
-        if (status() === "pending" || status() === "approved") return t("{0} is ready to review", drafted.encounter.name);
         return status() === "reverted" ? t("Undone") : t("Discarded");
       },
     });
   }
 
-  async function applyEncounter(proposalId: string) {
+  async function applyDraft(proposalId: string) {
     const proposal = latest.current.snapshotRef.current.proposals.find((item) => item.id === proposalId);
     if (proposal?.status === "pending" || proposal?.status === "approved") await latest.current.approveAndApply(proposal).catch(() => undefined);
   }
