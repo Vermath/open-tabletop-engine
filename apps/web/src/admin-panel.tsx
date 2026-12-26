@@ -72,7 +72,6 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
   const primaryRulesCapabilityEvidenceCount = systemOperations?.systems
     .find((system) => system.id === systemOperations.productionReadiness.primarySystemId)
     ?.productionCapability.capabilities.reduce((total, capability) => total + capability.evidenceCount, 0) ?? 0;
-  const retryableAiToolCallIds = new Set(aiOperations?.risk.failedToolRetryPolicy?.recentRetryable.map((call) => call.id) ?? []);
   const systemsNeedingProductionDepth =
     systemOperations?.systems.filter((system) => systemOperations.productionReadiness.systemsNeedingProductionDepth.includes(system.id)) ?? [];
   const productionGapTotal = systemOperations?.productionGapCounts.reduce((total, gap) => total + gap.count, 0) ?? 0;
@@ -2621,21 +2620,12 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
                 <strong>{thread.status ?? "running"} - {thread.provider} - {formatDuration(thread.durationMs)}</strong>
               </div>
             ))}
-            {aiOperations.recentToolCalls.slice(0, 5).map((toolCall) => {
-              const retryable = retryableAiToolCallIds.has(toolCall.id);
-              const errorCode = toolCall.error;
-              return (
-                <div className="operator-row tool-call-row" key={toolCall.id}>
-                  <span>{toolCall.toolName}</span>
-                  <strong>{toolCall.status}{errorCode ? ` - ${errorCode}` : ""} - {toolCall.campaignName ?? "unknown"}</strong>
-                  {retryable && (
-                    <button className="ghost-button" title="Replay retryable failed AI tool call" onClick={() => props.onRetryAiToolCall(toolCall.id, toolCall.toolName).catch(console.error)}>
-                      <RefreshCw size={14} /> Retry tool
-                    </button>
-                  )}
-                </div>
-              );
-            })}
+            {aiOperations.recentToolCalls.slice(0, 5).map((toolCall) => (
+              <div className="operator-row tool-call-row" key={toolCall.id}>
+                <span>{toolCall.toolName}</span>
+                <strong>{toolCall.status}{toolCall.error ? ` - ${toolCall.error}` : ""} - {toolCall.campaignName ?? "unknown"}</strong>
+              </div>
+            ))}
           </>
         )}
       </section>

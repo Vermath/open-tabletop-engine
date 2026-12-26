@@ -48,18 +48,18 @@ export function adminAiOperations(store: StateStore, aiProvider: AiProvider) {
   const { unresolvedApplyFailures, ...proposalReview } = summarizeAiProposalReview(store);
   const providerHealth = summarizeAiProviderHealth(store.state.aiThreads);
   const toolCatalog = summarizeAiToolCatalog(createAiThreadTools());
-  const replayOperations = summarizeAiToolReplayOperations(store);
+  const { unresolvedReplayFailures, ...replayOperations } = summarizeAiToolReplayOperations(store);
   const runtime = aiProviderRuntimeConfig(aiProvider);
   const runtimePosture = summarizeAiRuntimePosture(runtime);
   const installationPolicy = installationAiPolicy(store.state);
   const unreviewedCampaignPolicies = process.env.NODE_ENV === "production" ? store.state.campaigns.filter((campaign) => !campaign.aiPolicy).length : 0;
   const policyActionReasons = [installationPolicy.status === "unsafe_configuration" ? "ai_policy_configuration_invalid" : undefined, unreviewedCampaignPolicies > 0 ? "campaign_ai_policy_unreviewed" : undefined].filter((reason): reason is string => Boolean(reason));
-  const actionReasons = [...runtimePosture.actionReasons, ...aiOperationsActionReasons(risk), ...aiProviderHealthOperationsActionReasons(providerHealth), ...proposalReview.actionReasons, ...aiToolReplayOperationsActionReasons(replayOperations)];
+  const actionReasons = [...runtimePosture.actionReasons, ...aiOperationsActionReasons(risk), ...aiProviderHealthOperationsActionReasons(providerHealth), ...proposalReview.actionReasons, ...(replayOperations.actionRequired ? ["failed_ai_tool_replays"] : [])];
   return {
     provider: { id: aiProvider.id, label: aiProvider.label },
     actionRequired: actionReasons.length > 0,
     actionReasons,
-    remediationQueue: aiOperationsRemediationQueue({ runtimePosture, risk, proposalReview: { ...proposalReview, unresolvedApplyFailures }, providerHealth, replayOperations }),
+    remediationQueue: aiOperationsRemediationQueue({ runtimePosture, risk, proposalReview: { ...proposalReview, unresolvedApplyFailures }, providerHealth, unresolvedReplayFailures }),
     runtime,
     runtimePosture,
     policy: { installation: { enabled: installationPolicy.enabled, status: installationPolicy.status, contextScopes: installationPolicy.contextScopes, retentionDays: installationPolicy.retentionDays, explicitlyConfigured: installationPolicy.explicitlyConfigured, readinessIssues: installationPolicy.readinessIssues }, unreviewedCampaignPolicies, actionRequired: policyActionReasons.length > 0, actionReasons: policyActionReasons },
@@ -220,18 +220,22 @@ function redactedAiProposalApplyFailureInfo(log: AuditLog, campaignById: Map<str
 }
 
 function aiOperationsActionReasons(risk: ReturnType<typeof summarizeAiOperationsRisk>) {
-  return [risk.failedThreadCount > 0 ? "failed_threads" : undefined, risk.providerErrors.length > 0 ? "provider_errors" : undefined, risk.failedToolCallCount > 0 ? "failed_tool_calls" : undefined, risk.staleRunningThreadCount > 0 ? "stale_running_threads" : undefined, risk.staleStartedToolCallCount > 0 ? "stale_started_tool_calls" : undefined, risk.costBudgetExceeded ? "cost_budget_exceeded" : undefined].filter((reason): reason is string => Boolean(reason));
+  const { retryableCount, nonRetryableCount } = risk.failedToolRetryPolicy;
+  return [
+    risk.failedThreadCount > 0 ? "failed_threads" : undefined,
+    risk.providerErrors.length > 0 ? "provider_errors" : undefined,
+    retryableCount + nonRetryableCount > 0 ? "failed_tool_calls" : undefined,
+    risk.staleRunningThreadCount > 0 ? "stale_running_threads" : undefined,
+    risk.staleStartedToolCallCount > 0 ? "stale_started_tool_calls" : undefined,
+    risk.costBudgetExceeded ? "cost_budget_exceeded" : undefined,
+  ].filter((reason): reason is string => Boolean(reason));
 }
 
 function aiProviderHealthOperationsActionReasons(providerHealth: ReturnType<typeof summarizeAiProviderHealth>) {
   return [providerHealth.some((provider) => provider.failureRateDegraded) ? "provider_degraded_failure_rate" : undefined, providerHealth.some((provider) => provider.p95DurationDegraded) ? "provider_degraded_latency" : undefined, providerHealth.some((provider) => provider.runningThreadPressure) ? "provider_running_thread_pressure" : undefined].filter((reason): reason is string => Boolean(reason));
 }
 
-function aiToolReplayOperationsActionReasons(replayOperations: ReturnType<typeof summarizeAiToolReplayOperations>) {
-  return [replayOperations.failedReplayCount > 0 ? "failed_ai_tool_replays" : undefined].filter((reason): reason is string => Boolean(reason));
-}
-
-function aiOperationsRemediationQueue(input: { runtimePosture: ReturnType<typeof summarizeAiRuntimePosture>; risk: ReturnType<typeof summarizeAiOperationsRisk>; proposalReview: ReturnType<typeof summarizeAiProposalReview>; providerHealth: ReturnType<typeof summarizeAiProviderHealth>; replayOperations: ReturnType<typeof summarizeAiToolReplayOperations> }) {
+function aiOperationsRemediationQueue(input: { runtimePosture: ReturnType<typeof summarizeAiRuntimePosture>; risk: ReturnType<typeof summarizeAiOperationsRisk>; proposalReview: ReturnType<typeof summarizeAiProposalReview>; providerHealth: ReturnType<typeof summarizeAiProviderHealth>; unresolvedReplayFailures: ReturnType<typeof summarizeAiToolReplayOperations>["unresolvedReplayFailures"] }) {
   const remediations: Array<{ code: string; severity: "warning" | "error"; action: string; affectedCount: number; samples?: Array<Record<string, unknown>> }> = [];
   if (input.runtimePosture.actionRequired) {
     const runtimeConfigErrorReasons = ["direct_openai_provider_disabled"];
@@ -261,14 +265,13 @@ function aiOperationsRemediationQueue(input: { runtimePosture: ReturnType<typeof
   if (nonRetryableTools.length > 0) {
     remediations.push({ code: "review_blocked_ai_tool_failures", severity: "warning", action: "Review non-retryable AI tool failures for permission, invalid input, or unknown-tool regressions before expanding tool coverage.", affectedCount: retryablePolicy?.nonRetryableCount ?? nonRetryableTools.reduce((total, tool) => total + tool.nonRetryable, 0), samples: nonRetryableTools.slice(0, 3).map((tool) => ({ toolName: tool.toolName, nonRetryable: tool.nonRetryable, reasons: tool.reasons.slice(0, 3) })) });
   }
-  if (input.replayOperations.failedReplayCount > 0) {
+  if (input.unresolvedReplayFailures.length > 0) {
     remediations.push({
       code: "review_failed_ai_tool_replays",
       severity: "error",
       action: "Review failed manual AI tool replays before retrying again; repeated replay failures may indicate permission drift, stale inputs, or tool regressions.",
-      affectedCount: input.replayOperations.failedReplayCount,
-      samples: input.replayOperations.recentRetried
-        .filter((call) => call.resultStatus === "failed")
+      affectedCount: input.unresolvedReplayFailures.length,
+      samples: input.unresolvedReplayFailures
         .slice(0, 3)
         .map((call) => ({ toolCallId: call.id, threadId: call.threadId, campaignId: call.campaignId, campaignName: call.campaignName, provider: call.provider, toolName: call.toolName, resultCallId: call.resultCallId, resultError: call.resultError, retriedAt: call.retriedAt })),
     });
@@ -429,6 +432,8 @@ function summarizeAiOperationsRisk(store: StateStore) {
   const startedToolCalls = store.state.aiToolCalls.filter((call) => call.status === "started");
   const staleStartedToolCalls = startedToolCalls.filter((call) => aiToolCallAgeMs(call) >= AI_STALE_STARTED_TOOL_CALL_MS);
   const failedToolCalls = store.state.aiToolCalls.filter((call) => call.status === "failed");
+  // Keep each failure in history. A retry supersedes the previous attempt in the queue.
+  const unresolvedToolCalls = failedToolCalls.filter((call) => call.retry === undefined);
   const failedEvaluations = store.state.aiEvaluations.filter((evaluation) => evaluation.status === "failed");
   const usage = aggregateAiUsage(store.state.aiThreads.map((thread) => thread.usage));
   const costBudgetUsd = envNumber("OTTE_AI_COST_BUDGET_USD");
@@ -460,9 +465,9 @@ function summarizeAiOperationsRisk(store: StateStore) {
       }),
     providerErrors: summarizeAiProviderErrors(failedThreads, campaignById),
     failedTools: summarizeAiFailedToolCalls(failedToolCalls),
-    failedToolRetryPolicy: summarizeAiFailedToolRetryPolicy(failedToolCalls, threadById, campaignById),
+    failedToolRetryPolicy: summarizeAiFailedToolRetryPolicy(store, unresolvedToolCalls, threadById, campaignById),
     failedEvaluationChecks: summarizeAiEvaluationFailedChecks(failedEvaluations),
-    actionRequired: failedThreads.length > 0 || failedToolCalls.length > 0 || staleRunningThreads.length > 0 || staleStartedToolCalls.length > 0 || costBudgetExceeded,
+    actionRequired: failedThreads.length > 0 || unresolvedToolCalls.length > 0 || staleRunningThreads.length > 0 || staleStartedToolCalls.length > 0 || costBudgetExceeded,
   };
 }
 
@@ -668,28 +673,31 @@ function summarizeAiFailedToolCalls(toolCalls: AiToolCall[]) {
     .slice(0, 20);
 }
 
-function summarizeAiFailedToolRetryPolicy(toolCalls: AiToolCall[], threadById: Map<string, AiThread>, campaignById: Map<string, Campaign>) {
-  const retryableCalls = toolCalls.filter((call) => aiToolFailureRetryPolicy(adminAiToolErrorCode(call.output)).retryable);
+function summarizeAiFailedToolRetryPolicy(store: StateStore, toolCalls: AiToolCall[], threadById: Map<string, AiThread>, campaignById: Map<string, Campaign>) {
+  const attempts = toolCalls.map((call) => {
+    const policy = aiToolFailureRetryPolicy(adminAiToolErrorCode(call.output));
+    if (policy.retryable && !threadById.has(call.threadId)) return { call, policy: { retryable: false, reason: "missing_thread" } };
+    if (policy.retryable && !aiToolCallRetryInputCall(store, call)) return { call, policy: { retryable: false, reason: "missing_original_input" } };
+    return { call, policy };
+  });
+  const retryableCalls = attempts.filter(({ policy }) => policy.retryable);
   return {
     retryableCount: retryableCalls.length,
-    nonRetryableCount: Math.max(0, toolCalls.length - retryableCalls.length),
-    byTool: summarizeAiFailedToolRetryPolicyByTool(toolCalls),
+    nonRetryableCount: attempts.length - retryableCalls.length,
+    byTool: summarizeAiFailedToolRetryPolicyByTool(attempts),
     recentRetryable: retryableCalls
-      .slice()
-      .sort(sortTimestampsDesc)
+      .sort((a, b) => sortTimestampsDesc(a.call, b.call))
       .slice(0, 20)
-      .map((call) => {
+      .map(({ call, policy }) => {
         const thread = threadById.get(call.threadId);
-        const policy = aiToolFailureRetryPolicy(adminAiToolErrorCode(call.output));
         return { id: call.id, threadId: call.threadId, campaignId: thread?.campaignId, campaignName: thread ? campaignById.get(thread.campaignId)?.name : undefined, provider: thread?.provider, threadStatus: thread?.status, toolName: call.toolName, error: adminAiToolErrorCode(call.output), retryReason: policy.reason, createdAt: call.createdAt };
       }),
   };
 }
 
-function summarizeAiFailedToolRetryPolicyByTool(toolCalls: AiToolCall[]) {
+function summarizeAiFailedToolRetryPolicyByTool(attempts: Array<{ call: AiToolCall; policy: ReturnType<typeof aiToolFailureRetryPolicy> }>) {
   const counts = new Map<string, { toolName: string; retryable: number; nonRetryable: number; reasons: Map<string, number> }>();
-  for (const call of toolCalls) {
-    const policy = aiToolFailureRetryPolicy(adminAiToolErrorCode(call.output));
+  for (const { call, policy } of attempts) {
     const entry = counts.get(call.toolName) ?? { toolName: call.toolName, retryable: 0, nonRetryable: 0, reasons: new Map<string, number>() };
     if (policy.retryable) {
       entry.retryable += 1;
@@ -716,7 +724,19 @@ function summarizeAiToolReplayOperations(store: StateStore) {
   const threadById = new Map(store.state.aiThreads.map((thread) => [thread.id, thread]));
   const campaignById = new Map(store.state.campaigns.map((campaign) => [campaign.id, campaign]));
   const toolCallById = new Map(store.state.aiToolCalls.map((call) => [call.id, call]));
-  const retriedCalls = store.state.aiToolCalls.filter((call) => call.retry !== undefined);
+  const retriedCalls = store.state.aiToolCalls.filter((call) => call.retry !== undefined)
+    .sort((left, right) => String(right.retry?.retriedAt ?? right.updatedAt).localeCompare(String(left.retry?.retriedAt ?? left.updatedAt)));
+  const replayInfo = (call: AiToolCall) => {
+    const thread = threadById.get(call.threadId);
+    const campaign = thread ? campaignById.get(thread.campaignId) : undefined;
+    const resultCall = call.retry?.resultCallId ? toolCallById.get(call.retry.resultCallId) : undefined;
+    return { id: call.id, threadId: call.threadId, campaignId: thread?.campaignId, campaignName: campaign?.name, provider: thread?.provider, threadStatus: thread?.status, toolName: call.toolName, originalError: adminAiToolErrorCode(call.output), retriedAt: call.retry?.retriedAt, startedCallId: call.retry?.startedCallId, resultCallId: call.retry?.resultCallId, resultStatus: call.retry?.resultStatus, resultError: resultCall ? adminAiToolErrorCode(resultCall.output) : undefined };
+  };
+  // A failed replay may itself have been retried. Only the end of the chain is actionable.
+  const unresolvedReplayFailures = retriedCalls.filter((call) => {
+    const result = call.retry && toolCallById.get(call.retry.resultCallId);
+    return result?.status === "failed" && result.retry === undefined;
+  }).map(replayInfo);
   const completedReplayCount = retriedCalls.filter((call) => call.retry?.resultStatus === "completed").length;
   const failedReplayCount = retriedCalls.filter((call) => call.retry?.resultStatus === "failed").length;
   const replayAuditLogs = store.state.auditLogs
@@ -727,22 +747,10 @@ function summarizeAiToolReplayOperations(store: StateStore) {
     replayedToolCallCount: retriedCalls.length,
     completedReplayCount,
     failedReplayCount,
-    latestReplayAt: retriedCalls
-      .map((call) => call.retry?.retriedAt)
-      .filter((value): value is string => Boolean(value))
-      .sort()
-      .at(-1),
-    actionRequired: failedReplayCount > 0,
-    recentRetried: retriedCalls
-      .slice()
-      .sort((left, right) => String(right.retry?.retriedAt ?? right.updatedAt).localeCompare(String(left.retry?.retriedAt ?? left.updatedAt)))
-      .slice(0, 20)
-      .map((call) => {
-        const thread = threadById.get(call.threadId);
-        const campaign = thread ? campaignById.get(thread.campaignId) : undefined;
-        const resultCall = call.retry?.resultCallId ? toolCallById.get(call.retry.resultCallId) : undefined;
-        return { id: call.id, threadId: call.threadId, campaignId: thread?.campaignId, campaignName: campaign?.name, provider: thread?.provider, threadStatus: thread?.status, toolName: call.toolName, originalError: adminAiToolErrorCode(call.output), retriedAt: call.retry?.retriedAt, startedCallId: call.retry?.startedCallId, resultCallId: call.retry?.resultCallId, resultStatus: call.retry?.resultStatus, resultError: resultCall ? adminAiToolErrorCode(resultCall.output) : undefined };
-      }),
+    latestReplayAt: retriedCalls[0]?.retry?.retriedAt,
+    actionRequired: unresolvedReplayFailures.length > 0,
+    unresolvedReplayFailures,
+    recentRetried: retriedCalls.slice(0, 20).map(replayInfo),
     recentRuns: replayAuditLogs.slice(0, 12).map((log) => {
       const after = isRecord(log.after) ? log.after : {};
       return { auditLogId: log.id, actorUserId: log.actorUserId, createdAt: log.createdAt, dryRun: booleanFromRecord(after, "dryRun") ?? false, campaignId: stringFromRecord(after, "campaignId"), threadId: stringFromRecord(after, "threadId"), toolCallId: stringFromRecord(after, "toolCallId"), matched: numberFromRecord(after, "matched", 0, 1000000) ?? 0, retried: numberFromRecord(after, "retried", 0, 1000000) ?? 0, skipped: numberFromRecord(after, "skipped", 0, 1000000) ?? 0, completed: numberFromRecord(after, "completed", 0, 1000000) ?? 0, failed: numberFromRecord(after, "failed", 0, 1000000) ?? 0 };

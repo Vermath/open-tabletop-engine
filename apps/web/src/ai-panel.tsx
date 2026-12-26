@@ -10,7 +10,7 @@ import { useEffect, useState } from "react";
 import { apiGet, apiPatch, apiPost, type AiUsageSummary, type Snapshot } from "./api.js";
 import { aiPolicyChanged, aiStudioProviderActionAvailable, useAiStudioReadiness, type AiStudioReadinessPolicy } from "./ai-readiness.js";
 import { t } from "./i18n.js";
-import { aiToolCallErrorCode } from "./admin-panel-utils.js";
+import { aiToolCallErrorCode, retryableAiToolCalls } from "./admin-panel-utils.js";
 import { MetricTile } from "./metric-tile.js";
 import { proposalQueueAction } from "./proposal-review.js";
 import { formatCost, formatDateTime, formatDuration, formatNumber, formatTime, recordValue, titleCaseLabel } from "./sheet-format.js";
@@ -67,7 +67,7 @@ export function AiPanel(props: AiPanelProps) {
   const memoryPendingCount = props.memory.filter((fact) => aiMemoryFactStatus(fact) === "candidate").length;
   const staleReviewCount = waiting.filter((proposal) => Date.now() - new Date(proposal.updatedAt).getTime() > 24 * 60 * 60 * 1000).length;
   const failedThreads = props.aiThreads.filter((thread) => thread.status === "failed");
-  const retryableToolCalls = props.aiToolCalls.filter((call) => call.status === "failed" && call.retry === undefined && (aiToolCallErrorCode(call.output) === "tool_failed" || aiToolCallErrorCode(call.output) === "stale_tool_call"));
+  const retryableToolCalls = retryableAiToolCalls(props.aiToolCalls, props.aiThreads);
   const failedThreadCount = failedThreads.length;
   const operationsAttentionCount = failedThreadCount + retryableToolCalls.length + staleReviewCount;
   const ready = readiness.providerBackedActionsAvailable;
