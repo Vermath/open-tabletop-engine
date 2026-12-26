@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, execSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
@@ -16,7 +16,8 @@ const notices = {
   "plugin-sdk": ["README.md"],
 };
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
-const temp = mkdtempSync(join(tmpdir(), "otte-sdk-"));
+// Module resolution canonicalizes symlinked temporary directories on macOS.
+const temp = mkdtempSync(join(realpathSync(tmpdir()), "otte-sdk-"));
 
 try {
   // Run each real prepack hook in dependency order, including on a clean checkout.
