@@ -1,7 +1,7 @@
 import type { AiToolContext, AiToolDefinition, AiToolJsonSchema } from "@open-tabletop/ai-core";
 import type { PermissionName } from "@open-tabletop/core";
 import type { FastifyReply } from "fastify";
-import { aiToolErrorHttpStatus, type AiToolExecutionResult, failedToolOutput, isToolErrorOutput } from "./ai-tool-results.js";
+import { aiToolErrorHttpStatus, type AiToolExecutionResult, cancelledToolOutput, failedToolOutput, isToolErrorOutput } from "./ai-tool-results.js";
 import { type AiGeneratedAssetLease, aiGeneratedAssetLeaseScope, rollbackUnadoptedAiGeneratedAssets } from "./asset-records.js";
 import { isRecord } from "./route-input.js";
 
@@ -18,7 +18,7 @@ export function aiToolPermissionSafe(tool: AiToolDefinition): boolean {
 
 export async function executeAiTool(tools: AiToolDefinition[], toolName: string, input: unknown, context: AiToolContext): Promise<AiToolExecutionResult> {
   if (context.signal?.aborted) {
-    return failedToolOutput({ error: "tool_cancelled", message: "Agent turn stopped by the user." });
+    return cancelledToolOutput();
   }
   const tool = tools.find((item) => item.name === toolName);
   if (!tool) return failedToolOutput({ error: "unknown_tool", toolName });
@@ -42,11 +42,13 @@ export async function executeAiTool(tools: AiToolDefinition[], toolName: string,
   try {
     const output = await aiGeneratedAssetLeaseScope.run(generatedAssetLease, () => tool.execute(input, context));
     result = context.signal?.aborted
-      ? failedToolOutput({ error: "tool_cancelled", message: "Agent turn stopped by the user." })
+      ? cancelledToolOutput()
       : { output, failed: isToolErrorOutput(output) };
   } catch (error) {
     // The cause stays out of the output, which the model reads and the activity log keeps.
-    result = { ...failedToolOutput({ error: "tool_failed", message: error instanceof Error ? error.message.slice(0, 300) : "Tool execution failed" }), cause: error };
+    result = context.signal?.aborted && error === context.signal.reason
+      ? cancelledToolOutput()
+      : { ...failedToolOutput({ error: "tool_failed", message: error instanceof Error ? error.message.slice(0, 300) : "Tool execution failed" }), cause: error };
   }
 
   if (!(await rollbackUnadoptedAiGeneratedAssets(generatedAssetLease))) {

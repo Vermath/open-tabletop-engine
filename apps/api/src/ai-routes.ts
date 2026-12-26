@@ -36,7 +36,7 @@ import {
 } from "./ai-tool-context.js";
 import { aiToolAvailableToCaller, aiToolPermissionSafe, executeAiTool, sendAiToolErrorReply } from "./ai-tool-execution.js";
 import {
-  type AiToolExecutionResult, failedToolOutput, isProposalToolOutput, isToolErrorOutput,
+  type AiToolExecutionResult, cancelledToolOutput, failedToolOutput, isProposalToolOutput, isToolErrorOutput,
 } from "./ai-tool-results.js";
 import { actorItems, canCampaign } from "./campaign-record-access.js";
 import { dndCharacterIsApproved } from "./dnd-character-review.js";
@@ -375,6 +375,8 @@ export function registerAiRoutes(
     broadcastAiThreadState(thread, "ai.thread.started");
     activeAiThreadIds.add(thread.id);
     const runGovernedToolMutation: AiToolMutationRunner = (operation) => runPhasedAiMutation(request, store, durableMutations, () => {
+      // The caller may have stopped the turn while it waited for the writer.
+      turnAbortController.signal.throwIfAborted();
       const policyFailure = aiPhasePolicyFailure(store, request.params.campaignId, thread);
       if (policyFailure) throw new Error(String(policyFailure.body.message ?? "AI policy changed before the tool mutation could commit"));
       // Rendering and uploads can outlive the permissions checked when the tool started.
@@ -454,6 +456,7 @@ export function registerAiRoutes(
       const proposalOutput = result.output;
 
       return runPhasedAiMutation(request, store, durableMutations, () => {
+        if (turnAbortController.signal.aborted) return cancelledToolOutput();
         const commitPermissions = permissionsForUser(store, userId, request.params.campaignId);
         toolContext.permissions = commitPermissions;
         refreshAiToolContextState(toolContext, store.state);

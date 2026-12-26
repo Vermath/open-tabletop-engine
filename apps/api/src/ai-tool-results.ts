@@ -161,6 +161,10 @@ export function failedToolOutput(output: ToolErrorOutput): AiToolExecutionResult
   return { output, failed: true };
 }
 
+export function cancelledToolOutput(): AiToolExecutionResult {
+  return failedToolOutput({ error: "tool_cancelled", message: "Agent turn stopped by the user." });
+}
+
 export function isProposalToolOutput(value: unknown): value is ProposalToolOutput {
   return isRecord(value) && typeof value.proposalId === "string";
 }

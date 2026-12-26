@@ -1,6 +1,7 @@
 import type { AiProvider } from "@open-tabletop/ai-core";
 import { createTimestamped, type PermissionName } from "@open-tabletop/core";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { DurableMutationCoordinator } from "./request-durability.js";
 import { buildApp } from "./app.js";
 import { appendServerAuditLog } from "./server-audit.js";
 import { MemoryStateStore } from "./store.js";
@@ -10,6 +11,57 @@ const gm = "usr_demo_gm";
 const player = "usr_demo_player";
 
 describe("AI Agent approvals", () => {
+  it.each([
+    { tool: "create_memory", args: { text: "Stopped memory", visibility: "public" }, phase: 2 },
+    { tool: "send_chat_message", args: { body: "Stopped chat" }, phase: 3 },
+  ])("does not commit $tool after cancellation while waiting for its writer", async ({ tool, args, phase }) => {
+    const store = new MemoryStateStore();
+    const before = store.state.aiMemory.length;
+    let stop!: () => void;
+    let result: unknown;
+    const aiProvider: AiProvider = {
+      id: "stopped-turn", label: "Stopped turn",
+      async *stream(input) {
+        // A tool reads permissions, writes its draft and (for proposals) applies
+        // it in separate phases. Disconnect as the selected phase gets the lock.
+        let acquired = 0;
+        const acquire = DurableMutationCoordinator.prototype.acquire;
+        const gate = vi.spyOn(DurableMutationCoordinator.prototype, "acquire")
+          .mockImplementation(async function (this: DurableMutationCoordinator) {
+            const release = await acquire.call(this);
+            if (++acquired === phase) stop();
+            return release;
+          });
+        try {
+          result = await input.executeTool!(tool, args);
+        } finally {
+          gate.mockRestore();
+        }
+        yield { type: "message.completed", content: "Stopped" };
+      },
+    };
+    const app = await buildApp({ store, aiProvider });
+    app.addHook("onRequest", async (request) => { stop = () => request.raw.emit("aborted"); });
+    try {
+      const response = await app.inject({
+        method: "POST", url: "/api/v1/campaigns/camp_demo/ai/threads",
+        headers: { "x-user-id": gm, "idempotency-key": "stopped-" + tool },
+        payload: { prompt: "Stop this turn", approvalMode: "auto",
+          expectedUpdatedAt: store.state.campaigns.find((campaign) => campaign.id === campaignId)!.updatedAt },
+      });
+      expect(response.statusCode, response.body).toBe(499);
+      expect(response.json().thread.status).toBe("cancelled");
+      expect(store.state.aiMemory).toHaveLength(before);
+      expect(store.state.chat.some((message) => message.body === "Stopped chat")).toBe(false);
+      if (tool === "send_chat_message") {
+        expect(store.state.proposals.find((item) => item.sourceId === response.json().thread.id)?.status).toBe("pending");
+      }
+      expect(result).toMatchObject({ error: "tool_cancelled" });
+    } finally {
+      await app.close();
+    }
+  });
+
   it("rejects empty memory without approving a placeholder fact", async () => {
     const store = new MemoryStateStore();
     const before = structuredClone(store.state.aiMemory);
