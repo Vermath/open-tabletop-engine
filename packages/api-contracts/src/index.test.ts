@@ -55,6 +55,16 @@ describe("api contracts", () => {
     });
   });
 
+  it("offers optional approval on campaign retries without granting it to admin replays", () => {
+    const { AiThread, AiToolCallRetryRequest, AdminAiToolCallRetryRequest } = openApiSpec.components.schemas;
+    for (const schema of [AiThread, AiToolCallRetryRequest]) {
+      expect(schema.properties.approvalMode).toMatchObject({ type: "string", enum: ["manual", "auto"] });
+      expect(schema.required).not.toContain("approvalMode");
+    }
+    expect(AiToolCallRetryRequest.required).toEqual(["expectedUpdatedAt"]);
+    expect(AdminAiToolCallRetryRequest.properties).not.toHaveProperty("approvalMode");
+  });
+
   it("publishes the restricted server-admin thread and tool summaries", () => {
     const { AdminAiOperations, AdminAiThreadSummary, AdminAiToolCallSummary } = openApiSpec.components.schemas;
     expect(AdminAiOperations.properties.recentThreads.items).toEqual({ $ref: "#/components/schemas/AdminAiThreadSummary" });

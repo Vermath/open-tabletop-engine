@@ -11,6 +11,7 @@ import { apiGet, apiPatch, apiPost, type AiUsageSummary, type Snapshot } from ".
 import { aiPolicyChanged, aiStudioProviderActionAvailable, useAiStudioReadiness, type AiStudioReadinessPolicy } from "./ai-readiness.js";
 import { t } from "./i18n.js";
 import { aiToolCallErrorCode, retryableAiToolCalls } from "./admin-panel-utils.js";
+import { hasAppliedAiWork } from "./ai-activity-retry.js";
 import { MetricTile } from "./metric-tile.js";
 import { proposalQueueAction } from "./proposal-review.js";
 import { formatCost, formatDateTime, formatDuration, formatNumber, formatTime, recordValue, titleCaseLabel } from "./sheet-format.js";
@@ -188,11 +189,11 @@ export function AiPanel(props: AiPanelProps) {
           {(failedThreads.length > 0 || retryableToolCalls.length > 0) && (
             <section className="ai-card" aria-label={t("Failed AI work")}>
               <h2>{t("Something didn’t finish")}</h2>
-              <p className="ai-form-note">{t("Run it again when you’re ready.")}</p>
+              <p className="ai-form-note">{t("Run again repeats the whole request. Try again repeats only the failed step.")}</p>
               <div className="operator-list">
                 {failedThreads.slice(0, 3).map((thread) => (
                   <div className="operator-row tool-call-row" key={`failed-thread-${thread.id}`}>
-                    <span>{thread.title}</span>
+                    <span>{thread.title}{hasAppliedAiWork(thread, props) && <small className="ai-form-note"> {t("Some changes already took effect. A new run will use manual approval.")}</small>}</span>
                     <strong>{thread.providerError ?? t("AI didn’t answer")}</strong>
                     <button className="ghost-button" type="button" onClick={() => props.replayAiThread(thread)} disabled={!providerActionAvailable(props.canPropose)}>
                       <RotateCcw size={14} /> {t("Run again")}

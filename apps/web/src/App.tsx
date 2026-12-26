@@ -191,6 +191,7 @@ import "./map-chrome.css";
 import "./live-table.css";
 import { t } from "./i18n.js";
 import { useAiStudio } from "./use-ai-studio.js";
+import { prepareAiThreadReplay, prepareAiToolRetry } from "./ai-activity-retry.js";
 
 export { hasUnmodeledMixedDamageType } from "./use-scene-tools.js";
 
@@ -369,6 +370,8 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   };
   const [aiAgentPrompt, setAiAgentPrompt] = useState("");
   const [aiAgentApprovalMode, setAiAgentApprovalModeState] = useState<AiAgentApprovalMode>(() => initialAiAgentApprovalMode(campaignId, currentUserId));
+  const approvalModeRef = useRef(aiAgentApprovalMode);
+  useLayoutEffect(() => { approvalModeRef.current = aiAgentApprovalMode; }, [aiAgentApprovalMode]);
   const setAiAgentApprovalMode = (value: AiAgentApprovalMode) => {
     setAiAgentApprovalModeState(value);
     persistAiAgentApprovalMode(campaignId, currentUserId, value);
@@ -2155,7 +2158,11 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
     } catch (error) {
       if (!workspaceBoundRequestIsCurrent(request)) return;
-      if (aiSignIn.handle(error, () => void runWorkspaceBoundAiRequest(label, task, successMessage))) setStatus(t("Sign in to OpenAI to continue"));
+      if (aiSignIn.handle(error, () => {
+        if (workspaceBoundRequestIsCurrent(request) && sessionTransportEpoch === getSessionTransportEpoch()) {
+          void runWorkspaceBoundAiRequest(label, task, successMessage);
+        }
+      })) setStatus(t("Sign in to OpenAI to continue"));
       else setStatus(t("{0} failed: {1}", label, errorMessage(error)));
     } finally {
       finishWorkspaceBoundRequest(request);
@@ -2438,14 +2445,15 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   }
 
   async function replayAiThread(thread: AiThread) {
-    const prompt = (thread.prompt ?? thread.title).trim();
-    if (!prompt) return;
-    await runWorkspaceBoundAiRequest("AI thread replay", (request) => apiPost(`/api/v1/campaigns/${request.campaignId}/ai/threads`, { prompt, expectedUpdatedAt: request.campaignUpdatedAt }, { signal: request.controller.signal, idempotencyKey: `ai-thread-replay:${browserUuid()}` }), () => "AI thread replayed");
+    const replay = prepareAiThreadReplay(thread, { snapshotRef, approvalModeRef });
+    if (replay) await runWorkspaceBoundAiRequest("AI thread replay", replay, () => t("AI thread replayed"));
   }
 
   async function retryAiToolCall(toolCall: AiToolCall) {
-    const payload = { expectedUpdatedAt: toolCall.updatedAt };
-    await runWorkspaceBoundAiRequest("AI tool retry", (request) => apiPost<{ matched: number; retried: number; skipped: number; completed: number; failed: number }>(`/api/v1/campaigns/${request.campaignId}/ai/tool-calls/${toolCall.id}/retry`, payload, { signal: request.controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`ai-tool-call:retry:${toolCall.id}`, toolCall.updatedAt, payload) }), (result) => `Retried ${result.retried} ${toolCall.toolName} call; ${result.completed} completed, ${result.failed} failed, ${result.skipped} skipped`);
+    const retry = prepareAiToolRetry(toolCall, { snapshotRef, approvalModeRef });
+    await runWorkspaceBoundAiRequest("AI tool retry", retry, (result) => result.completed
+      ? t("{0} completed.", toolCall.toolName)
+      : result.failed ? t("{0} failed again.", toolCall.toolName) : t("No work was repeated."));
   }
 
   async function approveAndApply(proposal: Proposal) {

@@ -4995,7 +4995,7 @@ export class OpenTabletopClient {
   async retryAiToolCall(
     campaignId: string,
     toolCallId: string,
-    input: { dryRun?: boolean; expectedUpdatedAt: string },
+    input: { dryRun?: boolean; approvalMode?: "manual" | "auto"; expectedUpdatedAt: string },
     idempotencyKey: string,
   ): Promise<unknown> {
     return this.post(routes.aiToolCallRetry(campaignId, toolCallId), input, { "Idempotency-Key": idempotencyKey });

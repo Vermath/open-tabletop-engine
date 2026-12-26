@@ -85,6 +85,20 @@ const delegatedUserId = "usr_delegated_client";
 const archiveImportOperationId = "arcimp_client";
 
 describe("OpenTabletopClient", () => {
+  it("only sends approval mode for a tool retry when requested", async () => {
+    const sent: unknown[] = [];
+    const client = new OpenTabletopClient("https://api.test", {
+      fetch: async (_input, init) => {
+        sent.push(JSON.parse(String(init?.body)));
+        return Response.json({});
+      },
+    });
+    const revision = { expectedUpdatedAt: "2026-07-13T00:00:00.000Z" };
+    await client.retryAiToolCall(campaignId, toolCallId, revision, "retry-default");
+    await client.retryAiToolCall(campaignId, toolCallId, { ...revision, approvalMode: "auto" }, "retry-auto");
+    expect(sent).toEqual([revision, { ...revision, approvalMode: "auto" }]);
+  });
+
   it("sends the original seat with queued chat and rolls", async () => {
     const sent: unknown[] = [];
     const client = new OpenTabletopClient("https://api.test", {

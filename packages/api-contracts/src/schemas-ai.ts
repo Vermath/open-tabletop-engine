@@ -156,6 +156,7 @@ export const aiSchemas = {
       provider: stringSchema,
       title: stringSchema,
       prompt: stringSchema,
+      approvalMode: { ...approvalModeSchema, description: "Effective approval when the turn began. A missing mode means manual approval on retry." },
       status: {
         type: "string",
         enum: ["running", "completed", "failed", "cancelled"],
@@ -354,6 +355,7 @@ export const aiSchemas = {
     required: ["expectedUpdatedAt"],
     properties: {
       dryRun: { type: "boolean" },
+      approvalMode: { ...approvalModeSchema, description: "Defaults to manual. Only the original caller of an automatic turn with current ai.applyChanges permission can auto-approve new results." },
       expectedUpdatedAt: dateTimeSchema,
     },
   },
