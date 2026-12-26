@@ -112,7 +112,21 @@ The packaged check writes `apps/desktop/release/packaged-runtime.json` from the 
 
 `.github/workflows/desktop-release.yml` builds installers when you run it by hand, and publishes a release when you push a `desktop-v*` tag that matches the desktop package version. Publishing waits for every quality gate.
 
-If signing credentials are present, electron-builder signs the installers. Without them the Windows installer is unsigned, and the Mac app gets a local signature because Apple silicon only runs signed code. A broken signature always fails the build. Set repository variable `REQUIRE_DESKTOP_SIGNING=true` to require valid signatures and macOS notarization.
+Without signing credentials the Windows installer and Mac disk images are unsigned. The Mac app gets a local signature because Apple silicon only runs signed code. A broken signature always fails the build. Set the repository variable `REQUIRE_DESKTOP_SIGNING=true` to require Authenticode and notarized Developer ID releases. Each checksum-protected provenance file records the observed signing status used in the release notes.
+
+### Configure release signing
+
+Configure one Windows signing provider in repository secrets.
+
+- A certificate uses `WINDOWS_CSC_LINK` and its `WINDOWS_CSC_KEY_PASSWORD` if password-protected.
+- Azure Trusted Signing uses `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, `AZURE_TRUSTED_SIGNING_ENDPOINT`, `AZURE_TRUSTED_SIGNING_ACCOUNT_NAME` and `AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE_NAME`. The HTTPS endpoint must match the signing region. The publisher name is `OpenTabletop`.
+
+On macOS, configure `MAC_CSC_LINK` with a Developer ID Application certificate and supply `MAC_CSC_KEY_PASSWORD` if needed. That signs both the app and disk image. To notarize, add one set of credentials.
+
+- An Apple ID uses `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID`.
+- An App Store Connect API key uses `APPLE_API_KEY` (the private .p8 text or an existing key path on the runner), `APPLE_API_KEY_ID` and `APPLE_API_ISSUER`.
+
+The builder notarizes the app before packaging. The workflow separately submits the signed disk image and staples its ticket, then mounts the final image and checks the app inside. Both Gatekeeper assessments must pass for notarized releases. Partial or conflicting credential sets fail the build. Keep credentials out of configuration files and build artifacts.
 
 ### Open an unsigned installer
 
@@ -121,18 +135,18 @@ Download installers only from this repository's releases, and check the file aga
 - **Windows:** when SmartScreen appears, choose **More info**, then **Run anyway**.
 - **Mac:** drag OpenTabletop to Applications and open it once. When macOS blocks it, go to **System Settings → Privacy & Security** and choose **Open Anyway**.
 
-Optional signing secrets are the electron-builder signing inputs for each platform:
+### Verify a signed download
 
-- macOS: Developer ID certificate, Apple team id, and either app-specific notarization credentials or App Store Connect API key credentials.
-- Windows: Authenticode certificate inputs or Azure Trusted Signing credentials.
-
-Manual signature checks:
+Check the Windows installer with PowerShell. On macOS, verify the downloaded image and the application inside it.
 
 ```powershell
 Get-AuthenticodeSignature .\OpenTabletop*.exe
 ```
 
 ```bash
+codesign --verify --strict OpenTabletop.dmg
+xcrun stapler validate OpenTabletop.dmg
+spctl --assess --type open --context context:primary-signature OpenTabletop.dmg
 codesign --verify --deep --strict OpenTabletop.app
 spctl --assess --type execute OpenTabletop.app
 ```

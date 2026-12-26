@@ -67,12 +67,18 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @open-tabletop/desktop dist --win nsis --publish never
+      - name: Build the Windows installer
+        shell: pwsh
+        run: |
+          foreach ($name in "CSC_LINK", "CSC_KEY_PASSWORD") {
+            if (-not [Environment]::GetEnvironmentVariable($name)) { Remove-Item "Env:$name" -ErrorAction SilentlyContinue }
+          }
+          pnpm --filter @open-tabletop/desktop dist --win nsis --x64 --publish never
         env:
+          OTTE_DESKTOP_RELEASE_TARGET: windows
+          REQUIRE_DESKTOP_SIGNING: ${{ vars.REQUIRE_DESKTOP_SIGNING == 'true' }}
           CSC_LINK: ${{ secrets.WINDOWS_CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.WINDOWS_CSC_KEY_PASSWORD }}
-          # Azure Trusted Signing / certificate-profile users can set electron-builder's
-          # documented signing env in repository secrets without changing this workflow.
           AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
           AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
           AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
@@ -82,11 +88,14 @@ jobs:
       - name: Open the packaged app
         run: pnpm e2e:desktop:packaged
       - name: Inspect Authenticode signature
+        id: signature
         shell: pwsh
         run: |
-          $installer = Get-ChildItem apps/desktop/release -Filter *.exe | Select-Object -First 1
-          if (-not $installer) { throw "No Windows installer produced." }
-          $signature = Get-AuthenticodeSignature $installer.FullName
+          $installers = @(Get-ChildItem apps/desktop/release -Filter *.exe -File)
+          if ($installers.Count -ne 1) { throw "Expected one Windows installer." }
+          $signature = Get-AuthenticodeSignature -LiteralPath ($installers[0].FullName)
+          $app = Get-AuthenticodeSignature -LiteralPath "apps/desktop/release/win-unpacked/OpenTabletop.exe"
+          if ($app.Status -ne $signature.Status) { throw "App and installer signatures disagree." }
           $signatureRequired = "${{ vars.REQUIRE_DESKTOP_SIGNING == 'true' }}" -eq "true"
           Write-Host "Authenticode status: $($signature.Status); required: $signatureRequired"
           if ($signatureRequired -and $signature.Status -ne "Valid") {
@@ -96,6 +105,7 @@ jobs:
           if ($signature.Status -notin @("Valid", "NotSigned")) {
             throw "Installer signature is $($signature.Status)."
           }
+          "status=$($signature.Status)" >> $env:GITHUB_OUTPUT
       - name: Generate CycloneDX SBOM
         shell: pwsh
         run: |
@@ -112,6 +122,7 @@ jobs:
             workflow = $env:GITHUB_WORKFLOW
             runId = $env:GITHUB_RUN_ID
             runAttempt = $env:GITHUB_RUN_ATTEMPT
+            signing = "${{ steps.signature.outputs.status }}"
             runner = [ordered]@{ os = $env:RUNNER_OS; arch = $env:RUNNER_ARCH }
             toolchain = [ordered]@{ node = (node --version); pnpm = (pnpm --version) }
             generatedAt = (Get-Date).ToUniversalTime().ToString("o")
@@ -174,19 +185,25 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Build the installer
+        id: signature
         shell: bash
         run: |
           # A missing secret arrives as an empty string, which electron-builder reads as a file path.
           for name in CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID APPLE_API_KEY APPLE_API_KEY_ID APPLE_API_ISSUER; do
             if [ -z "${!name}" ]; then unset "$name"; fi
           done
-          signing=()
-          if [ -z "${CSC_LINK:-}" ]; then
-            # Apple silicon only runs signed code, so give the app a local signature.
-            signing=(-c.mac.identity=- -c.mac.hardenedRuntime=false)
+          # Both electron-builder and notarytool take a path to an API key.
+          if [[ "${APPLE_API_KEY:-}" == *"-----BEGIN PRIVATE KEY-----"* ]]; then
+            key_dir="$(mktemp -d)"
+            trap 'rm -f "$key_dir/AuthKey.p8"; rmdir "$key_dir"' EXIT
+            (umask 077; printf '%s\n' "$APPLE_API_KEY" > "$key_dir/AuthKey.p8")
+            export APPLE_API_KEY="$key_dir/AuthKey.p8"
           fi
-          pnpm --filter @open-tabletop/desktop dist --mac dmg --${{ matrix.arch }} --publish never ${signing[@]+"${signing[@]}"}
+          pnpm --filter @open-tabletop/desktop dist --mac dmg --${{ matrix.arch }} --publish never
+          node apps/desktop/verify-mac-release.mjs
         env:
+          OTTE_DESKTOP_RELEASE_TARGET: macos
+          REQUIRE_DESKTOP_SIGNING: ${{ vars.REQUIRE_DESKTOP_SIGNING == 'true' }}
           CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
@@ -197,42 +214,15 @@ jobs:
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
       - name: Open the packaged app
         run: pnpm e2e:desktop:packaged
-      - name: Inspect signature and notarization assessment
-        run: |
-          DMG_PATH="$(find apps/desktop/release -name '*.dmg' -print | head -n 1)"
-          test -n "$DMG_PATH"
-          APP_PATH="$(find apps/desktop/release -name '*.app' -prune -print | head -n 1)"
-          if [ -z "$APP_PATH" ]; then
-            MOUNT_POINT="$(mktemp -d)"
-            trap 'hdiutil detach "$MOUNT_POINT" >/dev/null 2>&1 || true; rmdir "$MOUNT_POINT" >/dev/null 2>&1 || true' EXIT
-            hdiutil attach "$DMG_PATH" -readonly -nobrowse -mountpoint "$MOUNT_POINT"
-            APP_PATH="$(find "$MOUNT_POINT" -name '*.app' -prune -print | head -n 1)"
-          fi
-          test -n "$APP_PATH"
-          codesign --verify --deep --strict --verbose=2 "$APP_PATH" || APP_CODESIGN_STATUS=$?
-          spctl --assess --type execute --verbose "$APP_PATH" || APP_SPCTL_STATUS=$?
-          codesign --verify --verbose=2 "$DMG_PATH" || DMG_CODESIGN_STATUS=$?
-          spctl --assess --type open --context context:primary-signature --verbose "$DMG_PATH" || DMG_SPCTL_STATUS=$?
-          echo "app codesign status: ${APP_CODESIGN_STATUS:-0}"
-          echo "app Gatekeeper status: ${APP_SPCTL_STATUS:-0}"
-          echo "DMG codesign status: ${DMG_CODESIGN_STATUS:-0}"
-          echo "DMG Gatekeeper status: ${DMG_SPCTL_STATUS:-0}"
-          if [ "${APP_CODESIGN_STATUS:-0}" != "0" ]; then
-            echo "The app's signature is broken, so macOS would refuse to open it." >&2
-            exit 1
-          fi
-          SIGNATURE_REQUIRED="${{ vars.REQUIRE_DESKTOP_SIGNING == 'true' }}"
-          if [ "$SIGNATURE_REQUIRED" = "true" ] && { [ "${APP_CODESIGN_STATUS:-0}" != "0" ] || [ "${APP_SPCTL_STATUS:-0}" != "0" ] || [ "${DMG_CODESIGN_STATUS:-0}" != "0" ] || [ "${DMG_SPCTL_STATUS:-0}" != "0" ]; }; then
-            echo "REQUIRE_DESKTOP_SIGNING is on, so the app and DMG must be signed and notarized." >&2
-            exit 1
-          fi
       - name: Generate CycloneDX SBOM
         run: |
           pnpm --filter @open-tabletop/desktop list --prod --depth Infinity --json | node scripts/generate-cyclonedx-sbom.mjs --output apps/desktop/release/opentabletop-macos-${{ matrix.arch }}.cdx.json --platform macos-${{ matrix.arch }} --runtime apps/desktop/release/packaged-runtime.json
           test -s apps/desktop/release/opentabletop-macos-${{ matrix.arch }}.cdx.json
       - name: Record build provenance
+        env:
+          SIGNING_STATUS: ${{ steps.signature.outputs.status }}
         run: |
-          PNPM_VERSION="$(pnpm --version)" node -e 'const fs = require("node:fs"); const body = { schemaVersion: 1, repository: process.env.GITHUB_REPOSITORY, commit: process.env.GITHUB_SHA, ref: process.env.GITHUB_REF, workflow: process.env.GITHUB_WORKFLOW, runId: process.env.GITHUB_RUN_ID, runAttempt: process.env.GITHUB_RUN_ATTEMPT, runner: { os: process.env.RUNNER_OS, arch: process.env.RUNNER_ARCH }, toolchain: { node: process.version, pnpm: process.env.PNPM_VERSION }, generatedAt: new Date().toISOString() }; fs.writeFileSync(process.argv[1], JSON.stringify(body, null, 2) + "\n");' apps/desktop/release/BUILD-PROVENANCE-macos-${{ matrix.arch }}.json
+          PNPM_VERSION="$(pnpm --version)" node -e 'const fs = require("node:fs"); const body = { schemaVersion: 1, repository: process.env.GITHUB_REPOSITORY, commit: process.env.GITHUB_SHA, ref: process.env.GITHUB_REF, workflow: process.env.GITHUB_WORKFLOW, runId: process.env.GITHUB_RUN_ID, runAttempt: process.env.GITHUB_RUN_ATTEMPT, signing: process.env.SIGNING_STATUS, runner: { os: process.env.RUNNER_OS, arch: process.env.RUNNER_ARCH }, toolchain: { node: process.version, pnpm: process.env.PNPM_VERSION }, generatedAt: new Date().toISOString() }; fs.writeFileSync(process.argv[1], JSON.stringify(body, null, 2) + "\n");' apps/desktop/release/BUILD-PROVENANCE-macos-${{ matrix.arch }}.json
       - name: Checksums
         run: |
           cd apps/desktop/release
@@ -285,10 +275,26 @@ jobs:
             checksum_name="$(basename "$checksum_file")"
             (cd "$checksum_dir" && sha256sum --check "$checksum_name")
           done
+      - name: Describe verified installer signatures
+        run: |
+          echo 'Check a download against the matching SHA256SUMS file.' > RELEASE-NOTES.md
+          echo >> RELEASE-NOTES.md
+          for target in windows macos-x64 macos-arm64; do
+            status="$(jq -er .signing "artifacts/opentabletop-$target/BUILD-PROVENANCE-$target.json")"
+            case "$target/$status" in
+              windows/Valid) label="valid Authenticode signature" ;;
+              windows/NotSigned) label="unsigned installer" ;;
+              macos-*/Notarized) label="signed and notarized" ;;
+              macos-*/Signed) label="signed, notarization unverified" ;;
+              macos-*/Unsigned) label="unsigned disk image, locally signed app" ;;
+              *) echo "Unexpected signing status for $target." >&2; exit 1 ;;
+            esac
+            echo "- $target — $label" >> RELEASE-NOTES.md
+          done
+          echo >> RELEASE-NOTES.md
+          echo "[Opening an unsigned installer]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/docs/deployment/desktop-hosting.md#open-an-unsigned-installer)" >> RELEASE-NOTES.md
       - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
           fail_on_unmatched_files: true
           files: artifacts/**/*
-          body: |
-            ${{ vars.REQUIRE_DESKTOP_SIGNING != 'true' && format('These installers are not signed, so your computer warns you the first time. [How to open them](https://github.com/{0}/blob/{1}/docs/deployment/desktop-hosting.md#open-an-unsigned-installer).', github.repository, github.ref_name) || 'These installers are signed.' }}
-            Check a download against the matching SHA256SUMS file.
+          body_path: RELEASE-NOTES.md

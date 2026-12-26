@@ -230,6 +230,13 @@ describe("deployment smoke", () => {
     expect(desktopReleaseWorkflow).toContain("pnpm audit --audit-level high");
     expect(desktopReleaseWorkflow).not.toContain("pnpm audit --prod");
     expect(desktopReleaseWorkflow.match(/--runtime apps\/desktop\/release\/packaged-runtime\.json/g)).toHaveLength(2);
+    expect(desktopReleaseWorkflow).toContain("OTTE_DESKTOP_RELEASE_TARGET: windows");
+    expect(desktopReleaseWorkflow).toContain("OTTE_DESKTOP_RELEASE_TARGET: macos");
+    expect(desktopReleaseWorkflow).toContain("node apps/desktop/verify-mac-release.mjs");
+    expect(desktopReleaseWorkflow).toContain("Get-AuthenticodeSignature -LiteralPath");
+    expect(desktopReleaseWorkflow.match(/steps\.signature\.outputs\.status/g)).toHaveLength(2);
+    expect(desktopReleaseWorkflow).toContain("jq -er .signing");
+    expect(desktopReleaseWorkflow).toContain("body_path: RELEASE-NOTES.md");
     expect(desktopReleaseWorkflow).toContain(
       "Verify release tag matches desktop package version",
     );
