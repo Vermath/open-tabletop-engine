@@ -28634,18 +28634,20 @@ registerCommand("/state", (input) => {
         error: "asset_signing_unavailable",
         message: "OTTE_ASSET_URL_SIGNING_SECRET is required for signed asset URLs in production"
       });
-      expect(store.state.auditLogs.at(-1)).toMatchObject({
+      // Earlier blob reads are appended in batches and may flush after this
+      // write. The storage summary below also checks the exact failure count.
+      expect(store.state.auditLogs).toContainEqual(expect.objectContaining({
         action: "asset.delivery",
         targetType: "asset",
         targetId: asset.id,
-        after: {
+        after: expect.objectContaining({
           status: "signing_failed",
           accessMode: "signed",
           reason: "OTTE_ASSET_URL_SIGNING_SECRET is required for signed asset URLs in production",
           provider: "local",
           lifecycleStatus: "active"
-        }
-      });
+        })
+      }));
       store.state.assets.find((item) => item.id === storedAsset.id)!.lifecycle = { status: "deleted", updatedAt: "2026-05-06T00:00:00.000Z", updatedByUserId: "usr_demo_gm", reason: "manual cleanup" };
 
       const postDeleteStorage = await app.inject({
