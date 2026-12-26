@@ -46,6 +46,65 @@
 }
 .personal-hotbar kbd { color: var(--muted); font-size: var(--type-small); }
 .hotbar-slots [data-assigned]:enabled kbd { color: var(--accent-strong); }
+.hotbar-pages {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: 4px;
+  min-width: 0;
+}
+.hotbar-pages > :is(.hotbar-slots, .ready-actions) {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  padding-inline: 0;
+  grid-auto-flow: column;
+  gap: 4px;
+  grid-auto-columns: calc((100% + 4px) / var(--hotbar-columns) - 4px);
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+.hotbar-pages > .hotbar-next {
+  flex: none;
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  justify-content: center;
+  color: var(--accent-strong);
+}
+.hotbar-pages > .hotbar-slots > button,
+.hotbar-pages > .ready-actions > * {
+  scroll-snap-align: start;
+  min-width: 0;
+  max-width: none;
+}
+.hotbar-pages .hotbar-slots > button { overflow: hidden; justify-content: center; padding-inline: 4px; }
+.hotbar-pages .hotbar-slots > button:focus-visible { outline-offset: -3px; }
+.personal-hotbar .action-bar { container: action-space / inline-size; }
+.hotbar-pages .ready-action { container: roll-space / inline-size; }
+.hotbar-pages .ready-action > button:first-child {
+  flex: 1;
+  min-width: 44px;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 5px;
+  padding-inline: 7px;
+}
+.hotbar-pages .ready-action-roll { overflow: hidden; white-space: nowrap; gap: 4px; }
+.hotbar-pages .ready-action-damage { min-width: 44px; justify-content: center; padding-inline: 6px; }
+@container action-space (width < 400px) {
+  .action-bar .action-bar-actor { width: 44px; min-height: 44px; padding: 0; justify-content: center; }
+  .action-bar .action-bar-actor .actor-portrait { width: 40px; height: 40px; }
+  .action-bar .action-bar-vitals { display: none; }
+}
+@container roll-space (width < 188px) {
+  .hotbar-pages .ready-action-damage svg { display: none; }
+}
+@container roll-space (width < 158px) {
+  .hotbar-pages .ready-action > button:first-child { grid-template-columns: minmax(0, 1fr); padding-inline: 4px; }
+  .hotbar-pages .ready-action > button:first-child > svg { display: none; }
+  .hotbar-pages .ready-action-damage { padding-inline: 3px; }
+  .hotbar-pages .ready-action-name { font-size: var(--type-small); }
+}
 .modal-dialog.hotbar-editor { overflow: auto; max-height: 90dvh; grid-template-columns: minmax(0, 1fr); }
 .hotbar-editor > label { display: grid; gap: 4px; min-width: 0; font-weight: 600; }
 .hotbar-editor :is(input, select) { min-width: 0; min-height: 40px; width: 100%; }
@@ -96,8 +155,11 @@
     border-radius: var(--radius-s);
     color: var(--accent-strong);
     background: var(--accent-soft);
-    font-size: var(--type-small);
+    font-size: var(--type-label);
   }
+  .personal-hotbar[data-player][data-ready][data-mobile-mode="map"] { grid-template-columns: 64px; }
+  .personal-hotbar[data-player][data-ready][data-mobile-mode="map"] .hotbar-switch { width: 64px; font-size: var(--type-small); }
+  .table-area:has(.personal-hotbar[data-player][data-ready]) > .toolbar { left: 88px; }
   .personal-hotbar .hotbar-slots { padding: 0; scrollbar-width: none; }
   .personal-hotbar .hotbar-slots > button:focus-visible { outline-offset: -3px; }
 }
@@ -132,4 +194,16 @@
     justify-content: space-evenly;
   }
   .map-play-surface > .personal-hotbar { padding-inline: 0; }
+  .table-area:has(.personal-hotbar[data-player][data-ready]) > .toolbar { left: 70px; }
+}
+/* An empty page alongside pinned pages also has a selector. Give the rolls
+   their own row on the narrowest tables so the page and actor stay reachable. */
+@media (max-width: 460px), (min-width: 641px) and (max-width: 900px) and (orientation: landscape) {
+  .map-play-surface > .personal-hotbar[data-ready][data-pinned][data-mobile-mode="slots"] { height: auto; }
+  .personal-hotbar[data-ready][data-pinned][data-mobile-mode="slots"] > .action-bar { display: contents; }
+  .personal-hotbar[data-ready][data-pinned] .hotbar-pages { grid-column: 1 / -1; grid-row: 1; }
+  .map-play-surface:has(> .personal-hotbar[data-pinned][data-ready]) > .scene-canvas-tools {
+    grid-area: 1 / 1 / 2 / 2;
+    bottom: var(--space-3);
+  }
 }

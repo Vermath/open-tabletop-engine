@@ -12,7 +12,7 @@ import { assetBlobUrl, baseUrl, getSessionTransportEpoch, type CampaignMemberInf
 import { seatStorageScope } from "./table-seat.js";
 import { isMapVideoMimeType, isSceneWeather, snapScenePointToGrid } from "@open-tabletop/core";
 import { MapEffects } from "./map-effects.js";
-import { openingVaultView, useMapCamera } from "./use-map-camera.js";
+import { openingVaultView, playerMapHero, useMapCamera } from "./use-map-camera.js";
 import { PartySketches } from "./sketch/marks.js";
 import { drawingUnderPoint, type DrawingStyle } from "./sketch/stroke.js";
 import { createPointerFrame } from "./board-pointer-frame.js";
@@ -52,11 +52,11 @@ import { boardDropEvents } from "./board-drop.js";
 import { RetryableActionNotice, useRetryableAction } from "./retryable-action.js";
 import { DynamicVisibilityMask } from "./scene-visibility-mask.js";
 import { useMapMemory } from "./scene-memory-view.js";
-import { anchorScrollDelta, exceedsPanThreshold, scrollKeepingViewCentre, createMapTouches, wheelEventZoomsMap, wheelZoomFactor, zoomAnchorAt, type ViewportPoint, type ZoomAnchor } from "./map-viewport-gestures.js";
+import { afterMapPan, anchorScrollDelta, exceedsPanThreshold, scrollKeepingViewCentre, createMapTouches, wheelEventZoomsMap, wheelZoomFactor, zoomAnchorAt, type BoardRect, type MapScroll, type ViewportPoint, type ZoomAnchor } from "./map-viewport-gestures.js";
 import { TokenContextMenu, tokenContextMenuActions } from "./token-context-menu.js";
 import { DeferredPanel, LazyMovementPlanner } from "./deferred-panels.js";
 import { planningSeat, planningSelection } from "./movement-controls.js";
-import { finderZoom, raiseStackedPiece, TokenFinder } from "./token-finder.js";
+import { BackToHero, findableTokens, finderZoom, raiseStackedPiece, TokenFinder } from "./token-finder.js";
 import { BoardActions, useBoardDisclosure } from "./board-actions.js";
 import { Footprints } from "lucide-react";
 import { useInterfacePresence } from "./interface-presence.js";
@@ -636,21 +636,24 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   const zoomAnchorRef = useRef<ZoomAnchor | null>(null);
   const zoomAnchorReleaseTimerRef = useRef<number | undefined>(undefined);
   const skipTokenRecentreRef = useRef(false);
-  const previousBoardLayoutRef = useRef<{ sceneId: string; zoom: number; left: number; top: number; width: number; height: number; scroll: ViewportPoint; viewport: SceneViewportSize } | null>(null);
+  const cameraScope = JSON.stringify([props.boardCurrentUserId, props.deviceSeat?.id, props.deviceSeat?.role, props.deviceSeat?.createdAt,
+    props.scene.campaignId, props.scene.id, props.scene.createdAt, props.scene.backgroundAssetId, props.scene.width, props.scene.height]);
+  const previousBoardLayoutRef = useRef<{ scope: string; zoom: number; board: BoardRect; scroll: MapScroll; viewport: SceneViewportSize } | null>(null);
   const onZoomByRef = useRef(props.onZoomBy);
   onZoomByRef.current = props.onZoomBy;
   const [touches] = useState(createMapTouches);
   const pinchFrameRef = useRef<number | undefined>(undefined);
   const secondaryPanRef = useRef<{ pointerId: number; start: ViewportPoint; startScrollLeft: number; startScrollTop: number; moved: boolean; tokenId?: string } | null>(null);
 
-  function applyZoomAnchor() {
-    const anchor = zoomAnchorRef.current;
-    const viewport = viewportRef.current;
-    const board = boardRef.current;
-    if (!anchor || !viewport || !board) return;
+  function applyZoomAnchor(viewport: HTMLElement, board: HTMLElement, anchor: ZoomAnchor) {
     const delta = anchorScrollDelta(board.getBoundingClientRect(), anchor);
-    viewport.scrollLeft += delta.x;
-    viewport.scrollTop += delta.y;
+    return applyScroll(viewport, { x: viewport.scrollLeft + delta.x, y: viewport.scrollTop + delta.y });
+  }
+
+  function applyScroll(viewport: HTMLElement, target: ViewportPoint): MapScroll {
+    viewport.scrollLeft = target.x;
+    viewport.scrollTop = target.y;
+    return { target, applied: { x: viewport.scrollLeft, y: viewport.scrollTop } };
   }
 
   /** Zooms to `nextZoom` while keeping the anchored board point under its screen position. Uses refs only, so it is safe to call from long-lived listeners. */
@@ -665,7 +668,12 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
       zoomAnchorRef.current = null;
     }, zoomAnchorHoldMs);
     if (target === zoomRequestRef.current) {
-      applyZoomAnchor();
+      const viewport = viewportRef.current;
+      const board = boardRef.current;
+      if (viewport && board) {
+        const scroll = applyZoomAnchor(viewport, board, anchor);
+        if (previousBoardLayoutRef.current) previousBoardLayoutRef.current.scroll = scroll;
+      }
       return;
     }
     const delta = target - zoomRequestRef.current;
@@ -683,28 +691,28 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     const viewport = viewportRef.current;
     const board = boardRef.current;
     if (!viewport || !board) return;
+    if (previousBoardLayoutRef.current && previousBoardLayoutRef.current.scope !== cameraScope) {
+      previousBoardLayoutRef.current = null;
+      zoomAnchorRef.current = null;
+      skipTokenRecentreRef.current = false;
+    }
     const previous = previousBoardLayoutRef.current;
     const size = { width: viewport.clientWidth, height: viewport.clientHeight };
     if (!size.width || !size.height) return;
     const layout = { left: board.offsetLeft, top: board.offsetTop, width: board.offsetWidth, height: board.offsetHeight };
-    if (previous && previous.sceneId !== props.scene.id) {
-      zoomAnchorRef.current = null;
-      skipTokenRecentreRef.current = false;
-    } else if (zoomAnchorRef.current) {
-      applyZoomAnchor();
-    } else if (previous) {
-      // Use the previous scroll position. Layout may have clamped the live one
-      // already. Rotation changes the viewport centre as well as the board size.
-      const resized = previous.viewport.width !== size.width || previous.viewport.height !== size.height;
-      if (resized || (previous.zoom !== props.zoom && !selectedViewportToken)) {
-        const scroll = scrollKeepingViewCentre(previous, layout, previous.scroll, previous.viewport, size);
-        viewport.scrollLeft = scroll.x;
-        viewport.scrollTop = scroll.y;
-      }
+    const resized = previous && (previous.viewport.width !== size.width || previous.viewport.height !== size.height);
+    const current = { x: viewport.scrollLeft, y: viewport.scrollTop };
+    let scroll = { target: current, applied: current };
+    // After zoom has landed, a focus toggle or rotation changes the screen
+    // position of the map centre. Keep its scene point, not the stale pointer.
+    if (resized && previous.zoom === props.zoom) zoomAnchorRef.current = null;
+    if (zoomAnchorRef.current) {
+      scroll = applyZoomAnchor(viewport, board, zoomAnchorRef.current);
+    } else if (previous && (resized || (previous.zoom !== props.zoom && !selectedViewportToken))) {
+      scroll = applyScroll(viewport, scrollKeepingViewCentre(previous.board, layout, previous.scroll.target, previous.viewport, size));
     }
-    previousBoardLayoutRef.current = { sceneId: props.scene.id, zoom: props.zoom, ...layout,
-      scroll: { x: viewport.scrollLeft, y: viewport.scrollTop }, viewport: size };
-  }, [boardDimensions.height, boardDimensions.width, viewportSize.width, viewportSize.height, props.zoom, props.scene.id]);
+    previousBoardLayoutRef.current = { scope: cameraScope, zoom: props.zoom, board: layout, scroll, viewport: size };
+  }, [boardDimensions.height, boardDimensions.width, viewportSize.width, viewportSize.height, props.zoom, cameraScope]);
 
   // Check canvas coverage only after zoom has anchored the viewport.
   const canvasLayers = useBoardCanvasLayers({
@@ -892,19 +900,22 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   const eligibleMovers = useMemo(() => plannerRole ? orderedActiveLayerTokens.filter((piece) => planningSeat(props, piece)) : [],
     [plannerRole, orderedActiveLayerTokens, props.actors, props.boardCurrentUserId, vision]);
   useEffect(() => { if (planner && !plannerRole) closePlanner(); }, [planner, plannerRole, closePlanner]);
-  const canFind = planningEnabled && !props.visionPreviewLabel && orderedActiveLayerTokens.length > 0;
+  const findable = useMemo(() => findableTokens(props, orderedActiveLayerTokens), [orderedActiveLayerTokens,
+    props.activeTokenLayer, props.boardCurrentUserId, props.canResizeToken, props.canUpdateAnnotations,
+    props.readOnly, props.scene.id, props.vision, props.visionPreviewLabel]);
+  const canFind = planningEnabled && findable.length > 0;
 
   const actionCount = [memory.button, selectedMovers, canFind, props.onSavePin, props.onSaveForeground,
     props.onLevelCommand && props.levelScenes].filter(Boolean).length;
   const hasBoardPrompt = doors.button || (props.onLevelCommand && vision?.levelOffers?.length);
 
-  function findToken(token: Token, plan: boolean) {
+  function findToken(token: Token, plan: boolean, keepZoom = false) {
     const viewport = viewportRef.current;
-    if (!viewport || props.readOnly || !canFind || !activeLayerTokenIds.has(token.id)) return;
+    if (!viewport || !canFind || !findable.includes(token)) return;
     if (plan && !planningSeat(props, token)) return;
     const { x, y } = tokenCenter(token);
     const rect = viewport.getBoundingClientRect();
-    requestZoom(finderZoom(props.scene, token, drawingPixel, props.zoom), {
+    requestZoom(keepZoom ? props.zoom : finderZoom(props.scene, token, drawingPixel, props.zoom), {
       u: x / props.scene.width, v: y / props.scene.height,
       clientX: rect.left + viewport.clientWidth / 2,
       clientY: rect.top + viewport.clientHeight * (plan ? .35 : .5),
@@ -940,12 +951,15 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
 
   const frame = props.boardFrame;
   const cameraActive = !props.readOnly && !props.visionPreviewLabel;
+  const hero = useMemo(() => cameraActive && !frame && vision?.userId === props.boardCurrentUserId
+    ? playerMapHero(props.scene, authorSeat, findable, actorById, selectedViewportToken)
+    : undefined, [authorSeat, cameraActive, frame, vision, props.boardCurrentUserId, props.scene, findable, actorById, selectedViewportToken]);
   useMapCamera({
-    scene: props.scene, boardRef, viewportRef, zoom: props.zoom, zoomRequestRef, requestZoom, skipTokenRecentreRef,
+    scene: props.scene, boardRef, viewportRef, layoutRef: previousBoardLayoutRef, zoom: props.zoom, zoomRequestRef, requestZoom, skipTokenRecentreRef,
     table: cameraActive ? props.tableSignals : undefined,
     seat: cameraActive && !frame ? authorSeat : undefined,
     opening: (size) => openingVaultView(props.scene, authorSeat, size, battleMapBoardDimensions(props.scene, viewportRef.current ? mapRoom(viewportRef.current, size.width, size.height) : size, 1),
-      tokens, actorById, selectedViewportToken),
+      props.vision ? findable : tokens, actorById, selectedViewportToken),
   });
   useLayoutEffect(() => {
     const viewport = viewportRef.current;
@@ -956,10 +970,13 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     if (target) requestZoom(target.zoom, target.anchor);
   }, [frame?.key, frame?.left, frame?.top, frame?.width, frame?.height, viewportSize.width, viewportSize.height, props.scene.id, props.readOnly]);
 
+  // A vision packet can revoke sight before the campaign snapshot drops a
+  // selected token. Its new coordinates must not pull the player's camera.
+  const projectionHidesSelection = Boolean(authorSeat?.role === "player" && props.vision && selectedViewportToken && !findable.includes(selectedViewportToken));
   useEffect(() => scheduleTokenRecentre({
-    selectedViewportToken: frame || zoomAnchorRef.current ? undefined : selectedViewportToken, tokenPointer, skipTokenRecentreRef, boardRef, viewportRef,
+    selectedViewportToken: frame || zoomAnchorRef.current || projectionHidesSelection ? undefined : selectedViewportToken, tokenPointer, skipTokenRecentreRef, boardRef, viewportRef,
     scene: props.scene, zoom: props.zoom, keyboardMoveFrameRef, renderedTokenFrame, clock: window,
-  }), [props.scene.height, props.scene.id, props.scene.width, props.zoom, selectedViewportToken?.id,
+  }), [props.scene.height, props.scene.id, props.scene.width, props.zoom, projectionHidesSelection, selectedViewportToken?.id,
     selectedViewportToken?.x, selectedViewportToken?.y, selectedViewportToken?.width, selectedViewportToken?.height]);
 
   function boardPoint(clientX: number, clientY: number, options: { clamp?: boolean } = {}): VisionPoint | undefined {
@@ -1467,7 +1484,11 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
         const previous = previousBoardLayoutRef.current;
         const viewport = event.currentTarget;
         if (previous && previous.viewport.width === viewport.clientWidth && previous.viewport.height === viewport.clientHeight) {
-          previous.scroll = { x: viewport.scrollLeft, y: viewport.scrollTop };
+          const applied = { x: viewport.scrollLeft, y: viewport.scrollTop };
+          if (previous.scroll.applied.x !== applied.x || previous.scroll.applied.y !== applied.y) {
+            zoomAnchorRef.current = null;
+            previous.scroll = { target: afterMapPan(previous.scroll, applied), applied };
+          }
         }
       }}
       onClickCapture={guardPinchClick}
@@ -1478,7 +1499,9 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
       onPointerCancelCapture={(event) => handleViewportPointerEndCapture(event, true)}
       onContextMenu={(event) => event.preventDefault()}
     >
-      {pinSelection && <ScenePinDialog key={props.scene.id} {...props} selection={pinSelection} onClose={() => selectPin(undefined)} />}
+      {pinSelection && <DeferredPanel label={t("Map pin")} compact>
+        <ScenePinDialog key={props.scene.id} {...props} selection={pinSelection} onClose={() => selectPin(undefined)} />
+      </DeferredPanel>}
       <p id={keyboardInstructionsId} className="sr-only">
         {picking ? t("Choose a highlighted token or press Tab and Enter. Escape cancels.") : props.readOnly ? t("Read-only player map. Scroll to zoom and drag to pan.") : t("Scroll to zoom the map and right-drag to pan it. Focus a movable token and use arrow keys to move it by one cell. Use Page Up and Page Down for the other hex directions. Hold Shift for one-pixel movement and press Shift+F10 for token actions. For measurement, drawing, fog, and calibration tools, focus the board, use arrow keys to position the cursor, Enter or Space to start and finish, and Escape to cancel.")}
         {measuringRoute && t(" Shift Enter pins a ruler waypoint. Backspace removes the last one.")}
@@ -1857,12 +1880,14 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
       {props.onLevelCommand && <SceneLevelTools key={"levels:" + props.scene.id + ":" + props.boardCurrentUserId} {...props}
         deviceSeat={authorSeat} onLevelCommand={props.onLevelCommand} offers={vision?.levelOffers} />}
       {memory.button}
-      {canFind && <TokenFinder key={menuScope + ":" + props.activeTokenLayer} seat={props} tokens={orderedActiveLayerTokens}
+      {canFind && <TokenFinder key={menuScope + ":" + props.activeTokenLayer} seat={props} tokens={findable}
         selectedId={props.selectedTokenId} pixel={drawingPixel} onChoose={findToken} />}
       {selectedMovers && <button className="ghost-button movement-launch" type="button" aria-label={planLabel}
         title={selectedMovers.length > 1 ? "Plan routes together for " + selectedMovers.length + " pieces" : "Plan move for " + selectedViewportToken?.name}
         onClick={() => setPlannedIds(selectedMovers)}><Footprints size={16} aria-hidden="true" /><span>{planLabel}</span></button>}
     </BoardActions>}
+    {hero && canFind && !plannerRole && <BackToHero key={menuScope + ":" + hero.id} viewport={viewportRef} size={viewportSize} hero={hero}
+      onReturn={() => findToken(hero, false, true)} />}
     <ForegroundMessages key={props.scene.id + props.boardCurrentUserId} entries={vision?.foreground?.entries} readOnly={Boolean(props.readOnly)} />
   </>);
 }

@@ -14,6 +14,20 @@ export interface BoardRect {
   height: number;
 }
 
+/** The browser can clamp scroll when a larger viewport shows the whole board.
+ * Keep the requested centre on each axis until that axis actually moves. */
+export interface MapScroll {
+  target: ViewportPoint;
+  applied: ViewportPoint;
+}
+
+export function afterMapPan({ target, applied }: MapScroll, current: ViewportPoint): ViewportPoint {
+  return {
+    x: current.x === applied.x ? target.x : current.x,
+    y: current.y === applied.y ? target.y : current.y,
+  };
+}
+
 /** A point on the board, as a fraction of its width and height, pinned to a screen position. */
 export interface ZoomAnchor {
   u: number;

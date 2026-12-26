@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { loadInvitePreview, type InvitePreviewInfo } from "./api.js";
+import { t } from "./i18n.js";
 const inviteRoleLabels = { owner: "Owner", gm: "GM", assistant_gm: "Assistant GM", player: "Player", observer: "Observer", plugin: "Plugin", ai_assistant: "AI Assistant" };
 
 export interface InvitePreviewState {
@@ -46,18 +47,20 @@ export function useInvitePreview(value: string) {
 
 export function InvitePreview({ current }: { current?: InvitePreviewState }) {
   return (
-    <section className="account-summary" aria-label="Invitation details" aria-live="polite" aria-busy={!current?.preview && !current?.error}>
+    <section className="account-summary" aria-label={t("Invitation details")} aria-live="polite" aria-busy={!current?.preview && !current?.error}>
       {current?.preview ? (
         <>
           <strong>{current.preview.campaign.name}</strong>
-          <span>Invited as {inviteRoleLabels[current.preview.invite.role]}</span>
-          {current.preview.invite.email && <span>For {current.preview.invite.email}</span>}
-          {current.preview.invite.status !== "pending" && <span>Invitation {current.preview.invite.status}. {current.preview.invite.status === "accepted" ? "Sign in with the account that joined." : "Ask the GM for a new invitation."}</span>}
+          <span>{t("Invited as {0}", t(inviteRoleLabels[current.preview.invite.role]))}</span>
+          {current.preview.invite.email && <span>{t("For {0}", current.preview.invite.email)}</span>}
+          {current.preview.invite.status === "accepted" && <span>{t("Invitation accepted. Sign in with the account that joined.")}</span>}
+          {current.preview.invite.status === "revoked" && <span>{t("Invitation revoked. Ask the GM for a new invitation.")}</span>}
+          {current.preview.invite.status === "expired" && <span>{t("Invitation expired. Ask the GM for a new invitation.")}</span>}
         </>
       ) : current?.error ? (
-        <span role="alert">Could not load invitation: {current.error}</span>
+        <span role="alert">{t("Could not load the invitation. Check the code or ask the GM for a new link.")}</span>
       ) : (
-        <span>Checking invitation...</span>
+        <span>{t("Checking invitation...")}</span>
       )}
     </section>
   );

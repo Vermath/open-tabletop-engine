@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Proposal } from "@open-tabletop/core";
 import type { Snapshot } from "./api.js";
-import { AgentProposalDecisions, aiResultsForReview, applyProposalChangesToSnapshot, proposalApplicationState, proposalChangesExternalLore, proposalQueueAction, proposalReviewActionLabel, proposalReviewSteps, recordProposalDecision, setProposalHidden, visibleAiAgentProposals } from "./proposal-review.js";
+import { AgentProposalDecisions, aiResultsForReview, appliedProposalSceneId, applyProposalChangesToSnapshot, proposalApplicationState, proposalChangesExternalLore, proposalQueueAction, proposalReviewActionLabel, proposalReviewSteps, recordProposalDecision, setProposalHidden, visibleAiAgentProposals } from "./proposal-review.js";
 
 describe("proposal review helpers", () => {
   it("approves pending proposals before applying them", () => {
@@ -28,6 +28,22 @@ describe("proposal review helpers", () => {
     expect(proposalQueueAction({ status: "applied" })).toBe("revert");
     expect(proposalQueueAction({ status: "rejected" })).toBe("readonly");
     expect(proposalQueueAction({ status: "reverted" })).toBe("readonly");
+  });
+
+  it("opens only a single visible scene belonging to an applied result in this campaign", () => {
+    const scene = { campaignId: "camp_demo", id: "scene" };
+    const create = { entity: "scene" as const, action: "create" as const, data: scene };
+    const update = { entity: "scene" as const, action: "update" as const, id: scene.id, data: { name: "New map" } };
+    const applied = proposalFixture({ status: "applied", changesJson: [create] });
+    expect(appliedProposalSceneId(applied, [scene])).toBe(scene.id);
+    expect(appliedProposalSceneId({ ...applied, changesJson: [update] }, [scene])).toBe(scene.id);
+    expect(appliedProposalSceneId(applied, [])).toBeUndefined();
+    expect(appliedProposalSceneId(applied, [{ ...scene, campaignId: "elsewhere" }])).toBeUndefined();
+    expect(appliedProposalSceneId({ ...applied, changesJson: [create, { ...update, id: "other" }] }, [scene])).toBeUndefined();
+    expect(appliedProposalSceneId({ ...applied, changesJson: [{ ...update, action: "delete" }] }, [scene])).toBeUndefined();
+    for (const status of ["draft", "pending", "approved", "reverted", "rejected"] as const) {
+      expect(appliedProposalSceneId({ ...applied, status }, [scene])).toBeUndefined();
+    }
   });
 
   it("keeps automatic work out of the manual queue only while it is running", () => {
@@ -69,6 +85,20 @@ describe("proposal review helpers", () => {
     }
     decision.finish();
     expect(pending.size).toBe(0);
+  });
+
+  it("shares the Results decision lock with Agent without reporting to a chat", () => {
+    const decisions = new AgentProposalDecisions(() => {});
+    const seat = new AbortController();
+    const result = decisions.begin("draft", () => !seat.signal.aborted, "results")!;
+    expect(result.inChat()).toBe(false);
+    decisions.resetChat();
+    expect(result.canReport()).toBe(true);
+    expect(decisions.begin("draft", () => true)).toBeUndefined();
+    seat.abort();
+    expect(result.canReport()).toBe(false);
+    result.finish();
+    expect(decisions.begin("draft", () => true)?.inChat()).toBe(true);
   });
 
   it("silences late workspace results and permits a retry only after the old decision settles", () => {

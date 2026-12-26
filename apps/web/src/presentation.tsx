@@ -1,7 +1,7 @@
 import type { PresentationTarget, PresentationReceipt } from "@open-tabletop/api-contracts";
 import { PRESENTATION_TTL_MS, type RealtimePresentation } from "@open-tabletop/core";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { apiGet, apiPost, baseUrl, type Snapshot } from "./api.js";
+import { apiGet, apiPost, baseUrl, getSessionTransportEpoch, type Snapshot } from "./api.js";
 import { MarkdownDocument } from "./markdown-document.js";
 import { errorMessage } from "./sheet-format.js";
 
@@ -19,6 +19,9 @@ interface PresentationProps {
   target: PresentationTarget;
   members: Snapshot["members"];
   savedPreview?: ReactNode;
+  onDelivery?(delivered: number, requested: number): void;
+  onPending?(pending: boolean): void;
+  initiallyOpen?: boolean;
 }
 
 export function PresentToPlayers(props: PresentationProps) {
@@ -33,11 +36,13 @@ export function presentationRecipients(campaignId: string, members: Snapshot["me
     .map((member) => ({ user: member.user, key: JSON.stringify([member.id, member.userId, member.createdAt, member.updatedAt]) }));
 }
 
-function PresentationRecipients({ campaignId, target, members, savedPreview }: PresentationProps) {
+function PresentationRecipients({ campaignId, target, members, savedPreview, onDelivery, onPending, initiallyOpen }: PresentationProps) {
   const [selected, setSelected] = useState<string[]>([]);
+  const submitting = useRef<AbortController | null>(null);
+  useEffect(() => () => submitting.current?.abort(), []);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(Boolean(initiallyOpen));
   const [roster, setRoster] = useState<{ campaignId: string; snapshot: Snapshot["members"]; rows: Snapshot["members"] }>();
   useEffect(() => {
     if (!expanded) return;
@@ -55,20 +60,31 @@ function PresentationRecipients({ campaignId, target, members, savedPreview }: P
   const players = presentationRecipients(campaignId, currentRoster ?? members);
   const recipientUserIds = players.filter(({ key }) => selected.includes(key)).map(({ user }) => user.id);
   async function present() {
-    if (busy || !currentRoster || !recipientUserIds.length) return;
+    if (submitting.current || !currentRoster || !recipientUserIds.length) return;
+    const controller = new AbortController();
+    submitting.current = controller;
+    const epoch = getSessionTransportEpoch();
+    const current = () => !controller.signal.aborted && epoch === getSessionTransportEpoch();
+    onPending?.(true);
     setBusy(true);
     setStatus("");
     try {
-      const result = await apiPost<PresentationReceipt>(`/api/v1/campaigns/${encodeURIComponent(campaignId)}/presentations`, { ...target, recipientUserIds });
+      const result = await apiPost<PresentationReceipt>(`/api/v1/campaigns/${encodeURIComponent(campaignId)}/presentations`, { ...target, recipientUserIds }, { signal: controller.signal });
+      if (!current()) return;
       const delivered = result.deliveredUserIds.length;
+      onDelivery?.(delivered, recipientUserIds.length);
       setStatus(`Reached ${delivered} of ${recipientUserIds.length} selected players.`);
     } catch (error) {
-      setStatus(errorMessage(error));
+      if (current()) setStatus(errorMessage(error));
     } finally {
-      setBusy(false);
+      submitting.current = null;
+      if (current()) {
+        setBusy(false);
+        onPending?.(false);
+      }
     }
   }
-  return <details className="lore-link-drawer" onToggle={(event) => {
+  return <details className="lore-link-drawer" open={expanded} onToggle={(event) => {
     setExpanded(event.currentTarget.open);
     if (!event.currentTarget.open) { setRoster(undefined); setStatus(""); setSelected([]); }
   }}>

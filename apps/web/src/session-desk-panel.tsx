@@ -1,3 +1,8 @@
+import { validRunSteps } from "@open-tabletop/api-contracts";
+import { t } from "./i18n.js";
+import { SessionRunner, type RunTools } from "./session-runner.js";
+import { resumeSession, runKey, type SessionRun } from "./session-run.js";
+import { SessionStepEditor, type SessionPlanResources } from "./session-step-editor.js";
 import { browserUuid } from "./browser-uuid.js";
 import type { Encounter, JournalEntry, Scene } from "@open-tabletop/core";
 import { CalendarDays, CheckCircle2, ClipboardCheck, ClipboardList, Clock3, Film, Play, Plus, Save, X } from "lucide-react";
@@ -94,6 +99,7 @@ export interface SessionDraft {
   expectedUpdatedAt?: string;
   title: string;
   agenda: string;
+  runSteps?: CampaignSessionInfo["runSteps"];
   notes: string;
   scheduledFor: string;
   savedTime?: string;
@@ -112,6 +118,7 @@ export function sessionDraftFromSession(session?: CampaignSessionInfo, nextNumbe
     expectedUpdatedAt: session?.updatedAt,
     title: session?.title ?? `Session ${nextNumber}`,
     agenda: session?.agenda ?? "",
+    ...(session?.runSteps && { runSteps: session.runSteps }),
     notes: session?.notes ?? "",
     scheduledFor: localDateTimeValue(session?.scheduledFor),
     savedTime: session?.scheduledFor,
@@ -124,6 +131,7 @@ export function sessionDraftPayload(input: SessionDraft) {
   return {
     title: input.title.trim(),
     agenda: input.agenda.trim(),
+    ...(input.runSteps && { runSteps: input.runSteps }),
     notes: input.notes.trim(),
     scheduledFor: sessionScheduledForIso(input.scheduledFor, input.savedTime),
     sceneIds: input.sceneIds,
@@ -172,8 +180,21 @@ async function refreshStaleCampaignSession(error: unknown, sessionId: string): P
   }
 }
 
-export function LiveSessionBanner(props: { session: CampaignSessionInfo; sceneName?: string; canComplete: boolean; onOpen(): void; onComplete(): void | Promise<void> }) {
+export function LiveSessionBanner(props: {
+  session: CampaignSessionInfo;
+  sceneName?: string;
+  canComplete: boolean;
+  tools?: RunTools;
+  canOpen: boolean;
+  onOpen(): void;
+  onComplete(): void | Promise<void>;
+}) {
   const completionRequestsRef = useRef(new Set<string>());
+  const complete = () => { void completeCampaignSessionOnce(completionRequestsRef.current, props.session, async () => { await props.onComplete(); }); };
+  const { session, tools } = props;
+  if (tools?.run && tools.run.key === runKey(tools.member, session)) {
+    return <SessionRunner key={tools.run.key} session={session} tools={tools} run={tools.run} onOpen={props.canOpen ? props.onOpen : undefined} onComplete={complete} />;
+  }
   return (
     <section className="live-session-banner" aria-label={`Live session ${props.session.title}`}>
       <span className="live-session-pulse" aria-hidden="true" />
@@ -181,21 +202,22 @@ export function LiveSessionBanner(props: { session: CampaignSessionInfo; sceneNa
         <strong>Session {formatNumber(props.session.number)} · {props.session.title}</strong>
         <span>{props.sceneName ? `${props.sceneName} is live` : "Table session in progress"}{props.session.startedAt ? ` · started ${formatDateTime(props.session.startedAt)}` : ""}</span>
       </div>
-      <button className="ghost-button small" type="button" onClick={props.onOpen}>Open desk</button>
-      {props.canComplete && <button className="primary-button small" type="button" onClick={() => { void completeCampaignSessionOnce(completionRequestsRef.current, props.session, async () => { await props.onComplete(); }); }}><CheckCircle2 size={13} /> Complete</button>}
+      {tools && <button className="primary-button small run-start" type="button" onClick={() => resumeSession(tools.member, session, tools.onRun)}>
+        <Play size={13} /> {t("Run session")}</button>}
+      {props.canOpen && <button className="ghost-button small" type="button" onClick={props.onOpen}>{t("Open desk")}</button>}
+      {props.canComplete && <button className="ghost-button small session-complete" type="button" onClick={complete}><CheckCircle2 size={13} /> {t("Complete")}</button>}
     </section>
   );
 }
 
-export function SessionDeskPanel(props: {
-  campaignId: string;
+export function SessionDeskPanel(props: SessionPlanResources & {
+  focus?: { sessionId: string };
+  onRun?(run: SessionRun): void;
   currentUserId?: string;
   sessions: CampaignSessionInfo[];
   tools?: ReceivedTableTools;
   members?: CampaignMemberInfo[];
   onToolsUpdate?(update: TableToolsUpdate): void;
-  scenes: Scene[];
-  encounters: Encounter[];
   canManage: boolean;
   canStart: boolean;
   canCreateReport?: boolean;
@@ -208,7 +230,7 @@ export function SessionDeskPanel(props: {
   onRefreshSharedState?(): Promise<void>;
   onStatus(message: string): void;
 }) {
-  const [selectedId, setSelectedId] = useState("");
+  const [selectedId, setSelectedId] = useState(props.focus?.sessionId ?? "");
   const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState(false);
   const [retryAction, setRetryAction] = useState<{ label: string; run(): Promise<void> }>();
@@ -228,6 +250,13 @@ export function SessionDeskPanel(props: {
   const canSchedule = props.canManage && props.tools?.campaignId === props.campaignId && !!props.onToolsUpdate;
   const sessionsRef = useRef(props.sessions);
   sessionsRef.current = props.sessions;
+
+  useEffect(() => {
+    if (props.focus) {
+      setCreating(false);
+      setSelectedId(props.focus.sessionId);
+    }
+  }, [props.focus]);
 
   useEffect(() => {
     if (selectedId && !props.sessions.some((session) => session.id === selectedId)) setSelectedId("");
@@ -437,6 +466,9 @@ export function SessionDeskPanel(props: {
               draftKey={planKey}
               onDraftChange={() => { if (retryAction?.label === "Retry session save") setRetryAction(undefined); }}
               session={selected}
+              stepResources={{ campaignId: props.campaignId, scenes: props.scenes, encounters: props.encounters,
+                handouts: props.handouts, canRequestRoll: props.canRequestRoll }}
+              onRun={seat && props.onRun && selected?.status === "live" ? (stepId) => resumeSession(seat, selected, props.onRun!, stepId) : undefined}
               onRecap={canRecap && selected ? () => setRecapId(selected.id) : undefined}
               onCheck={props.canManage && props.tableCheck ? (preferredSceneId, unsaved) => setChecking({
                 preferredSceneId: preferredSceneId || props.scenes.find((scene) => scene.active)?.id, unsaved,
@@ -488,6 +520,8 @@ export function SessionDeskPanel(props: {
 
 export function SessionEditor(props: {
   session?: CampaignSessionInfo;
+  stepResources?: SessionPlanResources;
+  onRun?(stepId?: string): void;
   draftKey?: string;
   onDraftChange?(): void;
   dates?: { shared: boolean; label: string; open(): void };
@@ -522,6 +556,7 @@ export function SessionEditor(props: {
   const stale = Boolean(props.session && props.session.updatedAt !== draft.expectedUpdatedAt);
   const scenes = reviewSessionLinks(draft.sceneIds, props.scenes, props.session?.sceneIds);
   const encounters = reviewSessionLinks(draft.encounterIds, props.encounters, props.session?.encounterIds);
+  const invalidSteps = draft.runSteps !== undefined && !validRunSteps(draft.runSteps);
   const missingLinks = props.canManage && !stale && (scenes.missing.length > 0 || encounters.missing.length > 0);
   const deletion = useDeleteConfirmation(props.canManage && props.session?.status === "planned" && !stale ? props.session : undefined);
   const persistedScenes = props.scenes.filter((scene) => props.session?.sceneIds.includes(scene.id));
@@ -547,7 +582,7 @@ export function SessionEditor(props: {
   }, [activateSceneId, validActivateSceneId]);
 
   async function saveDraft() {
-    if (props.busy || stale || zoneChanged || missingLinks || !props.canManage) return;
+    if (props.busy || stale || zoneChanged || invalidSteps || missingLinks || !props.canManage || !draft.title.trim()) return;
     const saved = local && props.draftKey ? await props.onSave(draft, {
       key: "session-plan:" + local.requestKey, acknowledged: () => device.reset(undefined),
     }) : await props.onSave(draft);
@@ -585,6 +620,7 @@ export function SessionEditor(props: {
             <p><strong>{props.session.title}</strong></p>
             <p>Scheduled: {props.session.scheduledFor ? formatDateTime(props.session.scheduledFor) : "Unscheduled"}</p>
             <p>Agenda: {props.session.agenda || "None"}</p>
+            {props.session.runSteps?.length ? <ol>{props.session.runSteps.map((step) => <li key={step.id}><strong>{step.title}</strong> {step.note}</li>)}</ol> : null}
             <p>Notes: {props.session.notes || "None"}</p>
             <p>Scenes: {persistedScenes.map((scene) => scene.name).join(", ") || "None"}</p>
             <p>Encounters: {props.encounters.filter((encounter) => props.session?.encounterIds.includes(encounter.id)).map((encounter) => encounter.name).join(", ") || "None"}</p>
@@ -608,6 +644,10 @@ export function SessionEditor(props: {
           ? "Shared in Table tools." : "Poll availability or collect RSVPs."}</small>
       </div>}
       <label><span>Agenda</span><textarea aria-label="Session agenda" maxLength={20000} value={draft.agenda} rows={4} disabled={!props.canManage || props.busy} placeholder="Opening beat, scenes, encounters, close" onChange={(event) => setDraft((current) => ({ ...current, agenda: event.target.value }))} /></label>
+      {props.canManage && props.stepResources && <SessionStepEditor {...props.stepResources} busy={props.busy} agenda={draft.agenda}
+        steps={draft.runSteps ?? []} onRun={!stale && !dirty ? props.onRun : undefined}
+        onChange={(runSteps) => setDraft((current) => ({ ...current, runSteps }))} />}
+      {invalidSteps && <small role="alert">{t("Give each step a title and check any DC before saving.")}</small>}
       <label><span>Notes</span><textarea aria-label="Session notes" maxLength={20000} value={draft.notes} rows={4} disabled={!props.canManage || props.busy} placeholder="Live notes and follow-ups" onChange={(event) => setDraft((current) => ({ ...current, notes: event.target.value }))} /></label>
       {missingLinks && <div className="lore-load-state error editor-conflict" role="alert">
         <span>Some links in this draft are unavailable. Review them before saving.</span>
@@ -643,9 +683,11 @@ export function SessionEditor(props: {
         </div>
       )}
       {dirty && props.session?.status !== "completed" && <p className="account-summary">Save your changes before starting or completing this session.</p>}
+      {props.onRun && <button className="primary-button" type="button" disabled={props.busy || dirty || stale}
+        onClick={() => props.onRun?.()}><Play size={14} /> {t("Run session")}</button>}
       {props.session?.status === "live" && props.canManage && <button className="primary-button" type="button" disabled={props.busy || dirty || stale} onClick={() => { if (!dirty && !stale && !props.busy) void props.onComplete(draft.notes); }}><CheckCircle2 size={14} /> Complete session</button>}
       {props.canManage && <div className="button-row wrap">
-        <button className="ghost-button" type="submit" disabled={props.busy || stale || zoneChanged || missingLinks || !draft.title.trim()}><Save size={14} /> Save</button>
+        <button className="ghost-button" type="submit" disabled={props.busy || stale || zoneChanged || invalidSteps || missingLinks || !draft.title.trim()}><Save size={14} /> Save</button>
         {local && !stale && <button className="ghost-button" type="button" disabled={props.busy} onClick={reloadDraft}>Discard draft</button>}
         {!props.session && <button className="ghost-button" type="button" disabled={props.busy} onClick={props.onCancel}><X size={14} /> Cancel</button>}
         {props.session?.status === "planned" && <DeleteAction confirmation={deletion} keep="Keep session"

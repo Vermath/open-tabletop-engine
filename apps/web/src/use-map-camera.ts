@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef, type RefObject } from "react";
 import type { CampaignMemberInfo } from "./api.js";
 import { readDevicePreference, writeDevicePreference } from "./device-preference.js";
 import { boardCamera, type MapView } from "./map-camera.js";
+import { afterMapPan, type MapScroll } from "./map-viewport-gestures.js";
 import { devicePreferenceKeyForSeat } from "./table-seat.js";
 import type { TableSignals } from "./table-signals.js";
 
@@ -16,19 +17,25 @@ export function mapPositionKey(seat: CampaignMemberInfo | undefined, scene: MapI
     scene.backgroundAssetId ?? "", String(scene.width), String(scene.height));
 }
 
-/** A full Vault overview on a phone makes a hero smaller than ten pixels.
- * Keep the southern approach in frame using only this seat's visible pieces. */
-export function openingVaultView(scene: Scene, seat: CampaignMemberInfo | undefined, viewport: Size, fit: Size,
-  tokens: readonly Token[], actors: ReadonlyMap<string, Actor>, selected?: Token): MapView | undefined {
-  if (seat?.role !== "player" || !seat.permissions.includes("token.read") || !mapPositionKey(seat, scene) ||
-      !scene.active || !scene.backgroundAssetId || viewport.width > 640 || viewport.width < 160 || viewport.height < 160 ||
-      (scene.metadata.demoPresentationVersion !== 1 && scene.metadata.starterAdventure !== "ember-vault")) return;
+/** Only an owned, friendly piece in the seat's visible projection can be a way home. */
+export function playerMapHero(scene: Scene, seat: CampaignMemberInfo | undefined,
+  tokens: readonly Token[], actors: ReadonlyMap<string, Actor>, selected?: Token): Token | undefined {
+  if (seat?.role !== "player" || !seat.permissions.includes("token.read") || !mapPositionKey(seat, scene) || !scene.active) return;
   const owned = (token: Token) => {
     if (token.sceneId !== scene.id || token.hidden || (token.layer ?? "player") !== "player" || token.disposition !== "friendly") return false;
     const actor = token.actorId ? actors.get(token.actorId) : undefined;
     return token.ownerUserIds?.includes(seat.userId) || (actor?.campaignId === scene.campaignId && actor.ownerUserId === seat.userId);
   };
-  const hero = selected && tokens.includes(selected) && owned(selected) ? selected : tokens.find(owned);
+  return selected && tokens.includes(selected) && owned(selected) ? selected : tokens.find(owned);
+}
+
+/** A full Vault overview on a phone makes a hero smaller than ten pixels.
+ * Keep the southern approach in frame using only this seat's visible pieces. */
+export function openingVaultView(scene: Scene, seat: CampaignMemberInfo | undefined, viewport: Size, fit: Size,
+  tokens: readonly Token[], actors: ReadonlyMap<string, Actor>, selected?: Token): MapView | undefined {
+  if (!scene.backgroundAssetId || viewport.width > 640 || viewport.width < 160 || viewport.height < 160 ||
+      (scene.metadata.demoPresentationVersion !== 1 && scene.metadata.starterAdventure !== "ember-vault")) return;
+  const hero = playerMapHero(scene, seat, tokens, actors, selected);
   if (!hero) return;
   const scale = fit.height / scene.height;
   const size = hero.height * scale;
@@ -84,6 +91,7 @@ interface Options {
   scene: Scene;
   viewportRef: RefObject<HTMLElement | null>;
   boardRef: RefObject<HTMLElement | null>;
+  layoutRef: RefObject<{ viewport: Size; scroll: MapScroll } | null>;
   table?: TableSignals;
   seat?: CampaignMemberInfo;
   opening?: (size: Size) => MapView | undefined;
@@ -94,7 +102,7 @@ interface Options {
 }
 
 /** Named views, GM spotlights and private position recovery use the same board coordinates. */
-export function useMapCamera({ scene, viewportRef, boardRef, table, seat, opening, skipTokenRecentreRef, zoom, zoomRequestRef, requestZoom }: Options) {
+export function useMapCamera({ scene, viewportRef, boardRef, layoutRef, table, seat, opening, skipTokenRecentreRef, zoom, zoomRequestRef, requestZoom }: Options) {
   const position = useRef<ReturnType<typeof rememberMapPosition> | undefined>(undefined);
   const openingRef = useRef(opening);
   openingRef.current = opening;
@@ -112,7 +120,16 @@ export function useMapCamera({ scene, viewportRef, boardRef, table, seat, openin
       const size = { width: viewport.clientWidth, height: viewport.clientHeight };
       if (!key || !size.width || !size.height) return;
       observer?.disconnect();
-      position.current = rememberMapPosition(key, camera, viewport, window, () =>
+      // A bookmark records what's on screen. Private recovery needs the
+      // intended point even if the current viewport is too tall to centre it.
+      const personal = { ...camera, read() {
+        const layout = layoutRef.current;
+        if (!layout || layout.viewport.width !== viewport.clientWidth || layout.viewport.height !== viewport.clientHeight) return;
+        const current = { x: viewport.scrollLeft, y: viewport.scrollTop };
+        const target = afterMapPan(layout.scroll, current);
+        return camera.read({ x: target.x - current.x, y: target.y - current.y });
+      } };
+      position.current = rememberMapPosition(key, personal, viewport, window, () =>
         zoomRequestRef.current === 1 ? openingRef.current?.(size) : undefined);
       if (position.current.restored) skipTokenRecentreRef.current = true;
     };

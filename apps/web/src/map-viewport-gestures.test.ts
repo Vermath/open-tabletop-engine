@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { anchorScrollDelta, createMapTouches, exceedsPanThreshold, scrollKeepingViewCentre, pinchZoom, pointerDistance, pointerMidpoint, wheelEventZoomsMap, wheelZoomFactor, zoomAnchorAt } from "./map-viewport-gestures.js";
+import { afterMapPan, anchorScrollDelta, createMapTouches, exceedsPanThreshold, scrollKeepingViewCentre, pinchZoom, pointerDistance, pointerMidpoint, wheelEventZoomsMap, wheelZoomFactor, zoomAnchorAt } from "./map-viewport-gestures.js";
 
 describe("wheel zoom", () => {
   it("zooms in when scrolling up and out when scrolling down, symmetrically", () => {
@@ -71,6 +71,24 @@ describe("zoom anchoring", () => {
   it("needs no scroll when nothing changed", () => {
     const board = { left: 12, top: 34, width: 640, height: 480 };
     expect(anchorScrollDelta(board, zoomAnchorAt(board, 200, 200))).toEqual({ x: 0, y: 0 });
+  });
+
+  it("keeps a clamped focus view through scroll events without undoing a deliberate pan", () => {
+    const split = { width: 374, height: 253 };
+    const focus = { width: 374, height: 824 };
+    const small = { left: 12, top: 12, width: 916, height: 687 };
+    const large = { left: 12, top: 18, width: 1050, height: 788 };
+    const initial = { x: 267, y: 395 };
+    const target = scrollKeepingViewCentre(small, large, initial, split, focus);
+    expect(target.y).toBeGreaterThan(0);
+    // In focus the entire board fits vertically, so scrolling down is impossible.
+    const applied = { x: Math.round(target.x), y: 0 };
+    const unchanged = afterMapPan({ target, applied }, applied);
+    expect(scrollKeepingViewCentre(large, small, unchanged, focus, split)).toEqual(initial);
+    const moved = afterMapPan({ target, applied }, { x: 93, y: 0 });
+    expect(moved).toEqual({ x: 93, y: target.y });
+    expect(scrollKeepingViewCentre(large, small, moved, focus, split).y).toBe(initial.y);
+    expect(afterMapPan({ target, applied }, { x: 93, y: 75 })).toEqual({ x: 93, y: 75 });
   });
 });
 

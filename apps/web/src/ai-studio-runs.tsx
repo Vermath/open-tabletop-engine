@@ -115,7 +115,7 @@ function RunCard(props: AiStudioRunActions & { studio: AiStudio; run: AiStudioRu
       <header>
         <div>
           <h3>{run.title}</h3>
-          <span className="ai-run-outcome" data-tone={running || run.status === "waiting" ? "busy" : waiting.length ? "review" : applied.length ? "applied" : run.status === "failed" ? "failed" : undefined}>{outcome}</span>
+          <span className="ai-run-outcome" role="status" data-tone={running || run.status === "waiting" ? "busy" : waiting.length ? "review" : applied.length ? "applied" : run.status === "failed" ? "failed" : undefined}>{outcome}</span>
         </div>
         <Elapsed run={run} />
         {running ? <button className="ghost-button" type="button" onClick={() => studio.stop(run.id)}><CircleStop size={15} /> {t("Stop##ai")}</button>

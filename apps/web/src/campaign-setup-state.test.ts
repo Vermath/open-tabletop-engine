@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { campaignSetupDraftLifetimeMs, campaignSetupDraftStorageKey, defaultCampaignSetupDraft, moveCampaignSetupRoute, openCampaignSetupDraft, type CampaignSetupDraftScope } from "./campaign-setup-state.js";
+import { campaignSetupDraftLifetimeMs, campaignSetupDraftStorageKey, defaultCampaignSetupDraft, emberVaultDraft, moveCampaignSetupRoute, openCampaignSetupDraft, supportsEmberVault, type CampaignSetupDraftScope } from "./campaign-setup-state.js";
 
 function memoryStorage() {
   const values = new Map<string, string>();
@@ -14,6 +14,23 @@ function memoryStorage() {
 const scope: CampaignSetupDraftScope = { organizationId: "org-one", userId: "user-one", campaignId: "campaign-one" };
 
 describe("campaign setup draft persistence", () => {
+  it("starts a private, independent Ember Vault with no invitation or prior creation progress", () => {
+    expect(supportsEmberVault([])).toBe(true);
+    expect(supportsEmberVault([{ id: "offline-custom" }])).toBe(false);
+    expect(supportsEmberVault([{ id: "dnd-5e-srd" }])).toBe(true);
+    const draft = emberVaultDraft("La Bóveda de Ascuas");
+    expect(draft).toMatchObject({
+      name: "La Bóveda de Ascuas", starterAdventure: "ember-vault", systemId: "dnd-5e-srd",
+      visibility: "private", starterContent: true, inviteEnabled: false, inviteEmail: "",
+      route: { step: "campaign", skipped: [] }
+    });
+    expect(draft.idempotencyKeys).toBeUndefined();
+    expect(draft.progress).toBeUndefined();
+    const storage = memoryStorage();
+    openCampaignSetupDraft(scope, storage).save(draft);
+    expect(openCampaignSetupDraft(scope, storage).initial).toMatchObject({ status: "ready", draft });
+  });
+
   it("round-trips safe input and route state within the exact campaign and user scope", () => {
     const storage = memoryStorage();
     const draft = { ...defaultCampaignSetupDraft(), name: "Resumable table", inviteEmail: "player@example.test", route: { step: "scene" as const, skipped: ["invitation" as const] } };

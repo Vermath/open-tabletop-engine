@@ -2,7 +2,7 @@ import { emberVaultLayout, type Actor, type Campaign, type Scene, type Token, ty
 import { ArrowLeft, ArrowRight, Check, Shield } from "lucide-react";
 import { useEffect, useRef, type Ref } from "react";
 import { campaignPermissionTemplates, type CampaignPermissionTemplateId } from "./admin-data.js";
-import { campaignSetupSteps, moveCampaignSetupRoute, type CampaignSetupDraftInput, type CampaignSetupStepId } from "./campaign-setup-state.js";
+import { campaignSetupSteps, moveCampaignSetupRoute, supportsEmberVault, type CampaignSetupDraftInput, type CampaignSetupStepId } from "./campaign-setup-state.js";
 import { gridLabels, SceneGridFields, sceneGridFormSummary } from "./scene-grid-fields.js";
 import { VaultStage } from "./vault-invitation.js";
 import "./campaign-setup.css";
@@ -186,7 +186,7 @@ interface SetupFields {
 
 function CampaignBasics({ draft, update, systems }: SetupFields & Pick<CampaignSetupStepsProps, "systems">) {
   const emberVault = draft.starterAdventure === "ember-vault";
-  const hasVault = systems.length === 0 || systems.some((system) => system.id === "dnd-5e-srd");
+  const hasVault = supportsEmberVault(systems);
   return (
     <div className="setup-basics">
       <label><span>{t("Campaign name")}</span>
@@ -202,7 +202,7 @@ function CampaignBasics({ draft, update, systems }: SetupFields & Pick<CampaignS
         <label><span>{t("Starting adventure")}</span>
           <select aria-label={t("Starting adventure")} aria-describedby="setup-adventure-note" value={draft.starterAdventure ?? "blank"}
             onChange={(event) => update(event.target.value === "ember-vault"
-              ? { starterAdventure: "ember-vault", systemId: "dnd-5e-srd", starterContent: true, name: draft.name.trim() ? draft.name : "The Ember Vault" }
+              ? { starterAdventure: "ember-vault", systemId: "dnd-5e-srd", starterContent: true, name: draft.name.trim() ? draft.name : t("The Ember Vault") }
               : { starterAdventure: undefined })}>
             <option value="blank">{t("Blank campaign")}</option>
             <option value="ember-vault" disabled={!hasVault}>{t("Play Ember Vault")}</option>

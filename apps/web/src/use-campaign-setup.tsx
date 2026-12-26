@@ -5,7 +5,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject }
 import { apiGet, apiPost, loadCampaignInvites, type InviteCreateInfo, type Snapshot } from "./api.js";
 import type { InspectorTab } from "./workspace-navigation.js";
 import { campaignPermissionTemplates } from "./admin-data.js";
-import { campaignSetupDraftStorageKey, defaultCampaignSetupDraft, openCampaignSetupDraft, setupStorageConflict, setupStorageUnavailable, type CampaignSetupDraftInput, type CampaignSetupDraftScope, type CampaignSetupIdempotencyKeys, type CampaignSetupProgress } from "./campaign-setup-state.js";
+import { campaignSetupDraftStorageKey, defaultCampaignSetupDraft, emberVaultDraft, openCampaignSetupDraft, setupStorageConflict, setupStorageUnavailable, supportsEmberVault, type CampaignSetupDraftInput, type CampaignSetupDraftScope, type CampaignSetupIdempotencyKeys, type CampaignSetupProgress } from "./campaign-setup-state.js";
+import type { SessionLaunch } from "./use-session-entry.js";
 import { DeferredPanel, LazyCampaignSetupSteps } from "./deferred-panels.js";
 import { isAbortError } from "./ai-agent-event-utils.js";
 import type { ManageCategoryId, WorkspaceMode } from "./workspace-types.js";
@@ -13,6 +14,8 @@ import type { RefreshWorkspace, SelectWorkspace } from "./use-workspace-requests
 import { t } from "./i18n.js";
 
 interface CampaignSetupOptions {
+  entryRequest?: SessionLaunch["setup"];
+  canManageCampaignSettings: boolean;
   campaignId: string;
   currentUserId: string;
   activeOrganizationId: string;
@@ -55,6 +58,7 @@ export function focusCampaignSetupDestination(
 /** One resumable setup per browser, organization, user and originating campaign. */
 export function useCampaignSetup(options: CampaignSetupOptions) {
   const {
+    entryRequest, canManageCampaignSettings,
     campaignId, currentUserId, activeOrganizationId, snapshotReady, snapshot,
     setStatus, refresh, invalidateInFlightRefreshes, selectWorkspaceContext, resetWorkspaceNavigation,
     setManageCategory, setWorkspaceMode, showSetupInvite, selectStarterScene
@@ -81,12 +85,17 @@ export function useCampaignSetup(options: CampaignSetupOptions) {
   const campaignSetupIdempotencyRef = useRef<CampaignSetupIdempotencyKeys | null>(null);
   const campaignSetupProgressRef = useRef<CampaignSetupProgress | null>(null);
   const setupDefaultsAppliedRef = useRef("");
+  const handledEntry = useRef<SessionLaunch["setup"]>(undefined);
+  const setupDrawer = useRef<HTMLDetailsElement>(null);
+  const pendingDrawerFocus = useRef("");
+  const [vaultChoiceKey, setVaultChoiceKey] = useState("");
   const campaignSetupDraftScope = useMemo(() => activeOrganizationId && currentUserId ? { organizationId: activeOrganizationId, userId: currentUserId, campaignId: campaignId || "new" } satisfies CampaignSetupDraftScope : undefined, [activeOrganizationId, campaignId, currentUserId]);
   const campaignSetupDraftKey = campaignSetupDraftScope ? campaignSetupDraftStorageKey(campaignSetupDraftScope) : "";
   const selectedPermissionTemplate = campaignPermissionTemplates.find((template) => template.id === setupPermissionTemplate) ?? campaignPermissionTemplates[0]!;
 
   useEffect(() => {
     if (!snapshotReady || campaignSetupBusyRef.current || !campaignSetupDraftScope || !campaignSetupDraftKey || loadedCampaignSetupDraftKey === campaignSetupDraftKey) return;
+    setVaultChoiceKey("");
     setupDraftStore.current = openCampaignSetupDraft(campaignSetupDraftScope);
     const restored = setupDraftStore.current.initial;
     if (restored.status !== "ready") {
@@ -132,10 +141,45 @@ export function useCampaignSetup(options: CampaignSetupOptions) {
     if (!defaults) return;
     if (campaignSetupBusyRef.current || campaignSetupProgressRef.current) return;
     const defaultsKey = `${defaults.id}:${defaults.updatedAt}`;
-    if (setupDefaultsAppliedRef.current === defaultsKey) return;
+    if (setupDefaultsAppliedRef.current === defaultsKey || setupStarterAdventure === "ember-vault") return;
     setCampaignSetupForm((current) => ({ ...current, systemId: defaults.defaultSystemId, visibility: defaults.defaultCampaignVisibility, sceneName: defaults.defaultSceneName, sceneFolder: defaults.defaultSceneFolder, sceneWidth: defaults.defaultSceneWidth, sceneHeight: defaults.defaultSceneHeight, sceneGridSize: defaults.defaultSceneGridSize, inviteRole: defaults.defaultInviteRole, permissionTemplate: defaults.defaultPermissionTemplate, onboardingTitle: defaults.onboardingTitle, onboardingBody: defaults.onboardingBody }));
     setupDefaultsAppliedRef.current = defaultsKey;
-  }, [campaignSetupRecoveryPending, isCreatingCampaignSetup, snapshot.workspaceDefaults]);
+  }, [campaignSetupRecoveryPending, isCreatingCampaignSetup, snapshot.workspaceDefaults, setupStarterAdventure]);
+
+  // Apply an entry request once, after authentication and recovery of this
+  // account's draft. No campaign, invite or draft is written by this handoff.
+  useEffect(() => {
+    if (!entryRequest || handledEntry.current === entryRequest || !snapshotReady || campaignSetupBusyRef.current) return;
+    if (entryRequest.userId !== currentUserId || !activeOrganizationId || !canManageCampaignSettings) {
+      handledEntry.current = entryRequest;
+      setStatus(t("This account cannot start a campaign here. Switch to a workspace you manage."));
+      return;
+    }
+    if (loadedCampaignSetupDraftKey !== campaignSetupDraftKey) return;
+    handledEntry.current = entryRequest;
+    if (entryRequest.kind === "ember-vault") {
+      if (!supportsEmberVault(snapshot.systems)) {
+        setStatus(t("The Ember Vault needs D&D 5.5e SRD, which is unavailable here."));
+        return;
+      }
+      const saved = setupDraftStore.current?.initial.status;
+      if (campaignSetupDirty || (saved !== "missing" && saved !== "unavailable")) {
+        setVaultChoiceKey(campaignSetupDraftKey);
+      } else {
+        setCampaignSetupForm(emberVaultDraft(t("The Ember Vault")));
+      }
+    }
+    pendingDrawerFocus.current = campaignSetupDraftKey;
+    resetWorkspaceNavigation("manage");
+  }, [entryRequest, snapshotReady, currentUserId, activeOrganizationId, canManageCampaignSettings, loadedCampaignSetupDraftKey, campaignSetupDraftKey, campaignSetupDirty, snapshot.systems, resetWorkspaceNavigation, setStatus]);
+
+  useLayoutEffect(() => {
+    const drawer = setupDrawer.current;
+    if (!drawer || pendingDrawerFocus.current !== campaignSetupDraftKey || !campaignSetupDraftKey) return;
+    pendingDrawerFocus.current = "";
+    drawer.open = true;
+    if (!drawer.contains(document.activeElement)) drawer.querySelector("summary")?.focus();
+  });
 
   function blockCampaignSetupNavigation(action: string): boolean {
     const recoveryCampaign = campaignSetupProgressRef.current?.campaign.name;
@@ -184,12 +228,17 @@ export function useCampaignSetup(options: CampaignSetupOptions) {
     }
     invalidateCampaignSetupProgress();
     resetCampaignSetupDraft();
+    if (vaultChoiceKey && vaultChoiceKey === campaignSetupDraftKey && supportsEmberVault(snapshot.systems)) {
+      setCampaignSetupForm(emberVaultDraft(t("The Ember Vault")));
+    }
     if (result === "failed") setCampaignSetupDraftNotice(setupStorageUnavailable);
     setStatus(result === "idle" ? t("Campaign setup draft cleared") : t("Setup reset in this tab. Could not clear device storage."));
   }
 
   function invalidateCampaignSetupProgress() {
     pendingFocus.current = undefined;
+    pendingDrawerFocus.current = "";
+    setVaultChoiceKey("");
     campaignSetupAbortRef.current?.abort();
     campaignSetupAbortRef.current = null;
     campaignSetupGenerationRef.current += 1;
@@ -422,9 +471,18 @@ export function useCampaignSetup(options: CampaignSetupOptions) {
 
   function renderCampaignSetup(selectedCampaign: Campaign | undefined, reportError: (error: unknown) => void) {
     return (
-      <details className="account-box create-drawer campaign-create" open={!selectedCampaign || undefined}>
+      <details className="account-box create-drawer campaign-create" open={!selectedCampaign || undefined} ref={setupDrawer}>
         <summary><Plus size={15} /> {t("New campaign")}</summary>
-        <DeferredPanel label={t("campaign setup")}>
+        {vaultChoiceKey && vaultChoiceKey === campaignSetupDraftKey ? (
+          <div className="create-drawer-form">
+            <strong>{t("You have a saved setup draft.")}</strong>
+            <span role="status">{campaignSetupDraftNotice}</span>
+            <button type="button" className="ghost-button" onClick={() => setVaultChoiceKey("")}>{t("Keep saved setup")}</button>
+            <button type="button" className="primary-button" disabled={!supportsEmberVault(snapshot.systems)} onClick={discardCampaignSetupDraft}>
+              {t("Discard draft and start The Ember Vault")}
+            </button>
+          </div>
+        ) : <DeferredPanel label={t("campaign setup")}>
           <LazyCampaignSetupSteps
             draft={currentCampaignSetupDraft()}
             systems={snapshot.systems}
@@ -438,7 +496,7 @@ export function useCampaignSetup(options: CampaignSetupOptions) {
             onKeep={() => keepCampaignSetupAsIs().catch(reportError)}
             onDiscardDraft={discardCampaignSetupDraft}
           />
-        </DeferredPanel>
+        </DeferredPanel>}
       </details>
     );
   }

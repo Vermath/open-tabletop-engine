@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { CampaignMemberInfo } from "./api.js";
 import { createBlankCanvasDemoSnapshot } from "./blank-canvas-demo.js";
 import { filterPaletteCommands, paletteResults } from "./command-palette.js";
+import { loadLocale } from "./i18n.js";
 import { paletteDestinations } from "./palette-destinations.js";
 import { partyRollsForSeat } from "./party-roll-access.js";
 
@@ -94,6 +95,37 @@ describe("tool discovery", () => {
     expect(paletteResults(restricted, "", "Tools", pins).some((item) => pins.includes(item.id))).toBe(false);
     expect(ids({ ...input, actor: { ...actor, campaignId: "different" } })).not.toContain("tool:sheet-actions");
     expect(ids({ ...input, actor: { ...actor, type: "monster" } })).not.toContain("tool:sheet-export");
+  });
+
+  it("opens the read-only player view by name or intent without changing workspaces", () => {
+    const input = { ...setup(), seat: gm, openPlayerPreview: vi.fn(), scene: { ...scene, active: true } };
+    const commands = paletteDestinations(input);
+    for (const query of ["view as player", "preview player view", "player preview", "vision", "what can players see"]) {
+      expect(filterPaletteCommands(commands, query)[0]?.id).toBe("tool:player-preview");
+    }
+    filterPaletteCommands(commands, "player preview")[0]!.open!();
+    expect(input.openPlayerPreview).toHaveBeenCalledOnce();
+    expect(input.open).not.toHaveBeenCalled();
+    const delegated = { ...gm, permissions: gm.permissions.filter((grant) => grant !== "scene.update") };
+    expect(ids({ ...input, seat: delegated, scene: { ...input.scene, permissions: { [userId]: ["scene.update"] } } })).toContain("tool:player-preview");
+    for (const denied of [
+      { canPreview: false }, { seat: player }, { seat: delegated }, { openPlayerPreview: undefined },
+      { seat: { ...gm, permissions: gm.permissions.filter((grant) => grant !== "actor.readPrivate") } },
+      { seat: { ...gm, permissions: gm.permissions.filter((grant) => grant !== "campaign.update") } },
+      { scene: undefined }, { scene: { ...input.scene, active: false } }, { scene: { ...input.scene, campaignId: "other" } },
+    ]) expect(ids({ ...input, ...denied })).not.toContain("tool:player-preview");
+  });
+
+  it("also finds the live player view by its translated name and purpose", async () => {
+    await loadLocale("es");
+    try {
+      const commands = paletteDestinations({ ...setup(), seat: gm, openPlayerPreview: vi.fn(), scene: { ...scene, active: true } });
+      for (const query of ["Ver como jugador", "vista de jugador", "qué ven los jugadores"]) {
+        expect(filterPaletteCommands(commands, query)[0]?.id).toBe("tool:player-preview");
+      }
+    } finally {
+      await loadLocale("en");
+    }
   });
 
   it("opens the correct workspace and respects the same image and edit checks as the map tools", () => {

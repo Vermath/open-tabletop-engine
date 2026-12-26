@@ -16,14 +16,17 @@ export class AgentProposalDecisions {
     this.chat++;
   }
 
-  begin(id: string, inWorkspace: () => boolean) {
+  begin(id: string, inWorkspace: () => boolean, origin: "agent" | "results" = "agent") {
     if (!inWorkspace() || this.pending.has(id)) return;
     this.pending.add(id);
     this.onPending(new Set(this.pending));
     const chat = this.chat;
+    const canReport = () => (origin === "results" || this.chat === chat) && inWorkspace();
     return {
+      origin,
       inWorkspace,
-      inChat: () => this.chat === chat && inWorkspace(),
+      canReport,
+      inChat: () => origin === "agent" && canReport(),
       finish: () => {
         this.pending.delete(id);
         this.onPending(new Set(this.pending));
@@ -63,6 +66,19 @@ export function proposalQueueAction(proposal: Pick<Proposal, "status">): Proposa
   if (proposal.status === "applied") return "revert";
   if (proposal.status === "pending" || proposal.status === "approved") return "review";
   return "readonly";
+}
+
+/** A history shortcut may open an existing scene in this campaign. It never activates it. */
+export function appliedProposalSceneId(proposal: Proposal, scenes: readonly { id: string; campaignId: string }[]) {
+  if (proposal.status !== "applied") return;
+  const ids = new Set<string>();
+  for (const change of proposal.changesJson) {
+    if (change.entity !== "scene" || change.action === "delete") continue;
+    const id = change.action === "create" ? change.data.id ?? change.id : change.id;
+    if (typeof id === "string") ids.add(id);
+  }
+  if (ids.size !== 1) return;
+  return scenes.find((scene) => scene.campaignId === proposal.campaignId && ids.has(scene.id))?.id;
 }
 
 /** The draft and its art are one job. While auto-apply is running, don't offer

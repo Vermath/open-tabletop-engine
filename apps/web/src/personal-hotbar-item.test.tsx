@@ -1,7 +1,7 @@
 import type { Actor, Item, PermissionName, Token } from "@open-tabletop/core";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
-import { hotbarItemRolls } from "./personal-hotbar-item.js";
+import { hotbarItemRolls } from "./hotbar-actor-sheets.js";
 import { PersonalHotbar } from "./personal-hotbar.js";
 
 const actor = { id: "hero", name: "The Warden", campaignId: "camp", ownerUserId: "player", systemId: "generic-fantasy", data: {} } as Actor;
@@ -52,4 +52,16 @@ it("resolves navigation and draft shortcuts from current authorized data without
   const revoked = render(actor, [], []);
   expect(revoked).not.toMatch(/Starlight tonic|Warden|Fox|Message GMs/);
   expect(noop).not.toHaveBeenCalled();
+});
+
+it("uses one contextual Actions label when the selected character supplies an unpinned page", () => {
+  const noop = vi.fn();
+  const html = renderToStaticMarkup(<PersonalHotbar storagePrefix="empty" campaignId="camp" userId="player"
+    actors={[actor]} selectedActorId={actor.id} sceneId="map" tokens={[token]} items={[]} assets={[]} tables={[]}
+    savedFormulas={[]} permissions={permissions} onDrawTable={noop} onActorRoll={noop} onDeclarativeRoll={noop}
+    onDiceRoll={noop} onOpenActor={noop} onSelectToken={noop} onDraftChat={noop} onError={noop} />);
+  expect(html).toContain('aria-label="Actions for The Warden"');
+  expect(html).toContain('aria-expanded="false"');
+  expect(html).toContain("Actions</button>");
+  expect(html).not.toContain("Act with");
 });

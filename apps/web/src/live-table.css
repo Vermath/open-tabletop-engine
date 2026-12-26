@@ -28,6 +28,22 @@
 :is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) .workspace-heading .eyebrow { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 :is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) .workspace-heading h1 { flex: 1 0 100%; min-width: 0; margin: 0; overflow: hidden; font-size: var(--type-heading); text-overflow: ellipsis; white-space: nowrap; }
 :is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) .workspace-heading :is(.session-pulse, .scene-visibility-badge) { flex: none; margin: 0; padding: 0; min-inline-size: 0; font-size: var(--type-label); font-variant-numeric: tabular-nums; white-space: nowrap; }
+:is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) .workspace-heading button:is(.scene-visibility-badge, .work-on-copy) {
+  min-height: 34px;
+  max-width: 100%;
+  padding: 4px 8px;
+  gap: 5px;
+  border-radius: var(--radius-s);
+  font-size: var(--type-label);
+  line-height: 1.2;
+  white-space: normal;
+}
+.workspace-heading button.scene-visibility-badge.live { background: color-mix(in srgb, var(--teal) 10%, transparent); cursor: pointer; }
+.workspace-heading button.scene-visibility-badge.live:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--teal) 20%, transparent); text-decoration: underline; }
+.workspace-heading button.work-on-copy { border-color: var(--line); }
+@media (pointer: coarse) {
+  :is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) .workspace-heading button:is(.scene-visibility-badge, .work-on-copy) { min-height: 44px; }
+}
 :is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) > :is(.live-table-actions, .workspace-view-actions) { flex: 0 1 auto; flex-wrap: nowrap; gap: 0; width: auto; max-width: 100%; margin-inline-start: auto; }
 :is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) > .live-table-actions:has(.party-roll-control > .primary-button) { flex: 1 1 100%; flex-wrap: wrap; order: 6; }
 :is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) > .live-table-actions ~ .workspace-view-actions { margin-inline-start: 0; }
@@ -69,6 +85,9 @@
 @media (min-width: 568px) and (max-width: 900px) and (max-height: 640px) {
   :is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) > .scene-tabs { flex: 1 1 100px; order: 0; }
   :is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) { padding-block: 4px; }
+}
+@media (min-width: 568px) and (max-width: 900px) and (max-height: 400px) {
+  :is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) .workspace-heading button:is(.scene-visibility-badge, .work-on-copy) { min-height: 28px; }
 }
 
 @media (min-width: 901px) {

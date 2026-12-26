@@ -25,6 +25,23 @@ export function tableInviteUrl(acceptUrl: string, origin: string, mount = tableM
   return url.toString();
 }
 
+/** Parse a pasted link locally. Invitation secrets belong to one server and,
+ * on a shared relay origin, one publication. Never follow a pasted URL. */
+export function inviteCode(value: string, origin = window.location.origin, mount = tableMount): string {
+  const text = value.trim();
+  const valid = /^oti_[A-Za-z0-9_-]{1,128}$/;
+  if (valid.test(text)) return text;
+  if (!/^https?:\/\//i.test(text) && !text.startsWith(mount + "/join?")) return "";
+  try {
+    const url = new URL(text, origin);
+    if (url.origin !== origin || url.username || url.password || url.pathname !== mount + "/join" || url.searchParams.size !== 1) return "";
+    const code = url.searchParams.get("invite") ?? "";
+    return valid.test(code) ? code : "";
+  } catch {
+    return "";
+  }
+}
+
 /** Desktop sharing must use the verified public table, never an invitation with a token. */
 export function recordShareUrl(origin: string, path: string, relay?: DesktopShareStatus) {
   if (relay?.state === "connected" && relay.tableSlug && relay.publicUrl) {

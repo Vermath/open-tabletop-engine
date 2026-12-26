@@ -52,13 +52,14 @@ interface VaultGuideProps {
   move(changes: { token: Token; position: { x: number; y: number } }[]): Promise<unknown>;
   openDoor(door: Scene["walls"][number]): Promise<void>;
   reset(): void;
+  runWithFriends?(): void;
   showLog(): void;
   reportError(error: unknown): void;
 }
 
-export function VaultGuide({ adventure, snapshot, select, roll, move, openDoor, reset, showLog, reportError }: VaultGuideProps) {
+export function VaultGuide({ adventure, snapshot, select, roll, move, openDoor, reset, runWithFriends, showLog, reportError }: VaultGuideProps) {
   const { collapsed, setCollapsed } = adventure;
-  const [confirm, setConfirm] = useState(false);
+  const [confirm, setConfirm] = useState<"reset" | "host">();
   const { scene, title, choices, misses, receipts, last, finished, door, party, hero, crossing } = adventure;
   const label = last ? last.hit ? t("{0} rolled {1} · Success", last.hero.name, last.total) : t("{0} rolled {1} · Miss", last.hero.name, last.total) : t("Two misses seal the vault");
   const actions = choices.flatMap(choice => {
@@ -77,12 +78,23 @@ export function VaultGuide({ adventure, snapshot, select, roll, move, openDoor, 
     if (wall && !wall.open && !wall.locked) await openDoor(wall);
   }
 
-  const ending = misses === 2 ? t("The alarm wakes the vault. The party retreats.") : t("The blue ward fades. Your party escapes with the key.");
-  const heading = confirm ? t("Clear all local edits and start over?") : crossing ? receipts.length === 1 ? t("Cross the south gate") : t("Cross the upper hall") : t(title);
-  const hint = confirm ? t("This only resets the demo in this tab.")
-    : finished ? ending
-    : crossing ? t("Drag {0} through or use Move.", last!.hero.name)
-    : last ? t("Switch heroes to lower the target by 3.") : t("Pick a hero to roll.");
+  const heading = confirm === "host" ? t("Run this with friends")
+    : confirm === "reset" ? t("Clear all local edits and start over?")
+    : crossing ? receipts.length === 1 ? t("Cross the south gate") : t("Cross the upper hall") : t(title);
+  function guidance() {
+    if (confirm === "host") return t("Sign in to set up a fresh campaign. Your solo run stays local and ends when you continue.");
+    if (confirm === "reset") return t("This only resets the demo in this tab.");
+    if (!last) return t("Pick a hero to roll.");
+    if (misses === 2) return t("Two misses sound the alarm. The vault seals and your party retreats.");
+    if (finished) return last.hit ? t("The blue ward fades. Your party escapes with the key.")
+      : t("The ward cracks with a bang. You escape with the key before the vault can seal.");
+    const next = crossing ? t("Drag {0} through or use Move.", last.hero.name) : t("Switch heroes to lower the target by 3.");
+    if (last.hit) return next;
+    const cost = receipts.length === 1
+      ? t("The lock gives with a clang. One more miss seals the vault.")
+      : t("You slip past, but the sentry hears you. One more miss seals the vault.");
+    return cost + " " + next;
+  }
   return (
     <section className="vault-guide" aria-label={t("Ember key adventure")} data-collapsed={collapsed}>
       <div className="vault-guide-message" aria-live="polite" aria-atomic="true">
@@ -91,15 +103,18 @@ export function VaultGuide({ adventure, snapshot, select, roll, move, openDoor, 
           {collapsed ? t("The Ember Key") : label}
           {!collapsed && last && <span>{t("Misses {0}/2", misses)}</span>}
         </div>
-        {!collapsed && <><strong>{heading}</strong><span>{hint}</span></>}
+        {!collapsed && <><strong>{heading}</strong><span>{guidance()}</span></>}
       </div>
       {!collapsed && <div className="vault-guide-actions">
         {confirm ? <>
-          <button className="ghost-button" type="button" onClick={() => setConfirm(false)}>{t("Keep playing")}</button>
-          <button className="primary-button" type="button" onClick={() => { setConfirm(false); reset(); }}>{t("Reset demo")}</button>
+          <button className="ghost-button" type="button" onClick={() => setConfirm(undefined)}>{t("Keep playing")}</button>
+          {confirm === "host"
+            ? <button className="primary-button" type="button" disabled={!runWithFriends} onClick={runWithFriends}>{t("Continue to setup")}</button>
+            : <button className="primary-button" type="button" onClick={() => { setConfirm(undefined); reset(); }}>{t("Reset demo")}</button>}
         </> : finished ? <>
           <button type="button" className="ghost-button" onClick={showLog}>{t("See rolls")}</button>
-          <button type="button" className="primary-button" onClick={() => setConfirm(true)}>{t("Play again")}</button>
+          <button type="button" className={runWithFriends ? "ghost-button" : "primary-button"} onClick={() => setConfirm("reset")}>{t("Play again")}</button>
+          {runWithFriends && <button type="button" className="primary-button" onClick={() => setConfirm("host")}>{t("Run this with friends")}</button>}
         </> : crossing && hero ? (
           <button className="primary-button" type="button" disabled={hero.locked} onClick={() => move([{ token: hero, position: crossing }]).catch(reportError)}>
             {hero.locked ? t("Unlock token to move") : t("Move {0}", last!.hero.name)}
@@ -111,7 +126,7 @@ export function VaultGuide({ adventure, snapshot, select, roll, move, openDoor, 
             <span>{choice.hero.name} · {t(choice.action)}</span>
             <small><Dices size={14} /> {t("{0} vs {1}", formula, choice.dc)}</small>
           </button>
-        )) : <button type="button" className="ghost-button" onClick={() => setConfirm(true)}>{t("Restore heroes")}</button>}
+        )) : <button type="button" className="ghost-button" onClick={() => setConfirm("reset")}>{t("Restore heroes")}</button>}
       </div>}
       <button type="button" className="ghost-button vault-guide-toggle" onClick={() => setCollapsed(value => !value)}
         aria-expanded={!collapsed} aria-label={collapsed ? t("Show adventure") : t("Hide adventure · Map tools")}>

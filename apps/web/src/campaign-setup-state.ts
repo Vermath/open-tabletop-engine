@@ -94,6 +94,15 @@ export function defaultCampaignSetupDraft(): CampaignSetupDraftInput {
   };
 }
 
+// A new workspace has no campaign from which to read a system catalog yet.
+export function supportsEmberVault(systems: ReadonlyArray<{ id: string }>): boolean {
+  return systems.length === 0 || systems.some(system => system.id === "dnd-5e-srd");
+}
+
+export function emberVaultDraft(name: string): CampaignSetupDraftInput {
+  return { ...defaultCampaignSetupDraft(), name, starterAdventure: "ember-vault", visibility: "private", inviteEnabled: false };
+}
+
 export function campaignSetupDraftStorageKey(scope: CampaignSetupDraftScope): string {
   return `${campaignSetupDraftPrefix}:v${campaignSetupDraftVersion}:${encodeURIComponent(scope.organizationId)}:${encodeURIComponent(scope.userId)}:${encodeURIComponent(scope.campaignId || "new")}`;
 }

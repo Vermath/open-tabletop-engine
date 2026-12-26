@@ -1,3 +1,4 @@
+import { validRunSteps } from "@open-tabletop/api-contracts";
 import type { CampaignSessionInfo } from "./api.js";
 import type { SessionDraft } from "./session-desk-panel.js";
 
@@ -22,6 +23,7 @@ export function validSessionPlan(value: unknown, session?: CampaignSessionInfo):
       : draft.expectedUpdatedAt === undefined)
     && typeof draft.title === "string" && draft.title.length <= 160
     && typeof draft.agenda === "string" && draft.agenda.length <= 20_000
+    && (draft.runSteps === undefined || validRunSteps(draft.runSteps, { draft: true }))
     && typeof draft.notes === "string" && draft.notes.length <= 20_000
     && typeof draft.scheduledFor === "string" && draft.scheduledFor.length <= 32
     && (draft.savedTime === undefined || typeof draft.savedTime === "string" && Number.isFinite(Date.parse(draft.savedTime)))

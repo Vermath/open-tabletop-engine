@@ -16,5 +16,10 @@ export function useAppendMutations() {
     if (appendMutationAttemptsRef.current.get(scope)?.idempotencyKey === attempt.idempotencyKey) appendMutationAttemptsRef.current.delete(scope);
   }
 
-  return { beginAppendMutation, completeAppendMutation };
+  // A canceled credential form must also release its in-memory retry fingerprint.
+  function discardAppendMutation(scope: string) {
+    appendMutationAttemptsRef.current.delete(scope);
+  }
+
+  return { beginAppendMutation, completeAppendMutation, discardAppendMutation };
 }

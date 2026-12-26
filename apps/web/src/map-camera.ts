@@ -1,5 +1,5 @@
 import { castFitsScene, parseTableSignal, type MapSpotlight, type Scene } from "@open-tabletop/core";
-import { zoomAnchorAt, type ZoomAnchor } from "./map-viewport-gestures.js";
+import { zoomAnchorAt, type ViewportPoint, type ZoomAnchor } from "./map-viewport-gestures.js";
 import { tableStorageKey } from "./table-path.js";
 
 type CameraScene = Pick<Scene, "id" | "width" | "height" | "backgroundAssetId">;
@@ -10,7 +10,7 @@ export const viewNameLimit = 40;
 
 interface Camera {
   scene: CameraScene;
-  read(): MapView | undefined;
+  read(offset?: ViewportPoint): MapView | undefined;
   show(view: MapView): boolean;
 }
 
@@ -54,11 +54,11 @@ export function boardCamera(
   }
   return {
     scene,
-    read() {
+    read(offset) {
       const mid = center();
       const rect = board.getBoundingClientRect();
       if (!mid || !rect.width || !rect.height) return;
-      const { u, v } = zoomAnchorAt(rect, mid.clientX, mid.clientY);
+      const { u, v } = zoomAnchorAt(rect, mid.clientX + (offset?.x ?? 0), mid.clientY + (offset?.y ?? 0));
       return { at: { x: u * width, y: v * height }, zoom: zoom() };
     },
     show({ at, zoom }) {

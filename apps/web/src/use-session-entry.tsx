@@ -1,12 +1,12 @@
 import { Check, ChevronLeft, ChevronRight, KeyRound, LockKeyhole, Mail, Map as MapIcon, Send, Shield, UserPlus, Users } from "lucide-react";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { acceptInviteSession, ApiError, bootstrapOwnerSession, confirmPasswordResetSession, consumeSsoRedirect, getSessionToken, loadBootstrapStatus, loadOidcConfig, loginSession, loginPasswordSession, registerSession, requestPasswordReset, startOidcLogin } from "./api.js";
 import { seededDemoLoginErrorMessage, seededDemoUnavailableMessage } from "./seeded-demo-access.js";
 import { InvitePreview, useInvitePreview } from "./invite-preview.js";
 import { VaultInvitation } from "./vault-invitation.js";
-import { clearJoinUrl, clearResetUrl, initialInviteToken, initialResetMode, initialResetToken, mfaCredential } from "./startup-state.js";
+import { clearJoinUrl, clearResetUrl, initialInviteToken, initialResetMode, initialResetToken, mfaCredential, rememberSsoSetup, takeSsoSetup, type HostSetup } from "./startup-state.js";
 import { baseUrl as apiBase } from "./api.js";
-import { tableMount } from "./table-path.js";
+import { inviteCode, tableMount } from "./table-path.js";
 import { TemporaryNotebookWarning, temporaryNotebookWarningId } from "./notebook-session-warning.js";
 import { useSessionCredentials } from "./use-session-credentials.js";
 import { useAppendMutations } from "./use-append-mutations.js";
@@ -18,6 +18,7 @@ import type { FirstOwner } from "./first-run-wizard.js";
 import { WorkspaceLoading } from "./workspace-states.js";
 
 const FirstRunWizard = lazy(() => import("./first-run-wizard.js"));
+const inviteAttemptScope = "campaign-invite:accept";
 
 export function apiOfflineStatus(detail?: unknown): string {
   if (import.meta.env.PROD) {
@@ -34,6 +35,11 @@ export interface SessionLaunch {
   kind: "restore" | "login" | "register" | "reset" | "bootstrap" | "invite" | "demo" | "blank" | "vault";
   campaignId?: string;
   sceneId?: string;
+  setup?: { kind: HostSetup; userId: string };
+}
+
+function hostingAvailable(publicRegistration: boolean) {
+  return import.meta.env.MODE !== "table-sample" && !tableMount && (publicRegistration || Boolean(window.otteDesktop));
 }
 
 /** The entry screen and the People drawer share one cancellable invite attempt.
@@ -44,12 +50,18 @@ export function useSessionEntry() {
   const [status, setStatus] = useState("Loading campaign");
   const credentials = useSessionCredentials();
   const { sessionCredentialCommitQueueRef, commitDeferredCredential, syncSessionTransportState } = credentials;
-  const { beginAppendMutation, completeAppendMutation } = useAppendMutations();
+  const { beginAppendMutation, completeAppendMutation, discardAppendMutation } = useAppendMutations();
   const inviteAcceptAbortRef = useRef<AbortController | null>(null);
   const inviteAcceptSequenceRef = useRef(0);
   const inviteAcceptBusyRef = useRef(false);
-  const [joinToken, setJoinToken] = useState(initialInviteToken);
+  const [joinInput, setJoinInput] = useState(initialInviteToken);
+  const joinToken = inviteCode(joinInput);
   const [joinFormOpen, setJoinFormOpen] = useState(() => Boolean(initialInviteToken()));
+  const [inviteDrawerOpen, setInviteDrawerOpen] = useState(false);
+  const [joinMode, setJoinMode] = useState<"existing" | "new">();
+  const [hostSetup, setHostSetup] = useState<HostSetup>();
+  const entryTitle = useRef<HTMLHeadingElement>(null);
+  const focusEntry = useRef(false);
   const [joinEmail, setJoinEmail] = useState("");
   const [joinName, setJoinName] = useState("");
   const [joinPassword, setJoinPassword] = useState("");
@@ -59,7 +71,9 @@ export function useSessionEntry() {
   const [ssoEnabled, setSsoEnabled] = useState(false);
   const [authRequired, setAuthRequired] = useState(false);
   const [authMode, setAuthMode] = useState<"login" | "register">("login");
-  const [publicRegistration, setPublicRegistration] = useState(true);
+  const accountAttempt = useRef<number>(undefined);
+  const [accountBusy, setAccountBusy] = useState(false);
+  const [publicRegistration, setPublicRegistration] = useState(false);
   const [loginEmail, setLoginEmail] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
   const [loginMfaCode, setLoginMfaCode] = useState("");
@@ -75,9 +89,54 @@ export function useSessionEntry() {
   const [resetStatus, setResetStatus] = useState("Ready");
   const [bootstrapRequired, setBootstrapRequired] = useState(false);
   const [emailDelivery, setEmailDelivery] = useState(true);
-  const invitation = useInvitePreview(authRequired && joinFormOpen && !resetMode && !bootstrapRequired ? joinToken : "");
+  const canHost = hostingAvailable(publicRegistration);
+  const showInvite = authRequired ? joinFormOpen : inviteDrawerOpen && launch?.kind !== "blank" && launch?.kind !== "vault";
+  const invitation = useInvitePreview(showInvite && !resetMode && !bootstrapRequired ? joinToken : "");
+  const preview = invitation.current?.preview;
+  const cannotJoin = isAcceptingInvite || !joinMode || !joinToken || !joinEmail.trim() || joinPassword.length < 8 ||
+    (joinMfaRequired && !joinMfaCode.trim()) || preview?.invite.status !== "pending" || !preview.expectedUpdatedAt;
+
+  function clearInviteSecrets() {
+    discardAppendMutation(inviteAttemptScope);
+    setJoinPassword("");
+    setJoinMfaCode("");
+    setJoinMfaRequired(false);
+  }
+
+  function clearInvitation() {
+    setJoinInput("");
+    setJoinFormOpen(false);
+    setInviteDrawerOpen(false);
+    setJoinMode(undefined);
+    setJoinEmail("");
+    setJoinName("");
+    clearInviteSecrets();
+    clearJoinUrl();
+  }
+
+  function enterAccount(kind: "login" | "register" | "reset", userId: string) {
+    setLaunch({ kind, setup: canHost && hostSetup ? { kind: hostSetup, userId } : undefined });
+    setHostSetup(undefined);
+    setAuthMode("login");
+    setAuthRequired(false);
+    clearInvitation();
+    setLoginPassword("");
+    setLoginMfaCode("");
+    setRegisterPassword("");
+  }
 
   function cancelInviteAcceptance() {
+    abortInviteAttempt();
+    clearInvitation();
+  }
+
+  // Only attach while open. Leaving People unmounts the drawer without
+  // firing a toggle event. Closing it must also release the retry fingerprint.
+  const openDrawerRef = useCallback((node: HTMLDetailsElement | null) => {
+    if (node) return cancelInviteAcceptance;
+  }, []);
+
+  function abortInviteAttempt() {
     inviteAcceptSequenceRef.current += 1;
     inviteAcceptAbortRef.current?.abort();
     inviteAcceptAbortRef.current = null;
@@ -86,6 +145,13 @@ export function useSessionEntry() {
   }
 
   useEffect(() => () => { inviteAcceptAbortRef.current?.abort(); }, []);
+
+  useLayoutEffect(() => {
+    if (focusEntry.current && entryTitle.current) {
+      focusEntry.current = false;
+      entryTitle.current.focus();
+    }
+  });
 
   useEffect(() => {
     if (launch || resetMode) return;
@@ -96,6 +162,7 @@ export function useSessionEntry() {
         setBootstrapRequired(bootstrap.required);
         setEmailDelivery(bootstrap.emailDelivery !== false);
         setPublicRegistration(bootstrap.publicRegistration);
+        if (!hostingAvailable(bootstrap.publicRegistration)) setHostSetup(undefined);
         if (bootstrap.required) {
           setStatus(t("Owner setup required"));
           return;
@@ -112,7 +179,10 @@ export function useSessionEntry() {
           setAuthStatus(bootstrap.publicRegistration ? "" : t("Sign in or use an invite link to join the beta"));
           return;
         }
-        setLaunch({ kind: "restore" });
+        const setup = ssoUserId ? takeSsoSetup() : undefined;
+        setLaunch({ kind: "restore", setup: setup && ssoUserId && hostingAvailable(bootstrap.publicRegistration) ? { kind: setup, userId: ssoUserId } : undefined });
+        setAuthRequired(false);
+        setHostSetup(undefined);
       })
       .catch((error) => {
         if (!cancelled) setStatus(apiOfflineStatus(error));
@@ -126,71 +196,95 @@ export function useSessionEntry() {
     if (!publicRegistration && authMode === "register") setAuthMode("login");
   }, [authMode, publicRegistration]);
 
-  async function submitLogin() {
-    cancelInviteAcceptance();
-    const credentialTicket = sessionCredentialCommitQueueRef.current.begin();
-    const login = await loginPasswordSession({
-      email: loginEmail.trim(),
-      password: loginPassword,
-      ...mfaCredential(loginMfaCode)
-    }, { persist: false });
-    await commitDeferredCredential(login, credentialTicket, () => true, () => {
-      setLaunch({ kind: "login" });
-      setAuthRequired(false);
-      setLoginPassword("");
-      setLoginMfaCode("");
-      setAuthStatus(t("Signed in"));
-      setStatus(t("Signed in"));
-    });
+  function cancelAccountAttempt() {
+    sessionCredentialCommitQueueRef.current.invalidate();
+    accountAttempt.current = undefined;
+    setAccountBusy(false);
   }
 
-  async function submitRegister() {
-    cancelInviteAcceptance();
-    const credentialTicket = sessionCredentialCommitQueueRef.current.begin();
-    const login = await registerSession({
-      email: registerEmail.trim(),
-      displayName: registerName.trim(),
-      password: registerPassword
-    }, { persist: false });
-    await commitDeferredCredential(login, credentialTicket, () => true, () => {
-      setLaunch({ kind: "register" });
-      setAuthRequired(false);
-      setRegisterPassword("");
-      setAuthStatus(t("Account created"));
-      setStatus(t("Account created"));
-    });
+  async function runAccountAttempt(run: (ticket: number) => Promise<void>, report: (message: string) => void) {
+    if (accountAttempt.current !== undefined) return;
+    abortInviteAttempt();
+    const queue = sessionCredentialCommitQueueRef.current;
+    const ticket = queue.begin();
+    accountAttempt.current = ticket;
+    setAccountBusy(true);
+    try {
+      await run(ticket);
+    } catch (error) {
+      if (queue.isCurrent(ticket)) report(error instanceof Error ? error.message : String(error));
+    } finally {
+      if (accountAttempt.current === ticket) {
+        accountAttempt.current = undefined;
+        setAccountBusy(false);
+      }
+    }
+  }
+
+  function submitAccount(mode: "login" | "register") {
+    return runAccountAttempt(async (ticket) => {
+      const login = mode === "login" ? await loginPasswordSession({
+        email: loginEmail.trim(), password: loginPassword, ...mfaCredential(loginMfaCode)
+      }, { persist: false }) : await registerSession({
+        email: registerEmail.trim(), displayName: registerName.trim(), password: registerPassword
+      }, { persist: false });
+      await commitDeferredCredential(login, ticket, () => true, () => {
+        enterAccount(mode, login.user.id);
+        const message = mode === "login" ? t("Signed in") : t("Account created");
+        setAuthStatus(message);
+        setStatus(message);
+      });
+    }, setAuthStatus);
   }
 
   async function startSso() {
-    const login = await startOidcLogin();
-    window.location.href = login.authorizationUrl;
+    cancelAccountAttempt();
+    const queue = sessionCredentialCommitQueueRef.current;
+    const ticket = queue.begin();
+    try {
+      const login = await startOidcLogin();
+      if (!queue.isCurrent(ticket)) return;
+      rememberSsoSetup(hostSetup);
+      window.location.href = login.authorizationUrl;
+    } catch (error) {
+      if (queue.isCurrent(ticket)) throw error;
+    }
   }
 
-  async function submitResetRequest() {
-    await requestPasswordReset(resetEmail.trim());
-    setResetStatus(t("If that email has an account, a reset link is on its way. If nothing arrives, this server may not send email. Ask whoever runs it."));
+  function submitResetRequest() {
+    return runAccountAttempt(async (ticket) => {
+      await requestPasswordReset(resetEmail.trim());
+      if (sessionCredentialCommitQueueRef.current.isCurrent(ticket)) {
+        setResetStatus(t("If that email has an account, a reset link is on its way. If nothing arrives, this server may not send email. Ask whoever runs it."));
+      }
+    }, setResetStatus);
   }
 
-  async function submitResetConfirm() {
+  function leaveReset() {
+    setResetToken("");
+    setResetPassword("");
+    setResetPasswordConfirm("");
+    setResetMode(false);
+    setResetStatus(t("Ready"));
+    clearResetUrl();
+  }
+
+  function submitResetConfirm() {
     if (resetPassword !== resetPasswordConfirm) {
       setResetStatus(t("Passwords do not match"));
       return;
     }
-    const credentialTicket = sessionCredentialCommitQueueRef.current.begin();
-    const login = await confirmPasswordResetSession({
-      token: resetToken.trim(),
-      password: resetPassword
-    }, { persist: false });
-    await commitDeferredCredential(login, credentialTicket, () => true, () => {
-      setLaunch({ kind: "reset" });
-      setResetToken("");
-      setResetPassword("");
-      setResetPasswordConfirm("");
-      setResetMode(false);
-      setAuthRequired(false);
-      clearResetUrl();
-      setStatus(t("Password reset complete"));
-    });
+    return runAccountAttempt(async (ticket) => {
+      const login = await confirmPasswordResetSession({
+        token: resetToken.trim(),
+        password: resetPassword
+      }, { persist: false });
+      await commitDeferredCredential(login, ticket, () => true, () => {
+        enterAccount("reset", login.user.id);
+        leaveReset();
+        setStatus(t("Password reset complete"));
+      });
+    }, setResetStatus);
   }
 
   async function createFirstOwner(owner: FirstOwner) {
@@ -205,8 +299,8 @@ export function useSessionEntry() {
   }
 
   async function acceptInvite() {
-    if (inviteAcceptBusyRef.current) return;
-    cancelInviteAcceptance();
+    if (inviteAcceptBusyRef.current || cannotJoin || !joinMode) return;
+    abortInviteAttempt();
     const requestSequence = inviteAcceptSequenceRef.current;
     const credentialTicket = sessionCredentialCommitQueueRef.current.begin();
     const controller = new AbortController();
@@ -217,21 +311,21 @@ export function useSessionEntry() {
       let result: Awaited<ReturnType<typeof acceptInviteSession>>;
       try {
         const payload = {
-          token: joinToken.trim(),
+          token: joinToken,
+          accountMode: joinMode,
           email: joinEmail.trim(),
-          displayName: joinName.trim() || undefined,
+          displayName: joinMode === "new" ? joinName.trim() || undefined : undefined,
           password: joinPassword,
           ...mfaCredential(joinMfaCode)
         };
-        const scope = "campaign-invite:accept";
-        const attempt = beginAppendMutation(scope, payload);
+        const attempt = beginAppendMutation(inviteAttemptScope, payload);
         result = await acceptInviteSession(payload, {
           persist: false,
           signal: controller.signal,
           idempotencyKey: attempt.idempotencyKey,
-          expectedUpdatedAt: invitation.current?.preview?.expectedUpdatedAt
+          expectedUpdatedAt: preview?.expectedUpdatedAt
         });
-        completeAppendMutation(scope, attempt);
+        completeAppendMutation(inviteAttemptScope, attempt);
       } catch (error) {
         if (controller.signal.aborted || requestSequence !== inviteAcceptSequenceRef.current) return;
         if (error instanceof ApiError && [403, 404, 409, 410, 412].includes(error.status)) invitation.refresh();
@@ -242,20 +336,15 @@ export function useSessionEntry() {
           setStatus(t("Enter your MFA or recovery code to accept this invite"));
           return;
         }
+        if (error instanceof ApiError && error.status === 401) throw new Error(t("Could not join. Check the invitation, account choice and credentials."));
         throw error;
       }
       if (requestSequence !== inviteAcceptSequenceRef.current) return;
       await commitDeferredCredential(result, credentialTicket, () => !controller.signal.aborted && requestSequence === inviteAcceptSequenceRef.current, () => {
         setLaunch({ kind: "invite", campaignId: result.campaign.id, sceneId: "" });
         setAuthRequired(false);
-        setJoinToken("");
-        setJoinFormOpen(false);
-        setJoinEmail("");
-        setJoinName("");
-        setJoinPassword("");
-        setJoinMfaCode("");
-        setJoinMfaRequired(false);
-        clearJoinUrl();
+        clearInvitation();
+        setHostSetup(undefined);
         setStatus(t("Invite accepted"));
       });
     } finally {
@@ -269,6 +358,7 @@ export function useSessionEntry() {
 
   async function startDemoSession(seat: "gm" | "player" = "gm") {
     cancelInviteAcceptance();
+    cancelAccountAttempt();
     const credentialTicket = sessionCredentialCommitQueueRef.current.begin();
     const login = await loginSession(seat === "gm" ? "usr_demo_gm" : "usr_demo_player", { persist: false });
     await commitDeferredCredential(login, credentialTicket, () => true, () => {
@@ -281,19 +371,96 @@ export function useSessionEntry() {
 
   function startLocalDemo(kind: "blank" | "vault") {
     cancelInviteAcceptance();
-    sessionCredentialCommitQueueRef.current.invalidate();
+    cancelAccountAttempt();
+    setHostSetup(undefined);
+    setLoginPassword("");
+    setLoginMfaCode("");
+    setRegisterPassword("");
     setAuthRequired(false);
     setLocalRun(run => run + 1);
     setLaunch({ kind });
   }
 
-  function leaveLocalDemo() {
+  function leaveLocalDemo(setup?: HostSetup) {
     sessionCredentialCommitQueueRef.current.invalidate();
     syncSessionTransportState();
+    focusEntry.current = Boolean(setup);
+    setHostSetup(canHost ? setup : undefined);
+    setAuthMode("login");
     setLaunch(undefined);
     setAuthRequired(true);
     setStatus(t("Sign in required"));
     setAuthStatus(publicRegistration ? "" : t("Sign in or use an invite link to join the beta"));
+  }
+
+  function chooseEntry(mode: "login" | "register" | "join", setup?: HostSetup) {
+    focusEntry.current = (mode === "join") !== joinFormOpen || setup !== hostSetup;
+    cancelAccountAttempt();
+    abortInviteAttempt();
+    clearInviteSecrets();
+    setHostSetup(setup);
+    setAuthStatus("");
+    setJoinFormOpen(mode === "join");
+    if (mode !== "join") setAuthMode(mode);
+    setLoginPassword("");
+    setLoginMfaCode("");
+    setRegisterPassword("");
+  }
+
+  function renderInviteFields() {
+    const invalid = !joinToken && !"oti_".startsWith(joinInput.trim());
+    return <>
+      <label>
+        <span>{t("Invite link or code")}</span>
+        <input autoComplete="off" autoCapitalize="none" spellCheck={false} value={joinInput} placeholder={t("Paste a link or an oti_ code")}
+          required disabled={isAcceptingInvite} aria-invalid={invalid} aria-describedby={invalid ? "invite-error" : undefined}
+          onChange={(event) => {
+            const value = event.target.value;
+            setJoinInput(inviteCode(value) || value);
+            clearInviteSecrets();
+            setAuthStatus("");
+          }} />
+      </label>
+      {invalid && <span id="invite-error" role="alert">{t("Use an invite link for this table or a code starting with oti_.")}</span>}
+      {joinToken && <InvitePreview current={invitation.current} />}
+      {invitation.current?.error && <button type="button" className="ghost-button" onClick={invitation.refresh}>{t("Retry preview")}</button>}
+      <div className="auth-mode-tabs" role="group" aria-label={t("Account mode")}>
+        {(["new", "existing"] as const).map(mode => (
+          <button key={mode} type="button" className={joinMode === mode ? "tab active" : "tab"} aria-pressed={joinMode === mode}
+            disabled={isAcceptingInvite} onClick={() => {
+              if (mode === joinMode) return;
+              clearInviteSecrets();
+              setAuthStatus("");
+              setJoinMode(mode);
+            }}>{mode === "new" ? t("New account") : t("Existing account")}</button>
+        ))}
+      </div>
+      {!joinMode ? <span className="account-summary">{t("Choose how to join. Accounts are specific to this server.")}</span> : <>
+        <label>
+          <span>{t("Email")}</span>
+          <input aria-label={t("Join email")} type="email" autoComplete="email" required value={joinEmail} placeholder={t("player@example.com")} disabled={isAcceptingInvite} onChange={(event) => {
+            setJoinEmail(event.target.value);
+            setJoinMfaCode("");
+            setJoinMfaRequired(false);
+          }} />
+        </label>
+        {joinMode === "new" && <label>
+          <span>{t("Name")} <small>({t("Optional")})</small></span>
+          <input aria-label={t("Display name")} autoComplete="name" maxLength={80} value={joinName} placeholder={t("Defaults to your email name")} disabled={isAcceptingInvite} onChange={(event) => setJoinName(event.target.value)} />
+        </label>}
+        <label>
+          <span>{t("Password")}</span>
+          <small id="join-password-hint">{joinMode === "new" ? t("Choose at least 8 characters. Accepting creates your account.") : t("Use your current password for this server.")}</small>
+          <input key={joinMode} aria-label={t("Join password")} aria-describedby="join-password-hint" type="password" autoComplete={joinMode === "new" ? "new-password" : "current-password"} minLength={8} required value={joinPassword} disabled={isAcceptingInvite} onChange={(event) => setJoinPassword(event.target.value)} />
+        </label>
+        {(joinMfaRequired || joinMfaCode) && (
+          <label>
+            <span>{t("MFA or Recovery Code")}</span>
+            <input aria-label={t("Invite MFA code or recovery code")} autoComplete="one-time-code" value={joinMfaCode} placeholder={t("6-digit code or recovery code")} disabled={isAcceptingInvite} onChange={(event) => setJoinMfaCode(event.target.value)} />
+          </label>
+        )}
+      </>}
+    </>;
   }
 
   function renderSessionEntry() {
@@ -345,14 +512,14 @@ export function useSessionEntry() {
               className="reset-form"
               onSubmit={(event) => {
                 event.preventDefault();
-                submitResetRequest().catch((error) => setResetStatus(error instanceof Error ? error.message : String(error)));
+                void submitResetRequest();
               }}
             >
               <label>
                 <span>{t("Email")}</span>
                 <input aria-label={t("Reset email")} type="email" autoComplete="email" required value={resetEmail} placeholder={t("player@example.com")} onChange={(event) => setResetEmail(event.target.value)} />
               </label>
-              <button className="ghost-button wide" type="submit" disabled={!resetEmail.trim()}>
+              <button className="ghost-button wide" type="submit" disabled={accountBusy || !resetEmail.trim()}>
                 <Send size={16} /> {t("Send")}
               </button>
             </form>
@@ -360,7 +527,7 @@ export function useSessionEntry() {
               className="reset-form"
               onSubmit={(event) => {
                 event.preventDefault();
-                submitResetConfirm().catch((error) => setResetStatus(error instanceof Error ? error.message : String(error)));
+                void submitResetConfirm();
               }}
             >
               <label>
@@ -375,7 +542,7 @@ export function useSessionEntry() {
                 <span>{t("Confirm Password")}</span>
                 <input aria-label={t("Confirm password")} type="password" autoComplete="new-password" minLength={8} required value={resetPasswordConfirm} onChange={(event) => setResetPasswordConfirm(event.target.value)} />
               </label>
-              <button className="primary-button wide" type="submit" disabled={!resetToken.trim() || resetPassword.length < 8 || !resetPasswordConfirm}>
+              <button className="primary-button wide" type="submit" disabled={accountBusy || !resetToken.trim() || resetPassword.length < 8 || !resetPasswordConfirm}>
                 <Check size={16} /> {t("Reset")}
               </button>
             </form>
@@ -384,9 +551,8 @@ export function useSessionEntry() {
               className="ghost-button wide"
               type="button"
               onClick={() => {
-                setResetMode(false);
-                setResetStatus(t("Ready"));
-                clearResetUrl();
+                cancelAccountAttempt();
+                leaveReset();
               }}
             >
               <ChevronLeft size={16} /> {t("Back to sign in")}
@@ -403,21 +569,41 @@ export function useSessionEntry() {
     );
 
     if (authRequired) {
+      const heading = joinFormOpen ? t("Accept Invite")
+        : hostSetup === "ember-vault" ? t("Run The Ember Vault with friends")
+        : hostSetup ? t("Start a campaign")
+        : authMode === "login" || !publicRegistration ? t("Sign In") : t("Register");
       return (
-        <main className="auth-shell entry-shell">
-          <VaultInvitation onPlay={joinFormOpen ? undefined : () => startLocalDemo("vault")} />
+        <main className={hostSetup ? "auth-shell" : "auth-shell entry-shell"}>
+          {!hostSetup && <VaultInvitation onPlay={joinFormOpen ? undefined : () => startLocalDemo("vault")} />}
           <section className="reset-panel auth-panel" aria-labelledby="auth-title">
             <div className="reset-heading">
               <div className="reset-mark" aria-hidden="true"><KeyRound size={22} /></div>
               <div>
                 <div className="eyebrow">{t("Account")}</div>
-                <h1 id="auth-title">{joinFormOpen ? t("Accept Invite") : authMode === "login" || !publicRegistration ? t("Sign In") : t("Register")}</h1>
+                <h1 id="auth-title" ref={entryTitle} tabIndex={-1}>{heading}</h1>
               </div>
             </div>
-            {!joinFormOpen && (
-              <button className="ghost-button wide invite-entry-toggle" type="button" onClick={() => setJoinFormOpen(true)}>
-                <UserPlus size={16} /> {t("Have an invite token?")}
-              </button>
+            {!joinFormOpen && !hostSetup && (
+              <div className="entry-paths">
+                <button className="ghost-button" type="button" onClick={() => chooseEntry("join")}>
+                  <Users size={16} aria-hidden="true" /> {t("Join a game")}
+                </button>
+                {canHost && (
+                  <button className="ghost-button" type="button" onClick={() => chooseEntry("login", "campaign")}>
+                    <MapIcon size={16} aria-hidden="true" /> {t("Start a campaign")}
+                  </button>
+                )}
+              </div>
+            )}
+            {hostSetup && canHost && (
+              <div className="account-summary" role="status">
+                <span>{publicRegistration ? t("Sign in or create an account to open campaign setup.") : t("Sign in as a host to open campaign setup.")}</span>
+                {hostSetup === "ember-vault" && <span>{t("Your group starts fresh. Solo rolls and changes stay local.")}</span>}
+                <button className="ghost-button" type="button" onClick={() => chooseEntry("login")}>
+                  <ChevronLeft size={16} aria-hidden="true" /> {t("Cancel setup")}
+                </button>
+              </div>
             )}
             {joinFormOpen && (
               <form
@@ -428,111 +614,98 @@ export function useSessionEntry() {
                   acceptInvite().catch((error) => setAuthStatus(error instanceof Error ? error.message : String(error)));
                 }}
               >
-                {joinToken.trim() && <InvitePreview current={invitation.current} />}
-                <label>
-                  <span>{t("Invite Token")}</span>
-                  <input aria-label={t("Public invite token")} value={joinToken} placeholder={t("oti_...")} disabled={isAcceptingInvite} onChange={(event) => setJoinToken(event.target.value)} />
-                </label>
-                <label>
-                  <span>{t("Email")}</span>
-                  <input aria-label={t("Join email")} type="email" autoComplete="email" required value={joinEmail} placeholder={t("player@example.com")} disabled={isAcceptingInvite} onChange={(event) => setJoinEmail(event.target.value)} />
-                </label>
-                <label>
-                  <span>{t("Name")} <small>{t("(new accounts)")}</small></span>
-                  <input aria-label={t("Display name")} autoComplete="name" value={joinName} placeholder={t("Defaults to your email name")} disabled={isAcceptingInvite} onChange={(event) => setJoinName(event.target.value)} />
-                </label>
-                <label>
-                  <span>{t("Password")}</span>
-                  <input aria-label={t("Join password")} type="password" autoComplete="current-password" minLength={8} required value={joinPassword} placeholder={t("Existing or new password")} disabled={isAcceptingInvite} onChange={(event) => setJoinPassword(event.target.value)} />
-                </label>
-                {(joinMfaRequired || joinMfaCode) && (
-                  <label>
-                    <span>{t("MFA or Recovery Code")}</span>
-                    <input aria-label={t("Invite MFA code or recovery code")} autoComplete="one-time-code" value={joinMfaCode} placeholder={t("6-digit code or recovery code")} disabled={isAcceptingInvite} onChange={(event) => setJoinMfaCode(event.target.value)} />
-                  </label>
-                )}
-                <button className="primary-button wide" type="submit" disabled={isAcceptingInvite || !joinToken.trim() || !joinEmail.trim() || joinPassword.length < 8 || (joinMfaRequired && !joinMfaCode.trim())}>
+                {renderInviteFields()}
+                <button className="primary-button wide" type="submit" disabled={cannotJoin}>
                   <UserPlus size={16} /> {isAcceptingInvite ? t("Accepting Invite...") : t("Accept Invite")}
                 </button>
-                <button className="ghost-button wide" type="button" onClick={() => { cancelInviteAcceptance(); setJoinFormOpen(false); setJoinMfaRequired(false); setJoinMfaCode(""); }}>
+                <button className="ghost-button wide" type="button" onClick={() => chooseEntry("login")}>
                   <ChevronLeft size={16} /> {t("Use sign in instead")}
                 </button>
               </form>
             )}
             {!joinFormOpen && (
               <>
-            <div className="auth-mode-tabs" role="group" aria-label={t("Account mode")}>
-              <button className={authMode === "login" ? "tab active" : "tab"} type="button" aria-pressed={authMode === "login"} onClick={() => setAuthMode("login")}>
-                <KeyRound size={15} /> {t("Login")}
-              </button>
-              {publicRegistration && (
-                <button className={authMode === "register" ? "tab active" : "tab"} type="button" aria-pressed={authMode === "register"} onClick={() => setAuthMode("register")}>
-                  <UserPlus size={15} /> {t("Register")}
+            {publicRegistration && (
+              <div className="auth-mode-tabs" role="group" aria-label={t("Account mode")}>
+                <button className={authMode === "login" ? "tab active" : "tab"} type="button" aria-pressed={authMode === "login"} onClick={() => { if (authMode !== "login") chooseEntry("login", hostSetup); }}>
+                  {t("Existing account")}
                 </button>
-              )}
-            </div>
+                <button className={authMode === "register" ? "tab active" : "tab"} type="button" aria-pressed={authMode === "register"} onClick={() => { if (authMode !== "register") chooseEntry("register", hostSetup); }}>
+                  {t("New account")}
+                </button>
+              </div>
+            )}
             {authMode === "login" || !publicRegistration ? (
               <form
                 className="reset-form"
+                aria-busy={accountBusy}
                 onSubmit={(event) => {
                   event.preventDefault();
-                  submitLogin().catch((error) => setAuthStatus(error instanceof Error ? error.message : String(error)));
+                  void submitAccount("login");
                 }}
               >
                 <label>
                   <span>{t("Email")}</span>
-                  <input aria-label={t("Login email")} type="email" autoComplete="email" required value={loginEmail} placeholder={t("player@example.com")} onChange={(event) => setLoginEmail(event.target.value)} />
+                  <input aria-label={t("Login email")} disabled={accountBusy} type="email" autoComplete="email" required value={loginEmail} placeholder={t("player@example.com")} onChange={(event) => {
+                    setLoginEmail(event.target.value);
+                    setLoginMfaCode("");
+                    if (/mfa/i.test(authStatus)) setAuthStatus("");
+                  }} />
                 </label>
                 <label>
                   <span>{t("Password")}</span>
-                  <input aria-label={t("Login password")} type="password" autoComplete="current-password" required value={loginPassword} onChange={(event) => setLoginPassword(event.target.value)} />
+                  <input aria-label={t("Login password")} disabled={accountBusy} type="password" autoComplete="current-password" required value={loginPassword} onChange={(event) => setLoginPassword(event.target.value)} />
                 </label>
                 {(Boolean(loginMfaCode) || /mfa/i.test(authStatus)) && (
                   <label>
                     <span>{t("MFA or Recovery Code")}</span>
-                    <input aria-label={t("Login MFA code or recovery code")} autoComplete="one-time-code" value={loginMfaCode} placeholder={t("6-digit code or recovery code")} onChange={(event) => setLoginMfaCode(event.target.value)} />
+                    <input aria-label={t("Login MFA code or recovery code")} disabled={accountBusy} autoComplete="one-time-code" value={loginMfaCode} placeholder={t("6-digit code or recovery code")} onChange={(event) => setLoginMfaCode(event.target.value)} />
                   </label>
                 )}
-                <button className="primary-button wide" type="submit" disabled={!loginEmail.trim() || !loginPassword}>
+                <button className="primary-button wide" type="submit" disabled={accountBusy || !loginEmail.trim() || !loginPassword}>
                   <KeyRound size={16} /> {t("Login")}
                 </button>
               </form>
             ) : (
               <form
                 className="reset-form"
+                aria-busy={accountBusy}
                 onSubmit={(event) => {
                   event.preventDefault();
-                  submitRegister().catch((error) => setAuthStatus(error instanceof Error ? error.message : String(error)));
+                  void submitAccount("register");
                 }}
               >
                 <label>
                   <span>{t("Email")}</span>
-                  <input aria-label={t("Register email")} type="email" autoComplete="email" required value={registerEmail} placeholder={t("player@example.com")} onChange={(event) => setRegisterEmail(event.target.value)} />
+                  <input aria-label={t("Register email")} disabled={accountBusy} type="email" autoComplete="email" required value={registerEmail} placeholder={t("player@example.com")} onChange={(event) => setRegisterEmail(event.target.value)} />
                 </label>
                 <label>
                   <span>{t("Name")}</span>
-                  <input aria-label={t("Register display name")} autoComplete="name" required value={registerName} placeholder={t("Display name")} onChange={(event) => setRegisterName(event.target.value)} />
+                  <input aria-label={t("Register display name")} disabled={accountBusy} autoComplete="name" required value={registerName} placeholder={t("Display name")} onChange={(event) => setRegisterName(event.target.value)} />
                 </label>
                 <label>
                   <span>{t("Password")}</span>
-                  <input aria-label={t("Register password")} type="password" autoComplete="new-password" minLength={8} required value={registerPassword} onChange={(event) => setRegisterPassword(event.target.value)} />
+                  <small id="register-password-hint">{t("Use at least 8 characters.")}</small>
+                  <input aria-label={t("Register password")} disabled={accountBusy} aria-describedby="register-password-hint" type="password" autoComplete="new-password" minLength={8} required value={registerPassword} onChange={(event) => setRegisterPassword(event.target.value)} />
                 </label>
-                <button className="primary-button wide" type="submit" disabled={!registerEmail.trim() || !registerName.trim() || registerPassword.length < 8}>
+                <button className="primary-button wide" type="submit" disabled={accountBusy || !registerEmail.trim() || !registerName.trim() || registerPassword.length < 8}>
                   <UserPlus size={16} /> {t("Register")}
                 </button>
               </form>
             )}
             <LanguagePicker />
             <div className="auth-actions">
-              <div className="auth-actions-heading">{t("Explore without setup")}</div>
-              {import.meta.env.DEV && (
-                <button className="ghost-button wide" type="button" hidden={authStatus === seededDemoUnavailableMessage} onClick={() => startDemoSession().catch((error) => setAuthStatus(seededDemoLoginErrorMessage(error)))}>
-                  <Users size={16} /> {t("Explore demo")}
+              {!hostSetup && <>
+                <div className="auth-actions-heading">{t("Explore without setup")}</div>
+                {import.meta.env.DEV && (
+                  <button className="ghost-button wide" type="button" hidden={authStatus === seededDemoUnavailableMessage} onClick={() => startDemoSession().catch((error) => setAuthStatus(seededDemoLoginErrorMessage(error)))}>
+                    <Users size={16} /> {t("Explore demo")}
+                  </button>
+                )}
+                <button className="ghost-button wide" type="button" onClick={() => startLocalDemo("blank")}>
+                  <MapIcon size={16} /> {t("Try Blank Canvas")}
                 </button>
-              )}
-              <button className="ghost-button wide" type="button" onClick={() => startLocalDemo("blank")}>
-                <MapIcon size={16} /> {t("Try Blank Canvas")}
-              </button>
+              </>}
               <div className="auth-actions-heading">{t("Account help")}</div>
               {ssoEnabled && (
                 <button className="ghost-button wide" type="button" onClick={() => startSso().catch((error) => setAuthStatus(error instanceof Error ? error.message : String(error)))}>
@@ -543,6 +716,10 @@ export function useSessionEntry() {
                 className="ghost-button wide"
                 type="button"
                 onClick={() => {
+                  cancelAccountAttempt();
+                  setLoginPassword("");
+                  setLoginMfaCode("");
+                  setRegisterPassword("");
                   setResetMode(true);
                   setResetStatus(t("Ready"));
                 }}
@@ -563,10 +740,11 @@ export function useSessionEntry() {
 
   function renderJoinDrawer(reportError: (error: unknown) => void, temporaryNotebook: boolean) {
     return (
-        <details className="account-box create-drawer">
-          <summary><UserPlus size={15} /> {t("Join with an invite token")}</summary>
+      <details className="account-box create-drawer" open={inviteDrawerOpen} ref={inviteDrawerOpen ? openDrawerRef : undefined}
+        onToggle={event => setInviteDrawerOpen(event.currentTarget.open)}>
+        <summary><UserPlus size={15} /> {t("Join a game")}</summary>
         <form
-          className="create-drawer-form"
+          className="create-drawer-form invite-accept-form"
           aria-busy={isAcceptingInvite}
           onSubmit={(event) => {
             event.preventDefault();
@@ -575,26 +753,20 @@ export function useSessionEntry() {
         >
           <div className="section-title">{t("Join")}</div>
           {temporaryNotebook && <TemporaryNotebookWarning action="Accepting an invitation" />}
-          <input aria-label={t("Invite token")} value={joinToken} placeholder={t("oti_...")} disabled={isAcceptingInvite} onChange={(event) => setJoinToken(event.target.value)} />
-          <input aria-label={t("Join email")} type="email" autoComplete="email" value={joinEmail} placeholder={t("player@example.com")} disabled={isAcceptingInvite} onChange={(event) => setJoinEmail(event.target.value)} />
-          <input aria-label={t("Display name")} autoComplete="name" value={joinName} placeholder={t("Name for new accounts (optional)")} disabled={isAcceptingInvite} onChange={(event) => setJoinName(event.target.value)} />
-          <input aria-label={t("Password")} type="password" autoComplete="current-password" minLength={8} value={joinPassword} placeholder={t("Existing or new password")} disabled={isAcceptingInvite} onChange={(event) => setJoinPassword(event.target.value)} />
-          {(joinMfaRequired || joinMfaCode) && (
-            <input aria-label={t("Invite MFA code or recovery code")} autoComplete="one-time-code" value={joinMfaCode} placeholder={t("6-digit code or recovery code")} disabled={isAcceptingInvite} onChange={(event) => setJoinMfaCode(event.target.value)} />
-          )}
+          {renderInviteFields()}
           <button className="ghost-button wide" type="submit" aria-describedby={temporaryNotebook ? temporaryNotebookWarningId : undefined}
-            disabled={isAcceptingInvite || !joinToken.trim() || !joinEmail.trim() || joinPassword.length < 8 || (joinMfaRequired && !joinMfaCode.trim())}>
+            disabled={cannotJoin}>
             <ChevronRight size={16} /> {isAcceptingInvite ? t("Joining...") : t("Join")}
           </button>
         </form>
-        </details>
+      </details>
     );
   }
 
   return {
     authRequired, setAuthRequired, setAuthMode, setAuthStatus, setBootstrapRequired, publicRegistration,
     credentials, launch, status, setStatus, screen: renderSessionEntry(),
-    localRun, restartVault: () => startLocalDemo("vault"), leaveLocalDemo,
+    localRun, restartVault: () => startLocalDemo("vault"), leaveLocalDemo, canHost,
     ssoEnabled, startSso, cancelInviteAcceptance, renderJoinDrawer
   };
 }

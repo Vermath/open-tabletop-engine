@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import type { Campaign, Combat, Handout } from "@open-tabletop/core";
+import type { Campaign, Combat, Handout, PermissionName, Scene } from "@open-tabletop/core";
 import { apiGet, getSessionTransportEpoch, type Snapshot } from "./api.js";
+
+export function canPreviewPlayerScene(can: (permission: PermissionName) => boolean, userId: string, scene?: Scene) {
+  return can("campaign.update") && can("actor.readPrivate")
+    && (can("scene.update") || scene?.permissions?.[userId]?.includes("scene.update") === true);
+}
 
 export interface PlayerPreviewSnapshot extends Pick<Snapshot, "scenes" | "tokens" | "actors" | "assets" | "vision" | "chat"> {
   campaign: Pick<Campaign, "id" | "name">;

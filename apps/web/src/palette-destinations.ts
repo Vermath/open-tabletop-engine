@@ -5,6 +5,7 @@ import type { PaletteCommand } from "./command-palette.js";
 import { canTraceImage } from "./map-trace/frame.js";
 import type { PaletteTarget } from "./palette-launch.js";
 import { partyRollsForSeat } from "./party-roll-access.js";
+import { canPreviewPlayerScene } from "./player-preview.js";
 import type { WorkspaceMode } from "./workspace-types.js";
 import { t } from "./i18n.js";
 
@@ -34,6 +35,7 @@ interface Discovery {
   canPreview: boolean;
   canManagePartyRolls: boolean;
   openSetupWizard?(): void;
+  openPlayerPreview?(): void;
   open(target: PaletteTarget, destination: Destination): void;
 }
 
@@ -67,6 +69,13 @@ export function paletteDestinations(input: Discovery): PaletteCommand[] {
     }
   }
   if (scene?.campaignId === campaignId) {
+    if (input.openPlayerPreview && input.canPreview && scene.active && canPreviewPlayerScene(can, userId, scene)) {
+      commands.push({
+        id: "tool:player-preview", section: "Tools", label: t("View as player"), hint: t("Map"),
+        keywords: ["preview player view player preview vision fog live to players what can players see", t("player preview"), t("What can players see?")].join(" "),
+        navigates: true, open: input.openPlayerPreview,
+      });
+    }
     add("hotbar", "Edit hotbar", "Live", "shortcuts quick slots actions hot bar favorites favourites pins toolbar");
     if (token?.sceneId === scene.id && (can("token.update") || token.auras?.length)) {
       add("auras", "Token auras", "Character", "aura radius status marker area range target");

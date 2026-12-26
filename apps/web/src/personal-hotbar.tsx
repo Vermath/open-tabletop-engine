@@ -1,23 +1,22 @@
 import { usePaletteTarget } from "./palette-launch.js";
 import type { Actor, DeclarativeActorSheet, Item, MapAsset, PermissionName, RollableTable, Token } from "@open-tabletop/core";
-import { Backpack, BookOpen, Columns3, Map, MessageCircle, Pencil, Plus, Scan, Swords, X } from "lucide-react";
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Backpack, BookOpen, ChevronRight, Columns3, Map, MessageCircle, Pencil, Plus, Scan, Swords } from "lucide-react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ActorVitals, ReadyActions, readyActions } from "./action-bar.js";
-import { actorPortraitImage, Portrait } from "./actor-identity.js";
 import { actorActionOptions, itemDisplayLabel } from "./actor-sheet-data.js";
-import { actorActionTargets } from "./action-preview-state.js";
-import { hotbarRolls, useHotbarSheets } from "./hotbar-actor-sheets.js";
-import { useModalAccessibility } from "./modal-accessibility.js";
+import { hotbarItemRolls, hotbarRolls, useHotbarSheets } from "./hotbar-actor-sheets.js";
+import { DeferredPanel } from "./deferred-panels.js";
 import {
   activeHotbarPage, canOpenHotbarActor, hotbarAttackTarget, hotbarChange, hotbarItems, hotbarPagePrefix, hotbarPages,
   hotbarShortcut, hotbarTokens, readHotbarPage, saveHotbarPage, writeHotbar, type HotbarPage, type HotbarPin,
 } from "./personal-hotbar-state.js";
-import { HotbarItemCard, hotbarItemRolls } from "./personal-hotbar-item.js";
 import { privateMacro, type MacroControls } from "./dice-macro-state.js";
 import type { ActorActionCommitOptions } from "./workspace-types.js";
 import "./personal-hotbar.css";
 import { t } from "./i18n.js";
 
+const HotbarItemCard = lazy(async () => ({ default: (await import("./personal-hotbar-item.js")).HotbarItemCard }));
+const HotbarTargetChoice = lazy(async () => ({ default: (await import("./personal-hotbar-item.js")).HotbarTargetChoice }));
 const HotbarEditor = lazy(() => import("./personal-hotbar-editor.js"));
 type ItemPin = Extract<HotbarPin, { kind: "item" }>;
 type ActorPin = Extract<HotbarPin, { kind: "actor" }> & { itemId?: string };
@@ -45,6 +44,34 @@ interface Props {
   onSelectToken(id: string): void;
   onDraftChat(draft: "gm" | "emote"): void;
   onError(error: unknown): void;
+}
+
+/** Keep whole controls in view without removing offscreen keyboard shortcuts.
+ * The arrow advances a row at a time. Touch and keyboard scrolling still snap. */
+function HotbarPages({ children, count, slots = false }: { children: ReactNode; count: number; slots?: boolean }) {
+  const frame = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const element = frame.current;
+    if (!element) return;
+    const measure = () => setWidth(element.clientWidth);
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    measure();
+    return () => observer.disconnect();
+  }, []);
+  const buttons = (room: number) => Math.max(1, Math.floor((room + 4) / (slots ? 110 : 158)));
+  const overflow = width > 0 && buttons(width) < count;
+  const columns = buttons(overflow ? width - 48 : width);
+  const label = slots ? t("Next hotbar slots") : t("Next actions");
+  return <div className="hotbar-pages" ref={frame} style={{ "--hotbar-columns": columns } as CSSProperties}>
+    {children}
+    {overflow && <button type="button" className="ghost-button hotbar-next" title={label} aria-label={label} onClick={() => {
+      const row = frame.current?.firstElementChild;
+      if (!row) return;
+      row.scrollLeft = row.scrollLeft + row.clientWidth >= row.scrollWidth - 1 ? 0 : row.scrollLeft + row.clientWidth + 4;
+    }}><ChevronRight size={18} aria-hidden="true" /></button>}
+  </div>;
 }
 
 export function PersonalHotbar(props: Props) {
@@ -217,6 +244,7 @@ export function PersonalHotbar(props: Props) {
     finally { pending.current = false; setBusy(false); }
   }
   const offered = ready && canRoll ? readyActions(ready, hotbarItems(ready, props.items), sheets.resultFor(ready.id)?.sheet, canWriteChat) : [];
+  const quickActions = !pinned && ready;
   const card = itemRequest && bagItem(itemRequest);
   const cardResult = card && sheets.resultFor(card.actor.id);
   const targetPin = targetRequest?.sceneId === props.sceneId ? targetRequest.pin : undefined;
@@ -226,7 +254,7 @@ export function PersonalHotbar(props: Props) {
     if (targetRequest && (!targetPin || !targetAction)) setTargetRequest(undefined);
   }, [itemRequest, !!card, targetRequest, !!targetPin, !!targetAction]);
   return <>
-    {(ready || pinned) && <div className="personal-hotbar" role="group" data-ready={ready ? true : undefined} aria-label={t("Personal action hotbar")} data-mobile-mode={slotsOpen ? "slots" : "map"}
+    {(ready || pinned) && <div className="personal-hotbar" role="group" data-ready={ready ? true : undefined} data-pinned={pinned || undefined} data-player={!canManage || undefined} aria-label={t("Personal action hotbar")} data-mobile-mode={slotsOpen ? "slots" : "map"}
       onKeyDown={(event) => {
         if (event.key !== "Escape" || !slotsOpen || !toggle.current?.getClientRects().length || event.target instanceof HTMLSelectElement) return;
         event.stopPropagation();
@@ -235,10 +263,10 @@ export function PersonalHotbar(props: Props) {
       }}>
       <button type="button" className="hotbar-switch" ref={toggle} aria-expanded={slotsOpen} disabled={busy}
         aria-keyshortcuts={slotsOpen ? "Escape" : "Shift+1 Shift+2 Shift+3"}
-        title={slotsOpen ? t("Return to map tools") : ready ? t("Act with {0}", ready.name) : t("Show {0} hotbar", page)}
-        aria-label={slotsOpen ? t("Show map tools") : ready ? t("Act with {0}", ready.name) : t("Show hotbar slots")} onClick={() => setSlotsOpen(!slotsOpen)}>
-        {slotsOpen ? <Map size={16} aria-hidden="true" /> : ready ? <Swords size={16} aria-hidden="true" /> : <Columns3 size={16} aria-hidden="true" />}
-        {slotsOpen ? t("Map") : ready ? t("Act") : t("Slots")}
+        title={slotsOpen ? t("Return to map tools") : quickActions ? t("Actions for {0}", quickActions.name) : t("Show {0} hotbar", page)}
+        aria-label={slotsOpen ? t("Show map tools") : quickActions ? t("Actions for {0}", quickActions.name) : t("Show hotbar slots")} onClick={() => setSlotsOpen(!slotsOpen)}>
+        {slotsOpen ? <Map size={16} aria-hidden="true" /> : quickActions ? <Swords size={16} aria-hidden="true" /> : <Columns3 size={16} aria-hidden="true" />}
+        {slotsOpen ? t("Map") : quickActions ? t("Actions") : t("Slots")}
       </button>
       {pinned && <select aria-label={t("Hotbar page")} aria-keyshortcuts="Shift+1 Shift+2 Shift+3" value={page} disabled={busy}
         title={t("Shift+1 Play · Shift+2 Combat · Shift+3 Social")} onChange={(event) => changePage(event.target.value as HotbarPage)}>
@@ -248,11 +276,13 @@ export function PersonalHotbar(props: Props) {
       {ready ? <div className="action-bar">
         <ActorVitals actor={ready} token={props.tokens.find((token) => token.actorId === ready.id && token.sceneId === props.sceneId)}
           items={hotbarItems(ready, props.items)} assets={props.assets} onOpen={() => props.onOpenActor(ready.id)} />
-        <ReadyActions actions={offered} disabled={busy} onMore={() => props.onOpenActor(ready.id)} onRun={(rollId) => {
-          const action = actorAction({ kind: "actor", actorId: ready.id, rollId });
-          if (action) void activate(action.run);
-        }} />
-      </div> : <div className="hotbar-slots">
+        <HotbarPages key={ready.id} count={Math.min(6, offered.length)}>
+          <ReadyActions actions={offered} disabled={busy} onMore={() => props.onOpenActor(ready.id)} onRun={(rollId) => {
+            const action = actorAction({ kind: "actor", actorId: ready.id, rollId });
+            if (action) void activate(action.run);
+          }} />
+        </HotbarPages>
+      </div> : <HotbarPages count={pins.length} slots><div className="hotbar-slots">
         {pins.map((pin, index) => {
           const action = pin && resolve(pin);
           const Icon = action && "icon" in action ? action.icon : undefined;
@@ -264,23 +294,27 @@ export function PersonalHotbar(props: Props) {
             <kbd>{index + 1}</kbd>{Icon && <Icon size={14} aria-hidden="true" />}{pin ? <span>{label}</span> : <Plus size={12} aria-hidden="true" />}
           </button>;
         })}
-      </div>}
+      </div></HotbarPages>}
       <button className="icon-button" type="button" aria-label={t("Edit hotbar")} title={t("Edit hotbar")} disabled={busy} onClick={() => setEditIndex(0)}><Pencil size={15} /></button>
     </div>}
-    {card && <HotbarItemCard {...card} rolls={hotbarItemRolls(card.actor, card.item, cardResult?.sheet)}
-      loading={canRoll && !cardResult} retry={cardResult?.error ? sheets.retry : undefined}
-      onSheet={() => { showItem(undefined); props.onOpenActor(card.actor.id); }} close={() => showItem(undefined)}
-      onUse={(rollId) => {
-        const action = actorAction({ kind: "actor", actorId: card.actor.id, itemId: card.item.id, rollId });
-        showItem(undefined);
-        if (action) void activate(action.run);
-      }} />}
-    {targetPin && targetAction && <HotbarTargetChoice actorId={targetPin.actorId} action={targetAction.label} sceneId={props.sceneId} actors={props.actors} tokens={props.tokens} assets={props.assets}
-      onCancel={() => setTargetRequest(undefined)} onChoose={(id) => {
-        setTargetRequest(undefined);
-        const action = actorAction(targetPin, id);
-        if (action) void activate(action.run);
-      }} />}
+    {card && <DeferredPanel label={t("Bag item")} compact>
+      <HotbarItemCard {...card} rolls={hotbarItemRolls(card.actor, card.item, cardResult?.sheet)}
+        loading={canRoll && !cardResult} retry={cardResult?.error ? sheets.retry : undefined}
+        onSheet={() => { showItem(undefined); props.onOpenActor(card.actor.id); }} close={() => showItem(undefined)}
+        onUse={(rollId) => {
+          const action = actorAction({ kind: "actor", actorId: card.actor.id, itemId: card.item.id, rollId });
+          showItem(undefined);
+          if (action) void activate(action.run);
+        }} />
+    </DeferredPanel>}
+    {targetPin && targetAction && <DeferredPanel label={t("Target")} compact>
+      <HotbarTargetChoice actorId={targetPin.actorId} action={targetAction.label} sceneId={props.sceneId} actors={props.actors} tokens={props.tokens} assets={props.assets}
+        onCancel={() => setTargetRequest(undefined)} onChoose={(id) => {
+          setTargetRequest(undefined);
+          const action = actorAction(targetPin, id);
+          if (action) void activate(action.run);
+        }} />
+    </DeferredPanel>}
     {editIndex !== undefined && <Suspense fallback={<span className="sr-only" role="status">{t("Loading shortcuts…")}</span>}>
       <HotbarEditor page={page} index={editIndex} pins={pins} actors={actors} items={props.items} selectedActorId={props.selectedActorId}
         tokens={tokens} selectedTokenId={props.selectedTokenId} savedFormulas={props.savedFormulas} tables={tables}
@@ -288,27 +322,4 @@ export function PersonalHotbar(props: Props) {
         save={save} close={() => setEditIndex(undefined)} />
     </Suspense>}
   </>;
-}
-
-
-function HotbarTargetChoice(props: { actorId: string; action: string; sceneId: string; actors: Actor[]; tokens: Token[]; assets: readonly MapAsset[]; onCancel(): void; onChoose(id: string): void }) {
-  const dialog = useModalAccessibility<HTMLDivElement>(props.onCancel);
-  const { actors, labels } = actorActionTargets({
-    actors: props.actors, tokens: props.tokens, sourceActorId: props.actorId, sceneId: props.sceneId
-  });
-  const pieces = new globalThis.Map(props.tokens.flatMap((token) => token.sceneId === props.sceneId && token.actorId ? [[token.actorId, token] as const] : []));
-  const side = pieces.get(props.actorId)?.disposition;
-  // The other side first: that is who gets attacked.
-  const targets = [...actors].sort((left, right) => Number(pieces.get(left.id)?.disposition === side) - Number(pieces.get(right.id)?.disposition === side));
-  return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) props.onCancel(); }}>
-    <div className="modal-dialog hotbar-editor target-choice" role="dialog" aria-modal="true" aria-label={t("Target for {0}", props.action)} ref={dialog} tabIndex={-1}>
-      <div className="operator-heading"><h2>{props.action}</h2>
-        <button type="button" className="icon-button" aria-label={t("Cancel")} onClick={props.onCancel}><X size={16} aria-hidden="true" /></button></div>
-      <div className="target-choice-list" role="group" aria-label={t("Target")}>
-        {targets.map((actor) => <button type="button" key={actor.id} data-disposition={pieces.get(actor.id)?.disposition} onClick={() => props.onChoose(actor.id)}>
-          <Portrait name={actor.name} src={actorPortraitImage(actor, pieces.get(actor.id), props.assets)?.src} /><span>{labels[actor.id]}</span>
-        </button>)}
-      </div>
-      <button className="ghost-button" type="button" onClick={() => props.onChoose("")}>{t("Roll without a target")}</button>
-    </div></div>;
 }

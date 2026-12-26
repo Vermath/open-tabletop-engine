@@ -399,7 +399,7 @@ export async function loadInvitePreview(token: string, options: { signal?: Abort
 }
 
 export async function acceptInviteSession(
-  input: { token: string; email: string; displayName?: string; password: string; mfaCode?: string; recoveryCode?: string },
+  input: { token: string; accountMode?: "existing" | "new"; email: string; displayName?: string; password: string; mfaCode?: string; recoveryCode?: string },
   options: { persist?: boolean; signal?: AbortSignal; idempotencyKey: string; expectedUpdatedAt?: string }
 ): Promise<InviteAcceptInfo> {
   const expectedUpdatedAt = options.expectedUpdatedAt ?? (await loadInvitePreview(input.token, { signal: options.signal })).expectedUpdatedAt;
@@ -757,26 +757,7 @@ export async function switchOrganization(organizationId: string): Promise<Organi
   return apiPatch<OrganizationSwitchInfo>("/api/v1/organization/session", { organizationId });
 }
 
-export interface CampaignSessionInfo {
-  id: string;
-  campaignId: string;
-  status: "planned" | "live" | "completed";
-  title: string;
-  number: number;
-  agenda: string;
-  notes: string;
-  scheduledFor?: string;
-  startedAt?: string;
-  endedAt?: string;
-  sceneIds: string[];
-  encounterIds: string[];
-  recapProposalId?: string;
-  recapJournalId?: string;
-  createdBy: string;
-  updatedBy: string;
-  createdAt: string;
-  updatedAt: string;
-}
+export type CampaignSessionInfo = import("@open-tabletop/api-contracts").CampaignSession;
 
 export interface Snapshot {
   membershipScope?: { campaignId: string; userId: string; sessionEpoch: number };

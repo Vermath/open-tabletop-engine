@@ -4,7 +4,7 @@ import { AiStudioCreate, type AiStudioCreateProps } from "./ai-studio-create.js"
 import { ProposalAssetPreview, proposalAssetPreview, proposalAssetPreviews } from "./proposal-asset-preview.js";
 import "./ai-studio.css";
 import { aiMemoryFactStatus, type AiCampaignPolicy, type AiContextScope, type AiMemoryFact, type AiThread, type AiToolCall, type Proposal } from "@open-tabletop/core";
-import { Activity, Check, FileText, RefreshCw, RotateCcw, Shield, Sparkles, X } from "lucide-react";
+import { Activity, Check, FileText, Map as MapIcon, RefreshCw, RotateCcw, Shield, Sparkles, X } from "lucide-react";
 import type React from "react";
 import { useEffect, useState } from "react";
 import { apiGet, apiPatch, apiPost, type AiUsageSummary, type Snapshot } from "./api.js";
@@ -13,9 +13,9 @@ import { t } from "./i18n.js";
 import { aiToolCallErrorCode, retryableAiToolCalls } from "./admin-panel-utils.js";
 import { hasAppliedAiWork } from "./ai-activity-retry.js";
 import { MetricTile } from "./metric-tile.js";
-import { proposalQueueAction } from "./proposal-review.js";
+import { appliedProposalSceneId, proposalQueueAction } from "./proposal-review.js";
 import { formatCost, formatDateTime, formatDuration, formatNumber, formatTime, recordValue, titleCaseLabel } from "./sheet-format.js";
-type AiPanelView = "create" | "review" | "memory" | "operations";
+type AiPanelView = "create" | "results" | "memory" | "operations";
 const reviewFilters = ["waiting", "applied", "rejected", "all"] as const;
 type ReviewFilter = typeof reviewFilters[number];
 
@@ -27,7 +27,7 @@ function inReviewFilter(proposal: Proposal, filter: ReviewFilter) {
 export { aiStudioProviderActionAvailable, aiStudioReadiness } from "./ai-readiness.js";
 export type { AiStudioReadiness, AiStudioReadinessPolicy } from "./ai-readiness.js";
 
-type AiPanelProps = Omit<AiStudioCreateProps, "ready" | "memory" | "autoApprove"> & {
+type AiPanelProps = Omit<AiStudioCreateProps, "ready" | "memory" | "autoApprove" | "approveAndApply" | "rejectProposal"> & {
   campaignId?: string;
   campaignUpdatedAt?: string;
   /** Set in the local demo, which has no server to run AI on. */
@@ -40,7 +40,10 @@ type AiPanelProps = Omit<AiStudioCreateProps, "ready" | "memory" | "autoApprove"
   onModelChanged(): void;
   replayAiThread(thread: AiThread): void;
   retryAiToolCall(toolCall: AiToolCall): void;
+  decideResult(proposal: Proposal, action: "apply" | "reject"): Promise<string | undefined>;
+  savingResult: boolean;
   records: ProposalRecordCollections;
+  accessibleScenes: Snapshot["scenes"];
   memory: AiMemoryFact[];
   aiThreads: AiThread[];
   aiUsage?: AiUsageSummary;
@@ -54,7 +57,19 @@ export function AiPanel(props: AiPanelProps) {
   const providerActionAvailable = (capabilityAvailable: boolean) => aiStudioProviderActionAvailable(capabilityAvailable, readiness);
   const [activeView, setActiveView] = useState<AiPanelView>("create");
   const [reviewFilter, setReviewFilter] = useState<ReviewFilter>("waiting");
+  const showSaving = props.savingResult && (reviewFilter === "waiting" || reviewFilter === "all");
   const [proposalSearch, setProposalSearch] = useState("");
+  const [decisionErrors, setDecisionErrors] = useState<Record<string, string | undefined>>({});
+  async function decide(proposal: Proposal, action: "apply" | "reject") {
+    const error = await props.decideResult(proposal, action);
+    setDecisionErrors((errors) => ({ ...errors, [proposal.id]: error }));
+    return error;
+  }
+  // A multi-proposal run stops at the first unsuccessful decision.
+  async function decideFromCreate(proposal: Proposal, action: "apply" | "reject") {
+    const error = await decide(proposal, action);
+    if (error) throw new Error(error);
+  }
   const proposalSearchTerm = proposalSearch.trim().toLowerCase();
   const filteredProposals = props.proposals.filter((proposal) => {
     if (!inReviewFilter(proposal, reviewFilter)) return false;
@@ -64,7 +79,7 @@ export function AiPanel(props: AiPanelProps) {
   const orderedProposals = filteredProposals.sort((left, right) => proposalStatusSort(left.status) - proposalStatusSort(right.status) || right.updatedAt.localeCompare(left.updatedAt));
   const waiting = props.proposals.filter((proposal) => inReviewFilter(proposal, "waiting"));
   const reviewCount = waiting.length;
-  const reviewFilterLabels = { all: t("All##results"), waiting: t("Waiting for you"), applied: t("Applied"), rejected: t("Rejected") };
+  const reviewFilterLabels = { all: t("All##results"), waiting: props.canApply ? t("Waiting for you") : t("Needs approval"), applied: t("Applied"), rejected: t("Rejected") };
   const memoryPendingCount = props.memory.filter((fact) => aiMemoryFactStatus(fact) === "candidate").length;
   const staleReviewCount = waiting.filter((proposal) => Date.now() - new Date(proposal.updatedAt).getTime() > 24 * 60 * 60 * 1000).length;
   const failedThreads = props.aiThreads.filter((thread) => thread.status === "failed");
@@ -73,7 +88,7 @@ export function AiPanel(props: AiPanelProps) {
   const operationsAttentionCount = failedThreadCount + retryableToolCalls.length + staleReviewCount;
   const ready = readiness.providerBackedActionsAvailable;
   const showView = (view: AiPanelView) => {
-    if (view === "review" && activeView !== view) {
+    if (view === "results" && activeView !== view) {
       setReviewFilter("waiting");
       setProposalSearch("");
     }
@@ -81,7 +96,7 @@ export function AiPanel(props: AiPanelProps) {
   };
   const views: Array<{ id: AiPanelView; label: string; icon: React.ReactNode; count?: number }> = [
     { id: "create", label: t("Create"), icon: <Sparkles size={15} /> },
-    { id: "review", label: t("Review"), icon: <Check size={15} />, count: reviewCount },
+    { id: "results", label: t("Results"), icon: <Check size={15} />, count: props.canApply ? reviewCount : 0 },
     { id: "memory", label: t("Memory"), icon: <FileText size={15} />, count: memoryPendingCount },
     { id: "operations", label: t("Activity and privacy"), icon: <Activity size={15} />, count: operationsAttentionCount },
   ];
@@ -117,9 +132,10 @@ export function AiPanel(props: AiPanelProps) {
         )}
       </div>
 
-      {activeView === "create" && <AiStudioCreate {...props} autoApprove={props.approvalMode === "auto"} ready={ready} />}
+      {activeView === "create" && <AiStudioCreate {...props} autoApprove={props.approvalMode === "auto"} ready={ready}
+        approveAndApply={(proposal) => decideFromCreate(proposal, "apply")} rejectProposal={(proposal) => decideFromCreate(proposal, "reject")} />}
 
-      {activeView === "review" && (
+      {activeView === "results" && (
         <section className="ai-view-panel" aria-label={t("AI results")}>
           {props.proposals.length > 0 && <div className="ai-review-bar">
             <div className="ai-choice" role="group" aria-label={t("Show")}>
@@ -127,15 +143,17 @@ export function AiPanel(props: AiPanelProps) {
                 {reviewFilterLabels[filter]} <small>{formatNumber(props.proposals.filter((proposal) => inReviewFilter(proposal, filter)).length)}</small>
               </button>)}
             </div>
-            {props.proposals.length > 5 && <input type="search" aria-label={t("Search AI results")} placeholder={t("Search results")} value={proposalSearch} onChange={(event) => setProposalSearch(event.target.value)} />}
+            {(props.proposals.length > 5 || proposalSearch) && <input type="search" aria-label={t("Search AI results")} placeholder={t("Search results")} value={proposalSearch} onChange={(event) => setProposalSearch(event.target.value)} />}
           </div>}
           {!props.canApply && reviewCount > 0 && <p className="ai-form-note">{t("You need permission to apply AI changes.")}</p>}
           <section className="ai-proposal-list" aria-label={t("Results")}>
-            {orderedProposals.length === 0 ? (
+            {showSaving && <p role="status">{t("Saving your decision…")}</p>}
+            {orderedProposals.length === 0 && !showSaving ? (
               props.proposals.length === 0 ? (
-                <AiEmpty title={t("Nothing to review yet")} text={t("Changes that need a decision will appear here.")} action={t("Create something")} onAction={() => setActiveView("create")} />
+                <AiEmpty title={t("No results yet")} text={t("Changes from AI Studio and AI Agent will appear here.")} action={t("Create something")} onAction={() => setActiveView("create")} />
               ) : reviewFilter === "waiting" && !reviewCount ? (
-                <AiEmpty title={t("Nothing needs review")} text={t("Choose All to see past results.")} />
+                <AiEmpty title={t("Nothing needs review")} text={props.proposals.some((proposal) => proposal.status === "applied")
+                  ? t("Choose Applied to see what changed.") : t("Choose All to see past results.")} />
               ) : <AiEmpty text={t("Nothing matches. Try another filter.")} />
             ) : (
               orderedProposals.map((proposal) => (
@@ -144,8 +162,10 @@ export function AiPanel(props: AiPanelProps) {
                   key={proposal.id}
                   proposal={proposal}
                   records={props.records}
-                  onApply={props.approveAndApply}
-                  onReject={props.rejectProposal}
+                  sceneId={appliedProposalSceneId(proposal, props.accessibleScenes)}
+                  openScene={props.openScene}
+                  onDecide={decide}
+                  error={decisionErrors[proposal.id]}
                   onRevert={props.revertProposal}
                   canRevert={props.canRevert}
                 />
@@ -220,9 +240,10 @@ export function AiPanel(props: AiPanelProps) {
   );
 }
 
-function AiProposalReviewCard(props: { proposal: Proposal; records: ProposalRecordCollections; canApply: boolean; canRevert: boolean; onApply(proposal: Proposal): void; onReject(proposal: Proposal): void; onRevert(proposal: Proposal): Promise<void> }) {
+function AiProposalReviewCard(props: { proposal: Proposal; records: ProposalRecordCollections; sceneId?: string; openScene(id: string): void; canApply: boolean; canRevert: boolean; onDecide: AiPanelProps["decideResult"]; error?: string; onRevert(proposal: Proposal): Promise<void> }) {
   const generatedAssets = proposalAssetPreviews(props.proposal);
   const queueAction = proposalQueueAction(props.proposal);
+  const { sceneId } = props;
   const changes = changeCounts(props.proposal);
   const revertable = props.proposal.status === "applied" && Boolean(props.proposal.inverseChangesJson?.length && props.proposal.revertGuardsJson?.length);
   const [revertArmed, setRevertArmed] = useState(false);
@@ -231,7 +252,7 @@ function AiProposalReviewCard(props: { proposal: Proposal; records: ProposalReco
     <article className="proposal ai-proposal-card">
       <header>
         <h3>{props.proposal.title}</h3>
-        <span className="ai-run-outcome" data-tone={proposalTone(props.proposal.status)}>{proposalStatusLabel(props.proposal.status)}</span>
+        <span className="ai-run-outcome" data-tone={proposalTone(props.proposal.status)}>{queueAction === "review" && !props.canApply ? t("Needs approval") : proposalStatusLabel(props.proposal.status)}</span>
       </header>
       {generatedAssets.length > 0 && (
         <div className="ai-proposal-asset-strip" aria-label={`${props.proposal.title} generated asset previews`}>
@@ -247,18 +268,22 @@ function AiProposalReviewCard(props: { proposal: Proposal; records: ProposalReco
         <ProposalDiffPreview proposal={props.proposal} records={props.records} />
         <ProposalTimeline proposal={props.proposal} />
       </details>
+      {queueAction === "review" && props.error && <p role="alert">{props.error}</p>}
       {queueAction === "review" && (
         <div className="button-row ai-action-row">
-          <button className="primary-button" type="button" onClick={() => props.onApply(props.proposal)} disabled={!props.canApply}>
-            <Check size={15} /> {t("Use this")}
+          <button className="primary-button" type="button" onClick={() => void props.onDecide(props.proposal, "apply")} disabled={!props.canApply}>
+            <Check size={15} /> {props.proposal.status === "approved" ? t("Apply") : t("Use this")}
           </button>
-          <button className="ghost-button" type="button" onClick={() => props.onReject(props.proposal)} disabled={!props.canApply}>
+          <button className="ghost-button" type="button" onClick={() => void props.onDecide(props.proposal, "reject")} disabled={!props.canApply}>
             <X size={15} /> {t("Reject")}
           </button>
         </div>
       )}
       {queueAction === "revert" && (
         <div className="button-row ai-action-row">
+          {sceneId && !revertArmed && <button className="primary-button" type="button" onClick={() => props.openScene(sceneId)}>
+            <MapIcon size={16} /> {t("Open scene")}
+          </button>}
           {revertArmed ? (
             <>
               <button className="danger-button" type="button" onClick={() => { setReverting(true); void props.onRevert(props.proposal).finally(() => setReverting(false)); }} disabled={!props.canRevert || reverting}>
@@ -443,8 +468,8 @@ type ProposalComparableRecord = ProposalRecordCollections[keyof ProposalRecordCo
 function ProposalDiffPreview(props: { proposal: Proposal; records: ProposalRecordCollections }) {
   const changes = props.proposal.changesJson;
   return (
-    <section className="proposal-diff" aria-label={`${props.proposal.title} review diff`}>
-      <div className="section-title">Review Diff</div>
+    <section className="proposal-diff" aria-label={t("Changes for {0}", props.proposal.title)}>
+      <div className="section-title">{t("Change details")}</div>
       {changes.length === 0 ? (
         <div className="empty-state compact">No structured changes.</div>
       ) : (

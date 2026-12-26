@@ -1,7 +1,8 @@
 import type { Actor, DeclarativeActorSheet, Item } from "@open-tabletop/core";
 import { useEffect, useRef, useState } from "react";
 import { apiGet } from "./api.js";
-import type { ActorSheetQuickRoll } from "./actor-sheet-data.js";
+import { numericValue } from "./sheet-format.js";
+import { actorActionOptions, dnd5eSrdItemActionOptions, type ActorSheetQuickRoll } from "./actor-sheet-data.js";
 
 export type HotbarSheet = DeclarativeActorSheet | {
   kind?: undefined; actorId?: string; actorUpdatedAt?: string; systemId?: string; quickRolls: ActorSheetQuickRoll[];
@@ -16,6 +17,16 @@ export function hotbarRolls(actor: Actor, sheet: HotbarSheet | undefined, canWri
   if (!sheet || (sheet.actorUpdatedAt && sheet.actorUpdatedAt !== actor.updatedAt) ||
       (sheet.actorId && sheet.actorId !== actor.id) || (sheet.systemId && sheet.systemId !== actor.systemId)) return [];
   return sheet.quickRolls ?? [];
+}
+
+/** Intersect the live sheet with just this item's actions. Prefix matching
+ * alone could treat an item with a longer ID as part of this one. */
+export function hotbarItemRolls(actor: Actor, item: Item, sheet?: HotbarSheet): ActorSheetQuickRoll[] {
+  if (!sheet || sheet.kind === "declarative-v1" || item.actorId !== actor.id || item.campaignId !== actor.campaignId ||
+      item.systemId !== actor.systemId || numericValue(item.data.quantity, 1) <= 0) return [];
+  const actions = actor.systemId === "dnd-5e-srd" ? dnd5eSrdItemActionOptions(actor, [item]) : actorActionOptions(actor, [item]);
+  const ids = new Set(actions.map((option) => option.rollId));
+  return sheet.quickRolls.filter((roll) => ids.has(roll.id));
 }
 
 /** Only request the actors needed for assigned slots and the open picker. */
