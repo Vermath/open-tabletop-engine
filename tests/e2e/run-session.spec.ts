@@ -135,10 +135,23 @@ test("a GM runs saved steps beside a live player without leaking, repeating or a
     await expect(roll.getByLabel("Show DC to")).toHaveValue("gm_only");
     await expect(roll.getByLabel("Instructions for selected players")).toHaveValue("Look at the hinges");
     expect(writes).toEqual([]);
-    await roll.getByRole("button", { name: "Request roll" }).click();
-    await expect(roll).toContainText("Roll requested");
+    let releaseRefresh!: () => void;
+    const refresh = new Promise<void>((resolve) => { releaseRefresh = resolve; });
+    let refreshing = false;
+    await page.route("**/api/v1/campaigns/" + campaign.id + "/snapshot*", async (route) => {
+      refreshing = true;
+      await refresh;
+      await route.continue();
+    });
+    try {
+      await roll.getByRole("button", { name: "Request roll" }).click();
+      await expect(roll).toContainText("Roll requested");
+      await expect.poll(() => refreshing).toBe(true);
+      await page.keyboard.press("Escape");
+      await expect(roll).toHaveCount(0);
+      await expect(action("Roll results")).toBeVisible();
+    } finally { releaseRefresh(); }
     await expect(player.getByRole("button", { name: /Review Perception Check · Rowan/ })).toBeVisible();
-    await roll.getByRole("button", { name: "Close party rolls" }).click();
     await page.getByRole("button", { name: /^Party rolls/ }).click();
     await expect(roll.getByLabel("Instructions for selected players")).toHaveValue("Remember the separate draft");
     await roll.getByRole("button", { name: "Close party rolls" }).click();

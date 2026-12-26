@@ -28,7 +28,8 @@ export function PartyRollPanel({ campaignId, draftKey, canManage, requests, trun
   const jump = useRef("");
   const [open, setOpen] = useState(Boolean(planned));
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [phase, setPhase] = useState<"idle" | "sending" | "refreshing">("idle");
+  const busy = phase !== "idle";
   const submitting = useRef<AbortController | null>(null);
   const requestPath = `/api/v1/campaigns/${encodeURIComponent(campaignId)}/party-roll-requests`;
 
@@ -70,23 +71,29 @@ export function PartyRollPanel({ campaignId, draftKey, canManage, requests, trun
     submitting.current = controller;
     const epoch = getSessionTransportEpoch();
     const current = () => !controller.signal.aborted && epoch === getSessionTransportEpoch();
-    setBusy(true);
+    setPhase("sending");
     setError("");
     try {
       const result = await apiPost<{ id: string }>(path, body, { idempotencyKey, signal: controller.signal });
       if (!current()) return;
       // Realtime results can arrive before the refresh. Retire only the accepted draft now.
       onAccepted?.(result.id);
+      // The step now has its receipt. The GM can close the dialog while the
+      // table refreshes, without submitting the same request again.
+      setPhase("refreshing");
       try { await onRefresh(); }
       catch { if (current()) setError("Saved. Reopen the table to refresh the results."); }
     } catch (cause) {
       if (current()) {
         setError(errorMessage(cause));
-        if (cause instanceof ApiError && cause.status === 409) await onRefresh().catch(() => undefined);
+        if (cause instanceof ApiError && cause.status === 409) {
+          setPhase("refreshing");
+          await onRefresh().catch(() => undefined);
+        }
       }
     } finally {
       submitting.current = null;
-      if (current()) setBusy(false);
+      if (current()) setPhase("idle");
     }
   }
 
@@ -101,7 +108,7 @@ export function PartyRollPanel({ campaignId, draftKey, canManage, requests, trun
   }
 
   function dismiss() {
-    if (planned && submitting.current) return;
+    if (planned && phase === "sending") return;
     dialog.current?.close();
     if (planned) planned.onClose();
     else setOpen(false);
@@ -123,7 +130,7 @@ export function PartyRollPanel({ campaignId, draftKey, canManage, requests, trun
     </>}
     {open && <dialog ref={dialog} className="party-roll-dialog" aria-label={canManage ? t("Party rolls") : t("My rolls")}
       onCancel={(event) => { event.preventDefault(); dismiss(); }} onKeyDown={(event) => event.stopPropagation()}>
-      <header><h2>{canManage ? t("Party rolls") : t("My rolls")}</h2><button type="button" className="icon-button" aria-label={t("Close party rolls")} disabled={!!planned && busy} onClick={dismiss}><X size={18} /></button></header>
+      <header><h2>{canManage ? t("Party rolls") : t("My rolls")}</h2><button type="button" className="icon-button" aria-label={t("Close party rolls")} disabled={!!planned && phase === "sending"} onClick={dismiss}><X size={18} /></button></header>
       {planned?.requestId ? <p role="status">{busy || ordered.length ? t("Roll requested. Follow the results below.") : t("This request is no longer in recent rolls.")}</p>
         : canManage ? <PartyRollComposer draftKey={planned ? undefined : draftKey} planned={planned?.draft} path={requestPath} busy={busy}
           onSend={(input, key, onAccepted) => void mutate(requestPath, input, planned?.draft.key ?? key, (id) => { onAccepted(); planned?.onSent(id); })} />
