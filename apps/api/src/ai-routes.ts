@@ -1096,7 +1096,12 @@ export function registerAiRoutes(
         return;
       }
       const campaignSessions = store.state.campaignSessions.filter((item) => item.campaignId === request.params.campaignId);
-      const selectedSession = requestedSessionId ? campaignSessions.find((item) => item.id === requestedSessionId) : campaignSessions.slice().sort((left, right) => (right.endedAt ?? right.startedAt ?? right.createdAt).localeCompare(left.endedAt ?? left.startedAt ?? left.createdAt))[0];
+      // A newer plan must not displace the last session played. Keep a plans-only
+      // campaign on the conflict path below instead of recapping all its activity.
+      const selectedSession = requestedSessionId
+        ? campaignSessions.find((item) => item.id === requestedSessionId)
+        : campaignSessions.sort((left, right) => Number(left.status === "planned") - Number(right.status === "planned")
+          || (right.endedAt ?? right.startedAt ?? right.createdAt).localeCompare(left.endedAt ?? left.startedAt ?? left.createdAt))[0];
       if (requestedSessionId && !selectedSession) {
         preparationFailure = { statusCode: 404, body: { error: "not_found", message: "Campaign session not found" } };
         return;

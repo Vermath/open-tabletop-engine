@@ -11,6 +11,48 @@ const localFallbackProvider: AiProvider = {
 };
 
 describe("session recap scope", () => {
+  it("uses the latest session that entered play, keeping explicit selections and rejecting unstarted plans", async () => {
+    const store = new MemoryStateStore();
+    const campaignId = "camp_demo";
+    const gm = "usr_demo_gm";
+    const add = (number: number, status: CampaignSession["status"]) => {
+      const day = `2035-01-0${number}`;
+      const at = day + "T10:00:00.000Z";
+      const session = createTimestamped("cses", {
+        campaignId, status, number, title: `Session ${number}`, agenda: "", notes: "",
+        sceneIds: [], encounterIds: [], createdBy: gm, updatedBy: gm, createdAt: at,
+        ...(status !== "planned" && { startedAt: at }),
+        ...(status === "completed" && { endedAt: day + "T12:00:00.000Z" }),
+      }) satisfies CampaignSession;
+      store.state.campaignSessions.push(session);
+      store.save();
+      return session.id;
+    };
+    const planned = add(3, "planned");
+    const app = await buildApp({ store, aiProvider: localFallbackProvider });
+    const recap = (key: string, sessionId?: string) => app.inject({
+      method: "POST", url: "/api/v1/campaigns/" + campaignId + "/ai/session-recap",
+      headers: { "x-user-id": gm, "idempotency-key": key },
+      payload: { sessionId, expectedUpdatedAt: store.state.campaigns.find((row) => row.id === campaignId)!.updatedAt },
+    });
+    try {
+      expect((await recap("plans-only")).statusCode).toBe(409);
+      const completed = add(1, "completed");
+      const last = await recap("latest-completed");
+      expect(last.statusCode, last.body).toBe(200);
+      expect(last.json().session.id).toBe(completed);
+      const live = add(2, "live");
+      const current = await recap("latest-live");
+      expect(current.statusCode, current.body).toBe(200);
+      expect(current.json().session.id).toBe(live);
+      expect((await recap("explicit-completed", completed)).json().session.id).toBe(completed);
+      expect((await recap("explicit-planned", planned)).statusCode).toBe(409);
+      expect((await recap("explicit-unknown", "missing")).statusCode).toBe(404);
+    } finally {
+      await app.close();
+    }
+  });
+
   it("omits private instructions from the recap response for an assistant GM", async () => {
     const store = new MemoryStateStore();
     const campaignId = "camp_demo";
