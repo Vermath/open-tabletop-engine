@@ -756,6 +756,7 @@ export function useSessionEntry() {
   }
 
   function renderJoinDrawer(reportError: (error: unknown) => void, temporaryNotebook: boolean) {
+    const warningId = temporaryNotebook ? "invite-" + temporaryNotebookWarningId : undefined;
     return (
       <details className="account-box create-drawer" open={inviteDrawerOpen} ref={inviteDrawerOpen ? openDrawerRef : undefined}
         onToggle={event => setInviteDrawerOpen(event.currentTarget.open)}>
@@ -769,9 +770,9 @@ export function useSessionEntry() {
           }}
         >
           <div className="section-title">{t("Join")}</div>
-          {temporaryNotebook && <TemporaryNotebookWarning action="Accepting an invitation" />}
+          {warningId && <TemporaryNotebookWarning id={warningId} action="Accepting an invitation" />}
           {renderInviteFields()}
-          <button className="ghost-button wide" type="submit" aria-describedby={temporaryNotebook ? temporaryNotebookWarningId : undefined}
+          <button className="ghost-button wide" type="submit" aria-describedby={warningId}
             disabled={cannotJoin}>
             <ChevronRight size={16} /> {isAcceptingInvite ? t("Joining...") : t("Join")}
           </button>
