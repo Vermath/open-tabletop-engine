@@ -17,6 +17,11 @@ const generator = readFileSync("scripts/generate-container-sbom.mjs", "utf8");
 if (!/anchore\/syft:[^"\s]+@sha256:[a-f0-9]{64}/.test(generator)) throw new Error("container SBOM scanner image must be digest pinned");
 if (!generator.includes('"open-tabletop.scan.target", value: "built-container-image"')) throw new Error("container SBOM must identify the built image scan target");
 
+if (generator.includes("docker.sock") || !generator.includes("docker-archive:/image.tar") ||
+    !generator.includes("dst=/image.tar,readonly") || !generator.includes("--network=none")) {
+  throw new Error("container scanner must read an offline, read-only image archive without access to the Docker daemon");
+}
+
 const workflow = readFileSync(".github/workflows/release-smoke.yml", "utf8");
 const packageJson = readFileSync("package.json", "utf8");
 if (!packageJson.includes("pnpm sbom:image:api")) throw new Error("release smoke must generate the built API image SBOM");
