@@ -1,0 +1,15 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "build": {
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/api/demo-art/**", "$TURBO_ROOT$/apps/api/src/build-fingerprint.ts"]
+    },
+    "build:table": {
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/api/demo-art/**", "$TURBO_ROOT$/apps/api/src/build-fingerprint.ts"]
+    },
+    "test": {
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/api/demo-art/**", "$TURBO_ROOT$/apps/api/src/build-fingerprint.ts"]
+    }
+  }
+}

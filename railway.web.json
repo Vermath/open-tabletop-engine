@@ -5,8 +5,12 @@
     "buildCommand": "pnpm --filter @open-tabletop/web... build",
     "watchPatterns": [
       "apps/web/**",
+      "apps/api/demo-art/**",
+      "apps/api/src/build-fingerprint.ts",
       "packages/api-client/**",
+      "packages/api-contracts/**",
       "packages/core/**",
+      "packages/dice-engine/**",
       "package.json",
       "pnpm-lock.yaml",
       "pnpm-workspace.yaml",

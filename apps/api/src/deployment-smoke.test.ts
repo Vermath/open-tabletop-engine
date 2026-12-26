@@ -1,5 +1,5 @@
 import { readFileSync, readdirSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { dirname, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { assetDeliveryBase } from "./asset-operations.js";
@@ -11,6 +11,28 @@ function readWorkspaceFile(path: string): string {
 }
 
 describe("deployment smoke", () => {
+  it("tracks the web bundle's shared source and art in Turbo and Railway", () => {
+    const { tasks } = JSON.parse(readWorkspaceFile("apps/web/turbo.json"));
+    const { watchPatterns } = JSON.parse(readWorkspaceFile("railway.web.json")).build;
+    const { dependencies } = JSON.parse(readWorkspaceFile("apps/web/package.json"));
+    const directInputs = [
+      "apps/api/demo-art/NOTICE", "apps/api/demo-art/ember-vault.webp",
+      "apps/api/demo-art/previews/ember-vault-thumbnail.webp", "apps/api/src/build-fingerprint.ts",
+    ];
+    for (const task of ["build", "build:table", "test"]) {
+      const inputs: string[] = tasks[task].inputs;
+      expect(inputs).toContain("$TURBO_DEFAULT$");
+      for (const file of directInputs) {
+        expect(inputs.some(pattern => posix.matchesGlob("$TURBO_ROOT$/" + file, pattern)), task + " " + file).toBe(true);
+      }
+    }
+    const shared = Object.keys(dependencies).filter(name => name.startsWith("@open-tabletop/"));
+    const sources = shared.map(name => name.replace("@open-tabletop/", "packages/") + "/src/index.ts");
+    for (const file of [...directInputs, ...sources]) {
+      expect(watchPatterns.some((pattern: string) => posix.matchesGlob(file, pattern)), file).toBe(true);
+    }
+  });
+
   it("serves Railway assets through the public origin while preserving explicit delivery settings", () => {
     const headers = { host: "tabletop-api.railway.internal:8080", "x-forwarded-proto": "https" };
     try {
@@ -522,8 +544,9 @@ describe("deployment smoke", () => {
     expect(systemSdkPackage.contentLicense).toBe("CC-BY-4.0");
     expect(systemSdkPackage.contentNotice).toBe("CONTENT_NOTICE.md");
     expect(systemSdkPackage.files).toEqual(
-      expect.arrayContaining(["dist", "LICENSE", "CONTENT_NOTICE.md"]),
+      expect.arrayContaining(["dist/index.js", "dist/index.d.ts", "LICENSE", "CONTENT_NOTICE.md"]),
     );
+    expect(systemSdkPackage.files).not.toContain("dist");
     const systemSdkContentNotice = readWorkspaceFile(
       "packages/system-sdk/CONTENT_NOTICE.md",
     );
