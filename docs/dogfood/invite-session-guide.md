@@ -29,9 +29,11 @@ For additional players, create a new invitation for each person. If the copied d
 2. Check the game and role in **Invitation details**. Choose **New account** or **Existing account** for this server. You can switch between them without losing the invitation or your email.
 3. Enter the email used for your invitation. For a new account, add an optional display name and choose a password of at least eight characters. For an existing account, use your current password.
 4. Choose **Accept Invite**. If prompted, enter your MFA code or recovery code and try again.
-5. Confirm the campaign opens. Under **Manage → Account**, check your name and email, then return to **Live**. Keep the table address for next time.
+5. Confirm the campaign opens. Check your name and email under **Account** or **Manage → Account**, then return to **Live Table**. Keep the table address for next time.
 
-If a different account is already open, use **Manage → Account → Logout**, then open the invitation again. GMs who already have access to **Manage → People** can also expand **Join a game** and use its **Join** form.
+If you are already signed in, a direct link still shows **Invitation details**. Choose **Return to my table** to dismiss it without joining. To paste a code from the table, open **Account → Join a game**. GMs with access to **Manage → People** can find **Join a game** there.
+
+If a different account is open, log out under **Account** and open the invitation again.
 
 An expired, revoked, or invalid invitation needs a new link from the GM. If the invitation says it has already been accepted, use **Login** with the account that accepted it and select the campaign. Accepting an invitation is a one-time step.
 

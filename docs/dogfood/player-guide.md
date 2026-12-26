@@ -10,6 +10,8 @@ Before joining, check the [supported browser statement](./supported-browsers.md)
 4. Check your player name under **Manage → Account** or **Account**.
 5. In **Live Table**, [select or claim your character](./invite-session-guide.md#choose-your-character).
 
+Already playing on this server? Open **Account → Join a game** to paste another code. From an invitation link, choose **Return to my table** to go back without joining.
+
 ## At The Table
 
 - Use the scene tabs for the current scene.
