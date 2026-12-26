@@ -839,7 +839,7 @@ export function registerAiRoutes(
         return;
       }
       const permissions = workerExecution ? [...ALL_PERMISSIONS] : permissionsForUser(store, userId, request.params.campaignId);
-      const governedContext = governedAiContext({ store, campaignId: request.params.campaignId, userId, permissions });
+      const governedContext = governedAiContext({ store, campaignId: request.params.campaignId, userId, permissions, evidenceAudience: sourceScope });
       if (!governedContext.ok) {
         preparationFailure = { statusCode: governedContext.statusCode, body: { error: governedContext.error, message: governedContext.message, policy: governedContext.policy } };
         return;
@@ -1112,7 +1112,7 @@ export function registerAiRoutes(
       }
       session = selectedSession ? structuredClone(withoutRunSteps(selectedSession)) : undefined;
       const permissions = workerExecution ? [...ALL_PERMISSIONS] : permissionsForUser(store, userId, request.params.campaignId);
-      const governedContext = governedAiContext({ store, campaignId: request.params.campaignId, userId, permissions });
+      const governedContext = governedAiContext({ store, campaignId: request.params.campaignId, userId, permissions, evidenceAudience: "gm_private" });
       if (!governedContext.ok) {
         preparationFailure = { statusCode: governedContext.statusCode, body: { error: governedContext.error, message: governedContext.message, policy: governedContext.policy } };
         return;

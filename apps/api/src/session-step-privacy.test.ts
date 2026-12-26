@@ -1,4 +1,4 @@
-import type { AiProvider } from "@open-tabletop/ai-core";
+import { type AiProvider, type AiProviderRequest, permissionFilteredContextForProvider } from "@open-tabletop/ai-core";
 import {
   createTimestamped, type CampaignSession, type CampaignSessionStep, type ChatMessage, type DiceRoll,
   type PartyRollChoice, type PartyRollRequest, type PermissionGrant,
@@ -17,6 +17,7 @@ const headers = (key: string, userId = gm) => ({ "x-user-id": userId, "idempoten
 const secret = "The west guard can be bribed.";
 const privateNote = "The guard will flee at sunset.";
 const request = "Check the gate for tracks.";
+const neverShared = /private-check|protected-check|conflicted-check|Whisper evidence|Protected text|Old private link|Imported private total|specific_players gate|specific_characters gate/;
 const session = (runSteps: CampaignSessionStep[]): CampaignSession => createTimestamped("cses", {
   campaignId, title: "The west gate", number: 1, startedAt: "2035-01-01T00:00:00.000Z", status: "live" as const,
   agenda: "", notes: "", sceneIds: [], encounterIds: [], createdBy: gm, updatedBy: gm, runSteps,
@@ -35,10 +36,14 @@ function historyFixture() {
   const message = (body: string, visibility: ChatMessage["visibility"], rollId?: string): ChatMessage => createTimestamped("msg", {
     campaignId, body, userId: gm, type: "plain" as const, visibility, recipientUserIds: [], rollId, createdAt: at, updatedAt: at,
   });
-  for (const visibility of ["gm_only", "public", "specific_players"] as const) {
+  for (const visibility of ["gm_only", "public", "specific_players", "specific_characters"] as const) {
     store.state.journals.push(createTimestamped("jnl", {
-      campaignId, title: visibility + " gate journal", body: "Notes", visibility, tags: [],
-      visibleToUserIds: visibility === "specific_players" ? [player] : [], visibleToActorIds: [], createdBy: gm, updatedBy: gm,
+      campaignId, title: visibility + " gate journal", body: visibility + " gate contents", visibility, tags: [],
+      visibleToUserIds: visibility === "specific_players" ? [player] : [],
+      visibleToActorIds: visibility === "specific_characters" ? ["act_valen"] : [], createdBy: gm, updatedBy: gm,
+    }));
+    store.state.aiMemory.push(createTimestamped("mem", {
+      campaignId, visibility, status: "approved" as const, text: visibility + " gate memory", sourceIds: [],
     }));
   }
   store.state.rolls.push(
@@ -100,9 +105,8 @@ describe("session action audiences", () => {
     expect(playerRecap).not.toMatch(/private|protected|GM evidence|Whisper evidence/i);
   });
 
-  it("shares only authorized session evidence across persisted AI recaps and memory extraction", async () => {
+  it("limits generated evidence to the journals, rolls and chat shareable with other GMs", () => {
     const { store, live } = historyFixture();
-    const neverShared = /private-check|protected-check|conflicted-check|Whisper evidence|Protected text|Old private link|Imported private total/;
     for (const userId of [gm, player]) {
       const evidence = sessionRecapSource(store, userId, campaignId, live, undefined, undefined);
       expect(evidence).toContain("GM evidence");
@@ -112,31 +116,109 @@ describe("session action audiences", () => {
     const gmSource = defaultMemoryExtractionSource(store, campaignId, gm, "gm_private");
     expect(gmSource).toContain("gm_only gate journal");
     expect(gmSource).toContain("GM evidence");
-    expect(gmSource).not.toContain("specific_players gate journal");
     expect(gmSource).not.toMatch(neverShared);
+  });
+
+  it.each(["session recap", "campaign recap", "GM memory", "public memory"])("scopes provider input and persisted citations for %s", async (task) => {
+    const { store, live } = historyFixture();
+    if (task === "campaign recap") store.state.campaignSessions = [];
+    store.state.scenes.push({ ...store.state.scenes[0]!, active: false, id: "scn_backstage", name: "Hidden cavern" });
+    store.state.encounters.push(createTimestamped("enc", {
+      campaignId, name: "Ambush plan", tokenIds: [], summary: "Hidden foes",
+    }));
+    const isRecap = task === "session recap" || task === "campaign recap";
+    const isPublic = task === "public memory";
+    const inputs: AiProviderRequest[] = [];
     const aiProvider: AiProvider = {
       id: "session-source-test", label: "Session source test",
-      async *stream() { yield { type: "message.completed", content: "A bridge was discovered." }; },
+      async *stream(input) {
+        inputs.push(input);
+        const citations = (input.context.sources ?? []).filter((source) => source.title === "public gate journal"
+          || source.id.startsWith(isRecap ? "session-recap:" : "memory-extraction:"))
+          .map(({ id, locator }) => ({ sourceId: id, locator }));
+        yield { type: "message.completed", content: "A bridge was discovered.", citations };
+      },
     };
     const app = await buildApp({ store, aiProvider });
     try {
-      for (const [route, body] of [
-        ["session-recap", { sessionId: live.id }], ["memory/extract", { visibility: "public" }],
-      ] as const) {
-        const response = await app.inject({
-          method: "POST", url: campaign + "/ai/" + route, headers: headers("test-" + route),
-          payload: { ...body, expectedUpdatedAt: store.state.campaigns.find((entry) => entry.id === campaignId)!.updatedAt },
-        });
-        expect(response.statusCode, response.body).toBe(200);
-        expect(response.json().thread.prompt).toContain("Everyone found a bridge.");
-        expect(response.body).not.toMatch(neverShared);
-        expect(response.body).not.toContain(secret);
-        expect(response.body).not.toContain(privateNote);
-        if (route === "memory/extract") {
-          expect(response.json().thread.prompt).toContain("public gate journal");
-          expect(response.json().thread.prompt).not.toMatch(/GM evidence|gm_only gate journal|specific_players gate journal/);
-        }
+      const route = isRecap ? "session-recap" : "memory/extract";
+      const body = task === "session recap" ? { sessionId: live.id } : isPublic ? { visibility: "public" } : {};
+      const response = await app.inject({
+        method: "POST", url: campaign + "/ai/" + route, headers: headers("test-" + route),
+        payload: { ...body, expectedUpdatedAt: store.state.campaigns.find((entry) => entry.id === campaignId)!.updatedAt },
+      });
+      expect(response.statusCode, response.body).toBe(200);
+      expect(inputs).toHaveLength(1);
+      const { context, messages } = inputs[0]!;
+      const payload = JSON.stringify(permissionFilteredContextForProvider(context));
+      const thread = store.state.aiThreads.find((item) => item.id === response.json().thread.id)!;
+      expect(thread.sources).toEqual(context.sources);
+      expect(thread.citations).toMatchObject([{ status: "verified" }, { status: "verified" }]);
+      expect(thread.prompt).toContain("Everyone found a bridge.");
+      expect(payload).toContain("public gate contents");
+      expect(payload).toContain("public gate memory");
+      expect(payload).toContain("Vault Entry");
+      for (const text of [response.body, JSON.stringify({ context, messages }), JSON.stringify(thread)]) {
+        expect(text).not.toMatch(neverShared);
+        expect(text).not.toContain(secret);
+        expect(text).not.toContain(privateNote);
+        if (isPublic) expect(text).not.toMatch(/GM evidence|gm_only gate|Hidden cavern|Ambush plan|Valen Ash/);
       }
+      if (isPublic) {
+        expect(thread.prompt).toContain("public gate journal");
+        expect(context.sources?.every((source) => source.visibility === "public")).toBe(true);
+        expect(context.gmSecrets).toEqual([]);
+        expect(context.actors?.some((actor) => actor.privateDataVisible)).toBe(false);
+      } else {
+        expect(thread.prompt).toContain("GM evidence");
+        expect(payload).toContain("gm_only gate contents");
+        expect(payload).toContain("gm_only gate memory");
+        expect(payload).toContain("Hidden cavern");
+        expect(payload).toContain("Ambush plan");
+        expect(context.actors?.find((actor) => actor.id === "act_valen")?.privateDataVisible).toBe(true);
+      }
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("keeps both actions within a public-only campaign policy, including when given explicit evidence", async () => {
+    const { store, live } = historyFixture();
+    const record = store.state.campaigns.find((item) => item.id === campaignId)!;
+    record.aiPolicy = {
+      enabled: true, status: "enabled", contextScopes: ["public"], revision: 1,
+      providerTransmissionDisclosure: "Public campaign context only.", retentionDays: 30,
+    };
+    const inputs: AiProviderRequest[] = [];
+    const aiProvider: AiProvider = {
+      id: "public-test", label: "Public only",
+      async *stream(input) {
+        inputs.push(input);
+        yield { type: "message.completed", content: "The crossing is open." };
+      },
+    };
+    const app = await buildApp({ store, aiProvider });
+    const post = (key: string, route: string, body: object) => app.inject({
+      method: "POST", url: campaign + "/ai/" + route, headers: headers("public-policy-" + key),
+      payload: { ...body, expectedUpdatedAt: record.updatedAt },
+    });
+    try {
+      const sourceText = "The crossing is open.";
+      const recap = await post("recap", "session-recap", { sessionId: live.id });
+      const extraction = await post("private", "memory/extract", { sourceText });
+      for (const denied of [recap, extraction]) {
+        expect(denied.statusCode, denied.body).toBe(403);
+        expect(denied.json().error).toBe("ai_context_scope_denied");
+      }
+      expect(inputs).toHaveLength(0);
+      const allowed = await post("public", "memory/extract", { sourceText, visibility: "public" });
+      expect(allowed.statusCode, allowed.body).toBe(200);
+      expect(allowed.json().thread.prompt).toContain(sourceText);
+      expect(inputs).toHaveLength(1);
+      const payload = JSON.stringify(inputs[0]!.context);
+      expect(payload).toContain("public gate journal");
+      expect(payload).not.toMatch(neverShared);
+      expect(payload).not.toContain("gm_only gate");
     } finally {
       await app.close();
     }

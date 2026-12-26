@@ -6,7 +6,7 @@ import type { CampaignArchiveReviewOptions } from "@open-tabletop/api-contracts"
 import {
   type Actor, type AiCitation, type AiContextScope, type AiMemoryFact, aiMemoryFactStatus, type AiSourceReference, type AiThread,
   type AiToolCall, applyProposal, approveProposal, type Campaign, type CampaignArchive, createEvent, createTimestamped,
-  type EngineState, type MapAsset, nowIso, type PermissionName, type Proposal,
+  type EngineState, type MapAsset, nowIso, type PermissionName, type Proposal, type Visibility,
 } from "@open-tabletop/core";
 import type { RulesActionResolutionResult } from "@open-tabletop/system-sdk";
 import type { FastifyReply, FastifyRequest } from "fastify";
@@ -237,7 +237,13 @@ export function mergeAiCitations(existing: readonly AiCitation[], incoming: read
   return [...citations.values()];
 }
 
-export function governedAiContext(input: { store: StateStore; campaignId: string; userId: string; permissions: PermissionName[] }): { ok: true; context: PermissionFilteredContext; policy: ReturnType<typeof resolveEffectiveAiPolicy> } | { ok: false; statusCode: 403 | 503; error: string; message: string; policy: ReturnType<typeof resolveEffectiveAiPolicy> } {
+export function governedAiContext(input: {
+  store: StateStore;
+  campaignId: string;
+  userId: string;
+  permissions: PermissionName[];
+  evidenceAudience?: AiContextScope;
+}): { ok: true; context: PermissionFilteredContext; policy: ReturnType<typeof resolveEffectiveAiPolicy> } | { ok: false; statusCode: 403 | 503; error: string; message: string; policy: ReturnType<typeof resolveEffectiveAiPolicy> } {
   const campaign = input.store.state.campaigns.find((item) => item.id === input.campaignId);
   if (!campaign) {
     const installation = installationAiPolicy(input.store.state);
@@ -248,7 +254,19 @@ export function governedAiContext(input: { store: StateStore; campaignId: string
   if (!decision.ok) {
     return { ok: false, statusCode: decision.code === "ai_policy_unsafe" ? 503 : 403, error: decision.code, message: decision.message, policy };
   }
-  return { ok: true, policy, context: filterPermissionFilteredContextByScopes(enrichAiContextWithSystemActions(buildPermissionFilteredContext({ state: input.store.state, campaignId: input.campaignId, userId: input.userId, permissions: input.permissions }), input.store), decision.scopes) };
+  const scopes: AiContextScope[] = input.evidenceAudience === "public"
+    ? decision.scopes.filter((scope) => scope === "public")
+    : decision.scopes;
+  let state = input.store.state;
+  if (input.evidenceAudience) {
+    // Recaps and extracted memories outlive the individual reader. Exclude recipient-only
+    // records before their titles or prose enter summaries, content blocks or citations.
+    const shareable = ({ visibility }: { visibility: Visibility }) =>
+      (visibility === "public" && scopes.includes("public")) || (visibility === "gm_only" && scopes.includes("gm_private"));
+    state = { ...state, journals: state.journals.filter(shareable), aiMemory: state.aiMemory.filter(shareable) };
+  }
+  const context = buildPermissionFilteredContext({ state, campaignId: input.campaignId, userId: input.userId, permissions: input.permissions });
+  return { ok: true, policy, context: filterPermissionFilteredContextByScopes(enrichAiContextWithSystemActions(context, input.store), scopes) };
 }
 
 export interface AiPhasePolicyFailure {
