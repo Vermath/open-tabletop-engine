@@ -137,16 +137,31 @@ Download installers only from this repository's releases, and check the file aga
 
 ### Verify a signed download
 
-Check the Windows installer with PowerShell. On macOS, verify the downloaded image and the application inside it.
+On Windows, open PowerShell in the download directory and look for a `Valid` signature.
 
 ```powershell
 Get-AuthenticodeSignature .\OpenTabletop*.exe
 ```
 
+On macOS, use the actual filename for your version and processor. Verify the signed disk image, then open it and drag OpenTabletop into Applications. Adjust the app path if you installed it elsewhere.
+
 ```bash
-codesign --verify --strict OpenTabletop.dmg
-xcrun stapler validate OpenTabletop.dmg
-spctl --assess --type open --context context:primary-signature OpenTabletop.dmg
-codesign --verify --deep --strict OpenTabletop.app
-spctl --assess --type execute OpenTabletop.app
+image="$HOME/Downloads/OpenTabletop-0.4.0-arm64.dmg"
+codesign --verify --strict "$image"
+open "$image"
+```
+
+After copying the app, check its signature before opening it.
+
+```bash
+app="/Applications/OpenTabletop.app"
+codesign --verify --deep --strict "$app"
+```
+
+If the release notes say **signed and notarized**, also verify the stapled ticket and Gatekeeper assessments. A signed-only release may have no ticket and may fail these assessments.
+
+```bash
+xcrun stapler validate "$image"
+spctl --assess --type open --context context:primary-signature "$image"
+spctl --assess --type execute "$app"
 ```
