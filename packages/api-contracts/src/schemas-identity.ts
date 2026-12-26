@@ -752,8 +752,13 @@ export const identitySchemas = {
     required: ["token", "expectedUpdatedAt"],
     if: { required: ["accountMode"] },
     then: { required: ["email", "password"], not: { required: ["userId"] } },
+    not: {
+      required: ["expectedUserId"],
+      anyOf: ["accountMode", "userId", "email", "displayName", "password", "mfaCode", "recoveryCode"].map((field) => ({ required: [field] })),
+    },
     properties: {
       token: { type: "string", pattern: "^oti_" },
+      expectedUserId: { ...idSchema, pattern: "\\S", description: "Require an active session for this user. Omit all account credentials when using this check." },
       accountMode: { type: "string", enum: ["existing", "new"], description: "Require the selected account path with email and password. Omit for a signed-in or legacy client." },
       userId: idSchema,
       email: { type: "string", format: "email" },

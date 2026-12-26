@@ -88,10 +88,14 @@ describe("OpenTabletopClient", () => {
   it("keeps legacy invitation payloads and requires email and password for an explicit account choice", async () => {
     type Input = Parameters<OpenTabletopClient["acceptInvite"]>[0];
     type Explicit = { token: string; expectedUpdatedAt: string; accountMode: "new" | "existing" };
+    type Reviewed = { token: string; expectedUpdatedAt: string; expectedUserId: string };
     expectTypeOf<{ token: string }>().not.toMatchTypeOf<Input>();
     expectTypeOf<Explicit & { password: string }>().not.toMatchTypeOf<Input>();
     expectTypeOf<Explicit & { email: string }>().not.toMatchTypeOf<Input>();
     expectTypeOf<Explicit & { email: string; password: string; userId: string }>().not.toMatchTypeOf<Input>();
+    expectTypeOf<Reviewed & { userId: string }>().not.toMatchTypeOf<Input>();
+    expectTypeOf<Reviewed & { recoveryCode: string }>().not.toMatchTypeOf<Input>();
+    expectTypeOf<Reviewed & Explicit & { email: string; password: string }>().not.toMatchTypeOf<Input>();
 
     const sent: unknown[] = [];
     const client = new OpenTabletopClient("https://api.test", {
@@ -104,6 +108,7 @@ describe("OpenTabletopClient", () => {
     const credentials = { ...invite, email: "player@example.test", password: "password123" };
     const inputs: Input[] = [
       invite,
+      { ...invite, expectedUserId: "usr_player" },
       { ...invite, userId: "usr_player", password: credentials.password },
       credentials,
       { ...credentials, accountMode: "new", displayName: "New Player" },

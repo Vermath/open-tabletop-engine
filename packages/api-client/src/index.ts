@@ -369,9 +369,7 @@ export interface CampaignInvitePreviewResult {
   expectedUpdatedAt: string;
 }
 
-export type InviteAcceptInput = {
-  token: string;
-  expectedUpdatedAt: string;
+type InviteAccountCredentials = {
   displayName?: string;
   mfaCode?: string;
   recoveryCode?: string;
@@ -379,6 +377,15 @@ export type InviteAcceptInput = {
   | { accountMode: "existing" | "new"; email: string; password: string; userId?: never }
   /** Omit the mode for a signed-in session or the legacy combined flow. */
   | { accountMode?: never; userId?: string; email?: string; password?: string }
+);
+
+export type InviteAcceptInput = {
+  token: string;
+  expectedUpdatedAt: string;
+} & (
+  | ({ expectedUserId?: never } & InviteAccountCredentials)
+  /** Bind acceptance to the reviewed session without sending login credentials. */
+  | ({ expectedUserId: string } & Partial<Record<keyof InviteAccountCredentials, never>>)
 );
 
 export interface CampaignWebhookDeliveryInfo {

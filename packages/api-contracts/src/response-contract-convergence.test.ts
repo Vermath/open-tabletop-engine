@@ -51,7 +51,12 @@ describe("non-AI runtime response contract convergence", () => {
       required: ["token", "expectedUpdatedAt"],
       if: { required: ["accountMode"] },
       then: { required: ["email", "password"], not: { required: ["userId"] } },
+      not: {
+        required: ["expectedUserId"],
+        anyOf: ["accountMode", "userId", "email", "displayName", "password", "mfaCode", "recoveryCode"].map((field) => ({ required: [field] })),
+      },
       properties: {
+        expectedUserId: { type: "string", minLength: 1 },
         accountMode: { type: "string", enum: ["existing", "new"] },
         expectedUpdatedAt: dateTime,
         email: { type: "string", format: "email" },

@@ -683,7 +683,7 @@ curl -H "Authorization: Bearer $OTTE_ADMIN_SESSION_TOKEN" \
 
 Use a separate, nonempty `Idempotency-Key` for each invitation creation and acceptance. The server never replays responses containing an invitation or session token.
 
-To accept, supply the one-time `token` and set `expectedUpdatedAt` to the invite's current `updatedAt` from creation or preview. Signed-in clients can send just those two fields. Clients that supply credentials without `accountMode` keep the legacy combined flow.
+To accept, supply the one-time `token` and set `expectedUpdatedAt` to the invite's current `updatedAt` from creation or preview. Signed-in clients can send just those two fields. The browser also sends `expectedUserId` from the authenticated session it showed the player. With this field the server requires the same active account and rejects a missing, expired or changed session with `401`. Do not mix this field with account selection, a password or MFA credentials. Clients that supply credentials without `accountMode` keep the legacy combined flow.
 
 To choose an account explicitly, send `accountMode` with `email` and `password` and omit `userId`. Choose `new` to create a user or `existing` to sign in. A mismatch returns the same error as invalid credentials. For an existing account with MFA, use `mfaCode` or `recoveryCode`.
 

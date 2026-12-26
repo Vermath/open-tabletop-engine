@@ -16,7 +16,7 @@ import {
 } from "./organizations.js";
 import {
   appendAuthLoginFailureAudit, attachSessionCookie, authenticationClientIp, canAccessOrganization, createOrganizationMember,
-  createUserSession, currentUserId, deferSessionCookieActivation, isActiveUserId, isServerAdminUser, markSessionCookieDeferred,
+  createUserSession, currentUserId, deferSessionCookieActivation, findSessionFromCredential, isActiveUserId, isServerAdminUser, markSessionCookieDeferred,
   memberSessionInfo, requireCampaignActiveOrganization, requireCampaignPermission, requireUser, sessionCookieDeferred,
 } from "./request-access.js";
 import { DurableMutationCoordinator, type EngineEventDispatchOptions, runPhasedAuthMutation } from "./request-durability.js";
@@ -202,10 +202,24 @@ export function registerCampaignMemberRoutes(
     return { invite: publicInvite(invite), campaign: { id: campaign.id, name: campaign.name, description: campaign.description }, expectedUpdatedAt: invite.updatedAt };
   });
 
-  app.post<{ Body: InviteCredentials & { token?: string; expectedUpdatedAt?: string } }>("/api/v1/invites/accept", async (request, reply) => {
+  app.post<{ Body: InviteCredentials & { token?: string; expectedUpdatedAt?: string; expectedUserId?: string } }>("/api/v1/invites/accept", async (request, reply) => {
     const token = request.body.token?.trim();
     if (!token) return badRequest(reply, "Invite token is required");
     if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Accepting an invite requires an Idempotency-Key header");
+    const { expectedUserId } = request.body;
+    const credential = sessionCredentialFromRequest(undefined, request.headers);
+    const explicit = inviteAuthenticationUsesExplicitCredentials(request.body);
+    const authenticatedInviteSession = explicit ? undefined : findSessionFromCredential(store, credential);
+    if (expectedUserId !== undefined) {
+      // A sibling tab can replace the cookie after the player reviews the account.
+      // Never use a user ID, login credentials or a development header as proof.
+      if (explicit || request.body.mfaCode !== undefined || request.body.recoveryCode !== undefined) {
+        return badRequest(reply, "Use a signed-in session or account credentials separately");
+      }
+      if (authenticatedInviteSession?.userId !== expectedUserId || !isActiveUserId(store, expectedUserId)) {
+        return unauthorized(reply, "The signed-in account changed. Check your account before joining.");
+      }
+    }
     const inviteTokenHash = hashSessionToken(token);
     const initialInvite = store.state.invites.find((item) => item.tokenHash === inviteTokenHash);
     if (!initialInvite) return unauthorized(reply, "Invite token is invalid");
@@ -214,10 +228,6 @@ export function registerCampaignMemberRoutes(
     if (Date.parse(initialInvite.expiresAt) <= Date.now()) return forbidden(reply, "Invite has expired");
     if (initialInvite.email && request.body.email !== undefined && normalizeEmail(request.body.email) !== initialInvite.email) return forbidden(reply, "Invite is restricted to a different email");
 
-    const credential = sessionCredentialFromRequest(undefined, request.headers);
-    const authenticatedInviteSession = !inviteAuthenticationUsesExplicitCredentials(request.body) && credential.status === "valid"
-      ? store.state.sessions.find((session) => session.tokenHash === hashSessionToken(credential.token) && Date.parse(session.expiresAt) > Date.now())
-      : undefined;
     if (!authenticatedInviteSession) {
       const inviteThrottle = loginAttemptThrottle.consume({
         account: normalizeEmail(request.body.email) ?? request.body.userId,
@@ -261,8 +271,9 @@ export function registerCampaignMemberRoutes(
 
       let user: User | undefined;
       if (prepared.kind === "session") {
-        const session = store.state.sessions.find((item) => item.id === prepared.sessionId && item.userId === prepared.userId && Date.parse(item.expiresAt) > Date.now());
-        user = session ? store.state.users.find((item) => item.id === session.userId) : undefined;
+        const session = findSessionFromCredential(store, credential);
+        user = session?.id === prepared.sessionId && session.userId === prepared.userId
+          ? store.state.users.find((item) => item.id === session.userId) : undefined;
         if (!user) return { status: "reply" as const, reply: unauthorized(reply, "Unknown user session") };
       } else if (prepared.kind === "existing") {
         user = store.state.users.find((item) => item.id === prepared.userId && item.passwordHash === prepared.passwordHash);
