@@ -99,7 +99,7 @@ jobs:
       - name: Generate CycloneDX SBOM
         shell: pwsh
         run: |
-          pnpm --filter @open-tabletop/desktop list --prod --depth Infinity --json | node scripts/generate-cyclonedx-sbom.mjs --output apps/desktop/release/opentabletop-windows.cdx.json --platform windows-x64
+          pnpm --filter @open-tabletop/desktop list --prod --depth Infinity --json | node scripts/generate-cyclonedx-sbom.mjs --output apps/desktop/release/opentabletop-windows.cdx.json --platform windows-x64 --runtime apps/desktop/release/packaged-runtime.json
           if (-not (Test-Path apps/desktop/release/opentabletop-windows.cdx.json)) { throw "SBOM was not generated." }
       - name: Record build provenance
         shell: pwsh
@@ -228,7 +228,7 @@ jobs:
           fi
       - name: Generate CycloneDX SBOM
         run: |
-          pnpm --filter @open-tabletop/desktop list --prod --depth Infinity --json | node scripts/generate-cyclonedx-sbom.mjs --output apps/desktop/release/opentabletop-macos-${{ matrix.arch }}.cdx.json --platform macos-${{ matrix.arch }}
+          pnpm --filter @open-tabletop/desktop list --prod --depth Infinity --json | node scripts/generate-cyclonedx-sbom.mjs --output apps/desktop/release/opentabletop-macos-${{ matrix.arch }}.cdx.json --platform macos-${{ matrix.arch }} --runtime apps/desktop/release/packaged-runtime.json
           test -s apps/desktop/release/opentabletop-macos-${{ matrix.arch }}.cdx.json
       - name: Record build provenance
         run: |

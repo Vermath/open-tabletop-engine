@@ -108,6 +108,8 @@ These checks cover the development build. After packaging, run `pnpm e2e:desktop
 
 For an unpacked application directory without an installer, use `pnpm --filter @open-tabletop/desktop dist --dir --publish never`. Pass build flags directly after `dist`; an extra `--` separator reaches electron-builder as an end-of-options marker.
 
+The packaged check writes `apps/desktop/release/packaged-runtime.json` from the running desktop process. Each desktop CycloneDX inventory combines the production package tree with that target's measured Electron, Chromium and Node versions. The generator rejects missing runtime evidence or a mismatch in operating system, architecture or app version.
+
 `.github/workflows/desktop-release.yml` builds installers when you run it by hand, and publishes a release when you push a `desktop-v*` tag that matches the desktop package version. Publishing waits for every quality gate.
 
 If signing credentials are present, electron-builder signs the installers. Without them the Windows installer is unsigned, and the Mac app gets a local signature because Apple silicon only runs signed code. A broken signature always fails the build. Set repository variable `REQUIRE_DESKTOP_SIGNING=true` to require valid signatures and macOS notarization.

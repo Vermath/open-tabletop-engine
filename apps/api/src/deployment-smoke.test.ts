@@ -229,6 +229,7 @@ describe("deployment smoke", () => {
     );
     expect(desktopReleaseWorkflow).toContain("pnpm audit --audit-level high");
     expect(desktopReleaseWorkflow).not.toContain("pnpm audit --prod");
+    expect(desktopReleaseWorkflow.match(/--runtime apps\/desktop\/release\/packaged-runtime\.json/g)).toHaveLength(2);
     expect(desktopReleaseWorkflow).toContain(
       "Verify release tag matches desktop package version",
     );
