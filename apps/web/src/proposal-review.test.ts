@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Proposal } from "@open-tabletop/core";
 import type { Snapshot } from "./api.js";
-import { applyProposalChangesToSnapshot, proposalChangesExternalLore, proposalQueueAction, proposalReviewActionLabel, proposalReviewSteps, setProposalHidden, visibleAiAgentProposals } from "./proposal-review.js";
+import { aiResultsForReview, applyProposalChangesToSnapshot, proposalChangesExternalLore, proposalQueueAction, proposalReviewActionLabel, proposalReviewSteps, setProposalHidden, visibleAiAgentProposals } from "./proposal-review.js";
 
 describe("proposal review helpers", () => {
   it("approves pending proposals before applying them", () => {
@@ -28,6 +28,24 @@ describe("proposal review helpers", () => {
     expect(proposalQueueAction({ status: "applied" })).toBe("revert");
     expect(proposalQueueAction({ status: "rejected" })).toBe("readonly");
     expect(proposalQueueAction({ status: "reverted" })).toBe("readonly");
+  });
+
+  it("keeps automatic work out of the manual queue only while it is running", () => {
+    const encounter = proposalFixture({ id: "encounter" });
+    const thread = proposalFixture({ id: "agent", sourceId: "thread" });
+    const plugin = proposalFixture({ id: "plugin", createdByType: "plugin", sourceId: "thread" });
+    const manual = proposalFixture({ id: "other", sourceId: "previous" });
+    const applied = proposalFixture({ id: "map", status: "applied", sourceId: "thread" });
+    const candidate = { id: "candidate", text: "Bridge", campaignId: "camp_demo", visibility: "gm_only" as const,
+      sourceIds: [], createdAt: encounter.createdAt, updatedAt: encounter.updatedAt };
+    const approved = { ...candidate, id: "approved", approvedAt: encounter.createdAt };
+    const snapshot = { proposals: [encounter, thread, plugin, manual, applied], memory: [candidate, approved] };
+    const run = { autoApprove: true, status: "running" as const, proposalIds: [encounter.id, applied.id], memoryIds: [candidate.id, approved.id] };
+    expect(aiResultsForReview(snapshot, [run], "thread")).toEqual({ proposals: [plugin, manual, applied], memory: [approved] });
+    for (const status of ["stopped", "failed", "done", "waiting"] as const) {
+      expect(aiResultsForReview(snapshot, [{ ...run, status }])).toEqual(snapshot);
+    }
+    expect(aiResultsForReview(snapshot, [{ ...run, autoApprove: false }])).toEqual(snapshot);
   });
 
   it("hides agent proposals as soon as an action starts", () => {

@@ -107,6 +107,57 @@ describe("AI Studio jobs", () => {
     expect(studio.announce).toHaveBeenLastCalledWith("Bridge toll is ready on its own scene");
   });
 
+  it.each([true, false])("does not apply a draft when approval changes from %s during painting", async (auto) => {
+    const mode = { auto };
+    const studio = table(mode);
+    let finishPainting!: () => void;
+    const painting = new Promise<void>((resolve) => { finishPainting = resolve; });
+    studio.post.mockResolvedValueOnce(draft).mockReturnValueOnce(painting.then(() => ({ proposalId: "prop_1", proposalStatus: "pending" })));
+    const job = studio.render().draftEncounter(request);
+    await vi.waitFor(() => expect(studio.post).toHaveBeenCalledTimes(2));
+    mode.auto = !auto;
+    expect(studio.render().runs[0]?.autoApprove).toBe(auto);
+    finishPainting();
+    await job;
+    expect(studio.approveAndApply).not.toHaveBeenCalled();
+    expect(studio.post).toHaveBeenCalledTimes(2);
+  });
+
+  it("finishes an automatic encounter after a failed post-art refresh without repainting", async () => {
+    const studio = table({ auto: true });
+    studio.post.mockResolvedValueOnce(draft).mockResolvedValueOnce({ proposalId: "prop_1", proposalStatus: "pending" }).mockResolvedValueOnce({});
+    studio.reload.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("offline"));
+    await studio.render().draftEncounter(request);
+    expect(studio.render().runs[0]).toMatchObject({ status: "failed" });
+    expect(studio.approveAndApply).not.toHaveBeenCalled();
+    studio.render().retry(studio.render().runs[0]!.id);
+    await vi.waitFor(() => expect(studio.render().runs[0]!.status).toBe("done"));
+    expect(studio.approveAndApply).toHaveBeenCalledOnce();
+    expect(studio.sent().map(([path]) => path)).toEqual(["encounter-design", "generate-map-asset", "memory/mem_1/approve"]);
+  });
+
+  it("keeps a manual draft manual when retrying a missing map in automatic mode", async () => {
+    const mode = { auto: false };
+    const studio = table(mode);
+    studio.post.mockResolvedValueOnce(draft).mockRejectedValueOnce(new Error("missing")).mockResolvedValueOnce({ proposalId: "prop_1", proposalStatus: "pending" });
+    await studio.render().draftEncounter(request);
+    mode.auto = true;
+    studio.render().retry(studio.render().runs[0]!.id);
+    await vi.waitFor(() => expect(studio.render().runs[0]).toMatchObject({ status: "done", autoApprove: false }));
+    expect(studio.approveAndApply).not.toHaveBeenCalled();
+    expect(studio.sent().map(([path]) => path)).toEqual(["encounter-design", "generate-map-asset", "generate-map-asset"]);
+  });
+
+  it("does not approve the plot hook when an automatic encounter cannot be applied", async () => {
+    const studio = table({ auto: true });
+    studio.post.mockResolvedValueOnce(draft).mockResolvedValueOnce({ proposalId: "prop_1", proposalStatus: "pending" });
+    studio.approveAndApply.mockRejectedValueOnce(new Error("conflict"));
+    await studio.render().draftEncounter(request);
+    expect(studio.approveAndApply).toHaveBeenCalledOnce();
+    expect(studio.sent().map(([path]) => path)).toEqual(["encounter-design", "generate-map-asset"]);
+    expect(studio.announce).toHaveBeenLastCalledWith("Bridge toll is ready to review");
+  });
+
   it("shows how the fight went against the party, and that the numbers were changed", async () => {
     const studio = table({});
     const simulation = { fights: 300, winRate: 0.97, someoneFellRate: 0.4, averageRounds: 3.2, withoutAttacks: 0 };
@@ -259,7 +310,7 @@ describe("AI Studio results", () => {
     studio={{ runs: [], draft: { task: "encounter", encounter: "A bridge", difficulty: "standard", withParty: true, withMap: true, withArt: true, map: "", token: "", memory: "" }, ...studio } as AiStudio}
     ready autoApprove={false} tokens={[]} tokensWithoutArt={[]} selectToken={() => {}} party={[]} can={{ encounter: true, map: true, token: true, recap: true, memory: true }}
     proposals={[]} memory={[]} canApply canRevert approveAndApply={() => {}} rejectProposal={() => {}} revertProposal={async () => {}} approveMemory={() => {}} openScene={() => {}} {...props} />);
-  const run = { id: "run", task: "encounter" as const, title: "Bridge toll", startedAt: 0, finishedAt: 61_000, status: "done" as const, steps: [{ id: "map", label: "Painting the map", state: "done" as const }], proposalIds: ["prop_1"], memoryIds: [],
+  const run = { id: "run", autoApprove: false, task: "encounter" as const, title: "Bridge toll", startedAt: 0, finishedAt: 61_000, status: "done" as const, steps: [{ id: "map", label: "Painting the map", state: "done" as const }], proposalIds: ["prop_1"], memoryIds: [],
     encounter: { name: "Bridge toll", summary: "A troll wants gold.", sceneId: "scn_new", sceneName: "Old bridge", monsters: [{ name: "Troll", count: 2 }], objectives: [], difficulty: "hard" } };
   const button = (html: string, name: string) => new RegExp(`<button[^>]*?( disabled="")?[^>]*>(?:<svg.*?</svg>)? ?${name}</button>`).exec(html);
 

@@ -1,4 +1,4 @@
-import type { AiMemoryFact, AiMemoryFactStatus, AiMemoryFactType, Visibility } from "@open-tabletop/core";
+import { aiMemoryFactStatus, type AiMemoryFact, type AiMemoryFactStatus, type AiMemoryFactType, type Visibility } from "@open-tabletop/core";
 import { Brain, Check, History, Plus, RefreshCw, Save, Search, Shield, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { apiDelete, apiPatch, apiPost } from "./api.js";
@@ -21,7 +21,7 @@ export interface MemoryDraft {
 }
 
 export function memoryFactStatus(fact: CampaignMemoryFact): CampaignMemoryStatus {
-  return fact.status ?? (fact.approvedByUserId ? "approved" : "candidate");
+  return aiMemoryFactStatus(fact);
 }
 
 export function filterCampaignMemory(facts: CampaignMemoryFact[], input: { view: CampaignMemoryView; query: string; type: string; subject: string; status: string; visibility: string }): CampaignMemoryFact[] {
@@ -93,6 +93,7 @@ export function CampaignMemoryPanel(props: {
   campaignId: string;
   campaignUpdatedAt: string;
   facts: CampaignMemoryFact[];
+  visibleFacts?: CampaignMemoryFact[];
   canCreate: boolean;
   canReview: boolean;
   onFactsChange(facts: CampaignMemoryFact[]): void;
@@ -107,9 +108,11 @@ export function CampaignMemoryPanel(props: {
   const [visibilityFilter, setVisibilityFilter] = useState("");
   const [creating, setCreating] = useState(false);
   const [busyId, setBusyId] = useState("");
-  const filtered = useMemo(() => filterCampaignMemory(props.facts, { view, query, type: typeFilter, subject: subjectFilter, status: statusFilter, visibility: visibilityFilter }), [props.facts, query, statusFilter, subjectFilter, typeFilter, view, visibilityFilter]);
-  const candidateCount = props.facts.filter((fact) => memoryFactStatus(fact) === "candidate").length;
-  const canonCount = props.facts.filter((fact) => memoryFactStatus(fact) === "approved").length;
+  // Keep the full collection for writes while Studio is assembling an automatic result.
+  const visible = props.visibleFacts ?? props.facts;
+  const filtered = useMemo(() => filterCampaignMemory(visible, { view, query, type: typeFilter, subject: subjectFilter, status: statusFilter, visibility: visibilityFilter }), [visible, query, statusFilter, subjectFilter, typeFilter, view, visibilityFilter]);
+  const candidateCount = visible.filter((fact) => memoryFactStatus(fact) === "candidate").length;
+  const canonCount = visible.filter((fact) => memoryFactStatus(fact) === "approved").length;
 
   useEffect(() => {
     if (props.canReview) return;

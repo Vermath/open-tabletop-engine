@@ -3,7 +3,7 @@ import { AiModelPicker } from "./ai-model-picker.js";
 import { AiStudioCreate, type AiStudioCreateProps } from "./ai-studio-create.js";
 import { ProposalAssetPreview, proposalAssetPreview, proposalAssetPreviews } from "./proposal-asset-preview.js";
 import "./ai-studio.css";
-import type { AiCampaignPolicy, AiContextScope, AiMemoryFact, AiThread, AiToolCall, Proposal } from "@open-tabletop/core";
+import { aiMemoryFactStatus, type AiCampaignPolicy, type AiContextScope, type AiMemoryFact, type AiThread, type AiToolCall, type Proposal } from "@open-tabletop/core";
 import { Activity, Check, FileText, RefreshCw, RotateCcw, Shield, Sparkles, X } from "lucide-react";
 import type React from "react";
 import { useEffect, useState } from "react";
@@ -15,11 +15,11 @@ import { MetricTile } from "./metric-tile.js";
 import { proposalQueueAction } from "./proposal-review.js";
 import { formatCost, formatDateTime, formatDuration, formatNumber, formatTime, recordValue, titleCaseLabel } from "./sheet-format.js";
 type AiPanelView = "create" | "review" | "memory" | "operations";
-const reviewFilters = ["all", "waiting", "applied", "rejected"] as const;
+const reviewFilters = ["waiting", "applied", "rejected", "all"] as const;
 type ReviewFilter = typeof reviewFilters[number];
 
 function inReviewFilter(proposal: Proposal, filter: ReviewFilter) {
-  if (filter === "waiting") return proposal.status === "pending" || proposal.status === "approved";
+  if (filter === "waiting") return proposalQueueAction(proposal) === "review";
   return filter === "all" || proposal.status === filter;
 }
 
@@ -52,7 +52,7 @@ export function AiPanel(props: AiPanelProps) {
   const readiness = useAiStudioReadiness(props.campaignId);
   const providerActionAvailable = (capabilityAvailable: boolean) => aiStudioProviderActionAvailable(capabilityAvailable, readiness);
   const [activeView, setActiveView] = useState<AiPanelView>("create");
-  const [reviewFilter, setReviewFilter] = useState<ReviewFilter>("all");
+  const [reviewFilter, setReviewFilter] = useState<ReviewFilter>("waiting");
   const [proposalSearch, setProposalSearch] = useState("");
   const proposalSearchTerm = proposalSearch.trim().toLowerCase();
   const filteredProposals = props.proposals.filter((proposal) => {
@@ -60,16 +60,24 @@ export function AiPanel(props: AiPanelProps) {
     if (!proposalSearchTerm) return true;
     return [proposal.title, proposal.summary, proposal.status, proposal.createdByType, proposal.changesJson.map((change) => `${change.entity} ${change.action}`).join(" ")].some((value) => value.toLowerCase().includes(proposalSearchTerm));
   });
-  const orderedProposals = [...filteredProposals].sort((left, right) => proposalStatusSort(left.status) - proposalStatusSort(right.status) || right.updatedAt.localeCompare(left.updatedAt));
-  const reviewCount = props.proposals.filter((proposal) => inReviewFilter(proposal, "waiting")).length;
+  const orderedProposals = filteredProposals.sort((left, right) => proposalStatusSort(left.status) - proposalStatusSort(right.status) || right.updatedAt.localeCompare(left.updatedAt));
+  const waiting = props.proposals.filter((proposal) => inReviewFilter(proposal, "waiting"));
+  const reviewCount = waiting.length;
   const reviewFilterLabels = { all: t("All##results"), waiting: t("Waiting for you"), applied: t("Applied"), rejected: t("Rejected") };
-  const memoryPendingCount = props.memory.filter((fact) => !fact.approvedByUserId).length;
-  const staleReviewCount = props.proposals.filter((proposal) => (proposal.status === "pending" || proposal.status === "approved") && Date.now() - new Date(proposal.updatedAt).getTime() > 24 * 60 * 60 * 1000).length;
+  const memoryPendingCount = props.memory.filter((fact) => aiMemoryFactStatus(fact) === "candidate").length;
+  const staleReviewCount = waiting.filter((proposal) => Date.now() - new Date(proposal.updatedAt).getTime() > 24 * 60 * 60 * 1000).length;
   const failedThreads = props.aiThreads.filter((thread) => thread.status === "failed");
   const retryableToolCalls = props.aiToolCalls.filter((call) => call.status === "failed" && call.retry === undefined && (aiToolCallErrorCode(call.output) === "tool_failed" || aiToolCallErrorCode(call.output) === "stale_tool_call"));
   const failedThreadCount = failedThreads.length;
   const operationsAttentionCount = failedThreadCount + retryableToolCalls.length + staleReviewCount;
   const ready = readiness.providerBackedActionsAvailable;
+  const showView = (view: AiPanelView) => {
+    if (view === "review" && activeView !== view) {
+      setReviewFilter("waiting");
+      setProposalSearch("");
+    }
+    setActiveView(view);
+  };
   const views: Array<{ id: AiPanelView; label: string; icon: React.ReactNode; count?: number }> = [
     { id: "create", label: t("Create"), icon: <Sparkles size={15} /> },
     { id: "review", label: t("Review"), icon: <Check size={15} />, count: reviewCount },
@@ -92,7 +100,7 @@ export function AiPanel(props: AiPanelProps) {
       <div className="ai-studio-bar">
         <nav className="ai-view-tabs" aria-label={t("AI Studio pages")}>
           {views.map((view) => (
-            <button key={view.id} className={`tab ${activeView === view.id ? "active" : ""}`} type="button" aria-current={activeView === view.id ? "page" : undefined} onClick={() => setActiveView(view.id)}>
+            <button key={view.id} className={`tab ${activeView === view.id ? "active" : ""}`} type="button" aria-current={activeView === view.id ? "page" : undefined} onClick={() => showView(view.id)}>
               {view.icon} {view.label}{view.count ? <span className="ai-tab-count">{formatNumber(view.count)}</span> : null}
             </button>
           ))}
@@ -123,8 +131,11 @@ export function AiPanel(props: AiPanelProps) {
           {!props.canApply && reviewCount > 0 && <p className="ai-form-note">{t("You need permission to apply AI changes.")}</p>}
           <section className="ai-proposal-list" aria-label={t("Results")}>
             {orderedProposals.length === 0 ? (
-              props.proposals.length > 0 ? <AiEmpty text={t("Nothing matches. Try another filter.")} /> :
-                <AiEmpty title={t("Nothing to review yet")} text={t("Encounters, maps and recaps you draft wait here until you use them.")} action={t("Create something")} onAction={() => setActiveView("create")} />
+              props.proposals.length === 0 ? (
+                <AiEmpty title={t("Nothing to review yet")} text={t("Changes that need a decision will appear here.")} action={t("Create something")} onAction={() => setActiveView("create")} />
+              ) : reviewFilter === "waiting" && !reviewCount ? (
+                <AiEmpty title={t("Nothing needs review")} text={t("Choose All to see past results.")} />
+              ) : <AiEmpty text={t("Nothing matches. Try another filter.")} />
             ) : (
               orderedProposals.map((proposal) => (
                 <AiProposalReviewCard
@@ -148,13 +159,16 @@ export function AiPanel(props: AiPanelProps) {
           {props.memory.length === 0 ? (
             <AiEmpty title={t("No facts saved yet")} text={t("Save names, places and plot points, and AI will use them in everything it drafts.")} action={t("Save some facts")} onAction={() => setActiveView("create")} />
           ) : (
-            props.memory.map((fact) => (
-              <article className="proposal ai-memory-card" key={fact.id}>
+            props.memory.map((fact) => {
+              const status = aiMemoryFactStatus(fact);
+              return <article className="proposal ai-memory-card" key={fact.id}>
                 <p>{fact.text}</p>
                 <footer>
-                  <span className="ai-run-outcome" data-tone={fact.approvedByUserId ? "applied" : "review"}>{fact.approvedByUserId ? t("AI uses this") : t("Waiting for you")}</span>
+                  <span className="ai-run-outcome" data-tone={status === "approved" ? "applied" : status === "candidate" ? "review" : undefined}>
+                    {status === "approved" ? t("AI uses this") : status === "candidate" ? t("Waiting for you") : status === "rejected" ? t("Rejected") : t("No longer in use")}
+                  </span>
                   <span className="ai-form-note">{fact.visibility === "public" ? t("Everyone can see this") : t("Only GMs can see this")}</span>
-                  {!fact.approvedByUserId && (
+                  {status === "candidate" && (
                     <button className="primary-button" type="button" onClick={() => props.approveMemory(fact)} disabled={!props.canApply}>
                       <Check size={15} /> {t("Approve")}
                     </button>
@@ -163,8 +177,8 @@ export function AiPanel(props: AiPanelProps) {
                     <X size={15} /> {t("Delete")}
                   </button>
                 </footer>
-              </article>
-            ))
+              </article>;
+            })
           )}
         </section>
       )}
@@ -314,7 +328,7 @@ function ProposalTimeline(props: { proposal: Proposal }) {
   const events = proposalTimelineEvents(props.proposal);
   return (
     <section className="proposal-timeline" aria-label={`${props.proposal.title} proposal timeline`}>
-      <div className="section-title">Review Timeline</div>
+      <div className="section-title">{t("History")}</div>
       <ol className="proposal-timeline-list">
         {events.map((event) => (
           <li className="proposal-timeline-event" key={event.key}>
@@ -401,7 +415,7 @@ function proposalHistoryDetail(entry: NonNullable<Proposal["history"]>[number], 
   const actor = entry.actorUserId ? `${titleCaseLabel(entry.actorType)} ${entry.actorUserId}` : titleCaseLabel(entry.actorType);
   const transition = entry.previousStatus ? `${entry.previousStatus} to ${entry.status}` : entry.status;
   const note = entry.note ? ` ${entry.note}` : "";
-  if (entry.action === "created") return `${actor} created a ${transition} review with ${changeSummary}.${note}`;
+  if (entry.action === "created") return `${actor} created a ${transition} proposal with ${changeSummary}.${note}`;
   if (entry.action === "applied") return `${actor} applied ${changeSummary} to campaign state.${note}`;
   if (entry.action === "rejected") return `${actor} rejected the proposal from ${transition}; campaign state was unchanged.${note}`;
   return `${actor} moved the proposal from ${transition}.${note}`;
@@ -413,7 +427,9 @@ function proposalReviewDetail(proposal: Proposal, changeSummary: string): string
   if ((proposal.status === "pending" || proposal.status === "approved") && ageHours >= 24) {
     return `Needs GM attention; ${changeSummary} waiting for ${formatNumber(Math.floor(ageHours / 24))} days.`;
   }
-  if (proposal.status === "applied") return `Applied after review; ${changeSummary} committed to campaign state.`;
+  if (proposal.status === "applied") return `Applied ${changeSummary} to the campaign.`;
+  if (proposal.status === "reverted") return `Undid ${changeSummary}.`;
+  if (proposal.status === "draft") return `Draft with ${changeSummary}.`;
   if (proposal.status === "rejected") return `Rejected after review; ${changeSummary} left campaign state unchanged.`;
   if (proposal.status === "approved") return `Approved and waiting to apply; ${changeSummary}.`;
   return `Awaiting review; ${changeSummary}.`;

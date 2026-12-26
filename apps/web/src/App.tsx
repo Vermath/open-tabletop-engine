@@ -70,7 +70,7 @@ import { useSetupWizard } from "./setup-wizard-state.js";
 import { DesktopHost } from "./desktop-host.js";
 import { useDiceReveal } from "./use-dice-reveal.js";
 import { useTableOutbox } from "./use-table-outbox.js";
-import { applyProposalChangesToSnapshot, proposalChangesExternalLore, proposalReviewActionLabel, proposalReviewSteps, setProposalHidden, visibleAiAgentProposals } from "./proposal-review.js";
+import { aiResultsForReview, applyProposalChangesToSnapshot, proposalChangesExternalLore, proposalReviewActionLabel, proposalReviewSteps, setProposalHidden, visibleAiAgentProposals } from "./proposal-review.js";
 import { realtimeConnectionIdentity, realtimeUiLabel } from "./realtime-connection.js";
 import { useLiveConnection } from "./use-live-connection.js";
 import { createSnapshotRequests } from "./snapshot-requests.js";
@@ -376,6 +376,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const [aiAgentHistoryKey, setAiAgentHistoryKey] = useState(() => aiAgentHistoryStorageKey(campaignId, currentUserId));
   const [aiAgentMessages, setAiAgentMessages] = useState<AiAgentMessage[]>(() => initialAiAgentMessages(aiAgentHistoryStorageKey(campaignId, currentUserId)));
   const [aiAgentBusy, setAiAgentBusy] = useState(false);
+  const [automaticTurn, setAutomaticTurn] = useState<{ threadId?: string }>();
   const [aiAgentStatus, setAiAgentStatus] = useState("Agent ready");
   const [aiAgentReferenceAssetId, setAiAgentReferenceAssetId] = useState<string | undefined>(undefined);
   const [aiAgentReferenceUploadStatus, setAiAgentReferenceUploadStatus] = useState("");
@@ -691,6 +692,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     aiAgentBusyRef.current = false;
     abortController?.abort();
     setAiAgentBusy(false);
+    setAutomaticTurn(undefined);
     setAiAgentCodexAuth(null);
     setAiAgentStatus(t("Agent ready"));
   }
@@ -947,7 +949,10 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     if (!threadId) return false;
     const activeThreadId = aiAgentLiveThreadIdRef.current;
     if (activeThreadId && activeThreadId !== threadId) return false;
-    if (!activeThreadId) aiAgentLiveThreadIdRef.current = threadId;
+    if (!activeThreadId) {
+      aiAgentLiveThreadIdRef.current = threadId;
+      setAutomaticTurn((turn) => turn && { threadId });
+    }
     const now = new Date().toISOString();
     setAiAgentMessages((messages) => {
       const pendingAssistantId = aiAgentPendingAssistantIdRef.current;
@@ -2162,6 +2167,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     reload: (id: string) => refresh(id, realtimeSelectionRef.current.sceneId, { syncStatus: false }),
   };
   const aiStudio = useAiStudio({ ...aiWork, autoApprove: aiAgentApprovalMode === "auto" && hasPermission("ai.applyChanges"), snapshotRef, approveAndApply });
+  const aiResults = aiResultsForReview(snapshot, aiStudio.runs, automaticTurn?.threadId);
   const characterArt = { ...aiWork, assets: snapshot.assets, canPaint: hasPermission("ai.proposeChanges") && hasPermission("ai.applyChanges") && hasPermission("token.update") };
 
   async function retryAiAgentPendingAuthRequest() {
@@ -2276,7 +2282,9 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       const assistantMessage: AiAgentMessage = {
         id: nextBlankCanvasDemoId("agent_demo"),
         role: "assistant",
-        content: "I drafted a local proposal for the blank-canvas demo. Review it here, or apply it to this tab only.",
+        content: aiAgentApprovalMode === "auto"
+          ? "This demo change stays in this tab and resets when you leave or refresh."
+          : "I drafted a local proposal for the blank-canvas demo. Review it here, or apply it to this tab only.",
         createdAt: proposal.updatedAt,
         proposalIds: [proposal.id],
         reasoning: ["Demo mode keeps the AI Agent local so it does not save campaign state or consume server AI usage."]
@@ -2305,6 +2313,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     aiAgentBusyRef.current = true;
     setAiAgentBusy(true);
     setAiAgentStatus(options.authRetry ? t("Retrying agent request after sign-in") : t("Agent working"));
+    setAutomaticTurn(aiAgentApprovalMode === "auto" ? {} : undefined);
     setAiAgentCodexAuth(null);
     aiAgentLiveThreadIdRef.current = null;
     const pendingAssistantId = `agent-live-${Date.now()}`;
@@ -2336,6 +2345,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
         messages: aiAgentProviderMessages(requestMessages)
       }, { signal: abortController.signal, idempotencyKey: `ai-thread:${browserUuid()}` });
       if (!workspaceRequestIsCurrent(requestCampaignId, requestUserId)) return;
+      if (aiAgentApprovalMode === "auto") setAutomaticTurn({ threadId: result.thread.id });
       const proposalIds = result.events.filter((event) => event.type === "proposal.created").map((event) => event.proposalId).filter((proposalId): proposalId is string => Boolean(proposalId));
       const appliedProposalIds = result.events.filter((event) => event.type === "proposal.applied").map((event) => event.proposalId).filter((proposalId): proposalId is string => Boolean(proposalId));
       const reasoning = reasoningTracesFromEvents(result.events);
@@ -2408,6 +2418,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       if (aiAgentAbortRef.current === abortController) {
         aiAgentAbortRef.current = null;
         aiAgentLiveThreadIdRef.current = null;
+        setAutomaticTurn(undefined);
         aiAgentBusyRef.current = false;
         setAiAgentBusy(false);
       }
@@ -2419,6 +2430,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     aiSignIn.close();
     aiAgentPendingAuthRequestRef.current = null;
     setAiAgentStatus(t("Stopping agent turn"));
+    setAutomaticTurn(undefined);
     aiAgentLiveThreadIdRef.current = null;
     aiAgentBusyRef.current = false;
     clearPendingAiAgentAssistantMessage();
@@ -3203,9 +3215,9 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       openScene={(id) => { if (selectWorkspaceMode(canUsePrepWorkspace ? "prep" : "live") && selectScene(id, "all")) showScene(); }}
       replayAiThread={replayAiThread}
       retryAiToolCall={retryAiToolCall}
-      proposals={snapshot.proposals}
+      proposals={aiResults.proposals}
       records={snapshot}
-      memory={snapshot.memory}
+      memory={aiResults.memory}
       aiThreads={snapshot.aiThreads}
       aiUsage={snapshot.aiUsage}
       aiToolCalls={snapshot.aiToolCalls}
@@ -3925,7 +3937,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                 canCanonReview={hasPermission("campaign.update")}
               />
             )}
-            {tab === "memory" && <LazyCampaignMemoryPanel key={`memory:${campaignId}:${currentUserId}`} campaignId={campaignId} campaignUpdatedAt={selectedCampaign?.updatedAt ?? ""} facts={snapshot.memory as AiMemoryFact[]} canCreate={hasPermission("ai.proposeChanges")} canReview={hasPermission("ai.applyChanges")} onFactsChange={(memory) => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) setSnapshot((current) => ({ ...current, memory })); }} onExtract={() => aiStudio.extractMemory("")} onStatus={(message) => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) setStatus(message); }} />}
+            {tab === "memory" && <LazyCampaignMemoryPanel key={`memory:${campaignId}:${currentUserId}`} campaignId={campaignId} campaignUpdatedAt={selectedCampaign?.updatedAt ?? ""} facts={snapshot.memory as AiMemoryFact[]} visibleFacts={aiResults.memory} canCreate={hasPermission("ai.proposeChanges")} canReview={hasPermission("ai.applyChanges")} onFactsChange={(memory) => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) setSnapshot((current) => ({ ...current, memory })); }} onExtract={() => aiStudio.extractMemory("")} onStatus={(message) => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) setStatus(message); }} />}
             {tab === "search" && <CampaignSearchPanel key={`search:${campaignId}:${currentUserId}`} campaignId={campaignId} worlds={worlds} revision={snapshot.eventSequence + "/" + searchChanges} storageKey={`otte:campaign-search:${campaignId}:${currentUserId}`} onOpenResult={openCampaignSearchResult} />}
             {tab === "chat" && chatElement}
             {tab === "combat" && <CombatPanel dndSeat={activeSystemId === "dnd-5e-srd" ? deviceSeat : undefined} onShowRewardActor={selectActor} campaignId={campaignId} currentUserId={currentUserId} sceneId={selectedScene?.id} combat={activeCombat} recentCombats={recentEndedCombats} auditLogs={snapshot.combatAudit} actors={snapshot.actors} tokens={selectedSceneTokens} portraits={roster.portraits} onFocusCombatant={(combatant) => selectSingleToken(combatant.tokenId)} onStart={openCombatSetup} onPlanEncounter={planSystemEncounter} onNext={(combat) => advanceCombatTurn(combat, 1)} onPrevious={(combat) => advanceCombatTurn(combat, -1)} onEnd={endCombat} onAwardPartyXp={awardPartyXp} onAwardPartyGold={awardPartyGold} onRecordLoot={recordCombatLoot} canAwardRewards={hasPermission("combat.manage") && hasPermission("actor.update")} onUpdateCombatant={updateCombatant} onConfirmAction={confirmCombatAction} onRejectAction={rejectCombatAction} onDefendAction={defendCombatAction} onCombatUpdated={(combat) => setSnapshot((current) => ({ ...current, combats: current.combats.map((candidate) => candidate.id === combat.id ? combat : candidate) }))} onRefresh={async () => { await refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }); }} onStatus={setStatus} onRulesMutationApplied={setLastDndRulesUndo} onTypedDamageApplied={applyTypedDamageResult} onEndConcentration={endConcentration} onAdjustVitals={adjustCombatVitals} onAddCombatant={addCombatantToActiveCombat} onRemoveCombatant={removeCombatantFromActiveCombat} onSpendLegendaryAction={spendLegendaryAction} onPilot={setMonsterPilot} canManage={hasPermission("combat.manage")} canManageEffects={hasPermission("combat.manage") && hasPermission("actor.update")} canPreviewEffects={hasPermission("actor.readPrivate")} canAdjustVitals={hasPermission("combat.manage") && hasPermission("actor.update")} vitalsDisabledReason={hasPermission("combat.manage") ? "Requires actor.update permission" : "Requires combat.manage permission"} canManageRoster={hasPermission("combat.manage")} rosterDisabledReason="Requires combat.manage permission" canManageLegendaryActions={hasPermission("combat.manage") && hasPermission("actor.update")} legendaryActionsDisabledReason={hasPermission("combat.manage") ? "Requires actor.update permission" : "Requires combat.manage permission"} />}
@@ -3981,7 +3993,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
           codexAuth={aiAgentCodexAuth}
           referenceAsset={selectedAiAgentReferenceAsset}
           referenceUploadStatus={aiAgentReferenceUploadStatus}
-          proposals={snapshot.proposals}
+          proposals={aiResults.proposals}
           hiddenProposalIds={aiAgentHiddenProposalIds}
           canApply={hasPermission("ai.applyChanges")}
           approvalMode={aiAgentApprovalMode}

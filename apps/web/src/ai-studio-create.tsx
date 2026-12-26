@@ -38,7 +38,11 @@ export function AiStudioCreate(props: AiStudioCreateProps) {
   const busy = (task: AiStudioTask) => studio.runs.some((run) => run.task === task && run.status === "running");
   const blocked = (task: AiStudioTask) => !props.ready || !props.can[task] || busy(task);
   const label = (task: AiStudioTask, idle: string) => busy(task) ? t("Working…") : idle;
-  const outcome = props.autoApprove && props.canApply ? t("The result goes straight onto your table. You can undo it.") : t("You check the result before anything changes.");
+  const automatic = props.autoApprove && props.canApply;
+  const outcome = !automatic ? t("You check the result before anything changes.")
+    : draft.task === "memory" ? t("Facts are saved automatically. You can manage them in Memory.")
+    : draft.task === "encounter" || draft.task === "recap" ? t("Changes apply automatically. You can manage saved facts separately in Memory.")
+    : props.canRevert ? t("The result goes straight onto your table. You can undo it.") : t("The result goes straight onto your table.");
   const selectedToken = props.selectedToken;
   const tokenArt = (tokens: Token[]) => void studio.paintTokens({ prompt: draft.token.trim(), sceneName: scene?.name, tokens });
 

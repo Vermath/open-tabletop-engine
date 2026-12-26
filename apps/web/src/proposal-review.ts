@@ -1,4 +1,5 @@
-import type { Proposal, ProposalChange } from "@open-tabletop/core";
+import { aiMemoryFactStatus, type Proposal, type ProposalChange } from "@open-tabletop/core";
+import type { AiStudioRun } from "./use-ai-studio.js";
 import type { Snapshot } from "./api.js";
 
 export type ProposalReviewStep = "approve" | "apply";
@@ -33,6 +34,26 @@ export function proposalQueueAction(proposal: Pick<Proposal, "status">): Proposa
   if (proposal.status === "applied") return "revert";
   if (proposal.status === "pending" || proposal.status === "approved") return "review";
   return "readonly";
+}
+
+/** The draft and its art are one job. While auto-apply is running, don't offer
+ * a competing manual decision. Stopped or failed jobs immediately fall back to
+ * the saved status, and completed changes remain available in history. */
+export function aiResultsForReview(
+  snapshot: Pick<Snapshot, "proposals" | "memory">,
+  runs: Pick<AiStudioRun, "status" | "autoApprove" | "proposalIds" | "memoryIds">[],
+  activeAutoThreadId?: string,
+) {
+  const running = runs.filter((run) => run.autoApprove && run.status === "running");
+  if (!running.length && !activeAutoThreadId) return snapshot;
+  const proposals = snapshot.proposals.filter((proposal) => {
+    if (proposalQueueAction(proposal) !== "review") return true;
+    if (activeAutoThreadId && proposal.createdByType === "ai" && proposal.sourceId === activeAutoThreadId) return false;
+    return !running.some((run) => run.proposalIds.includes(proposal.id));
+  });
+  const memory = snapshot.memory.filter((fact) =>
+    aiMemoryFactStatus(fact) !== "candidate" || !running.some((run) => run.memoryIds.includes(fact.id)));
+  return { proposals, memory };
 }
 
 export function setProposalHidden(hiddenProposalIds: ReadonlySet<string>, proposalId: string, hidden: boolean): Set<string> {
