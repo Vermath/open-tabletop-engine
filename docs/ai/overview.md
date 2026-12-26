@@ -30,7 +30,7 @@ AI MVP endpoints also include:
 - `POST /api/v1/ai/memory/{factId}/reject`
 - `GET /api/v1/campaigns/{campaignId}/ai/tool-calls`
 
-Memory extracted by AI starts as a candidate. Only approved facts are supplied back to providers as canonical campaign memory; rejected or retconned facts remain auditable but are excluded from provider context. The Campaign Memory workspace exposes candidate review, confidence and source details, editing, approval, rejection, retconning, and deletion through these same APIs.
+AI memory starts as a candidate. Auto-approve can approve eligible facts during the same request. Providers receive only approved facts as canonical campaign memory. Rejected or retconned facts remain in the audit history. The Campaign Memory workspace exposes candidate review, confidence and source details, editing, approval, rejection, retconning, and deletion through these same APIs.
 
 Provider packages include the local echo provider and `@open-tabletop/codex-app-server-provider`, which defines the Codex App Server JSON-RPC transport bridge, maps Codex events into OpenTabletop AI provider events, and consumes Codex `imageGeneration` items for map and token asset generation.
 
@@ -85,9 +85,11 @@ The AI can play every creature no person plays. See [AI monsters](../api/dnd-gm-
 
 ### Auto-approve
 
-The Studio routes take `approvalMode: "auto"`. The result is applied at once when the caller has `ai.applyChanges`, and memory it produces is approved. Otherwise, or when the draft can't be applied, it waits for review. Every applied draft can be undone.
+Turn on **Auto-approve** in AI Studio to apply eligible changes from both Studio and AI Agent without a second approval. The Studio API accepts `approvalMode: "auto"`. The server checks `ai.applyChanges` and the permissions for each change. Manual drafts and changes that still need a decision appear under **Review → Waiting for you**. If approval succeeded but applying a draft failed, choose **Apply** to finish it.
 
-Activity keeps completed changes available for inspection. Once work has taken effect, signing in again does not resubmit the prompt. Deliberately running a partially completed prompt again uses manual approval to avoid repeating a change. Retrying one failed step can still apply its new result if the original author chose automatic approval and still allows it. Combat commands need a live turn and cannot be replayed from the failed-step list.
+To inspect a completed change, open **AI Studio → Review → Applied**. Choose **All** to include rejected and undone changes. You can use **Undo** if you have permission, the server saved the information needed to reverse the change, and later edits do not conflict.
+
+Signing back in after a change takes effect does not resubmit the prompt. In **Activity and privacy**, **Run again** repeats the whole request and uses manual approval if any changes already took effect. **Try again** retries just the failed step. It can apply a new result automatically if the original author chose Auto, still has it enabled and still has permission. Combat commands require a live turn and cannot be retried here.
 
 Image generation uses Codex app-server only. `OTTE_AI_IMAGE_PROVIDER` may be left unset when `OTTE_AI_PROVIDER=codex-app-server`, or explicitly set to `codex-app-server`; API-key providers and `local-svg` placeholders are not runtime options. `OTTE_CODEX_IMAGE_MODEL` can override the image-generation turn model, otherwise `OTTE_CODEX_MODEL` or the Codex default is used. The app-server schema exposes generated images as `imageGeneration` items with base64 `result` bytes, an optional revised prompt, and an optional Codex `savedPath`; this app consumes those bytes directly and stores a raster asset. The browser can call `POST /api/v1/campaigns/{campaignId}/ai/generate-map-asset` and `POST /api/v1/campaigns/{campaignId}/ai/generate-token-asset`; Codex providers can call the matching tools in an AI thread. Both paths execute the same permission-checked tool handlers. Generated asset bytes are written to configured asset storage immediately. In manual mode, the asset record and scene/token attachment remain pending proposal changes until a permitted user applies them; in governed automatic mode, eligible changes apply during the turn through the same permission, validation, revision, audit, and recovery path. If Codex app-server is unavailable, lacks image-generation capability, or returns no image result, the tool fails visibly rather than substituting an SVG fallback.
 

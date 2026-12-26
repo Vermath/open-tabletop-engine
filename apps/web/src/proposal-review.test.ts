@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Proposal } from "@open-tabletop/core";
 import type { Snapshot } from "./api.js";
-import { AgentProposalDecisions, aiResultsForReview, applyProposalChangesToSnapshot, proposalChangesExternalLore, proposalQueueAction, proposalReviewActionLabel, proposalReviewSteps, recordProposalDecision, setProposalHidden, visibleAiAgentProposals } from "./proposal-review.js";
+import { AgentProposalDecisions, aiResultsForReview, applyProposalChangesToSnapshot, proposalApplicationState, proposalChangesExternalLore, proposalQueueAction, proposalReviewActionLabel, proposalReviewSteps, recordProposalDecision, setProposalHidden, visibleAiAgentProposals } from "./proposal-review.js";
 
 describe("proposal review helpers", () => {
   it("approves pending proposals before applying them", () => {
@@ -159,6 +159,55 @@ describe("proposal review helpers", () => {
       const snapshot = snapshotFixture({ proposals });
       expect(recordProposalDecision(snapshot, approved)).toBe(snapshot);
     }
+  });
+
+  it("does not recreate a scene when a second GM undoes the proposal before the apply response arrives", () => {
+    const applied = proposalFixture({
+      status: "applied",
+      changesJson: [{ entity: "scene", action: "create", data: { id: "bridge", name: "Bridge" } }]
+    });
+    for (const current of [
+      { ...applied, status: "reverted" as const, updatedAt: "2026-05-24T03:00:01.000Z" },
+      { ...applied, status: "reverted" as const },
+      { ...applied, updatedAt: "2026-05-24T03:00:02.000Z" }
+    ]) {
+      const snapshot = snapshotFixture({ proposals: [current] });
+      expect(proposalApplicationState(snapshot, applied)).toBe(current.status === "reverted" ? "reverted" : "superseded");
+      expect(applyProposalChangesToSnapshot(snapshot, applied)).toBe(snapshot);
+    }
+  });
+
+  it("does not replay the same application over a later edit or deletion", () => {
+    const applied = proposalFixture({
+      status: "applied",
+      changesJson: [
+        { entity: "scene", action: "update", id: "bridge", data: { name: "Bridge" } },
+        { entity: "token", action: "create", data: { id: "guard" } }
+      ]
+    });
+    const scene = { id: "bridge", name: "New name" } as Snapshot["scenes"][number];
+    const snapshot = snapshotFixture({ proposals: [applied], scenes: [scene] });
+    expect(proposalApplicationState(snapshot, applied)).toBe("current");
+    expect(applyProposalChangesToSnapshot(snapshot, applied)).toBe(snapshot);
+  });
+
+  it("records a fresh application without overwriting newer records delivered separately", () => {
+    const applied = proposalFixture({
+      status: "applied",
+      changesJson: [
+        { entity: "token", action: "update", id: "moved", data: { x: 10 } },
+        { entity: "token", action: "delete", id: "replaced", data: {} },
+        { entity: "token", action: "update", id: "other", data: { x: 30 } }
+      ]
+    });
+    const tokens = ["moved", "replaced", "other"].map((id) => ({
+      id, x: 20, updatedAt: id === "other" ? "2026-05-24T02:00:00.000Z" : "2026-05-24T03:00:01.000Z"
+    })) as Snapshot["tokens"];
+    const snapshot = snapshotFixture({ proposals: [proposalFixture({ status: "approved" })], tokens });
+    expect(proposalApplicationState(snapshot, applied)).toBe("new");
+    const next = applyProposalChangesToSnapshot(snapshot, applied);
+    expect(next.proposals).toEqual([applied]);
+    expect(next.tokens).toEqual([tokens[0], tokens[1], { ...tokens[2], x: 30, updatedAt: applied.updatedAt }]);
   });
 
   it("applies returned proposal changes into the local snapshot", () => {

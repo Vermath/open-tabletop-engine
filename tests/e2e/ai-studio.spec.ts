@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { selectInspectorPanel } from "./inspector-navigation.js";
 import { expect, test, type Page } from "@playwright/test";
 import { expectCurrentCampaign, prepareTableSeat, tableApi, tableSeat, temporaryCampaign } from "./table-seats.js";
 
@@ -230,12 +231,25 @@ test("an automatic encounter waits for artwork without asking for a second decis
   }
 });
 
+const mutationHeaders = () => ({ "idempotency-key": randomUUID() });
+
+async function inviteSecondGm(owner: Page, member: Page, campaignUrl: string) {
+  await prepareTableSeat(member, "player");
+  const invite = await owner.request.post(campaignUrl + "/invites", { headers: mutationHeaders(), data: { email: "player@example.test", role: "gm" } });
+  await expect(invite).toBeOK();
+  const invitation = await invite.json();
+  const accepted = await member.request.post(tableApi + "/invites/accept", {
+    headers: mutationHeaders(), data: { token: invitation.token, expectedUpdatedAt: invitation.invite.updatedAt },
+  });
+  await expect(accepted).toBeOK();
+  return (await accepted.json()).membership as { id: string; updatedAt: string };
+}
+
 test("live approval permission changes keep only the assistant GM's new draft waiting for the owner", async ({ browser, page: owner }) => {
   test.setTimeout(90_000);
   const name = "Live approval " + randomUUID().slice(0, 8);
   const campaign = await temporaryCampaign(owner, name, "dnd-5e-srd");
   const member = await browser.newPage();
-  const headers = () => ({ "idempotency-key": randomUUID() });
   const decisions: string[] = [];
   let turns = 0;
   async function openReview(page: Page) {
@@ -255,15 +269,7 @@ test("live approval permission changes keep only the assistant GM's new draft wa
   }
 
   try {
-    await prepareTableSeat(member, "player");
-    const invite = await owner.request.post(campaign.url + "/invites", { headers: headers(), data: { email: "player@example.test", role: "gm" } });
-    await expect(invite).toBeOK();
-    const invitation = await invite.json();
-    const accepted = await member.request.post(tableApi + "/invites/accept", {
-      headers: headers(), data: { token: invitation.token, expectedUpdatedAt: invitation.invite.updatedAt },
-    });
-    await expect(accepted).toBeOK();
-    let seat = (await accepted.json()).membership as { id: string; updatedAt: string };
+    let seat = await inviteSecondGm(owner, member, campaign.url);
 
     const { review, results } = await openReview(member);
     const toggle = member.getByRole("switch", { name: /^Auto-approve/ });
@@ -274,7 +280,7 @@ test("live approval permission changes keep only the assistant GM's new draft wa
     async function changeRole(role: "assistant_gm" | "gm") {
       await expect(member.locator(".session-pulse")).toHaveAttribute("data-connection-state", "connected");
       const updated = await owner.request.patch(campaign.url + "/members/" + seat.id, {
-        headers: headers(), data: { role, expectedUpdatedAt: seat.updatedAt },
+        headers: mutationHeaders(), data: { role, expectedUpdatedAt: seat.updatedAt },
       });
       await expect(updated).toBeOK();
       seat = await updated.json();
@@ -468,6 +474,76 @@ test("retrying an approved draft after a failed apply sends only the missing ste
     await expect(panel.locator(".ai-agent-proposal-row")).toHaveCount(0);
     expect(writes).toEqual(["approve", "apply", "apply"]);
   } finally {
+    await campaign.remove();
+  }
+});
+
+test("a late Agent apply receipt cannot restore a proposal another GM has undone", async ({ page, browser }) => {
+  test.setTimeout(60_000);
+  const name = "Late apply " + randomUUID().slice(0, 8);
+  const campaign = await temporaryCampaign(page, name, "dnd-5e-srd");
+  const other = await browser.newPage();
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  try {
+    await inviteSecondGm(page, other, campaign.url);
+
+    const { panel, decision } = await manualAgentDraft(page, campaign.live, name);
+    await expect(page.locator(".session-pulse")).toHaveAttribute("data-connection-state", "connected");
+    const writes: string[] = [];
+    await page.route(/\/proposals\/[^/]+\/(approve|apply|reject|revert)$/, async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      writes.push(path);
+      if (!path.endsWith("/apply")) return route.continue();
+      // Commit normally and let both GMs receive live updates. Only the receipt is delayed.
+      const response = await route.fetch();
+      await expect(response).toBeOK();
+      await held;
+      await route.fulfill({ response });
+    });
+    await decision.click();
+    await panel.getByRole("button", { name: "Close AI Agent" }).click();
+    await page.getByRole("button", { name: "AI Studio", exact: true }).click();
+    await page.getByRole("navigation", { name: "AI Studio pages" }).getByRole("button", { name: /^Review\b/ }).click();
+    const results = page.getByRole("region", { name: "AI results" });
+    await results.getByRole("button", { name: "All 1", exact: true }).click();
+    const card = results.getByRole("article");
+    await expect(card.getByRole("button", { name: "Undo", exact: true })).toBeVisible({ timeout: 12_000 });
+
+    const proposals = await other.request.get(campaign.url + "/proposals");
+    await expect(proposals).toBeOK();
+    const [applied] = await proposals.json();
+    expect(applied.status).toBe("applied");
+    const path = "/api/v1/proposals/" + applied.id;
+    const undo = await other.request.post(tableApi + "/proposals/" + applied.id + "/revert", {
+      headers: mutationHeaders(), data: { expectedUpdatedAt: applied.updatedAt },
+    });
+    await expect(undo).toBeOK();
+    await expect(card).toContainText("Undone", { timeout: 12_000 });
+
+    // A failed subsequent read must not allow the older receipt to win.
+    await page.route("**/api/v1/campaigns/" + campaign.id + "/snapshot*", (route) =>
+      route.fulfill({ status: 503, json: { message: "Snapshot temporarily unavailable" } })
+    );
+    await page.getByRole("button", { name: "AI Agent", exact: true }).click();
+    await expect(panel).toContainText("Approving and applying proposal");
+    const receipt = page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith(path + "/apply"));
+    release();
+    expect(await (await receipt).json()).toMatchObject({ id: applied.id, status: "applied" });
+    await expect(panel).not.toContainText("Approving and applying proposal");
+    await expect(card).toContainText("Undone");
+    await expect(card.getByRole("button", { name: /Undo|Use this|Reject/ })).toHaveCount(0);
+    await expect(panel).toContainText("Proposal changes reverted");
+    await expect(panel.locator(".ai-agent-proposal-row")).toHaveCount(0);
+    await panel.getByRole("button", { name: "Close AI Agent" }).click();
+    await page.getByRole("button", { name: "Prep", exact: true }).click();
+    await selectInspectorPanel(page, "Journal");
+    await expect(page.getByText("New journal record", { exact: true })).toBeVisible();
+    await expect(page.getByRole("article", { name: /Journal .*Codex Loopback Prep/ })).toHaveCount(0);
+    expect(writes).toEqual([path + "/approve", path + "/apply"]);
+  } finally {
+    release();
+    await other.close();
     await campaign.remove();
   }
 });

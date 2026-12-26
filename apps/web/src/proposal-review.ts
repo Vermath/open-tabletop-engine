@@ -106,7 +106,18 @@ export function recordProposalDecision(snapshot: Snapshot, decision: Proposal): 
   return { ...snapshot, proposals: snapshot.proposals.map((item) => item === previous ? decision : item) };
 }
 
+/** A matching realtime application still permits scene navigation. An undo wins
+ * even if it was recorded in the same millisecond as the application. */
+export function proposalApplicationState(snapshot: Pick<Snapshot, "proposals">, applied: Proposal) {
+  const known = snapshot.proposals.find((item) => item.id === applied.id);
+  if (!known) return "new";
+  if (known.status === "reverted") return "reverted";
+  if (known.campaignId !== applied.campaignId || known.status === "rejected" || known.updatedAt > applied.updatedAt) return "superseded";
+  return known.status === "applied" && known.updatedAt === applied.updatedAt ? "current" : "new";
+}
+
 export function applyProposalChangesToSnapshot(snapshot: Snapshot, proposal: Proposal): Snapshot {
+  if (proposalApplicationState(snapshot, proposal) !== "new") return snapshot;
   return proposal.changesJson.reduce(
     (current, change) => applyProposalChangeToSnapshot(current, change, proposal.updatedAt),
     { ...snapshot, proposals: upsertProposal(snapshot.proposals, proposal) }
@@ -174,6 +185,7 @@ function applyRecordChange<T extends { id?: string; updatedAt?: string }>(record
     if (created.id && records.some((record) => record.id === created.id)) return records;
     return [...records, created];
   }
-  if (change.action === "delete") return records.filter((record) => record.id !== change.id);
-  return records.map((record) => (record.id === change.id ? ({ ...record, ...change.data, updatedAt } as T) : record));
+  const canChange = (record: T) => record.id === change.id && (!record.updatedAt || record.updatedAt <= updatedAt);
+  if (change.action === "delete") return records.filter((record) => !canChange(record));
+  return records.map((record) => (canChange(record) ? ({ ...record, ...change.data, updatedAt } as T) : record));
 }

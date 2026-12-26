@@ -70,7 +70,7 @@ import { useSetupWizard } from "./setup-wizard-state.js";
 import { DesktopHost } from "./desktop-host.js";
 import { useDiceReveal } from "./use-dice-reveal.js";
 import { useTableOutbox } from "./use-table-outbox.js";
-import { type AgentProposalDecision, AgentProposalDecisions, aiResultsForReview, applyProposalChangesToSnapshot, proposalChangesExternalLore, proposalReviewActionLabel, proposalReviewSteps, recordProposalDecision, setProposalHidden, visibleAiAgentProposals } from "./proposal-review.js";
+import { type AgentProposalDecision, AgentProposalDecisions, aiResultsForReview, applyProposalChangesToSnapshot, proposalApplicationState, proposalChangesExternalLore, proposalReviewActionLabel, proposalReviewSteps, recordProposalDecision, setProposalHidden, visibleAiAgentProposals } from "./proposal-review.js";
 import { realtimeConnectionIdentity, realtimeUiLabel } from "./realtime-connection.js";
 import { useLiveConnection } from "./use-live-connection.js";
 import { createSnapshotRequests } from "./snapshot-requests.js";
@@ -2504,6 +2504,13 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       idempotencyKey: sharedMutationIdempotencyKey(`proposal:apply:${proposal.id}`, expectedUpdatedAt, applyPayload)
     });
     if (!current()) return undefined;
+    const receipt = proposalApplicationState(snapshotRef.current, applied);
+    if (receipt === "reverted" || receipt === "superseded") {
+      const message = receipt === "reverted" ? t("Proposal changes reverted") : t("No work was repeated.");
+      if (decision?.inChat()) setAiAgentStatus(message);
+      if (!decision) setStatus(message);
+      return undefined;
+    }
     setSnapshot((current) => applyProposalChangesToSnapshot(current, applied));
     if (proposalChangesExternalLore(applied)) setLoreReloadVersion((version) => version + 1);
     const appliedSceneId = sceneIdToOpenAfterProposalApply(applied) ?? sceneIdToOpen;
@@ -2576,9 +2583,9 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       if (!workspaceRequestIsCurrent(request.campaignId, request.userId)) return;
       hideAiAgentProposal(proposal.id);
       try {
-        await approveAndApply(proposal);
+        const result = await approveAndApply(proposal);
         if (!workspaceRequestIsCurrent(request.campaignId, request.userId)) return;
-        appliedCount += 1;
+        if (result) appliedCount += 1;
       } catch (error) {
         if (!workspaceRequestIsCurrent(request.campaignId, request.userId)) return;
         failedCount += 1;
@@ -3233,7 +3240,11 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       tokensWithoutArt={selectedSceneTokensNeedingArt}
       selectToken={selectSingleToken}
       party={partyActors}
-      openScene={(id) => { if (selectWorkspaceMode(canUsePrepWorkspace ? "prep" : "live") && selectScene(id, "all")) showScene(); }}
+      openScene={(id) => {
+        // Another GM can undo the encounter while Studio is still applying its artwork.
+        if (!snapshotRef.current.scenes.some((scene) => scene.id === id)) return;
+        if (selectWorkspaceMode(canUsePrepWorkspace ? "prep" : "live") && selectScene(id, "all")) showScene();
+      }}
       replayAiThread={replayAiThread}
       retryAiToolCall={retryAiToolCall}
       proposals={aiResults.proposals}
