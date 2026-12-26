@@ -122,3 +122,42 @@ for (const viewport of [{ width: 1366, height: 810 }, { width: 1024, height: 768
     expect(errors).toEqual([]);
   });
 }
+
+test("compact landscape keeps the sentry miss and both ward actions in view", async ({ page }) => {
+  await page.setViewportSize({ width: 568, height: 320 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Play the adventure" }).click();
+  const guide = page.getByRole("region", { name: "Ember key adventure" });
+  const live = guide.locator('[aria-live="polite"][aria-atomic="true"]');
+  const nativeRandom = await page.evaluateHandle(() => Math.random);
+  async function roll(hero: RegExp, hit: boolean) {
+    try {
+      await page.evaluate(success => { Math.random = () => success ? 0.99 : 0; }, hit);
+      await guide.getByRole("button", { name: hero }).click();
+    } finally {
+      await page.evaluate(original => { Math.random = original; }, nativeRandom);
+    }
+  }
+
+  await roll(/Mira · Pick/, true);
+  await guide.getByRole("button", { name: "Move Mira" }).click();
+  await roll(/Valen · Distract/, false);
+  const cost = "You slip past, but the sentry hears you. One more miss seals the vault.";
+  await expect(live).toContainText(cost);
+  const move = guide.getByRole("button", { name: "Move Valen" });
+  await expect(move).toBeInViewport({ ratio: .98 });
+  await move.click();
+  await expect(live).toContainText("Misses 1/2");
+  await expect(live).toContainText(cost + " Switch heroes to lower the target by 3.");
+  for (const viewport of [{ width: 568, height: 320 }, { width: 640, height: 360 }]) {
+    await page.setViewportSize(viewport);
+    await expect(live).toBeInViewport({ ratio: .98 });
+    await expect(guide.getByRole("button", { name: /Valen · Break the ward/ })).toBeInViewport({ ratio: .98 });
+    await expect(guide.getByRole("button", { name: /Mira · Disarm/ })).toBeInViewport({ ratio: .98 });
+    await expect(page.locator(".vault-objective span")).toBeInViewport({ ratio: .98 });
+  }
+  await roll(/Mira · Disarm/, true);
+  await nativeRandom.dispose();
+  await expect(live).toContainText("Ember key recovered");
+});
