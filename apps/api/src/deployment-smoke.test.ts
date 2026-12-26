@@ -141,9 +141,12 @@ describe("deployment smoke", () => {
     expect(lockfile).toContain("overrides:\n  '@babel/core': 7.29.6");
     expect(lockfile).toContain("tsx>esbuild: 0.28.1");
     const workspace = readWorkspaceFile("pnpm-workspace.yaml");
+    // Desktop ships NSIS. Don't grant an install
+    // script to its unused installer or silently pull its tooling back in.
+    expect(lockfile).not.toContain("electron-winstaller@");
+    expect(workspace).not.toContain("electron-winstaller: true");
     for (const dependency of [
       "electron",
-      "electron-winstaller",
       "esbuild",
       "sharp",
       "workerd",
