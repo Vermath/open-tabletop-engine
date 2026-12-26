@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type RefCallback } from "react";
 
 export const exitCleanupMs = 140;
 
@@ -25,25 +25,38 @@ export function useInterfacePresence(open: boolean) {
   return { mounted: open || keepMounted, closing: !open };
 }
 
-export function useLeavingInterfaceItems<T extends { id: number }>(items: readonly T[]): readonly T[] {
+/** Complete an exit when its actual fade finishes, is cancelled (e.g. by
+ * reduced motion), or is absent. A detached ref cannot update its stack. */
+function watchExit(complete: () => void): RefCallback<HTMLElement> {
+  return (node) => {
+    if (!node) return;
+    let attached = true;
+    const fade = node.getAnimations().find((animation) => animation instanceof CSSAnimation && animation.animationName === "interface-exit");
+    const finish = () => { if (attached) complete(); };
+    void Promise.resolve(fade?.finished).then(finish, finish);
+    return () => { attached = false; };
+  };
+}
+
+interface InterfaceItem<T> {
+  item: T;
+  exitRef?: RefCallback<HTMLElement>;
+}
+
+export function useInterfaceItems<T extends { id: number }>(items: readonly T[]): readonly InterfaceItem<T>[] {
   const previous = useRef(items);
-  const [leaving, setLeaving] = useState<T[]>([]);
-  const timers = useRef(new Map<number, number>());
+  const [leaving, setLeaving] = useState<InterfaceItem<T>[]>([]);
   useLayoutEffect(() => {
     const removed = previous.current.filter(({ id }) => !items.some((item) => item.id === id));
     previous.current = items;
     if (removed.length === 0 || interfaceMotionReduced()) return;
-    setLeaving((current) => [...current, ...removed]);
-    for (const item of removed) {
-      timers.current.set(item.id, window.setTimeout(() => {
-        setLeaving((current) => current.filter(({ id }) => id !== item.id));
-        timers.current.delete(item.id);
-      }, exitCleanupMs));
-    }
+    // Keep the same ref while siblings render or resize. A fixed cleanup
+    // timer can fire independently of the render that mounted this exit.
+    const exits = removed.map((item) => ({
+      item,
+      exitRef: watchExit(() => setLeaving((current) => current.filter((entry) => entry.item.id !== item.id))),
+    }));
+    setLeaving((current) => [...current, ...exits]);
   }, [items]);
-  useLayoutEffect(() => {
-    const pending = timers.current;
-    return () => { for (const timer of pending.values()) window.clearTimeout(timer); };
-  }, []);
-  return leaving;
+  return [...items.map((item) => ({ item })), ...leaving];
 }

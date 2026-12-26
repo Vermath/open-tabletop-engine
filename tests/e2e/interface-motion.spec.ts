@@ -1,8 +1,31 @@
 import { expect, test } from "@playwright/test";
-import { expectEmberTable } from "./table-seats.js";
+import { expectEmberTable, tableSeat } from "./table-seats.js";
 
 // Even a redundant video override moves this file to a separate worker group.
 if (process.env.OTTE_RECORD_MOTION === "1") test.use({ video: "on" });
+
+test("a dismissed toast stays inert through a resize and clears when its fade is cancelled", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await tableSeat(page, "gm", "/#/c/camp_demo/live/actor/act_missing_toast");
+  const toast = page.locator(".toast").filter({ hasText: "This link is unavailable" });
+  await expect(toast).toBeVisible();
+  await page.addStyleTag({ content: ".toast.interface-exiting { animation-play-state: paused !important; }" });
+  await page.clock.install();
+  await toast.getByRole("button", { name: "Dismiss notification" }).click();
+  await expect(toast).toHaveJSProperty("inert", true);
+  const handle = page.getByRole("separator", { name: "Resize inspector" });
+  const initial = Number(await handle.getAttribute("aria-valuenow"));
+  await handle.press("ArrowLeft");
+  await expect(handle).toHaveAttribute("aria-valuenow", String(initial + 16));
+  // A paused CSS animation can outlast a fixed cleanup timer.
+  await page.clock.fastForward(250);
+  await expect(toast).toHaveJSProperty("inert", true);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(toast).toHaveCount(0);
+  const errors = (await page.consoleMessages()).map((message) => message.text());
+  expect(errors.filter((text) => text.includes("Cannot update a component"))).toEqual([]);
+});
 
 test("an outgoing tab and floating panel fade without retaining interactive controls", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });

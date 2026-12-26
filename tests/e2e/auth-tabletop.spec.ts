@@ -4345,6 +4345,11 @@ test("closing Encounter Builder retries the same atomic monster placement", asyn
 
 test("player can accept an invite from a private browser session", async ({ browser, page }) => {
   test.setTimeout(120_000);
+  const renderWarnings: string[] = [];
+  const watchRenderWarnings = (seat: Page) => seat.on("console", (message) => {
+    if (message.text().includes("Cannot update a component")) renderWarnings.push(message.text());
+  });
+  watchRenderWarnings(page);
   await page.goto("/");
   await page.getByRole("button", { name: "Explore demo" }).click();
   await expectEmberTable(page);
@@ -4390,6 +4395,7 @@ test("player can accept an invite from a private browser session", async ({ brow
   const origin = new URL(page.url()).origin;
   const privateContext = await browser.newContext();
   const privatePage = await privateContext.newPage();
+  watchRenderWarnings(privatePage);
   const createdTokenIds: string[] = [];
   try {
     await privatePage.goto(`${origin}/join?invite=${encodeURIComponent(inviteToken)}`);
@@ -4478,6 +4484,7 @@ test("player can accept an invite from a private browser session", async ({ brow
     }
     await privateContext.close().catch(() => undefined);
   }
+  expect(renderWarnings).toEqual([]);
 });
 
 test("quick scene creation stays draft and dirty scene edits block navigation", async ({ page }) => {
