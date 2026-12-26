@@ -1828,6 +1828,7 @@ export const es: Readonly<Record<string, string>> = {
   "This request is no longer in recent rolls.": "Esta solicitud ya no está en las tiradas recientes.",
   "Open in Handouts": "Abrir en Materiales",
   "Manage saved audience": "Gestionar el público guardado",
+  "Check your scene permissions and save or discard any map edits before showing this scene.": "Comprueba tus permisos y guarda o descarta los cambios del mapa antes de mostrar esta escena.",
   "Session desk": "Mesa de sesión",
   "Session user": "Usuario de la sesión",
   "Sessions": "Sesiones",

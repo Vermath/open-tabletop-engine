@@ -164,6 +164,8 @@ function StepAction({ step, tools, session, sent, onSent }: {
       {showHandout && <ShowHandout key={handout.updatedAt} tools={tools} handout={handout} onClose={() => setShowHandout(false)} onSent={onSent} />}
     </>}
     {step.kind === "rewards" && <Rewards tools={tools} session={session} />}
+    {scene && scene.id === tools.sceneId && !scene.active && !tools.onActivate &&
+      <small>{t("Check your scene permissions and save or discard any map edits before showing this scene.")}</small>}
     {((step.kind === "scene" && !scene) || (step.kind === "encounter" && !encounter) || (step.kind === "handout" && !handout)
       || (step.kind === "roll" && !tools.canRequestRoll)) && <small>{t("Action unavailable. Check the link and permissions in the full plan.")}</small>}
     {notes && (notes === session.notes ? <small>{t("Added to notes")}</small>

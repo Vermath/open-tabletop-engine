@@ -4,7 +4,7 @@ import type { CampaignMemberInfo } from "./api.js";
 import { validSessionPlan } from "./session-plan-draft.js";
 import {
   agendaLines, canConvertAgenda, changeStepAction, currentStep, notesWithClue, pinStep, plannedRoll, playableSteps,
-  resumeSession, runKey, stepReceiptId, validPosition, type RollStep, type SessionRun, type Step,
+  resumeSession, runKey, splitAgendaLine, stepReceiptId, validPosition, type RollStep, type SessionRun, type Step,
 } from "./session-run.js";
 
 const timestamps = { createdAt: "2026-06-01T00:00:00Z", updatedAt: "2026-06-02T00:00:00Z" };
@@ -37,6 +37,9 @@ describe("running a live session", () => {
     const long = "a".repeat(runStepLimits.title + runStepLimits.note);
     expect(canConvertAgenda(agendaLines(long))).toBe(true);
     expect(canConvertAgenda([long + "!"])).toBe(false);
+    const boundary = "a".repeat(runStepLimits.title - 1);
+    expect(splitAgendaLine(boundary + "🏰")).toEqual({ title: boundary, note: "🏰" });
+    expect(canConvertAgenda([boundary + "🏰" + "n".repeat(runStepLimits.note - 1)])).toBe(false);
     expect(playableSteps({ ...session, agenda: long + "!" })[0]?.title).toBe(long + "!");
     expect(canConvertAgenda(Array<string>(runStepLimits.count + 1).fill("One"))).toBe(false);
     expect(canConvertAgenda(agendaLines("\r\n   "))).toBe(false);

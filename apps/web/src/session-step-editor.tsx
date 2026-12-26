@@ -5,7 +5,7 @@ import { useRef, useState } from "react";
 import { browserUuid } from "./browser-uuid.js";
 import { t } from "./i18n.js";
 import { PartyRollFields, usePartyRollRoster } from "./party-roll-composer.js";
-import { agendaLines, canConvertAgenda, changeStepAction, plannedRoll, stepActions, type RollStep, type Step } from "./session-run.js";
+import { agendaLines, canConvertAgenda, changeStepAction, plannedRoll, splitAgendaLine, stepActions, type RollStep, type Step } from "./session-run.js";
 import "./party-roll-panel.css";
 import "./session-run.css";
 
@@ -61,7 +61,7 @@ export function SessionStepEditor(props: EditorProps) {
   const toggle = (id: string) => { setEditing(id); setRemoving(""); };
   function add(lines: string[]) {
     const next = lines.map((line) => ({
-      id: browserUuid(), kind: "note" as const, title: line.slice(0, limits.title), note: line.slice(limits.title),
+      id: browserUuid(), kind: "note" as const, ...splitAgendaLine(line),
     }));
     onChange([...steps, ...next]);
     toggle(next[0]!.id);

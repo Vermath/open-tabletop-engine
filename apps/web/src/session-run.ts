@@ -34,9 +34,15 @@ export function agendaLines(agenda: string) {
   return agenda.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
 }
 
+/** Keep a supplementary character together if it lands on the title boundary. */
+export function splitAgendaLine(line: string) {
+  const title = line.slice(0, runStepLimits.title).replace(/[\uD800-\uDBFF]$/, "");
+  return { title, note: line.slice(title.length) };
+}
+
 export function canConvertAgenda(lines: string[]) {
   return !!lines.length && lines.length <= runStepLimits.count &&
-    lines.every((line) => line.length <= runStepLimits.title + runStepLimits.note);
+    lines.every((line) => splitAgendaLine(line).note.length <= runStepLimits.note);
 }
 
 /** Old plans can be run immediately. Never write the derived steps back on a read. */

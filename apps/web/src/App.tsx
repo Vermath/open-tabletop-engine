@@ -3733,7 +3733,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                 canRequestRoll: canManagePartyRolls, dnd: activeSystemId === "dnd-5e-srd",
                 onRun: runSession, onChange: setSessionRun,
                 onScene: (id) => { if (selectScene(id, "all")) showScene(); },
-                onActivate: !sceneEditDirty && hasPermission("scene.update") && hasPermission("scene.activate") ? activateSelectedScene : undefined,
+                onActivate: !sceneSwitchTarget && !sceneEditDirty && hasPermission("scene.update") && hasPermission("scene.activate") ? activateSelectedScene : undefined,
                 onEncounter: (id) => openSavedEncounter(id, true),
                 onCombat: () => selectInspectorTab("combat"), onCharacters: () => selectInspectorTab("actors"), onShowActor: selectActor,
                 onHandout: (id) => { if (selectWorkspaceMode("prep")) { selectHandout(id); selectInspectorTab("handouts"); } },
