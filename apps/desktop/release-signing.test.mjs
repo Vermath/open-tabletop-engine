@@ -45,6 +45,13 @@ it.each([
   expect(config.win.target).toEqual(["nsis"]);
   expect(config.mac.target).toEqual(["dmg"]);
   expect(JSON.stringify(config)).not.toMatch(/fixture-(password|secret)|test\.p(8|12)|owner@example/);
+  if (env.OTTE_DESKTOP_RELEASE_TARGET === "windows") {
+    const { expandMacro } = builder("app-builder-lib/out/util/macroExpander.js");
+    const app = { sanitizedProductName: config.productName, version: "1.2.3" };
+    expect(expandMacro(config.nsis.artifactName, "x64", app, { ext: "exe" })).toBe("OpenTabletop-Setup-1.2.3-x64.exe");
+  } else {
+    expect(config.nsis?.artifactName).toBeUndefined();
+  }
   if (env.AZURE_CLIENT_ID) {
     expect(config.win.signtoolOptions).toBeUndefined();
     expect(config.win.azureSignOptions).toEqual({

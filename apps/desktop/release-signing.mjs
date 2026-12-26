@@ -24,6 +24,8 @@ export function signingConfiguration(env) {
   if (has("CSC_KEY_PASSWORD") && !certificate) throw new Error("CSC_KEY_PASSWORD requires CSC_LINK.");
 
   if (target === "windows") {
+    // Keep the published asset name identical to the one in SHA256SUMS.
+    const nsis = { artifactName: "${productName}-Setup-${version}-${arch}.${ext}" };
     if (azure.some(has)) {
       if (certificate) throw new Error("Choose either Azure Trusted Signing or a Windows certificate.");
       complete(azure);
@@ -34,6 +36,7 @@ export function signingConfiguration(env) {
       }
       return {
         forceCodeSigning: true,
+        nsis,
         win: { azureSignOptions: {
           publisherName, endpoint,
           codeSigningAccountName: env.AZURE_TRUSTED_SIGNING_ACCOUNT_NAME,
@@ -42,7 +45,7 @@ export function signingConfiguration(env) {
       };
     }
     if (required && !certificate) throw new Error("Windows signing is required.");
-    return { win: signtool, forceCodeSigning: certificate };
+    return { win: signtool, nsis, forceCodeSigning: certificate };
   }
 
   if (target !== "macos") throw new Error("Unknown desktop release target.");
