@@ -1,8 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
+import type { DndCustomContentResult } from "../../packages/api-client/src/index.js";
 import { temporaryChat } from "./chat-fixture.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { expectCurrentCampaign, tableRoute } from "./table-seats.js";
+
+function gate() {
+  let reached = false;
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  return { hold() { reached = true; return pending; }, reached: () => reached, release };
+}
 
 test("a GM builds a homebrew hero whose player can use the authored feature", async ({ page: gm, browser }) => {
   test.setTimeout(120_000);
@@ -143,6 +151,7 @@ test("a GM saves a book in one campaign, turns it on in another and brings it up
   const title = "Library " + randomUUID().slice(0, 8);
   const home = await temporaryChat(gm, title);
   const away = await temporaryChat(gm, title + " away");
+  const apply = gate(), refresh = gate();
   const open = async (campaign: typeof home, name: string) => {
     await gm.goto(campaign.live);
     await expectCurrentCampaign(gm, name);
@@ -176,27 +185,102 @@ test("a GM saves a book in one campaign, turns it on in another and brings it up
     await expect(entries.getByRole("listitem")).toHaveCount(2);
 
     // Change the spell here, keep it in the book, then update the first table.
-    await entries.getByRole("listitem").filter({ hasText: "River stone" }).getByRole("button", { name: "Edit" }).click();
-    await form.getByRole("textbox", { name: "Damage formula" }).fill("5d6");
-    await form.getByRole("button", { name: "Preview", exact: true }).click();
-    await form.getByRole("button", { name: "Save reviewed update" }).click();
-    await expect(book).toContainText("1 changed here");
-    await book.getByRole("button", { name: "Save changes to book" }).click();
-    await expect(book).not.toContainText("changed here");
-    await open(home, title);
-    await book.getByRole("button", { name: "Update", exact: true }).click();
-    await expect(book.getByRole("button", { name: "Update", exact: true })).toHaveCount(0);
-    await entries.getByRole("listitem").filter({ hasText: "River stone" }).getByRole("button", { name: "Edit" }).click();
-    await expect(form.getByRole("textbox", { name: "Damage formula" })).toHaveValue("5d6");
+    const spell = entries.getByRole("listitem").filter({ hasText: "River stone" });
+    const edit = spell.getByRole("button", { name: "Edit" });
+    const damage = form.getByRole("textbox", { name: "Damage formula" });
+    const preview = form.getByRole("button", { name: "Preview", exact: true });
+    const save = form.getByRole("button", { name: "Save reviewed update" });
+    const update = book.getByRole("button", { name: "Update", exact: true });
+    const changeSpell = async (formula: string) => {
+      await edit.click();
+      await damage.fill(formula);
+      await preview.click();
+      await save.click();
+      await expect(book).toContainText("1 changed here");
+      await book.getByRole("button", { name: "Save changes to book" }).click();
+      await expect(book).not.toContainText("changed here");
+      await open(home, title);
+      await expect(edit).toBeEnabled();
+    };
+    await changeSpell("5d6");
+
+    // Hold the write and the refreshed entries independently. The book's
+    // button changes to Updating before either request has completed.
+    const content = home.url + "/dnd/custom-content";
+    await gm.route("**/api/v1/campaigns/" + home.id + "/dnd/rulebooks/*/campaign", async route => {
+      await apply.hold();
+      await route.continue();
+    }, { times: 1 });
+    await gm.route(tableRoute(content), async route => {
+      const response = await route.fetch();
+      await refresh.hold();
+      await route.fulfill({ response });
+    }, { times: 1 });
+    await update.click();
+    await expect.poll(apply.reached).toBe(true);
+    await expect(book.getByRole("button", { name: "Updating…" })).toBeVisible();
+    await expect(edit).toBeDisabled();
+    await expect(spell.getByRole("button", { name: "Delete" })).toBeDisabled();
+    apply.release();
+    await expect.poll(refresh.reached).toBe(true);
+    await expect(builder.getByText("Loading campaign custom content…")).toBeVisible();
+    await expect(edit).toBeDisabled();
+    refresh.release();
+    await expect(edit).toBeEnabled();
+    await expect(update).toHaveCount(0);
+    await edit.click();
+    await expect(damage).toHaveValue("5d6");
+
+    // An existing review must survive a failed reload as unsaved fields
+    // without giving those fields permission to replace the newer revision.
+    await open(away, title + " away");
+    await changeSpell("7d6");
+    const currentSpell = async () => {
+      const response = await gm.request.get(content);
+      await expect(response).toBeOK();
+      return (await response.json() as DndCustomContentResult[]).find(row => row.item.name === "River stone")!;
+    };
+    const before = await currentSpell();
+    await edit.click();
+    await expect(damage).toHaveValue("5d6");
+    await damage.fill("9d6");
+    await preview.click();
+    await expect(save).toBeEnabled();
+    await gm.route(tableRoute(content), route => route.fulfill({ status: 503, json: { message: "Entries unavailable" } }), { times: 1 });
+    await update.click();
+    const retry = builder.getByRole("button", { name: "Retry", exact: true });
+    await expect(retry).toBeVisible();
+    await expect(edit).toBeDisabled();
+    await expect(save).toBeDisabled();
+    await retry.click();
+    await expect(edit).toBeEnabled();
+    await expect(form.getByRole("alert")).toContainText("This entry changed");
+    await expect(damage).toHaveValue("9d6");
+    await expect(preview).toBeDisabled();
+    await expect(save).toBeDisabled();
+    const stale = await gm.request.patch(content + "/" + before.item.id, {
+      headers: { "idempotency-key": randomUUID() }, data: { ...before.draft, expectedUpdatedAt: before.item.updatedAt },
+    });
+    expect(stale.status()).toBe(409);
+    expect((await currentSpell()).draft.data.damageFormula).toBe("7d6");
+    await form.getByRole("button", { name: "Discard edits and load latest version" }).click();
+    await expect(damage).toHaveValue("7d6");
+    await expect(save).toBeDisabled();
+    await preview.click();
+    await expect(save).toBeEnabled();
 
     await book.getByRole("button", { name: "Turn off" }).click();
     await book.getByRole("group", { name: "Confirm for " + title }).getByRole("button", { name: "Turn off" }).click();
     await expect(book).toContainText("Off in this campaign");
     await expect(entries).toHaveCount(0);
+    await expect(form.getByRole("alert")).toContainText("This entry is no longer in the campaign");
+    await expect(save).toBeDisabled();
     await book.getByRole("button", { name: "Delete" }).click();
     await book.getByRole("button", { name: "Delete book" }).click();
     await expect(book).toHaveCount(0);
   } finally {
+    apply.release();
+    refresh.release();
     await home.remove();
     await away.remove();
   }

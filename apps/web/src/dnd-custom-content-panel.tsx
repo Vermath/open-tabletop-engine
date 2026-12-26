@@ -62,6 +62,12 @@ interface Review extends PreviewResponse {
 /** A whole book can hold hundreds of entries. */
 const listLimit = 20;
 
+type ContentEdit = { itemId: string; input: CustomInput; updatedAt: string; dirty: boolean };
+
+function savedEdit({ item, draft }: DndCustomContentRecord): ContentEdit {
+  return { itemId: item.id, input: draft, updatedAt: item.updatedAt, dirty: false };
+}
+
 export function DndCustomContentPanel(props: DndCustomContentPanelProps) {
   const draftKey = builderDraftKey("dnd-custom-content", props.campaignId, props.seat);
   return <CustomContentEditor key={draftKey ?? props.campaignId} {...props} draftKey={draftKey} />;
@@ -71,13 +77,14 @@ function CustomContentEditor({ campaignId, campaignUpdatedAt, onMutation, onStat
   const headingId = useId();
   const [search, setSearch] = useState("");
   const [booksVersion, setBooksVersion] = useState(0);
+  const [pendingBook, setPendingBook] = useState("");
   const [records, setRecords] = useState<DndCustomContentRecord[]>([]);
   const [loadState, setLoadState] = useState<"loading" | "ready" | "error">("loading");
   const [loadError, setLoadError] = useState("");
   const [reloadVersion, setReloadVersion] = useState(0);
   const [baseline, setBaseline] = useState(() => blankCustomInput("monster"));
   const [newDraft, setNewDraft, device] = useDeviceDraft(draftKey, baseline, validCustomInput, storedCustomInput);
-  const [editing, setEditing] = useState<{ itemId: string; input: CustomInput; updatedAt: string }>();
+  const [editing, setEditing] = useState<ContentEdit>();
   const [workshopOpen, setWorkshopOpen] = useState(false);
   const [discardTo, setDiscardTo] = useState<DndCustomContentKind>();
   const replacement = discardTo && blankCustomInput(discardTo);
@@ -93,14 +100,27 @@ function CustomContentEditor({ campaignId, campaignUpdatedAt, onMutation, onStat
     return () => { active.current = false; };
   }, []);
 
-  useEffect(() => {
-    const controller = new AbortController();
+  function reloadEntries(): void {
+    // Keep the editor locked between a book write and the effect fetching its entries.
     setLoadState("loading");
     setLoadError("");
+    setConfirmDeleteId("");
+    setReloadVersion((version) => version + 1);
+  }
+
+  useEffect(() => {
+    const controller = new AbortController();
     void apiGet<DndCustomContentRecord[]>(customContentPath(campaignId), { signal: controller.signal })
       .then((result) => {
         if (controller.signal.aborted) return;
         setRecords(result);
+        // Untouched forms follow the saved entry. Keep unsaved fields bound to
+        // their original revision so an update can never silently overwrite it.
+        setEditing((current) => {
+          if (!current || current.dirty) return current;
+          const latest = result.find((record) => record.item.id === current.itemId);
+          return latest && latest.item.updatedAt !== current.updatedAt ? savedEdit(latest) : current;
+        });
         setLoadState("ready");
       })
       .catch((error: unknown) => {
@@ -116,13 +136,17 @@ function CustomContentEditor({ campaignId, campaignUpdatedAt, onMutation, onStat
   const shown = matches.slice(0, listLimit);
   const draft = editing?.input ?? newDraft;
   const editingItemId = editing?.itemId;
+  const saved = editing && records.find((record) => record.item.id === editing.itemId);
+  const staleEdit = !!editing && editing.updatedAt !== saved?.item.updatedAt;
+  const entriesReady = loadState === "ready" && !pendingBook;
+  const busy = !entriesReady || !!pending;
   const hasNewWork = newDraft !== baseline;
   const example = !editing && !hasNewWork && homebrewExample(draft.kind);
   const expectedUpdatedAt = editing?.updatedAt ?? campaignUpdatedAt;
   const canBuild = seat && workshop && characterWorkshopAllowed(seat);
   const { origin, notice } = useHomebrewOrigins(campaignId, !!seat?.permissions.includes("actor.read") &&
     ((!!canBuild && workshopOpen) || ["class", "subclass", "feat", "background", "spell"].includes(draft.kind)));
-  const preview = review?.input === draft && review.expectedUpdatedAt === expectedUpdatedAt ? review : undefined;
+  const preview = entriesReady && !staleEdit && review?.input === draft && review.expectedUpdatedAt === expectedUpdatedAt ? review : undefined;
 
   function clearReview(): void {
     changes.current++;
@@ -133,7 +157,7 @@ function CustomContentEditor({ campaignId, campaignUpdatedAt, onMutation, onStat
   }
 
   function replaceDraft(next: CustomInput): void {
-    if (editing) setEditing({ ...editing, input: next });
+    if (editing) setEditing({ ...editing, input: next, dirty: true });
     else setNewDraft(next);
     clearReview();
   }
@@ -147,7 +171,7 @@ function CustomContentEditor({ campaignId, campaignUpdatedAt, onMutation, onStat
   }
 
   function editRecord(record: DndCustomContentRecord): void {
-    setEditing({ itemId: record.item.id, input: record.draft, updatedAt: record.item.updatedAt });
+    setEditing(savedEdit(record));
     clearReview();
   }
 
@@ -170,6 +194,7 @@ function CustomContentEditor({ campaignId, campaignUpdatedAt, onMutation, onStat
   }
 
   async function validatePreview(): Promise<void> {
+    if (busy || staleEdit) return;
     clearReview();
     const submitted = changes.current;
     const prepared = prepareCustomContent(draft);
@@ -195,6 +220,7 @@ function CustomContentEditor({ campaignId, campaignUpdatedAt, onMutation, onStat
   }
 
   async function saveReviewed(): Promise<void> {
+    if (busy || staleEdit) return;
     if (!preview) {
       setIssues([{ path: "preview", code: "required", message: "Preview the current fields before saving." }]);
       return;
@@ -272,20 +298,21 @@ function CustomContentEditor({ campaignId, campaignUpdatedAt, onMutation, onStat
       {notice}
       {canBuild && workshop && seat && <DndHomebrewGrant
         campaignId={campaignId} campaignUpdatedAt={campaignUpdatedAt} records={records} origin={origin}
-        seat={seat} tools={workshop} ready={loadState === "ready"} onStatus={onStatus}
+        seat={seat} tools={workshop} ready={entriesReady} onStatus={onStatus}
         open={workshopOpen} setOpen={setWorkshopOpen}
-        reload={() => { setReloadVersion((version) => version + 1); workshop.refresh(); }}
+        reload={() => { reloadEntries(); workshop.refresh(); }}
       />}
       {loadState === "loading" && <p role="status">Loading campaign custom content…</p>}
       {loadState === "error" && (
         <div className="inline-error" role="alert">
           <p>{loadError}</p>
-          <button className="ghost-button" type="button" onClick={() => setReloadVersion((value) => value + 1)}>Retry</button>
+          <button className="ghost-button" type="button" onClick={reloadEntries}>Retry</button>
         </div>
       )}
       {loadState !== "error" && <DndRulebooks key={booksVersion} campaignId={campaignId} records={records} onStatus={onStatus}
         aiSignIn={seat?.permissions.includes("ai.proposeChanges") ? aiSignIn : undefined}
-        reload={() => setReloadVersion((version) => version + 1)} onCampaign={(updatedAt) => onMutation({ campaignUpdatedAt: updatedAt })} />}
+        pending={pendingBook} setPending={setPendingBook} disabled={busy}
+        reload={reloadEntries} onCampaign={(updatedAt) => onMutation({ campaignUpdatedAt: updatedAt })} />}
       {loadState === "ready" && records.length === 0 && <p className="empty-state compact">No D&amp;D custom content yet.</p>}
       {records.length > listLimit && <label className="compact-field"><span>Find an entry</span>
         <input type="search" value={search} placeholder={"Search " + records.length + " entries"} onChange={({ target }) => setSearch(target.value)} /></label>}
@@ -300,8 +327,8 @@ function CustomContentEditor({ campaignId, campaignUpdatedAt, onMutation, onStat
                 {record.book && <p>{record.book.name}{record.book.edited && " · changed here"}</p>}
               </div>
               <div className="row-actions">
-                <button className="ghost-button small" type="button" onClick={() => editRecord(record)} disabled={Boolean(pending) || immutableVariant} title={immutableVariant ? "Create another variant from this campaign monster in the Monster workshop." : undefined}>{immutableVariant ? "Variant snapshot" : "Edit"}</button>
-                <button className={confirmDeleteId === record.item.id ? "danger-button small" : "ghost-button small"} type="button" onClick={() => void deleteRecord(record)} disabled={Boolean(pending)}>
+                <button className="ghost-button small" type="button" onClick={() => editRecord(record)} disabled={busy || immutableVariant} title={immutableVariant ? "Create another variant from this campaign monster in the Monster workshop." : undefined}>{immutableVariant ? "Variant snapshot" : "Edit"}</button>
+                <button className={confirmDeleteId === record.item.id ? "danger-button small" : "ghost-button small"} type="button" onClick={() => void deleteRecord(record)} disabled={busy}>
                   {confirmDeleteId === record.item.id ? "Confirm delete" : "Delete"}
                 </button>
               </div>
@@ -366,7 +393,14 @@ function CustomContentEditor({ campaignId, campaignUpdatedAt, onMutation, onStat
 
         <TextAreaField label="Manual adjudication notes" value={text(draft.data.manualAdjudication)} onChange={(value) => setData("manualAdjudication", value)} rows={3} />
 
-        {review && !preview && <small role="alert">Campaign content changed. Preview the current fields again before saving.</small>}
+        {staleEdit && <div className="inline-error" role="alert">
+          <p>{saved
+            ? "This entry changed. Copy any edits you want to keep before loading the latest version and previewing again."
+            : "This entry is no longer in the campaign. Copy any edits you want to keep before leaving this form."}</p>
+          {saved && !isDndMonsterVariantRecord(saved) &&
+            <button className="ghost-button small" type="button" disabled={busy} onClick={() => editRecord(saved)}>Discard edits and load latest version</button>}
+        </div>}
+        {entriesReady && !staleEdit && review && !preview && <small role="alert">Campaign content changed. Preview the current fields again before saving.</small>}
         {(!review || preview) && issues.length > 0 && (
           <div className="inline-error" role="alert">
             <strong>Review these fields</strong>
@@ -385,8 +419,8 @@ function CustomContentEditor({ campaignId, campaignUpdatedAt, onMutation, onStat
         )}
 
         <div className="row-actions">
-          <button className="ghost-button" type="submit" disabled={Boolean(pending)}>{pending === "preview" ? "Previewing…" : "Preview"}</button>
-          <button className="primary-button" type="button" onClick={() => void saveReviewed()} disabled={Boolean(pending) || !preview}>
+          <button className="ghost-button" type="submit" disabled={busy || staleEdit}>{pending === "preview" ? "Previewing…" : "Preview"}</button>
+          <button className="primary-button" type="button" onClick={() => void saveReviewed()} disabled={busy || !preview}>
             {pending === "save" ? "Saving…" : editingItemId ? "Save reviewed update" : "Create reviewed content"}
           </button>
         </div>
