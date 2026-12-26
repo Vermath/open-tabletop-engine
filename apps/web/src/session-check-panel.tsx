@@ -3,8 +3,9 @@ import { ArrowUpRight, Check, CircleAlert, ClipboardCheck, Eye, FileImage, Map, 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { apiCheckMapAsset, type CampaignSessionInfo } from "./api.js";
+import { t } from "./i18n.js";
 import { SessionCheckBoard } from "./session-check-board.js";
-import { checkResources, checkScenes, checkSeats, checkSessionLinks, type CheckFinding, type CheckSeat } from "./session-check.js";
+import { checkResources, checkScenes, checkSeats, checkSessionLinks, planLinks, type CheckFinding, type CheckSeat } from "./session-check.js";
 import { checkRevision, useSessionChecks } from "./session-check-previews.js";
 import type { CheckTarget, SessionCheckContext } from "./session-check-navigation.js";
 import { serverTime } from "./table-tools-state.js";
@@ -20,6 +21,23 @@ interface PanelProps {
 }
 
 type Actions = { open(target?: CheckTarget): void; unsaved: boolean };
+
+function linkCounts(links: ReturnType<typeof planLinks>) {
+  const { scene, encounter, handout } = links;
+  const counts = [
+    scene.size === 1 ? t("1 linked map") : t("{0} linked maps", scene.size),
+    encounter.size === 1 ? t("1 linked encounter") : t("{0} linked encounters", encounter.size),
+  ];
+  if (handout.size) counts.push(handout.size === 1 ? t("1 linked handout") : t("{0} linked handouts", handout.size));
+  return counts.join(" · ");
+}
+
+function ReviewStatus({ total, pending }: { total: number; pending?: boolean }) {
+  return <strong data-review={!!total || undefined}>
+    {total ? <><CircleAlert size={15} aria-hidden="true" />{t("{0} to review", total)}</> :
+      pending ? "Checking seats…" : <><Check size={15} aria-hidden="true" />{t("No issues found")}</>}
+  </strong>;
+}
 
 function Findings({ rows, open, unsaved }: Actions & { rows: CheckFinding[] }) {
   if (!rows.length) return null;
@@ -69,11 +87,11 @@ function useFileChecks(files: MapAsset[]) {
   return { checked, issues, busy, error, verify };
 }
 
-function SceneReview({ scene, seats, context, session, preferredUserId, onSelect, ...actions }: Actions & {
+function SceneReview({ scene, seats, context, plan, preferredUserId, onSelect, ...actions }: Actions & {
   scene: Scene;
   seats: CheckSeat[];
   context: SessionCheckContext;
-  session?: CampaignSessionInfo;
+  plan?: { counts: string; findings: CheckFinding[] };
   preferredUserId: string;
   onSelect(userId: string): void;
 }) {
@@ -81,10 +99,9 @@ function SceneReview({ scene, seats, context, session, preferredUserId, onSelect
   const { select, userId, reports, report, board } = useSessionChecks(scene, seats, context.viewerId, preferredUserId);
   const current = seats.find((row) => row.member.userId === userId);
   const detail = useRef<HTMLElement>(null);
-  const plan = checkSessionLinks(source, scene.campaignId, session);
   const media = checkResources(source, scene, source.tableTools ? serverTime(source.tableTools) : Date.now());
   const files = useFileChecks(media.managed);
-  const issues = [...media.findings, ...plan, ...files.issues];
+  const issues = [...media.findings, ...(plan?.findings ?? []), ...files.issues];
   const total = [...reports.values()].reduce((sum, item) => sum + (item.result?.findings.length ?? 1), issues.length);
   const result = report?.result;
   const auth = current?.member;
@@ -94,10 +111,7 @@ function SceneReview({ scene, seats, context, session, preferredUserId, onSelect
     <div className="session-check-summary" role="status">
       <span><Users size={15} aria-hidden="true" />{online} of {seats.length} online</span>
       {reports.size < seats.length && <span>Checked {reports.size} of {seats.length}</span>}
-      <strong data-review={!!total || undefined}>
-        {total ? <><CircleAlert size={15} aria-hidden="true" />{total} to review</> :
-          reports.size < seats.length ? "Checking seats…" : <><Check size={15} aria-hidden="true" />No issues found</>}
-      </strong>
+      <ReviewStatus total={total} pending={reports.size < seats.length} />
     </div>
     {current && auth ? <div className="session-check-layout">
       <section aria-label="Players and observers" className="session-check-seats">
@@ -154,8 +168,7 @@ function SceneReview({ scene, seats, context, session, preferredUserId, onSelect
         <div>
           <h3><FileImage size={16} aria-hidden="true" /> Map files and links</h3>
           <p>{media.references} media {media.references === 1 ? "reference" : "references"}
-            {!!session && " · " + session.sceneIds.length + (session.sceneIds.length === 1 ? " linked map" : " linked maps")
-              + " · " + session.encounterIds.length + (session.encounterIds.length === 1 ? " linked encounter" : " linked encounters")}</p>
+            {plan && " · " + plan.counts}</p>
           {!!media.managed.length && <small role="status">Tested {files.checked} of {media.managed.length} managed files</small>}
         </div>
         {files.checked < media.managed.length && <button type="button" className="ghost-button" disabled={files.busy} onClick={() => void files.verify()}>
@@ -168,16 +181,18 @@ function SceneReview({ scene, seats, context, session, preferredUserId, onSelect
   </>;
 }
 
-export function SessionCheckPanel({ campaignId, context, session, preferredSceneId, unsaved, onClose }: PanelProps) {
+export function SessionCheckPanel({ campaignId, context, session: selected, preferredSceneId, unsaved, onClose }: PanelProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [selection, setSelection] = useState("");
   const [userId, setUserId] = useState("");
   const [run, setRun] = useState(0);
   const [error, setError] = useState("");
+  const session = selected?.campaignId === campaignId ? selected : undefined;
   const scenes = checkScenes(context.source, campaignId, preferredSceneId, session);
   const scene = scenes.find((scene) => scene.id === selection) ?? scenes[0];
   const seats = scene ? checkSeats(context.source, scene) : [];
-  const links = new Set(session?.sceneIds);
+  const links = session && planLinks(session);
+  const plan = links && { counts: linkCounts(links), findings: checkSessionLinks(context.source, campaignId, session) };
   useLayoutEffect(() => {
     const element = dialog.current;
     const trigger = document.activeElement;
@@ -207,7 +222,7 @@ export function SessionCheckPanel({ campaignId, context, session, preferredScene
           <label><span>{session ? "Session " + session.number + " · Map to check" : "Map to check"}</span>
             <select aria-label="Map to check" value={scene.id} onChange={(event) => { setSelection(event.target.value); setError(""); }}>
               {scenes.map((row) => <option key={row.id} value={row.id}>
-                {row.name}{row.active ? " · Live" : ""}{links.has(row.id) ? " · Linked" : ""}
+                {row.name}{row.active ? " · Live" : ""}{links?.scene.has(row.id) ? " · Linked" : ""}
               </option>)}
             </select>
           </label>
@@ -219,8 +234,19 @@ export function SessionCheckPanel({ campaignId, context, session, preferredScene
           : "Previewing this map as active. Players stay on the live map."}</p>
         {unsaved && <p>Checking the saved plan. Save your draft before opening other tools.</p>}
         <SceneReview key={checkRevision(context, scene, seats) + ":" + run} scene={scene} context={context} seats={seats}
-          preferredUserId={userId} onSelect={setUserId} session={session} open={open} unsaved={unsaved} />
-      </> : <p>Choose a scene in Manage to preview player seats.</p>}
+          preferredUserId={userId} onSelect={setUserId} plan={plan} open={open} unsaved={unsaved} />
+      </> : <>
+        <p>Choose a scene in Manage to preview player seats.</p>
+        {plan && <section className="session-check-resources" aria-label={t("Check links")}>
+          <h3>{t("Check links")}</h3>
+          {unsaved && <p>Checking the saved plan. Save your draft before opening other tools.</p>}
+          <div className="session-check-summary" role="status">
+            <span>{plan.counts}</span>
+            <ReviewStatus total={plan.findings.length} />
+          </div>
+          <Findings rows={plan.findings} open={open} unsaved={unsaved} />
+        </section>}
+      </>}
     </div>
     {error && <p className="session-check-error" role="alert">{error}</p>}
     <footer>

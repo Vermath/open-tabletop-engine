@@ -1,7 +1,7 @@
 import type { PermissionName, TokenLayer } from "@open-tabletop/core";
 import { getSessionTransportEpoch, type Snapshot } from "./api.js";
 
-export type SessionCheckSource = Pick<Snapshot, "actors" | "assets" | "tokens" | "presences" | "members" | "scenes" | "encounters" | "tableTools">;
+export type SessionCheckSource = Pick<Snapshot, "actors" | "assets" | "tokens" | "presences" | "members" | "scenes" | "encounters" | "handouts" | "tableTools">;
 
 export type CheckTarget =
   | { kind: "people" }

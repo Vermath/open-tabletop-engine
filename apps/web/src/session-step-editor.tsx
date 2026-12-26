@@ -100,6 +100,7 @@ export function SessionStepEditor(props: EditorProps) {
             {(step.kind === "handout" || step.kind === "scene" || step.kind === "encounter") && <TargetField step={step} update={update}
               options={(step.kind === "handout" ? (props.handouts ?? []).map((row) => ({ ...row, name: row.title }))
                 : step.kind === "scene" ? props.scenes : props.encounters).filter((row) => row.campaignId === props.campaignId)} />}
+            {step.kind === "encounter" && <small>{t("If you use Linked encounters, select this encounter there too so its battles count in the recap.")}</small>}
             <label>{t("Recap line (optional)")}<input value={step.recapNote ?? ""} maxLength={limits.recapNote}
               onChange={(event) => update({ ...step, recapNote: event.target.value })} /></label>
             <small>{t("Only this line can be added to session notes during play.")}</small>
