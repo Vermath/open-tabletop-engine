@@ -65,15 +65,22 @@ test("the install manifest is valid and the offline cache never contains private
   const cdp = await context.newCDPSession(page);
   const { installabilityErrors } = await cdp.send("Page.getInstallabilityErrors");
   expect(installabilityErrors).toEqual([]);
-  const files = await page.evaluate(async () => {
+  const { files, notices } = await page.evaluate(async () => {
     const names = (await caches.keys()).filter(key => key.startsWith("otte-offline-shell:"));
     const cache = await caches.open(names[0]!);
-    return (await cache.keys()).map(request => new URL(request.url).pathname);
+    const files = (await cache.keys()).map(request => {
+      const url = new URL(request.url);
+      return url.origin === location.origin && !url.search ? url.pathname : request.url;
+    });
+    const notices = await (await cache.match("/assets/THIRD_PARTY_NOTICES.txt"))?.text();
+    return { files, notices };
   });
+  expect(notices).toContain("OpenTabletop bundled fonts, dice and demo artwork");
+  expect(notices).toEqual(await (await page.request.get("/assets/THIRD_PARTY_NOTICES.txt")).text());
   expect(files).toContain("/offline.html");
   expect(files).toContain("/tabletop-512.png");
   expect(files.some(file => file.endsWith(".woff2"))).toBe(true);
-  expect(files.filter(file => !/^\/(?:assets\/[\w.-]+\.(?:js|css|woff2)|tabletop-\d+.png|tabletop.webmanifest|favicon.svg|offline.html)$/.test(file))).toEqual([]);
+  expect(files.filter(file => !/^\/(?:assets\/(?:[\w.-]+\.(?:js|css|woff2)|THIRD_PARTY_NOTICES\.txt)|tabletop-\d+\.png|tabletop\.webmanifest|favicon\.svg|offline\.html)$/.test(file))).toEqual([]);
   await page.getByRole("button", { name: "Remove copy" }).click();
   await expect(page.getByText(/Removed the copy/)).toBeVisible();
   await context.setOffline(true);

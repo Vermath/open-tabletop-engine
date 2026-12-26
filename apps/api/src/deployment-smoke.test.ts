@@ -26,6 +26,8 @@ describe("deployment smoke", () => {
         expect(inputs.some(pattern => posix.matchesGlob("$TURBO_ROOT$/" + file, pattern)), task + " " + file).toBe(true);
       }
     }
+    // The web tests import SDK sources directly, independent of the built package.
+    expect(tasks.test.inputs.some((pattern: string) => posix.matchesGlob("$TURBO_ROOT$/packages/system-sdk/src/index.ts", pattern))).toBe(true);
     const shared = Object.keys(dependencies).filter(name => name.startsWith("@open-tabletop/"));
     const sources = shared.map(name => name.replace("@open-tabletop/", "packages/") + "/src/index.ts");
     for (const file of [...directInputs, ...sources]) {
