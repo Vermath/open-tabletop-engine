@@ -156,9 +156,13 @@ test("a player keeps larger type local with sync enabled and can reach the contr
   expect(await page.locator(".text-size-preference").evaluate(area => area.scrollWidth <= area.clientWidth)).toBe(true);
   await capture(page, info, "phone-account-largest");
   await closeAccount(page);
-  const rail = page.locator(".workspace-mode-switcher button:visible, .rail-tools-toggle, .rail > .rail-utility");
-  await expect(rail).toHaveCount(6);
-  await expect.poll(() => rail.evaluateAll(controls => controls.flatMap(control => {
+  // The active sheet's full-screen control lives beside its tab. All six
+  // destinations must remain reachable with the largest text at 320px.
+  const sheet = page.getByRole("button", { name: "Sheet · full screen", exact: true });
+  await expect(sheet).toHaveCount(1);
+  const controls = page.locator(".workspace-mode-switcher button:visible, .rail-tools-toggle, .rail > .rail-utility").or(sheet);
+  await expect(controls).toHaveCount(6);
+  await expect.poll(() => controls.evaluateAll(buttons => buttons.flatMap(control => {
     const box = control.getBoundingClientRect();
     const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
     return box.width < 44 || box.height < 44 || box.left < 0 || box.right > innerWidth || !hit || !control.contains(hit)
@@ -168,6 +172,12 @@ test("a player keeps larger type local with sync enabled and can reach the contr
   await expectReadablePhoneName(page);
   await capture(page, info, "phone-largest");
   await expectWholeRollLabels(page);
+  await sheet.press("Enter");
+  const split = page.getByRole("button", { name: "Split view with Sheet", exact: true });
+  await expect(split).toBeInViewport({ ratio: 1 });
+  await expectWholeRollLabels(page);
+  await split.press("Enter");
+  await expect(sheet).toBeInViewport({ ratio: 1 });
   const tokenPositions = await boardCoordinates(page);
   for (const width of [360, 390, 412]) {
     await page.setViewportSize({ width, height: 740 });
