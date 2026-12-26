@@ -1,9 +1,29 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTableSignals } from "./table-signals.js";
 
 const signal = { kind: "reaction", reaction: "cheer" } as const;
 const envelope = { channel: "table.signal", campaignId: "camp", id: "id", userId: "somebody", displayName: "Luz", signal };
 describe("one-shot controls", () => {
+  beforeEach(() => {
+    const values = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+      removeItem: (key: string) => values.delete(key),
+    });
+  });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it("remembers mute per player and still works when device storage is unavailable", () => {
+    createTableSignals("camp", "user", vi.fn()).mute(true);
+    expect(createTableSignals("camp", "user", vi.fn()).state().muted).toBe(true);
+    expect(createTableSignals("camp", "other", vi.fn()).state().muted).toBe(false);
+    vi.stubGlobal("localStorage", undefined);
+    const temporary = createTableSignals("camp", "user", vi.fn());
+    temporary.mute(true);
+    expect(temporary.state().muted).toBe(true);
+  });
+
   it("delivers only echoed marks and clears them on mute without queuing a resend", () => {
     const table = createTableSignals("camp", "user", vi.fn());
     const listener = vi.fn();
