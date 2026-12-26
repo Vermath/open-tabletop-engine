@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 import type { DndCustomContentResult } from "../../packages/api-client/src/index.js";
 import { temporaryChat } from "./chat-fixture.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
-import { expectCurrentCampaign, tableRoute } from "./table-seats.js";
+import { expectCurrentCampaign, tableApi, tableRoute } from "./table-seats.js";
 
 function gate() {
   let reached = false;
@@ -142,6 +142,98 @@ test("a GM builds an ability that spends a resource and a feature that builds it
     await expect(form.getByRole("textbox", { name: "Resource 1 name" })).toHaveValue("Fury");
     await expect(feature.locator("summary", { hasText: "Works by itself" })).toContainText("Costs 2 fury");
   } finally {
+    await campaign.remove();
+  }
+});
+
+test("typing through a homebrew save keeps the next edit without overwriting another GM's changes", async ({ page: gm, request: other }) => {
+  const title = "Spell revisions " + randomUUID().slice(0, 8);
+  const campaign = await temporaryChat(gm, title);
+  const headers = () => ({ "idempotency-key": randomUUID() });
+  const receipt = gate();
+  try {
+    // The request fixture has its own cookie jar, separate from the GM's page.
+    await expect(await other.post(tableApi + "/auth/login", { data: { email: "player@example.test" } })).toBeOK();
+    const invitation = await gm.request.post(campaign.url + "/invites", {
+      headers: headers(), data: { email: "player@example.test", role: "gm" },
+    });
+    await expect(invitation).toBeOK();
+    const { token, invite } = await invitation.json();
+    const joined = await other.post(tableApi + "/invites/accept", {
+      headers: headers(), data: { token, expectedUpdatedAt: invite.updatedAt },
+    });
+    await expect(joined).toBeOK();
+    expect(await joined.json()).toMatchObject({ membership: { role: "gm", userId: "usr_demo_player" } });
+    await gm.setViewportSize({ width: 1500, height: 960 });
+    await gm.goto(campaign.live);
+    await expectCurrentCampaign(gm, title);
+    await selectInspectorPanel(gm, "Compendium");
+    const form = gm.locator("form.custom-content-form");
+    const damage = form.getByRole("textbox", { name: "Damage formula" });
+    const preview = form.getByRole("button", { name: "Preview", exact: true });
+    const save = form.getByRole("button", { name: "Save reviewed update" });
+    await form.getByRole("combobox", { name: "Content type" }).selectOption("spell");
+    await form.getByRole("button", { name: "Try example · River stone" }).click();
+    await preview.click();
+    await form.getByRole("button", { name: "Create reviewed content" }).click();
+    await expect(save).toBeVisible();
+    const content = campaign.url + "/dnd/custom-content";
+    const current = async () => {
+      const response = await gm.request.get(content);
+      await expect(response).toBeOK();
+      return (await response.json() as DndCustomContentResult[]).find(row => row.item.name === "River stone")!;
+    };
+    const endpoint = content + "/" + (await current()).item.id;
+    const matches = tableRoute(endpoint);
+    const waitForPatch = () => gm.waitForResponse(response => response.request().method() === "PATCH" && matches(response.url()));
+
+    // The server accepted 5d6. Keep typing while the browser waits for that receipt.
+    await gm.route(matches, async route => {
+      const response = await route.fetch();
+      await receipt.hold();
+      await route.fulfill({ response });
+    }, { times: 1 });
+    await damage.fill("5d6");
+    await preview.click();
+    await save.click();
+    await expect.poll(receipt.reached).toBe(true);
+    const first = await current();
+    expect(first.draft.data.damageFormula).toBe("5d6");
+    await damage.fill("7d6");
+    receipt.release();
+    await expect(save).toBeDisabled();
+    await expect(damage).toHaveValue("7d6");
+    await expect(preview).toBeEnabled();
+    await preview.click();
+    const [second] = await Promise.all([waitForPatch(), save.click()]);
+    expect(second.ok()).toBe(true);
+    expect(second.request().postDataJSON().expectedUpdatedAt).toBe(first.item.updatedAt);
+    const latest = await current();
+    expect(await second.json()).toMatchObject({
+      item: { id: first.item.id, updatedAt: latest.item.updatedAt }, draft: { data: { damageFormula: "7d6" } },
+    });
+    expect(latest.draft.data.damageFormula).toBe("7d6");
+    expect(latest.item.updatedAt).not.toBe(first.item.updatedAt);
+    await expect(damage).toHaveValue("7d6");
+    await expect(save).toBeDisabled();
+    await expect(form.getByRole("article", { name: "Custom content preview" })).toHaveCount(0);
+
+    // Only this form's own acknowledgement may advance its revision.
+    await damage.fill("9d6");
+    await preview.click();
+    await expect(save).toBeEnabled();
+    await expect(await other.patch(endpoint, {
+      headers: headers(),
+      data: { ...latest.draft, data: { ...latest.draft.data, damageFormula: "8d6" }, expectedUpdatedAt: latest.item.updatedAt },
+    })).toBeOK();
+    const [conflict] = await Promise.all([waitForPatch(), save.click()]);
+    expect(conflict.status()).toBe(409);
+    expect(await conflict.json()).toMatchObject({ code: "stale_write", resourceId: latest.item.id });
+    await expect(form.getByRole("alert")).toContainText("Custom content changed after this edit was reviewed");
+    await expect(damage).toHaveValue("9d6");
+    expect((await current()).draft.data.damageFormula).toBe("8d6");
+  } finally {
+    receipt.release();
     await campaign.remove();
   }
 });

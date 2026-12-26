@@ -246,7 +246,16 @@ function CustomContentEditor({ campaignId, campaignUpdatedAt, onMutation, onStat
       onMutation({ item: result.item, campaignUpdatedAt: result.campaignUpdatedAt });
       setBooksVersion((version) => version + 1);
       onStatus(`${result.item.name} ${editingItemId ? "updated" : "created"}.`);
-      if (submitted !== changes.current) return;
+      if (submitted !== changes.current) {
+        // Typing during a save already cleared the preview. Keep those fields
+        // and advance only the exact revision this editor just replaced.
+        if (editingItemId === result.item.id) {
+          setEditing((current) => current?.dirty && current.itemId === editingItemId && current.updatedAt === expectedUpdatedAt
+            ? { ...current, updatedAt: result.item.updatedAt }
+            : current);
+        }
+        return;
+      }
       editRecord(result);
       setIssues(result.warnings ?? []);
     } catch (error) {
