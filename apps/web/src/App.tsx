@@ -70,7 +70,7 @@ import { useSetupWizard } from "./setup-wizard-state.js";
 import { DesktopHost } from "./desktop-host.js";
 import { useDiceReveal } from "./use-dice-reveal.js";
 import { useTableOutbox } from "./use-table-outbox.js";
-import { type AgentProposalDecision, AgentProposalDecisions, aiResultsForReview, applyProposalChangesToSnapshot, proposalApplicationState, proposalChangesExternalLore, proposalReviewActionLabel, proposalReviewSteps, recordProposalDecision, setProposalHidden, visibleAiAgentProposals } from "./proposal-review.js";
+import { type AiDecision, AiDecisions, aiResultsForReview, applyProposalChangesToSnapshot, proposalApplicationState, proposalChangesExternalLore, proposalReviewActionLabel, proposalReviewSteps, recordMemoryDecision, recordProposalDecision, setProposalHidden, visibleAiAgentProposals } from "./proposal-review.js";
 import { realtimeConnectionIdentity, realtimeUiLabel } from "./realtime-connection.js";
 import { useLiveConnection } from "./use-live-connection.js";
 import { createSnapshotRequests } from "./snapshot-requests.js";
@@ -386,7 +386,9 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const [aiAgentCodexAuth, setAiAgentCodexAuth] = useState<CodexAuthStart | null>(null);
   const [aiAgentHiddenProposalIds, setAiAgentHiddenProposalIds] = useState<Set<string>>(() => new Set());
   const [decidingProposalIds, setDecidingProposalIds] = useState<ReadonlySet<string>>(() => new Set());
-  const [agentDecisions] = useState(() => new AgentProposalDecisions(setDecidingProposalIds));
+  const [proposalDecisions] = useState(() => new AiDecisions(setDecidingProposalIds));
+  const [decidingMemoryIds, setDecidingMemoryIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [memoryDecisions] = useState(() => new AiDecisions(setDecidingMemoryIds));
   const aiAgentAbortRef = useRef<AbortController | null>(null);
   const tableFocusToggleRef = useRef<HTMLButtonElement | null>(null);
   const tableFocusRestoreRef = useRef<HTMLElement | null>(null);
@@ -2222,7 +2224,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     aiAgentLiveThreadIdRef.current = null;
     aiAgentPendingAssistantIdRef.current = null;
     setAiAgentCodexAuth(null);
-    agentDecisions.resetChat();
+    proposalDecisions.resetChat();
     setAiAgentHiddenProposalIds(new Set());
     setAiAgentMessages([]);
     persistAiAgentMessages(aiAgentHistoryKey, []);
@@ -2488,17 +2490,17 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   }
 
   // The server has committed the decision. A failed refresh cannot undo it.
-  async function refreshProposalDecision(proposal: Proposal, message: string, targetSceneId: string, decision?: AgentProposalDecision) {
-    const canReport = () => decision ? decision.canReport() : workspaceRequestIsCurrent(proposal.campaignId, currentUserId);
+  async function refreshAiDecision(item: Proposal | AiMemoryFact, message: string, targetSceneId: string, decision?: AiDecision) {
+    const canReport = () => decision ? decision.canReport() : workspaceRequestIsCurrent(item.campaignId, currentUserId);
     if (canReport()) setStatus(message);
     try {
-      await refresh(proposal.campaignId, targetSceneId, { syncStatus: false });
+      await refresh(item.campaignId, targetSceneId, { syncStatus: false });
     } catch (error) {
       if (canReport()) setStatus(t("{0}; background refresh failed: {1}. Reload to reconcile the workspace.", message, errorMessage(error)));
     }
   }
 
-  async function approveAndApply(proposal: Proposal, decision?: AgentProposalDecision) {
+  async function approveAndApply(proposal: Proposal, decision?: AiDecision) {
     if (proposal.changesJson.some((change) => change.entity === "scene") && blockUnsavedSceneDraft("applying a scene proposal")) {
       throw new Error("Save or discard scene changes before applying a scene proposal");
     }
@@ -2529,7 +2531,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     if (receipt === "reverted" || receipt === "superseded") {
       const message = receipt === "reverted" ? t("Proposal changes reverted") : t("No work was repeated.");
       if (decision?.inChat()) setAiAgentStatus(message);
-      if (!decision || decision.origin === "results") setStatus(message);
+      if (!decision || decision.origin === "studio") setStatus(message);
       return undefined;
     }
     setSnapshot((current) => applyProposalChangesToSnapshot(current, applied));
@@ -2537,10 +2539,10 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     const appliedSceneId = sceneIdToOpenAfterProposalApply(applied) ?? sceneIdToOpen;
     if (appliedSceneId) {
       setSceneId(appliedSceneId);
-      await refreshProposalDecision(proposal, t("Proposal applied; opened scene"), appliedSceneId, decision);
+      await refreshAiDecision(proposal, t("Proposal applied; opened scene"), appliedSceneId, decision);
       return { applied, openedSceneId: appliedSceneId };
     }
-    await refreshProposalDecision(proposal, t("Proposal applied"), sceneId, decision);
+    await refreshAiDecision(proposal, t("Proposal applied"), sceneId, decision);
     return { applied };
   }
 
@@ -2633,15 +2635,21 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     setAiAgentMessages((messages) => [...messages, { id: `agent-auto-apply-${Date.now()}`, role: "system", content: message, createdAt: new Date().toISOString() }]);
   }
 
-  async function decideProposal(proposal: Proposal, action: "apply" | "reject", origin: "agent" | "results") {
+  function beginAiDecision(decisions: AiDecisions, item: Proposal | AiMemoryFact, origin: "agent" | "studio") {
     const request = beginWorkspaceBoundRequest();
-    const decision = agentDecisions.begin(proposal.id, () =>
-      request.campaignId === proposal.campaignId && request.userId === currentUserId
+    const decision = decisions.begin(item.id, () =>
+      request.campaignId === item.campaignId && request.userId === currentUserId
       && workspaceBoundRequestIsCurrent(request) && sessionTransportEpoch === getSessionTransportEpoch(), origin);
     if (!decision) {
       finishWorkspaceBoundRequest(request);
       return;
     }
+    return { ...decision, finish() { decision.finish(); finishWorkspaceBoundRequest(request); } };
+  }
+
+  async function decideProposal(proposal: Proposal, action: "apply" | "reject", origin: "agent" | "studio") {
+    const decision = beginAiDecision(proposalDecisions, proposal, origin);
+    if (!decision) return;
     if (origin === "agent") setAiAgentStatus(action === "reject" ? t("Rejecting proposal")
       : proposal.status === "pending" ? t("Approving and applying proposal") : t("Applying proposal"));
     try {
@@ -2670,7 +2678,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       }
       const failure = missing ? t("Proposal no longer exists")
         : action === "apply" ? t("Apply failed: {0}", message) : t("Reject failed: {0}", message);
-      if (origin === "results") {
+      if (origin === "studio") {
         setStatus(failure);
         return failure;
       }
@@ -2681,7 +2689,6 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       }]);
     } finally {
       decision.finish();
-      finishWorkspaceBoundRequest(request);
     }
   }
 
@@ -2693,7 +2700,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     setAiAgentHiddenProposalIds((proposalIds) => setProposalHidden(proposalIds, proposalId, false));
   }
 
-  async function rejectProposalReview(proposal: Proposal, decision?: AgentProposalDecision) {
+  async function rejectProposalReview(proposal: Proposal, decision?: AiDecision) {
     if (blankCanvasDemoOpen) {
       const timestamp = new Date().toISOString();
       const history: NonNullable<Proposal["history"]> = [
@@ -2726,7 +2733,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     });
     if (!current()) return;
     setSnapshot((snapshot) => recordProposalDecision(snapshot, rejected));
-    await refreshProposalDecision(proposal, t("Proposal rejected"), sceneId, decision);
+    await refreshAiDecision(proposal, t("Proposal rejected"), sceneId, decision);
   }
 
   async function revertProposalReview(proposal: Proposal) {
@@ -2763,17 +2770,32 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     }
   }
 
-  async function approveMemory(fact: AiMemoryFact) {
-    const payload = { expectedUpdatedAt: fact.updatedAt };
-    await apiPost(`/api/v1/ai/memory/${fact.id}/approve`, payload, { idempotencyKey: sharedMutationIdempotencyKey(`ai-memory:approve:${fact.id}`, fact.updatedAt, payload) });
-    setStatus(t("Memory approved"));
-    await refresh();
-  }
-
-  async function deleteMemory(fact: AiMemoryFact) {
-    await apiDelete(`/api/v1/ai/memory/${fact.id}?expectedUpdatedAt=${encodeURIComponent(fact.updatedAt)}`, { idempotencyKey: sharedMutationIdempotencyKey(`ai-memory:delete:${fact.id}`, fact.updatedAt, {}) });
-    setStatus(t("Memory deleted"));
-    await refresh();
+  async function decideMemory(fact: AiMemoryFact, action: "approve" | "delete") {
+    const decision = beginAiDecision(memoryDecisions, fact, "studio");
+    if (!decision) return;
+    try {
+      const payload = { expectedUpdatedAt: fact.updatedAt };
+      const options = { idempotencyKey: sharedMutationIdempotencyKey(`ai-memory:${action}:${fact.id}`, fact.updatedAt, action === "approve" ? payload : {}) };
+      const saved = action === "approve"
+        ? await apiPost<AiMemoryFact>(`/api/v1/ai/memory/${fact.id}/approve`, payload, options)
+        : await apiDelete<AiMemoryFact>(`/api/v1/ai/memory/${fact.id}?expectedUpdatedAt=${encodeURIComponent(fact.updatedAt)}`, options);
+      if (!decision.inWorkspace()) return;
+      invalidateInFlightRefreshes();
+      setSnapshot((current) => ({ ...current, memory: recordMemoryDecision(current.memory, fact, action === "approve" ? saved : null) }));
+      await refreshAiDecision(fact, action === "approve" ? t("Memory approved") : t("Memory deleted"), realtimeSelectionRef.current.sceneId, decision);
+    } catch (error) {
+      if (!decision.inWorkspace()) return;
+      if (isSessionAuthError(error)) {
+        requireInteractiveSignIn(`Sign in required. ${errorMessage(error)}`);
+        return;
+      }
+      const failure = action === "approve" ? t("Could not approve this memory: {0}", errorMessage(error)) : t("Could not delete this memory: {0}", errorMessage(error));
+      setStatus(failure);
+      refresh(fact.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }).catch(() => undefined);
+      return failure;
+    } finally {
+      decision.finish();
+    }
   }
 
   function updateCampaignSessions(nextSessions: CampaignSessionInfo[]) {
@@ -3292,11 +3314,11 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       aiThreads={snapshot.aiThreads}
       aiUsage={snapshot.aiUsage}
       aiToolCalls={snapshot.aiToolCalls}
-      decideResult={(proposal, action) => decideProposal(proposal, action, "results")}
+      decideResult={(proposal, action) => decideProposal(proposal, action, "studio")}
       savingResult={snapshot.proposals.some((proposal) => decidingProposalIds.has(proposal.id) && (proposal.status === "pending" || proposal.status === "approved"))}
       revertProposal={revertProposalReview}
-      approveMemory={approveMemory}
-      deleteMemory={deleteMemory}
+      decideMemory={decideMemory}
+      decidingMemoryIds={decidingMemoryIds}
       can={{
         encounter: (["ai.proposeChanges", "combat.manage", "scene.create", "actor.create", "token.create"] as const).every(hasPermission),
         map: (["ai.proposeChanges", "scene.create", "scene.update"] as const).every(hasPermission),

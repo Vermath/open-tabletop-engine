@@ -27,7 +27,7 @@ function inReviewFilter(proposal: Proposal, filter: ReviewFilter) {
 export { aiStudioProviderActionAvailable, aiStudioReadiness } from "./ai-readiness.js";
 export type { AiStudioReadiness, AiStudioReadinessPolicy } from "./ai-readiness.js";
 
-type AiPanelProps = Omit<AiStudioCreateProps, "ready" | "memory" | "autoApprove" | "approveAndApply" | "rejectProposal"> & {
+type AiPanelProps = Omit<AiStudioCreateProps, "ready" | "memory" | "autoApprove" | "approveAndApply" | "rejectProposal" | "approveMemory"> & {
   campaignId?: string;
   campaignUpdatedAt?: string;
   /** Set in the local demo, which has no server to run AI on. */
@@ -48,7 +48,8 @@ type AiPanelProps = Omit<AiStudioCreateProps, "ready" | "memory" | "autoApprove"
   aiThreads: AiThread[];
   aiUsage?: AiUsageSummary;
   aiToolCalls: AiToolCall[];
-  deleteMemory(fact: AiMemoryFact): void;
+  decideMemory(fact: AiMemoryFact, action: "approve" | "delete"): Promise<string | undefined>;
+  decidingMemoryIds: ReadonlySet<string>;
   canPropose: boolean;
 };
 
@@ -60,14 +61,20 @@ export function AiPanel(props: AiPanelProps) {
   const showSaving = props.savingResult && (reviewFilter === "waiting" || reviewFilter === "all");
   const [proposalSearch, setProposalSearch] = useState("");
   const [decisionErrors, setDecisionErrors] = useState<Record<string, string | undefined>>({});
+  const [memoryErrors, setMemoryErrors] = useState<Record<string, string | undefined>>({});
   async function decide(proposal: Proposal, action: "apply" | "reject") {
     const error = await props.decideResult(proposal, action);
     setDecisionErrors((errors) => ({ ...errors, [proposal.id]: error }));
     return error;
   }
+  async function decideMemory(fact: AiMemoryFact, action: "approve" | "delete") {
+    const error = await props.decideMemory(fact, action);
+    setMemoryErrors((errors) => ({ ...errors, [fact.id]: error }));
+    return error;
+  }
   // A multi-proposal run stops at the first unsuccessful decision.
-  async function decideFromCreate(proposal: Proposal, action: "apply" | "reject") {
-    const error = await decide(proposal, action);
+  async function checkDecision(result: Promise<string | undefined>) {
+    const error = await result;
     if (error) throw new Error(error);
   }
   const proposalSearchTerm = proposalSearch.trim().toLowerCase();
@@ -80,12 +87,11 @@ export function AiPanel(props: AiPanelProps) {
   const waiting = props.proposals.filter((proposal) => inReviewFilter(proposal, "waiting"));
   const reviewCount = waiting.length;
   const reviewFilterLabels = { all: t("All##results"), waiting: props.canApply ? t("Waiting for you") : t("Needs approval"), applied: t("Applied"), rejected: t("Rejected") };
-  const memoryPendingCount = props.memory.filter((fact) => aiMemoryFactStatus(fact) === "candidate").length;
-  const staleReviewCount = waiting.filter((proposal) => Date.now() - new Date(proposal.updatedAt).getTime() > 24 * 60 * 60 * 1000).length;
+  const availableMemory = props.memory.filter((fact) => !props.decidingMemoryIds.has(fact.id));
+  const memoryPendingCount = props.canApply ? availableMemory.filter((fact) => aiMemoryFactStatus(fact) === "candidate").length : 0;
   const failedThreads = props.aiThreads.filter((thread) => thread.status === "failed");
   const retryableToolCalls = retryableAiToolCalls(props.aiToolCalls, props.aiThreads);
-  const failedThreadCount = failedThreads.length;
-  const operationsAttentionCount = failedThreadCount + retryableToolCalls.length + staleReviewCount;
+  const operationsAttentionCount = failedThreads.length + retryableToolCalls.length;
   const ready = readiness.providerBackedActionsAvailable;
   const showView = (view: AiPanelView) => {
     if (view === "results" && activeView !== view) {
@@ -133,7 +139,9 @@ export function AiPanel(props: AiPanelProps) {
       </div>
 
       {activeView === "create" && <AiStudioCreate {...props} autoApprove={props.approvalMode === "auto"} ready={ready}
-        approveAndApply={(proposal) => decideFromCreate(proposal, "apply")} rejectProposal={(proposal) => decideFromCreate(proposal, "reject")} />}
+        approveAndApply={(proposal) => checkDecision(decide(proposal, "apply"))}
+        rejectProposal={(proposal) => checkDecision(decide(proposal, "reject"))}
+        memory={availableMemory} approveMemory={(fact) => checkDecision(decideMemory(fact, "approve"))} />}
 
       {activeView === "results" && (
         <section className="ai-view-panel" aria-label={t("AI results")}>
@@ -182,22 +190,24 @@ export function AiPanel(props: AiPanelProps) {
           ) : (
             props.memory.map((fact) => {
               const status = aiMemoryFactStatus(fact);
+              const saving = props.decidingMemoryIds.has(fact.id);
               return <article className="proposal ai-memory-card" key={fact.id}>
                 <p>{fact.text}</p>
-                <footer>
+                {!saving && memoryErrors[fact.id] && <p role="alert">{memoryErrors[fact.id]}</p>}
+                {saving ? <p role="status">{t("Saving your decision…")}</p> : <footer>
                   <span className="ai-run-outcome" data-tone={status === "approved" ? "applied" : status === "candidate" ? "review" : undefined}>
-                    {status === "approved" ? t("AI uses this") : status === "candidate" ? t("Waiting for you") : status === "rejected" ? t("Rejected") : t("No longer in use")}
+                    {status === "approved" ? t("AI uses this") : status === "candidate" ? reviewFilterLabels.waiting : status === "rejected" ? t("Rejected") : t("No longer in use")}
                   </span>
                   <span className="ai-form-note">{fact.visibility === "public" ? t("Everyone can see this") : t("Only GMs can see this")}</span>
                   {status === "candidate" && (
-                    <button className="primary-button" type="button" onClick={() => props.approveMemory(fact)} disabled={!props.canApply}>
+                    <button className="primary-button" type="button" onClick={() => void decideMemory(fact, "approve")} disabled={!props.canApply}>
                       <Check size={15} /> {t("Approve")}
                     </button>
                   )}
-                  <button className="ghost-button" type="button" onClick={() => props.deleteMemory(fact)} disabled={!props.canApply}>
+                  <button className="ghost-button" type="button" onClick={() => void decideMemory(fact, "delete")} disabled={!props.canApply}>
                     <X size={15} /> {t("Delete")}
                   </button>
-                </footer>
+                </footer>}
               </article>;
             })
           )}

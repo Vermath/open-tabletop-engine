@@ -1,4 +1,4 @@
-import { aiMemoryFactStatus, type Proposal, type ProposalChange } from "@open-tabletop/core";
+import { aiMemoryFactStatus, type AiMemoryFact, type Proposal, type ProposalChange } from "@open-tabletop/core";
 import type { AiStudioRun } from "./use-ai-studio.js";
 import type { Snapshot } from "./api.js";
 
@@ -6,7 +6,7 @@ export type ProposalReviewStep = "approve" | "apply";
 export type AiAgentProposalMessageRef = { proposalIds?: string[] };
 
 /** A new chat discards messages but does not cancel a decision made at the table. */
-export class AgentProposalDecisions {
+export class AiDecisions {
   private readonly pending = new Set<string>();
   private chat = 0;
 
@@ -16,12 +16,12 @@ export class AgentProposalDecisions {
     this.chat++;
   }
 
-  begin(id: string, inWorkspace: () => boolean, origin: "agent" | "results" = "agent") {
+  begin(id: string, inWorkspace: () => boolean, origin: "agent" | "studio" = "agent") {
     if (!inWorkspace() || this.pending.has(id)) return;
     this.pending.add(id);
     this.onPending(new Set(this.pending));
     const chat = this.chat;
-    const canReport = () => (origin === "results" || this.chat === chat) && inWorkspace();
+    const canReport = () => (origin === "studio" || this.chat === chat) && inWorkspace();
     return {
       origin,
       inWorkspace,
@@ -35,7 +35,15 @@ export class AgentProposalDecisions {
   }
 }
 
-export type AgentProposalDecision = NonNullable<ReturnType<AgentProposalDecisions["begin"]>>;
+export type AiDecision = NonNullable<ReturnType<AiDecisions["begin"]>>;
+
+/** A delayed receipt must not restore a deleted memory or overwrite another GM's newer revision. */
+export function recordMemoryDecision(memory: AiMemoryFact[], before: AiMemoryFact, approved: AiMemoryFact | null) {
+  return memory.flatMap((fact) => {
+    if (fact.id !== before.id || fact.campaignId !== before.campaignId || fact.updatedAt !== before.updatedAt) return [fact];
+    return approved ? [approved] : [];
+  });
+}
 
 export function proposalReviewSteps(proposal: Pick<Proposal, "status">): ProposalReviewStep[] {
   if (proposal.status === "pending") return ["approve", "apply"];

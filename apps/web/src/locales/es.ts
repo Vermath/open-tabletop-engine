@@ -1121,6 +1121,8 @@ export const es: Readonly<Record<string, string>> = {
   "Melee": "Cuerpo a cuerpo",
   "Members, invites, and table joining": "Miembros, invitaciones y cómo unirse",
   "Memory approved": "Recuerdo aprobado",
+  "Could not approve this memory: {0}": "No se pudo aprobar este recuerdo: {0}",
+  "Could not delete this memory: {0}": "No se pudo eliminar este recuerdo: {0}",
   "Memory deleted": "Recuerdo eliminado",
   "Mention & whisper alerts": "Avisos de menciones y susurros",
   "Message GMs · /gm": "Mensaje a los DJ · /gm",

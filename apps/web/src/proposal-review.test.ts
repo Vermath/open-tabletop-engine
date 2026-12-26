@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Proposal } from "@open-tabletop/core";
 import type { Snapshot } from "./api.js";
-import { AgentProposalDecisions, aiResultsForReview, appliedProposalSceneId, applyProposalChangesToSnapshot, proposalApplicationState, proposalChangesExternalLore, proposalQueueAction, proposalReviewActionLabel, proposalReviewSteps, recordProposalDecision, setProposalHidden, visibleAiAgentProposals } from "./proposal-review.js";
+import { AiDecisions, aiResultsForReview, appliedProposalSceneId, applyProposalChangesToSnapshot, proposalApplicationState, proposalChangesExternalLore, proposalQueueAction, proposalReviewActionLabel, proposalReviewSteps, recordMemoryDecision, recordProposalDecision, setProposalHidden, visibleAiAgentProposals } from "./proposal-review.js";
 
 describe("proposal review helpers", () => {
   it("approves pending proposals before applying them", () => {
@@ -46,6 +46,19 @@ describe("proposal review helpers", () => {
     }
   });
 
+  it("records memory approvals and deletions only against the revision that was submitted", () => {
+    const fact = { id: "fact", text: "Bridge", campaignId: "camp_demo", visibility: "gm_only" as const,
+      sourceIds: [], createdAt: "2026-02-01", updatedAt: "2026-02-01" };
+    const approved = { ...fact, status: "approved" as const, updatedAt: "2026-02-02" };
+    const newer = { ...fact, text: "Ferry", updatedAt: "2026-02-03" };
+    const other = { ...fact, campaignId: "another" };
+    expect(recordMemoryDecision([fact, other], fact, approved)).toEqual([approved, other]);
+    expect(recordMemoryDecision([fact, other], fact, null)).toEqual([other]);
+    expect(recordMemoryDecision([newer], fact, approved)).toEqual([newer]);
+    expect(recordMemoryDecision([newer], fact, null)).toEqual([newer]);
+    expect(recordMemoryDecision([], fact, approved)).toEqual([]);
+  });
+
   it("keeps automatic work out of the manual queue only while it is running", () => {
     const encounter = proposalFixture({ id: "encounter" });
     const thread = proposalFixture({ id: "agent", sourceId: "thread" });
@@ -66,7 +79,7 @@ describe("proposal review helpers", () => {
 
   it("keeps a decision pending across new chats without hiding history or unrelated reviews", () => {
     let pending: ReadonlySet<string> = new Set();
-    const decisions = new AgentProposalDecisions((ids) => { pending = ids; });
+    const decisions = new AiDecisions((ids) => { pending = ids; });
     const draft = proposalFixture({ id: "draft" });
     const other = proposalFixture({ id: "other" });
     const visible = (proposal: Proposal) => aiResultsForReview({ proposals: [proposal, other], memory: [] }, [], undefined, pending).proposals;
@@ -88,9 +101,9 @@ describe("proposal review helpers", () => {
   });
 
   it("shares the Results decision lock with Agent without reporting to a chat", () => {
-    const decisions = new AgentProposalDecisions(() => {});
+    const decisions = new AiDecisions(() => {});
     const seat = new AbortController();
-    const result = decisions.begin("draft", () => !seat.signal.aborted, "results")!;
+    const result = decisions.begin("draft", () => !seat.signal.aborted, "studio")!;
     expect(result.inChat()).toBe(false);
     decisions.resetChat();
     expect(result.canReport()).toBe(true);
@@ -103,7 +116,7 @@ describe("proposal review helpers", () => {
 
   it("silences late workspace results and permits a retry only after the old decision settles", () => {
     let pending: ReadonlySet<string> = new Set();
-    const decisions = new AgentProposalDecisions((ids) => { pending = ids; });
+    const decisions = new AiDecisions((ids) => { pending = ids; });
     const seat = new AbortController();
     const first = decisions.begin("draft", () => !seat.signal.aborted)!;
     seat.abort();

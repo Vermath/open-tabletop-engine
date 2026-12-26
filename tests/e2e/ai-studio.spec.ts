@@ -370,7 +370,7 @@ test("live approval permission changes keep only the assistant GM's new draft wa
       await expect(toggle).toBeEnabled({ enabled: canApply });
     }
     async function propose(expected: "manual" | "auto") {
-      await prompt.fill("Create a prep proposal for session " + (turns + 1));
+      await prompt.fill("Create a prep proposal for session " + (turns + 1) + (expected === "manual" ? " and save a memory." : "."));
       const answer = member.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/ai/threads"));
       await prompt.press("Control+Enter");
       const response = await answer;
@@ -399,13 +399,31 @@ test("live approval permission changes keep only the assistant GM's new draft wa
     await resultsTab.press("Enter");
     const pending = await propose("manual");
     await expect(results.getByRole("button", { name: "Applied 1" })).toBeVisible();
+    const memoryTab = member.getByRole("navigation", { name: "AI Studio pages" }).getByRole("button", { name: /^Memory\b/ });
+    await expect(memoryTab).toHaveAccessibleName("Memory");
+    await memoryTab.press("Enter");
+    const memory = member.getByRole("region", { name: "What AI remembers" });
+    await expect(memory).toContainText("obsidian key");
+    await expect(memory).toContainText("Needs approval");
+    await expect(memory).not.toContainText("Waiting for you");
+    await expect(memory.getByRole("button", { name: "Approve", exact: true })).toBeDisabled();
+    await resultsTab.press("Enter");
     expect(decisions).toEqual([]);
 
     const ownerStudio = await openResults(owner);
     await expect(ownerStudio.resultsTab).toHaveAccessibleName("Results 1");
+    const ownerPages = owner.getByRole("navigation", { name: "AI Studio pages" });
+    // Older drafts remain in Results without creating a second task in Activity.
+    await owner.clock.setFixedTime(new Date(Date.now() + 48 * 60 * 60 * 1000));
+    await ownerPages.getByRole("button", { name: "Memory 1", exact: true }).click();
+    await expect(owner.getByRole("region", { name: "What AI remembers" })).toContainText("Waiting for you");
+    await expect(ownerPages.getByRole("button", { name: "Activity and privacy", exact: true })).toBeVisible();
+    await owner.clock.setFixedTime(new Date());
+    await ownerStudio.resultsTab.click();
     await ownerStudio.results.getByRole("button", { name: "Use this", exact: true }).click();
     await expect(ownerStudio.results.getByText("Nothing needs review")).toBeVisible();
     await changeRole("gm");
+    await expect(memoryTab).toHaveAccessibleName("Memory 1");
     await propose("auto");
     await panel.getByRole("button", { name: "Close AI Agent" }).click();
     await expect(results.getByText("Nothing needs review")).toBeVisible();
@@ -422,7 +440,7 @@ test("live approval permission changes keep only the assistant GM's new draft wa
   }
 });
 
-async function manualAgentDraft(page: Page, url: string, name: string) {
+async function manualAgentDraft(page: Page, url: string, name: string, message = "Create a prep proposal.") {
   await signedInStudio(page);
   await page.goto(url);
   await expectCurrentCampaign(page, name);
@@ -431,7 +449,7 @@ async function manualAgentDraft(page: Page, url: string, name: string) {
   const prompt = panel.getByLabel("AI Agent prompt");
   const newChat = panel.getByRole("button", { name: "Start new AI Agent chat" });
   await panel.getByRole("combobox", { name: "AI Agent approval mode" }).selectOption("manual");
-  await prompt.fill("Create a prep proposal.");
+  await prompt.fill(message);
   await prompt.press("Control+Enter");
   const decision = panel.getByRole("button", { name: "Approve and apply" });
   await expect(decision).toBeEnabled();
@@ -496,16 +514,68 @@ test("a new Agent chat neither repeats a manual decision nor inherits its late r
   }
 });
 
-async function draftWithoutUpdates(page: Page, campaign: { live: string; id: string }, name: string) {
+async function draftWithoutUpdates(page: Page, campaign: { live: string; id: string }, name: string, message?: string) {
   // Drop push updates and fail subsequent snapshots. Only the HTTP receipts
   // can tell the client what was saved and which action is still available.
   await page.routeWebSocket(/\/api\/v1\/realtime\?/, () => {});
-  const draft = await manualAgentDraft(page, campaign.live, name);
+  const draft = await manualAgentDraft(page, campaign.live, name, message);
   await page.route("**/api/v1/campaigns/" + campaign.id + "/snapshot*", (route) =>
     route.fulfill({ status: 503, json: { message: "Snapshot temporarily unavailable" } })
   );
   return draft;
 }
+
+test("Memory reports failed decisions and keeps approval and deletion receipts when refresh fails", async ({ page }) => {
+  test.setTimeout(60_000);
+  const name = "Memory receipt " + randomUUID().slice(0, 8);
+  const campaign = await temporaryCampaign(page, name, "dnd-5e-srd");
+  let release = () => {};
+  const approving = new Promise<void>((resolve) => { release = resolve; });
+  const uncaught: string[] = [];
+  page.on("pageerror", (error) => uncaught.push(error.message));
+  try {
+    const { panel } = await draftWithoutUpdates(page, campaign, name, "Create a prep proposal and save a memory.");
+    await panel.getByRole("button", { name: "Close AI Agent" }).click();
+    await page.getByRole("button", { name: "AI Studio", exact: true }).click();
+    const tab = page.getByRole("navigation", { name: "AI Studio pages" }).getByRole("button", { name: /^Memory\b/ });
+    await expect(tab).toHaveAccessibleName("Memory 1");
+    await tab.click();
+    const memory = page.getByRole("region", { name: "What AI remembers" });
+    const writes: string[] = [];
+    await page.route(/\/ai\/memory\/[^/?]+(\/approve|\?.*)?$/, async (route) => {
+      const method = route.request().method();
+      if (method !== "POST" && method !== "DELETE") return route.continue();
+      const first = !writes.includes(method);
+      writes.push(method);
+      if (first) return route.fulfill({ status: 503, json: { message: "Try again later" } });
+      if (method === "POST") await approving;
+      return route.continue();
+    });
+    const approve = memory.getByRole("button", { name: "Approve", exact: true });
+    const remove = memory.getByRole("button", { name: "Delete", exact: true });
+    await approve.click();
+    await expect(memory.getByRole("alert")).toHaveText("Could not approve this memory: Try again later");
+    await approve.click();
+    await expect(memory.getByRole("status")).toHaveText("Saving your decision…");
+    await expect(approve).toHaveCount(0);
+    await expect(remove).toHaveCount(0);
+    await expect(tab).toHaveAccessibleName("Memory");
+    release();
+    await expect(memory).toContainText("AI uses this");
+    await expect(memory.getByRole("alert")).toHaveCount(0);
+    await expect(approve).toHaveCount(0);
+    await expect(tab).toHaveAccessibleName("Memory");
+    await remove.click();
+    await expect(memory.getByRole("alert")).toHaveText("Could not delete this memory: Try again later");
+    await remove.click();
+    await expect(memory).toContainText("No facts saved yet");
+    expect(writes).toEqual(["POST", "POST", "DELETE", "DELETE"]);
+    expect(uncaught).toEqual([]);
+  } finally {
+    release();
+    await campaign.remove();
+  }
+});
 
 test("Results reports failures, blocks a competing decision and retries only the missing apply", async ({ page }) => {
   test.setTimeout(60_000);
