@@ -2,7 +2,9 @@ import type { BeyondCopyFile } from "@open-tabletop/api-contracts";
 import { seedState } from "@open-tabletop/core";
 import fastify from "fastify";
 import { randomUUID } from "node:crypto";
+import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
+import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -67,7 +69,9 @@ function file(...ids: number[]): BeyondCopyFile {
 async function table(remote = beyondStandIn()) {
   const store = new MemoryStateStore(seedState());
   const flush = vi.spyOn(store, "flush");
-  const app = await buildApp({ store, rateLimit: { enabled: false }, beyond: { fetch: remote.fetch, pauseMs: 0 }, requestLogStream: { write() {} } });
+  const startSignIn = vi.fn(async () => undefined);
+  const aiProvider = { id: "test", label: "Test", startSignIn, async *stream() { throw new Error("Unexpected model call"); } };
+  const app = await buildApp({ store, aiProvider, rateLimit: { enabled: false }, beyond: { fetch: remote.fetch, pauseMs: 0 }, requestLogStream: { write() {} } });
   const closing = vi.fn(async () => {});
   app.addHook("preClose", closing);
   close.push(() => app.close());
@@ -87,11 +91,11 @@ async function table(remote = beyondStandIn()) {
     store.flush();
     return { session, token, headers: { authorization: "Bearer " + token, "idempotency-key": randomUUID() } };
   };
-  return { app, store, url, upload, scene, actions, flush, session, closing };
+  return { app, store, url, upload, scene, actions, flush, session, closing, startSignIn };
 }
 
 describe("D&D Beyond upload coordination", () => {
-  it.each(["active", "queued", "later", "backup"] as const)("preserves upload order across storage operations (%s)", async (order) => {
+  async function storageTable() {
     const directory = await mkdtemp(join(tmpdir(), "beyond-recovery-"));
     const store = new SqliteStateStore(join(directory, "state.sqlite"), { seedDemo: true });
     close.push(async () => {
@@ -108,9 +112,40 @@ describe("D&D Beyond upload coordination", () => {
       rateLimit: { enabled: false }, requestLogStream: { write() {} },
     });
     close.push(() => app.close());
-    const post = async (url: string, payload: object) => app.inject({
-      method: "POST", url, headers: { authorization: "Bearer " + token, "idempotency-key": randomUUID() }, payload,
+    const post = async (url: string, payload: object, key: string = randomUUID(), session = token) => app.inject({
+      method: "POST", url, headers: { authorization: "Bearer " + session, "idempotency-key": key }, payload,
     });
+    return { store, post };
+  }
+
+  it.each([true, false])("checks a backup's shared key before reserving storage (valid upload %s)", async valid => {
+    const { store, post } = await storageTable();
+    const { token } = createUserSession(store, gm);
+    store.save();
+    store.flush();
+    const key = randomUUID(), payload = file(501);
+    if (!valid) payload.names = "AAAA";
+    const path = campaign + "/dnd/beyond-copy/file";
+    compression.hold = "gunzip";
+    const upload = post(path, payload, key);
+    await waitForPause();
+    const backupPath = "/api/v1/admin/storage/backup";
+    const backup = () => post(backupPath, { requireAssetSnapshot: true }, key, token);
+    const competing = backup();
+    await setImmediate();
+    resume();
+    expect((await upload).statusCode).toBe(valid ? 200 : 400);
+    expect((await competing).statusCode).toBe(valid ? 409 : 200);
+    const retry = await backup();
+    if (valid) expect(retry.statusCode).toBe(409);
+    else expect(retry.headers["idempotency-replayed"]).toBe("true");
+    expect(store.storageOperations().backups.count).toBe(valid ? 0 : 1);
+    expect(store.state.idempotencyRecords.filter(row => row.key === key).map(row => row.path))
+      .toEqual([valid ? path : backupPath]);
+  });
+
+  it.each(["active", "queued", "later", "backup"] as const)("preserves upload order across storage operations (%s)", async (order) => {
+    const { store, post } = await storageTable();
     const backup = () => post("/api/v1/admin/storage/backup", { reason: "before import", requireAssetSnapshot: true });
     const target = await backup();
     expect(target.statusCode).toBe(200);
@@ -237,6 +272,119 @@ describe("D&D Beyond upload coordination", () => {
     expect(a.session.lastSeenAt).not.toBe("2020-01-01T00:00:00.000Z");
     expect(t.store.state.idempotencyRecords.filter(row => row.key === key).map(row => row.path))
       .toEqual([valid ? t.url + "/file" : campaign + "/scenes"]);
+  });
+
+  it.each(["simultaneous", "valid", "damaged", "failed flush"])("orders phased requests from a second session behind the same upload key (%s)", async outcome => {
+    const t = await table();
+    t.store.state.users.find(user => user.id === gm)!.serverAdmin = true;
+    const first = t.session(), second = t.session();
+    const key = first.headers["idempotency-key"];
+    const valid = outcome === "valid" || outcome === "simultaneous";
+    const payload = file(500);
+    if (outcome === "damaged") payload.names = "AAAA";
+    const url = "/api/v1/admin/ai/sign-in";
+    const signIn = async (key: string) => t.app.inject({
+      method: "POST", url, headers: { ...second.headers, "idempotency-key": key },
+    });
+    compression.hold = "gunzip";
+    const upload = t.app.inject({ method: "POST", url: t.url + "/file", headers: first.headers, payload }).then(r => r.statusCode);
+    if (outcome !== "simultaneous") await waitForPause();
+    const conflicting = signIn(key);
+    if (outcome === "simultaneous") await waitForPause();
+    // A different receipt can still run its provider and commit both phases.
+    expect((await signIn(randomUUID())).statusCode).toBe(200);
+    expect(t.startSignIn).toHaveBeenCalledOnce();
+    if (outcome === "failed flush") t.flush.mockImplementationOnce(() => { throw new Error("save failed"); });
+    resume();
+    expect(await upload).toBe(valid ? 200 : outcome === "damaged" ? 400 : 500);
+    expect((await conflicting).statusCode).toBe(valid ? 409 : 200);
+    const retry = await signIn(key);
+    if (valid) expect(retry.statusCode).toBe(409);
+    else expect(retry.headers["idempotency-replayed"]).toBe("true");
+    expect(t.startSignIn).toHaveBeenCalledTimes(valid ? 1 : 2);
+    expect(t.store.state.idempotencyRecords.filter(row => row.key === key).map(row => row.path))
+      .toEqual([valid ? t.url + "/file" : url]);
+  });
+
+  it.each(["scene", "sign-in"])("honors the first queued request after a damaged upload (%s first)", async first => {
+    const t = await table();
+    t.store.state.users.find(user => user.id === gm)!.serverAdmin = true;
+    const a = t.session(), b = t.session(), c = t.session();
+    const key = a.headers["idempotency-key"];
+    compression.hold = "gunzip";
+    const upload = t.app.inject({ method: "POST", url: t.url + "/file", headers: a.headers, payload: { ...file(503), names: "AAAA" } }).then(r => r.statusCode);
+    await waitForPause();
+    const scene = () => t.app.inject({
+      method: "POST", url: campaign + "/scenes", headers: { ...b.headers, "idempotency-key": key },
+      payload: { name: "Queued scene", expectedUpdatedAt: t.store.state.campaigns[0]!.updatedAt },
+    }).then(r => r.statusCode);
+    const signIn = () => t.app.inject({
+      method: "POST", url: "/api/v1/admin/ai/sign-in", headers: { ...c.headers, "idempotency-key": key },
+    }).then(r => r.statusCode);
+    const earlier = first === "scene" ? scene() : signIn();
+    await setImmediate();
+    const later = first === "scene" ? signIn() : scene();
+    await setImmediate();
+    resume();
+    expect(await Promise.all([upload, earlier, later])).toEqual([400, 200, 409]);
+    expect(t.startSignIn).toHaveBeenCalledTimes(first === "scene" ? 0 : 1);
+  });
+
+  it.each([true, false])("honors an earlier sign-in with the same key (provider succeeds %s)", async succeeds => {
+    const t = await table();
+    t.store.state.users.find(user => user.id === gm)!.serverAdmin = true;
+    const first = t.session(), second = t.session();
+    const key = first.headers["idempotency-key"];
+    const signInPath = "/api/v1/admin/ai/sign-in";
+    let release!: () => void;
+    const hold = new Promise<void>(resolve => { release = resolve; });
+    t.startSignIn.mockImplementationOnce(async () => {
+      await hold;
+      if (!succeeds) throw new Error("provider failed");
+      return undefined;
+    });
+    const signIn = t.app.inject({ method: "POST", url: signInPath, headers: first.headers }).then(r => r.statusCode);
+    let upload: Promise<number>;
+    try {
+      await vi.waitFor(() => expect(t.startSignIn).toHaveBeenCalledOnce());
+      upload = t.app.inject({
+        method: "POST", url: t.url + "/file", headers: { ...second.headers, "idempotency-key": key }, payload: file(502),
+      }).then(r => r.statusCode);
+      expect((await t.scene()).statusCode).toBe(200);
+      expect(compression.calls).toHaveLength(0);
+    } finally {
+      release();
+    }
+    expect(await signIn).toBe(succeeds ? 200 : 502);
+    expect(await upload).toBe(succeeds ? 409 : 200);
+    expect(t.store.state.idempotencyRecords.filter(row => row.key === key).map(row => row.path))
+      .toEqual([succeeds ? signInPath : t.url + "/file"]);
+  });
+
+  it("does not start a disconnected phased request after an upload releases its key", async () => {
+    const t = await table();
+    t.store.state.users.find(user => user.id === gm)!.serverAdmin = true;
+    const first = t.session(), second = t.session();
+    const key = first.headers["idempotency-key"];
+    const address = await t.app.listen({ host: "127.0.0.1", port: 0 });
+    compression.hold = "gunzip";
+    const upload = t.app.inject({ method: "POST", url: t.url + "/file", headers: first.headers, payload: { ...file(501), names: "AAAA" } }).then(r => r.statusCode);
+    await waitForPause();
+    const accepted = once(t.app.server, "request");
+    const client = request(address + "/api/v1/admin/ai/sign-in", {
+      method: "POST", headers: { ...second.headers, "idempotency-key": key, connection: "close" },
+    });
+    client.on("error", () => {});
+    client.end();
+    const [, response] = await accepted;
+    const disconnected = once(response, "close");
+    client.destroy();
+    await disconnected;
+    resume();
+    expect(await upload).toBe(400);
+    await t.app.close();
+    expect(t.startSignIn).not.toHaveBeenCalled();
+    expect(t.store.state.idempotencyRecords.some(row => row.key === key)).toBe(false);
   });
 
   it("starts a queued refresh in order, rejects damaged files as busy without unpacking, and allows retry after stop", async () => {

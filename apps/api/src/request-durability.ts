@@ -677,14 +677,18 @@ const beyondCopyPath = "/api/v1/campaigns/:campaignId/dnd/beyond-copy";
 export const beyondUploadPath = beyondCopyPath + "/file";
 const beyondReservations = new WeakMap<FastifyRequest, { owner: string; release(): void }>();
 
+function checkWaitingRequest(request: FastifyRequest, initial: boolean): void {
+  if (Reflect.get(request, durableMutationAbortedSymbol) || request.raw.aborted || (initial && request.raw.destroyed)) {
+    const error = new Error("Request aborted while waiting for the durable mutation gate") as Error & { statusCode: number };
+    error.statusCode = 499;
+    throw error;
+  }
+}
+
 function beginDurableMutation(request: FastifyRequest, store: StateStore, release: () => void, initial: boolean): void {
   Reflect.set(request, durableMutationReleaseSymbol, release);
   try {
-    if (Reflect.get(request, durableMutationAbortedSymbol) || request.raw.aborted || (initial && request.raw.destroyed)) {
-      const error = new Error("Request aborted while waiting for the durable mutation gate") as Error & { statusCode: number };
-      error.statusCode = 499;
-      throw error;
-    }
+    checkWaitingRequest(request, initial);
     // Production stores reload their last atomic durable commit on rollback.
     // Compatibility snapshots must start *after* any intervening writes.
     Reflect.set(request, durableMutationScopeSymbol, {
@@ -716,11 +720,12 @@ export function registerDurableMutationFlush(app: FastifyInstance, store: StateS
   // Fastify can close a disconnected socket before its handler finishes. Even
   // reads and phased requests can flush state onSend. Track their lifetime
   // separately from the gate, which some requests release and reacquire.
-  const pending = new Set<FastifyRequest>();
+  const pending = new Map<FastifyRequest, (() => void) | undefined>();
   const drains = new Set<() => void>();
   function finishRequest(request: FastifyRequest) {
     releaseDurableMutation(request);
     releasePhasedMutationResponse(request);
+    pending.get(request)?.();
     if (!pending.delete(request) || pending.size) return;
     for (const resolve of drains) resolve();
     drains.clear();
@@ -730,6 +735,31 @@ export function registerDurableMutationFlush(app: FastifyInstance, store: StateS
   // and endpoints. Queue a conflicting key behind the upload too, so a bad
   // upload leaves the key available and a successful one wins the race.
   const { beyondOwners } = coordinator.storage;
+
+  // Phased work skips the writer. Reserve overlaps in either arrival order
+  // before acquiring any gate. In particular, a backup must never join the
+  // upload owner queue it needs to drain. Keep the usual writer ordering
+  // between uploads and other writes queued on the same receipt.
+  type ReceiptWaiters = { writers: Set<Promise<void>>; phases: Set<Promise<void>> };
+  const activeReceipts = new Map<string, ReceiptWaiters>();
+  function reserveReceipt(request: FastifyRequest, userId: string, receipt: string, copy: boolean, phased: boolean): Promise<void>[] {
+    const key = stableJson([userId, receipt]);
+    const existing = activeReceipts.get(key);
+    if (!copy && !phased && !existing?.writers.size) return [];
+    const group = existing ?? { writers: new Set<Promise<void>>(), phases: new Set<Promise<void>>() };
+    const own = phased ? group.phases : group.writers;
+    const previous = Array.from(phased ? group.writers : group.phases);
+    let finish!: () => void;
+    const done = new Promise<void>(resolve => { finish = resolve; });
+    own.add(done);
+    activeReceipts.set(key, group);
+    pending.set(request, () => {
+      own.delete(done);
+      if (!group.writers.size && !group.phases.size) activeReceipts.delete(key);
+      finish();
+    });
+    return previous;
+  }
   app.addHook("onRequest", async (request) => {
     // Trust only Fastify's verified upgrade flag, never an Upgrade header.
     if (request.ws) {
@@ -741,15 +771,26 @@ export function registerDurableMutationFlush(app: FastifyInstance, store: StateS
         finishRequest(request);
       });
     }
-    pending.add(request);
+    pending.set(request, undefined);
     const copyMethod = request.method === "POST" || request.method === "DELETE";
-    const copy = copyMethod && request.routeOptions.url?.startsWith(beyondCopyPath);
-    if (!flush && !copy) return;
-    if (!durableMutationSnapshotRequired(store, request)) return;
+    const copy = copyMethod && request.routeOptions.url?.startsWith(beyondCopyPath) === true;
+    const key = copyMethod && opaqueHeaderText(request.headers["idempotency-key"]);
+    const receipt = key && request.method + ":" + key;
+    const skipsWriter = (!flush && !copy) || !durableMutationSnapshotRequired(store, request);
+    if (receipt && (copy || skipsWriter || activeReceipts.size) && idempotencyPathIsEligible(request.url)) {
+      const userId = currentUserIdWithoutSessionTouch(store, request.headers)
+        ?? idempotencyIdentityFromHeaders(store, request.headers, true)?.userId;
+      if (userId) {
+        const previous = reserveReceipt(request, userId, receipt, copy, skipsWriter);
+        if (previous.length) {
+          await Promise.all(previous);
+          checkWaitingRequest(request, true);
+        }
+      }
+    }
+    if (skipsWriter) return;
     let release = flush && await coordinator.storage.acquireRequest(request);
-    if (copy || (copyMethod && beyondOwners.size && request.headers["idempotency-key"])) {
-      const key = opaqueHeaderText(request.headers["idempotency-key"]);
-      const receipt = key && request.method + ":" + key;
+    if (copy || (receipt && beyondOwners.size)) {
       // Legacy receipt identity can outlive a session during a transport
       // change. Reserve it here too, or replay could wait while holding the
       // shared gate needed by the first request. Route auth is unchanged.
