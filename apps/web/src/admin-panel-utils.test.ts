@@ -21,6 +21,7 @@ describe("admin panel utilities", () => {
       { ...active, id: "missing", input: undefined },
       { ...active, id: "late", status: "started", createdAt: "2026-07-15T00:00:02.000Z" },
       { ...active, id: "hidden", threadId: "other" },
+      { ...active, id: "live", toolName: "run_combat" },
       { ...active, id: "blocked", output: { error: "missing_permission" } },
       { ...legacy, id: "earlier", status: "started", input: {}, createdAt: "2026-07-15T00:00:00.000Z" },
       legacy, active,

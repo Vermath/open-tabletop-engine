@@ -566,7 +566,7 @@ export async function retryFailedAiToolCalls(
   const tools = createAiThreadTools();
   const failedCalls = store.state.aiToolCalls
     .filter((call) => call.status === "failed")
-    .filter((call) => aiToolFailureRetryPolicy(aiToolErrorCode(call.output)).retryable)
+    .filter((call) => aiToolFailureRetryPolicy(aiToolErrorCode(call.output), call.toolName).retryable)
     .filter((call) => call.retry === undefined)
     .filter((call) => !toolCallId || call.id === toolCallId)
     .filter((call) => !threadId || call.threadId === threadId)
@@ -586,7 +586,7 @@ export async function retryFailedAiToolCalls(
   for (const call of failedCalls) {
     const thread = threadById.get(call.threadId);
     const originalInputCall = aiToolCallRetryInputCall(store, call);
-    const policy = aiToolFailureRetryPolicy(aiToolErrorCode(call.output));
+    const policy = aiToolFailureRetryPolicy(aiToolErrorCode(call.output), call.toolName);
     if (!thread || !originalInputCall) {
       skipped += 1;
       results.push(aiToolRetrySummary(call, thread, { retryReason: policy.reason, status: "skipped", skipReason: "missing_original_input" }));
@@ -616,6 +616,10 @@ export async function retryFailedAiToolCalls(
     if (!resolved || !original) throw new Error("AI tool retry history is unavailable");
     const resultStatus = result.failed ? ("failed" as const) : ("completed" as const);
     resolveAiToolCall(resolved, { output: result.output, status: resultStatus, startedAtMs });
+    if (!result.failed && call.toolName === "apply_approved_proposal") {
+      const updated = store.state.aiThreads.find((item) => item.id === thread.id);
+      if (updated) updated.hasAppliedChanges = true;
+    }
     retried += 1;
     if (result.failed) {
       failed += 1;
@@ -686,7 +690,7 @@ function summarizeAiFailedToolCalls(toolCalls: AiToolCall[]) {
 
 function summarizeAiFailedToolRetryPolicy(store: StateStore, toolCalls: AiToolCall[], threadById: Map<string, AiThread>, campaignById: Map<string, Campaign>) {
   const attempts = toolCalls.map((call) => {
-    const policy = aiToolFailureRetryPolicy(adminAiToolErrorCode(call.output));
+    const policy = aiToolFailureRetryPolicy(adminAiToolErrorCode(call.output), call.toolName);
     if (policy.retryable && !threadById.has(call.threadId)) return { call, policy: { retryable: false, reason: "missing_thread" } };
     if (policy.retryable && !aiToolCallRetryInputCall(store, call)) return { call, policy: { retryable: false, reason: "missing_original_input" } };
     return { call, policy };
@@ -769,7 +773,10 @@ function summarizeAiToolReplayOperations(store: StateStore) {
   };
 }
 
-function aiToolFailureRetryPolicy(errorCode: string | undefined): { retryable: boolean; reason: string } {
+function aiToolFailureRetryPolicy(errorCode: string | undefined, toolName: string): { retryable: boolean; reason: string } {
+  // Combat issues independent game commands and may already have changed the
+  // active scene. Only a live turn can run the pilot, never a stored replay.
+  if (toolName === "run_combat") return { retryable: false, reason: "requires_live_turn" };
   if (errorCode === "tool_failed" || errorCode === "stale_tool_call") return { retryable: true, reason: errorCode };
   if (errorCode === "missing_permission" || errorCode === "invalid_tool_input" || errorCode === "unknown_tool") return { retryable: false, reason: errorCode };
   return { retryable: false, reason: errorCode ?? "unknown_failure" };

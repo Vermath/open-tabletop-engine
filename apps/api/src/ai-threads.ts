@@ -28,6 +28,7 @@ import { badRequest } from "./route-errors.js";
 import { isRecord } from "./route-input.js";
 import { envNumber } from "./runtime-settings.js";
 import { appendServerAuditLog } from "./server-audit.js";
+import { stableJson } from "./stable-json.js";
 import type { StateStore } from "./store.js";
 
 export interface AgentThreadBody {
@@ -405,8 +406,10 @@ export function resolveAiToolCall(call: AiToolCall, result: { output: unknown; s
   return call;
 }
 
-export function takePendingAiToolCall(pendingToolCalls: AiToolCall[], toolName: string): AiToolCall | undefined {
-  const index = pendingToolCalls.findIndex((call) => call.toolName === toolName);
+export function takePendingAiToolCall(pendingToolCalls: AiToolCall[], toolName: string, receipt?: { input: unknown }): AiToolCall | undefined {
+  // Same-name calls can finish out of order. Match the host's input if available.
+  const input = receipt && stableJson(receipt.input);
+  const index = pendingToolCalls.findIndex((call) => call.toolName === toolName && (input === undefined || stableJson(call.input) === input));
   if (index === -1) return undefined;
   return pendingToolCalls.splice(index, 1)[0];
 }

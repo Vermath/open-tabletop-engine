@@ -154,12 +154,156 @@ describe("AI Agent approvals", () => {
         expect(memory).not.toHaveProperty("autoApproved");
       }
       expect(store.state.proposals.find((item) => item.id === pending.id)?.status).toBe("pending");
+      expect(Boolean(store.state.aiThreads.find((item) => item.id === thread.id)?.hasAppliedChanges)).toBe(automatic);
       if (scenario === "manual retry") {
         Object.assign(draft, { status: "approved", approvalRequired: false });
         await retry("apply_approved_proposal", { proposalId: draft.id });
         expect(store.state.chat.filter((message) => message.body === text)).toHaveLength(1);
         expect(store.state.aiToolCalls.some((item) => item.status === "started" && item.threadId === thread.id)).toBe(false);
+        expect(store.state.aiThreads.find((item) => item.id === thread.id)?.hasAppliedChanges).toBe(true);
       }
+    } finally {
+      await app.close();
+    }
+  });
+
+  it.each([
+    { lifecycle: "no events", status: 502 },
+    { lifecycle: "start only", status: 428 },
+    { lifecycle: "out of order", status: 502 },
+  ])("records each applied result once when a provider stops with $lifecycle", async ({ lifecycle, status }) => {
+    const store = new MemoryStateStore();
+    let attempts = 0;
+    const args = { text: "Keep the gate closed", visibility: "public" };
+    const second = { ...args, text: "Watch the river" };
+    const aiProvider: AiProvider = {
+      id: "interrupted", label: "Interrupted", executesToolsInTurn: true,
+      async *stream(request) {
+        attempts++;
+        if (lifecycle !== "no events") yield { type: "tool.started", toolName: "create_memory", input: args };
+        if (lifecycle === "out of order") {
+          yield { type: "tool.started", toolName: "create_memory", input: second };
+          const output = await request.executeTool!("create_memory", second);
+          yield { type: "tool.completed", toolName: "create_memory", output };
+        }
+        await request.executeTool!("create_memory", args);
+        if (status === 428) throw Object.assign(new Error("Sign in"), { code: "codex_auth_required", login: { type: "chatgpt" } });
+        throw new Error("Lost connection");
+      },
+    };
+    const app = await buildApp({ store, aiProvider });
+    try {
+      const response = await app.inject({
+        method: "POST", url: "/api/v1/campaigns/camp_demo/ai/threads",
+        headers: { "x-user-id": gm, "idempotency-key": "interrupted-turn" },
+        payload: { prompt: "Remember the watch", approvalMode: "auto",
+          expectedUpdatedAt: store.state.campaigns.find((campaign) => campaign.id === campaignId)!.updatedAt },
+      });
+      expect(response.statusCode, response.body).toBe(status);
+      expect(attempts).toBe(1);
+      const { thread } = response.json();
+      const count = lifecycle === "out of order" ? 2 : 1;
+      expect(thread).toMatchObject({ status: "failed", hasAppliedChanges: true, retryAttempts: 0, toolCallCount: count });
+      expect(store.state.aiThreads.find((row) => row.id === thread.id)?.hasAppliedChanges).toBe(true);
+      const calls = store.state.aiToolCalls.filter((row) => row.threadId === thread.id);
+      expect(calls).toHaveLength(count);
+      const facts = store.state.aiMemory.filter((fact) => [args.text, second.text].includes(fact.text));
+      expect(facts).toHaveLength(count);
+      for (const fact of facts) {
+        expect(fact.status).toBe("approved");
+        expect(calls).toContainEqual(expect.objectContaining({
+          status: "completed",
+          input: expect.objectContaining({ text: fact.text }),
+          output: expect.objectContaining({ autoApproved: true, memoryId: fact.id }),
+        }));
+      }
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("pairs failed and duplicate tool reports with the right inputs even if starts are missing", async () => {
+    const store = new MemoryStateStore();
+    const first = { text: "First", visibility: "public" };
+    const invalid = { text: "", visibility: "public" };
+    const last = { text: "Last", visibility: "public" };
+    const aiProvider: AiProvider = {
+      id: "reports", label: "Reports", executesToolsInTurn: true,
+      async *stream(request) {
+        const toolName = "create_memory";
+        yield { type: "tool.started", toolName, input: first };
+        yield { type: "tool.started", toolName, input: invalid };
+        const output = await request.executeTool!(toolName, invalid);
+        yield { type: "tool.completed", toolName, output };
+        yield { type: "tool.completed", toolName, output };
+        for (const input of [first, last]) {
+          yield { type: "tool.completed", toolName, output: await request.executeTool!(toolName, input) };
+        }
+        yield { type: "message.completed", content: "Finished" };
+      },
+    };
+    const app = await buildApp({ store, aiProvider });
+    try {
+      const response = await app.inject({
+        method: "POST", url: "/api/v1/campaigns/camp_demo/ai/threads",
+        headers: { "x-user-id": gm, "idempotency-key": "parallel-results" },
+        payload: { prompt: "Remember two facts", approvalMode: "auto",
+          expectedUpdatedAt: store.state.campaigns.find((campaign) => campaign.id === campaignId)!.updatedAt },
+      });
+      expect(response.statusCode, response.body).toBe(200);
+      const { thread } = response.json();
+      expect(thread.toolCallCount).toBe(3);
+      expect(store.state.aiToolCalls.filter((call) => call.threadId === thread.id)).toMatchObject([
+        { status: "completed", input: first, output: { autoApproved: true } },
+        { status: "failed", input: invalid, output: { error: "invalid_tool_input" } },
+        { status: "completed", input: last, output: { autoApproved: true } },
+      ]);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("cancels a tool still waiting to write when its provider fails", async () => {
+    const store = new MemoryStateStore();
+    let pending: Promise<unknown> | undefined;
+    const aiProvider: AiProvider = {
+      id: "lost-provider", label: "Lost provider", executesToolsInTurn: true,
+      async *stream(request) {
+        const toolName = "create_memory";
+        const input = { text: "Never saved", visibility: "public" };
+        yield { type: "tool.started", toolName, input };
+        let blocked!: () => void;
+        const waiting = new Promise<void>((resolve) => { blocked = resolve; });
+        const acquire = DurableMutationCoordinator.prototype.acquire;
+        const gate = vi.spyOn(DurableMutationCoordinator.prototype, "acquire")
+          .mockImplementationOnce(acquire)
+          .mockImplementationOnce(async function (this: DurableMutationCoordinator) {
+            const release = await acquire.call(this);
+            blocked();
+            await new Promise((resolve) => request.signal!.addEventListener("abort", resolve, { once: true }));
+            return release;
+          });
+        try {
+          pending = request.executeTool!(toolName, input);
+          await waiting;
+        } finally {
+          gate.mockRestore();
+        }
+        throw new Error("Provider disconnected");
+      },
+    };
+    const app = await buildApp({ store, aiProvider });
+    try {
+      const response = await app.inject({
+        method: "POST", url: "/api/v1/campaigns/camp_demo/ai/threads",
+        headers: { "x-user-id": gm, "idempotency-key": "lost-provider" },
+        payload: { prompt: "Keep this", approvalMode: "auto",
+          expectedUpdatedAt: store.state.campaigns.find((campaign) => campaign.id === campaignId)!.updatedAt },
+      });
+      expect(response.statusCode, response.body).toBe(502);
+      expect(await pending).toMatchObject({ error: "tool_cancelled" });
+      expect(store.state.aiMemory.some((fact) => fact.text === "Never saved")).toBe(false);
+      expect(response.json().thread.hasAppliedChanges).toBeUndefined();
     } finally {
       await app.close();
     }

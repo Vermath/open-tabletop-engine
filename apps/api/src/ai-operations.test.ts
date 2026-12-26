@@ -116,6 +116,8 @@ it("only offers retry for a visible thread with recoverable input, including leg
   const { call, summary } = retryHistory();
   const orphan = call("failed");
   orphan.threadId = "deleted";
+  const requiresLiveTurn = call("failed");
+  requiresLiveTurn.toolName = "run_combat";
   const missing = call("failed");
   missing.input = undefined;
   missing.toolName = "read_actor";
@@ -126,6 +128,6 @@ it("only offers retry for a visible thread with recoverable input, including leg
   active.output = { error: "stale_tool_call" };
   const { risk } = summary();
   expect(risk.failedToolRetryPolicy.recentRetryable.map((item) => item.id).sort()).toEqual([legacy.id, active.id].sort());
-  expect(risk.failedToolRetryPolicy).toMatchObject({ retryableCount: 2, nonRetryableCount: 2 });
-  expect(risk.failedToolCallCount).toBe(4);
+  expect(risk.failedToolRetryPolicy).toMatchObject({ retryableCount: 2, nonRetryableCount: 3 });
+  expect(risk.failedToolCallCount).toBe(5);
 });
