@@ -33,6 +33,7 @@ export interface RealtimeConnectionIdentityInput {
 
 export interface RealtimeSocketLike {
   binaryType?: BinaryType;
+  readonly readyState?: number;
   onopen: (() => void) | null;
   onmessage: ((event: { data: unknown }) => void) | null;
   onerror: (() => void) | null;
@@ -136,6 +137,13 @@ export function startRealtimeConnection(options: StartRealtimeConnectionOptions)
     };
     const send = (message: object) => {
       if (stopped || socket !== currentSocket || reconnectScheduledForSocket) return false;
+      // WebSocket.send silently discards messages while closing. A queued
+      // frame can delay onclose until the network returns. Let the existing
+      // heartbeat (or any earlier send) start recovery without waiting for it.
+      if (currentSocket.readyState !== undefined && currentSocket.readyState !== WebSocket.OPEN) {
+        scheduleReconnectForCurrentSocket();
+        return false;
+      }
       try {
         currentSocket.send(JSON.stringify(message));
         return true;
@@ -145,7 +153,17 @@ export function startRealtimeConnection(options: StartRealtimeConnectionOptions)
         return false;
       }
     };
+    let unansweredHeartbeats = 0;
     const sendPresenceHeartbeat = (): boolean => {
+      // The API broadcasts each presence heartbeat back to the sender, even
+      // at an empty table. An OPEN socket can silently stall across a network
+      // change. Tolerate a delayed reply and count any inbound frame as life.
+      if (unansweredHeartbeats >= 2) {
+        scheduleReconnectForCurrentSocket();
+        currentSocket.close();
+        return false;
+      }
+      unansweredHeartbeats += 1;
       if (!send({ type: "presence.heartbeat", sceneId: options.activeSceneId?.() })) return false;
       heartbeatTimer = scheduleTimeout(sendPresenceHeartbeat, options.heartbeatIntervalMs ?? realtimePresenceHeartbeatIntervalMs);
       return true;
@@ -169,6 +187,7 @@ export function startRealtimeConnection(options: StartRealtimeConnectionOptions)
       // Error/close can be followed by queued messages from that transport.
       // Only the socket that still owns the active attempt may update state.
       if (stopped || socket !== currentSocket || reconnectScheduledForSocket) return;
+      unansweredHeartbeats = 0;
       let data = event.data;
       if (data instanceof ArrayBuffer) {
         try {

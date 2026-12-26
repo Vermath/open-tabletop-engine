@@ -1077,18 +1077,32 @@ test("six real browser clients retain acknowledged writes and deduplicate retrie
     const offline = clients[5]!;
     const closedBeforeOffline = offline.websocketCloses;
     await offline.context.setOffline(true);
-    await offline.page.evaluate(() => {
-      for (const socket of window.__multiplayerProbe.sockets)
+    const interruptedSockets = await offline.page.evaluate((sceneId) => {
+      const interrupted: number[] = [];
+      for (const [i, socket] of window.__multiplayerProbe.sockets.entries()) {
+        if (socket.readyState !== WebSocket.OPEN) continue;
+        interrupted.push(i);
+        // Exercise a pending send. Chromium can defer the close handshake
+        // until networking resumes, even though this socket is unusable.
+        socket.send(JSON.stringify({ type: "presence.heartbeat", sceneId }));
         socket.close(4000, "Fixture offline transport disconnect");
-    });
-    await expect(offline.page.locator(".session-pulse")).not.toHaveAttribute(
+      }
+      return interrupted;
+    }, sceneId);
+    expect(interruptedSockets.length).toBeGreaterThan(0);
+    await expect(offline.page.locator(".session-pulse")).toHaveAttribute(
       "data-connection-state",
-      "connected",
+      "reconnecting",
       { timeout: 60_000 },
     );
-    await expect
-      .poll(() => offline.websocketCloses, { timeout: 60_000 })
-      .toBeGreaterThan(closedBeforeOffline);
+    const interruptedStates = () =>
+      offline.page.evaluate(
+        (indices) =>
+          indices.map((i) => window.__multiplayerProbe.sockets[i]!.readyState),
+        interruptedSockets,
+      );
+    for (const state of await interruptedStates())
+      expect([WebSocket.CLOSING, WebSocket.CLOSED]).toContain(state);
     const missedBody =
       "Multiplayer message committed while client 6 was offline";
     await clients[0]!.page
@@ -1116,8 +1130,23 @@ test("six real browser clients retain acknowledged writes and deduplicate retrie
         .getByLabel("Chat messages")
         .getByText(missedBody, { exact: true }),
     ).toHaveCount(1);
+    const reconnectAndSyncMs = Date.now() - reconnectStartedAt;
+    // Check both the browser event and the actual interrupted sockets. A
+    // failed retry may have closed a different socket during the outage.
+    await expect
+      .poll(
+        async () => ({
+          closeObserved: offline.websocketCloses > closedBeforeOffline,
+          states: await interruptedStates(),
+        }),
+        { timeout: 60_000 },
+      )
+      .toEqual({
+        closeObserved: true,
+        states: interruptedSockets.map(() => WebSocket.CLOSED),
+      });
     checkpoint("offline client reconciled missed acknowledged write", {
-      reconnectAndSyncMs: Date.now() - reconnectStartedAt,
+      reconnectAndSyncMs,
     });
 
     // Lose one successful HTTP response while leaving its server commit intact.
@@ -1496,7 +1525,7 @@ test("six real browser clients retain acknowledged writes and deduplicate retrie
           }
         : null,
       method:
-        "Six isolated browser contexts in one Chromium process on one host, production Vite build and loopback API. Repeated rounds per sender of chat Enter and alternating token ArrowRight/ArrowLeft for the reported actual active-play duration. Native keydown capture to first requestAnimationFrame observing DOM text/position inside its visible viewport and scroll clips; this is DOM visibility at a frame boundary, not GPU presentation. Percentiles use nearest rank. Only animation-frame intervals entirely inside measured keydown-to-all-clients-visible windows contribute to frame statistics; idle intervals are excluded. These include shared-host contention. A separate first-client pointer phase measures whole RAF intervals inside native pointerdown-to-pointerup windows for a five-second middle-button pan at increased zoom and a five-second left-button token drag at 100% zoom, while the other five clients remain connected. Mouse events are driven sequentially with a 16ms requested pause; actual event counts and elapsed windows are retained. Pan changes viewport scroll; drag changes shared token state on release. Pointer intervals are not GPU presentation or an unbiased renderer benchmark, and there is no cross-product comparison. Offline fault combines Chromium HTTP-offline emulation with explicit native WebSocket closure because the browser keeps existing sockets open during emulation. API fault kills only the directly owned Node API process with SIGKILL. Startup includes automated login and correctness checks, with clients opened sequentially and server/OS caches potentially warm for later clients; browser contexts have isolated HTTP caches. Memory is unforced-GC JS heap/backing storage and DOM counters, not process RSS or GPU memory. Browser channel/headless configuration and raw browser CDP version/GPU feature snapshots are recorded outside action windows; headed mode alone does not establish hardware acceleration. Document visibility and focus are sampled during workload and pointer RAF collection. Six headed contexts share one desktop, so their focus states are not six physical users. No remote network or throughput saturation claim.",
+        "Six isolated browser contexts in one Chromium process on one host, production Vite build and loopback API. Repeated rounds per sender of chat Enter and alternating token ArrowRight/ArrowLeft for the reported actual active-play duration. Native keydown capture to first requestAnimationFrame observing DOM text/position inside its visible viewport and scroll clips; this is DOM visibility at a frame boundary, not GPU presentation. Percentiles use nearest rank. Only animation-frame intervals entirely inside measured keydown-to-all-clients-visible windows contribute to frame statistics; idle intervals are excluded. These include shared-host contention. A separate first-client pointer phase measures whole RAF intervals inside native pointerdown-to-pointerup windows for a five-second middle-button pan at increased zoom and a five-second left-button token drag at 100% zoom, while the other five clients remain connected. Mouse events are driven sequentially with a 16ms requested pause; actual event counts and elapsed windows are retained. Pan changes viewport scroll; drag changes shared token state on release. Pointer intervals are not GPU presentation or an unbiased renderer benchmark, and there is no cross-product comparison. Offline fault combines Chromium HTTP-offline emulation with a queued presence heartbeat and explicit native WebSocket closure. Chromium can defer the close event until networking resumes. API fault kills only the directly owned Node API process with SIGKILL. Startup includes automated login and correctness checks, with clients opened sequentially and server/OS caches potentially warm for later clients; browser contexts have isolated HTTP caches. Memory is unforced-GC JS heap/backing storage and DOM counters, not process RSS or GPU memory. Browser channel/headless configuration and raw browser CDP version/GPU feature snapshots are recorded outside action windows; headed mode alone does not establish hardware acceleration. Document visibility and focus are sampled during workload and pointer RAF collection. Six headed contexts share one desktop, so their focus states are not six physical users. No remote network or throughput saturation claim.",
       summary: {
         remoteChat: quantiles(remote("chat")),
         remoteToken: quantiles(remote("token")),
