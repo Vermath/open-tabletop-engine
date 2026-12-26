@@ -2,12 +2,20 @@ packages:
   - "apps/*"
   - "packages/*"
   - "plugins/*"
+autoInstallPeers: true
+strictPeerDependencies: false
 allowBuilds:
   electron: true
-  electron-winstaller: true
   esbuild: true
   sharp: true
   workerd: true
+# We ship NSIS. app-builder-lib lazy-loads this optional peer exclusively
+# when a Squirrel.Windows target is requested.
+packageExtensions:
+  "app-builder-lib@26.18.0":
+    peerDependenciesMeta:
+      electron-builder-squirrel-windows:
+        optional: true
 overrides:
   "@babel/core": 7.29.6
   "tsx>esbuild": 0.28.1
@@ -18,3 +26,11 @@ overrides:
   # Desktop packaging tools still ask for older majors of these two.
   "plist@3": 5.0.1
   "tar@7": 8.1.12
+  # electron-builder 26.18 pins affected ranges. Older glob users rely on
+  # the minimatch 3/5 API, so upgrade only the two packaging callers.
+  "@electron/universal>minimatch": 11.0.26
+  "app-builder-lib>minimatch": 11.0.26
+  "semver@7": 7.8.6
+  # Remove the deprecated glob 7/inflight and global-agent 3/boolean trees.
+  "@electron/asar@3": 4.3.4
+  "@electron/get@3>global-agent": 4.1.11

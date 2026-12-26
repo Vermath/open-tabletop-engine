@@ -1,5 +1,5 @@
 import { routeOnce } from "./route-once.js";
-import { deleteTokenById, expectEmberTable, sceneTab } from "./table-seats.js";
+import { deleteTokenById, expectEmberTable, prepareTableSeat, sceneTab } from "./table-seats.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
@@ -9,7 +9,7 @@ import { join } from "node:path";
 import type { APIResponse, Locator, Page, Response } from "@playwright/test";
 import { openMoreTools } from "./hotbar.js";
 import { expect, test } from "@playwright/test";
-import type { ChatMessage, DiceRoll, SceneActivationHistoryEntry } from "../../packages/core/src/index.js";
+import type { ChatMessage, DiceRoll, Proposal, SceneActivationHistoryEntry } from "../../packages/core/src/index.js";
 import { sceneActivationHistoryLimit } from "../../packages/core/src/scene-activation.js";
 import {
   DND_5E_SRD_PREPARED_SPELL_CAPACITY,
@@ -874,15 +874,6 @@ async function dragTokenByName(page: Page, tokenName: string, deltaX: number, de
   await page.mouse.down();
   await page.mouse.move(box!.x + box!.width / 2 + deltaX, box!.y + box!.height / 2 + deltaY, { steps: 6 });
   await page.mouse.up();
-}
-
-async function scenePointToClient(page: Page, point: { x: number; y: number }, scene: { width: number; height: number } = { width: 1200, height: 800 }) {
-  const boardBox = await page.locator(".scene-board").boundingBox();
-  expect(boardBox).not.toBeNull();
-  return {
-    x: boardBox!.x + (point.x / scene.width) * boardBox!.width,
-    y: boardBox!.y + (point.y / scene.height) * boardBox!.height
-  };
 }
 
 async function deleteNewestTokenByName(page: Page, name: string, options: { missingOk?: boolean } = {}) {
@@ -2912,12 +2903,15 @@ test("player combat action requires GM confirmation and completes the browser fl
 
 test("GM can draft and apply an AI proposal from the browser", async ({ page }) => {
   test.setTimeout(300_000);
+  // The static client intentionally omits the development-only demo login.
+  const built = process.env.OTTE_TEST_BUILT_WEB === "true";
+  if (built) await prepareTableSeat(page, "gm");
   await page.goto("/");
-  await page.getByRole("button", { name: "Explore demo" }).click();
+  if (!built) await page.getByRole("button", { name: "Explore demo" }).click();
   await expectEmberTable(page);
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
 
-  const comparisonSeed = await expectJsonResponse<{ proposal: { id: string; title: string } }>(
+  const comparisonSeed = await expectJsonResponse<{ proposal: Proposal }>(
     await page.request.post(`${apiBaseUrl}/api/v1/campaigns/camp_demo/ai/encounter-design`, {
       headers: gmMutationHeaders("ai-comparison-seed"),
       data: {
@@ -3017,7 +3011,34 @@ test("GM can draft and apply an AI proposal from the browser", async ({ page }) 
 
   let aiAgent = await openAiAgent(page);
   await expect(aiAgent.getByLabel("AI Agent prompt")).toBeVisible();
-  await expect(aiAgent.locator(".ai-agent-proposal-row", { hasText: comparisonSeed.proposal.title })).toContainText("pending");
+  // Two different drafts can share an encounter title. Match the displayed
+  // summary too, then verify the server's decision for that exact proposal.
+  type Draft = Pick<Proposal, "id" | "title" | "summary">;
+  const draftRow = (draft: Draft) => aiAgent.locator(".ai-agent-proposal-row", { hasText: draft.title })
+    .filter({ has: page.getByText(draft.summary, { exact: true }) });
+
+  async function decide(draft: Draft, action: "apply" | "reject") {
+    const row = draftRow(draft);
+    await expect(row).toContainText("pending");
+    async function receipt(step: "approve" | "apply" | "reject", status: Proposal["status"]) {
+      const response = await page.waitForResponse((r) =>
+        r.request().method() === "POST" && new URL(r.url()).pathname === `/api/v1/proposals/${draft.id}/${step}`
+      );
+      expect(await expectJsonResponse<Proposal>(response)).toMatchObject({ id: draft.id, status });
+    }
+    if (action === "apply") {
+      await Promise.all([
+        receipt("approve", "approved"),
+        receipt("apply", "applied"),
+        row.getByRole("button", { name: "Approve and apply", exact: true }).click()
+      ]);
+    } else {
+      await Promise.all([receipt("reject", "rejected"), row.getByRole("button", { name: "Reject", exact: true }).click()]);
+    }
+    await expect(row).toBeHidden();
+  }
+
+  await expect(draftRow(comparisonSeed.proposal)).toContainText("pending");
 
   const replayThread = await expectJsonResponse<{ thread: { status: string }; assistantMessage: string }>(
     await page.request.post(`${apiBaseUrl}/api/v1/campaigns/camp_demo/ai/threads`, {
@@ -3064,7 +3085,7 @@ test("GM can draft and apply an AI proposal from the browser", async ({ page }) 
     }
   }));
 
-  const encounterDraft = await expectJsonResponse<{ proposal: { id: string; title: string; status: string; changesJson: Array<{ entity: string; action: string }> } }>(
+  const encounterDraft = await expectJsonResponse<{ proposal: Proposal }>(
     await page.request.post(`${apiBaseUrl}/api/v1/campaigns/camp_demo/ai/encounter-design`, {
       headers: gmMutationHeaders("ai-encounter-draft"),
       data: {
@@ -3087,11 +3108,11 @@ test("GM can draft and apply an AI proposal from the browser", async ({ page }) 
   await expectEmberTable(page);
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
   aiAgent = await openAiAgent(page);
-  const encounterProposal = aiAgent.locator(".ai-agent-proposal-row", { hasText: encounterDraft.proposal.title }).first();
-  await expect(encounterProposal).toContainText("pending");
-  await encounterProposal.getByRole("button", { name: "Approve and apply" }).click();
-  await expect(aiAgent.getByText("Proposal applied").first()).toBeVisible();
+  await decide(encounterDraft.proposal, "apply");
+  // Opening a new scene waits on a separate workspace snapshot after the writes.
+  await expect(aiAgent.getByText("Proposal applied").first()).toBeVisible({ timeout: 15_000 });
   await expect(sceneTab(page, "AI Draft Encounter Scene")).toHaveAttribute("aria-pressed", "true");
+  await expect(draftRow(comparisonSeed.proposal)).toContainText("pending");
 
   const extractedMemory = await expectJsonResponse<{ memory: { id: string; text: string; visibility: string; sourceIds: string[]; updatedAt: string } }>(
     await page.request.post(`${apiBaseUrl}/api/v1/campaigns/camp_demo/ai/memory/extract`, {
@@ -3121,10 +3142,8 @@ test("GM can draft and apply an AI proposal from the browser", async ({ page }) 
   );
 
   const recapDraft = await expectJsonResponse<{
-    proposal: {
-      id: string;
-      title: string;
-      status: string;
+    proposal: Draft & {
+      status: Proposal["status"];
       changesJson: Array<{ entity: string; data: { id?: string; title?: string; body?: string; visibility?: string; tags?: string[] } }>;
     };
     memory: { text: string };
@@ -3147,21 +3166,7 @@ test("GM can draft and apply an AI proposal from the browser", async ({ page }) 
   await expectEmberTable(page);
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
   aiAgent = await openAiAgent(page);
-  const recapProposal = aiAgent.locator(".ai-agent-proposal-row", { hasText: recapDraft.proposal.title }).first();
-  await expect(recapProposal).toContainText("pending");
-  const recapApproveResponse = page.waitForResponse((response) =>
-    response.request().method() === "POST"
-    && new URL(response.url()).pathname === `/api/v1/proposals/${recapDraft.proposal.id}/approve`
-  );
-  const recapApplyResponse = page.waitForResponse((response) =>
-    response.request().method() === "POST"
-    && new URL(response.url()).pathname === `/api/v1/proposals/${recapDraft.proposal.id}/apply`
-  );
-  await recapProposal.getByRole("button", { name: "Approve and apply" }).click();
-  const approvedRecap = await expectJsonResponse<{ id: string; status: string }>(await recapApproveResponse);
-  expect(approvedRecap).toMatchObject({ id: recapDraft.proposal.id, status: "approved" });
-  const appliedRecap = await expectJsonResponse<{ id: string; status: string }>(await recapApplyResponse);
-  expect(appliedRecap).toMatchObject({ id: recapDraft.proposal.id, status: "applied" });
+  await decide(recapDraft.proposal, "apply");
   const journalsAfterApply = await expectJsonResponse<Array<{ id: string; title: string; body: string; visibility: string }>>(
     await page.request.get(`${apiBaseUrl}/api/v1/campaigns/camp_demo/journal`, { headers: gmApiHeaders })
   );
@@ -3174,7 +3179,7 @@ test("GM can draft and apply an AI proposal from the browser", async ({ page }) 
     })
   );
 
-  const rejectedDraft = await expectJsonResponse<{ proposal: { id: string; title: string; status: string } }>(
+  const rejectedDraft = await expectJsonResponse<{ proposal: Proposal }>(
     await page.request.post(`${apiBaseUrl}/api/v1/campaigns/camp_demo/ai/encounter-design`, {
       headers: gmMutationHeaders("ai-rejected-draft"),
       data: {
@@ -3193,14 +3198,14 @@ test("GM can draft and apply an AI proposal from the browser", async ({ page }) 
   await expectEmberTable(page);
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
   aiAgent = await openAiAgent(page);
-  const rejectedProposal = aiAgent.locator(".ai-agent-proposal-row", { hasText: rejectedDraft.proposal.title }).first();
-  await expect(rejectedProposal).toContainText("pending");
-  await rejectedProposal.getByRole("button", { name: "Reject" }).click();
-  await expect(aiAgent.getByText("Proposal rejected").first()).toBeVisible();
+  await decide(rejectedDraft.proposal, "reject");
+  await expect(aiAgent.getByText("Proposal rejected").first()).toBeVisible({ timeout: 15_000 });
+  await expect(draftRow(comparisonSeed.proposal)).toContainText("pending");
   const proposals = await expectJsonResponse<Array<{ id: string; status: string }>>(
     await page.request.get(`${apiBaseUrl}/api/v1/campaigns/camp_demo/proposals`, { headers: gmApiHeaders })
   );
   expect(proposals.find((proposal) => proposal.id === rejectedDraft.proposal.id)?.status).toBe("rejected");
+  expect(proposals.find((proposal) => proposal.id === comparisonSeed.proposal.id)?.status).toBe("pending");
 
   await aiAgent.getByRole("button", { name: "Close AI Agent" }).click();
   await expect(aiAgent).toBeHidden();
@@ -4354,6 +4359,11 @@ test("closing Encounter Builder retries the same atomic monster placement", asyn
 
 test("player can accept an invite from a private browser session", async ({ browser, page }) => {
   test.setTimeout(120_000);
+  const renderWarnings: string[] = [];
+  const watchRenderWarnings = (seat: Page) => seat.on("console", (message) => {
+    if (message.text().includes("Cannot update a component")) renderWarnings.push(message.text());
+  });
+  watchRenderWarnings(page);
   await page.goto("/");
   await page.getByRole("button", { name: "Explore demo" }).click();
   await expectEmberTable(page);
@@ -4399,6 +4409,7 @@ test("player can accept an invite from a private browser session", async ({ brow
   const origin = new URL(page.url()).origin;
   const privateContext = await browser.newContext();
   const privatePage = await privateContext.newPage();
+  watchRenderWarnings(privatePage);
   const createdTokenIds: string[] = [];
   try {
     await privatePage.goto(`${origin}/join?invite=${encodeURIComponent(inviteToken)}`);
@@ -4487,6 +4498,7 @@ test("player can accept an invite from a private browser session", async ({ brow
     }
     await privateContext.close().catch(() => undefined);
   }
+  expect(renderWarnings).toEqual([]);
 });
 
 test("quick scene creation stays draft and dirty scene edits block navigation", async ({ page }) => {

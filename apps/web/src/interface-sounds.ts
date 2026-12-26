@@ -1,6 +1,6 @@
 import type { Actor, Combat, Combatant, Scene, Token, UserPreferences } from "@open-tabletop/core";
 import { actorHealth } from "./actor-rails.js";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 export const defaultInterfaceSounds = { enabled: true, volume: 0.24 };
 export type InterfaceCue = "dice" | "turn" | "ping" | "critical" | "fumble" | "hurt" | "healed";
@@ -160,11 +160,12 @@ export function useInterfaceSounds(input: {
   useEffect(() => () => { player.current?.close(); }, []);
 
   const { scene, userId, combat, combatant, actors, tokens } = input;
-  const ownHealth = actors.reduce((total, actor) => {
+  // Keep following health even while muted, so unmuting cannot replay an old change.
+  const ownHealth = useMemo(() => actors.reduce((total, actor) => {
     if (!userId || actor.ownerUserId !== userId || !tokens.some((token) => token.sceneId === scene?.id && token.actorId === actor.id)) return total;
     const health = actorHealth(actor);
     return health ? { ids: total.ids + "|" + actor.id, current: total.current + health.current } : total;
-  }, { ids: "", current: 0 });
+  }, { ids: "", current: 0 }), [actors, tokens, userId, scene?.id]);
   const scope = scene?.id + ":" + userId;
   const turn = interfaceTurnKey(combat, combatant);
   const previous = useRef<{ scope: string; turn?: string; pings: Set<string>; health: typeof ownHealth } | undefined>(undefined);

@@ -1,7 +1,8 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { bundledAssetNotices } from "../web-bundle.js";
 import browserConfig, {
   ENTRY_CHUNK_BUDGET_BYTES,
   apiSourceFingerprintInputChanged,
@@ -47,18 +48,28 @@ describe("Dice Box build assets", () => {
     const root = mkdtempSync(join(tmpdir(), "otte-dice-assets-once-"));
     temporaryRoots.push(root);
     const source = join(root, "source");
-    const target = join(root, "target");
+    const cache = join(root, ".vite", "dice-box");
+    const target = join(root, "public", "assets", "dice-box");
     mkdirSync(join(source, "sounds"), { recursive: true });
     writeFileSync(join(source, "sounds", "roll.mp3"), "dice");
+    mkdirSync(target, { recursive: true });
+    writeFileSync(join(target, ".otte-source"), "v2:" + root);
 
     await Promise.all([
-      syncDiceBoxAssetsOnce(source, target),
-      syncDiceBoxAssetsOnce(source, target),
-      syncDiceBoxAssetsOnce(source, target),
+      syncDiceBoxAssetsOnce(source, target, cache),
+      syncDiceBoxAssetsOnce(source, target, cache),
+      syncDiceBoxAssetsOnce(source, target, cache),
     ]);
 
     expect(readFileSync(join(target, "sounds", "roll.mp3"), "utf8")).toBe("dice");
     expect(existsSync(`${target}.lock`)).toBe(false);
+    expect(readdirSync(target)).toEqual(["sounds"]);
+    expect(readdirSync(cache)).toEqual(["source"]);
+    expect(readFileSync(join(cache, "source"), "utf8")).toMatch(/^v3:[0-9a-f]{64}$/);
+
+    rmSync(target, { recursive: true });
+    await syncDiceBoxAssetsOnce(source, target, cache);
+    expect(readFileSync(join(target, "sounds", "roll.mp3"), "utf8")).toBe("dice");
   });
 
   it("invalidates the marker when nested asset bytes change", async () => {
@@ -67,17 +78,112 @@ describe("Dice Box build assets", () => {
     const source = join(root, "source");
     const target = join(root, "target");
     const nestedSource = join(source, "textures", "die.webp");
+    const cache = join(root, ".vite", "dice-box");
     mkdirSync(join(source, "textures"), { recursive: true });
     writeFileSync(nestedSource, "version-one");
 
-    await syncDiceBoxAssetsOnce(source, target);
+    await syncDiceBoxAssetsOnce(source, target, cache);
     const firstFingerprint = diceAssetFingerprint(source);
     writeFileSync(nestedSource, "version-two");
     const secondFingerprint = diceAssetFingerprint(source);
-    await syncDiceBoxAssetsOnce(source, target);
+    await syncDiceBoxAssetsOnce(source, target, cache);
 
     expect(secondFingerprint).not.toBe(firstFingerprint);
     expect(readFileSync(join(target, "textures", "die.webp"), "utf8")).toBe("version-two");
+  });
+
+  function diceAssetFixture() {
+    const root = mkdtempSync(join(tmpdir(), "otte-dice-assets-cache-"));
+    temporaryRoots.push(root);
+    const source = join(root, "source");
+    mkdirSync(source);
+    return { root, source, target: join(root, "target"), cache: join(root, "cache") };
+  }
+
+  it("repairs incomplete or modified cache hits but does not rewrite a clean tree", async () => {
+    const { source, target, cache } = diceAssetFixture();
+    const sync = () => syncDiceBoxAssetsOnce(source, target, cache);
+    const die = join(target, "textures", "die.webp");
+    mkdirSync(join(source, "textures"));
+    writeFileSync(join(source, "textures", "die.webp"), "dice");
+    await sync();
+    const saved = new Date("2020-01-01T00:00:00Z");
+    utimesSync(die, saved, saved);
+    await sync();
+    expect(lstatSync(die).mtimeMs).toBe(saved.getTime());
+
+    writeFileSync(die, "oops");
+    utimesSync(die, saved, saved);
+    await sync();
+    expect(readFileSync(die, "utf8")).toBe("dice");
+    rmSync(die);
+    await sync();
+    expect(readFileSync(die, "utf8")).toBe("dice");
+
+    // A second server must validate the tree after the owner releases the lock.
+    const lock = join(cache, "copy.lock");
+    writeFileSync(lock, JSON.stringify({ token: "owner", pid: process.pid, createdAt: Date.now() }));
+    const waiting = [sync(), sync()];
+    writeFileSync(join(target, "stale.mp3"), "unexpected");
+    rmSync(lock);
+    await Promise.all(waiting);
+    expect(readdirSync(target)).toEqual(["textures"]);
+    expect(readFileSync(die, "utf8")).toBe("dice");
+  });
+
+  it("replaces a linked destination without changing what the link points to", async () => {
+    const { root, source, target, cache } = diceAssetFixture();
+    writeFileSync(join(source, "die.webp"), "dice");
+    await syncDiceBoxAssetsOnce(source, target, cache);
+    const previous = join(root, "previous");
+    renameSync(target, previous);
+    symlinkSync(previous, target, "junction");
+    await syncDiceBoxAssetsOnce(source, target, cache);
+    expect(lstatSync(target).isSymbolicLink()).toBe(false);
+    expect(readFileSync(join(previous, "die.webp"), "utf8")).toBe("dice");
+    expect(readFileSync(join(target, "die.webp"), "utf8")).toBe("dice");
+  });
+
+  it("rejects recursive directory links before copying anything", async () => {
+    const { source, target, cache } = diceAssetFixture();
+    const textures = join(source, "textures");
+    mkdirSync(textures);
+    symlinkSync(textures, join(textures, "loop"), "junction");
+    await expect(syncDiceBoxAssetsOnce(source, target, cache)).rejects.toThrow(/Unsupported dice asset/);
+    expect(existsSync(target)).toBe(false);
+    expect(readdirSync(cache)).toEqual([]);
+  });
+
+  it("materializes local file links without retaining a path to a previous checkout", async ({ skip }) => {
+    const { root, source, target, cache } = diceAssetFixture();
+    writeFileSync(join(source, "die.webp"), "dice");
+    try {
+      symlinkSync("die.webp", join(source, "alt.webp"), "file");
+    } catch (error) {
+      if (process.platform === "win32" && (error as NodeJS.ErrnoException).code === "EPERM") {
+        return skip("Windows requires permission to create file symlinks.");
+      }
+      throw error;
+    }
+    await syncDiceBoxAssetsOnce(source, target, cache);
+    const copy = join(target, "alt.webp");
+    expect(lstatSync(copy).isSymbolicLink()).toBe(false);
+
+    // A previous build copied a relative link as an absolute source path.
+    rmSync(copy);
+    symlinkSync(join(source, "die.webp"), copy, "file");
+    const moved = join(root, "moved");
+    renameSync(source, moved);
+    await syncDiceBoxAssetsOnce(moved, target, cache);
+    expect(lstatSync(copy).isSymbolicLink()).toBe(false);
+    expect(readFileSync(copy, "utf8")).toBe("dice");
+
+    writeFileSync(join(root, "other.webp"), "outside the asset directory");
+    symlinkSync("../other.webp", join(moved, "outside.webp"), "file");
+    await expect(syncDiceBoxAssetsOnce(moved, target, cache)).rejects.toThrow(/Unsupported dice asset/);
+    expect(existsSync(join(target, "outside.webp"))).toBe(false);
+    expect(readFileSync(join(target, "die.webp"), "utf8")).toBe("dice");
+    expect(readdirSync(cache)).toEqual(["source"]);
   });
 
   it("classifies dead and stale lock owners without reclaiming a live fresh owner", () => {
@@ -89,27 +195,43 @@ describe("Dice Box build assets", () => {
     expect(diceAssetLockOwnerIsAbandoned(owner, nowMs - 1_000, nowMs, () => true)).toBe(false);
   });
 
-  it("reclaims a stale lock instead of timing out startup", async () => {
+  it.each(["cache", "legacy"])("reclaims a stale %s lock instead of timing out startup", async (location) => {
     const root = mkdtempSync(join(tmpdir(), "otte-dice-assets-stale-lock-"));
     temporaryRoots.push(root);
     const source = join(root, "source");
     const target = join(root, "target");
+    const cache = join(root, ".vite", "dice-box");
+    const lock = location === "legacy" ? `${target}.lock` : join(cache, "copy.lock");
+    mkdirSync(cache, { recursive: true });
     mkdirSync(source, { recursive: true });
     writeFileSync(join(source, "die.webp"), "dice");
-    writeFileSync(`${target}.lock`, JSON.stringify({
+    writeFileSync(lock, JSON.stringify({
       token: "abandoned",
       pid: process.pid,
       createdAt: Date.now() - 10 * 60_000
     }));
 
-    await syncDiceBoxAssetsOnce(source, target);
+    await syncDiceBoxAssetsOnce(source, target, cache);
 
     expect(readFileSync(join(target, "die.webp"), "utf8")).toBe("dice");
-    expect(existsSync(`${target}.lock`)).toBe(false);
+    expect(existsSync(lock)).toBe(false);
   });
 });
 
 describe("web bundle boundaries", () => {
+  it("ships offline notices for the installed fonts, dice and demo art", () => {
+    const root = join(__dirname, "..");
+    const notices = bundledAssetNotices(root);
+    expect(notices).not.toContain(root);
+    for (const name of ["@fontsource-variable/alegreya", "@fontsource-variable/figtree", "@3d-dice/dice-box-threejs"]) {
+      const folder = join(root, "node_modules", name);
+      const { version } = JSON.parse(readFileSync(join(folder, "package.json"), "utf8"));
+      expect(notices).toContain(name + "@" + version);
+      expect(notices).toContain(readFileSync(join(folder, "LICENSE"), "utf8"));
+    }
+    expect(notices).toContain(readFileSync(join(root, "../api/demo-art/NOTICE"), "utf8"));
+  });
+
   it("fails an oversized initial entry but ignores deferred chunks", () => {
     expect(entryChunkBudgetFailures([
       { type: "chunk", fileName: "index.js", isEntry: true, code: "x", imports: ["react-vendor.js"] },
@@ -132,7 +254,11 @@ describe("web bundle boundaries", () => {
 
   it("groups table helpers without pulling sign-in, offline or lazy-only modules into the table", () => {
     const path = (name: string) => join(__dirname, name);
+    const gear = path("../../../packages/api-contracts/dist/dnd-gear.js");
+    const model = path("actor-sheet-model.ts");
     const imports = new Map([
+      [gear, [path("shared.ts")]],
+      [model, [path("panel.tsx")]],
       [path("shared.ts"), [path("tool.tsx"), path("loop.ts")]],
       [path("loop.ts"), [path("shared.ts")]],
       [path("tool.tsx"), [path("App.tsx")]],
@@ -147,11 +273,14 @@ describe("web bundle boundaries", () => {
       }
     };
     expect(sharedTableChunk(path("shared.ts"), graph)).toBe("table-support");
+    expect(sharedTableChunk(gear, graph)).toBe("table-support");
+    expect(sharedTableChunk(model, graph)).toBeUndefined();
     expect(sharedTableChunk(path("panel.tsx"), graph)).toBeUndefined();
     expect(sharedTableChunk(path("App.tsx"), graph)).toBeUndefined();
     for (const other of ["index.html", "offline.html", "unknown.ts"]) {
       imports.set(path("loop.ts"), [path("shared.ts"), path(other)]);
       expect(sharedTableChunk(path("shared.ts"), graph)).toBeUndefined();
+      expect(sharedTableChunk(gear, graph)).toBeUndefined();
     }
   });
 
@@ -229,6 +358,7 @@ describe("local API proxy identity", () => {
     expect(apiSourceFingerprintInputChanged("add", join(root, "packages/core/src/new-domain.ts"), root)).toBe(true);
     expect(apiSourceFingerprintInputChanged("unlink", join(root, "plugins/example/index.ts"), root)).toBe(true);
     expect(apiSourceFingerprintInputChanged("change", join(root, "pnpm-lock.yaml"), root)).toBe(true);
+    expect(apiSourceFingerprintInputChanged("change", join(root, "infra/docker/stage-api.mjs"), root)).toBe(true);
     expect(apiSourceFingerprintInputChanged("change", join(root, "apps/web/src/App.tsx"), root)).toBe(false);
     expect(apiSourceFingerprintInputChanged("change", join(root, "apps/api/artifacts/report.json"), root)).toBe(false);
     expect(apiSourceFingerprintInputChanged("change", join(root, "packages/core/dist/index.js"), root)).toBe(false);

@@ -1,5 +1,5 @@
 import type { OpportunityOption, OpportunityReview } from "@open-tabletop/api-contracts";
-import type { Actor, CampaignMember, Item, Scene, StoredOpportunityAttack, Token } from "@open-tabletop/core";
+import type { Actor, CampaignMember, Item, Scene, StoredOpportunityAttack } from "@open-tabletop/core";
 import { dnd5eBlocks, dnd5eSrdRuleReaction, parseDnd5eSrdActorManagedData, parseDnd5eSrdItemManagedData, type Dnd5eSrdWeaponTargeting } from "@open-tabletop/system-sdk";
 import { canReadSceneRecord } from "./campaign-record-access.js";
 import type { CreatureSight } from "./creature-sight.js";

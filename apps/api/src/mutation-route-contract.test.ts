@@ -41,6 +41,7 @@ const EXEMPTIONS: readonly ExemptionRule[] = [
   { pattern: /^\/api\/v1\/admin\/storage\/restore-drill$/, reason: "read-only copied-backup verification drill with append-only audit" },
   { pattern: /^\/api\/v1\/scenes\/:[^/]+\/path-measurement$/, reason: "pure path calculation" },
   { pattern: /^\/api\/v1\/assets\/:[^/]+\/delivery-url$/, reason: "derived signed-delivery response; no campaign record mutation" },
+  { pattern: /^\/api\/v1\/campaigns\/:[^/]+\/assets\/delivery-urls$/, reason: "derived signed links for readable campaign assets" },
   { pattern: /^\/api\/v1\/handouts\/:[^/]+\/read$/, reason: "per-user acknowledgement implemented as a naturally repeatable set insertion" },
   { pattern: /^\/api\/v1\/combats\/:[^/]+\/effects\/preview$/, reason: "non-mutating effect preview" },
   { pattern: /^\/api\/v1\/campaigns\/:[^/]+\/systems\/:[^/]+\/spell-helper\/preview$/, reason: "non-mutating spell preview" },
@@ -276,7 +277,7 @@ describe("non-AI mutation route contract", () => {
   const centralDescriptors = extractCentralGuardDescriptors(readFileSync(new URL("./request-durability.ts", import.meta.url), "utf8"));
 
   it("keeps the current mutation inventory explicit and classified", () => {
-    expect(routes).toHaveLength(319);
+    expect(routes).toHaveLength(320);
     for (const { name, mutations } of routeSources) {
       expect(routes.filter((route) => route.sourceName === name), name).toHaveLength(mutations);
     }

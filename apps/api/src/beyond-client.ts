@@ -64,6 +64,11 @@ const wait = (ms: number, signal: AbortSignal) => new Promise<void>((resolve, re
   signal.addEventListener("abort", stop, { once: true });
 });
 
+// Only successful responses are read. Cleanup must never delay or change a retry or refusal.
+async function discardBody(response: Response): Promise<void> {
+  try { await response.body?.cancel(); } catch { /* Best effort, including a body already closed by abort. */ }
+}
+
 const askForToken = (cookie: string): RequestInit => ({ method: "POST", headers: { "Content-Type": "application/json", Cookie: `CobaltSession=${cookie}` }, body: "{}" });
 const tokenOf = (answer: unknown) => {
   const value = isRecord(answer) ? answer.token : undefined;
@@ -76,7 +81,11 @@ export async function beyondSignInWorks(cookie: string, send: typeof fetch = fet
   try {
     const init = askForToken(cookie);
     const response = await send(signInService, { ...init, redirect: "manual", headers: { Accept: "application/json", "User-Agent": "OpenTabletop", ...init.headers }, signal: AbortSignal.timeout(20_000) });
-    return response.status !== 401 && (!response.ok || Boolean(tokenOf(await response.json())));
+    if (!response.ok) {
+      void discardBody(response);
+      return response.status !== 401;
+    }
+    return Boolean(tokenOf(await response.json()));
   } catch { return true; }
 }
 
@@ -104,6 +113,7 @@ export async function pullBeyond({ cookie, signal, onStep, fetch: send = fetch, 
         await wait(pauseMs * 4 ** (attempt + 1), signal);
         continue;
       }
+      if (!response.ok) void discardBody(response);
       // The sign-in never follows a redirect to another address.
       if (response.status >= 300 && response.status < 400) throw new BeyondStopped(refused);
       if (response.status === 429) {

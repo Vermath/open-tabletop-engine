@@ -11,7 +11,7 @@ import { TABLE_CLOCK_LIMIT } from "./table-tools.js";
 import { retireSharedDates } from "./table-schedule.js";
 import { createHash } from "node:crypto";
 import { foundryAdapterId, isTokenFaceAsset } from "@open-tabletop/core";
-import { createId, createTimestamped, emptyState, normalizeEngineState, nowIso, type Actor, type Campaign, type CampaignMember, type CampaignArchive, type CampaignArchiveFile, type Combat, type ContentImportAppliedRecord, type ContentImportEntity, type ContentImportEntityKind, type ContentImportSource, type Encounter, type EngineState, type Handout, type Item, type JournalEntry, type MapAsset, type PermissionName, type Proposal, type ProposalChange, type Scene, type Token, type User, type World } from "@open-tabletop/core";
+import { createId, createTimestamped, emptyState, normalizeEngineState, nowIso, type Actor, type Campaign, type CampaignMember, type CampaignArchive, type CampaignArchiveFile, type ContentImportAppliedRecord, type ContentImportEntity, type ContentImportEntityKind, type ContentImportSource, type Encounter, type EngineState, type Item, type JournalEntry, type MapAsset, type PermissionName, type ProposalChange, type User } from "@open-tabletop/core";
 import { assetStorageKey, type AssetStorage } from "./asset-storage.js";
 import { type ArchiveAssetRestoreTransaction } from "./archive-asset-restore.js";
 import { campaignArchiveEmbeddedAssetMaxBytes } from "./archive-validation.js";

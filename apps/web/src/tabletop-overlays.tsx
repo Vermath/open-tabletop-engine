@@ -10,7 +10,7 @@ import { initialStoredId, persistStoredId } from "./startup-state.js";
 import { movePaletteIndex, paletteResults, parsePinnedTools, type PaletteCommand, type RollAudience } from "./command-palette.js";
 import { dieShapeName, dieShapePoints, type DiceCastPlan } from "./dice-3d.js";
 import { useModalAccessibility } from "./modal-accessibility.js";
-import { useInterfacePresence, useLeavingInterfaceItems } from "./interface-presence.js";
+import { useInterfaceItems, useInterfacePresence } from "./interface-presence.js";
 import { formatNumber } from "./sheet-format.js";
 import { keyboardShortcutRows } from "./workspace-ui-constants.js";
 import { t } from "./i18n.js";
@@ -239,12 +239,12 @@ export function KeyboardShortcutDialog({ open, onClose }: { open: boolean; onClo
 }
 
 export function ToastStack(props: { toasts: ReadonlyArray<{ id: number; text: string; tone: "info" | "error"; action?: { label: string; run(): void } }>; onDismiss(id: number): void }) {
-  const leaving = useLeavingInterfaceItems(props.toasts);
-  if (props.toasts.length === 0 && leaving.length === 0) return null;
+  const entries = useInterfaceItems(props.toasts);
+  if (entries.length === 0) return null;
   return (
     <div className="toast-stack">
-      {[...props.toasts.map((toast) => ({ toast, closing: false })), ...leaving.map((toast) => ({ toast, closing: true }))].map(({ toast, closing }) => (
-        <div className={`toast toast-${toast.tone}${closing ? " interface-exiting" : ""}`} inert={closing} key={toast.id}>
+      {entries.map(({ item: toast, exitRef }) => (
+        <div className={`toast toast-${toast.tone}${exitRef ? " interface-exiting" : ""}`} inert={!!exitRef} key={toast.id} ref={exitRef}>
           <span>{toast.text}</span>
           {toast.action && (
             <button className="ghost-button small toast-action" type="button" onClick={() => { toast.action!.run(); props.onDismiss(toast.id); }}>

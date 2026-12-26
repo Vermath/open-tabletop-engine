@@ -85,6 +85,20 @@ const delegatedUserId = "usr_delegated_client";
 const archiveImportOperationId = "arcimp_client";
 
 describe("OpenTabletopClient", () => {
+  it("only sends approval mode for a tool retry when requested", async () => {
+    const sent: unknown[] = [];
+    const client = new OpenTabletopClient("https://api.test", {
+      fetch: async (_input, init) => {
+        sent.push(JSON.parse(String(init?.body)));
+        return Response.json({});
+      },
+    });
+    const revision = { expectedUpdatedAt: "2026-07-13T00:00:00.000Z" };
+    await client.retryAiToolCall(campaignId, toolCallId, revision, "retry-default");
+    await client.retryAiToolCall(campaignId, toolCallId, { ...revision, approvalMode: "auto" }, "retry-auto");
+    expect(sent).toEqual([revision, { ...revision, approvalMode: "auto" }]);
+  });
+
   it("sends the original seat with queued chat and rolls", async () => {
     const sent: unknown[] = [];
     const client = new OpenTabletopClient("https://api.test", {
@@ -753,6 +767,9 @@ describe("OpenTabletopClient", () => {
     expectTypeOf<
       CampaignSnapshot["bundled"]
     >().toEqualTypeOf<CampaignSnapshotBundled>();
+    expectTypeOf<
+      NonNullable<CampaignSnapshotBundled["assetStorage"]>["mediaDeliveryBatchSize"]
+    >().toEqualTypeOf<number | undefined>();
     expectTypeOf<CampaignSnapshot["presences"]>().toEqualTypeOf<
       CampaignPresence[]
     >();
@@ -1655,6 +1672,21 @@ describe("OpenTabletopClient", () => {
     });
   });
 
+  it("requests a campaign's signed links in one call and preserves partial results", async () => {
+    const body = { assetIds: ["asset_image", "asset_private"], expiresInSeconds: 20, disposition: "inline" as const };
+    const result = { links: [{ assetId: "asset_image", url: "https://assets.test/visible" }] };
+    const client = new OpenTabletopClient("http://api.test", {
+      token: "ots_test",
+      fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
+        expect(new URL(input.toString()).pathname).toBe("/api/v1/campaigns/table%201/assets/delivery-urls");
+        expect(init?.method).toBe("POST");
+        expect(JSON.parse(String(init?.body))).toEqual(body);
+        return Response.json(result);
+      }) as typeof fetch,
+    });
+    expect(await client.assetDeliveryUrls("table 1", body)).toEqual(result);
+  });
+
   it("covers every public OpenAPI REST route or intentionally excludes it", async () => {
     const calls: string[] = [];
     const client = new OpenTabletopClient("http://api.test", {
@@ -2381,6 +2413,7 @@ describe("OpenTabletopClient", () => {
         "asset-lifecycle-client",
       ),
       client.assetDeliveryUrl(assetId),
+      client.assetDeliveryUrls(campaignId, { assetIds: [assetId] }),
       client.tokens(sceneId),
       client.createToken(
         sceneId,

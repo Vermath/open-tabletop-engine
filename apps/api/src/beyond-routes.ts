@@ -1,18 +1,60 @@
 import type { BeyondCopyFile, BeyondCopyStart, BeyondReadingStart, DndCustomContentKind } from "@open-tabletop/api-contracts";
 import { beyondCopyLimits } from "@open-tabletop/api-contracts/beyond-copy";
 import { bookReadingLimits } from "@open-tabletop/api-contracts/book-readings";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import { beyondCookie } from "./beyond-client.js";
-import { BeyondFileError, namesOf, recordsOf, type BeyondCopierService } from "./beyond-copies.js";
+import { BeyondFileError, namesOf, prepareBeyondFile, recordsOf, type BeyondCopierService } from "./beyond-copies.js";
 import { alreadyIncluded, beyondPages } from "./beyond-text.js";
 import { beginReading, createReadingEditor, type BookRoutes } from "./book-reading-routes.js";
-import { badRequest, conflict, notFound } from "./route-errors.js";
+import { canReadBooks } from "./book-reader.js";
+import { activeOrganizationIdForUser, currentUserIdWithoutSessionTouch, findSessionFromCredential } from "./request-access.js";
+import { idempotencyContextSymbol } from "./request-body-identity.js";
+import { beyondUploadPath, prepareBeyondUpload, type DurableMutationCoordinator, type StorageRecoveryMaintenanceGate } from "./request-durability.js";
+import { badRequest, conflict, notFound, storageRecoveryBusy } from "./route-errors.js";
 import { appendServerAuditLog } from "./server-audit.js";
+import { sessionCredentialFromRequest } from "./session-transport-auth.js";
+import type { StateStore } from "./store.js";
 
 const busy = "A copy is running. Wait for it, or stop it first.";
 type CampaignParams = { campaignId: string };
 /** Classes come first and next to their subclasses, because the reader looks through them for pools. */
 const kindOrder: DndCustomContentKind[] = ["class", "subclass", "species", "background", "feat", "spell", "item", "monster", "condition", "rule"];
+
+const preparedFiles = new WeakMap<FastifyRequest, {
+  owner: string;
+  id?: string;
+  updatedAt?: string;
+  input: Awaited<ReturnType<typeof prepareBeyondFile>> | BeyondFileError;
+}>();
+
+/** After validation and replay reservation, before authentication writes. Failed checks still use the normal route errors. */
+export function registerBeyondUploadPreparation(app: FastifyInstance, store: StateStore, copier: BeyondCopierService, coordinator: DurableMutationCoordinator, recovery: StorageRecoveryMaintenanceGate) {
+  app.addHook("preHandler", async (request, reply) => {
+    if (reply.sent || request.method !== "POST" || request.routeOptions.url !== beyondUploadPath || !Reflect.has(request, idempotencyContextSymbol)) return;
+    const owner = currentUserIdWithoutSessionTouch(store, request.headers);
+    const { campaignId } = request.params as CampaignParams;
+    if (!owner || !canReadBooks(store, owner, campaignId) || copier.busy(owner)) return;
+    const campaign = store.state.campaigns.find((row) => row.id === campaignId);
+    if (!campaign || campaign.archivedAt) return;
+    if (campaign.organizationId) {
+      const session = findSessionFromCredential(store, sessionCredentialFromRequest(undefined, request.headers));
+      if (activeOrganizationIdForUser(store, owner, session?.activeOrganizationId) !== campaign.organizationId) return;
+    }
+
+    const copy = copier.copyOf(owner);
+    const version = copy && { id: copy.id, updatedAt: copy.updatedAt };
+    const file = request.body as BeyondCopyFile;
+    const input = await prepareBeyondUpload(request, owner, store, coordinator, async () => {
+      try { return await prepareBeyondFile(file); }
+      catch (error) {
+        if (error instanceof BeyondFileError) return error;
+        throw error;
+      }
+    });
+    if (recovery.isActive) return storageRecoveryBusy(reply);
+    preparedFiles.set(request, { owner, ...version, input });
+  });
+}
 
 export function registerBeyondRoutes(app: FastifyInstance, dependencies: BookRoutes & { beyondCopier: BeyondCopierService }) {
   const { store, beyondCopier } = dependencies;
@@ -65,10 +107,20 @@ export function registerBeyondRoutes(app: FastifyInstance, dependencies: BookRou
     const seat = readingEditor(request, reply);
     if ("response" in seat) return seat.response;
     if (beyondCopier.busy(seat.userId)) return conflict(reply, busy);
-    try { await beyondCopier.load(seat.userId, request.body); }
-    catch (error) {
-      if (error instanceof BeyondFileError) return badRequest(reply, error.message);
-      throw error;
+    const prepared = preparedFiles.get(request);
+    if (prepared) {
+      const copy = beyondCopier.copyOf(seat.userId);
+      if (prepared.owner !== seat.userId || prepared.id !== copy?.id || prepared.updatedAt !== copy?.updatedAt) {
+        return conflict(reply, "Your saved copy changed while loading. Try again.");
+      }
+      if (prepared.input instanceof BeyondFileError) return badRequest(reply, prepared.input.message);
+      beyondCopier.loadPrepared(seat.userId, prepared.input);
+    } else {
+      try { await beyondCopier.load(seat.userId, request.body); }
+      catch (error) {
+        if (error instanceof BeyondFileError) return badRequest(reply, error.message);
+        throw error;
+      }
     }
     audit(seat.userId, seat.campaign.id, "dnd.beyond_copy.load", { books: request.body.books.length });
     store.save();

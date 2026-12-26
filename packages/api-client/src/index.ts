@@ -693,7 +693,10 @@ export interface SystemEncounterPlanResult {
 export interface CampaignSnapshotBundled {
   /** Same-origin clients can read session media directly from the table's blob routes. */
   mediaDelivery?: "session" | "signed";
-  assetStorage?: Record<string, unknown>;
+  assetStorage?: Record<string, unknown> & {
+    /** Maximum IDs accepted by assetDeliveryUrls when the host advertises batch signing. */
+    mediaDeliveryBatchSize?: number;
+  };
   audioTracks?: AudioTrack[];
   plugins?: PluginCampaignInfo[];
   systems?: SystemRuntimeInfo[];
@@ -2697,7 +2700,7 @@ export class OpenTabletopClient {
 
   realtimeUrl(
     campaignId: string,
-    options: Pick<OpenTabletopRealtimeOptions, "token"> = {},
+    _options: Pick<OpenTabletopRealtimeOptions, "token"> = {},
   ): string {
     const url = new URL(`${this.baseUrl}${openTabletopRealtimePath}`);
     if (url.protocol === "http:") url.protocol = "ws:";
@@ -3956,6 +3959,18 @@ export class OpenTabletopClient {
     return this.post(routes.assetDeliveryUrl(assetId), input);
   }
 
+  /** The response contains only the links this seat can use, in first-requested order. */
+  async assetDeliveryUrls(
+    campaignId: string,
+    input: {
+      assetIds: string[];
+      expiresInSeconds?: number;
+      disposition?: "inline" | "attachment";
+    },
+  ): Promise<{ links: { assetId: string; url: string }[] }> {
+    return this.post(routes.assetDeliveryUrls(campaignId), input);
+  }
+
   async tokens(sceneId: string): Promise<Token[]> {
     return this.get(routes.tokens(sceneId));
   }
@@ -4980,7 +4995,7 @@ export class OpenTabletopClient {
   async retryAiToolCall(
     campaignId: string,
     toolCallId: string,
-    input: { dryRun?: boolean; expectedUpdatedAt: string },
+    input: { dryRun?: boolean; approvalMode?: "manual" | "auto"; expectedUpdatedAt: string },
     idempotencyKey: string,
   ): Promise<unknown> {
     return this.post(routes.aiToolCallRetry(campaignId, toolCallId), input, { "Idempotency-Key": idempotencyKey });

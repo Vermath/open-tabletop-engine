@@ -4,8 +4,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { verifyDiceRoll, type Snapshot } from "./api.js";
 import type { EndConcentration } from "./concentration-review.js";
 import { editableDamageActor, publicDamageRoll, verifiedDamageTotal, type RollTotal } from "./damage-prefill.js";
+import { DeferredPanel, deferredPanelImporters, LazyTypedDamageCard } from "./deferred-panels.js";
 import { useModalAccessibility } from "./modal-accessibility.js";
-import { TypedDamageCard, type TypedDamageApplyResult } from "./typed-damage-card.js";
+import type { TypedDamageApplyResult } from "./typed-damage-card.js";
 import type { DamageScope } from "./typed-damage-plan.js";
 import "./roll-damage.css";
 
@@ -75,6 +76,8 @@ export function useRollDamage(options: Options) {
   function open(message: ChatMessage, source: DiceRoll) {
     const first = actors[0];
     if (!first || !publicDamageRoll(campaignId, message, source, concealedRollIds.has(source.id))) return;
+    // Fetch the editor while the dialog verifies the roll. The panel handles load errors.
+    void deferredPanelImporters.typedDamage().catch(() => undefined);
     setSelection({
       scope, anchor: first.id, messageId: message.id, messageRevision: message.updatedAt, rollId: source.id,
       rollRevision: source.updatedAt, authorId: source.userId, formula: source.formula, total: source.total
@@ -127,9 +130,11 @@ function RollDamageDialog({ roll, anchor, actors, scope, onApplied, onEndConcent
           <ShieldCheck size={18} aria-hidden="true" /> Replay matched <strong>{result.formula} = {result.amount}</strong>
         </div>
         <p>Use this total without rolling again. Choose the damage type and recipients, then review the HP changes.</p>
-        <TypedDamageCard campaignId={roll.campaignId} actor={anchor} actors={actors} scope={scope} canApply
-          prefill={result} onPendingChange={setPending} onEndConcentration={onEndConcentration}
-          onApplied={(change) => { onApplied(change); close(); }} />
+        <DeferredPanel label="damage editor">
+          <LazyTypedDamageCard campaignId={roll.campaignId} actor={anchor} actors={actors} scope={scope} canApply
+            prefill={result} onPendingChange={setPending} onEndConcentration={onEndConcentration}
+            onApplied={(change) => { onApplied(change); close(); }} />
+        </DeferredPanel>
       </>}
     </div>
   </div>;

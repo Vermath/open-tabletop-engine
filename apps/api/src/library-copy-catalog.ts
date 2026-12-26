@@ -5,7 +5,7 @@ import {
 } from "@open-tabletop/core";
 import { isAssetDeliverable } from "./asset-operations.js";
 import { canCampaign, canReadHandout, canReadJournalEntry, canReadSceneRecord } from "./campaign-record-access.js";
-import { cardFaces } from "./card-deck.js";
+import { cardDeckSize } from "./card-deck.js";
 import { readCardDeckInput } from "./card-deck-validation.js";
 import { encounterLibrary, type CopyableEncounter } from "./library-copy-encounters.js";
 import { validatedTable } from "./rollable-tables.js";
@@ -136,7 +136,7 @@ export function libraryCatalog(
   for (const row of state.cardDecks) {
     if (row.campaignId !== source.id) continue;
     if (!readCardDeckInput(row.input)) { catalog.unavailable++; continue; }
-    add({ kind: "deck", row }, row.input.name, `${counted(cardFaces(row.input.contents).length, "card")} · ${row.input.contents.kind}`);
+    add({ kind: "deck", row }, row.input.name, `${counted(cardDeckSize(row.input.contents), "card")} · ${row.input.contents.kind}`);
   }
   for (const row of state.assets) {
     if (row.campaignId !== source.id) continue;

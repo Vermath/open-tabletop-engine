@@ -60,6 +60,11 @@ export const moveRequest: import("@open-tabletop/plugin-sdk").PluginTokenMoveBat
 export async function requestMove(context: import("@open-tabletop/plugin-sdk").PluginBridgeContext): Promise<string> {
   return context.moveTokens("scene-example", moveRequest);
 }
+export const unsupportedUndo: import("@open-tabletop/plugin-sdk").PluginTokenMoveBatchRequest = {
+  ...moveRequest,
+  // @ts-expect-error Only the host can request an undo.
+  undo: true,
+};
 export const rename: import("@open-tabletop/plugin-sdk").PluginProposalChange = {
   entity: "actor", action: "update", id: "actor-example", data: { name: "New display name" },
 };

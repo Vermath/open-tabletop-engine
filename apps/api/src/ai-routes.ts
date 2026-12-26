@@ -5,7 +5,7 @@ import {
   validateAiCitationClaims,
 } from "@open-tabletop/ai-core";
 import {
-  type Actor, type AiContextScope, type AiMemoryFact, aiMemoryFactStatus, type AiSourceReference, type AiThread, type AiToolCall,
+  type AiContextScope, type AiMemoryFact, aiMemoryFactStatus, type AiSourceReference, type AiThread,
   type CampaignSession, type ChatMessage, createEvent, createTimestamped, type Encounter, type EngineEvent, normalizeAiMemoryFact,
   nowIso, type PermissionName, type Proposal, type ProposalChange, proposalHistoryEntry, type Scene,
 } from "@open-tabletop/core";
@@ -13,7 +13,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { createHash } from "node:crypto";
 import { AgentBoardWork, maxBoardFollowUps } from "./ai-board-work.js";
 import { type AiEvaluationInput, aiEvaluationSnapshot, createAiEvaluationRun, ensureAiEvaluations } from "./ai-evaluations.js";
-import { retryFailedAiToolCalls } from "./ai-operations.js";
+import { retryCampaignAiToolCall } from "./ai-operations.js";
 import { agentReasoningEffort, aiModelForCampaign, aiProviderRetryAttempts, codexAuthRequiredPayload, sendAiProviderFailure, sendAiSignInRequired, serverAiModel } from "./ai-providers.js";
 import {
   aiProviderConfiguration, aiRetentionExpiresAt, annotateAiToolOutput, installationAiPolicy, normalizeAiCampaignPolicyInput, resolveEffectiveAiPolicy,
@@ -28,16 +28,17 @@ import { createAiThreadTools } from "./ai-thread-tools.js";
 import {
   agentMessagesForRequest, type AgentThreadBody, aiOperationalHistorySummary, aiPhasePolicyFailure, type AiPhasePolicyFailure,
   aiProviderAbortSignal, autoApplyAiThreadProposal, autoApplyAiThreadProposals, cancelAiThread, completeAiThread, failAiThread,
-  governedAiContext, mergeAiCitations, mergeAiThreadSources, persistAiThreadSnapshot, removePendingAiToolCall, resolveAiToolCall,
-  selectAiOperationalHistory, takePendingAiToolCall, toolInputWithAgentDefaults,
+  governedAiContext, mergeAiCitations, mergeAiThreadSources, persistAiThreadSnapshot, resolveAiToolCall,
+  selectAiOperationalHistory, toolInputWithAgentDefaults,
 } from "./ai-threads.js";
 import {
   type AiToolMutationRunner, type AiToolRuntime, createAiToolContext, enrichAiContextWithSystemActions, refreshAiToolContextState,
 } from "./ai-tool-context.js";
 import { aiToolAvailableToCaller, aiToolPermissionSafe, executeAiTool, sendAiToolErrorReply } from "./ai-tool-execution.js";
 import {
-  type AiToolExecutionResult, autoAppliedProposalIdFromToolOutput, failedToolOutput, isProposalToolOutput, isToolErrorOutput,
+  type AiToolExecutionResult, cancelledToolOutput, failedToolOutput, isProposalToolOutput, isToolErrorOutput,
 } from "./ai-tool-results.js";
+import { AiTurnToolHistory } from "./ai-turn-tool-history.js";
 import { actorItems, canCampaign } from "./campaign-record-access.js";
 import { dndCharacterIsApproved } from "./dnd-character-review.js";
 import {
@@ -62,7 +63,6 @@ import {
   localSessionRecap, parseStructuredSessionRecap,
   sessionRecapMemoryCandidates, sessionRecapPrompt, sessionRecapSource, sessionWorldId,
 } from "./session-recap.js";
-import { hashStableJson } from "./stable-json.js";
 import type { StateStore } from "./store.js";
 import { workerAuthorizationRequested } from "./worker-identity.js";
 import { appendWorkerAuditLog, authorizeWorkerDispatchRoute, type WorkerJobExecution } from "./worker-route-access.js";
@@ -357,6 +357,7 @@ export function registerAiRoutes(
         || permissions.includes("ai.readGmMemory")
         || contextContainsGmPrivateData);
       thread = createTimestamped("thr", { campaignId: currentCampaign.id, userId, provider: aiProvider.id, title: prompt.slice(0, 80) || "AI Thread", prompt, status: "running" as const, startedAt, sources: [...(context.sources ?? [])], citations: [], citationWarnings: [], contextScopes: threadContextScopes, policyRevision: currentPolicy.campaign.revision, retentionExpiresAt: aiRetentionExpiresAt(startedAt, currentPolicy.retentionDays), retryAttempts: 0, eventCount: 0, toolCallCount: 0, usage: createInitialAiUsage(prompt, context) });
+      thread.approvalMode = approvalMode === "auto" && permissions.includes("ai.applyChanges") ? "auto" : "manual";
       providerTools = tools.filter((tool) => aiToolAvailableToCaller(tool, permissions));
       thread.advertisedToolNames = providerTools.map((tool) => tool.name);
       thread.advertisedTools = providerTools.map((tool) => ({ name: tool.name, requiredPermissions: [...tool.requiredPermissions], permissionSafe: aiToolPermissionSafe(tool) }));
@@ -375,10 +376,19 @@ export function registerAiRoutes(
     broadcastAiThreadState(thread, "ai.thread.started");
     activeAiThreadIds.add(thread.id);
     const runGovernedToolMutation: AiToolMutationRunner = (operation) => runPhasedAiMutation(request, store, durableMutations, () => {
+      // The caller may have stopped the turn while it waited for the writer.
+      turnAbortController.signal.throwIfAborted();
       const policyFailure = aiPhasePolicyFailure(store, request.params.campaignId, thread);
       if (policyFailure) throw new Error(String(policyFailure.body.message ?? "AI policy changed before the tool mutation could commit"));
+      // Rendering and uploads can outlive the permissions checked when the tool started.
+      if (!canCampaign(store, userId, request.params.campaignId, "ai.use")) throw new Error("Missing permission: ai.use");
       return operation();
     });
+    const autoApproveTurn = thread.approvalMode === "auto";
+    const autoApprovedMemoryIds = new Set<string>();
+    // Lifecycle notifications can echo other turns. Only host-created IDs and
+    // confirmed applications from this request may drive automatic decisions.
+    const turnProposals = new Map<string, "pending" | "applied">();
     const toolContext = createAiToolContext(
       store,
       request.params.campaignId,
@@ -388,19 +398,28 @@ export function registerAiRoutes(
       turnAbortController.signal,
       thread.id,
       runGovernedToolMutation,
+      {
+        createdProposal: (id) => turnProposals.set(id, "pending"),
+        approveNewMemory: autoApproveTurn ? (id) => {
+          if (approveMemory(id, userId)) {
+            thread.hasAppliedChanges = true;
+            autoApprovedMemoryIds.add(id);
+          }
+        } : undefined,
+      },
     );
     // Someone who reviews every change also starts their own fights.
-    if (approvalMode === "auto" && permissions.includes("ai.applyChanges") && aiToolRuntime.runCombat) {
+    if (autoApproveTurn && aiToolRuntime.runCombat) {
       toolContext.runCombat = (input) => aiToolRuntime.runCombat!({ ...input, campaignId: request.params.campaignId, userId });
     }
     let content = "";
     const events: AiProviderEvent[] = [];
     let providerEventsSeen = 0;
-    let toolCallCount = 0;
+    let providerToolInvoked = false;
+    const executingTools = new Set<Promise<AiToolExecutionResult>>();
+    const toolHistory = new AiTurnToolHistory();
     let retryAttempts = 0;
     let completedMessageEventPending = false;
-    const pendingToolCalls: AiToolCall[] = [];
-    const toolCompletionFingerprints = new Set<string>();
     const maxRetryAttempts = aiProviderRetryAttempts();
     // Output visibility follows the most-sensitive context used to build the
     // turn. It must never become public merely because the caller loses the
@@ -410,9 +429,15 @@ export function registerAiRoutes(
     let followUps = 0;
     /** Where this round's text starts. Earlier rounds keep theirs. */
     let roundStart = 0;
-    const executeAgentTool = async (toolName: string, input: unknown): Promise<AiToolExecutionResult> => {
+    const executeAgentTool = async (toolName: string, input: unknown, fromProvider = false): Promise<AiToolExecutionResult> => {
+      if (fromProvider) providerToolInvoked = true;
       const result = await runAgentTool(toolName, input);
-      if (!result.failed) boardWork.note(toolName, result.output, toolContext.state);
+      const { output, failed } = result;
+      const applied = !failed && isRecord(output) && (output.autoApproved === true || output.autoApplied === true
+        || toolName === "apply_approved_proposal" || toolName === "run_combat");
+      if (applied) thread.hasAppliedChanges = true;
+      if (fromProvider) toolHistory.recordCallback(toolName, input, output, applied);
+      if (!failed) boardWork.note(toolName, output, toolContext.state);
       return result;
     };
     const runAgentTool = async (toolName: string, input: unknown): Promise<AiToolExecutionResult> => {
@@ -433,10 +458,15 @@ export function registerAiRoutes(
       const annotated = annotateAiToolOutput(toolName, rawResult.output);
       mergeAiThreadSources(thread, annotated.sources);
       const result = { ...rawResult, output: annotated.output };
-      if (result.failed || approvalMode !== "auto" || !isProposalToolOutput(result.output)) return result;
+      if (result.failed || !autoApproveTurn) return result;
+      if (toolName === "create_memory" && isRecord(result.output) && typeof result.output.memoryId === "string" && autoApprovedMemoryIds.has(result.output.memoryId)) {
+        return { ...result, output: { ...result.output, autoApproved: true } };
+      }
+      if (!isProposalToolOutput(result.output) || turnProposals.get(result.output.proposalId) !== "pending") return result;
       const proposalOutput = result.output;
 
       return runPhasedAiMutation(request, store, durableMutations, () => {
+        if (turnAbortController.signal.aborted) return cancelledToolOutput();
         const commitPermissions = permissionsForUser(store, userId, request.params.campaignId);
         toolContext.permissions = commitPermissions;
         refreshAiToolContextState(toolContext, store.state);
@@ -445,26 +475,28 @@ export function registerAiRoutes(
         if (!commitPermissions.includes("ai.use") || !commitPermissions.includes("ai.applyChanges")) return result;
         const autoAppliedProposal = autoApplyAiThreadProposal(store, aiToolRuntime, request.params.campaignId, userId, proposalOutput.proposalId);
         if (!autoAppliedProposal) return result;
+        turnProposals.set(proposalOutput.proposalId, "applied");
         refreshAiToolContextState(toolContext, store.state);
-        return { ...result, output: { ...proposalOutput, autoApplied: true, autoAppliedProposal } };
+        return { ...result, output: { ...proposalOutput, approvalRequired: false, autoApplied: true, autoAppliedProposal } };
       });
     };
     const appendProposalLifecycleEvents = (output: unknown) => {
-      if (!isProposalToolOutput(output)) return;
+      if (isToolErrorOutput(output) || !isProposalToolOutput(output)) return;
+      const status = turnProposals.get(output.proposalId);
+      if (!status) return;
+      turnProposals.delete(output.proposalId);
       events.push({ type: "proposal.created", proposalId: output.proposalId });
-      const autoAppliedProposalId = autoAppliedProposalIdFromToolOutput(output);
-      if (autoAppliedProposalId) events.push({ type: "proposal.applied", proposalId: autoAppliedProposalId });
+      if (status === "applied") events.push({ type: "proposal.applied", proposalId: output.proposalId });
     };
     const persistThreadState = () => {
-      const index = store.state.aiThreads.findIndex((candidate) => candidate.id === thread.id);
-      if (index >= 0) store.state.aiThreads[index] = structuredClone(thread);
-      else store.state.aiThreads.push(structuredClone(thread));
+      toolHistory.flushApplied(store, thread);
+      persistAiThreadSnapshot(store, thread);
     };
     const providerInput: AiProviderRequest = {
       // Codex sign-in binds the server's provider account, so only server admins may start it.
       providerLoginAllowed: isServerAdminUser(store, userId),
       threadId: thread.id,
-      messages: agentMessagesForRequest(prompt, request.body),
+      messages: agentMessagesForRequest(prompt, { ...request.body, approvalMode: autoApproveTurn ? "auto" : "manual" }),
       tools: providerTools,
       context,
       surface,
@@ -472,8 +504,14 @@ export function registerAiRoutes(
       reasoningEffort: request.body?.reasoningEffort ? agentReasoningEffort(request.body.reasoningEffort) : surface === "agent_panel" ? agentReasoningEffort() : undefined,
       signal: turnAbortController.signal,
       executeTool: async (toolName, input) => {
-        const result = await executeAgentTool(toolName, input);
-        return result.output;
+        if (responseFinished || turnAbortController.signal.aborted) return cancelledToolOutput().output;
+        const execution = executeAgentTool(toolName, input, true);
+        executingTools.add(execution);
+        try {
+          return (await execution).output;
+        } finally {
+          executingTools.delete(execution);
+        }
       },
       toolImages: (output) => toolPictures(userId, output),
     };
@@ -484,12 +522,13 @@ export function registerAiRoutes(
       recordAiResponseUsage(thread, content);
       thread.assistantMessage = content;
       thread.citationWarnings = aiCitationWarnings({ citations: thread.citations ?? [], requiresOpenRulesCitation: events.some((candidate) => candidate.type === "tool.completed" && candidate.toolName === "read_compendium") });
-      completeAiThread(thread, startedAtMs, retryAttempts, events.length, toolCallCount);
+      completeAiThread(thread, startedAtMs, retryAttempts, events.length, toolHistory.count);
     };
     while (true) {
       try {
         for await (const event of aiProvider.stream(providerInput)) {
           providerEventsSeen += 1;
+          if (event.type === "proposal.created" || event.type === "proposal.applied") continue;
           events.push(event);
           if (event.type === "usage.reported") {
             mergeAiUsage(thread, event.usage);
@@ -515,14 +554,13 @@ export function registerAiRoutes(
             broadcast(createEvent({ campaignId: thread.campaignId, type: "ai.activity.reported", actorUserId: userId, targetId: thread.id, payload: { threadId: thread.id, message: event.message, itemType: event.itemType, itemId: event.itemId, status: event.status, visibility: aiThreadRealtimeVisibility } }));
           }
           if (event.type === "tool.started") {
-            toolCallCount += 1;
             const toolStartedAtMs = Date.now();
             const startedToolCall = createTimestamped("tool", { threadId: thread.id, toolName: event.toolName, input: event.input, output: undefined, status: "started" as const });
             await runPhasedAiMutation(request, store, durableMutations, () => {
               store.state.aiToolCalls.push(structuredClone(startedToolCall));
               broadcast(createEvent({ campaignId: thread.campaignId, type: "ai.tool.started", actorUserId: userId, targetId: thread.id, payload: { threadId: thread.id, toolCallId: startedToolCall.id, toolName: event.toolName, visibility: aiThreadRealtimeVisibility } }));
             });
-            pendingToolCalls.push(startedToolCall);
+            toolHistory.start(startedToolCall);
             if (aiProvider.executesToolsInTurn) {
               continue;
             }
@@ -530,39 +568,37 @@ export function registerAiRoutes(
             const output = result.output;
             const completedEvent: AiProviderEvent = { type: "tool.completed", toolName: event.toolName, output };
             events.push(completedEvent);
-            toolCompletionFingerprints.add(hashStableJson([event.toolName, output]));
+            toolHistory.completeLocally(startedToolCall, output);
             await runPhasedAiMutation(request, store, durableMutations, () => {
               const persistedToolCall = store.state.aiToolCalls.find((call) => call.id === startedToolCall.id);
               if (persistedToolCall) resolveAiToolCall(persistedToolCall, { output, status: result.failed ? "failed" : "completed", startedAtMs: toolStartedAtMs });
               broadcast(createEvent({ campaignId: thread.campaignId, type: "ai.tool.completed", actorUserId: userId, targetId: thread.id, payload: { threadId: thread.id, toolCallId: startedToolCall.id, toolName: event.toolName, status: result.failed ? "failed" : "completed", visibility: aiThreadRealtimeVisibility } }));
             });
-            removePendingAiToolCall(pendingToolCalls, startedToolCall);
             appendProposalLifecycleEvents(output);
           } else if (event.type === "tool.completed") {
             const status = isToolErrorOutput(event.output) ? ("failed" as const) : ("completed" as const);
-            const fingerprint = hashStableJson([event.toolName, event.output]);
-            const startedToolCall = takePendingAiToolCall(pendingToolCalls, event.toolName);
+            const completion = toolHistory.takeCompletion(event.toolName, event.output);
+            if (!completion) {
+              events.pop();
+              continue;
+            }
+            const { started: startedToolCall } = completion;
             if (startedToolCall) {
-              toolCompletionFingerprints.add(fingerprint);
               await runPhasedAiMutation(request, store, durableMutations, () => {
                 const persistedToolCall = store.state.aiToolCalls.find((call) => call.id === startedToolCall.id);
                 if (persistedToolCall) resolveAiToolCall(persistedToolCall, { output: event.output, status });
                 broadcast(createEvent({ campaignId: thread.campaignId, type: "ai.tool.completed", actorUserId: userId, targetId: thread.id, payload: { threadId: thread.id, toolCallId: startedToolCall.id, toolName: event.toolName, status, visibility: aiThreadRealtimeVisibility } }));
               });
             } else {
-              if (toolCompletionFingerprints.has(fingerprint)) {
-                events.pop();
-                continue;
-              }
-              toolCompletionFingerprints.add(fingerprint);
               await runPhasedAiMutation(request, store, durableMutations, () => {
-                store.state.aiToolCalls.push(createTimestamped("tool", { threadId: thread.id, toolName: event.toolName, input: undefined, output: event.output, status }));
+                store.state.aiToolCalls.push(createTimestamped("tool", { threadId: thread.id, toolName: event.toolName, input: completion.input, output: event.output, status }));
               });
             }
             appendProposalLifecycleEvents(event.output);
           }
         }
-        if (surface === "agent_panel" && approvalMode === "auto" && followUps < maxBoardFollowUps && !turnAbortController.signal.aborted) {
+        if (executingTools.size) await Promise.allSettled(executingTools);
+        if (surface === "agent_panel" && autoApproveTurn && followUps < maxBoardFollowUps && !turnAbortController.signal.aborted) {
           refreshAiToolContextState(toolContext, store.state);
           // The work is done and saved. Failing to look it over must not fail the turn.
           const followUp = await boardWork.followUp(toolContext, (output) => toolPictures(userId, output)).catch(() => undefined);
@@ -580,15 +616,22 @@ export function registerAiRoutes(
         turnSucceeded();
         break;
       } catch (error) {
+        // A transport failure can race an outstanding provider callback. Stop
+        // queued mutations and collect settled results before saving the turn.
+        const wasCancelled = turnAbortController.signal.aborted;
+        if (executingTools.size) {
+          if (!followUps) turnAbortController.abort();
+          await Promise.allSettled(executingTools);
+        }
         // The work itself is done and saved. Only the extra look at it failed.
-        if (followUps > 0 && !turnAbortController.signal.aborted) {
+        if (followUps > 0 && !wasCancelled) {
           turnSucceeded();
           break;
         }
-        if (turnAbortController.signal.aborted) {
+        if (wasCancelled) {
           recordAiResponseUsage(thread, content);
           thread.assistantMessage = content;
-          cancelAiThread(thread, startedAtMs, retryAttempts, events.length, toolCallCount);
+          cancelAiThread(thread, startedAtMs, retryAttempts, events.length, toolHistory.count);
           await runPhasedAiMutation(request, store, durableMutations, persistThreadState);
           broadcastAiThreadState(thread, "ai.thread.updated");
           responseFinished = true;
@@ -597,13 +640,13 @@ export function registerAiRoutes(
           return reply.code(499).send({ error: "ai_turn_cancelled", message: thread.providerError, thread, events });
         }
         const codexAuthRequired = codexAuthRequiredPayload(error);
-        if (!codexAuthRequired && providerEventsSeen === 0 && retryAttempts < maxRetryAttempts) {
+        if (!codexAuthRequired && !providerToolInvoked && providerEventsSeen === 0 && retryAttempts < maxRetryAttempts) {
           retryAttempts += 1;
           continue;
         }
         recordAiResponseUsage(thread, content);
         thread.assistantMessage = content;
-        failAiThread(thread, startedAtMs, retryAttempts, events.length, toolCallCount, error);
+        failAiThread(thread, startedAtMs, retryAttempts, events.length, toolHistory.count, error);
         await runPhasedAiMutation(request, store, durableMutations, persistThreadState);
         broadcastAiThreadState(thread, "ai.thread.updated");
         responseFinished = true;
@@ -617,28 +660,31 @@ export function registerAiRoutes(
       await runPhasedAiMutation(request, store, durableMutations, () => {
         const currentPermissions = permissionsForUser(store, userId, request.params.campaignId);
         if (turnAbortController.signal.aborted) {
-          cancelAiThread(thread, startedAtMs, retryAttempts, events.length, toolCallCount);
+          cancelAiThread(thread, startedAtMs, retryAttempts, events.length, toolHistory.count);
           persistThreadState();
           commitFailure = { statusCode: 499, body: { error: "ai_turn_cancelled", message: thread.providerError } };
           return;
         }
         const policyFailure = aiPhasePolicyFailure(store, request.params.campaignId, thread);
         if (policyFailure) {
-          failAiThread(thread, startedAtMs, retryAttempts, events.length, toolCallCount, policyFailure.body.message);
+          failAiThread(thread, startedAtMs, retryAttempts, events.length, toolHistory.count, policyFailure.body.message);
           persistThreadState();
           commitFailure = policyFailure;
           return;
         }
         if (!currentPermissions.includes("ai.use")) {
-          failAiThread(thread, startedAtMs, retryAttempts, events.length, toolCallCount, "AI permission changed before the turn could commit");
+          failAiThread(thread, startedAtMs, retryAttempts, events.length, toolHistory.count, "AI permission changed before the turn could commit");
           persistThreadState();
           commitFailure = { statusCode: 403, body: { error: "forbidden", message: "AI permission changed before the turn could commit" } };
           return;
         }
         persistThreadState();
-        if (approvalMode === "auto" && currentPermissions.includes("ai.applyChanges")) {
-          for (const proposalId of autoApplyAiThreadProposals(store, aiToolRuntime, request.params.campaignId, userId, proposalIdsFromAiEvents(events))) {
-            events.push({ type: "proposal.applied", proposalId });
+        if (autoApproveTurn && currentPermissions.includes("ai.applyChanges")) {
+          const applied = autoApplyAiThreadProposals(store, aiToolRuntime, request.params.campaignId, userId, proposalIdsFromAiEvents(events));
+          if (applied.length) {
+            thread.hasAppliedChanges = true;
+            persistAiThreadSnapshot(store, thread);
+            for (const proposalId of applied) events.push({ type: "proposal.applied", proposalId });
           }
         }
         if (completedMessageEventPending) {
@@ -665,7 +711,7 @@ export function registerAiRoutes(
     } catch (error) {
       recordAiResponseUsage(thread, content);
       thread.assistantMessage = content;
-      failAiThread(thread, startedAtMs, retryAttempts, events.length, toolCallCount, error);
+      failAiThread(thread, startedAtMs, retryAttempts, events.length, toolHistory.count, error);
       try {
         await runPhasedAiMutation(request, store, durableMutations, persistThreadState);
         broadcastAiThreadState(thread, "ai.thread.updated");
@@ -702,28 +748,26 @@ export function registerAiRoutes(
     return store.state.aiToolCalls.filter((call) => threadIds.has(call.threadId));
   });
 
-  app.post<{ Params: { campaignId: string; toolCallId: string }; Body: { dryRun?: boolean; expectedUpdatedAt: string } }>("/api/v1/campaigns/:campaignId/ai/tool-calls/:toolCallId/retry", async (request, reply) => {
+  app.post<{ Params: { campaignId: string; toolCallId: string }; Body: { dryRun?: boolean; approvalMode?: "auto" | "manual"; expectedUpdatedAt: string } }>("/api/v1/campaigns/:campaignId/ai/tool-calls/:toolCallId/retry", async (request, reply) => {
     const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "ai.proposeChanges");
     if (allowed !== true) return allowed;
     const userId = requireUser(store, reply, request.headers);
     if (typeof userId !== "string") return userId;
-    const threadById = new Map(store.state.aiThreads.map((thread) => [thread.id, thread]));
     const toolCall = store.state.aiToolCalls.find((call) => call.id === request.params.toolCallId);
-    const thread = toolCall ? threadById.get(toolCall.threadId) : undefined;
+    const thread = toolCall && store.state.aiThreads.find((item) => item.id === toolCall.threadId);
     if (!toolCall || thread?.campaignId !== request.params.campaignId || !aiOperationalThreadVisibleToUser(store, userId, thread)) return notFound(reply, "AI tool call not found");
     const body = optionalJsonObjectBody(request.body);
     if (!body) return badRequest(reply, "AI tool-call retry body must be a JSON object");
     if (body.dryRun !== undefined && typeof body.dryRun !== "boolean") return badRequest(reply, "dryRun must be a boolean");
-    let result: Awaited<ReturnType<typeof retryFailedAiToolCalls>>;
     try {
-      result = await retryFailedAiToolCalls(store, aiToolRuntime, { actorUserId: userId, dryRun: body.dryRun === true, campaignId: request.params.campaignId, toolCallId: request.params.toolCallId, limit: 1, stopForSignIn: true });
+      return await retryCampaignAiToolCall(store, aiToolRuntime, {
+        userId, thread, toolCallId: toolCall.id, dryRun: body.dryRun === true, automatic: body.approvalMode === "auto",
+        disconnected: () => request.raw.aborted || reply.raw.destroyed, approveMemory,
+      });
     } catch (error) {
       if (!codexAuthRequiredPayload(error)) throw error;
       return sendAiSignInRequired(reply, error);
     }
-    store.state.auditLogs.push(createTimestamped("audit", { campaignId: request.params.campaignId, actorUserId: userId, actorType: "user" as const, action: "ai.toolCalls.retry", targetType: "ai_tool_call", targetId: request.params.toolCallId, after: { dryRun: result.dryRun, campaignId: request.params.campaignId, toolCallId: request.params.toolCallId, matched: result.matched, retried: result.retried, skipped: result.skipped, completed: result.completed, failed: result.failed } }));
-    store.save();
-    return result;
   });
 
   app.post<{ Params: { campaignId: string }; Body: Partial<AiMemoryFact> & { text: string; expectedUpdatedAt: string } }>("/api/v1/campaigns/:campaignId/ai/memory", async (request, reply) => {
@@ -1171,7 +1215,7 @@ export function registerAiRoutes(
       }
       if (!workerExecution && wantsAutoApproval(request.params.campaignId, userId, request.body)) {
         proposal = autoApplyDraft(proposal, userId);
-        memoryCandidates = memoryCandidates.map((memory) => approveMemory(memory.id, userId) ?? memory);
+        if (proposal.status === "applied") memoryCandidates = memoryCandidates.map((memory) => approveMemory(memory.id, userId) ?? memory);
       }
     });
     broadcastAiThreadState(thread, "ai.thread.updated");
@@ -1359,7 +1403,7 @@ export function registerAiRoutes(
       broadcast(createEvent({ campaignId: memory.campaignId, type: "ai.memory.created", actorUserId: userId, targetId: memory.id, payload: memory }));
       if (wantsAutoApproval(memory.campaignId, userId, request.body)) {
         proposal = autoApplyDraft(proposal, userId);
-        memory = approveMemory(memory.id, userId) ?? memory;
+        if (proposal.status === "applied") memory = approveMemory(memory.id, userId) ?? memory;
       }
     });
     broadcastAiThreadState(thread, "ai.thread.updated");

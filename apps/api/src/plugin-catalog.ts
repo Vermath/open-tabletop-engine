@@ -115,14 +115,15 @@ export function ensurePluginReview(store: StateStore, plugin: LoadedPlugin): Plu
   const reviewKey = pluginReviewKey(plugin);
   const existing = store.state.pluginReviews.find((review) => review.reviewKey === reviewKey);
   if (existing) return syncPluginReviewMetadata(existing, plugin);
-  const review = createPluginReview(plugin);
+  const review = createPluginReview(plugin, reviewKey);
   store.state.pluginReviews.push(review);
   return review;
 }
 
 export function pluginReviewForDisplay(store: StateStore, plugin: LoadedPlugin): PluginReview {
-  const existing = store.state.pluginReviews.find((review) => review.reviewKey === pluginReviewKey(plugin));
-  return existing ? syncPluginReviewMetadata({ ...existing }, plugin) : createPluginReview(plugin);
+  const reviewKey = pluginReviewKey(plugin);
+  const existing = store.state.pluginReviews.find((review) => review.reviewKey === reviewKey);
+  return existing ? syncPluginReviewMetadata({ ...existing }, plugin) : createPluginReview(plugin, reviewKey);
 }
 
 function syncPluginReviewMetadata(review: PluginReview, plugin: LoadedPlugin): PluginReview {
@@ -136,8 +137,8 @@ function syncPluginReviewMetadata(review: PluginReview, plugin: LoadedPlugin): P
   return review;
 }
 
-function createPluginReview(plugin: LoadedPlugin): PluginReview {
-  return createTimestamped("plugrev", { reviewKey: pluginReviewKey(plugin), pluginId: plugin.id, packageId: plugin.source.packageId, version: plugin.version, checksum: pluginReviewChecksum(plugin), sourceType: plugin.source.type, registryUrl: plugin.source.registryUrl, packageUrl: plugin.source.packageUrl, status: "pending" as const }) satisfies PluginReview;
+function createPluginReview(plugin: LoadedPlugin, reviewKey: string): PluginReview {
+  return createTimestamped("plugrev", { reviewKey, pluginId: plugin.id, packageId: plugin.source.packageId, version: plugin.version, checksum: pluginReviewChecksum(plugin), sourceType: plugin.source.type, registryUrl: plugin.source.registryUrl, packageUrl: plugin.source.packageUrl, status: "pending" as const }) satisfies PluginReview;
 }
 
 export function updatePluginReview(review: PluginReview, status: PluginReviewStatus, notes: string | undefined, adminUserId: string): void {

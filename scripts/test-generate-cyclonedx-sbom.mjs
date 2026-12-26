@@ -98,6 +98,46 @@ try {
     ),
     "SBOM should record the requested build platform",
   );
+  assert(!document.components.some((entry) => entry.name === "electron"), "Services should omit desktop runtimes");
+
+  writeManifest(appPath, { name: "@open-tabletop/desktop", version: "2.0.0" });
+  const runtimePath = join(root, "packaged-runtime.json");
+  const runtime = {
+    appVersion: "2.0.0", platform: "darwin", arch: "arm64",
+    electron: "45.8.2", chromium: "151.0.8000.12", node: "26.1.0",
+  };
+  function desktop(platform, evidence) {
+    if (evidence) writeFileSync(runtimePath, JSON.stringify(evidence));
+    return spawnSync(process.execPath, [
+      generator, "--output", outputPath, "--platform", platform,
+      ...(evidence ? ["--runtime", runtimePath] : []),
+    ], { input: JSON.stringify(inventory), encoding: "utf8" });
+  }
+  assert(desktop("macos-arm64").status !== 0, "Desktop SBOM requires measured runtime data");
+  assert(desktop("macos-x64", runtime).status !== 0, "Wrong architecture should fail");
+  assert(desktop("windows-arm64", runtime).status !== 0, "Wrong OS should fail");
+  assert(desktop("macos-arm64", { ...runtime, appVersion: "1.0" }).status !== 0, "Stale app version should fail");
+  assert(desktop("macos-arm64", { ...runtime, node: undefined }).status !== 0, "Missing Node version should fail");
+  for (const [platform, os, arch] of [
+    ["macos-arm64", "darwin", "arm64"], ["macos-x64", "darwin", "x64"],
+    ["windows-x64", "win32", "x64"], ["linux-x64", "linux", "x64"],
+  ]) {
+    const run = desktop(platform, { ...runtime, platform: os, arch });
+    assert(run.status === 0, run.stderr);
+    const bom = JSON.parse(readFileSync(outputPath, "utf8"));
+    const component = (name) => bom.components.find((entry) => entry.name === name);
+    const children = (entry) => bom.dependencies.find((dep) => dep.ref === entry["bom-ref"]).dependsOn;
+    const electron = component("electron");
+    assert(electron.version === runtime.electron, "Unexpected Electron version");
+    assert(electron.purl.endsWith("?arch=" + arch + "&os=" + platform.split("-")[0]), "Wrong target");
+    assert(children(bom.metadata.component).includes(electron["bom-ref"]), "App must depend on Electron");
+    assert(children(bom.metadata.component).includes(shared["bom-ref"]), "Preserve workspace dependencies");
+    assert(!component("@example/other-platform"), "Omit absent optional binaries");
+    for (const [name, version] of [["chromium", runtime.chromium], ["nodejs", runtime.node]]) {
+      assert(component(name).version === version, "Wrong runtime version for " + name);
+      assert(children(electron).includes(component(name)["bom-ref"]), "Missing Electron dependency on " + name);
+    }
+  }
 } finally {
   rmSync(root, { recursive: true, force: true });
 }

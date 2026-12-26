@@ -2,6 +2,7 @@ import {
   arrayOf, campaignWebhookEnvelopeEventTypeValues, campaignWebhookEventTypeValues, dateTimeSchema, idSchema,
   idTimestampProperties, organizationWorkspaceProperties, organizationWorkspaceRequired, schemaRef, stringSchema, worldSchema,
 } from "./openapi-helpers.js";
+import { assetDeliveryBatchSize } from "./contract-policy.js";
 
 export const campaignSchemas = {
   LoginResponse: {
@@ -269,7 +270,15 @@ export const campaignSchemas = {
         type: "string", enum: ["session", "signed"],
         description: "Same-origin browser sessions can use the managed blob route directly in session mode. Signed delivery is supported in either mode.",
       },
-      assetStorage: { type: "object", additionalProperties: true },
+      assetStorage: {
+        type: "object", additionalProperties: true,
+        properties: {
+          mediaDeliveryBatchSize: {
+            type: "integer", minimum: 1, maximum: assetDeliveryBatchSize,
+            description: "Maximum IDs per optional signed media request for this campaign.",
+          },
+        },
+      },
       audioTracks: arrayOf(schemaRef("AudioTrack")),
       plugins: arrayOf(schemaRef("PluginCampaignInfo")),
       systems: arrayOf(schemaRef("SystemRuntimeInfo")),

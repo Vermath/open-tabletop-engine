@@ -34,8 +34,6 @@ interface CachedSceneVisibility {
   memory?: StoredSceneMemory;
   activeFog: FogRegion[];
   fogPolygons: VisionPolygon[];
-  hidePolygons: VisionPolygon[];
-  revealPolygons: VisionPolygon[];
   lightPolygons: VisionPolygon[];
   darknessPolygons: VisionPolygon[];
   carried: VisionPolygon[][];
@@ -108,7 +106,7 @@ export function rememberSceneSight(store: StateStore, scene: Scene, travellers: 
       } : base;
       return (userId, tokens) => {
         const covered = foregroundForUser(store, userId, scene, visibility)?.covered ?? [];
-        return { covered, polygons: liveSight(store, userId, scene, visibility, covered, tokens).polygons };
+        return { covered, polygons: liveSight("memory", store, userId, scene, visibility, covered, tokens).polygons };
       };
     }, checked);
 }
@@ -169,7 +167,7 @@ export function mapCastAudience(store: StateStore, campaignId: string, cast: Map
     const visibility = sceneVisibilityForCache(store, scene, cache);
     if ("overBudget" in visibility) return false;
     const covered = foregroundForUser(store, userId, scene, visibility)?.covered ?? [];
-    return isPathVisibleInSceneVision(scene, cast.points, liveSight(store, userId, scene, visibility, covered), covered);
+    return isPathVisibleInSceneVision(scene, cast.points, liveSight("path", store, userId, scene, visibility, covered), covered);
   };
   return (userId: string) => {
     if (!viewers.has(userId)) viewers.set(userId, visible(userId));
@@ -187,7 +185,7 @@ function isScenePositionVisible(store: StateStore, userId: string, scene: Scene,
   if ("overBudget" in visibility) return false;
   const covered = foregroundForUser(store, userId, scene, visibility)?.covered ?? [];
   if (covered.some((tile) => foregroundContains(tile, center))) return false;
-  return isPointVisibleInSceneVision(center, liveSight(store, userId, scene, visibility, covered, sceneTokens));
+  return isPointVisibleInSceneVision(center, liveSight("point", store, userId, scene, visibility, covered, sceneTokens));
 }
 
 function foregroundForUser(store: StateStore, userId: string, scene: Scene, visibility: CachedSceneVisibility): ResolvedForeground | undefined {
@@ -203,7 +201,7 @@ function foregroundForUser(store: StateStore, userId: string, scene: Scene, visi
   // Work from a complete scene frame, never just the pieces that moved.
   const result = resolveForeground(scene, visibility.projectedTokens ?? store.state.tokens, gm,
     (token) => Boolean(token.ownerUserIds?.some((id) => seats.has(id)) || (token.actorId && actors.has(token.actorId))),
-    (point, covered) => isPointVisibleInSceneVision(point, liveSight(store, userId, scene, visibility, covered)));
+    (point, covered) => isPointVisibleInSceneVision(point, liveSight("point", store, userId, scene, visibility, covered)));
   resolved.set(userId, result);
   return result;
 }
@@ -216,7 +214,7 @@ function lightsForUser(store: StateStore, userId: string, scene: Scene, visibili
   const lamps = visibleLamps(visibility.carried, canReadHiddenTokens(store, userId, scene.campaignId) ? undefined : {
     visibilityMode: scene.visibilityMode,
     fogActive: visibility.activeFog.length > 0 || Boolean(visibility.memory),
-    polygons: [...visibility.fogPolygons, ...ownedVisionPolygonsForUser(store, userId, scene, visibility), ...visibility.darknessPolygons],
+    polygons: [...visibility.fogPolygons, ...ownedVisionPolygonsForUser(store, userId, visibility), ...visibility.darknessPolygons],
     covered,
   });
   const result = [...visibility.lightPolygons, ...lamps];
@@ -224,12 +222,18 @@ function lightsForUser(store: StateStore, userId: string, scene: Scene, visibili
   return result;
 }
 
-function liveSight(store: StateStore, userId: string, scene: Scene, visibility: CachedSceneVisibility, covered: ResolvedForeground["covered"], tokens?: Token[]) {
-  const lights = lightsForUser(store, userId, scene, visibility, covered);
+function liveSight(
+  purpose: "point" | "path" | "memory", store: StateStore, userId: string, scene: Scene,
+  visibility: CachedSceneVisibility, covered: ResolvedForeground["covered"], tokens?: Token[],
+) {
+  // Outside dynamic lighting, ordinary lights cannot affect point visibility.
+  // Keep every polygon for memory, paths, rendering and light diagnostics.
+  const lights = purpose === "point" && scene.visibilityMode !== "dynamic"
+    ? visibility.darknessPolygons : lightsForUser(store, userId, scene, visibility, covered);
   return {
     visibilityMode: scene.visibilityMode,
     fogActive: visibility.activeFog.length > 0 || Boolean(visibility.memory),
-    polygons: [...visibility.fogPolygons, ...ownedVisionPolygonsForUser(store, userId, scene, visibility, tokens), ...lights],
+    polygons: [...visibility.fogPolygons, ...ownedVisionPolygonsForUser(store, userId, visibility, tokens), ...lights],
   };
 }
 
@@ -245,7 +249,7 @@ export function visionSnapshotForUser(store: StateStore, userId: string, campaig
   const fogActive = restricted && (scene.visibilityMode === "dynamic" || activeFog.length > 0 || Boolean(memory));
   const strict = restricted && (Boolean(memory) || darknessPolygons.length > 0);
   const snapshot: VisionSnapshot = { ...base, fogActive, polygons: fogActive || strict
-    ? [...visibility.fogPolygons, ...ownedVisionPolygonsForUser(store, userId, scene, visibility), ...lightPolygons] : lightPolygons };
+    ? [...visibility.fogPolygons, ...ownedVisionPolygonsForUser(store, userId, visibility), ...lightPolygons] : lightPolygons };
   if (strict) snapshot.strictVisibility = true;
   if (scene.soundZones?.length) {
     const audible = mapAmbienceForUser(store, userId, scene);
@@ -272,7 +276,7 @@ export function visionSnapshotForUser(store: StateStore, userId: string, campaig
   return snapshot;
 }
 
-function ownedVisionPolygonsForUser(store: StateStore, userId: string, scene: Scene, visibility: CachedSceneVisibility, sceneTokens?: Token[]): VisionPolygon[] {
+function ownedVisionPolygonsForUser(store: StateStore, userId: string, visibility: CachedSceneVisibility, sceneTokens?: Token[]): VisionPolygon[] {
   const userCache = sceneTokens ? providedTokenVisionCache(visibility, sceneTokens) : visibility.ownedVisionByStoreTokens;
   const cached = userCache.get(userId);
   if (cached) return cached;
@@ -309,7 +313,7 @@ function computeSceneVisibility(scene: Scene, key: string, tokens: readonly Toke
   const activeFog = scene.fog.filter((region) => !region.hidden);
   const fogPolygons = activeFog.map((region) => computeFogRevealPolygon(scene, region)).filter((polygon): polygon is VisionPolygon => Boolean(polygon));
   const lightPolygons = computeSceneLightPolygons(scene);
-  return { key, sightScene: scene, carried: lampFrames(scene, tokens), activeFog, fogPolygons, hidePolygons: fogPolygons.filter((polygon) => polygon.mode === "hide"), revealPolygons: fogPolygons.filter((polygon) => polygon.mode !== "hide"), lightPolygons, darknessPolygons: lightPolygons.filter((polygon) => polygon.lightingEffect === "darkness"), ownedVisionByStoreTokens: new Map(), ownedVisionByProvidedTokens: new WeakMap() };
+  return { key, sightScene: scene, carried: lampFrames(scene, tokens), activeFog, fogPolygons, lightPolygons, darknessPolygons: lightPolygons.filter((polygon) => polygon.lightingEffect === "darkness"), ownedVisionByStoreTokens: new Map(), ownedVisionByProvidedTokens: new WeakMap() };
 }
 
 export function normalizeVisionSamplePoint(scene: Scene, x: string | undefined, y: string | undefined): VisionPoint | undefined {
@@ -325,7 +329,6 @@ export function visionPointSampleForUser(store: StateStore, userId: string, camp
   const hiddenBy = containingPolygons.filter((polygon) => polygon.mode === "hide");
   const illuminatedBy = containingPolygons.filter((polygon) => polygon.source === "light" && polygon.lightingEffect !== "darkness");
   const revealedBy = containingPolygons.filter((polygon) => polygon.source !== "light" && polygon.mode !== "hide");
-  const darkness = containingPolygons.filter((polygon) => polygon.lightingEffect === "darkness");
   const covered = scene.foregroundTiles?.some((tile) => tile.audience === "players" && tile.kind !== "cue" && !snapshot.foreground?.raisedTileIds.includes(tile.id) && foregroundContains(tile, point));
   const visible = canReadHiddenTokens(store, userId, campaignId) || (!covered && isPointVisibleInSceneVision(point, { visibilityMode: scene.visibilityMode, fogActive: snapshot.fogActive, polygons: snapshot.polygons }));
   return { sceneId: scene.id, userId, point, fogActive: snapshot.fogActive, visible, revealedBy, hiddenBy, illuminatedBy, blockedBy: visible ? [] : visionBlockersForPoint(store, userId, scene, point) };

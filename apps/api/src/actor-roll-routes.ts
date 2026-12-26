@@ -4,9 +4,9 @@ import {
   nowIso,
 } from "@open-tabletop/core";
 import {
-  DND_5E_SRD_DEATH_SAVE_ROLL_ID, DND_5E_SRD_SYSTEM_ID, DND_5E_SRD_TACTICAL_MIND_ROLL_ID, dnd5eSrdActionItem, dnd5eSrdActionKind,
-  dnd5eSrdDeathSaveChatSuffix, type Dnd5eSrdTacticalMindCheck, dndControlledCreatureActionHandoff,
-  dndControlledCreatureHandoffWithPreparation, parseDnd5eSrdActorManagedData, parseDnd5eSrdItemManagedData, resolveDnd5eSrdAction,
+  DND_5E_SRD_SYSTEM_ID, DND_5E_SRD_TACTICAL_MIND_ROLL_ID, dnd5eSrdActionItem,
+  dnd5eSrdDeathSaveChatSuffix, type Dnd5eSrdTacticalMindCheck,
+  dndControlledCreatureHandoffWithPreparation, parseDnd5eSrdActorManagedData, parseDnd5eSrdItemManagedData,
   resolveDnd5eSrdConcentrationDamage, synchronizeDnd5eSrdActorCombatState, type SystemActionUseResult,
 } from "@open-tabletop/system-sdk";
 import type { FastifyInstance } from "fastify";
@@ -16,7 +16,7 @@ import {
 } from "./actor-action-resolution.js";
 import { readableActorRoll } from "./actor-review-access.js";
 import {
-  calculationOverrideContextForActor, controlledCreatureSlotLevel, systemActionOptions, systemCastingRequestError,
+  calculationOverrideContextForActor, systemActionOptions, systemCastingRequestError,
   systemSheetForStore,
 } from "./actor-runtime.js";
 import { pendingResolution } from "./ai-threads.js";
@@ -24,20 +24,20 @@ import {
   actorItems, actorPayloadForUser, canCampaign, canReadActorPrivateData, canReadActorPrivateDataById, canUpdateActorForUser,
 } from "./campaign-record-access.js";
 import { broadcastActorUpdated, broadcastItemsUpdated } from "./campaign-record-write.js";
-import { activeCampaignSeat } from "./campaign-seat.js";
 import { combatActionPayloadForUser, rulesResolutionPayloadForUser } from "./combat-action-projection.js";
 import { syncCombatDefeatedFromActorIds, syncDnd5eSrdResolvedConditionToCombat } from "./combat-actor-sync.js";
 import {
   applySystemRollEffect, syncDnd5eSrdRollConditionToCombat, systemRollEffectsPayloadForUser, systemRollEffectTotalForSave,
 } from "./combat-rules.js";
 import { declarativeRuntimeForActor, isDeclarativeSystem } from "./declarative-system-host.js";
+import { planDndActorRoll } from "./dnd-actor-roll-plan.js";
 import { rollFormulaWithFairness } from "./fair-dice.js";
-import { heldDice, heldDiceConflict, spendHeldDice } from "./held-dice.js";
+import { heldDice, spendHeldDice } from "./held-dice.js";
 import { actionMoment, momentViewers, type ShowMoment } from "./map-moments.js";
 import {
   createPendingCombatAction, dnd5eSrdCriticalOutcomesForCombatAction, strikeEquipmentRevision, type SystemRollEffectResult,
 } from "./pending-combat-action.js";
-import { reviewedRollConflict, type SystemActorRollBody, type VerifiedActorRoll, verifyPreparedActorRoll } from "./prepared-actor-roll.js";
+import { type SystemActorRollBody, type VerifiedActorRoll, verifyPreparedActorRoll } from "./prepared-actor-roll.js";
 import { privateActorReviews } from "./prepared-preview.js";
 import { dndRulesMutationUndoDescriptor, rememberRulesMutation } from "./recent-history.js";
 import { requireCampaignPermission, requireUser } from "./request-access.js";
@@ -48,9 +48,6 @@ import { rollReviewedAction } from "./reviewed-action.js";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
 import { badRequest, conflict, forbidden, notFound } from "./route-errors.js";
 import { isRecord, normalizeNonEmptyString, numberFromRecord, opaqueHeaderText } from "./route-input.js";
-import type { RulesTokenVisibility } from "./rules-review-seat.js";
-import { planSavageAttack } from "./savage-attacker.js";
-import { createCreatureSight } from "./scene-sight.js";
 import { appendServerAuditLog } from "./server-audit.js";
 import { hashStableJson } from "./stable-json.js";
 import { spendAttackRiders } from "./spell-aftermath.js";
@@ -60,14 +57,13 @@ import { campaignActorsInOrder, findSystemActor } from "./system-actor-access.js
 import { attackSummary, mayTargetActor, systemAttackOutcomes } from "./system-attack.js";
 import { systemActionFormula, systemQuickRolls, useSystemAction } from "./system-catalog.js";
 import { dispatchResolvedAction, dispatchRuleAction } from "./table-rule-actions.js";
-import { planWeaponStrike } from "./weapon-strike.js";
-import { describeWeaponTargeting, resolveWeaponTargeting } from "./weapon-targeting.js";
+import { describeWeaponTargeting, type SightForRequest } from "./weapon-targeting.js";
 
 export interface ActorRollRouteDependencies {
   store: StateStore;
   broadcast: (event: EngineEvent, options?: EngineEventDispatchOptions) => void;
   showMoment: ShowMoment;
-  sightForRequest: () => { sight: ReturnType<typeof createCreatureSight>; visible: RulesTokenVisibility };
+  sightForRequest: SightForRequest;
 }
 
 export function registerActorRollRoutes(
@@ -215,105 +211,20 @@ export function registerActorRollRoutes(
       targetActorsForResolution.push(targetActor);
     }
     if (actionBody.consumeResources && !canUpdateActorForUser(store, userId, actor)) return forbidden(reply, "Missing permission: actor.update");
-    const isDeathSaveRoll = actor.systemId === DND_5E_SRD_SYSTEM_ID && rollDefinition.id === DND_5E_SRD_DEATH_SAVE_ROLL_ID;
     const activeCombat = actor.systemId === DND_5E_SRD_SYSTEM_ID ? store.state.combats.find((combat) => combat.campaignId === request.params.campaignId && combat.active) : undefined;
     if (actor.systemId === DND_5E_SRD_SYSTEM_ID) {
-      if (actionBody.controlledCreature !== undefined && !isRecord(actionBody.controlledCreature)) return badRequest(reply, "controlledCreature must be an object");
-      const controlledCreatureContext = actionBody.controlledCreature;
-      if (controlledCreatureContext?.sceneId !== undefined && (typeof controlledCreatureContext.sceneId !== "string" || !controlledCreatureContext.sceneId.trim())) return badRequest(reply, "controlledCreature.sceneId must be a non-empty string");
-      if (controlledCreatureContext?.token !== undefined && !isRecord(controlledCreatureContext.token)) return badRequest(reply, "controlledCreature.token must be an object");
-      const resolutionNow = preparedAction?.preparedAt ?? nowIso();
-      const handoffSlotLevel = controlledCreatureSlotLevel(actor, actionOptions);
-      // Existing spell-only ritual clients do not request a token. A reviewed
-      // placement is explicit, including an empty context for the GM to fill in.
-      const descriptor = resolvedRollDefinition.metadata?.controlledCreature;
-      const spellOnly = !controlledCreatureContext && isRecord(descriptor) && descriptor.profile === "familiar";
-      const baseControlledCreatureHandoff = spellOnly ? undefined : dndControlledCreatureActionHandoff({
-        actor,
-        items,
-        roll: resolvedRollDefinition,
-        now: resolutionNow,
-        ...(activeCombat ? { combat: activeCombat } : {}),
-        ...(controlledCreatureContext?.sceneId ? { sceneId: controlledCreatureContext.sceneId } : {}),
-        ...(controlledCreatureContext?.token ? { token: controlledCreatureContext.token } : {}),
-        controllerUserId: userId,
-        ...(handoffSlotLevel ? { spellSlotLevel: handoffSlotLevel } : {}),
+      const plan = planDndActorRoll({
+        store, userId, sightForRequest, actor, items, targetActorsForResolution, activeCombat, quickRolls,
+        resolvedRollDefinition, calculationContext, actionBody, actionOptions, weaponMastery, effectRequested,
+        tacticalMindCheck, preparedAction, idempotencyKey: request.headers["idempotency-key"],
       });
-      if (baseControlledCreatureHandoff?.forms && actor.ownerUserId && actor.ownerUserId !== userId &&
-          canCampaign(store, userId, actor.campaignId, "campaign.update") &&
-          activeCampaignSeat(store.state, actor.campaignId, actor.ownerUserId)) {
-        // A GM placing a reviewed companion for a player keeps the caster’s seat in control.
-        baseControlledCreatureHandoff.prefill.controllerUserId = actor.ownerUserId;
-        baseControlledCreatureHandoff.prefill.ownerUserId = actor.ownerUserId;
+      if ("error" in plan) {
+        if (plan.status === 403) return forbidden(reply, plan.error);
+        if (plan.status === 409) return conflict(reply, plan.error);
+        return badRequest(reply, plan.error);
       }
-      const actionKind = dnd5eSrdActionKind(resolvedRollDefinition);
-      const continuationActivation = typeof resolvedRollDefinition.metadata?.activation === "string" ? resolvedRollDefinition.metadata.activation.toLowerCase() : "";
-      const guardedContinuation = Boolean(activeCombat && (continuationActivation === "on-hit" || continuationActivation === "follow-up" && (resolvedRollDefinition.id.toLowerCase().endsWith("-damage") || /\bdamage\b/i.test(resolvedRollDefinition.label))));
-      if (activeCombat && (actionKind !== "free" || guardedContinuation) && !canUpdateActorForUser(store, userId, actor)) return forbidden(reply, "Missing permission: actor.update");
-      // A Death Saving Throw resolves in exactly one commit: the roll and its
-      // state transition are inseparable, so a prepare/review step would let a
-      // player preview the die and abandon a bad result.
-      if (isDeathSaveRoll && (actionBody.prepare === true || actionBody.consumeResources || actionBody.applyEffect)) {
-        return badRequest(reply, "A Death Saving Throw resolves in one step; roll it without prepare, resource, or effect options");
-      }
-      const consequential = Boolean(actionBody.consumeResources || effectRequested || baseControlledCreatureHandoff || (activeCombat && (actionKind !== "free" || guardedContinuation)));
-      const commitRequested = actionBody.commit ?? (actionBody.preview !== true);
-      // Unlike an ordinary quick roll, a committed Death Saving Throw always
-      // mutates its source actor. Reject before dice are generated so a caller
-      // without actor-update authority cannot probe and abandon outcomes.
-      if (isDeathSaveRoll && commitRequested && !canUpdateActorForUser(store, userId, actor)) {
-        return forbidden(reply, "Missing permission: actor.update");
-      }
-      if (actionBody.prepare === true) {
-        if (!consequential) return badRequest(reply, "Only a D&D action that changes actor, item, effect, or resource state needs a prepared review");
-        if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Preparing a consequential D&D action requires an Idempotency-Key header");
-      } else if (consequential && commitRequested && !preparedAction) {
-        return conflict(reply, "Consequential D&D actions must be prepared and reviewed before commit");
-      }
-      if (preparedAction) {
-        const mismatch = reviewedRollConflict(store.state, actor.campaignId, preparedAction, activeCombat);
-        const spent = mismatch ?? heldDiceConflict(store, actor.campaignId, userId, preparedAction.preparedPreviewKey);
-        if (spent) return conflict(reply, spent);
-      }
-      const resolutionOptions = {
-        ...actionOptions,
-        consumeResources: Boolean(actionBody.consumeResources),
-        applyEffect: Boolean(actionBody.applyEffect),
-        commit: actionBody.prepare === true || preparedAction ? true : commitRequested,
-        effectChoice: actionBody.effectChoice,
-        saveOutcomes: actionBody.saveOutcomes,
-        reactionUse: actionBody.reactionUse,
-        sneakAttackEligible: actionBody.sneakAttackEligible,
-        lightExtraAttack: actionBody.lightExtraAttack,
-        // For combined strikes the feat belongs to the subsequent damage step.
-        ...(actionBody.savageAttacker && !actionBody.strike && { savageAttacker: true }),
-        rechargeCheck: actionBody.rechargeCheck,
-        continuationId: actionBody.continuationId,
-        ...(tacticalMindCheck ? { tacticalMindCheck } : {}),
-        weaponMastery,
-      };
-      const targeting = resolveWeaponTargeting({
-        store, userId, actor, items, roll: resolvedRollDefinition, targets: targetActorsForResolution,
-        input: actionBody.weaponTargeting, sightForRequest,
-      });
-      if (targeting.error) {
-        if (targeting.status === 403) return forbidden(reply, targeting.error);
-        if (targeting.status === 409) return conflict(reply, targeting.error);
-        return badRequest(reply, targeting.error);
-      }
-      const resolutionInput = {
-        actor, items, roll: resolvedRollDefinition, combat: activeCombat, options: resolutionOptions, now: resolutionNow,
-        targets: targetActorsForResolution.map((target, index) => ({
-          actor: target, items: actorItems(store, target), saveOutcome: actionBody.saveOutcomes?.[target.id],
-          ...(index === 0 && targeting.target && { weaponTargeting: targeting.target }),
-        })),
-      };
-      const strike = actionBody.strike ? planWeaponStrike(resolutionInput, quickRolls, calculationContext) : undefined;
-      if (strike && "error" in strike) return badRequest(reply, strike.error);
-      const savage = actionBody.savageAttacker ? planSavageAttack(resolutionInput, strike) : undefined;
-      if (savage && "error" in savage) return savage.status === 409 ? conflict(reply, savage.error) : badRequest(reply, savage.error);
-      let resolution = resolveDnd5eSrdAction(resolutionInput);
-      describeWeaponTargeting(resolution, targeting);
+      const { resolutionNow, baseControlledCreatureHandoff, targeting, resolutionInput, strike, savage } = plan;
+      let resolution = plan.resolution;
       if (resolution.commitMode === "preview") {
         return { quickRoll: { ...resolvedRollDefinition, formula: resolution.rolls[0]?.formula ?? resolvedRollDefinition.formula }, resolution: rulesResolutionPayloadForUser(store, userId, actor.campaignId, resolution), ...(baseControlledCreatureHandoff ? { controlledCreatureHandoff: baseControlledCreatureHandoff } : {}), actor, sheet: systemSheetForStore(store, actor, actorItems(store, actor)) };
       }

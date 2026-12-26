@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type Actor, type Combat, createTimestamped, type Scene, seedState, type Token, turnMovementUsed } from "@open-tabletop/core";
+import { type Actor, type Combat, createTimestamped, type PermissionName, type Scene, seedState, type Token, turnMovementUsed } from "@open-tabletop/core";
 import type { AiProvider, AiProviderEvent } from "@open-tabletop/ai-core";
 import { dnd5eSrdCompendiumEntry, dnd5eSrdMonsterActorData, dnd5eSrdNaturalD20FromRollTerms } from "@open-tabletop/system-sdk";
 import { buildApp } from "./app.js";
@@ -19,7 +19,7 @@ afterEach(async () => {
 interface Piece { id: string; at: [number, number]; monster?: string; hp?: number; maxHp?: number }
 
 /** A flat 20 by 10 square room. Every d20 shows the same face. */
-async function table(pieces: Piece[], options: { d20?: number; aiProvider?: AiProvider; turn?: number } = {}) {
+async function table(pieces: Piece[], options: { d20?: number; aiProvider?: AiProvider; turn?: number; beatMs?: number } = {}) {
   const fair = dice.rollFormulaWithFairness;
   vi.spyOn(dice, "rollFormulaWithFairness").mockImplementation((formula) => {
     for (let i = 0; i < 900; i++) {
@@ -44,7 +44,7 @@ async function table(pieces: Piece[], options: { d20?: number; aiProvider?: AiPr
     combatants: pieces.map((piece, index) => ({ id: "turn-" + piece.id, name: piece.id, actorId: piece.id, tokenId: "tok-" + piece.id, initiative: 20 - index, defeated: (piece.hp ?? 1) <= 0 && Boolean(piece.monster) })) });
   state.combats = [fight];
   const store = new MemoryStateStore(state);
-  const app = await buildApp({ store, rateLimit: { enabled: false }, monsterBeatMs: 0, ...(options.aiProvider && { aiProvider: options.aiProvider }) });
+  const app = await buildApp({ store, rateLimit: { enabled: false }, monsterBeatMs: options.beatMs ?? 0, ...(options.aiProvider && { aiProvider: options.aiProvider }) });
   await app.ready();
   close.push(() => app.close());
   const post = (url: string, payload: object, user = gm) => app.inject({ method: "POST", url: "/api/v1" + url, headers: { "x-user-id": user, "idempotency-key": randomUUID() }, payload });
@@ -77,6 +77,15 @@ function planner(answer: string): AiProvider {
 }
 
 describe("the server playing the monsters", () => {
+  it("retires a temporary GM session before shutdown, even during a long turn", async () => {
+    const t = await table([{ id: "ogre", at: [2, 4], monster: "ogre" }, { id: "hero", at: [8, 4] }], { beatMs: 60_000 });
+    const sessions = t.store.state.sessions.map((row) => row.id);
+    expect((await t.hand()).statusCode).toBe(200);
+    await t.until(() => t.store.state.sessions.length > sessions.length, "no temporary GM session");
+    await t.app.close();
+    expect(t.store.state.sessions.map((row) => row.id)).toEqual(sessions);
+  });
+
   it("walks a monster into reach, attacks, and hands the turn to the player", async () => {
     const t = await table([{ id: "ogre", at: [2, 4], monster: "ogre" }, { id: "hero", at: [8, 4] }], { d20: 15 });
     expect((await t.hand()).statusCode).toBe(200);
@@ -302,6 +311,29 @@ describe("the assistant running a fight", () => {
     const answer = await ask(t, "manual");
     expect(answer.body).toContain("approval_required");
     expect(t.store.state.combats).toHaveLength(0);
+  });
+
+  it("honors revoked auto-approval without taking away direct control of the monsters", async () => {
+    const aiProvider: AiProvider = {
+      id: "revoked-fight", label: "Revoked fight",
+      async *stream() {
+        const active = t.store.state.permissionGrants.find((row) => row.id === grant.id)!;
+        active.permissions = active.permissions.filter((permission) => permission !== "ai.applyChanges");
+        yield { type: "tool.started", toolName: "run_combat", input: { action: "monsters_on" } };
+        yield { type: "message.completed", content: "Done" };
+      },
+    };
+    const t = await table(pieces, { aiProvider, turn: 1 });
+    const permissions: PermissionName[] = ["ai.use", "ai.proposeChanges", "ai.applyChanges", "combat.manage", "actor.update", "actor.readPrivate", "token.move", "dice.roll", "chat.write"];
+    const grant = createTimestamped("grant", { campaignId, subjectType: "user" as const, subjectId: player, permissions });
+    t.store.state.permissionGrants.push(grant);
+    const answer = await t.post(`/campaigns/${campaignId}/ai/threads`, { prompt: "Run the monsters", surface: "agent_panel", approvalMode: "auto",
+      expectedUpdatedAt: t.store.state.campaigns.find((row) => row.id === campaignId)!.updatedAt }, player);
+    expect(answer.statusCode, answer.body).toBe(200);
+    expect(t.store.state.aiToolCalls.find((call) => call.threadId === answer.json().thread.id)?.output).toMatchObject({ error: "missing_permission", permission: "ai.applyChanges" });
+    expect(t.combat().monsterPilot).toBeUndefined();
+    expect((await t.hand("gentle", player)).statusCode).toBe(200);
+    expect(t.combat().monsterPilot).toEqual({ userId: player, style: "gentle" });
   });
 });
 

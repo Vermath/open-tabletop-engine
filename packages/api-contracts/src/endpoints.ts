@@ -212,6 +212,7 @@ export const endpointSpecs = [
   ["PATCH", "/api/v1/assets/{assetId}"],
   ["GET", "/api/v1/assets/{assetId}/blob"],
   ["POST", "/api/v1/assets/{assetId}/delivery-url"],
+  ["POST", "/api/v1/campaigns/{campaignId}/assets/delivery-urls"],
   ["PATCH", "/api/v1/assets/{assetId}/lifecycle"],
   ["GET", "/api/v1/scenes/{sceneId}"],
   ["GET", "/api/v1/scenes/{sceneId}/delegations"],

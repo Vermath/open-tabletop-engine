@@ -19,9 +19,11 @@ import { LocalAssetStorage } from "./asset-storage.js";
 const beforeSync = vi.hoisted(() =>
   vi.fn<(path: string, kind: "file" | "directory") => void>(),
 );
+const beforeOpen = vi.hoisted(() => vi.fn<(path: string) => void>());
 vi.mock("node:fs/promises", async (importOriginal) => {
   const fs = await importOriginal<typeof import("node:fs/promises")>();
   const open: typeof fs.open = async (path, flags, mode) => {
+    beforeOpen(String(path));
     const file = await fs.open(path, flags, mode);
     const sync = file.sync.bind(file);
     file.sync = async () => {
@@ -55,6 +57,7 @@ describe("local asset durability", () => {
     path = join(root, key);
     storage = new LocalAssetStorage(root);
     beforeSync.mockReset();
+    beforeOpen.mockReset();
   });
 
   afterEach(() => {
@@ -67,6 +70,26 @@ describe("local asset durability", () => {
       ? storage.put(asset, Buffer.from("new"))
       : storage.putStream(asset, Readable.from(["n", Buffer.from("ew")]));
   }
+
+  it("treats eviction at open as a missing original", async () => {
+    await storage.put(asset, Buffer.from("old"));
+    beforeOpen.mockImplementationOnce(() => rmSync(path));
+    await expect(storage.readChunks!(asset)).resolves.toBeUndefined();
+  });
+
+  it("keeps a non-directory parent classified as missing", async () => {
+    await storage.put(asset, Buffer.from("old"));
+    const child = { ...asset, storage: { provider: "local" as const, key: key + "/missing.png" } };
+    await expect(storage.read(child)).resolves.toBeUndefined();
+    await expect(storage.readChunks!(child)).resolves.toBeUndefined();
+  });
+
+  it("propagates other errors opening the original", async () => {
+    await storage.put(asset, Buffer.from("old"));
+    const failure = Object.assign(new Error("cannot open asset"), { code: "EIO" });
+    beforeOpen.mockImplementationOnce(() => { throw failure; });
+    await expect(storage.readChunks!(asset)).rejects.toBe(failure);
+  });
 
   it.each(inputs)("syncs a %s before replacement and persists the rename", async (kind) => {
     await storage.put(asset, Buffer.from("old"));

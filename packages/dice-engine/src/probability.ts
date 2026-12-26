@@ -1,4 +1,4 @@
-import type { ParsedDie, ParsedTerm } from "./index.js";
+import type { ParsedDie, ParsedTerm } from "./parser.js";
 import { meetsDiceTarget } from "./pools.js";
 
 /** Counts of equally likely, completed face combinations. No RNG is consumed. */

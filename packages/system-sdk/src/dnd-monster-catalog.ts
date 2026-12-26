@@ -1,7 +1,7 @@
 import { monsterCatalogEntries } from "./dnd-compendium-catalog.js";
 import { DND_5E_SRD_MONSTER_STAT_BLOCKS, type Dnd5eSrdMonsterStatBlock } from "./dnd-monster-stat-blocks.js";
 import { DND_5E_SRD_SYSTEM_ID } from "./dnd-static-content.js";
-import type { EncounterThreat } from "./index.js";
+import type { EncounterThreat, EncounterThreatSelection } from "./index.js";
 
 type IndexedThreat = EncounterThreat & { data: Dnd5eSrdMonsterStatBlock };
 let bundledThreats: ReadonlyMap<string, IndexedThreat> | undefined;
@@ -67,8 +67,24 @@ export function dnd5eSrdEncounterThreats(): EncounterThreat[] {
   return Array.from(threatIndex().values(), copyThreat);
 }
 
-// The picker and encounter builder request all stat blocks. Copy their known
-// mutable fields directly without serializing every block on each request.
+/** A plan shares one copy per selected ID. The empty selection defaults to the first picker entry. */
+export function encounterPlanThreats(selections: readonly EncounterThreatSelection[]): EncounterThreat[] {
+  const index = threatIndex();
+  if (!selections.length) {
+    const first = index.values().next().value;
+    return first ? [copyThreat(first)] : [];
+  }
+  if (selections.length >= index.size) return dnd5eSrdEncounterThreats();
+  const selected = new Set<IndexedThreat>();
+  // Like the plan's flatMap, skip gaps in a partially filled selection.
+  selections.forEach((selection) => {
+    const threat = index.get(selection.id);
+    if (threat) selected.add(threat);
+  });
+  return Array.from(selected, copyThreat);
+}
+
+// Copy the known mutable fields directly without serializing every block on each request.
 function copyThreat(threat: IndexedThreat): EncounterThreat {
   const block = threat.data;
   const data = {

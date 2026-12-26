@@ -21,13 +21,14 @@ import {
   type CombatEnvironmentMechanicBody, environmentMechanicAuditSummary, normalizeCombatEnvironmentMechanic,
 } from "./combat-environment.js";
 import { canRollCharacterInitiative, combatInitiativeResult, isHiddenParticipant, isNpcInitiativeActor } from "./combat-initiative.js";
+import { combatRecordLookup, combatStartInventory } from "./combat-lookups.js";
 import {
   combatAuditForUser, combatAuditSummary, combatPayloadForUser, nextCombatantInTurnOrder, orderedCombatants,
 } from "./combat-payloads.js";
 import {
   actorConditionIdSet, actorForCombatant, applyCombatantRulesAutomation, combatDndActors,
   type CombatEnvironmentMechanicTriggerBody, type CombatStartBody, type CombatStartParticipantBody, combatStartResourceForActor,
-  dndCharacterApprovalConflict, type DndCombatTurnProgression, isForwardCombatTurnProgression, previewDndCombatTurnProgression,
+  dndCharacterApprovalConflict, isForwardCombatTurnProgression,
   requireCombatMechanicMutationGuard, syncCombatantToActorSheet, validateCombatantSurpriseInputs,
 } from "./combat-rules.js";
 import { commitCombatChange } from "./combat-turn.js";
@@ -56,7 +57,7 @@ import { isRecord, isStringRecord, normalizeNonEmptyString, opaqueHeaderText } f
 import type { RulesTokenVisibility } from "./rules-review-seat.js";
 import { createCreatureSight } from "./scene-sight.js";
 import { appendServerAuditLog } from "./server-audit.js";
-import { hashStableJson, stableJson } from "./stable-json.js";
+import { hashStableJson } from "./stable-json.js";
 import { spendAttackRiders } from "./spell-aftermath.js";
 import type { StateStore } from "./store.js";
 import { defenseParticipantsCurrent } from "./strike-defense.js";
@@ -164,17 +165,20 @@ export function registerCombatRoutes(
     if (!action.preparedPreviewKey || !action.expectedCombatUpdatedAt || !isStringRecord(action.expectedActorUpdatedAt) || !isStringRecord(action.expectedItemUpdatedAt)) return conflict(reply, "Legacy pending combat actions must be reviewed and prepared again");
     if (request.body.expectedUpdatedAt !== action.expectedCombatUpdatedAt) return conflict(reply, "Combat changed after the pending action was authored; review the action again");
     if (hashStableJson(request.body.expectedActorUpdatedAt) !== hashStableJson(action.expectedActorUpdatedAt) || hashStableJson(request.body.expectedItemUpdatedAt) !== hashStableJson(action.expectedItemUpdatedAt)) return conflict(reply, "Combat action revisions do not match the reviewed pending action");
-    const actors = action.actorUpdates.map((update) => store.state.actors.find((candidate) => candidate.id === update.actorId && candidate.campaignId === combat.campaignId));
+    const itemUpdates = action.itemUpdates ?? [];
+    const actorFor = combatRecordLookup(store.state.actors, action.actorUpdates.length + itemUpdates.length, (row) => row.campaignId === combat.campaignId);
+    const actors = action.actorUpdates.map((update) => actorFor(update.actorId));
     if (actors.some((candidate) => !candidate)) return conflict(reply, "A pending combat action actor no longer exists");
     for (const actor of actors as Actor[]) {
       if (!canUpdateActorForUser(store, userId, actor)) return forbidden(reply, "Missing permission: actor.update");
       if (actor.updatedAt !== action.expectedActorUpdatedAt[actor.id]) return conflict(reply, `${actor.name} changed after the pending action was reviewed`);
     }
-    const items = (action.itemUpdates ?? []).map((update) => store.state.items.find((candidate) => candidate.id === update.itemId && candidate.campaignId === combat.campaignId));
+    const itemFor = combatRecordLookup(store.state.items, itemUpdates.length, (row) => row.campaignId === combat.campaignId);
+    const items = itemUpdates.map((update) => itemFor(update.itemId));
     if (items.some((candidate) => !candidate)) return conflict(reply, "A pending combat action item no longer exists");
     for (const item of items as Item[]) {
       if (item.updatedAt !== action.expectedItemUpdatedAt[item.id]) return conflict(reply, `${item.name} changed after the pending action was reviewed`);
-      const owner = item.actorId ? store.state.actors.find((candidate) => candidate.id === item.actorId && candidate.campaignId === combat.campaignId) : undefined;
+      const owner = item.actorId ? actorFor(item.actorId) : undefined;
       if (owner && !canUpdateActorForUser(store, userId, owner)) return forbidden(reply, "Missing permission: actor.update");
     }
     const actorRoots = (actors as Actor[]).map((actor) => ({ actorId: actor.id, before: { data: structuredClone(actor.data), revision: actor.updatedAt }, afterRevision: "" }));
@@ -187,8 +191,11 @@ export function registerCombatRoutes(
     const riders = isRulesActionResolutionResult(action.resolution)
       ? spendAttackRiders(store, combat.campaignId, action.resolution.action.metadata, action.targetActorIds) : undefined;
     for (const actor of riders?.actors ?? []) if (!applied.updatedActors.includes(actor)) applied.updatedActors.push(actor);
-    for (const root of actorRoots) root.afterRevision = store.state.actors.find((candidate) => candidate.id === root.actorId)!.updatedAt;
-    for (const root of itemRoots) root.afterRevision = store.state.items.find((candidate) => candidate.id === root.itemId)!.updatedAt;
+    // Revision roots use the first current record by ID across all campaigns.
+    const currentActor = combatRecordLookup(store.state.actors, actorRoots.length);
+    const currentItem = combatRecordLookup(store.state.items, itemRoots.length);
+    for (const root of actorRoots) root.afterRevision = currentActor(root.actorId)!.updatedAt;
+    for (const root of itemRoots) root.afterRevision = currentItem(root.itemId)!.updatedAt;
     const mutation = rememberRulesMutation(store.state, {
       campaignId: combat.campaignId, kind: "action", preparedPreviewKey: action.preparedPreviewKey, committedByUserId: userId,
       roots: { actors: actorRoots, items: itemRoots, combat: { combatId: combat.id, before: combatBefore, afterRevision: combat.updatedAt } },
@@ -290,6 +297,10 @@ export function registerCombatRoutes(
     const combatants: Combat["combatants"] = [];
     const rolls: DiceRoll[] = [];
     const chatMessages: ChatMessage[] = [];
+    const participantCount = body.participants.length;
+    const tokenFor = combatRecordLookup(store.state.tokens, participantCount, (row) => row.sceneId === scene.id);
+    const actorFor = combatRecordLookup(store.state.actors, participantCount, (row) => row.campaignId === campaign.id);
+    const inventoryFor = combatStartInventory(store, campaign.id, participantCount);
     for (const rawParticipant of body.participants) {
       if (!isRecord(rawParticipant)) return badRequest(reply, "Each combat participant must be an object");
       const participant = rawParticipant as CombatStartParticipantBody;
@@ -297,15 +308,16 @@ export function registerCombatRoutes(
       if (!tokenId) return badRequest(reply, "Each combat participant requires a tokenId");
       if (seenTokenIds.has(tokenId)) return badRequest(reply, `Token ${tokenId} is selected more than once`);
       seenTokenIds.add(tokenId);
-      const token = store.state.tokens.find((item) => item.id === tokenId && item.sceneId === scene.id);
+      const token = tokenFor(tokenId);
       if (!token) return badRequest(reply, `Token ${tokenId} was not found in scene ${scene.name}`);
       if (token.layer === "map") return badRequest(reply, `Map-layer token ${token.name} cannot join combat`);
       if (participant.expectedTokenUpdatedAt !== undefined && participant.expectedTokenUpdatedAt !== token.updatedAt) {
         return conflict(reply, "A token changed during initiative setup. Review the combatants again.");
       }
-      const actor = token.actorId ? store.state.actors.find((item) => item.id === token.actorId && item.campaignId === campaign.id) : undefined;
+      const actor = token.actorId ? actorFor(token.actorId) : undefined;
       if (token.actorId && !actor) return badRequest(reply, `Linked actor for ${token.name} was not found in this campaign`);
-      if (actor && !dndCharacterIsApproved(campaign, actor, actorItems(store, actor))) {
+      const inventory = actor ? inventoryFor(actor) : [];
+      if (actor && !dndCharacterIsApproved(campaign, actor, inventory)) {
         return reply.code(409).send({ error: "conflict", code: "character_approval_required", message: `${actor.name} must have a current DM approval before joining combat while character approval is required.`, actorId: actor.id });
       }
       if (participant.surprised !== undefined && typeof participant.surprised !== "boolean") {
@@ -335,7 +347,7 @@ export function registerCombatRoutes(
         // have a smaller audience, even when this token isn't marked hidden.
         const { roll, message } = combatInitiativeResult(store, userId, actor, {
           name: token.name, surprised, privateRoll: hidden || Boolean(scene.levels),
-        });
+        }, inventory);
         initiative = roll.total;
         rolls.push(roll);
         chatMessages.push(message);

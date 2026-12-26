@@ -87,7 +87,7 @@ const operationalReferenceCollections = new Set<keyof EngineState>([
 
 export async function prepareCampaignArchiveImportAssetSteps(
   assetStorage: AssetStorage,
-  stateBefore: EngineState,
+  _stateBefore: EngineState,
   archive: CampaignArchive,
   operationId: string,
 ): Promise<CampaignArchiveImportAssetInverseStep[]> {
@@ -99,9 +99,10 @@ export async function prepareCampaignArchiveImportAssetSteps(
       if (!file) continue;
       const targetAsset: MapAsset = { ...incoming, url: `/api/v1/assets/${incoming.id}/blob`, storage: undefined };
       const previousBody = await assetStorage.read(targetAsset);
-      if (previousBody && checksum(previousBody) === file.checksum) continue;
       let inverseAsset: MapAsset | undefined;
       if (previousBody) {
+        const previousChecksum = checksum(previousBody);
+        if (previousChecksum === file.checksum) continue;
         const at = nowIso();
         inverseAsset = {
           id: createId("arcinv"),
@@ -110,7 +111,7 @@ export async function prepareCampaignArchiveImportAssetSteps(
           url: "",
           mimeType: incoming.mimeType,
           sizeBytes: previousBody.length,
-          checksum: checksum(previousBody),
+          checksum: previousChecksum,
           createdAt: at,
           updatedAt: at,
         };

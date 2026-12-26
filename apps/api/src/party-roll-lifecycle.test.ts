@@ -5,6 +5,7 @@ import { expect, it, vi } from "vitest";
 import { buildApp } from "./app.js";
 import { wsUpgradeContext } from "./fixtures/websocket-upgrade.js";
 import { partyRollCommand, partyRollFingerprint } from "./party-roll-command.js";
+import { partyRollForUser, partyRollsForUser } from "./party-roll-routes.js";
 import { boundCampaignSnapshotHistory } from "./snapshot-history.js";
 import { MemoryStateStore } from "./store.js";
 
@@ -142,6 +143,43 @@ it("rejects ambiguous commands, missing audiences and invalid roster guards, pre
     { closedAt: "yesterday" }, { action: "close", requestId: "id", expectedUpdatedAt: new Date().toISOString() },
   ]) expect(partyRollCommand({ ...plain, ...bad })).toBeUndefined();
   expect(partyRollCommand({ action: "close", requestId: "one" })).toBeUndefined();
+});
+
+it("skips the actor roster for a seat with no invitations in the history", () => {
+  const store = new MemoryStateStore();
+  const timestamp = "2026-01-01T00:00:00.000Z";
+  store.state.partyRollRequests = ["a", "b"].map((id) => ({
+    id, campaignId: "camp_demo", rollId: plain.rollId, label: "Check", createdAt: timestamp, updatedAt: timestamp,
+    recipients: [{ actorId: "act_valen", actorName: "Valen", userId: player }],
+  }));
+  Object.defineProperty(store.state, "actors", { get() { throw new Error("Unexpected actor lookup"); } });
+  expect(partyRollsForUser(store, peer, "camp_demo")).toEqual([]);
+});
+
+it("keeps batched snapshots equivalent to single party roll projections across roster changes", async () => {
+  const { app, store, post, original, snapshot } = await harness();
+  try {
+    for (const actorIds of [["act_valen"], ["act_valen", "act_peer"]]) {
+      const created = await post(gm, { ...plain, actorIds, challenge });
+      expect(created.statusCode, created.body).toBe(201);
+    }
+    const compareSeats = async () => {
+      for (const userId of [gm, player, peer]) {
+        const expected = store.state.partyRollRequests.flatMap((row) => partyRollForUser(store, userId, row) ?? []);
+        expect(await snapshot(userId)).toEqual(expected);
+      }
+    };
+    await compareSeats();
+    store.state.actors.unshift({ ...original, type: "npc" }, { ...original, ownerUserId: peer }, { ...original, campaignId: "other" });
+    await compareSeats();
+    store.state.partyRollRequests[0]!.recipients[0]!.memberId = "former";
+    await compareSeats();
+    original.ownerUserId = peer;
+    await compareSeats();
+    original.ownerUserId = player;
+    store.state.members.find((member) => member.userId === player)!.id = "replacement";
+    await compareSeats();
+  } finally { await app.close(); }
 });
 
 it("prefers unanswered requests over newer withdrawn history", () => {

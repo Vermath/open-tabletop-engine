@@ -11,7 +11,7 @@ const inventory = {
   "admin-ai-routes.ts": [0, 0],
   "admin-plugin-routes.ts": [2, 4],
   "ai-routes.ts": [0, 0],
-  "asset-routes.ts": [3, 5],
+  "asset-routes.ts": [3, 6],
   "campaign-member-routes.ts": [4, 6],
   "campaign-routes.ts": [8, 7],
   "combat-routes.ts": [2, 17],

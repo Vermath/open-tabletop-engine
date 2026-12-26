@@ -39,6 +39,12 @@ jobs:
           persist-credentials: false
 
       - name: Setup pnpm
+        if: hashFiles('scripts/setup-ci-pnpm.sh') != ''
+        shell: bash
+        run: bash scripts/setup-ci-pnpm.sh
+
+      - name: Setup pnpm for commits predating the installer
+        if: hashFiles('scripts/setup-ci-pnpm.sh') == ''
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Setup Node

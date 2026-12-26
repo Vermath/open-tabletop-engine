@@ -10,7 +10,9 @@ import {
   mkdirSync,
   mkdtempSync,
   openSync,
+  opendirSync,
   readFileSync,
+  readSync,
   readdirSync,
   renameSync,
   rmSync,
@@ -103,6 +105,7 @@ function copyPrefix(previous: CollectionIndex | undefined, count: number): Colle
 
 interface PendingEngineRecords {
   records: PersistedRecordIndex;
+  extensions: Map<CollectionIndex, CollectionIndex>;
   writes: { record: PersistedEngineRecord; insert: boolean }[];
   deleted: PersistedEngineRecord[];
 }
@@ -396,18 +399,20 @@ export class SqliteStateStore implements StateStore {
       closeSync(openSync(filePath, "wx", 0o600));
     }
     this.db = new DatabaseSync(filePath);
+    this.writer = new CoalescedStateWriter(() => this.flushNow());
     try {
       this.migrate();
       this.state = this.load();
+      if (this.persistedRecords.size === 0 && demoSeedEnabled(this.options)) {
+        this.state = createDemoState();
+        this.writer.save();
+        this.flush();
+      }
     } catch (error) {
+      this.writer.discard();
+      this.writer.close();
       this.db.close();
       throw error;
-    }
-    this.writer = new CoalescedStateWriter(() => this.flushNow());
-    if (this.persistedRecords.size === 0 && demoSeedEnabled(this.options)) {
-      this.state = createDemoState();
-      this.writer.save();
-      this.flush();
     }
   }
 
@@ -503,6 +508,11 @@ export class SqliteStateStore implements StateStore {
       this.db.exec("ROLLBACK");
       throw error;
     }
+    // Append-only collections keep their accepted prefix. Publish the suffix
+    // only after COMMIT, so a failed insert can be retried on the same index.
+    for (const [accepted, added] of pending.extensions) {
+      for (const [id, row] of added) accepted.set(id, row);
+    }
     this.persistedRecords = pending.records;
   }
 
@@ -512,24 +522,55 @@ export class SqliteStateStore implements StateStore {
     if (options.flush !== false) this.flush();
   }
 
+  private migrationRows(): MigrationRow[] {
+    return this.db
+      .prepare("select version, name, applied_at from schema_migrations order by version")
+      .all() as MigrationRow[];
+  }
+
+  private integrityResult(): string {
+    const rows = this.db.prepare("pragma integrity_check").all() as IntegrityCheckRow[];
+    return rows.map((row) => row.integrity_check).join("; ") || "unknown";
+  }
+
+  /** Both paired-backup fences still flush and check the live database. They
+   * need no inventory of earlier backup files, grouped counts or index list. */
+  backupStateRevision(): string {
+    // An embedded store may include additional state in its revision.
+    if (this.storageOperations !== SqliteStateStore.prototype.storageOperations) {
+      return this.storageOperations().restoreStateRevision;
+    }
+    this.flush();
+    statSync(this.filePath);
+    // A structurally sound database can still lack columns that the restore
+    // drill reads. Reject it before retention can prune a working backup.
+    this.migrationRows();
+    this.integrityResult();
+    this.db.prepare("select collection from engine_records limit 0").all();
+    // Retention needs to list this directory. Check access before capture
+    // without loading the inventory on the normal path.
+    const directory = this.backupDir();
+    if (existsSync(directory)) {
+      try {
+        opendirSync(directory).closeSync();
+      } catch {
+        // Use the original listing operation to preserve its error details.
+        readdirSync(directory);
+      }
+    }
+    return restoreStateRevision(this.state);
+  }
+
   storageOperations(): SqliteStorageOperations {
     this.flush();
     const checkedAt = new Date().toISOString();
     const databaseStats = statSync(this.filePath);
-    const appliedRows = this.db
-      .prepare(
-        "select version, name, applied_at from schema_migrations order by version",
-      )
-      .all() as MigrationRow[];
+    const appliedRows = this.migrationRows();
     const appliedVersions = new Set(appliedRows.map((row) => row.version));
     const missingVersions = expectedMigrationVersions.filter(
       (version) => !appliedVersions.has(version),
     );
-    const integrityRows = this.db
-      .prepare("pragma integrity_check")
-      .all() as IntegrityCheckRow[];
-    const integrityResult =
-      integrityRows.map((row) => row.integrity_check).join("; ") || "unknown";
+    const integrityResult = this.integrityResult();
     const recordRows = this.db
       .prepare(
         "select collection, count(*) as count from engine_records group by collection order by collection",
@@ -545,7 +586,7 @@ export class SqliteStateStore implements StateStore {
       (name) => !presentIndexes.includes(name),
     );
     const backupSummaries = this.backupSummaries();
-    const latestBackup = this.latestBackup();
+    const latestBackup = backupSummaries.find((backup) => managedBackupFileName(backup.fileName));
     const actionReasons = [
       integrityResult === "ok" ? undefined : "sqlite_integrity_check_failed",
       missingVersions.length > 0 ? "sqlite_migrations_missing" : undefined,
@@ -1091,6 +1132,7 @@ export class SqliteStateStore implements StateStore {
 
   private pendingRecords(): PendingEngineRecords {
     const records: PersistedRecordIndex = new Map();
+    const extensions: PendingEngineRecords["extensions"] = new Map();
     const writes: PendingEngineRecords["writes"] = [];
     const deleted: PersistedEngineRecord[] = [];
     const declarativeChanges: DeclarativeStateRecordChange[] = [];
@@ -1110,11 +1152,14 @@ export class SqliteStateStore implements StateStore {
       const persisted = this.persistedRecords.get(collection);
       if (rows.length === 0 && !persisted) continue;
       let current: CollectionIndex | undefined;
+      let extending: CollectionIndex | undefined;
       const accepted = persisted?.values();
       let retained = 0;
       // Insert older rows first even when several changes are flushed at once.
-      const oldestFirst = newestFirstCollections.has(collection) ? rows.slice().reverse() : rows;
-      for (const source of oldestFirst) {
+      const backwards = newestFirstCollections.has(collection);
+      const step = backwards ? -1 : 1;
+      for (let i = backwards ? rows.length - 1 : 0; i >= 0 && i < rows.length; i += step) {
+        const source = rows[i];
         if (!source || typeof source !== "object") {
           throw new Error(`State record is not an object: ${collection}`);
         }
@@ -1122,8 +1167,18 @@ export class SqliteStateStore implements StateStore {
         // Identical leading IDs are already unique in the accepted map.
         // On a mismatch, check the rest against the copied prefix as usual.
         const ordered = current ? undefined : accepted?.next().value;
-        if (!current && ordered?.id !== id) current = copyPrefix(persisted, retained);
-        if (current?.has(id)) throw new Error(`Duplicate engine record key: ${collection}/${id}`);
+        if (!current && ordered?.id !== id) {
+          // We still check every mutable row, including nested edits and
+          // inherited campaign IDs. Only a fully matched prefix is reusable.
+          if (persisted && retained === persisted.size) {
+            extending = persisted;
+            current = new Map();
+            extensions.set(persisted, current);
+          } else {
+            current = copyPrefix(persisted, retained);
+          }
+        }
+        if (current?.has(id) || extending?.has(id)) throw new Error(`Duplicate engine record key: ${collection}/${id}`);
         const previous = current ? persisted?.get(id) : ordered;
         const dirty = !recordUnchanged(source, previous?.snapshot);
         const snapshot = dirty ? snapshotRecord(source) : previous?.snapshot;
@@ -1165,7 +1220,7 @@ export class SqliteStateStore implements StateStore {
       }
       // A truncated tail is a change even if every surviving row matched.
       current ??= persisted && retained === persisted.size ? persisted : copyPrefix(persisted, retained);
-      if (rows.length) records.set(collection, current);
+      if (rows.length) records.set(collection, extending ?? current);
       // Duplicate IDs were rejected above, so only scan for removals when
       // some old IDs went missing. Unknown collections stay untouched.
       if (persisted && retained !== persisted.size) {
@@ -1181,7 +1236,7 @@ export class SqliteStateStore implements StateStore {
     }
     // Keep raw fields that JSON may omit available for validation.
     assertDeclarativeSystemStateCommit(this.state, declarativeChanges);
-    return { records, writes, deleted };
+    return { records, writes, deleted, extensions };
   }
 
   private initializeRecordTracking(state: EngineState): void {
@@ -2039,17 +2094,27 @@ export function restoreStateRevision(state: EngineState): string {
     ({ lastSeenAt: _lastSeenAt, updatedAt: _updatedAt, ...securityFields }) =>
       securityFields,
   );
-  const canonicalState = Object.fromEntries(
-    Object.entries({ ...primaryState, sessions: canonicalSessions }).map(
-      ([collection, records]) => [
-        collection,
-        [...records].sort((left, right) =>
-          stableJson(left).localeCompare(stableJson(right)),
-        ),
-      ],
-    ),
-  );
-  return `sha256:${sha256Text(stableJson(canonicalState))}`;
+  // The sort keys are already the exact JSON needed by the final digest.
+  // Emit the same stableJson object, one collection at a time. Object keys
+  // use code-unit order, rows use the original locale order with stable ties.
+  const collections: Record<string, readonly unknown[]> = { ...primaryState, sessions: canonicalSessions };
+  const hash = createHash("sha256").update("{");
+  let separator = "";
+  for (const collection of Object.keys(collections).sort()) {
+    // Extra fields can survive normalization. Preserve the original iterable semantics.
+    const records = collections[collection]!;
+    const rows: string[] = [];
+    for (const row of records) rows.push(stableJson(row));
+    rows.sort((a, b) => a.localeCompare(b));
+    hash.update(separator + JSON.stringify(collection) + ":[");
+    for (const [index, row] of rows.entries()) {
+      if (index) hash.update(",");
+      hash.update(row);
+    }
+    hash.update("]");
+    separator = ",";
+  }
+  return `sha256:${hash.update("}").digest("hex")}`;
 }
 
 
@@ -2347,7 +2412,18 @@ function isSha256(value: unknown): value is string {
 }
 
 function sha256File(path: string): string {
-  return createHash("sha256").update(readFileSync(path)).digest("hex");
+  const hash = createHash("sha256");
+  const chunk = Buffer.allocUnsafe(256 * 1024);
+  const fd = openSync(path, "r");
+  try {
+    for (;;) {
+      const bytes = readSync(fd, chunk, 0, chunk.length, null);
+      if (!bytes) return hash.digest("hex");
+      hash.update(chunk.subarray(0, bytes));
+    }
+  } finally {
+    closeSync(fd);
+  }
 }
 
 function sha256Text(value: string): string {

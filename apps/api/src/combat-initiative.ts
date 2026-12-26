@@ -1,4 +1,4 @@
-import { createTimestamped, type Actor, type ChatMessage, type DiceRoll, type Token } from "@open-tabletop/core";
+import { createTimestamped, type Actor, type ChatMessage, type DiceRoll, type Item, type Token } from "@open-tabletop/core";
 import {
   DND_5E_SRD_SYSTEM_ID, applyDnd5eSrdCalculationOverridesToRolls, dnd5eSrdInitiativeFormula, dnd5eSrdInitiativeRoll,
 } from "@open-tabletop/system-sdk";
@@ -31,9 +31,9 @@ export function canRollCharacterInitiative(store: StateStore, userId: string, ac
 // the entire roster. Never put sheet metadata into public chat or dice records.
 export function combatInitiativeResult(store: StateStore, userId: string, actor: Actor, participant: {
   name: string; surprised: boolean; privateRoll: boolean;
-}) {
+}, inventory?: Item[]) {
   const campaignId = actor.campaignId;
-  const { label: action, formula } = initiativeForActor(store, actor, participant.surprised);
+  const { label: action, formula } = initiativeForActor(store, actor, participant.surprised, inventory);
   const { rolled, fairness } = rollFormulaWithFairness(formula);
   const label = `${participant.name} ${action}`;
   const visibility: DiceRoll["visibility"] = participant.privateRoll ? "gm_only" : "public";
@@ -46,9 +46,9 @@ export function combatInitiativeResult(store: StateStore, userId: string, actor:
   return { roll, message };
 }
 
-function initiativeForActor(store: StateStore, actor: Actor, surprised: boolean) {
+function initiativeForActor(store: StateStore, actor: Actor, surprised: boolean, inventory?: Item[]) {
   if (actor.systemId === DND_5E_SRD_SYSTEM_ID) {
-    const items = actorItems(store, actor);
+    const items = inventory ?? actorItems(store, actor);
     const context = calculationOverrideContextForActor(store, actor, items);
     const base = dnd5eSrdInitiativeRoll(actor, items);
     const roll = context ? applyDnd5eSrdCalculationOverridesToRolls([base], context)[0]! : base;

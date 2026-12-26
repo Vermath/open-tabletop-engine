@@ -56,7 +56,7 @@ function table(options: { auto?: boolean } = {}) {
   const post = vi.spyOn(api, "apiPost");
   const sent = () => post.mock.calls.map(([path, body]) => [path.split("/ai/")[1], body] as [string, Record<string, unknown>]);
   render();
-  return { render, post, sent, handle, announce, approveAndApply, reload, open };
+  return { render, post, sent, handle, announce, approveAndApply, reload, open, snapshotRef };
 }
 
 /** The server turns away a request that misses a field it needs, or has one it doesn't know. */
@@ -105,6 +105,95 @@ describe("AI Studio jobs", () => {
     expect(studio.sent().map(([path, body]) => [path, body.approvalMode])).toEqual([["encounter-design", "manual"], ["generate-map-asset", "manual"], ["memory/mem_1/approve", undefined]]);
     expect(studio.approveAndApply).toHaveBeenCalledOnce();
     expect(studio.announce).toHaveBeenLastCalledWith("Bridge toll is ready on its own scene");
+  });
+
+  it.each(["approved", "applied", "rejected"] as const)("finishes only this job's separate art after another GM has %s the encounter", async (status) => {
+    const studio = table({ auto: true });
+    const map = proposal("pending", "map");
+    const portrait = proposal("pending", "portrait");
+    const other = proposal("pending", "unrelated");
+    studio.post.mockResolvedValueOnce(draft)
+      .mockResolvedValueOnce({ proposalId: map.id, proposalStatus: "pending" })
+      .mockResolvedValueOnce({ proposalId: portrait.id, proposalStatus: "pending" })
+      .mockResolvedValueOnce({});
+    const changed = [other, proposal(status), map, portrait];
+    studio.reload.mockImplementationOnce(async () => { studio.snapshotRef.current.proposals = [draft.proposal]; })
+      .mockImplementation(async () => { studio.snapshotRef.current.proposals = changed; });
+    await studio.render().draftEncounter({ ...request, withArt: true });
+    const ids = studio.approveAndApply.mock.calls.map(([item]) => item.id);
+    expect(ids).toEqual(status === "rejected" ? [] : [...(status === "approved" ? ["prop_1"] : []), "map", "portrait"]);
+    expect(studio.render().runs[0]?.proposalIds).toEqual(["prop_1", "map", "portrait"]);
+    expect(studio.sent().some(([path]) => path === "memory/mem_1/approve")).toBe(status !== "rejected");
+    expect(other.status).toBe("pending");
+  });
+
+  it("checks current consent again between adding an encounter and its separate art", async () => {
+    const mode = { auto: true };
+    const studio = table(mode);
+    const pending = [proposal("approved"), proposal("pending", "map")];
+    studio.post.mockResolvedValueOnce(draft).mockResolvedValueOnce({ proposalId: "map", proposalStatus: "pending" });
+    studio.reload.mockImplementation(async () => { studio.snapshotRef.current.proposals = pending; });
+    studio.approveAndApply.mockImplementationOnce(async (item) => {
+      item.status = "applied";
+      mode.auto = false;
+      studio.render();
+    });
+    await studio.render().draftEncounter(request);
+    expect(studio.approveAndApply).toHaveBeenCalledOnce();
+    expect(pending[1]?.status).toBe("pending");
+    expect(studio.post).toHaveBeenCalledTimes(2);
+    expect(studio.announce).toHaveBeenLastCalledWith("Bridge toll is ready to review");
+  });
+
+  it.each([true, false])("does not apply a draft when approval changes from %s during painting", async (auto) => {
+    const mode = { auto };
+    const studio = table(mode);
+    let finishPainting!: () => void;
+    const painting = new Promise<void>((resolve) => { finishPainting = resolve; });
+    studio.post.mockResolvedValueOnce(draft).mockReturnValueOnce(painting.then(() => ({ proposalId: "prop_1", proposalStatus: "pending" })));
+    const job = studio.render().draftEncounter(request);
+    await vi.waitFor(() => expect(studio.post).toHaveBeenCalledTimes(2));
+    mode.auto = !auto;
+    expect(studio.render().runs[0]?.autoApprove).toBe(auto);
+    finishPainting();
+    await job;
+    expect(studio.approveAndApply).not.toHaveBeenCalled();
+    expect(studio.post).toHaveBeenCalledTimes(2);
+  });
+
+  it("finishes an automatic encounter after a failed post-art refresh without repainting", async () => {
+    const studio = table({ auto: true });
+    studio.post.mockResolvedValueOnce(draft).mockResolvedValueOnce({ proposalId: "prop_1", proposalStatus: "pending" }).mockResolvedValueOnce({});
+    studio.reload.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("offline"));
+    await studio.render().draftEncounter(request);
+    expect(studio.render().runs[0]).toMatchObject({ status: "failed" });
+    expect(studio.approveAndApply).not.toHaveBeenCalled();
+    studio.render().retry(studio.render().runs[0]!.id);
+    await vi.waitFor(() => expect(studio.render().runs[0]!.status).toBe("done"));
+    expect(studio.approveAndApply).toHaveBeenCalledOnce();
+    expect(studio.sent().map(([path]) => path)).toEqual(["encounter-design", "generate-map-asset", "memory/mem_1/approve"]);
+  });
+
+  it("keeps a manual draft manual when retrying a missing map in automatic mode", async () => {
+    const mode = { auto: false };
+    const studio = table(mode);
+    studio.post.mockResolvedValueOnce(draft).mockRejectedValueOnce(new Error("missing")).mockResolvedValueOnce({ proposalId: "prop_1", proposalStatus: "pending" });
+    await studio.render().draftEncounter(request);
+    mode.auto = true;
+    studio.render().retry(studio.render().runs[0]!.id);
+    await vi.waitFor(() => expect(studio.render().runs[0]).toMatchObject({ status: "done", autoApprove: false }));
+    expect(studio.approveAndApply).not.toHaveBeenCalled();
+    expect(studio.sent().map(([path]) => path)).toEqual(["encounter-design", "generate-map-asset", "generate-map-asset"]);
+  });
+
+  it("does not approve the plot hook when an automatic encounter cannot be applied", async () => {
+    const studio = table({ auto: true });
+    studio.post.mockResolvedValueOnce(draft).mockResolvedValueOnce({ proposalId: "prop_1", proposalStatus: "pending" });
+    studio.approveAndApply.mockRejectedValueOnce(new Error("conflict"));
+    await studio.render().draftEncounter(request);
+    expect(studio.approveAndApply).toHaveBeenCalledOnce();
+    expect(studio.sent().map(([path]) => path)).toEqual(["encounter-design", "generate-map-asset"]);
+    expect(studio.announce).toHaveBeenLastCalledWith("Bridge toll is ready to review");
   });
 
   it("shows how the fight went against the party, and that the numbers were changed", async () => {
@@ -259,7 +348,7 @@ describe("AI Studio results", () => {
     studio={{ runs: [], draft: { task: "encounter", encounter: "A bridge", difficulty: "standard", withParty: true, withMap: true, withArt: true, map: "", token: "", memory: "" }, ...studio } as AiStudio}
     ready autoApprove={false} tokens={[]} tokensWithoutArt={[]} selectToken={() => {}} party={[]} can={{ encounter: true, map: true, token: true, recap: true, memory: true }}
     proposals={[]} memory={[]} canApply canRevert approveAndApply={() => {}} rejectProposal={() => {}} revertProposal={async () => {}} approveMemory={() => {}} openScene={() => {}} {...props} />);
-  const run = { id: "run", task: "encounter" as const, title: "Bridge toll", startedAt: 0, finishedAt: 61_000, status: "done" as const, steps: [{ id: "map", label: "Painting the map", state: "done" as const }], proposalIds: ["prop_1"], memoryIds: [],
+  const run = { id: "run", autoApprove: false, task: "encounter" as const, title: "Bridge toll", startedAt: 0, finishedAt: 61_000, status: "done" as const, steps: [{ id: "map", label: "Painting the map", state: "done" as const }], proposalIds: ["prop_1"], memoryIds: [],
     encounter: { name: "Bridge toll", summary: "A troll wants gold.", sceneId: "scn_new", sceneName: "Old bridge", monsters: [{ name: "Troll", count: 2 }], objectives: [], difficulty: "hard" } };
   const button = (html: string, name: string) => new RegExp(`<button[^>]*?( disabled="")?[^>]*>(?:<svg.*?</svg>)? ?${name}</button>`).exec(html);
 

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { CampaignMemoryPanel } from "./campaign-memory-panel.js";
 import { HandoutLibraryPanel } from "./handout-library-panel.js";
 import { HitDiceRestCard } from "./hit-dice-rest-card.js";
+import { loadLocale } from "./i18n.js";
 import { SessionDeskPanel, SessionEditor } from "./session-desk-panel.js";
 import { WorldAtlasPanel } from "./world-atlas-panel.js";
 import type { Actor, Encounter } from "@open-tabletop/core";
@@ -85,6 +86,17 @@ describe("feature-surface states and permissions", () => {
     expect(memory.match(/role="tab"/g)).toHaveLength(1);
     expect(sessions).toContain("No sessions planned yet");
     expect(sessions).not.toContain("aria-label=\"Plan session\"");
+  });
+
+  it("labels memory extraction without promising a review step", async () => {
+    const memory = <CampaignMemoryPanel campaignId="camp-1" campaignUpdatedAt="" facts={[]} canCreate canReview onFactsChange={noop} onExtract={noop} onStatus={noop} />;
+    expect(renderToStaticMarkup(memory)).toContain("Extract Memory");
+    try {
+      await loadLocale("es");
+      expect(renderToStaticMarkup(memory)).toContain("Extraer recuerdos");
+    } finally {
+      await loadLocale("en");
+    }
   });
 
   it("preserves native button semantics for handout and session list rows", () => {

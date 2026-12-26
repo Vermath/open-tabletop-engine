@@ -119,6 +119,7 @@ describe("web static runtime", () => {
     writeFileSync(join(dist, "assets", "index-ABCDEFGH.js"), "export {};");
     writeFileSync(join(dist, "offline.html"), "<main>Offline reference</main>");
     writeFileSync(join(dist, "table-worker.js"), "// worker");
+    writeFileSync(join(dist, "assets", "THIRD_PARTY_NOTICES.txt"), "Font and dice notices");
     writeFileSync(join(dist, "assets", "pdf.worker.min-ABCDEFGH.mjs"), "export {};");
     writeFileSync(
       join(dist, "assets", "figtree-latin-wght-normal-ABCDEFGH.woff2"),
@@ -180,6 +181,10 @@ describe("web static runtime", () => {
         `${web.url}/assets/figtree-latin-wght-normal-ABCDEFGH.woff2`,
       );
       expect(bundledFont.headers.get("content-type")).toBe("font/woff2");
+      const notices = await fetch(`${web.url}/assets/THIRD_PARTY_NOTICES.txt`);
+      expect(notices.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+      expect(notices.headers.get("cache-control")).toBe("no-cache");
+      expect(await notices.text()).toBe("Font and dice notices");
     } finally {
       await web.close();
       await api.close();

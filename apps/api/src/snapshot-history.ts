@@ -61,16 +61,55 @@ function latestRecords<T>(records: T[], limit: number, actionable?: (record: Rec
   // Chat and rolls usually arrive oldest first. A tied timestamp keeps
   // the later insertion. Imports and clock changes can break this order.
   if (!actionable && chronological(records)) return records.slice(-limit);
-  const selectedIndexes = new Set(
-    records
-      .map((record, index) => ({ index, timestamp: recordTimestamp(record), actionable: actionable?.(recordValue(record) ?? {}) === true }))
-      // Keep actionable state in the bounded view even when its creation date
-      // predates a large completed history, then fill remaining slots newest-first.
-      .sort((left, right) => Number(right.actionable) - Number(left.actionable) || right.timestamp.localeCompare(left.timestamp) || right.index - left.index)
-      .slice(0, limit)
-      .map(({ index }) => index),
-  );
-  return records.filter((_record, index) => selectedIndexes.has(index));
+  const rankRecord = (record: T, index: number): HistoryRank => ({
+    index, timestamp: recordTimestamp(record), actionable: actionable?.(recordValue(record) ?? {}) === true,
+  });
+  // Near the limit a single sort and an original-order pass are cheaper
+  // than building a heap and sorting most of the rows again by index.
+  if (records.length <= limit * 2) {
+    const kept = new Set(records.map(rankRecord).sort((a, b) => compareRank(b, a)).slice(0, limit).map(({ index }) => index));
+    return records.filter((_record, index) => kept.has(index));
+  }
+  // Start at the newer end to reduce heap replacements for both appended
+  // and newest-first imports. Always check every row for actionable state.
+  const newestFirst = recordTimestamp(records[0]).localeCompare(recordTimestamp(records[records.length - 1])) > 0;
+  const selected: HistoryRank[] = [];
+  for (let offset = 0; offset < records.length; offset++) {
+    const index = newestFirst ? offset : records.length - 1 - offset;
+    if (!(index in records)) continue;
+    const rank = rankRecord(records[index]!, index);
+    if (selected.length < limit) {
+      selected.push(rank);
+      if (selected.length === limit) selected.sort(compareRank);
+    } else if (compareRank(rank, selected[0]!) > 0) {
+      replaceLowestRank(selected, rank);
+    }
+  }
+  return selected.sort((left, right) => left.index - right.index).map(({ index }) => records[index]!);
+}
+
+interface HistoryRank {
+  index: number;
+  timestamp: string;
+  actionable: boolean;
+}
+
+function compareRank(left: HistoryRank, right: HistoryRank): number {
+  return Number(left.actionable) - Number(right.actionable) || left.timestamp.localeCompare(right.timestamp) || left.index - right.index;
+}
+
+// The initial ascending sort gives a min-heap. Keep its least important
+// record at the root so only the best "limit" records need storage.
+function replaceLowestRank(heap: HistoryRank[], rank: HistoryRank): void {
+  let parent = 0;
+  while (parent * 2 + 1 < heap.length) {
+    let child = parent * 2 + 1;
+    if (child + 1 < heap.length && compareRank(heap[child + 1]!, heap[child]!) < 0) child++;
+    if (compareRank(rank, heap[child]!) <= 0) break;
+    heap[parent] = heap[child]!;
+    parent = child;
+  }
+  heap[parent] = rank;
 }
 
 function chronological(records: unknown[]): boolean {

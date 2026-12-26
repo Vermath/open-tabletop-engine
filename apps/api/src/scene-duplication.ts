@@ -115,11 +115,11 @@ export function prepareSceneDuplication(
   const at = nowIso();
   const firstSortOrder = Math.max(0, ...state.scenes.filter((scene) => scene.campaignId === campaignId).map((scene) => scene.sortOrder)) + 1;
   const scenes = sourceScenes.map(({ scene, name }, index) => duplicateScene(scene, name, firstSortOrder + index, at, request.operationId, idMap));
-  const tokens = sourceTokens.map((token) => duplicateRecord(token, "tokens", at, idMap));
-  const actors = sourceActors.map((actor) => ({ ...duplicateRecord(actor, "actors", at, idMap), name: `${actor.name} Copy` }));
-  const items = sourceItems.map((item) => duplicateRecord(item, "items", at, idMap));
-  const calculationOverrides = sourceOverrides.map((override) => duplicateRecord(override, "calculationOverrides", at, idMap));
-  const encounters = sourceEncounters.map((encounter) => ({ ...duplicateRecord(encounter, "encounters", at, idMap), name: `${encounter.name} Copy` }));
+  const tokens = sourceTokens.map((token) => duplicateRecord(token, at, idMap));
+  const actors = sourceActors.map((actor) => ({ ...duplicateRecord(actor, at, idMap), name: `${actor.name} Copy` }));
+  const items = sourceItems.map((item) => duplicateRecord(item, at, idMap));
+  const calculationOverrides = sourceOverrides.map((override) => duplicateRecord(override, at, idMap));
+  const encounters = sourceEncounters.map((encounter) => ({ ...duplicateRecord(encounter, at, idMap), name: `${encounter.name} Copy` }));
 
   const copies: SceneDuplicationCopy[] = [
     ...sourceScenes.map(({ scene }, index) => copyRow("scenes", scene.id, scenes[index]!.id, scene.name, scenes[index]!.name)),
@@ -234,7 +234,7 @@ function duplicateScene(
   operationId: string,
   idMap: Map<string, string>,
 ): Scene {
-  const scene = duplicateRecord(source, "scenes", at, idMap);
+  const scene = duplicateRecord(source, at, idMap);
   // A copied location links only to other copies. Arrivals stay at the live table.
   if (source.levels) {
     const links = source.levels.links.flatMap((link) => {
@@ -287,7 +287,6 @@ function duplicateScene(
 
 function duplicateRecord<T extends { id: string; createdAt: string; updatedAt: string }>(
   source: T,
-  collection: SceneDuplicationCopyCollection,
   at: string,
   idMap: Map<string, string>,
 ): T {

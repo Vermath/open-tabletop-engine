@@ -1,3 +1,4 @@
+import { tableSoundUrl } from "@open-tabletop/api-contracts/audio-cue";
 import type { AudioTrack } from "@open-tabletop/core";
 import { useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -47,8 +48,8 @@ function steps<T extends TableCue | Playlist>(
   }
   renderToStaticMarkup(<Probe />);
 }
-function render(deviceSeat = seat) {
-  return renderToStaticMarkup(<AudioCueDesk deviceSeat={deviceSeat} storageKey={key} tracks={[song]} scenes={[]}
+function render(deviceSeat = seat, tracks = [song]) {
+  return renderToStaticMarkup(<AudioCueDesk deviceSeat={deviceSeat} storageKey={key} tracks={tracks} scenes={[]}
     canActivate busy={false} quiet={false} play={vi.fn()} toggle={vi.fn()} preview={vi.fn()} run={vi.fn()} endPreview={vi.fn()}>
     <span>File library</span>
   </AudioCueDesk>);
@@ -107,6 +108,20 @@ describe("track drafts", () => {
 });
 
 describe("private sound edits", () => {
+  it("resolves each repeated playlist step to the first file, excluding built-in sounds", () => {
+    browser();
+    const draft = localDraftKeyForSeat("audio-playlist", seat)!;
+    const builtIn = { ...song, url: tableSoundUrl("harp"), name: "Built in" };
+    const other = { ...song, id: "other", name: "Bells" };
+    writeLocalDraft(draft, { value: { ...list, trackIds: [song.id, other.id, song.id] } });
+    const editor = render(seat, [builtIn, song, other, { ...song, name: "Later" }]);
+    expect(editor).toMatch(/1\. Local score.*2\. Bells.*3\. Local score/);
+    expect(editor).not.toMatch(/disabled=""[^>]*>Save playlist/);
+    const missing = render(seat, [builtIn, other]);
+    expect(missing).toMatch(/1\. Missing track.*2\. Bells.*3\. Missing track/);
+    expect(missing).toMatch(/disabled=""[^>]*>Save playlist/);
+  });
+
   it("keeps incomplete edits while refusing invalid IDs, embedded addresses and playback settings", () => {
     expect(cueInput({ ...cue, name: "", mix: {} })).toBe(true);
     expect(playlistInput({ ...list, name: "", trackIds: [] })).toBe(true);

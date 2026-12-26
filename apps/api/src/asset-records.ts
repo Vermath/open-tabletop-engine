@@ -17,6 +17,7 @@ import { errorMessage } from "./route-errors.js";
 import { isRecord, stringFromRecord } from "./route-input.js";
 import { type TokenVisibilityCache, visibleTokensForUser } from "./scene-sight.js";
 import type { StateStore } from "./store.js";
+import { campaignActorsById } from "./system-actor-access.js";
 
 interface AiGeneratedAssetLeaseEntry {
   asset: MapAsset;
@@ -88,12 +89,13 @@ export function readableAssetIdsForUser(store: StateStore, userId: string, campa
     }
   }
   const visibleTokens = visibleTokensForUser(store, userId, campaignId, { sceneIds }, visibilityCache);
+  const actorIds = new Set<string>();
+  for (const token of visibleTokens) if (token.actorId) actorIds.add(token.actorId);
+  const actors = campaignActorsById(store.state.actors, campaignId, actorIds);
   for (const token of visibleTokens) {
     if (token.imageAssetId) ids.add(token.imageAssetId);
-    if (token.actorId) {
-      const actor = store.state.actors.find((candidate) => candidate.id === token.actorId && candidate.campaignId === campaignId);
-      if (actor?.imageAssetId) ids.add(actor.imageAssetId);
-    }
+    const actor = token.actorId ? actors.get(token.actorId) : undefined;
+    if (actor?.imageAssetId) ids.add(actor.imageAssetId);
   }
   for (const actor of store.state.actors) {
     if (actor.campaignId === campaignId && actor.ownerUserId === userId && actor.imageAssetId) ids.add(actor.imageAssetId);
@@ -128,9 +130,9 @@ export function validTokenArt(store: StateStore, userId: string, campaignId: str
     !asset.lifecycle?.storageDeletedAt && canReadAssetRecord(store, userId, asset));
 }
 
-export function canReadAssetRecord(store: StateStore, userId: string, asset: MapAsset): boolean {
+export function canReadAssetRecord(store: StateStore, userId: string, asset: MapAsset, readableIds?: ReadonlySet<string>): boolean {
   if (!canCampaign(store, userId, asset.campaignId, "scene.read")) return false;
-  return readableAssetIdsForUser(store, userId, asset.campaignId).has(asset.id);
+  return (readableIds ?? readableAssetIdsForUser(store, userId, asset.campaignId)).has(asset.id);
 }
 
 export async function persistUploadedMapAsset(store: StateStore, storage: Pick<AssetStorage, "put">, input: {
@@ -295,10 +297,6 @@ function markRejectedProposalAssetDeleted(asset: MapAsset, reason: string, actor
   const updatedAt = nowIso();
   asset.lifecycle = { ...asset.lifecycle, status: "deleted", updatedAt, updatedByUserId: actorUserId, reason, storageDeletedAt: updatedAt, cleanupReason: "rejected_proposal" };
   asset.updatedAt = updatedAt;
-}
-
-function findAssetForDelivery(store: StateStore, assetId: string): MapAsset | undefined {
-  return store.state.assets.find((asset) => asset.id === assetId) ?? pendingProposalAssetForDelivery(store, assetId);
 }
 
 export function pendingProposalAssetForDelivery(store: StateStore, assetId: string, excludedProposalId?: string): MapAsset | undefined {

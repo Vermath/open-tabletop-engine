@@ -3,7 +3,25 @@ import { selectInspectorPanel } from "./inspector-navigation.js";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { openMoreTools } from "./hotbar.js";
 
-const apiBaseUrl = `http://127.0.0.1:${process.env.OTTE_E2E_API_PORT ?? 4100}`;
+const built = process.env.OTTE_TEST_BUILT_WEB === "true";
+const apiBaseUrl = built ? "" : `http://127.0.0.1:${process.env.OTTE_E2E_API_PORT ?? 4100}`;
+
+async function openEmberTable(page: Page) {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Sign In" })).toBeVisible();
+  const explore = page.getByRole("button", { name: "Explore demo" });
+  if (built) {
+    // Keep the production sign-in screen free of the development shortcut.
+    await expect(explore).toHaveCount(0);
+    // Start a new document so the seat setup runs before the app reads the hash.
+    await page.goto("about:blank");
+    await tableSeat(page, "gm", "/#/c/camp_demo/live/scn_vault_entry");
+  } else {
+    await explore.click();
+    await expectEmberTable(page);
+  }
+  await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
+}
 
 async function tabUntilFocused(page: Page, target: Locator, attempts = 140): Promise<number> {
   await expect(target).toBeAttached();
@@ -107,13 +125,7 @@ async function clickElement(locator: Locator) {
 
 test("main tabletop controls expose accessible names and keyboard reachability", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/");
-
-  await expect(page.getByRole("heading", { name: "Sign In" })).toBeVisible();
-  await page.getByRole("button", { name: "Explore demo" }).click();
-
-  await expectEmberTable(page);
-  await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
+  await openEmberTable(page);
   await expect(page.getByRole("main", { name: "OpenTabletop workspace" })).toBeVisible();
   const campaigns = page.getByRole("navigation", { name: "Campaigns" });
   const switcher = page.getByLabel("Switch campaign: The Ember Vault", { exact: true });
@@ -329,11 +341,7 @@ test("main tabletop controls expose accessible names and keyboard reachability",
 
 test("advanced panels expose labelled controls and keyboard focus states", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/");
-  await page.getByRole("button", { name: "Explore demo" }).click();
-
-  await expectEmberTable(page);
-  await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
+  await openEmberTable(page);
 
   await openInspectorPanel(page, "Chat");
   const chatCommandLine = page.getByRole("textbox", { name: "Chat message" });
@@ -397,14 +405,10 @@ async function selectInspectorPanelWithKeyboard(page: Page, name: string) {
   await expect(tab).toBeFocused();
 }
 
-test("multi-panel keyboard journey remains operable without pointer input", async ({ page }, info) => {
+test("multi-panel keyboard journey remains operable without pointer input", async ({ page, browserName }, info) => {
   test.setTimeout(60_000);
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/");
-  await page.getByRole("button", { name: "Explore demo" }).click();
-
-  await expectEmberTable(page);
-  await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
+  await openEmberTable(page);
 
   const nav = page.getByRole("tablist", { name: "Inspector panels" });
   let focusedTab = nav.getByRole("tab", { name: "Actors", exact: true });
@@ -441,8 +445,19 @@ test("multi-panel keyboard journey remains operable without pointer input", asyn
   await expect(chatCommandLine).toHaveValue("Valen");
 
   const prepWorkspace = page.getByRole("button", { name: "Prep", exact: true });
-  await tabUntilFocused(page, prepWorkspace);
-  await prepWorkspace.press("Enter");
+  if (browserName === "firefox") {
+    // Firefox can cycle back to chat after Send instead of wrapping to the workspace buttons.
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", { name: "Send chat command" })).toBeFocused();
+    await page.keyboard.press("Control+k");
+    await expect(page.getByRole("combobox", { name: "Command palette search" })).toBeFocused();
+    await page.keyboard.insertText("Go to Prep");
+    await expect(page.getByRole("listbox", { name: "Command results" }).getByRole("option").first()).toContainText("Go to Prep");
+  } else {
+    await tabUntilFocused(page, prepWorkspace);
+  }
+  await page.keyboard.press("Enter");
+  await expect(prepWorkspace).toHaveAttribute("aria-pressed", "true");
 
   await selectInspectorPanelWithKeyboard(page, "Assets");
   await expect(page.getByRole("region", { name: "Asset library" })).toBeVisible();
@@ -465,10 +480,7 @@ test("multi-panel keyboard journey remains operable without pointer input", asyn
 });
 
 test("desktop map focus mode moves and restores keyboard focus", async ({ page }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Explore demo" }).click();
-  await expectEmberTable(page);
-  await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
+  await openEmberTable(page);
 
   const journalTab = await selectInspectorPanel(page, "Journal");
   await journalTab.focus();
@@ -514,11 +526,7 @@ test("desktop map focus mode moves and restores keyboard focus", async ({ page }
 
 test("actor sheet targeting controls expose screen-reader structure", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/");
-  await page.getByRole("button", { name: "Explore demo" }).click();
-
-  await expectEmberTable(page);
-  await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
+  await openEmberTable(page);
   await expect(page.getByRole("tablist", { name: "Actor sheet views" })).toBeVisible();
 
   const valen = page.getByRole("region", { name: "Party" }).getByRole("button", { name: "Valen Ash Fighter", exact: true });
@@ -557,11 +565,7 @@ test("actor sheet targeting controls expose screen-reader structure", async ({ p
 
 test("destructive token dialog supports screen-reader and keyboard flow", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/");
-  await page.getByRole("button", { name: "Explore demo" }).click();
-
-  await expectEmberTable(page);
-  await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
+  await openEmberTable(page);
   const token = await createSceneToken(page, { name: "E2E Delete Target", actorId: "act_valen", x: 420, y: 360, ownerUserIds: ["usr_demo_player"] });
   try {
     await page.reload();

@@ -73,6 +73,14 @@ export function readHotbar(prefix: string): (HotbarPin | undefined)[] {
   });
 }
 
+/** Only the active page needs the actual pins. Other pages contribute to the selector. */
+export function readHotbarPage(base: string, page: HotbarPage) {
+  const pins = readHotbar(hotbarPagePrefix(base, page));
+  const pinned = pins.some(Boolean) || hotbarPages.some((other) =>
+    other !== page && readHotbar(hotbarPagePrefix(base, other)).some(Boolean));
+  return { page, pins, pinned };
+}
+
 export function writeHotbar(prefix: string, index: number, pin?: HotbarPin) {
   if (!Number.isInteger(index) || index < 0 || index >= hotbarSize) throw new Error("Choose a hotbar slot.");
   if (pin) {

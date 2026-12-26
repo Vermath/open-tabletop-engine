@@ -69,19 +69,30 @@ export function mergeFoundEntries(found: readonly BookFoundEntry[]): BookFoundEn
 const buildOrder: DndCustomContentKind[] = ["class", "subclass", "species", "feat", "background", "spell", "monster", "item", "rule", "condition"];
 const together: Record<DndCustomContentKind, number> = { class: 1, subclass: 1, species: 2, background: 3, monster: 2, feat: 4, spell: 6, item: 6, rule: 3, condition: 5 };
 
+/** One stable ordering for a single run. Taking a batch reserves its rows before the worker awaits. */
+export function queueBookBatches(waiting: readonly StoredBookEntry[]): () => StoredBookEntry[] {
+  const ordered = [...waiting].sort((a, b) => buildOrder.indexOf(a.kind) - buildOrder.indexOf(b.kind) || a.order - b.order);
+  let cursor = 0;
+  return () => {
+    const lead = ordered[cursor];
+    if (!lead) return [];
+    cursor++;
+    const batch = [lead], pages = new Set(lead.pages);
+    while (cursor < ordered.length && batch.length < together[lead.kind]) {
+      const entry = ordered[cursor]!;
+      if (entry.kind !== lead.kind) break;
+      for (const page of entry.pages) pages.add(page);
+      // A wide lead is fine. Leave the first entry that does not fit for the next worker.
+      if (pages.size > 6) break;
+      batch.push(entry);
+      cursor++;
+    }
+    return batch;
+  };
+}
+
 export function nextBookBatch(waiting: readonly StoredBookEntry[]): StoredBookEntry[] {
-  const lead = [...waiting].sort((a, b) => buildOrder.indexOf(a.kind) - buildOrder.indexOf(b.kind) || a.order - b.order)[0];
-  if (!lead) return [];
-  const nearby = waiting.filter((entry) => entry.kind === lead.kind).sort((a, b) => a.order - b.order);
-  const batch = [lead], pages = new Set(lead.pages);
-  for (const entry of nearby.slice(nearby.indexOf(lead) + 1)) {
-    if (batch.length >= together[lead.kind]) break;
-    const wider = new Set([...pages, ...entry.pages]);
-    if (wider.size > 6) break;
-    for (const page of entry.pages) pages.add(page);
-    batch.push(entry);
-  }
-  return batch;
+  return queueBookBatches(waiting)();
 }
 
 /** The pages of these entries. In a real book also the page after each, where a long entry often ends. */
@@ -177,15 +188,28 @@ const mentions = (value: unknown, key: string): Fields[] => {
 
 const srdClasses = ["barbarian", "bard", "cleric", "druid", "fighter", "monk", "paladin", "ranger", "rogue", "sorcerer", "warlock", "wizard"];
 
+type BookReferenceEntry = Pick<StoredBookEntry, "kind" | "name" | "draft">;
+
+/** Valid only while finalizing this set of drafts. A retry may change classes or resources. */
+export function bookReferences(all: readonly BookReferenceEntry[]) {
+  const pools = new Set<string>();
+  const classes = new Set(srdClasses);
+  for (const { kind, name, draft } of all) {
+    if (kind === "class") classes.add(bookNameKey(draft?.name ?? name));
+    if (Array.isArray(draft?.data.resources)) {
+      for (const pool of draft.data.resources) if (isRecord(pool) && typeof pool.key === "string") pools.add(pool.key);
+    }
+  }
+  return { pools, classes };
+}
+
 /** Things no single worker can see: a pool nobody has, or a class that isn't there. */
-export function crossCheckNotes(entry: Pick<StoredBookEntry, "kind" | "draft">, all: ReadonlyArray<Pick<StoredBookEntry, "kind" | "name" | "draft">>): string[] {
+export function crossCheckNotes(entry: Pick<StoredBookEntry, "kind" | "draft">, all: readonly BookReferenceEntry[] | ReturnType<typeof bookReferences>): string[] {
   if (!entry.draft) return [];
   const notes: string[] = [];
-  const pools = new Map<string, string>();
-  for (const { draft } of all) for (const pool of Array.isArray(draft?.data.resources) ? draft.data.resources : []) if (isRecord(pool) && typeof pool.key === "string") pools.set(pool.key, String(pool.name));
+  const { pools, classes } = "classes" in all ? all : bookReferences(all);
   const used = new Set([...mentions(entry.draft.data, "resourceCost"), ...mentions(entry.draft.data, "resourceGain")].map((row) => String(row.resource)));
   for (const key of used) if (!pools.has(key)) notes.push(`It uses the pool "${key}", but nothing in this book gives a character that pool.`);
-  const classes = new Set([...srdClasses, ...all.filter((row) => row.kind === "class").map((row) => bookNameKey(row.draft?.name ?? row.name))]);
   const parent = entry.kind === "subclass" ? String(entry.draft.data.parentClass ?? "") : "";
   if (parent && !classes.has(bookNameKey(parent))) notes.push(`Its class, ${parent}, isn't in this book. Characters can take it once a class with that name is in the campaign.`);
   return notes;

@@ -1081,36 +1081,73 @@ function abortableCodexOperation<T>(operation: Promise<T>, signal?: AbortSignal)
   });
 }
 
-class CodexAppServerImageRpc {
+/** One request sequence per socket. Turn completion and server-initiated methods belong to each client. */
+class PendingRequests {
   private readonly pending = new Map<string, PendingRpc>();
+  private nextId = 1;
+
+  constructor(
+    private readonly socket: CodexWebSocketLike,
+    private readonly timeoutMs: number,
+    private readonly prefix: "otte-" | "otte-img-"
+  ) {}
+
+  send<TResponse>(method: string, params: unknown): Promise<TResponse> {
+    const id = this.prefix + this.nextId++;
+    return new Promise<TResponse>((resolve, reject) => {
+      const timer = optionalTimeout(this.timeoutMs, () => {
+        this.pending.delete(id);
+        reject(new Error(`Timed out waiting for Codex app-server method ${method}`));
+      });
+      // A socket may deliver the reply synchronously, before send returns.
+      this.pending.set(id, { resolve: (value) => resolve(value as TResponse), reject, timer });
+      try {
+        this.socket.send(JSON.stringify({ id, method, params }));
+      } catch (error) {
+        this.pending.delete(id);
+        clearTimeout(timer);
+        reject(error);
+      }
+    });
+  }
+
+  settle(message: Record<string, unknown>): void {
+    const id = String(message.id);
+    const pending = this.pending.get(id);
+    if (!pending) return;
+    this.pending.delete(id);
+    clearTimeout(pending.timer);
+    if ("error" in message && message.error) pending.reject(new Error(`Codex app-server error: ${JSON.stringify(message.error).slice(0, 500)}`));
+    else pending.resolve(message.result);
+  }
+
+  rejectAll(error: Error): void {
+    for (const pending of this.pending.values()) {
+      clearTimeout(pending.timer);
+      pending.reject(error);
+    }
+    this.pending.clear();
+  }
+}
+
+class CodexAppServerImageRpc {
+  private readonly requests: PendingRequests;
   private readonly images: CodexAppServerGeneratedImage[] = [];
   private readonly agentMessages: string[] = [];
   private turnCompleted?: { resolve(image: CodexAppServerGeneratedImage): void; reject(error: Error): void; timer: TimeoutHandle };
-  private nextId = 1;
 
   constructor(
     private readonly socket: CodexWebSocketLike,
     private readonly options: { requestTimeoutMs: number; turnTimeoutMs: number }
   ) {
+    this.requests = new PendingRequests(socket, options.requestTimeoutMs, "otte-img-");
     this.socket.addEventListener("message", this.onMessage);
     this.socket.addEventListener("close", this.onClose);
     this.socket.addEventListener("error", this.onError);
   }
 
   request<TResponse = unknown>(method: string, params: unknown): Promise<TResponse> {
-    const id = `otte-img-${this.nextId++}`;
-    return new Promise<TResponse>((resolve, reject) => {
-      const timer = optionalTimeout(this.options.requestTimeoutMs, () => {
-        this.pending.delete(id);
-        reject(new Error(`Timed out waiting for Codex app-server method ${method}`));
-      });
-      this.pending.set(id, {
-        resolve: (value) => resolve(value as TResponse),
-        reject,
-        timer
-      });
-      this.socket.send(JSON.stringify({ id, method, params }));
-    });
+    return this.requests.send<TResponse>(method, params);
   }
 
   notify(method: string, params?: unknown): void {
@@ -1139,12 +1176,7 @@ class CodexAppServerImageRpc {
     if (!message) return;
 
     if ("id" in message && (("result" in message) || ("error" in message)) && typeof message.method !== "string") {
-      const pending = this.pending.get(String(message.id));
-      if (!pending) return;
-      this.pending.delete(String(message.id));
-      clearTimeout(pending.timer);
-      if ("error" in message && message.error) pending.reject(new Error(`Codex app-server error: ${JSON.stringify(message.error).slice(0, 500)}`));
-      else pending.resolve(message.result);
+      this.requests.settle(message);
       return;
     }
 
@@ -1167,11 +1199,7 @@ class CodexAppServerImageRpc {
   };
 
   private rejectOutstanding(error: Error): void {
-    for (const pending of this.pending.values()) {
-      clearTimeout(pending.timer);
-      pending.reject(error);
-    }
-    this.pending.clear();
+    this.requests.rejectAll(error);
     if (this.turnCompleted) {
       const completed = this.turnCompleted;
       this.turnCompleted = undefined;
@@ -1240,34 +1268,22 @@ class CodexAppServerImageRpc {
 }
 
 class CodexAppServerRpc {
-  private readonly pending = new Map<string, PendingRpc>();
+  private readonly requests: PendingRequests;
   private readonly events: AiProviderEvent[] = [];
   private turnCompleted?: { resolve(events: AiProviderEvent[]): void; reject(error: Error): void; timer: TimeoutHandle };
-  private nextId = 1;
 
   constructor(
     private readonly socket: CodexWebSocketLike,
     private readonly options: { requestTimeoutMs: number; turnTimeoutMs: number; tools: CodexTransportTool[]; executeTool?: (toolName: string, input: unknown) => Promise<unknown>; toolImages?: (output: unknown) => string[]; onEvent?: (event: AiProviderEvent) => void }
   ) {
+    this.requests = new PendingRequests(socket, options.requestTimeoutMs, "otte-");
     this.socket.addEventListener("message", this.onMessage);
     this.socket.addEventListener("close", this.onClose);
     this.socket.addEventListener("error", this.onError);
   }
 
   request<TResponse = unknown>(method: string, params: unknown): Promise<TResponse> {
-    const id = `otte-${this.nextId++}`;
-    return new Promise<TResponse>((resolve, reject) => {
-      const timer = optionalTimeout(this.options.requestTimeoutMs, () => {
-        this.pending.delete(id);
-        reject(new Error(`Timed out waiting for Codex app-server method ${method}`));
-      });
-      this.pending.set(id, {
-        resolve: (value) => resolve(value as TResponse),
-        reject,
-        timer
-      });
-      this.socket.send(JSON.stringify({ id, method, params }));
-    });
+    return this.requests.send<TResponse>(method, params);
   }
 
   notify(method: string, params?: unknown): void {
@@ -1293,12 +1309,7 @@ class CodexAppServerRpc {
     if (!message) return;
 
     if ("id" in message && (("result" in message) || ("error" in message))) {
-      const pending = this.pending.get(String(message.id));
-      if (!pending) return;
-      this.pending.delete(String(message.id));
-      clearTimeout(pending.timer);
-      if ("error" in message && message.error) pending.reject(new Error(`Codex app-server error: ${JSON.stringify(message.error).slice(0, 500)}`));
-      else pending.resolve(message.result);
+      this.requests.settle(message);
       return;
     }
 
@@ -1321,11 +1332,7 @@ class CodexAppServerRpc {
   };
 
   private rejectOutstanding(error: Error): void {
-    for (const pending of this.pending.values()) {
-      clearTimeout(pending.timer);
-      pending.reject(error);
-    }
-    this.pending.clear();
+    this.requests.rejectAll(error);
     if (this.turnCompleted) {
       const completed = this.turnCompleted;
       this.turnCompleted = undefined;
@@ -2060,10 +2067,10 @@ function memoryExtractionContent(params: unknown): string | undefined {
 
 function promptFromParams(params: unknown): string {
   if (!isRecord(params) || !Array.isArray(params.messages)) return "";
-  return params.messages
-    .filter(isRecord)
-    .map((message) => (typeof message.content === "string" ? message.content : ""))
-    .join(" ");
+  // Only the current request can trigger a loopback tool. The system prompt
+  // describes every tool, and earlier turns may already have been applied.
+  const request = params.messages.at(-1);
+  return isRecord(request) && request.role === "user" && request.origin !== "board_check" && typeof request.content === "string" ? request.content : "";
 }
 
 function campaignIdFromParams(params: unknown): string {

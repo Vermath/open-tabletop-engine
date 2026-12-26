@@ -80,14 +80,18 @@ export function drawTableEntry(
 export function drawDistinctResults(
   table: DrawSource, count: number, randomBelow: (max: number) => number = randomInt,
 ): TablePick[] | undefined {
-  if (!Number.isInteger(count) || count < 2 || count > rollableTableLimits.unique || count > new Set(table.entries.map(tableResultKey)).size) return;
+  if (!Number.isInteger(count) || count < 2 || count > rollableTableLimits.unique) return;
+  const keys = table.entries.map(tableResultKey);
+  if (count > new Set(keys).size) return;
   let pool = [...table.entries.entries()];
   const results = [];
   for (let i = 0; i < count; i++) {
     const hit = drawTableEntry(table, randomBelow, pool);
     results.push(hit);
-    const key = tableResultKey(hit);
-    pool = pool.filter(([, entry]) => tableResultKey(entry) !== key);
+    if (i + 1 < count) {
+      const key = keys[hit.receipt.entryIndex];
+      pool = pool.filter(([entryIndex]) => keys[entryIndex] !== key);
+    }
   }
   return results;
 }

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join, parse } from "node:path";
 import {
   currentWorkspaceState,
+  discoverWorkspacePackages,
   expectedCheckTasks,
   parseCachedTaskCount,
   parsePlaywrightSummary,
@@ -32,6 +33,15 @@ await import("./test-v1-release-evidence.mjs");
 await import("./test-api-seed.mjs");
 
 const repoRoot = process.cwd();
+// Lint is a public alias of the same package compiler check. Give it its
+// own release stage again if any package introduces distinct lint work.
+for (const { name, scripts } of discoverWorkspacePackages(repoRoot)) {
+  strictEqual(scripts.lint, scripts.typecheck, `Review the check preset for ${name}`);
+}
+const turboTasks = JSON.parse(readFileSync(join(repoRoot, "turbo.json"), "utf8")).tasks;
+deepStrictEqual(turboTasks.lint, turboTasks.typecheck);
+const scripts = JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8")).scripts;
+strictEqual(scripts.check, releaseGatePresets.check.stepCommands.join(" && "));
 match(currentWorkspaceState(repoRoot).fingerprint, /^[0-9a-f]{64}$/);
 const recorderSource = readFileSync(
   join(repoRoot, "scripts", "record-release-evidence.mjs"),

@@ -1,6 +1,6 @@
 import { sceneGridSize, type MapAsset, type Scene, type Token } from "@open-tabletop/core";
 import {
-  BrickWall, DoorOpen, Eye, Lightbulb, Moon, MousePointer2, Redo2, Square, Undo2, X, ZoomIn, ZoomOut,
+  BrickWall, DoorOpen, Eye, Lightbulb, MousePointer2, Redo2, Square, Undo2, X, ZoomIn, ZoomOut,
 } from "lucide-react";
 import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useDevicePreference } from "../device-preference.js";

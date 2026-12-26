@@ -26,7 +26,6 @@ import {
   comparePluginVersions,
   validatePluginManifest,
   type PluginEventEnvelope,
-  type PluginEventType,
   type PluginManifest,
   type PluginProposalChange,
 } from "@open-tabletop/plugin-sdk";
@@ -715,7 +714,7 @@ class SandboxedPluginRuntime {
   private readonly context: Context;
   private readonly sandbox: SandboxGlobals;
 
-  constructor(private readonly plugin: RuntimePlugin) {
+  constructor(plugin: RuntimePlugin) {
     this.sandbox = {};
     this.context = createContext(this.sandbox, {
       name: `plugin:${plugin.id}`,

@@ -55,6 +55,18 @@ describe("api contracts", () => {
     });
   });
 
+  it("offers optional approval on campaign retries without granting it to admin replays", () => {
+    const { AiThread, AiToolCallRetryRequest, AdminAiToolCallRetryRequest } = openApiSpec.components.schemas;
+    for (const schema of [AiThread, AiToolCallRetryRequest]) {
+      expect(schema.properties.approvalMode).toMatchObject({ type: "string", enum: ["manual", "auto"] });
+      expect(schema.required).not.toContain("approvalMode");
+    }
+    expect(AiToolCallRetryRequest.required).toEqual(["expectedUpdatedAt"]);
+    expect(AiThread.properties.hasAppliedChanges.type).toBe("boolean");
+    expect(AiThread.required).not.toContain("hasAppliedChanges");
+    expect(AdminAiToolCallRetryRequest.properties).not.toHaveProperty("approvalMode");
+  });
+
   it("publishes the restricted server-admin thread and tool summaries", () => {
     const { AdminAiOperations, AdminAiThreadSummary, AdminAiToolCallSummary } = openApiSpec.components.schemas;
     expect(AdminAiOperations.properties.recentThreads.items).toEqual({ $ref: "#/components/schemas/AdminAiThreadSummary" });
@@ -1144,6 +1156,9 @@ describe("api contracts", () => {
       hasIdempotencyKey("post", "/api/v1/assets/{assetId}/delivery-url"),
     ).toBe(false);
     expect(
+      hasIdempotencyKey("post", "/api/v1/campaigns/{campaignId}/assets/delivery-urls"),
+    ).toBe(false);
+    expect(
       hasIdempotencyKey("post", "/api/v1/admin/users/{userId}/password-reset"),
     ).toBe(true);
   });
@@ -1290,6 +1305,12 @@ describe("api contracts", () => {
       items: { $ref: "#/components/schemas/CampaignPresence" },
     });
     expect(bundled.properties.mediaDelivery.enum).toEqual(["session", "signed"]);
+    expect(bundled.additionalProperties).toBe(false);
+    expect(bundled.properties).not.toHaveProperty("mediaDeliveryBatchSize");
+    expect(bundled.properties.assetStorage).toMatchObject({
+      additionalProperties: true,
+      properties: { mediaDeliveryBatchSize: { type: "integer", minimum: 1, maximum: 64 } },
+    });
     expect(snapshot.properties.bundled).toEqual({
       $ref: "#/components/schemas/CampaignSnapshotBundled",
     });

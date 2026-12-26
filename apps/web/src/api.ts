@@ -909,6 +909,7 @@ export interface DiceRollVerification {
 
 export interface CampaignAssetStorageInfo {
   campaignId: string;
+  mediaDeliveryBatchSize?: number;
   assetCount: number;
   activeAssetCount: number;
   usedBytes: number;
@@ -3656,6 +3657,7 @@ export async function loadSnapshot(campaignId?: string, sceneId?: string, onCamp
   const sheet = readSessionHint(offlineSheetKey);
   const snapshotHeaders = await sessionHeaders();
   const snapshotSessionEpoch = getSessionTransportEpoch();
+  const snapshotUserId = getSessionUserId();
   const snapshotGet = async <T,>(path: string): Promise<T> => {
     const response = await apiFetch(`${baseUrl}${path}`, {
       headers: snapshotHeaders
@@ -3748,8 +3750,21 @@ export async function loadSnapshot(campaignId?: string, sceneId?: string, onCamp
   // servers and cross-origin clients on the signed delivery path.
   const sameOrigin = !baseUrl || baseUrl === globalThis.location?.origin;
   const direct = tableMount || (sameOrigin && bundled.mediaDelivery === "session");
-  const [displayAssets, displayAudioTracks] = await mediaForSnapshot(campaignSnapshot.assets, audioTracks, direct ? undefined :
-    (id, signal) => apiPost<{ url: string }>(`/api/v1/assets/${encodeURIComponent(id)}/delivery-url`, { expiresInSeconds: 300, disposition: "inline" }, { signal }));
+  const delivery = { expiresInSeconds: 300, disposition: "inline" };
+  const batchSize = !direct && bundled.mediaDelivery === "signed" && bundled.assetStorage?.mediaDeliveryBatchSize;
+  const [displayAssets, displayAudioTracks] = await mediaForSnapshot(
+    campaignSnapshot.assets, audioTracks,
+    direct ? undefined : (id, signal) => apiPost(`/api/v1/assets/${encodeURIComponent(id)}/delivery-url`, delivery, { signal }),
+    batchSize ? {
+      size: batchSize,
+      // A sibling tab can switch the shared cookie without advancing this tab's epoch.
+      current: () => getSessionTransportEpoch() === snapshotSessionEpoch && getSessionUserId() === snapshotUserId,
+      mapAssetId: campaignSnapshot.scenes.find((scene) =>
+        scene.id === (campaignSnapshot.selectedSceneId ?? campaignSnapshot.activeSceneId))?.backgroundAssetId,
+      sign: (assetIds, signal) => apiPost(`/api/v1/campaigns/${encodeURIComponent(selectedCampaignId)}/assets/delivery-urls`,
+        { assetIds, ...delivery }, { signal }),
+    } : undefined,
+  );
   return {
     session,
     workspaceDefaults,

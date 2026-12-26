@@ -1,4 +1,4 @@
-import type { AiMemoryFact, Proposal } from "@open-tabletop/core";
+import { aiMemoryFactStatus, type AiMemoryFact, type Proposal } from "@open-tabletop/core";
 import { Check, Circle, CircleAlert, CircleStop, LoaderCircle, Map as MapIcon, RotateCcw, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ProposalAssetPreview, proposalAssetPreviews } from "./proposal-asset-preview.js";
@@ -148,8 +148,9 @@ function RunCard(props: AiStudioRunActions & { studio: AiStudio; run: AiStudioRu
       {run.task === "memory" && facts.map((fact) => (
         <div className="ai-run-memory" key={fact.id}>
           <p>{fact.text}</p>
-          {fact.approvedByUserId ? <span><Check size={14} aria-hidden="true" /> {t("Saved to campaign memory")}</span>
-            : <button className="primary-button" type="button" disabled={busy || !props.canApply} onClick={() => void act(async () => { await props.approveMemory(fact); })}><Check size={15} /> {t("Remember this")}</button>}
+          {aiMemoryFactStatus(fact) === "approved" ? <span><Check size={14} aria-hidden="true" /> {t("Saved to campaign memory")}</span>
+            : aiMemoryFactStatus(fact) === "candidate" ? <button className="primary-button" type="button" disabled={busy || !props.canApply} onClick={() => void act(async () => { await props.approveMemory(fact); })}><Check size={15} /> {t("Remember this")}</button>
+            : <span>{t("No longer in use")}</span>}
         </div>
       ))}
       {failure && <p className="ai-run-error" role="alert">{failure}</p>}

@@ -16,7 +16,6 @@ import {
   createTimestamped,
   type Combat,
   type CombatReward,
-  type Item,
   type Dnd5eLootData,
 } from "@open-tabletop/core";
 import {

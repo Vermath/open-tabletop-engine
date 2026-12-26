@@ -7,6 +7,7 @@ import {
   CodexAppServerAuthRequiredError,
   CodexAppServerProvider,
   CodexAppServerWebSocketTransport,
+  LoopbackCodexTransport,
   codexAppServerCommandCandidates,
   startLocalCodexAppServer,
   stopLocalCodexAppServers,
@@ -45,6 +46,27 @@ const baseRequest: AiProviderRequest = {
     }
   ]
 };
+
+it("loopback acts on the current request without repeating earlier tools or matching instructions", async () => {
+  const transport = new LoopbackCodexTransport();
+  const executeTool = vi.fn();
+  const turn = (content: string, origin?: "board_check") => transport.request("turn/start", {
+    messages: [
+      { role: "system", content: "Use a proposal to create a scene and map." },
+      { role: "user", content: "Roll dice and save a memory." },
+      { role: "assistant", content: "I applied the proposal and saved a memory." },
+      { role: "user", content, origin },
+    ],
+    tools: ["create_proposal", "draft_scene", "create_memory", "roll_dice"].map((name) => ({ name })),
+    executeTool,
+  });
+  await turn("Thank you");
+  await turn("Scene 'Bridge': no map has been painted", "board_check");
+  expect(executeTool).not.toHaveBeenCalled();
+  await turn("Make a prep proposal.");
+  expect(executeTool).toHaveBeenCalledOnce();
+  expect(executeTool).toHaveBeenCalledWith("create_proposal", expect.any(Object));
+});
 
 describe("CodexAppServerWebSocketTransport", () => {
   it("resolves local Windows Codex launcher aliases to cmd shims", () => {
@@ -855,6 +877,58 @@ describe("CodexAppServerWebSocketTransport", () => {
     });
   });
 
+  it.each([
+    ["timeout", "Timed out waiting for Codex app-server method turn/start"],
+    ["error", "Codex app-server socket error: broken"],
+    ["close", "Codex app-server socket closed: gone"],
+    ["throw", "send failed"],
+    ["abort", "Codex app-server turn stopped by the user."],
+  ])("settles text and image requests and clears both timers on %s", async (failure, message) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const scheduled = vi.spyOn(globalThis, "setTimeout");
+    const cancelled = vi.spyOn(globalThis, "clearTimeout");
+    try {
+      for (const image of [false, true]) {
+        scheduled.mockClear();
+        cancelled.mockClear();
+        const stop = new AbortController();
+        const socket = new RejectTurnStartCodexSocket(image, () => {
+          if (failure === "throw") throw new Error("send failed");
+          if (failure === "abort") stop.abort();
+          if (failure === "close") socket.emit("close", { reason: "gone" });
+          if (failure === "error") socket.emit("error", { message: "broken" });
+        });
+        const transport = new CodexAppServerWebSocketTransport({
+          url: "ws://codex.test", requestTimeoutMs: 47, turnTimeoutMs: 1_091, webSocketFactory: () => socket,
+        });
+        const turn = image ? transport.generateImage({ prompt: "Test", signal: stop.signal })
+          : transport.request("turn/start", { ...baseRequest, signal: stop.signal });
+        const failed = expect(turn).rejects.toMatchObject({ message });
+        await vi.advanceTimersByTimeAsync(47);
+        await failed;
+        const methods = ["initialize", "account/read", ...(image ? ["modelProvider/capabilities/read"] : []), "thread/start", "turn/start"];
+        expect(socket.requests).toEqual(methods.map((method, i) => ({ method, id: (image ? "otte-img-" : "otte-") + (i + 1) })));
+        socket.emit("message", { data: JSON.stringify({ id: socket.requests.at(-1)!.id, result: {} }) });
+        // Assert on the transport's timers. The concurrent test runner can
+        // schedule its own callbacks while the fake clock is installed.
+        const timers = (ms: number) => scheduled.mock.calls.flatMap((args, i) =>
+          args[1] === ms ? [scheduled.mock.results[i]!.value] : []);
+        const requests = timers(47);
+        const turns = timers(1_091);
+        expect(requests.length).toBeGreaterThanOrEqual(methods.length);
+        expect(turns).toHaveLength(1);
+        const cleared = cancelled.mock.calls.map(([timer]) => timer);
+        for (const timer of [...turns, ...(failure === "timeout" ? requests.slice(0, -1) : requests)]) {
+          expect(cleared).toContain(timer);
+        }
+      }
+    } finally {
+      scheduled.mockRestore();
+      cancelled.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it("does not leak a rejected image-completion promise when turn/start is rejected", async () => {
     const transport = new CodexAppServerWebSocketTransport({
       url: "ws://codex.test",
@@ -929,13 +1003,16 @@ class FakeCodexChildProcess {
 class RejectTurnStartCodexSocket {
   private readonly listeners = new Map<string, Set<(event: { data?: unknown; reason?: string; message?: string }) => void>>();
 
-  constructor(private readonly imageGeneration: boolean) {
+  readonly requests: Array<{ id: string | number; method: string }> = [];
+
+  constructor(private readonly imageGeneration: boolean, private readonly onStart?: () => void) {
     queueMicrotask(() => this.emit("open", {}));
   }
 
   send(data: string): void {
     const message = JSON.parse(data) as { id?: string | number; method?: string };
     if (message.method === "initialized") return;
+    if (message.id && message.method) this.requests.push({ id: message.id, method: message.method });
     if (message.method === "initialize") {
       this.emitMessage({ id: message.id, result: { userAgent: "fake" } });
       return;
@@ -953,6 +1030,7 @@ class RejectTurnStartCodexSocket {
       return;
     }
     if (message.method === "turn/start") {
+      if (this.onStart) return this.onStart();
       this.emitMessage({ id: message.id, error: { code: -32_000, message: "turn_start_rejected" } });
     }
   }
@@ -975,7 +1053,7 @@ class RejectTurnStartCodexSocket {
     this.emit("message", { data: JSON.stringify(message) });
   }
 
-  private emit(type: string, event: { data?: unknown; reason?: string; message?: string }): void {
+  emit(type: string, event: { data?: unknown; reason?: string; message?: string }): void {
     for (const listener of this.listeners.get(type) ?? []) listener(event);
   }
 }

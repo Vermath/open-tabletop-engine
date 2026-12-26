@@ -13,6 +13,7 @@ const sourceInputs = [
   "apps/api/package.json",
   "apps/api/src",
   "infra/docker/api.Dockerfile",
+  "infra/docker/stage-api.mjs",
   "packages",
   "plugins"
 ] as const;

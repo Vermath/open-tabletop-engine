@@ -14,7 +14,7 @@ test("side panels and map tools move out of the way and stay there after a reloa
   await expect.poll(() => width()).toBeLessThan(70);
   expect(await width(map)).toBeGreaterThan(fullMap + 100);
   await expect(page.getByRole("button", { name: "Prep", exact: true })).toBeVisible();
-  await expect(sidebar.getByRole("button", { name: /Valen Ash/ })).toBeVisible();
+  await expect(sidebar.getByRole("button", { name: /^Valen Ash(?: ·|$)/ })).toBeVisible();
 
   await page.getByRole("button", { name: "Hide map tools", exact: true }).click();
   await expect(page.getByRole("button", { name: "Ruler", exact: true })).toBeHidden();

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Locator } from "@playwright/test";
 import { openTable, test } from "./active-scene-fixture.js";
-import { editHotbarSlot, openBoardActions } from "./hotbar.js";
+import { editHotbarSlot } from "./hotbar.js";
 import { capture } from "./map-drawing.js";
 import { expectCurrentCampaign, tableApi, temporaryCampaign } from "./table-seats.js";
 

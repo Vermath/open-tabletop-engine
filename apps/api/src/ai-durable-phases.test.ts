@@ -1,5 +1,5 @@
 import type { AiProvider, AiProviderEvent, AiProviderRequest } from "@open-tabletop/ai-core";
-import { createTimestamped, type AssetStorageRef, type EngineState, type MapAsset } from "@open-tabletop/core";
+import { createTimestamped, type AssetStorageRef, type EngineState, type MapAsset, type PermissionName, type Proposal } from "@open-tabletop/core";
 import { describe, expect, it } from "vitest";
 import { buildApp, type ImageAssetGenerationInput, type ImageAssetGenerator } from "./app.js";
 import type { AssetStorage } from "./asset-storage.js";
@@ -474,6 +474,56 @@ describe("AI durable phases", () => {
       expect(response.statusCode).toBe(403);
       expect(storage.objects.size).toBe(0);
       expect(store.persisted.proposals.some((proposal) => proposal.title === "Generated map: Forbidden Vault")).toBe(false);
+    } finally {
+      imageAssetGenerator.release();
+      await app.close();
+    }
+  });
+
+  it.each(["ai.use", "ai.proposeChanges"] as const)("discards a map when %s is revoked while the agent is painting", async (revoked) => {
+    const store = new DurableAiTestStore();
+    const storage = new DurablePhaseAssetStorage();
+    const imageAssetGenerator = new DelayedImageAssetGenerator();
+    const campaignId = "camp_demo";
+    const userId = "usr_demo_player";
+    const permissions: PermissionName[] = ["ai.use", "ai.proposeChanges", "ai.applyChanges", "scene.create", "scene.update"];
+    const grant = createTimestamped("grant", { campaignId, subjectType: "user" as const, subjectId: userId, permissions });
+    store.state.permissionGrants.push(grant);
+    const scene = { ...store.state.scenes.find((row) => row.campaignId === campaignId)!, id: "scn_gate", active: false, name: "Gate" };
+    const draft: Proposal = createTimestamped("prop", {
+      campaignId, createdByType: "ai" as const, createdByUserId: userId, title: "Gate", summary: "Create a gate",
+      status: "pending" as const, changesJson: [{ entity: "scene" as const, action: "create" as const, data: scene }], diffJson: {}, approvalRequired: true,
+    });
+    // Exercise both creating a new proposal and revising an earlier draft.
+    const revising = revoked === "ai.proposeChanges";
+    if (revising) store.state.proposals.push(draft);
+    const before = structuredClone(store.state.proposals);
+    const aiProvider: AiProvider = {
+      id: "agent-map", label: "Agent map",
+      async *stream(request) {
+        if (request.surface === "agent_panel") {
+          yield { type: "tool.started", toolName: "generate_map_asset", input: { prompt: "A moonlit gate", name: "Gate", ...(revising && { proposalId: draft.id }) } };
+        }
+        yield { type: "message.completed", content: "{}" };
+      },
+    };
+    const app = await buildApp({ store, aiProvider, assetStorage: storage, imageAssetGenerator });
+    try {
+      const turn = app.inject({
+        method: "POST", url: "/api/v1/campaigns/camp_demo/ai/threads",
+        headers: { "x-user-id": userId, "idempotency-key": "agent-map-revoked-" + revoked },
+        payload: { prompt: "Paint the gate", approvalMode: "auto", surface: "agent_panel", selectedSceneId: store.state.scenes.find((row) => row.campaignId === campaignId)!.id, expectedUpdatedAt: campaignRevision(store) },
+      });
+      const early = await Promise.race([imageAssetGenerator.entered, turn]);
+      if (early) throw new Error("Image generation did not start: " + early.body);
+      store.state.permissionGrants.find((item) => item.id === grant.id)!.permissions = permissions.filter((permission) => permission !== revoked);
+      store.save();
+      store.flush();
+      imageAssetGenerator.release();
+      const response = await turn;
+      expect(response.statusCode, response.body).toBe(revoked === "ai.use" ? 403 : 200);
+      expect(storage.objects.size).toBe(0);
+      expect(store.persisted.proposals).toEqual(before);
     } finally {
       imageAssetGenerator.release();
       await app.close();

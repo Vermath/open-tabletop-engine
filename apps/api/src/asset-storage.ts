@@ -39,6 +39,9 @@ export interface AssetStorage {
   ): Promise<AssetStorageRef>;
   read(asset: MapAsset): Promise<Buffer | undefined>;
   stream?(asset: MapAsset): Promise<NodeJS.ReadableStream | undefined>;
+  /** Optional, chunked equivalent of read(), including the same missing-object
+   * and read-error behavior. A selective stream() alone does not imply this. */
+  readChunks?(asset: MapAsset): Promise<NodeJS.ReadableStream | undefined>;
   delete(asset: MapAsset): Promise<boolean>;
   healthCheck?(): Promise<{ ok: boolean; reason?: string }>;
 }
@@ -79,10 +82,18 @@ export function createAssetStorageForProvider(
   return new LocalAssetStorage(options.uploadDir);
 }
 
+function localAssetKey(asset: MapAsset): string {
+  return asset.storage?.provider === "local" ? asset.storage.key : assetStorageKey(asset);
+}
+
 export class LocalAssetStorage implements AssetStorage {
+  readonly readChunks?: AssetStorage["readChunks"];
   readonly provider = "local" as const;
 
-  constructor(private readonly uploadDir: string) {}
+  constructor(private readonly uploadDir: string) {
+    // Subclasses can override read() to supply their own fallback.
+    if (new.target === LocalAssetStorage) this.readChunks = this.openOriginal;
+  }
 
   async put(
     asset: MapAsset,
@@ -106,10 +117,7 @@ export class LocalAssetStorage implements AssetStorage {
     asset: MapAsset,
     body: Buffer | AsyncIterable<Buffer | string>,
   ): Promise<AssetStorageRef> {
-    const key =
-      asset.storage?.provider === "local"
-        ? asset.storage.key
-        : assetStorageKey(asset);
+    const key = localAssetKey(asset);
     const filePath = this.filePathForKey(key);
     // A sibling of the upload root itself would be outside the allowed tree.
     if (filePath === resolve(this.uploadDir))
@@ -143,31 +151,36 @@ export class LocalAssetStorage implements AssetStorage {
   }
 
   async read(asset: MapAsset): Promise<Buffer | undefined> {
-    const filePath = this.filePathForKey(
-      asset.storage?.provider === "local"
-        ? asset.storage.key
-        : assetStorageKey(asset),
-    );
+    const filePath = this.filePathForKey(localAssetKey(asset));
     if (!existsSync(filePath)) return undefined;
     return readFileSync(filePath);
   }
 
   async stream(asset: MapAsset): Promise<NodeJS.ReadableStream | undefined> {
-    const filePath = this.filePathForKey(
-      asset.storage?.provider === "local"
-        ? asset.storage.key
-        : assetStorageKey(asset),
-    );
-    if (!existsSync(filePath)) return undefined;
-    return createReadStream(filePath);
+    const filePath = this.filePathForKey(localAssetKey(asset));
+    return existsSync(filePath) ? createReadStream(filePath) : undefined;
+  }
+
+  private async openOriginal(asset: MapAsset): Promise<NodeJS.ReadableStream | undefined> {
+    const filePath = this.filePathForKey(localAssetKey(asset));
+    let file: FileHandle;
+    try {
+      file = await open(filePath, "r");
+    } catch (error) {
+      // Match read() when a parent path is inaccessible or no longer a directory.
+      if ((error as NodeJS.ErrnoException).code === "ENOENT" || !existsSync(filePath)) return undefined;
+      throw error;
+    }
+    try {
+      return file.createReadStream();
+    } catch (error) {
+      await file.close();
+      throw error;
+    }
   }
 
   async delete(asset: MapAsset): Promise<boolean> {
-    const filePath = this.filePathForKey(
-      asset.storage?.provider === "local"
-        ? asset.storage.key
-        : assetStorageKey(asset),
-    );
+    const filePath = this.filePathForKey(localAssetKey(asset));
     if (!existsSync(filePath)) return false;
     unlinkSync(filePath);
     return true;
@@ -232,11 +245,13 @@ export interface S3AssetStorageOptions {
 }
 
 export class S3AssetStorage implements AssetStorage {
+  readonly readChunks?: AssetStorage["readChunks"];
   readonly provider = "s3" as const;
   private readonly client: S3Client;
   private ready?: Promise<void>;
 
   constructor(private readonly options: S3AssetStorageOptions) {
+    if (new.target === S3AssetStorage) this.readChunks = this.openOriginal;
     this.client = new S3Client({
       endpoint: options.endpoint,
       region: options.region,
@@ -326,11 +341,19 @@ export class S3AssetStorage implements AssetStorage {
       const object = await this.client.send(
         new GetObjectCommand({ Bucket: this.options.bucket, Key: key }),
       );
-      return object.Body ? (object.Body as NodeJS.ReadableStream) : undefined;
+      if (!object.Body) return undefined;
+      return object.Body as NodeJS.ReadableStream;
     } catch (error) {
       if (isS3NotFound(error)) return undefined;
       throw error;
     }
+  }
+
+  private async openOriginal(asset: MapAsset): Promise<NodeJS.ReadableStream | undefined> {
+    const source = await this.stream(asset);
+    if (!source || source instanceof Readable) return source;
+    // Byte-array-only SDK bodies can fail after a successful lookup.
+    return Readable.from([await bodyToBuffer(source)]);
   }
 
   async delete(asset: MapAsset): Promise<boolean> {

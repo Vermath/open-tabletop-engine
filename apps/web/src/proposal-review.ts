@@ -1,8 +1,38 @@
-import type { Proposal, ProposalChange } from "@open-tabletop/core";
+import { aiMemoryFactStatus, type Proposal, type ProposalChange } from "@open-tabletop/core";
+import type { AiStudioRun } from "./use-ai-studio.js";
 import type { Snapshot } from "./api.js";
 
 export type ProposalReviewStep = "approve" | "apply";
 export type AiAgentProposalMessageRef = { proposalIds?: string[] };
+
+/** A new chat discards messages but does not cancel a decision made at the table. */
+export class AgentProposalDecisions {
+  private readonly pending = new Set<string>();
+  private chat = 0;
+
+  constructor(private readonly onPending: (ids: ReadonlySet<string>) => void) {}
+
+  resetChat() {
+    this.chat++;
+  }
+
+  begin(id: string, inWorkspace: () => boolean) {
+    if (!inWorkspace() || this.pending.has(id)) return;
+    this.pending.add(id);
+    this.onPending(new Set(this.pending));
+    const chat = this.chat;
+    return {
+      inWorkspace,
+      inChat: () => this.chat === chat && inWorkspace(),
+      finish: () => {
+        this.pending.delete(id);
+        this.onPending(new Set(this.pending));
+      },
+    };
+  }
+}
+
+export type AgentProposalDecision = NonNullable<ReturnType<AgentProposalDecisions["begin"]>>;
 
 export function proposalReviewSteps(proposal: Pick<Proposal, "status">): ProposalReviewStep[] {
   if (proposal.status === "pending") return ["approve", "apply"];
@@ -35,6 +65,28 @@ export function proposalQueueAction(proposal: Pick<Proposal, "status">): Proposa
   return "readonly";
 }
 
+/** The draft and its art are one job. While auto-apply is running, don't offer
+ * a competing manual decision. Stopped or failed jobs immediately fall back to
+ * the saved status, and completed changes remain available in history. */
+export function aiResultsForReview(
+  snapshot: Pick<Snapshot, "proposals" | "memory">,
+  runs: Pick<AiStudioRun, "status" | "autoApprove" | "proposalIds" | "memoryIds">[],
+  activeAutoThreadId?: string,
+  deciding?: ReadonlySet<string>,
+) {
+  const running = runs.filter((run) => run.autoApprove && run.status === "running");
+  if (!running.length && !activeAutoThreadId && !deciding?.size) return snapshot;
+  const proposals = snapshot.proposals.filter((proposal) => {
+    if (proposalQueueAction(proposal) !== "review") return true;
+    if (deciding?.has(proposal.id)) return false;
+    if (activeAutoThreadId && proposal.createdByType === "ai" && proposal.sourceId === activeAutoThreadId) return false;
+    return !running.some((run) => run.proposalIds.includes(proposal.id));
+  });
+  const memory = snapshot.memory.filter((fact) =>
+    aiMemoryFactStatus(fact) !== "candidate" || !running.some((run) => run.memoryIds.includes(fact.id)));
+  return { proposals, memory };
+}
+
 export function setProposalHidden(hiddenProposalIds: ReadonlySet<string>, proposalId: string, hidden: boolean): Set<string> {
   const next = new Set(hiddenProposalIds);
   if (hidden) next.add(proposalId);
@@ -46,7 +98,26 @@ export function proposalChangesExternalLore(proposal: Pick<Proposal, "changesJso
   return proposal.changesJson.some((change) => change.entity === "world" || change.entity === "handout");
 }
 
+/** Approval and rejection update history only. A delayed receipt must not reopen a completed proposal. */
+export function recordProposalDecision(snapshot: Snapshot, decision: Proposal): Snapshot {
+  if (decision.status !== "approved" && decision.status !== "rejected") return snapshot;
+  const previous = snapshot.proposals.find((item) => item.id === decision.id && item.campaignId === decision.campaignId);
+  if (!previous || proposalQueueAction(previous) !== "review" || previous.updatedAt > decision.updatedAt) return snapshot;
+  return { ...snapshot, proposals: snapshot.proposals.map((item) => item === previous ? decision : item) };
+}
+
+/** A matching realtime application still permits scene navigation. An undo wins
+ * even if it was recorded in the same millisecond as the application. */
+export function proposalApplicationState(snapshot: Pick<Snapshot, "proposals">, applied: Proposal) {
+  const known = snapshot.proposals.find((item) => item.id === applied.id);
+  if (!known) return "new";
+  if (known.status === "reverted") return "reverted";
+  if (known.campaignId !== applied.campaignId || known.status === "rejected" || known.updatedAt > applied.updatedAt) return "superseded";
+  return known.status === "applied" && known.updatedAt === applied.updatedAt ? "current" : "new";
+}
+
 export function applyProposalChangesToSnapshot(snapshot: Snapshot, proposal: Proposal): Snapshot {
+  if (proposalApplicationState(snapshot, proposal) !== "new") return snapshot;
   return proposal.changesJson.reduce(
     (current, change) => applyProposalChangeToSnapshot(current, change, proposal.updatedAt),
     { ...snapshot, proposals: upsertProposal(snapshot.proposals, proposal) }
@@ -114,6 +185,7 @@ function applyRecordChange<T extends { id?: string; updatedAt?: string }>(record
     if (created.id && records.some((record) => record.id === created.id)) return records;
     return [...records, created];
   }
-  if (change.action === "delete") return records.filter((record) => record.id !== change.id);
-  return records.map((record) => (record.id === change.id ? ({ ...record, ...change.data, updatedAt } as T) : record));
+  const canChange = (record: T) => record.id === change.id && (!record.updatedAt || record.updatedAt <= updatedAt);
+  if (change.action === "delete") return records.filter((record) => !canChange(record));
+  return records.map((record) => (canChange(record) ? ({ ...record, ...change.data, updatedAt } as T) : record));
 }

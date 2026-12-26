@@ -13,7 +13,6 @@ import {
   type AssetSecurityFinding,
   type AssetSecurityScan,
   type AuditLog,
-  type Campaign,
   type MapAsset,
 } from "@open-tabletop/core";
 import { type FastifyReply } from "fastify";
@@ -712,7 +711,7 @@ export interface AssetCleanupSchedulerStatus {
 
 export interface AssetCleanupScheduler {
   start(): void;
-  stop(): void;
+  stop(): void | Promise<void>;
   status(): AssetCleanupSchedulerStatus;
 }
 

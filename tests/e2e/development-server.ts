@@ -19,6 +19,8 @@ export function developmentServer(webPort: number, apiBaseUrl: string, options: 
     env: {
       ...process.env,
       VITE_API_URL: apiBaseUrl,
+      // Production builds use same-origin /api URLs through Vite preview.
+      OTTE_DEV_API_URL: apiBaseUrl,
       OTTE_BUNDLED_DEV: bundled,
       OTTE_E2E_STATIC_DEV: String(waitForClient),
     },

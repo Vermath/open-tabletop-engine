@@ -684,7 +684,7 @@ describe("legacy session migration", () => {
       ["otte:userId", "usr_legacy"],
     ]);
     stubMutableSessionStorage(values);
-    const fetchMock = vi.fn(async (path: RequestInfo | URL, init?: RequestInit) => {
+    const fetchMock = vi.fn(async (path: RequestInfo | URL, _init?: RequestInit) => {
       const url = String(path);
       const callNumber = fetchMock.mock.calls.length;
       if (url.endsWith("/upgrade-cookie/confirm") && callNumber === 1) return new Response("unauthorized", { status: 401 });
@@ -1097,14 +1097,62 @@ describe("loadSnapshot", () => {
       id: "sound", campaignId: "camp_demo", name: "Song", playing: true,
       url: "/api/v1/assets/song/blob", deliveryUrl: "https://invalid.example/old"
     };
-    const bundled = { ...bundledSnapshotResources(), mediaDelivery: "session", audioTracks: [track] };
+    const bundled = { ...bundledSnapshotResources(64), mediaDelivery: "session", audioTracks: [track] };
     const { requests } = mockLoadSnapshotFetch({ bundled, assets });
     const snapshot = await loadSnapshot("camp_demo");
-    expect(requests.filter(path => path.endsWith("/delivery-url"))).toHaveLength(0);
+    expect(requests.filter(path => path.includes("/delivery-url"))).toHaveLength(0);
     expect(snapshot.assets).toHaveLength(200);
     expect(assetBlobUrl(snapshot.assets[0]!)).toBe("/api/v1/assets/portrait_0/blob");
     expect(snapshot.audioTracks[0]).not.toHaveProperty("deliveryUrl");
     expect(JSON.stringify(snapshot.assets)).not.toContain("invalid.example");
+  });
+
+  it.each([
+    { when: "before signing", switchOn: "/snapshot", expected: 0 },
+    { when: "during signing", switchOn: "/delivery-urls", expected: 4 },
+  ])("stops queueing signed links if a sibling tab switches users $when", async ({ switchOn, expected }) => {
+    const hints = new Map([["otte:userId", "usr_demo_gm"], ["otte:sessionTransport", "cookie"]]);
+    stubMutableSessionStorage(hints);
+    const bundled = { ...bundledSnapshotResources(2), mediaDelivery: "signed" };
+    const assets = Array.from({ length: 12 }, (_, i) => assetFixture({
+      id: "map_" + i, url: "/api/v1/assets/map_" + i + "/blob",
+    }));
+    const { requests } = mockLoadSnapshotFetch({ bundled, assets });
+    const request = fetch;
+    vi.stubGlobal("fetch", async (path: RequestInfo | URL, init?: RequestInit) => {
+      const response = await request(path, init);
+      if (String(path).endsWith(switchOn)) hints.set("otte:userId", "usr_demo_player");
+      if (!String(path).endsWith("/delivery-urls")) return response;
+      const { assetIds } = JSON.parse(String(init?.body)) as { assetIds: string[] };
+      return jsonResponse({ links: assetIds.map(assetId => ({ assetId, url: "/previous-seat" })) });
+    });
+    const snapshot = await (await import("./api.js")).loadSnapshot("camp_demo");
+    expect(requests.filter((url) => url.endsWith("/delivery-urls"))).toHaveLength(expected);
+    for (const image of snapshot.assets) expect(image).not.toHaveProperty("deliveryUrl");
+  });
+
+  it("keeps legacy hosts on individual requests when storage metadata alone mentions a batch size", async () => {
+    const bundled = bundledSnapshotResources(64);
+    const audio = assetFixture({ id: "asset_audio", url: "/api/v1/assets/asset_audio/blob" });
+    const { requests } = mockLoadSnapshotFetch({ bundled, assets: [audio, assetFixture()] });
+    await loadSnapshot("camp_demo");
+    expect(requests.filter((url) => url.includes("/delivery-url"))).toEqual([
+      "/api/v1/assets/asset_audio/delivery-url", "/api/v1/assets/asset_fixture/delivery-url",
+    ]);
+  });
+
+  it("uses the campaign route only when the snapshot advertises batch signing", async () => {
+    const bundled = { ...bundledSnapshotResources(64), mediaDelivery: "signed" };
+    const audio = assetFixture({ id: "asset_audio", url: "/api/v1/assets/asset_audio/blob" });
+    const { requests } = mockLoadSnapshotFetch({ bundled, assets: [audio, assetFixture()] });
+    const snapshot = await loadSnapshot("camp_demo");
+    const path = "/api/v1/campaigns/camp_demo/assets/delivery-urls";
+    expect(requests.filter((url) => url.includes("/delivery-url"))).toEqual([path]);
+    const call = vi.mocked(fetch).mock.calls.find(([url]) => url === path)!;
+    expect(call[1]).toMatchObject({ method: "POST", credentials: "include" });
+    expect(JSON.parse(String(call[1]?.body))).toEqual({ assetIds: ["asset_audio", "asset_fixture"], expiresInSeconds: 300, disposition: "inline" });
+    expect(assetBlobUrl(snapshot.assets[0]!)).toBe("https://assets.example.test/audio");
+    expect(snapshot.assets[1]).not.toHaveProperty("deliveryUrl");
   });
 
   it("adds signed delivery URLs to managed audio tracks", async () => {
@@ -1198,6 +1246,7 @@ function mockLoadSnapshotFetch(input: { session?: unknown; handouts?: unknown[];
     ["/api/v1/campaigns/camp_demo/snapshot", { ...campaignSnapshotFixture(input.bundled, input.permissions), assets: input.assets ?? [], handouts: input.handouts }],
     ["/api/v1/campaigns/camp_demo/handouts", [{ id: "legacy" }]],
     ["/api/v1/campaigns/camp_demo/assets/storage", { campaignId: "camp_demo", assetCount: 1 }],
+    ["/api/v1/campaigns/camp_demo/assets/delivery-urls", { links: [{ assetId: "asset_audio", url: "https://assets.example.test/audio" }] }],
     ["/api/v1/campaigns/camp_demo/audio", [{ id: "aud_1", campaignId: "camp_demo", name: "Fallback Audio" }]],
     ["/api/v1/campaigns/camp_demo/content-imports", [{ id: "imp_1", campaignId: "camp_demo" }]],
     ["/api/v1/campaigns/camp_demo/ai/threads", [{ id: "thr_1", campaignId: "camp_demo" }]],
@@ -1298,9 +1347,9 @@ function campaignSnapshotFixture(bundled?: Partial<BundledSnapshotResources>, pe
   };
 }
 
-function bundledSnapshotResources() {
+function bundledSnapshotResources(mediaDeliveryBatchSize?: number) {
   return {
-    assetStorage: { campaignId: "camp_demo", assetCount: 2 },
+    assetStorage: { campaignId: "camp_demo", assetCount: 2, ...(mediaDeliveryBatchSize ? { mediaDeliveryBatchSize } : {}) },
     audioTracks: [{ id: "aud_bundle", campaignId: "camp_demo", name: "Bundled Audio" }],
     plugins: [{ id: "plugin_bundle", installed: true }],
     systems: [{ id: "dnd-5e-srd", active: true }],

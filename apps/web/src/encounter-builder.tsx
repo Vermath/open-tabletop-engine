@@ -183,7 +183,7 @@ interface EncounterBuilderProps {
   canSpawn: boolean;
   canLaunch: boolean;
   onClose(): void;
-  onPlan(plan?: EncounterPlanInfo): void;
+  onPlan?(plan?: EncounterPlanInfo): void;
   onEncounterSaved(encounter: Encounter): void;
   onEncounterDeleted(encounter: Encounter): void;
   onRefreshSharedState(): Promise<void>;
@@ -349,7 +349,7 @@ function EncounterEditor(props: EncounterBuilderProps & { draftKey?: string }) {
   useEffect(() => {
     if (!canPlan) {
       setPreview(undefined);
-      props.onPlan(undefined);
+      props.onPlan?.(undefined);
       return;
     }
     const controller = new AbortController();
@@ -359,13 +359,13 @@ function EncounterEditor(props: EncounterBuilderProps & { draftKey?: string }) {
         .then((result) => {
           if (controller.signal.aborted || !mounted.current) return;
           setPreview({ input: planInput, plan: result.plan });
-          props.onPlan(result.plan);
+          props.onPlan?.(result.plan);
         })
         .catch((planError) => {
           if (controller.signal.aborted) return;
           setError(errorMessage(planError));
           setPreview({ input: planInput });
-          props.onPlan(undefined);
+          props.onPlan?.(undefined);
         });
     }, 300);
     return () => {
@@ -411,7 +411,7 @@ function EncounterEditor(props: EncounterBuilderProps & { draftKey?: string }) {
     deletion.cancel();
     draft.open();
     setPreview(undefined);
-    props.onPlan(undefined);
+    props.onPlan?.(undefined);
     setError("");
     setNotice("");
   }

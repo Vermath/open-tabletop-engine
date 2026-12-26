@@ -1,5 +1,5 @@
 import type { Actor, CampaignMember } from "@open-tabletop/core";
-import type { ActorCoreStatistics } from "./actor-sheet-data.js";
+import type { ActorCoreStatistics } from "./actor-sheet-model.js";
 import type { CampaignMemberInfo } from "./api.js";
 import { outboxSeatKey, validOutboxSeatKey } from "./table-outbox-store.js";
 import { tableStorageKey } from "./table-path.js";

@@ -22,6 +22,15 @@ export function registerRollableTableRoutes(app: FastifyInstance, dependencies: 
   type TableParams = { campaignId: string; tableId: string };
   const getTable = ({ campaignId, tableId }: TableParams) => store.state.rollableTables.find((table) => table.id === tableId && table.campaignId === campaignId);
 
+  function requireTableRevision(reply: FastifyReply, userId: string, table: RollableTable, expectedUpdatedAt: unknown) {
+    return requireExpectedRevision(reply, {
+      resourceType: "rollable_table", resourceId: table.id, label: "Rollable table",
+      currentUpdatedAt: table.updatedAt, expectedUpdatedAt,
+      // Only a stale revision needs the current, reader-filtered links.
+      get current() { return tableForUser(store, userId, table); },
+    });
+  }
+
   app.get<{ Params: { campaignId: string } }>("/api/v1/campaigns/:campaignId/rollable-tables", async (request, reply) => {
     const { campaignId } = request.params;
     const allowed = requireCampaignPermission(store, reply, request.headers, campaignId, "campaign.read");
@@ -65,7 +74,7 @@ export function registerRollableTableRoutes(app: FastifyInstance, dependencies: 
     if (!table) return notFound(reply, "Rollable table not found");
     if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Updating a rollable table requires an Idempotency-Key header");
     const userId = currentUserId(store, request.headers)!;
-    const revision = requireTableRevision(reply, tableForUser(store, userId, table), request.body?.expectedUpdatedAt);
+    const revision = requireTableRevision(reply, userId, table, request.body?.expectedUpdatedAt);
     if (revision !== true) return revision;
     const input = validatedTable({ ...table, ...request.body });
     if (!input) return badRequest(reply, "Invalid rollable table definition");
@@ -82,7 +91,7 @@ export function registerRollableTableRoutes(app: FastifyInstance, dependencies: 
     if (!table) return notFound(reply, "Rollable table not found");
     if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Deleting a rollable table requires an Idempotency-Key header");
     const userId = currentUserId(store, request.headers)!;
-    const revision = requireTableRevision(reply, tableForUser(store, userId, table), request.query.expectedUpdatedAt);
+    const revision = requireTableRevision(reply, userId, table, request.query.expectedUpdatedAt);
     if (revision !== true) return revision;
     store.state.rollableTables = store.state.rollableTables.filter((item) => item.id !== table.id);
     publishTableChange(store, table.campaignId, userId, broadcast);
@@ -129,7 +138,7 @@ export function registerRollableTableRoutes(app: FastifyInstance, dependencies: 
     }
     if (linked || count !== undefined) {
       for (const [i, item] of selected.entries()) {
-        const revision = requireTableRevision(reply, tableForUser(store, userId, item), i === 0 ? expectedUpdatedAt : linked![i - 1]!.expectedUpdatedAt);
+        const revision = requireTableRevision(reply, userId, item, i === 0 ? expectedUpdatedAt : linked![i - 1]!.expectedUpdatedAt);
         if (revision !== true) return revision;
       }
     }
@@ -146,12 +155,5 @@ export function registerRollableTableRoutes(app: FastifyInstance, dependencies: 
     store.save();
     broadcast(createEvent({ campaignId, type: "chat.message.created", actorUserId: userId, targetId: message.id, payload: message }));
     return message;
-  });
-}
-
-function requireTableRevision(reply: FastifyReply, table: RollableTable, expectedUpdatedAt: unknown) {
-  return requireExpectedRevision(reply, {
-    resourceType: "rollable_table", resourceId: table.id, label: "Rollable table",
-    currentUpdatedAt: table.updatedAt, current: table, expectedUpdatedAt
   });
 }

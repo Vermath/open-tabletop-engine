@@ -456,7 +456,6 @@ export function castEncounter(input: EncounterCastInput): EncounterCast {
 function placeEncounter(input: EncounterCastInput): EncounterCast {
   const { campaignId, userId, systemId, scene } = input;
   const threats = new Map(threatsFor(systemId).map((threat) => [threat.id, threat]));
-  const size = sceneGridSize(scene);
   const taken: Footprint[] = [];
   const actors: Actor[] = [];
   const tokens: Token[] = [];

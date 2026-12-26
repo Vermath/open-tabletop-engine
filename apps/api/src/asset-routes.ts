@@ -1,4 +1,6 @@
 /** Campaign asset records, uploads and delivery. */
+import type { ServerResponse } from "node:http";
+import { Readable } from "node:stream";
 import {
   createEvent, createTimestamped, type EngineEvent, isMapVideoMimeType, type MapAsset, nowIso, type Scene,
 } from "@open-tabletop/core";
@@ -49,6 +51,46 @@ export interface AssetRouteDependencies {
   assetReadAudit: ReturnType<typeof createAssetReadAudit>;
   hub: RealtimeHub;
   uploadDir: string;
+}
+
+type DeliveryOptions = { expiresInSeconds?: number; disposition?: "inline" | "attachment" };
+
+function canSignAsset(store: StateStore, userId: string, asset: MapAsset,
+  draft: ReturnType<typeof draftImageForReview>, readableIds?: ReadonlySet<string>): boolean {
+  return draft
+    ? proposalVisibleToUser(store.state, userId, asset.campaignId, permissionsForUser(store, userId, asset.campaignId), draft.proposal)
+    : canReadAssetRecord(store, userId, asset, readableIds);
+}
+
+// Wait for the complete original before sending headers. A late provider
+// failure must still produce the same error as a buffered read. Reuse the
+// provider's chunks instead of concatenating a second copy of the object.
+async function originalDelivery(source: NodeJS.ReadableStream, response: ServerResponse) {
+  const chunks: Buffer[] = [];
+  let bytes = 0;
+  // The original read counted the actual object, even on disconnect. Drop
+  // retained chunks immediately, then finish counting or propagate a failure.
+  const disconnect = () => { chunks.length = 0; };
+  if (!response.destroyed) response.once("close", disconnect);
+  try {
+    for await (const piece of source) {
+      const chunk = Buffer.isBuffer(piece) ? piece : Buffer.from(piece);
+      bytes += chunk.length;
+      if (!response.destroyed && chunk.length) chunks.push(chunk);
+    }
+  } finally {
+    response.off("close", disconnect);
+  }
+  // Release each chunk as the client consumes it, including a slow reader.
+  chunks.reverse();
+  const body = new Readable({
+    read() { this.push(chunks.pop() ?? null); },
+    destroy(error, done) {
+      chunks.length = 0;
+      done(error);
+    },
+  });
+  return { body, bytes };
 }
 
 export function registerAssetRoutes(
@@ -180,7 +222,7 @@ export function registerAssetRoutes(
     return asset;
   });
 
-  app.post<{ Params: { assetId: string }; Body: { expiresInSeconds?: number; disposition?: "inline" | "attachment" } }>("/api/v1/assets/:assetId/delivery-url", async (request, reply) => {
+  app.post<{ Params: { assetId: string }; Body: DeliveryOptions }>("/api/v1/assets/:assetId/delivery-url", async (request, reply) => {
     const body = request.body ?? {};
     const saved = store.state.assets.find((item) => item.id === request.params.assetId);
     const draft = saved ? undefined : draftImageForReview(store, request.params.assetId);
@@ -190,8 +232,7 @@ export function registerAssetRoutes(
     const allowed = requireCampaignPermission(store, reply, request.headers, asset.campaignId, "scene.read");
     if (allowed !== true) return allowed;
     const userId = currentUserId(store, request.headers)!;
-    const canRead = draft ? proposalVisibleToUser(store.state, userId, asset.campaignId, permissionsForUser(store, userId, asset.campaignId), draft.proposal) : canReadAssetRecord(store, userId, asset);
-    if (!canRead) return notFound(reply, "Asset not found");
+    if (!canSignAsset(store, userId, asset, draft)) return notFound(reply, "Asset not found");
     try {
       return signedAssetDelivery(asset, request.headers, body.expiresInSeconds, body.disposition);
     } catch (error) {
@@ -199,6 +240,41 @@ export function registerAssetRoutes(
       store.save();
       return reply.code(500).send({ error: "asset_signing_unavailable", message: errorMessage(error) });
     }
+  });
+
+  app.post<{ Params: { campaignId: string }; Body: DeliveryOptions & { assetIds: string[] } }>("/api/v1/campaigns/:campaignId/assets/delivery-urls", async (request, reply) => {
+    const { campaignId } = request.params;
+    const userId = requireUser(store, reply, request.headers);
+    if (typeof userId !== "string") return userId;
+    const allowed = requireCampaignPermissionForUser(store, reply, request.headers, userId, campaignId, "scene.read");
+    if (allowed !== true) return allowed;
+    const { assetIds, expiresInSeconds, disposition } = request.body;
+    const requested = new Set(assetIds);
+    // As with the single route, the first saved record takes precedence over
+    // any draft. Never share the seat's visibility set across requests.
+    const saved = new Map<string, MapAsset>();
+    for (const asset of store.state.assets) {
+      if (requested.has(asset.id) && !saved.has(asset.id)) saved.set(asset.id, asset);
+      if (saved.size === requested.size) break;
+    }
+    const readableIds = readableAssetIdsForUser(store, userId, campaignId);
+    const links: { assetId: string; url: string }[] = [];
+    let failed = false;
+    for (const assetId of requested) {
+      const draft = saved.has(assetId) ? undefined : draftImageForReview(store, assetId);
+      const asset = saved.get(assetId) ?? draft?.asset;
+      if (!asset || asset.campaignId !== campaignId || !isAssetDeliverable(asset)) continue;
+      if (!canSignAsset(store, userId, asset, draft, readableIds)) continue;
+      try {
+        const { url } = signedAssetDelivery(asset, request.headers, expiresInSeconds, disposition);
+        if (typeof url === "string") links.push({ assetId, url });
+      } catch (error) {
+        store.state.auditLogs.push(assetDeliveryAudit(asset, { status: "signing_failed", accessMode: "signed", reason: errorMessage(error) }));
+        failed = true;
+      }
+    }
+    if (failed) store.save();
+    return { links };
   });
 
   app.patch<{ Params: { assetId: string }; Body: { status?: "active" | "archived" | "deleted"; expiresAt?: string | null; reason?: string; expectedUpdatedAt?: string } }>("/api/v1/assets/:assetId/lifecycle", async (request, reply) => {
@@ -296,7 +372,19 @@ export function registerAssetRoutes(
     if (!body && requestedRendition && deliveryAsset !== asset && asset.storage) {
       deliveryAsset = asset;
       deliveryStorage = sourceStorageForAsset(asset, assetStorage, uploadDir);
-      body = await deliveryStorage.read(asset);
+      if (request.method === "HEAD" || !deliveryStorage.readChunks) {
+        body = await deliveryStorage.read(asset);
+      } else {
+        const original = await deliveryStorage.readChunks(asset);
+        if (original) {
+          const result = await originalDelivery(original, reply.raw);
+          assetReadAudit.record(asset, {
+            status: "served", accessMode: signedAccess ? "signed" : "session", bytes: result.bytes, cacheControl, variant: requestedRendition.kind,
+          });
+          return reply.header("content-length", result.bytes).header("x-otte-rendition-fallback", "original")
+            .header("content-type", asset.mimeType).header("cache-control", cacheControl).send(result.body);
+        }
+      }
       reply.header("x-otte-rendition-fallback", "original");
     }
     if (!body) {

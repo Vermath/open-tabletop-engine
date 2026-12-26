@@ -1,5 +1,6 @@
 import { tableSoundUrl, zoneSounds } from "@open-tabletop/api-contracts/audio-cue";
 import type { AmbientLayer, AudioTrack, MapAmbience, VisionSnapshot } from "@open-tabletop/core";
+import { useMemo } from "react";
 import { useReconciledVision, type VisionReconciliation } from "./vision-reconciliation.js";
 
 export const mapLayerUrl = tableSoundUrl("map");
@@ -17,10 +18,12 @@ export interface AudioSeat {
 /** Reconcile at the audio layer only. A private preview or a late vision
  * response for another user, scene or play command cannot start playback. */
 export function useAudibleMap(seat: AudioSeat, tracks: readonly AudioTrack[], enabled = true) {
-  const track = tracks.find((item) => item.url === mapLayerUrl && item.playing && item.volume > 0);
+  const track = useMemo(() => enabled
+    ? tracks.find((item) => item.url === mapLayerUrl && item.playing && item.volume > 0)
+    : undefined, [tracks, enabled]);
   return useReconciledVision(seat.store, seat.vision, seat.sceneId, seat.userId, (view) => {
     const current = view?.mapAmbience;
-    return enabled && track && current?.trackUpdatedAt === track.updatedAt ? current : undefined;
+    return track && current?.trackUpdatedAt === track.updatedAt ? current : undefined;
   });
 }
 

@@ -2,24 +2,16 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { realtimeConnectionIdentity, realtimeUiLabel, startRealtimeConnection } from "./realtime-connection.js";
+import { realtimeConnectionIdentity, realtimeUiLabel, startRealtimeConnection, type RealtimeSocketLike } from "./realtime-connection.js";
 
 const navigationSource = readFileSync(resolve(__dirname, "workspace-navigation.tsx"), "utf8").replace(/\r\n/g, "\n");
 const appSource = readFileSync(resolve(__dirname, "App.tsx"), "utf8").replace(/\r\n/g, "\n");
 
 const liveSource = readFileSync(resolve(__dirname, "use-live-connection.ts"), "utf8").replace(/\r\n/g, "\n");
 
-interface RealtimeSocketLike {
-  onopen: (() => void) | null;
-  onmessage: ((event: { data: unknown }) => void) | null;
-  onerror: (() => void) | null;
-  onclose: (() => void) | null;
-  send: (data: string) => void;
-  close: () => void;
-}
-
 class FakeRealtimeSocket implements RealtimeSocketLike {
   binaryType: BinaryType = "blob";
+  readyState: number = WebSocket.OPEN;
   onopen: (() => void) | null = null;
   onmessage: ((event: { data: unknown }) => void) | null = null;
   onerror: (() => void) | null = null;
@@ -80,6 +72,114 @@ describe("realtime connection", () => {
     expect(onOpen).not.toHaveBeenCalled();
     expect(onUnavailable).toHaveBeenCalledOnce();
     stop();
+  });
+
+  it("starts recovery when the browser withholds a closing transport's close event", () => {
+    vi.useFakeTimers();
+    const first = new FakeRealtimeSocket();
+    const second = new FakeRealtimeSocket();
+    const factory = vi.fn().mockReturnValueOnce(first).mockReturnValueOnce(second);
+    const onOpen = vi.fn();
+    const onUnavailable = vi.fn();
+    const onMessage = vi.fn();
+    const stop = startRealtimeConnection({
+      apiBase: "", origin: "https://table.example.test", campaignId: "game", sessionToken: "test",
+      socketFactory: factory, onMessage, onOpen, onUnavailable, heartbeatIntervalMs: 15_000,
+    });
+
+    first.onopen!();
+    expect(first.send).toHaveBeenCalledOnce();
+    first.readyState = WebSocket.CLOSING;
+    vi.advanceTimersByTime(15_000);
+    expect(first.send).toHaveBeenCalledOnce();
+    expect(onUnavailable).toHaveBeenCalledOnce();
+    expect(factory).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(1_000);
+    second.onopen!();
+    expect(onOpen).toHaveBeenLastCalledWith(expect.objectContaining({ reconnected: true }));
+
+    // A pending close can arrive after a new socket has already connected.
+    first.onmessage!({ data: "stale" });
+    first.onclose!();
+    second.onmessage!({ data: "current" });
+    vi.advanceTimersByTime(15_000);
+    expect(onMessage.mock.calls).toEqual([["current"]]);
+    expect(second.send).toHaveBeenCalledTimes(2);
+    expect(factory).toHaveBeenCalledTimes(2);
+    expect(onUnavailable).toHaveBeenCalledOnce();
+    stop();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each([WebSocket.CLOSING, WebSocket.CLOSED])("rejects sends immediately in socket state %i", (state) => {
+    vi.useFakeTimers();
+    const socket = new FakeRealtimeSocket();
+    const onOpen = vi.fn();
+    const onUnavailable = vi.fn();
+    const stop = startRealtimeConnection({
+      apiBase: "", origin: "https://table.example.test", campaignId: "game", sessionToken: "test",
+      socketFactory: () => socket, onMessage: vi.fn(), onOpen, onUnavailable,
+    });
+    socket.onopen!();
+    socket.readyState = state;
+    const { sendCall, sendSignal } = onOpen.mock.calls[0]![0];
+    expect(sendCall({ action: "join" })).toBe(false);
+    expect(sendSignal({ kind: "reaction", reaction: "love" })).toBe(false);
+    expect(socket.send).toHaveBeenCalledOnce();
+    expect(onUnavailable).toHaveBeenCalledOnce();
+    stop();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("recovers an OPEN but silent connection only after two unanswered heartbeats", () => {
+    vi.useFakeTimers();
+    const first = new FakeRealtimeSocket();
+    const second = new FakeRealtimeSocket();
+    const factory = vi.fn().mockReturnValueOnce(first).mockReturnValueOnce(second);
+    const onUnavailable = vi.fn();
+    const onOpen = vi.fn();
+    const stop = startRealtimeConnection({
+      apiBase: "", origin: "https://table.example.test", campaignId: "game", sessionToken: "test",
+      socketFactory: factory, onMessage: vi.fn(), onOpen, onUnavailable,
+    });
+    first.onopen!();
+    first.onmessage!({ data: "snapshot" });
+    vi.advanceTimersByTime(44_999);
+    expect(first.send).toHaveBeenCalledTimes(3);
+    expect(onUnavailable).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(onUnavailable).toHaveBeenCalledOnce();
+    expect(first.close).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(1_000);
+    second.onopen!();
+    expect(onOpen).toHaveBeenLastCalledWith(expect.objectContaining({ reconnected: true }));
+    stop();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("keeps a responsive local table connected through delayed replies and offline browser hints", () => {
+    vi.useFakeTimers();
+    const socket = new FakeRealtimeSocket();
+    const onUnavailable = vi.fn();
+    const stop = startRealtimeConnection({
+      apiBase: "", origin: "https://table.example.test", campaignId: "game", sessionToken: "test",
+      socketFactory: () => socket, onMessage: vi.fn(), onUnavailable,
+    });
+    vi.stubGlobal("navigator", { onLine: false });
+    try {
+      socket.onopen!();
+      for (let i = 0; i < 5; i++) {
+        vi.advanceTimersByTime(29_999);
+        socket.onmessage!({ data: "presence.updated" });
+        vi.advanceTimersByTime(1);
+      }
+      expect(onUnavailable).not.toHaveBeenCalled();
+      expect(socket.send).toHaveBeenCalledTimes(11);
+      expect(socket.close).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+      stop();
+    }
   });
 
   it("delivers legacy relay bytes and text in order, then resyncs on malformed UTF-8", () => {

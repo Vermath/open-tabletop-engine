@@ -1,7 +1,8 @@
 import { resolve } from "node:path";
 import type { Actor, Encounter, Scene } from "@open-tabletop/core";
 import { describe, expect, it } from "vitest";
-import { filterCampaignMemory, memoryFactStatus, type CampaignMemoryFact } from "./campaign-memory-panel.js";
+import { campaignMemoryChange, filterCampaignMemory, memoryFactStatus, type CampaignMemoryFact } from "./campaign-memory-panel.js";
+import { aiResultsForReview } from "./proposal-review.js";
 import { filterHandoutLibrary, parseHandoutTags, type HandoutLibraryItem } from "./handout-library-panel.js";
 import { actorHitDicePools, preparedRestHitDieRolls, restPreviewPath, restPreviewValue, selectNextShortRestHitDie, selectedShortRestHitDice } from "./hit-dice-rest-card.js";
 import { campaignSessionSort } from "./session-desk-panel.js";
@@ -88,6 +89,36 @@ describe("campaign memory surface", () => {
     expect(filterCampaignMemory(facts, { view: "canon", query: "Mira", type: "", subject: "", status: "", visibility: "" }).map((fact) => fact.id)).toEqual(["canon"]);
     expect(filterCampaignMemory(facts, { view: "review", query: "", type: "location_profile", subject: "bridge", status: "candidate", visibility: "gm_only" }).map((fact) => fact.id)).toEqual(["candidate"]);
     expect(filterCampaignMemory(facts, { view: "review", query: "", type: "", subject: "", status: "retconned", visibility: "" }).map((fact) => fact.id)).toEqual(["retconned"]);
+  });
+
+  it("preserves automatic approvals while a manual edit is in flight", () => {
+    const automatic = facts[0]!;
+    const manual = { ...automatic, id: "manual", text: "The toll is one gold piece" };
+    const edited = { ...manual, text: "The toll is two gold pieces", updatedAt: "2026-01-05" };
+    const run = { autoApprove: true, status: "running" as const, memoryIds: [automatic.id], proposalIds: [] };
+    const pending = campaignMemoryChange({ after: manual })([automatic]);
+    const snapshot = { memory: pending, proposals: [] };
+    expect(aiResultsForReview(snapshot, [run]).memory).toEqual([manual]);
+    expect(aiResultsForReview(snapshot, [{ ...run, autoApprove: false }]).memory).toEqual([manual, automatic]);
+
+    const finishEdit = campaignMemoryChange({ before: manual, after: edited });
+    const approved = { ...automatic, status: "approved" as const, updatedAt: "2026-01-06" };
+    const latest = [manual, approved, facts[1]!];
+    const memory = finishEdit(latest);
+    expect(memory).toEqual([edited, approved, facts[1]]);
+    expect(filterCampaignMemory(memory, { view: "review", status: "candidate", query: "", type: "", subject: "", visibility: "" })).toEqual([edited]);
+    expect(campaignMemoryChange({ before: edited })(memory)).toEqual([approved, facts[1]]);
+    expect(latest[0]).toBe(manual);
+  });
+
+  it("ignores late creates, edits and deletes after realtime has advanced the same fact", () => {
+    const candidate = facts[0]!;
+    const current = [{ ...candidate, status: "approved" as const, updatedAt: "2026-01-04" }];
+    const staleEdit = campaignMemoryChange({ before: candidate, after: { ...candidate, updatedAt: "2026-01-03" } });
+    expect(campaignMemoryChange({ after: candidate })(current)).toBe(current);
+    expect(staleEdit(current)).toBe(current);
+    expect(campaignMemoryChange({ before: candidate })(current)).toBe(current);
+    expect(staleEdit([])).toEqual([]);
   });
 });
 

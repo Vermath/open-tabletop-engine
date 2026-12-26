@@ -195,6 +195,8 @@ export const routes = {
   assetBlob: (assetId: string) => `/api/v1/assets/${pathPart(assetId)}/blob`,
   assetDeliveryUrl: (assetId: string) =>
     `/api/v1/assets/${pathPart(assetId)}/delivery-url`,
+  assetDeliveryUrls: (campaignId: string) =>
+    `/api/v1/campaigns/${pathPart(campaignId)}/assets/delivery-urls`,
   assetLifecycle: (assetId: string) =>
     `/api/v1/assets/${pathPart(assetId)}/lifecycle`,
   scene: (sceneId: string) => `/api/v1/scenes/${pathPart(sceneId)}`,

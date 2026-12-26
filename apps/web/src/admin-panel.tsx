@@ -1,17 +1,18 @@
 import { browserUuid } from "./browser-uuid.js";
 import type { Campaign, EmailOutboxMessage, OrganizationMemberRole, OrganizationWorkspace, ScimAssignableRole } from "@open-tabletop/core";
-import { Activity, Check, Download, KeyRound, Mail, RefreshCw, RotateCcw, Send, Shield, Timer, Trash2, Upload, UserCog, UserPlus, UserX, X } from "lucide-react";
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { Activity, Check, Download, KeyRound, Mail, RefreshCw, RotateCcw, Send, Shield, Timer, Trash2, UserPlus, UserX, X } from "lucide-react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { apiGet, apiPost, type AdminAuthConnectionTestResult, type AdminJob, type AdminJobAlertResult, type AdminOperationalRetentionPlan, type AdminOperationalRetentionRecordClass, type AdminPluginReviewInfo, type AdminScimGroupRoleMapping, type AdminScimGroupRoleMappingInput, type AdminSessionInfo, type AdminSnapshot, type AdminStorageBackupResult, type AdminStorageRestoreDrillResult, type AdminStorageRestoreResult, type AdminUserInfo, type OrganizationMemberInfo, type PluginReviewStatus, type SystemRuntimeInfo } from "./api.js";
-import { identityProviderSetupGuides } from "./admin-data.js";
-import { AdminAreaTabs, AdminHealth, type AdminArea, type AdminCheck } from "./admin-health.js";
+import { identityProviderSetupGuides } from "./admin-identity-guides.js";
+import { AdminAreaTabs, AdminHealth, type AdminArea } from "./admin-health.js";
+import { adminHealthChecks, adminJobSummary, adminMappingInput, adminMemberInput, adminPeopleSummary, type ScimMatchType } from "./admin-view-model.js";
 import { adminReason, adminReasonText } from "./admin-reasons.js";
 import "./admin-health.css";
 import { AdminWorkspaceDefaults } from "./admin-workspace-defaults.js";
 import { scimMappingLabel } from "./admin-panel-utils.js";
 import type { AdminRefresh } from "./admin-maintenance.js";
 import { MetricTile } from "./metric-tile.js";
-import { downloadJson, errorMessage, formatAdminList, formatCost, formatDateTime, formatDuration, formatDurationSeconds, formatNumber, formatPercent, formatStorageBytes, jobStatusClass, recordValue, registryHostLabel, stringValue, titleCaseLabel } from "./sheet-format.js";
+import { downloadJson, errorMessage, formatAdminList, formatCost, formatDateTime, formatDuration, formatDurationSeconds, formatNumber, formatPercent, formatStorageBytes, jobStatusClass, registryHostLabel } from "./sheet-format.js";
 
 interface AdminWorkspaceRequest {
   epoch: number;
@@ -30,12 +31,18 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
     void openReport().catch(() => { /* The workspace hook reports failures here. */ });
   }, []);
 
-  const users = props.admin?.users ?? [];
-  const sessions = props.admin?.sessions ?? [];
-  const emails = props.admin?.emailOutbox.slice().reverse() ?? [];
+  const organizationMembers = props.organizationMembers;
+  const {
+    users, sessions, emails, scimMappings,
+    disabledAdminUserCount, resetRequiredAdminUserCount, sessionBearingAdminUserCount, identityLinkedAdminUserCount,
+    expiringSoonSessionCount, oldestSessionLastSeenAt, newestSessionLastSeenAt, newestEmailCreatedAt,
+    matchedScimMappingCount, scimMappedMemberCount, organizationAdminCount, organizationCurrentUser
+  } = adminPeopleSummary(props.admin, organizationMembers, props.currentUserId, Date.now());
+  const {
+    jobs, jobOperations, queuedJobCount, runningJobCount, failedJobCount, cancelledJobCount, retryableJobCount,
+    newestJobUpdatedAt, jobLedgerSummary
+  } = adminJobSummary(props.admin);
   const auditLogs = props.admin?.audit.auditLogs ?? [];
-  const jobs = props.admin?.jobs ?? [];
-  const jobOperations = props.admin?.jobOperations;
   const authOperations = props.admin?.authOperations;
   const storageOperations = props.admin?.storageOperations;
   const operationsMetrics = props.admin?.operationsMetrics;
@@ -47,30 +54,6 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
   const aiOperations = props.admin?.aiOperations;
   const pluginReviews = props.admin?.pluginReviews;
   const pluginOperations = props.admin?.pluginOperations;
-  const scimMappings = props.admin?.scimGroupRoleMappings ?? [];
-  const organizationMembers = props.organizationMembers;
-  const disabledAdminUserCount = users.filter((user) => user.disabled).length;
-  const resetRequiredAdminUserCount = users.filter((user) => user.passwordResetRequired).length;
-  const sessionBearingAdminUserCount = users.filter((user) => user.sessionCount > 0).length;
-  const identityLinkedAdminUserCount = users.filter((user) => user.identityCount > 0).length;
-  const sessionExpirySoonMs = Date.now() + 24 * 60 * 60 * 1000;
-  const expiringSoonSessionCount = sessions.filter((session) => Date.parse(session.expiresAt) <= sessionExpirySoonMs).length;
-  const oldestSessionLastSeenAt = sessions.reduce<string | undefined>((oldest, session) => (!oldest || Date.parse(session.lastSeenAt) < Date.parse(oldest) ? session.lastSeenAt : oldest), undefined);
-  const newestSessionLastSeenAt = sessions.reduce<string | undefined>((newest, session) => (!newest || Date.parse(session.lastSeenAt) > Date.parse(newest) ? session.lastSeenAt : newest), undefined);
-  const newestEmailCreatedAt = emails.reduce<string | undefined>((newest, email) => (!newest || Date.parse(email.createdAt) > Date.parse(newest) ? email.createdAt : newest), undefined);
-  const queuedJobCount = jobOperations?.totals.byStatus.queued ?? jobs.filter((job) => job.status === "queued").length;
-  const runningJobCount = jobOperations?.totals.byStatus.running ?? jobs.filter((job) => job.status === "running").length;
-  const failedJobCount = jobOperations?.totals.byStatus.failed ?? jobs.filter((job) => job.status === "failed").length;
-  const cancelledJobCount = jobOperations?.totals.byStatus.cancelled ?? jobs.filter((job) => job.status === "cancelled").length;
-  const retryableJobCount = jobOperations?.totals.retryableCount ?? jobs.filter((job) => (job.status === "failed" || job.status === "cancelled") && job.attempts < job.maxAttempts).length;
-  const newestJobUpdatedAt = jobOperations?.throughput.newestCompletedAt ?? jobs.reduce<string | undefined>((newest, job) => (!newest || Date.parse(job.updatedAt) > Date.parse(newest) ? job.updatedAt : newest), undefined);
-  const jobLedgerSummary = !jobOperations
-    ? jobs.length === 0 ? "no recent jobs" : `${formatNumber(jobs.length)} recent jobs`
-    : jobOperations.totals.totalCount === 0 ? "no recent jobs" : jobOperations.actionRequired ? "action required" : "healthy";
-  const matchedScimMappingCount = scimMappings.filter((mapping) => mapping.group).length;
-  const scimMappedMemberCount = scimMappings.reduce((total, mapping) => total + (mapping.group?.memberUserIds.length ?? 0), 0);
-  const organizationAdminCount = organizationMembers.filter((member) => member.role === "owner" || member.role === "admin").length;
-  const organizationCurrentUser = organizationMembers.find((member) => member.userId === props.currentUserId);
   const oidcRequiredConfiguredCount = authOperations
     ? [
         authOperations.runtime.oidc.issuerConfigured,
@@ -89,10 +72,8 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
   const primaryRulesCapabilityEvidenceCount = systemOperations?.systems
     .find((system) => system.id === systemOperations.productionReadiness.primarySystemId)
     ?.productionCapability.capabilities.reduce((total, capability) => total + capability.evidenceCount, 0) ?? 0;
-  const retryableAiToolCallIds = new Set(aiOperations?.risk.failedToolRetryPolicy?.recentRetryable.map((call) => call.id) ?? []);
   const systemsNeedingProductionDepth =
     systemOperations?.systems.filter((system) => systemOperations.productionReadiness.systemsNeedingProductionDepth.includes(system.id)) ?? [];
-  const systemsWithProductionGaps = systemOperations?.systems.filter((system) => system.productionGaps.length > 0) ?? [];
   const productionGapTotal = systemOperations?.productionGapCounts.reduce((total, gap) => total + gap.count, 0) ?? 0;
   const promotionBlockerTotal = systemOperations?.promotionBlockers.reduce((total, system) => total + system.blockerCount, 0) ?? 0;
   const criticalPromotionBlockerTotal = systemOperations?.promotionBlockers.reduce((total, system) => total + system.criticalBlockerCount, 0) ?? 0;
@@ -104,7 +85,7 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
   const [area, setArea] = useState<AdminArea>("health");
   const panelRef = useRef<HTMLDivElement>(null);
   const [scimRole, setScimRole] = useState<ScimAssignableRole>("player");
-  const [scimMatchType, setScimMatchType] = useState<"groupDisplayName" | "groupExternalId" | "groupId">("groupDisplayName");
+  const [scimMatchType, setScimMatchType] = useState<ScimMatchType>("groupDisplayName");
   const [scimGroupValue, setScimGroupValue] = useState("");
   const [organizationMemberEmail, setOrganizationMemberEmail] = useState("");
   const [organizationMemberRole, setOrganizationMemberRole] = useState<Exclude<OrganizationMemberRole, "owner">>("member");
@@ -134,6 +115,8 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
   const workspaceEpochRef = useRef(0);
   const workspaceControllersRef = useRef<Set<AbortController>>(new Set());
   const selectedScimCampaignId = scimCampaignId || defaultScimCampaignId;
+  const mappingInput = adminMappingInput(selectedScimCampaignId, scimRole, scimMatchType, scimGroupValue);
+  const memberInput = adminMemberInput(organizationMemberEmail, organizationMemberRole);
 
   useEffect(() => {
     workspaceEpochRef.current += 1;
@@ -197,29 +180,17 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
   }
 
   async function submitOrganizationMember() {
-    const email = organizationMemberEmail.trim();
-    if (!email) return;
-    const role = organizationMemberRole;
+    if (!memberInput) return;
+    const { email, role } = memberInput;
     await runAdminWorkspaceRequest(
-      () => props.onAddOrganizationMember({ email, role }),
+      () => props.onAddOrganizationMember(memberInput),
       () => {
         setOrganizationMemberEmail((current) => current.trim() === email ? "" : current);
         setOrganizationMemberStatus(`Organization member ${email} saved as ${role}`);
       }
     );
   }
-  const healthChecks: AdminCheck[] = [
-    { label: "Sign-in", area: "people", loaded: Boolean(authOperations), codes: authOperations?.actionReasons ?? [], summary: `${formatNumber(authOperations?.users.activeUserCount)} active accounts` },
-    { label: "Campaign data", area: "storage", loaded: Boolean(storageOperations), codes: storageOperations?.actionReasons ?? [], summary: `${formatNumber(storageOperations?.records?.total)} records, backed up` },
-    { label: "Background work", area: "work", loaded: Boolean(jobOperations), codes: jobOperations?.actionReasons ?? [], summary: jobOperations?.totals.totalCount ? `${formatNumber(jobOperations.totals.totalCount)} jobs, none stuck` : "Nothing waiting" },
-    { label: "File storage", area: "storage", loaded: Boolean(assetStorage), codes: assetStorage?.operations.actionReasons ?? [], summary: `${formatNumber(assetStorage?.assetCount)} files` },
-    { label: "Uploaded files", area: "storage", loaded: Boolean(assetIntegrity), codes: assetIntegrity?.actionReasons ?? [], summary: `${formatNumber(assetIntegrity?.verified)} checked and intact` },
-    { label: "Scenes", area: "content", loaded: Boolean(renderingOperations), codes: renderingOperations?.actionReasons ?? [], summary: `${formatNumber(renderingOperations?.totals.sceneCount)} scenes checked` },
-    { label: "Rules systems", area: "content", loaded: Boolean(systemOperations), codes: systemOperations && (systemOperations.productionReadiness.actionRequired || productionGapTotal > 0) ? ["system_content_issues"] : [], summary: "All content loaded" },
-    { label: "AI", area: "ai", loaded: Boolean(aiOperations), codes: aiOperations?.actionReasons ?? [], summary: aiOperations?.totals.threadCount ? `${formatNumber(aiOperations.totals.threadCount)} chats` : "No chats yet" },
-    { label: "Plugins", area: "plugins", loaded: Boolean(pluginOperations), codes: pluginOperations?.actionReasons ?? [], summary: `${formatNumber(pluginOperations?.totals.packageCount)} available` },
-    { label: "Activity log", area: "log", loaded: Boolean(props.admin), codes: props.admin?.audit.summary.actionReasons ?? [], summary: `${formatNumber(props.admin?.audit.count)} recent entries` }
-  ];
+  const healthChecks = adminHealthChecks(props.admin, productionGapTotal);
 
   useEffect(() => {
     if (!scimCampaignId && defaultScimCampaignId) setScimCampaignId(defaultScimCampaignId);
@@ -578,7 +549,7 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
             </label>
           </div>
           <p className="admin-status">{organizationMemberStatus}</p>
-          <button className="ghost-button wide" type="submit" disabled={!organizationMemberEmail.trim()}>
+          <button className="ghost-button wide" type="submit" disabled={!memberInput}>
             <UserPlus size={14} /> Add organization member
           </button>
         </form>
@@ -1054,11 +1025,8 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
           className="operator-item admin-item admin-form"
           onSubmit={(event) => {
             event.preventDefault();
-            const groupValue = scimGroupValue.trim();
-            if (!selectedScimCampaignId || !groupValue) return;
-            const input: AdminScimGroupRoleMappingInput = { campaignId: selectedScimCampaignId, role: scimRole };
-            input[scimMatchType] = groupValue;
-            props.onCreateScimMapping(input).then(() => setScimGroupValue("")).catch(console.error);
+            if (!mappingInput) return;
+            props.onCreateScimMapping(mappingInput).then(() => setScimGroupValue("")).catch(console.error);
           }}
         >
           <div className="operator-row">
@@ -1085,7 +1053,7 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
             </label>
             <label>
               <span>Match</span>
-              <select aria-label="SCIM group match" value={scimMatchType} onChange={(event) => setScimMatchType(event.target.value as "groupDisplayName" | "groupExternalId" | "groupId")}>
+              <select aria-label="SCIM group match" value={scimMatchType} onChange={(event) => setScimMatchType(event.target.value as ScimMatchType)}>
                 <option value="groupDisplayName">Display name</option>
                 <option value="groupExternalId">External id</option>
                 <option value="groupId">Group id</option>
@@ -1096,7 +1064,7 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
               <input aria-label="SCIM group identifier" value={scimGroupValue} placeholder={scimMatchType === "groupId" ? "scimg_..." : "External group name"} onChange={(event) => setScimGroupValue(event.target.value)} />
             </label>
           </div>
-          <button className="ghost-button wide" type="submit" disabled={!selectedScimCampaignId || !scimGroupValue.trim()}>
+          <button className="ghost-button wide" type="submit" disabled={!mappingInput}>
             <UserPlus size={14} /> Add mapping
           </button>
         </form>
@@ -2652,21 +2620,12 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
                 <strong>{thread.status ?? "running"} - {thread.provider} - {formatDuration(thread.durationMs)}</strong>
               </div>
             ))}
-            {aiOperations.recentToolCalls.slice(0, 5).map((toolCall) => {
-              const retryable = retryableAiToolCallIds.has(toolCall.id);
-              const errorCode = toolCall.error;
-              return (
-                <div className="operator-row tool-call-row" key={toolCall.id}>
-                  <span>{toolCall.toolName}</span>
-                  <strong>{toolCall.status}{errorCode ? ` - ${errorCode}` : ""} - {toolCall.campaignName ?? "unknown"}</strong>
-                  {retryable && (
-                    <button className="ghost-button" title="Replay retryable failed AI tool call" onClick={() => props.onRetryAiToolCall(toolCall.id, toolCall.toolName).catch(console.error)}>
-                      <RefreshCw size={14} /> Retry tool
-                    </button>
-                  )}
-                </div>
-              );
-            })}
+            {aiOperations.recentToolCalls.slice(0, 5).map((toolCall) => (
+              <div className="operator-row tool-call-row" key={toolCall.id}>
+                <span>{toolCall.toolName}</span>
+                <strong>{toolCall.status}{toolCall.error ? ` - ${toolCall.error}` : ""} - {toolCall.campaignName ?? "unknown"}</strong>
+              </div>
+            ))}
           </>
         )}
       </section>

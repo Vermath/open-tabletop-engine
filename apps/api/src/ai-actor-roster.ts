@@ -3,7 +3,7 @@ import type { AiToolContext } from "@open-tabletop/ai-core";
 import {
   type Actor, createTimestamped, type Item, type MapAsset, type ProposalChange, type Token, type TokenLayer,
 } from "@open-tabletop/core";
-import { DND_5E_SRD_SYSTEM_ID, dnd5eSrdEncounterThreats, dnd5eSrdMonsterActorData } from "@open-tabletop/system-sdk";
+import { DND_5E_SRD_SYSTEM_ID, dnd5eSrdEncounterThreat, dnd5eSrdMonsterActorData } from "@open-tabletop/system-sdk";
 import { codexAuthRequiredPayload } from "./ai-providers.js";
 import { agentTokenDimensionFromRecord, rosterFallbackTokenCenter, tokenCoordinatesFromGridCenter } from "./ai-scene-drafts.js";
 import { mapReadingForScene, sourceImageUrlForInternalAgent } from "./ai-tool-context.js";
@@ -145,7 +145,7 @@ export async function draftActorTokenRosterChanges(context: AiToolContext, reque
       items = createTemplateItems(context.campaignId, actor, template);
     } else if (threatId) {
       if (systemId !== DND_5E_SRD_SYSTEM_ID) return toolError("invalid_tool_input", { message: "threatId roster actors require dnd-5e-srd." });
-      const threat = dnd5eSrdEncounterThreats().find((item) => item.id === threatId);
+      const threat = dnd5eSrdEncounterThreat(threatId);
       if (!threat) return toolError("not_found", { entity: "encounter_threat", id: threatId });
       const data = dnd5eSrdMonsterActorData(threat.id);
       if (!data) return toolError("not_found", { entity: "monster_stat_block", id: threatId });

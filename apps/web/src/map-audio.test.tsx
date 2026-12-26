@@ -22,6 +22,24 @@ const scene: Scene = { ...createBlankCanvasDemoSnapshot(at).scenes[0]!, active: 
 afterEach(() => vi.unstubAllGlobals());
 
 describe("local map audio", () => {
+  it("skips disabled lookups and uses the first playing, audible map track", () => {
+    const read = vi.fn(() => mapLayerUrl);
+    const seat = { store: createVisionReconciliation(), userId: view.userId, sceneId: view.sceneId, vision: view };
+    const tracks = [
+      { ...marker, playing: false, updatedAt: "stopped" },
+      { ...marker, volume: 0, updatedAt: "silent" },
+      { ...marker, get url() { return read(); } },
+      { ...marker, updatedAt: "another" },
+    ];
+    function Probe({ enabled }: { enabled: boolean }) {
+      return <span>{useAudibleMap(seat, tracks, enabled)?.trackUpdatedAt}</span>;
+    }
+    expect(renderToStaticMarkup(<Probe enabled={false} />)).toBe("<span></span>");
+    expect(read).not.toHaveBeenCalled();
+    expect(renderToStaticMarkup(<Probe enabled />)).toContain(at);
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
   it("can only expand an audible layer for the signed-in seat, current floor and exact active cue revision", () => {
     const store = createVisionReconciliation();
     const seat: AudioSeat = { store, userId: view.userId, sceneId: view.sceneId, vision: view };

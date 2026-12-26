@@ -9,12 +9,16 @@ COPY apps ./apps
 COPY packages ./packages
 COPY plugins ./plugins
 COPY infra/docker/api.Dockerfile ./infra/docker/api.Dockerfile
+COPY infra/docker/stage-api.mjs ./infra/docker/stage-api.mjs
 RUN pnpm install --frozen-lockfile
 
 FROM deps AS build
 ARG VITE_API_URL=
 ENV VITE_API_URL=$VITE_API_URL
-RUN pnpm turbo run build --filter=@open-tabletop/web...
+# Vite preserves modes on public files. A private checkout can otherwise
+# leave the manifest and icons unreadable to nginx's unprivileged workers.
+RUN pnpm turbo run build --filter=@open-tabletop/web... \
+ && chmod -R a+rX apps/web/dist
 
 FROM nginx:1.29-alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de
 COPY infra/docker/nginx.conf /etc/nginx/templates/default.conf.otte

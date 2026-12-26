@@ -6,7 +6,7 @@ import { readDndRowMechanics, type DndRowMechanics } from "./dnd-homebrew-abilit
 import { dndCustomContentKinds as DND_CUSTOM_CONTENT_KINDS } from "@open-tabletop/api-contracts/domain-types";
 import type { CompendiumCatalogEntry, ContentImportLicense } from "@open-tabletop/api-contracts";
 
-import { DND_5E_SRD_SYSTEM_ID, DND_5E_SRD_VERSION } from "./index.js";
+import { DND_5E_SRD_SYSTEM_ID, DND_5E_SRD_VERSION } from "./dnd-static-content.js";
 
 export { DND_CUSTOM_CONTENT_KINDS };
 
@@ -151,7 +151,7 @@ function validateKindData(
     case "species":
       return validateSpecies(data, errors, warnings);
     case "background":
-      return validateBackground(data, errors, warnings);
+      return validateBackground(data, errors);
     case "class":
       return validateClass(data, errors, warnings);
     case "subclass":
@@ -405,7 +405,7 @@ function validateSpecies(data: Record<string, unknown>, errors: DndCustomContent
   };
 }
 
-function validateBackground(data: Record<string, unknown>, errors: DndCustomContentIssue[], warnings: DndCustomContentIssue[]): Record<string, unknown> {
+function validateBackground(data: Record<string, unknown>, errors: DndCustomContentIssue[]): Record<string, unknown> {
   const description = boundedText(data.description, "data.description", 8_000, errors);
   const abilityScoreOptions = enumList(data.abilityScoreOptions, "data.abilityScoreOptions", allowedAbilities, 3, errors);
   if (abilityScoreOptions.length !== 3) errors.push({ path: "data.abilityScoreOptions", code: "exact_count", message: "A D&D 5.5e background must offer exactly three ability scores." });

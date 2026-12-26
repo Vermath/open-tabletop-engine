@@ -165,7 +165,7 @@ export function sessionWorldId(store: StateStore, session: CampaignSession | und
   return session.sceneIds.map((sceneId) => store.state.scenes.find((scene) => scene.id === sceneId && scene.campaignId === session.campaignId)?.worldId).find((worldId): worldId is string => Boolean(worldId));
 }
 
-export function sessionRecapMemoryCandidates(campaignId: string, userId: string, proposalId: string, session: CampaignSession | undefined, recap: StructuredSessionRecap): AiMemoryFact[] {
+export function sessionRecapMemoryCandidates(campaignId: string, _userId: string, proposalId: string, session: CampaignSession | undefined, recap: StructuredSessionRecap): AiMemoryFact[] {
   const source: AiMemoryFactSource = { type: "session_recap", id: session?.id ?? proposalId, label: session ? `Session ${session.number}: ${session.title}` : "Campaign recap" };
   const candidates: AiMemoryFact[] = [];
   const add = (type: AiMemoryFactType, text: string, visibility: Visibility, subject?: string, confidence?: number) => {

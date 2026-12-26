@@ -1,4 +1,4 @@
-import type { Proposal } from "@open-tabletop/core";
+import { aiMemoryFactStatus, type AiMemoryFact, type Proposal } from "@open-tabletop/core";
 import { useRef, useState, type RefObject } from "react";
 import type { AiSignIn } from "./ai-sign-in.js";
 import { apiPost, type EncounterPlanInfo, type Snapshot } from "./api.js";
@@ -37,6 +37,7 @@ export interface AiStudioRun {
   title: string;
   startedAt: number;
   finishedAt?: number;
+  autoApprove: boolean;
   status: "running" | "waiting" | "done" | "failed" | "stopped";
   steps: AiStudioStep[];
   error?: string;
@@ -55,8 +56,10 @@ export interface AiEncounterRequest {
   withArt: boolean;
 }
 
+type StudioRequest = WorkspaceBoundRequest & { autoApprove: boolean };
+
 interface JobTools {
-  request: WorkspaceBoundRequest;
+  request: StudioRequest;
   isCurrent(): boolean;
   step(id: string, state: AiStudioStepState, detail?: string): void;
   update(patch: Partial<Pick<AiStudioRun, "encounter" | "title" | "error">>): void;
@@ -64,6 +67,8 @@ interface JobTools {
 }
 
 interface Job {
+  /** Retry only the original work, with at most the approval granted when it began. */
+  autoApprove?: boolean;
   task: AiStudioTask;
   title: string;
   steps: Array<Pick<AiStudioStep, "id" | "label">>;
@@ -90,7 +95,7 @@ interface EncounterDraft {
     rehearsal?: { simulation: EncounterTrial }; monstersBefore?: Array<{ id: string; count: number }>;
   };
   plan?: EncounterPlanInfo;
-  memory?: { id: string; approvedByUserId?: string; updatedAt: string };
+  memory?: AiMemoryFact;
 }
 
 interface ArtResult { proposalId?: string; proposalStatus?: Proposal["status"]; sceneId?: string }
@@ -113,9 +118,9 @@ const runsKept = 8;
 const recentRuns = (runs: AiStudioRun[]) => runs.filter((run, index) => index < runsKept || run.status === "running" || run.status === "waiting");
 
 /** Keeps what was already made and paid for, so trying again after a failed refresh only refreshes. */
-function once<T>(make: (request: WorkspaceBoundRequest) => Promise<T>) {
+function once<T>(make: (request: StudioRequest) => Promise<T>) {
   let made: { result: T } | undefined;
-  return async (request: WorkspaceBoundRequest) => (made ??= { result: await make(request) }).result;
+  return async (request: StudioRequest) => (made ??= { result: await make(request) }).result;
 }
 const mapArt = { size: "1536x1024", quality: "low", outputFormat: "png" };
 const tokenArt = { size: "1024x1024", quality: "low", outputFormat: "png" };
@@ -156,19 +161,21 @@ export function useAiStudio(context: AiStudioContext) {
     if (locks.current.has(job.task)) return;
     locks.current.add(job.task);
     const { begin, finish, isCurrent } = latest.current;
+    job.autoApprove ??= latest.current.autoApprove;
+    const autoApprove = job.autoApprove && latest.current.autoApprove;
     const request = begin();
     jobs.current.set(id, job);
     controllers.current.set(id, request.controller);
     setRuns((current) => {
       const before = current.find((run) => run.id === id);
       const run: AiStudioRun = {
-        proposalIds: [], memoryIds: [], title: job.title, ...before, id, task: job.task, status: "running", startedAt: Date.now(), finishedAt: undefined, error: undefined,
+        proposalIds: [], memoryIds: [], title: job.title, ...before, id, task: job.task, autoApprove, status: "running", startedAt: Date.now(), finishedAt: undefined, error: undefined,
         steps: job.steps.map((step) => before?.steps.find((item) => item.id === step.id && item.state === "done") ?? { ...step, state: "waiting" }),
       };
       return recentRuns([run, ...current.filter((item) => item.id !== id)]);
     });
     const tools: JobTools = {
-      request,
+      request: { ...request, autoApprove },
       isCurrent: () => isCurrent(request),
       step: (stepId, state, detail) => change(id, (run) => ({ ...run, steps: run.steps.map((step) => step.id === stepId ? { ...step, state, detail } : step) })),
       update: (patch) => change(id, (run) => ({ ...run, ...patch })),
@@ -227,9 +234,9 @@ export function useAiStudio(context: AiStudioContext) {
     setDraft(emptyDraft);
   }
 
-  const post = <T,>(request: WorkspaceBoundRequest, action: string, body: Record<string, unknown>) => apiPost<T>(`/api/v1/campaigns/${request.campaignId}/ai/${action}`, {
+  const post = <T,>(request: StudioRequest, action: string, body: Record<string, unknown>) => apiPost<T>(`/api/v1/campaigns/${request.campaignId}/ai/${action}`, {
     ...body,
-    approvalMode: body.approvalMode ?? (latest.current.autoApprove ? "auto" : "manual"),
+    approvalMode: body.approvalMode ?? (request.autoApprove && latest.current.autoApprove ? "auto" : "manual"),
     // An earlier step of the same job may have moved the campaign on.
     expectedUpdatedAt: latest.current.snapshotRef.current.campaigns.find((campaign) => campaign.id === request.campaignId)?.updatedAt ?? request.campaignUpdatedAt,
   }, { signal: request.controller.signal, idempotencyKey: `ai-${action}:${browserUuid()}` });
@@ -237,7 +244,9 @@ export function useAiStudio(context: AiStudioContext) {
   function draftEncounter(input: AiEncounterRequest) {
     let drafted: EncounterDraft | undefined;
     let painted = !input.withMap;
+    let needsAssembly = input.withMap || input.withArt;
     const portraits = new Map<string, string>();
+    const separateArt = new Set<string>();
     return start({
       task: "encounter",
       title: t("Encounter"),
@@ -247,7 +256,7 @@ export function useAiStudio(context: AiStudioContext) {
         ...(input.withArt ? [{ id: "art", label: t("Painting the monsters") }] : []),
       ],
       async work({ request, isCurrent, step, update, addResults }) {
-        const { autoApprove } = latest.current;
+        const { autoApprove } = request;
         if (!drafted) {
           step("design", "active");
           drafted = await post<EncounterDraft>(request, "encounter-design", {
@@ -269,7 +278,13 @@ export function useAiStudio(context: AiStudioContext) {
           addResults({ proposalId: drafted.proposal.id, memoryId: drafted.memory?.id });
         }
         const { proposal, scene, design } = drafted;
-        const status = () => latest.current.snapshotRef.current.proposals.find((item) => item.id === proposal.id)?.status;
+        const status = (id = proposal.id) => latest.current.snapshotRef.current.proposals.find((item) => item.id === id)?.status;
+        const saveArt = (art: ArtResult) => {
+          // If another GM already approved the draft, its art arrives as
+          // separate proposals. Remember only the results of this job.
+          if (art.proposalId && art.proposalId !== proposal.id) separateArt.add(art.proposalId);
+          addResults(art);
+        };
         const failures: unknown[] = [];
         if (input.withArt && !portraits.size) step("art", "done");
         if (!painted || portraits.size) {
@@ -279,14 +294,14 @@ export function useAiStudio(context: AiStudioContext) {
           const approvalMode = status() === "applied" ? undefined : "manual";
           const paintMap = async () => {
             step("map", "active");
-            addResults(await post<ArtResult>(request, "generate-map-asset", { ...mapArt, approvalMode, prompt: design.mapPrompt, name: t("{0} map", scene.name).slice(0, 160), proposalId: proposal.id }));
+            saveArt(await post<ArtResult>(request, "generate-map-asset", { ...mapArt, approvalMode, prompt: design.mapPrompt, name: t("{0} map", scene.name).slice(0, 160), proposalId: proposal.id }));
             painted = true;
             step("map", "done");
           };
           const kinds = design.monsters.length;
           const progress = () => step("art", portraits.size ? "active" : "done", kinds > 1 ? t("{0} of {1}", kinds - portraits.size, kinds) : undefined);
           const paintMonster = async (threatId: string, name: string) => {
-            addResults(await post<ArtResult>(request, "generate-token-asset", { ...tokenArt, approvalMode, name: t("{0} token", name).slice(0, 160), proposalId: proposal.id, threatId }));
+            saveArt(await post<ArtResult>(request, "generate-token-asset", { ...tokenArt, approvalMode, name: t("{0} token", name).slice(0, 160), proposalId: proposal.id, threatId }));
             portraits.delete(threatId);
             progress();
           };
@@ -297,28 +312,43 @@ export function useAiStudio(context: AiStudioContext) {
             ...[...portraits].map(([threatId, name]) => paintMonster(threatId, name).catch(failed("art"))),
           ]);
           if (portraits.size) step("art", "failed");
-          await latest.current.reload(request.campaignId);
-          // The encounter is ready even without some of its art, so automatic mode still delivers it.
-          await applyIfAutomatic(request, proposal.id);
-          if (autoApprove && isCurrent()) await keepMemory(request, drafted.memory);
         }
+        // Refresh and finish even on a retry where all the artwork is already paid for.
         await latest.current.reload(request.campaignId);
+        if (needsAssembly && autoApprove && latest.current.autoApprove && isCurrent()) {
+          // The encounter is usable even without some of its art. Its plot hook
+          // can only become canon once the encounter is actually on the table.
+          await applyDraft(proposal.id);
+          const mayFinish = () => isCurrent() && latest.current.autoApprove && status() === "applied";
+          for (const id of separateArt) {
+            if (!mayFinish()) break;
+            await applyDraft(id);
+          }
+          if (mayFinish()) await keepMemory(request, drafted.memory);
+          needsAssembly = false;
+          if (isCurrent()) await latest.current.reload(request.campaignId);
+        }
         // Trying again paints only what is missing.
         if (failures.length) throw failures[0];
-        return status() === "applied" ? t("{0} is ready on its own scene", drafted.encounter.name) : t("{0} is ready to review", drafted.encounter.name);
+        if ([proposal.id, ...separateArt].some((id) => status(id) === "pending" || status(id) === "approved")) {
+          return t("{0} is ready to review", drafted.encounter.name);
+        }
+        if (status() === "applied") return t("{0} is ready on its own scene", drafted.encounter.name);
+        return status() === "reverted" ? t("Undone") : t("Discarded");
       },
     });
   }
 
-  async function applyIfAutomatic(request: WorkspaceBoundRequest, proposalId: string) {
-    if (!latest.current.autoApprove || !latest.current.isCurrent(request)) return;
+  async function applyDraft(proposalId: string) {
     const proposal = latest.current.snapshotRef.current.proposals.find((item) => item.id === proposalId);
     if (proposal?.status === "pending" || proposal?.status === "approved") await latest.current.approveAndApply(proposal).catch(() => undefined);
   }
 
-  /** The map route applies the draft but knows nothing of the plot hook that came with it. A failure leaves it in Memory to review. */
+  /** Only the plot hook created with this encounter is eligible. A failure leaves it in Memory. */
   async function keepMemory(request: WorkspaceBoundRequest, memory: EncounterDraft["memory"]) {
-    if (!memory || memory.approvedByUserId) return;
+    if (!memory || aiMemoryFactStatus(memory) !== "candidate") return;
+    const current = latest.current.snapshotRef.current.memory.find((fact) => fact.id === memory.id);
+    if (current && aiMemoryFactStatus(current) !== "candidate") return;
     await apiPost(`/api/v1/ai/memory/${memory.id}/approve`, { expectedUpdatedAt: memory.updatedAt }, {
       signal: request.controller.signal, idempotencyKey: `ai-memory-approve:${memory.id}`,
     }).catch(() => undefined);
@@ -390,7 +420,7 @@ export function useAiStudio(context: AiStudioContext) {
   }
 
   function extractMemory(sourceText: string) {
-    const read = once((request) => post<{ memory: { id: string; approvedByUserId?: string } }>(request, "memory/extract", { sourceText: sourceText.trim() || undefined }));
+    const read = once((request) => post<{ memory: AiMemoryFact }>(request, "memory/extract", { sourceText: sourceText.trim() || undefined }));
     return start({
       task: "memory",
       title: t("Campaign memory"),
@@ -400,7 +430,7 @@ export function useAiStudio(context: AiStudioContext) {
         const { memory } = await read(request);
         addResults({ memoryId: memory.id });
         await latest.current.reload(request.campaignId);
-        return memory.approvedByUserId ? t("Saved to campaign memory") : t("A new memory is ready to review");
+        return aiMemoryFactStatus(memory) === "approved" ? t("Saved to campaign memory") : t("A new memory is ready to review");
       },
     });
   }

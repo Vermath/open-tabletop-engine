@@ -112,6 +112,7 @@ interface BoardCanvasLayerOptions {
   imageRef: RefObject<HTMLImageElement | null>;
   /** Changes when the map image changes, so the layer redraws once it has loaded. */
   imageKey: string | undefined;
+  /** SceneCanvas shares the same stable light array with the DOM and vision layers. */
   scene: Pick<Scene, "width" | "height" | "lights">;
   boardWidth: number;
   boardHeight: number;
@@ -191,8 +192,6 @@ export function useBoardCanvasLayers(options: BoardCanvasLayerOptions): { mapCan
   const pinnedImage = useRef<BoardBitmap | null>(null);
   const latest = useRef(options);
   latest.current = options;
-  // The scene object is replaced on every change (a token move included), so compare the lights by value.
-  const lightsKey = JSON.stringify(options.scene.lights);
 
   const draw = useCallback(function update(reason: WindowUpdate = "redraw") {
     const { viewportRef, boardRef, imageRef, scene } = latest.current;
@@ -262,7 +261,7 @@ export function useBoardCanvasLayers(options: BoardCanvasLayerOptions): { mapCan
 
   useLayoutEffect(() => {
     if (options.enabled) draw();
-  }, [draw, lightsKey, options.enabled, options.imageKey, options.scene.height, options.scene.width]);
+  }, [draw, options.scene.lights, options.enabled, options.imageKey, options.scene.height, options.scene.width]);
 
   useLayoutEffect(() => {
     if (options.enabled) draw("resize");
@@ -290,7 +289,7 @@ export function useBoardCanvasLayers(options: BoardCanvasLayerOptions): { mapCan
     };
   }, [draw, options.enabled, options.viewportRef]);
 
-  const animatedLights = useAnimatedBoardLights(options, lightsKey);
+  const animatedLights = useAnimatedBoardLights(options);
   if (!options.enabled) return { mapCanvas: null };
   return { mapCanvas: <><canvas ref={canvasRef} className="board-map-canvas" aria-hidden="true" />{animatedLights}</> };
 }
@@ -302,7 +301,7 @@ export function animatedLightAmount(animation: LightSource["animation"], time: n
   return 0;
 }
 
-function useAnimatedBoardLights(options: BoardCanvasLayerOptions, lightsKey: string): ReactNode {
+function useAnimatedBoardLights(options: BoardCanvasLayerOptions): ReactNode {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const latest = useRef(options);
   latest.current = options;
@@ -383,6 +382,6 @@ function useAnimatedBoardLights(options: BoardCanvasLayerOptions, lightsKey: str
       resize.disconnect();
       viewport.removeEventListener("scroll", onScroll);
     };
-  }, [enabled, lightsKey, options.scene.width, options.scene.height]);
+  }, [enabled, options.scene.lights, options.scene.width, options.scene.height]);
   return enabled ? <canvas ref={canvasRef} className="board-light-animation" aria-hidden="true" hidden /> : null;
 }

@@ -4,11 +4,12 @@ import {
 } from "@open-tabletop/core";
 import type { RulesActionResolutionResult } from "@open-tabletop/system-sdk";
 import { syncCombatDefeatedFromActorIds, syncDnd5eSrdResolvedConditionToCombat } from "./combat-actor-sync.js";
+import { combatRecordLookup } from "./combat-lookups.js";
 import { isRecord, normalizeNonEmptyString } from "./route-input.js";
 import { cloneRecord, hashStableJson, stableJson } from "./stable-json.js";
 import { appendServerAuditLog } from "./server-audit.js";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
-import { campaignActorsInOrder } from "./system-actor-access.js";
+import { campaignActorsById } from "./system-actor-access.js";
 import type { StateStore } from "./store.js";
 import type { FairActionRollResult } from "./prepared-actor-roll.js";
 
@@ -140,48 +141,42 @@ export function applyPendingCombatAction(store: StateStore, userId: string, comb
     return { error: "Equipment no longer matches the review. Reject this request and review the action again.", conflict: true };
   }
   const actorIds = new Set(action.actorUpdates.map((update) => update.actorId));
-  const missingActorId = [...actorIds].find((actorId) => !store.state.actors.some((actor) => actor.id === actorId && actor.campaignId === combat.campaignId));
+  const actors = campaignActorsById(store.state.actors, combat.campaignId, actorIds);
+  const missingActorId = [...actorIds].find((actorId) => !actors.has(actorId));
   if (missingActorId) return { error: `Actor update target not found: ${missingActorId}` };
-  const missingItemId = (action.itemUpdates ?? []).find((update) => !store.state.items.some((item) => item.id === update.itemId && item.campaignId === combat.campaignId))?.itemId;
+  const itemUpdates = action.itemUpdates ?? [];
+  const itemFor = combatRecordLookup(store.state.items, itemUpdates.length, (row) => row.campaignId === combat.campaignId);
+  const items = itemUpdates.map((update) => ({ update, item: itemFor(update.itemId) }));
+  const missingItemId = items.find(({ item }) => !item)?.update.itemId;
   if (missingItemId) return { error: `Item update target not found: ${missingItemId}` };
   const staleActorUpdate = action.actorUpdates.find((update) => {
-    const actor = store.state.actors.find((candidate) => candidate.id === update.actorId && candidate.campaignId === combat.campaignId);
+    const actor = actors.get(update.actorId);
     return actor && stableJson(actor.data) !== stableJson(update.before);
   });
   if (staleActorUpdate) return { error: `Actor changed after this combat action was proposed: ${staleActorUpdate.actorId}`, conflict: true };
-  const staleItemUpdate = (action.itemUpdates ?? []).find((update) => {
-    const item = store.state.items.find((candidate) => candidate.id === update.itemId && candidate.campaignId === combat.campaignId);
-    return item && stableJson(item.data) !== stableJson(update.before);
-  });
+  const staleItemUpdate = items.find(({ update, item }) => item && stableJson(item.data) !== stableJson(update.before))?.update;
   if (staleItemUpdate) return { error: `Item changed after this combat action was proposed: ${staleItemUpdate.itemId}`, conflict: true };
 
   const latestRootRevision =
     [
       combat.updatedAt,
       action.updatedAt,
-      ...action.actorUpdates.flatMap((update) => {
-        const actor = store.state.actors.find((candidate) => candidate.id === update.actorId && candidate.campaignId === combat.campaignId);
-        return actor ? [actor.updatedAt] : [];
-      }),
-      ...(action.itemUpdates ?? []).flatMap((update) => {
-        const item = store.state.items.find((candidate) => candidate.id === update.itemId && candidate.campaignId === combat.campaignId);
-        return item ? [item.updatedAt] : [];
-      }),
+      ...[...actors.values()].map((actor) => actor.updatedAt),
+      ...items.flatMap(({ item }) => item ? [item.updatedAt] : []),
     ]
       .sort()
       .at(-1) ?? nowIso();
   const updatedAt = nextRevisionTimestamp(latestRootRevision);
   for (const actorUpdate of action.actorUpdates) {
-    const actor = store.state.actors.find((item) => item.id === actorUpdate.actorId && item.campaignId === combat.campaignId);
+    const actor = actors.get(actorUpdate.actorId);
     if (actor) {
       actor.data = cloneRecord(actorUpdate.after);
       actor.updatedAt = updatedAt;
     }
   }
-  for (const itemUpdate of action.itemUpdates ?? []) {
-    const item = store.state.items.find((candidate) => candidate.id === itemUpdate.itemId && candidate.campaignId === combat.campaignId);
+  for (const { update, item } of items) {
     if (item) {
-      item.data = cloneRecord(itemUpdate.after);
+      item.data = cloneRecord(update.after);
       item.updatedAt = updatedAt;
     }
   }
@@ -200,7 +195,7 @@ export function applyPendingCombatAction(store: StateStore, userId: string, comb
   store.state.rolls.push(...rolls);
   store.state.chat.push(...chatMessages);
   appendServerAuditLog(store, userId, { campaignId: combat.campaignId, action: "combat.actionConfirmed", targetType: "combat", targetId: combat.id, after: { actionId: action.id, actorId: action.actorId, rollId: action.rollId, targetActorIds: action.targetActorIds, actorUpdateCount: action.actorUpdates.length, itemUpdateCount: action.itemUpdates?.length ?? 0, resultSummary: action.resultSummary } });
-  const updatedActors = campaignActorsInOrder(store.state.actors, combat.campaignId, actorIds);
+  const updatedActors = [...actorIds].map((id) => actors.get(id)).filter((actor): actor is Actor => actor !== undefined);
   return { combat, combatAction: action, updatedActors, rolls, chatMessages };
 }
 

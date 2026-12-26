@@ -9,6 +9,7 @@ import { secureArchiveIdentityForImport } from "./archive-operations.js";
 import { validateCampaignArchiveShape } from "./archive-validation.js";
 import { installationIsCurrent, pluginEventRecipients, pluginProposalDataProblem, pluginStorageChangeProblem } from "./plugin-installation-guards.js";
 import { loadPluginRegistry } from "./plugin-runtime.js";
+import { ensurePluginReview, pluginReviewForDisplay } from "./plugin-catalog.js";
 import { SqliteStateStore } from "./sqlite-store.js";
 import { MemoryStateStore, type StateStore } from "./store.js";
 
@@ -94,6 +95,25 @@ async function harness(store: StateStore = new TestStore()) {
 }
 
 describe("campaign plugin management", () => {
+  it("displays the first matching review without updating it or reusing approval after a package change", () => {
+    const store = new MemoryStateStore();
+    const plugin = loadPluginRegistry({ trustPolicy: { policy: "allow_unsigned" } }).find(pluginId)!;
+    const review = ensurePluginReview(store, plugin);
+    review.status = "approved";
+    review.registryUrl = "https://example.test/old";
+    const duplicate = { ...review, id: "duplicate", status: "rejected" as const };
+    store.state.pluginReviews = [{ ...review, reviewKey: "different" }, review, duplicate];
+    const first = pluginReviewForDisplay(store, plugin);
+    expect(first).toMatchObject({ id: review.id, status: "approved" });
+    expect(first.registryUrl).toBe(plugin.source.registryUrl);
+    expect(review.registryUrl).toBe("https://example.test/old");
+    store.state.pluginReviews.reverse();
+    expect(pluginReviewForDisplay(store, plugin).status).toBe("rejected");
+    const changed = { ...plugin, source: { ...plugin.source, checksum: "changed" } };
+    expect(pluginReviewForDisplay(store, changed).status).toBe("pending");
+    expect(store.state.pluginReviews).toHaveLength(3);
+  });
+
   it("requires a current account, explicit confirmation, permission for every live effect and exact review", async () => {
     const { app, store, get, post, input, put, propose, review, entry, grant, current, proposalAction } = await harness();
     try {

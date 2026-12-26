@@ -38,7 +38,7 @@ import {
   type RulesResolutionPendingSave,
   type SystemRestOptions,
   type SystemRestType
-} from "./index.js";
+} from "./system-rules.js";
 
 /**
  * These versions identify the SDK data contracts, independently of the SRD

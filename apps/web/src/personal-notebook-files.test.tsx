@@ -1,8 +1,12 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { CampaignMemberInfo } from "./api.js";
 import { NotebookFiles } from "./personal-notebook-files.js";
 import { sessionOnlyMarker, type Notebook } from "./personal-notebook-store.js";
+
+// Render with no offline shortcut and no dependence on the host's storage settings.
+beforeEach(() => { vi.stubGlobal("localStorage", { getItem: () => null }); });
+afterEach(() => { vi.unstubAllGlobals(); });
 
 const at = "2026-12-18T00:00:00.000Z";
 const seat: CampaignMemberInfo = {

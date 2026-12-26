@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Proposal } from "@open-tabletop/core";
 import type { Snapshot } from "./api.js";
-import { applyProposalChangesToSnapshot, proposalChangesExternalLore, proposalQueueAction, proposalReviewActionLabel, proposalReviewSteps, setProposalHidden, visibleAiAgentProposals } from "./proposal-review.js";
+import { AgentProposalDecisions, aiResultsForReview, applyProposalChangesToSnapshot, proposalApplicationState, proposalChangesExternalLore, proposalQueueAction, proposalReviewActionLabel, proposalReviewSteps, recordProposalDecision, setProposalHidden, visibleAiAgentProposals } from "./proposal-review.js";
 
 describe("proposal review helpers", () => {
   it("approves pending proposals before applying them", () => {
@@ -28,6 +28,68 @@ describe("proposal review helpers", () => {
     expect(proposalQueueAction({ status: "applied" })).toBe("revert");
     expect(proposalQueueAction({ status: "rejected" })).toBe("readonly");
     expect(proposalQueueAction({ status: "reverted" })).toBe("readonly");
+  });
+
+  it("keeps automatic work out of the manual queue only while it is running", () => {
+    const encounter = proposalFixture({ id: "encounter" });
+    const thread = proposalFixture({ id: "agent", sourceId: "thread" });
+    const plugin = proposalFixture({ id: "plugin", createdByType: "plugin", sourceId: "thread" });
+    const manual = proposalFixture({ id: "other", sourceId: "previous" });
+    const applied = proposalFixture({ id: "map", status: "applied", sourceId: "thread" });
+    const candidate = { id: "candidate", text: "Bridge", campaignId: "camp_demo", visibility: "gm_only" as const,
+      sourceIds: [], createdAt: encounter.createdAt, updatedAt: encounter.updatedAt };
+    const approved = { ...candidate, id: "approved", approvedAt: encounter.createdAt };
+    const snapshot = { proposals: [encounter, thread, plugin, manual, applied], memory: [candidate, approved] };
+    const run = { autoApprove: true, status: "running" as const, proposalIds: [encounter.id, applied.id], memoryIds: [candidate.id, approved.id] };
+    expect(aiResultsForReview(snapshot, [run], "thread")).toEqual({ proposals: [plugin, manual, applied], memory: [approved] });
+    for (const status of ["stopped", "failed", "done", "waiting"] as const) {
+      expect(aiResultsForReview(snapshot, [{ ...run, status }])).toEqual(snapshot);
+    }
+    expect(aiResultsForReview(snapshot, [{ ...run, autoApprove: false }])).toEqual(snapshot);
+  });
+
+  it("keeps a decision pending across new chats without hiding history or unrelated reviews", () => {
+    let pending: ReadonlySet<string> = new Set();
+    const decisions = new AgentProposalDecisions((ids) => { pending = ids; });
+    const draft = proposalFixture({ id: "draft" });
+    const other = proposalFixture({ id: "other" });
+    const visible = (proposal: Proposal) => aiResultsForReview({ proposals: [proposal, other], memory: [] }, [], undefined, pending).proposals;
+    const decision = decisions.begin(draft.id, () => true)!;
+    expect(decision.inChat()).toBe(true);
+    expect(visible(draft)).toEqual([other]);
+    decisions.resetChat();
+    expect(decision.inChat()).toBe(false);
+    expect(decision.inWorkspace()).toBe(true);
+    expect(decisions.begin(draft.id, () => true)).toBeUndefined();
+    expect(visible({ ...draft, status: "approved" })).toEqual([other]);
+    for (const status of ["applied", "rejected"] as const) {
+      const committed = { ...draft, status };
+      expect(visible(committed)).toEqual([committed, other]);
+      expect(visibleAiAgentProposals(visible(committed), [])).toEqual([other]);
+    }
+    decision.finish();
+    expect(pending.size).toBe(0);
+  });
+
+  it("silences late workspace results and permits a retry only after the old decision settles", () => {
+    let pending: ReadonlySet<string> = new Set();
+    const decisions = new AgentProposalDecisions((ids) => { pending = ids; });
+    const seat = new AbortController();
+    const first = decisions.begin("draft", () => !seat.signal.aborted)!;
+    seat.abort();
+    expect(first.inWorkspace()).toBe(false);
+    expect(first.inChat()).toBe(false);
+    expect(decisions.begin("other", () => false)).toBeUndefined();
+    const other = decisions.begin("other", () => true)!;
+    expect(decisions.begin("draft", () => true)).toBeUndefined();
+    first.finish();
+    expect([...pending]).toEqual(["other"]);
+    const retry = decisions.begin("draft", () => true)!;
+    expect(retry.inChat()).toBe(true);
+    expect([...pending]).toEqual(["other", "draft"]);
+    other.finish();
+    retry.finish();
+    expect(pending.size).toBe(0);
   });
 
   it("hides agent proposals as soon as an action starts", () => {
@@ -69,6 +131,83 @@ describe("proposal review helpers", () => {
     const visible = visibleAiAgentProposals([unrelatedUserProposal, pluginProposal], []);
 
     expect(visible.map((proposal) => proposal.id)).toEqual(["prop_plugin"]);
+  });
+
+  it("keeps the approved revision for an apply retry without applying changes to the board", () => {
+    const draft = proposalFixture({ changesJson: [{ entity: "scene", action: "update", id: "scene", data: { name: "Edited" } }] });
+    const snapshot = snapshotFixture({ proposals: [draft], scenes: [{ id: "scene", name: "Original" } as Snapshot["scenes"][number]] });
+    const approved = { ...draft, status: "approved" as const, updatedAt: "2026-05-24T03:00:01.000Z" };
+    const next = recordProposalDecision(snapshot, approved);
+    expect(next.proposals).toEqual([approved]);
+    expect(proposalReviewSteps(next.proposals[0]!)).toEqual(["apply"]);
+    expect(next.scenes).toBe(snapshot.scenes);
+    expect(next.scenes[0]?.name).toBe("Original");
+    expect(snapshot.proposals[0]?.status).toBe("pending");
+    const rejected = { ...approved, status: "rejected" as const, updatedAt: "2026-05-24T03:00:02.000Z" };
+    const final = recordProposalDecision(next, rejected);
+    expect(final.proposals).toEqual([rejected]);
+    expect(final.scenes).toBe(snapshot.scenes);
+    expect(visibleAiAgentProposals(final.proposals, [])).toEqual([]);
+  });
+
+  it("ignores a late approval after a newer edit, removal or terminal decision", () => {
+    const approved = proposalFixture({ status: "approved" });
+    for (const proposals of [
+      [], [proposalFixture({ updatedAt: "2026-05-24T03:00:02.000Z" })], [proposalFixture({ campaignId: "other" })],
+      [proposalFixture({ status: "applied" })], [proposalFixture({ status: "reverted" })], [proposalFixture({ status: "rejected" })],
+    ]) {
+      const snapshot = snapshotFixture({ proposals });
+      expect(recordProposalDecision(snapshot, approved)).toBe(snapshot);
+    }
+  });
+
+  it("does not recreate a scene when a second GM undoes the proposal before the apply response arrives", () => {
+    const applied = proposalFixture({
+      status: "applied",
+      changesJson: [{ entity: "scene", action: "create", data: { id: "bridge", name: "Bridge" } }]
+    });
+    for (const current of [
+      { ...applied, status: "reverted" as const, updatedAt: "2026-05-24T03:00:01.000Z" },
+      { ...applied, status: "reverted" as const },
+      { ...applied, updatedAt: "2026-05-24T03:00:02.000Z" }
+    ]) {
+      const snapshot = snapshotFixture({ proposals: [current] });
+      expect(proposalApplicationState(snapshot, applied)).toBe(current.status === "reverted" ? "reverted" : "superseded");
+      expect(applyProposalChangesToSnapshot(snapshot, applied)).toBe(snapshot);
+    }
+  });
+
+  it("does not replay the same application over a later edit or deletion", () => {
+    const applied = proposalFixture({
+      status: "applied",
+      changesJson: [
+        { entity: "scene", action: "update", id: "bridge", data: { name: "Bridge" } },
+        { entity: "token", action: "create", data: { id: "guard" } }
+      ]
+    });
+    const scene = { id: "bridge", name: "New name" } as Snapshot["scenes"][number];
+    const snapshot = snapshotFixture({ proposals: [applied], scenes: [scene] });
+    expect(proposalApplicationState(snapshot, applied)).toBe("current");
+    expect(applyProposalChangesToSnapshot(snapshot, applied)).toBe(snapshot);
+  });
+
+  it("records a fresh application without overwriting newer records delivered separately", () => {
+    const applied = proposalFixture({
+      status: "applied",
+      changesJson: [
+        { entity: "token", action: "update", id: "moved", data: { x: 10 } },
+        { entity: "token", action: "delete", id: "replaced", data: {} },
+        { entity: "token", action: "update", id: "other", data: { x: 30 } }
+      ]
+    });
+    const tokens = ["moved", "replaced", "other"].map((id) => ({
+      id, x: 20, updatedAt: id === "other" ? "2026-05-24T02:00:00.000Z" : "2026-05-24T03:00:01.000Z"
+    })) as Snapshot["tokens"];
+    const snapshot = snapshotFixture({ proposals: [proposalFixture({ status: "approved" })], tokens });
+    expect(proposalApplicationState(snapshot, applied)).toBe("new");
+    const next = applyProposalChangesToSnapshot(snapshot, applied);
+    expect(next.proposals).toEqual([applied]);
+    expect(next.tokens).toEqual([tokens[0], tokens[1], { ...tokens[2], x: 30, updatedAt: applied.updatedAt }]);
   });
 
   it("applies returned proposal changes into the local snapshot", () => {

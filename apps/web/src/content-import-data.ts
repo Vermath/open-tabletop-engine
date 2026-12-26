@@ -1,5 +1,5 @@
 import type { CampaignArchiveReview } from "@open-tabletop/api-contracts";
-import type { ContentImportBatch, ContentImportEntityKind, ContentImportSource, MapAsset } from "@open-tabletop/core";
+import type { ContentImportEntityKind, ContentImportSource, MapAsset } from "@open-tabletop/core";
 import { recordValue, stringValue } from "./sheet-format.js";
 
 

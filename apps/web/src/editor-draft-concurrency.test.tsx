@@ -73,7 +73,8 @@ import { suggestCharacter } from "./character-recommendations.js";
 import { characterDraftKey } from "./character-draft-store.js";
 import { ContentImportPanel } from "./content-import-panel.js";
 import { emptyImportDraft, queueImportEntry } from "./content-import-draft.js";
-import { DndCustomContentPanel } from "./dnd-custom-content-panel.js";
+import { defaultDndCustomContentDraft, DndCustomContentPanel } from "./dnd-custom-content-panel.js";
+import { DndRulebooks } from "./dnd-rulebooks.js";
 import { DndMonsterVariantPanel } from "./dnd-monster-variant-panel.js";
 import { SheetBuilder } from "./sheet-builder.js";
 import { startingPoints } from "./sheet-builder-presets.js";
@@ -525,6 +526,33 @@ describe("discarding unpublished builder content", () => {
     if (typeof type !== "function") throw new Error("Expected a mounted editor");
     return type(props);
   }
+
+  it("follows a refreshed entry until typing and preserves an unchanged campaign copy", async () => {
+    const entry = (name: string, updatedAt: string) => ({
+      item: { id: "spell", name, updatedAt },
+      draft: { ...defaultDndCustomContentDraft("spell"), name },
+      entry: { type: "spell", provenance: { contentVersion: "1", license: { name: "Private" } } },
+      book: { id: "book", name: "Library", edited: true },
+    });
+    hooks.apiGet.mockResolvedValueOnce([entry("River stone", oldRevision)])
+      .mockResolvedValue([entry("River stone here", newRevision)]);
+    const panel = DndCustomContentPanel({ ...builder, onMutation: noop });
+    const view = () => render(() => innerEditor(panel));
+    const ready = () => vi.waitFor(() => expect(button(view(), "Edit").props.disabled).toBe(false));
+    const reload = () => call(find(view(), node => node.type === DndRulebooks), "reload");
+    await ready();
+    call(button(view(), "Edit"), "onClick");
+    expect(input(view(), "Name").props.value).toBe("River stone");
+    reload();
+    await ready();
+    expect(input(view(), "Name").props.value).toBe("River stone here");
+    call(input(view(), "Name"), "onChange", "Unsaved spell");
+    reload();
+    await ready();
+    expect(input(view(), "Name").props.value).toBe("Unsaved spell");
+    expect(button(view(), "Preview").props.disabled).toBe(false);
+    expect(text(view())).not.toContain("This entry changed");
+  });
 
   it("holds a custom draft and the requested type until removal succeeds", () => {
     hooks.apiGet.mockResolvedValue([]);

@@ -39,11 +39,12 @@
     "directories": {
       "output": "release"
     },
-    "files": [
-      "dist/**",
-      "package.json"
-    ],
+    "extends": ["./runtime-files.mjs", "./release-signing.mjs"],
     "extraResources": [
+      {
+        "from": "../../LICENSE",
+        "to": "OpenTabletop-LICENSE"
+      },
       {
         "from": "../web/dist",
         "to": "web"
@@ -52,10 +53,7 @@
     "win": {
       "target": [
         "nsis"
-      ],
-      "signtoolOptions": {
-        "publisherName": "OpenTabletop"
-      }
+      ]
     },
     "mac": {
       "target": [

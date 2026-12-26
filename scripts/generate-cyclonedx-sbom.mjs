@@ -7,7 +7,7 @@ for (let index = 2; index < process.argv.length; index += 2) {
   const value = process.argv[index + 1];
   if (!key?.startsWith("--") || value === undefined)
     throw new Error(
-      "Usage: generate-cyclonedx-sbom.mjs --output <path> --platform <name>",
+      "Usage: generate-cyclonedx-sbom.mjs --output <path> --platform <name> [--runtime <packaged-runtime.json>]",
     );
   args.set(key.slice(2), value);
 }
@@ -112,6 +112,39 @@ if (!rootComponent)
   throw new Error(
     "Dependency inventory root package is missing a name or version",
   );
+
+// Electron is installed as a build dependency, but the distributed binary
+// embeds Chromium and Node. Inventory the versions measured in that binary.
+const runtimePath = args.get("runtime");
+if (rootComponent.name === "@open-tabletop/desktop" && !runtimePath) {
+  throw new Error("Desktop SBOM requires --runtime from the packaged app check.");
+}
+if (runtimePath) {
+  const runtime = JSON.parse(readFileSync(runtimePath, "utf8"));
+  const os = { win32: "windows", darwin: "macos", linux: "linux" }[runtime.platform];
+  if (!os || !["x64", "arm64"].includes(runtime.arch) || platform !== `${os}-${runtime.arch}` ||
+      runtime.appVersion !== rootComponent.version) {
+    throw new Error("Packaged runtime does not match the requested platform and app version.");
+  }
+  function embedded(name, version, children = []) {
+    if (typeof version !== "string" || !/^\d+\.\d+\.\d+(?:\.\d+)?$/.test(version)) {
+      throw new Error(`Missing or invalid packaged ${name} version.`);
+    }
+    const purl = `pkg:generic/${name}@${version}?arch=${runtime.arch}&os=${os}`;
+    components.set(purl, {
+      type: name === "electron" ? "framework" : "library",
+      "bom-ref": purl, purl, name, version, scope: "required",
+      properties: [{ name: "open-tabletop.runtime.source", value: "packaged-app" }],
+    });
+    dependencyGraph.set(purl, new Set(children));
+    return purl;
+  }
+  const electron = embedded("electron", runtime.electron, [
+    embedded("chromium", runtime.chromium),
+    embedded("nodejs", runtime.node),
+  ]);
+  dependencyGraph.get(rootComponent["bom-ref"]).add(electron);
+}
 
 const timestamp = process.env.SOURCE_DATE_EPOCH
   ? new Date(Number(process.env.SOURCE_DATE_EPOCH) * 1000).toISOString()

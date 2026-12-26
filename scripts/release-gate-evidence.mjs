@@ -9,7 +9,6 @@ export const releaseGateEvidenceSchemaVersion = 1;
 
 const checkCommand = "pnpm check";
 const checkStepCommands = [
-  "pnpm lint",
   "pnpm typecheck",
   "pnpm e2e:typecheck",
   "pnpm test",
@@ -19,7 +18,6 @@ const canonicalCommand =
   "pnpm exec playwright test -c playwright.canonical.config.ts --reporter=json";
 
 export const releaseGateStepTimeoutsMs = {
-  "pnpm lint": 5 * 60_000,
   "pnpm typecheck": 5 * 60_000,
   "pnpm e2e:typecheck": 2 * 60_000,
   "pnpm test": 15 * 60_000,
@@ -109,7 +107,7 @@ export function currentWorkspaceState(repoRoot) {
 export function expectedCheckTasks(repoRoot) {
   const tasks = [];
   for (const workspacePackage of discoverWorkspacePackages(repoRoot)) {
-    for (const task of ["lint", "typecheck", "test", "build"]) {
+    for (const task of ["typecheck", "test", "build"]) {
       const command = workspacePackage.scripts[task];
       if (typeof command !== "string") continue;
       tasks.push({

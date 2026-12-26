@@ -2,7 +2,7 @@ import type { BookReadingPage, DndCustomContentKind } from "@open-tabletop/api-c
 import { dndCustomContentKinds } from "@open-tabletop/api-contracts/domain-types";
 import { describe, expect, it } from "vitest";
 import { bookEntryProblems, bookUnrolledParts } from "./book-check.js";
-import { bookDraft, checkBookDraft, crossCheckNotes, bookSections, mergeFoundEntries, nextBookBatch, readFoundEntries, withoutBrokenPieces } from "./book-entries.js";
+import { bookDraft, bookReferences, queueBookBatches, pagesForEntries, checkBookDraft, crossCheckNotes, bookSections, mergeFoundEntries, nextBookBatch, readFoundEntries, withoutBrokenPieces } from "./book-entries.js";
 import { bookKindGuides } from "./book-guide.js";
 
 const example = (kind: DndCustomContentKind) => {
@@ -60,6 +60,39 @@ describe("putting a book together", () => {
     expect(nextBookBatch(waiting.slice(0, 8)).map((entry) => entry.name)).toEqual(["s0", "s1", "s2", "s3", "s4", "s5"]);
     expect(nextBookBatch([row("spell", "a", 1), row("spell", "b", 90)]).map((entry) => entry.name)).toEqual(["a", "b"]);
     expect(nextBookBatch([])).toEqual([]);
+  });
+
+  it("reserves stable batches once, keeps a wide lead and stops at the first page overflow", () => {
+    const row = (id: string, order: number, pages: number[]) => ({
+      id, readingId: "r", kind: "spell" as const, name: id, pages, order, state: "waiting" as const,
+      notes: [], byHand: [], createdAt: "", updatedAt: "",
+    });
+    const rows = [row("wide", 1, [1, 2, 3, 4, 5, 6, 7]), row("first", 2, [3, 5, 7, 9]), row("second", 2, [10, 20, 21]), row("last", 3, [5])];
+    const take = queueBookBatches(rows);
+    expect(take()).toEqual([rows[0]]);
+    expect(take()).toEqual([rows[1]]);
+    const pair = take();
+    expect(pair).toEqual(rows.slice(2));
+    expect(take()).toEqual([]);
+    const pages = [5, 6, 10, 11, 20, 21, 22].map((n) => page(n));
+    expect(pagesForEntries(pair, pages).map((p) => p.page)).toEqual([5, 6, 10, 20, 21, 22]);
+    expect(pagesForEntries(pair, pages, true).map((p) => p.page)).toEqual([5, 10, 20, 21]);
+    // An interrupted run completed the first reservation only.
+    expect(queueBookBatches(rows.slice(1))()).toEqual([rows[1]]);
+  });
+
+  it("reuses one class and resource index, with costs before gains and duplicate references suppressed", () => {
+    const subclass = { name: "Tide", kind: "subclass" as const, draft: { ...example("subclass"), data: {
+      parentClass: "Tíde Warden", resourceGain: { resource: "ebb" },
+      choices: ["wave", "known", "wave"].map((resource) => ({ resourceCost: { resource } })),
+    } } };
+    const source = { kind: "class" as const, name: "Old name", draft: { ...example("class"), name: "TÍDE WARDEN", data: { resources: [{ key: "known", name: "Known" }] } } };
+    const refs = bookReferences([source, subclass]);
+    expect(crossCheckNotes(subclass, refs)).toEqual([expect.stringContaining('"wave"'), expect.stringContaining('"ebb"')]);
+    expect(crossCheckNotes(source, refs)).toEqual([]);
+    expect(crossCheckNotes(subclass, bookReferences([subclass]))).toEqual([
+      expect.stringContaining('"wave"'), expect.stringContaining('"known"'), expect.stringContaining('"ebb"'), expect.stringContaining("Tíde Warden"),
+    ]);
   });
 
   it("keeps the rest of an entry when one piece can't be used", () => {

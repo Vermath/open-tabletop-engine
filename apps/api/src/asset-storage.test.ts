@@ -8,6 +8,7 @@ import {
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { buffer } from "node:stream/consumers";
 import type { MapAsset } from "@open-tabletop/core";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -16,7 +17,58 @@ import {
   S3AssetStorage,
 } from "./asset-storage.js";
 
+it("reserves chunked original reads for adapters that provide the matching read behavior", () => {
+  class SelectiveStreams extends LocalAssetStorage {
+    override async stream() { return undefined; }
+  }
+  class ReadThroughMirror extends S3AssetStorage {
+    override async read() { return Buffer.from("mirror"); }
+  }
+  const options = { bucket: "fixture", region: "us-east-1", forcePathStyle: true };
+  expect(new LocalAssetStorage(tmpdir()).readChunks).toBeTypeOf("function");
+  expect(new S3AssetStorage(options).readChunks).toBeTypeOf("function");
+  expect(new SelectiveStreams(tmpdir()).readChunks).toBeUndefined();
+  expect(new ReadThroughMirror(options).readChunks).toBeUndefined();
+});
+
 describe("S3AssetStorage", () => {
+  it("keeps byte-array-only SDK responses readable on the original fallback path", async () => {
+    const storage = new S3AssetStorage({ bucket: "assets", region: "us-east-1", forcePathStyle: false });
+    const transformToByteArray = vi.fn(async () => new Uint8Array([1, 2, 3]));
+    const send = vi.fn(async (command: unknown) => command instanceof GetObjectCommand
+      ? { Body: { transformToByteArray } }
+      : {});
+    Reflect.set(storage, "client", { send });
+    const stream = await storage.readChunks!({
+      id: "asset_map", campaignId: "camp_test", name: "Map", url: "/api/v1/assets/asset_map/blob",
+      mimeType: "image/png", sizeBytes: 1, storage: { provider: "s3", bucket: "assets", key: "map.png" },
+      createdAt: "2026-07-11T00:00:00.000Z", updatedAt: "2026-07-11T00:00:00.000Z",
+    });
+    expect(await buffer(stream!)).toEqual(Buffer.from([1, 2, 3]));
+    expect(transformToByteArray).toHaveBeenCalledOnce();
+  });
+
+  it("distinguishes an S3 lookup miss from a failure reading an opened response", async () => {
+    const asset: MapAsset = {
+      id: "asset_map", campaignId: "camp_test", name: "Map", url: "/api/v1/assets/asset_map/blob",
+      mimeType: "image/png", sizeBytes: 3, storage: { provider: "s3", bucket: "assets", key: "map.png" },
+      createdAt: "2026-07-11T00:00:00.000Z", updatedAt: "2026-07-11T00:00:00.000Z",
+    };
+    const storage = new S3AssetStorage({ bucket: "assets", region: "us-east-1", forcePathStyle: false });
+    const failure = Object.assign(new Error("Synthetic body failure"), { name: "NoSuchKey" });
+    let opened = false;
+    Reflect.set(storage, "client", { async send(command: unknown) {
+      if (!(command instanceof GetObjectCommand)) return {};
+      if (!opened) throw failure;
+      return { Body: { async transformToByteArray() { throw failure; } } };
+    } });
+    await expect(storage.read(asset)).resolves.toBeUndefined();
+    await expect(storage.readChunks!(asset)).resolves.toBeUndefined();
+    opened = true;
+    await expect(storage.read(asset)).rejects.toBe(failure);
+    await expect(storage.readChunks!(asset)).rejects.toBe(failure);
+  });
+
   it("creates a missing bucket during readiness and repairs later deletion", async () => {
     const storage = new S3AssetStorage({
       bucket: "fresh-compose-assets",

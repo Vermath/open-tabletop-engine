@@ -20,6 +20,10 @@ export function cardFaces(contents: CardDeckContents): CardFace[] {
   return contents.cards.flatMap(({ copies, ...face }) => Array.from({ length: copies }, () => face));
 }
 
+export function cardDeckSize(contents: CardDeckContents): number {
+  return contents.kind === "standard" ? cardFaces(contents).length : contents.cards.reduce((sum, card) => sum + card.copies, 0);
+}
+
 /** Fisher–Yates. Each suffix is fixed once, using a uniform integer from the remaining prefix. */
 export function shuffleCards<T>(pile: T[], randomBelow: (max: number) => number = randomInt): void {
   for (let end = pile.length - 1; end > 0; end--) {
@@ -29,7 +33,7 @@ export function shuffleCards<T>(pile: T[], randomBelow: (max: number) => number 
 }
 
 export function freshCardGame(contents: CardDeckContents): StoredCardGame {
-  const drawPile = cardFaces(contents).map((_, index) => index);
+  const drawPile = Array.from({ length: cardDeckSize(contents) }, (_, index) => index);
   shuffleCards(drawPile);
   return { drawPile, hands: [], table: [], discard: [] };
 }
@@ -66,11 +70,18 @@ function playingSeat(state: EngineState, deck: StoredCardDeck, userId: string) {
   return seat.canPlay && visible(deck, seat) ? seat.membership : undefined;
 }
 
-export function cardDeckForSeat(state: EngineState, deck: StoredCardDeck, seat: Seat): CardDeck | undefined {
+/** One broadcast only. Cache the shared definition, never the seat's view. */
+export type DeckFaceCache = Map<CardDeckContents, readonly CardFace[]>;
+
+export function cardDeckForSeat(state: EngineState, deck: StoredCardDeck, seat: Seat, cache?: DeckFaceCache): CardDeck | undefined {
   if (!visible(deck, seat)) return;
   const { id, campaignId, createdAt, updatedAt, game, input } = deck;
   const { name, visibility, allowPlayerDraw, back, contents } = input;
-  const faces = cardFaces(contents);
+  let faces = cache?.get(contents);
+  if (!faces) {
+    faces = cardFaces(contents);
+    cache?.set(contents, faces);
+  }
   const cards = seat.canPlay ? game?.hands.find((hand) => hand.userId === seat.userId)?.cards : undefined;
   const trades = cards?.length && game?.trades?.length
     ? cardTradeView(game, seat.userId, faces, (partner) => playingSeat(state, deck, partner)) : [];
@@ -121,7 +132,7 @@ function recall(game: StoredCardGame, from: Extract<CardDeckAction, { type: "rec
 
 export function cardDeckSummary({ game, input, updatedAt }: StoredCardDeck) {
   return {
-    updatedAt, size: cardFaces(input.contents).length, visibility: input.visibility,
+    updatedAt, size: cardDeckSize(input.contents), visibility: input.visibility,
     draw: game?.drawPile.length, hands: game?.hands.reduce((sum, hand) => sum + hand.cards.length, 0),
     table: game?.table.length, discard: game?.discard.length,
   };

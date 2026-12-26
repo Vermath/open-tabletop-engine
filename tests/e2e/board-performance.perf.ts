@@ -167,11 +167,16 @@ test("board frame times on a large scene", async ({ page }) => {
   }, renderer);
   // The production build has no demo sign-in buttons, so sign the seeded GM in through the API.
   if (fixture.animateLights) await page.addInitScript(() => {
-    let animatedDraws = 0;
-    Object.defineProperty(window, "animatedLightDraws", { get: () => animatedDraws });
+    const work = { clears: 0, fills: 0 };
+    Object.defineProperty(window, "animatedLightWork", { get: () => work });
+    const fillRect = CanvasRenderingContext2D.prototype.fillRect;
+    CanvasRenderingContext2D.prototype.fillRect = function (...args) {
+      if (this.canvas.classList.contains("board-light-animation")) work.fills += 1;
+      return fillRect.apply(this, args);
+    };
     const clearRect = CanvasRenderingContext2D.prototype.clearRect;
     CanvasRenderingContext2D.prototype.clearRect = function (...args) {
-      if (this.canvas.classList.contains("board-light-animation")) animatedDraws += 1;
+      if (this.canvas.classList.contains("board-light-animation")) work.clears += 1;
       return clearRect.apply(this, args);
     };
   });
@@ -200,6 +205,7 @@ test("board frame times on a large scene", async ({ page }) => {
   const viewport = (await page.locator(".scene-viewport").boundingBox())!;
   const centre = { x: viewport.x + viewport.width / 2, y: viewport.y + viewport.height / 2 };
   const results: Record<string, FrameStats> = {};
+  const lightWork = () => page.evaluate(() => Reflect.get(window, "animatedLightWork") as { clears: number; fills: number });
   if (fixture.animateLights) {
     const animation = board.locator(".board-light-animation");
     await expect(animation).toBeVisible();
@@ -212,11 +218,17 @@ test("board frame times on a large scene", async ({ page }) => {
       expect(y).toBeGreaterThan(viewport.y);
       expect(y).toBeLessThan(viewport.y + viewport.height);
     }
+    const visible = await lightWork();
     results.idleAnimatedLights = await measure(page, () => page.waitForTimeout(2000), "idleAnimatedLights");
+    expect((await lightWork()).fills).toBeGreaterThan(visible.fills);
     await page.emulateMedia({ reducedMotion: "reduce" });
     await expect(animation).toBeHidden();
+    const reduced = await lightWork();
+    await page.waitForTimeout(250);
+    expect((await lightWork()).fills).toBe(reduced.fills);
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await expect(animation).toBeVisible();
+    await expect.poll(async () => (await lightWork()).fills).toBeGreaterThan(reduced.fills);
   }
 
   // Zoom in so the map overflows the view, as it does in play.
@@ -236,11 +248,15 @@ test("board frame times on a large scene", async ({ page }) => {
     const animation = board.locator(".board-light-animation");
     await page.locator(".scene-viewport").evaluate((view) => view.scrollTo({ left: view.scrollWidth, top: view.scrollHeight, behavior: "instant" }));
     await expect(animation).toBeHidden();
-    const draws = () => page.evaluate(() => Reflect.get(window, "animatedLightDraws") as number);
-    const offscreenDraws = await draws();
-    expect(offscreenDraws).toBeGreaterThan(0);
+    const hidden = await lightWork();
+    // The pan may have already hidden the lights. Let the scroll handler prepare
+    // the new canvas window (one clear, no glow fills) before checking for idle.
+    await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    const settled = await lightWork();
+    expect(settled.fills).toBe(hidden.fills);
     await page.waitForTimeout(250);
-    expect(await draws()).toBe(offscreenDraws);
+    expect(await lightWork()).toEqual(settled);
+    await expect(animation).toBeHidden();
   }
 
   // Bring a fixture token to the middle of the view and drag it.

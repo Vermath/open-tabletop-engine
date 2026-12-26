@@ -51,6 +51,18 @@ describe("weighted table batches", () => {
     for (const count of [0, 1, 1.5, 4, 7]) expect(drawDistinctResults(table, count)).toBeUndefined();
   });
 
+  it("retains the original row and last ticket at the six-pick and 100-row limits", () => {
+    const entries = Array.from({ length: 100 }, (_, i) => ({ text: String(i), weight: 10_000 }));
+    const table = { id: "cargo", updatedAt: "now", entries };
+    const bounds: number[] = [];
+    const draws = drawDistinctResults(table, 6, (max) => { bounds.push(max); return max - 1; });
+    expect(bounds).toEqual([1_000_000, 990_000, 980_000, 970_000, 960_000, 950_000]);
+    expect(draws).toEqual(bounds.map((ticketCount, i) => ({
+      text: String(99 - i),
+      receipt: { tableId: table.id, tableUpdatedAt: table.updatedAt, entryIndex: 99 - i, ticket: ticketCount, ticketCount },
+    })));
+  });
+
   it("publishes one numbered, unique chat result and binds a durable retry to the entire batch", async () => {
     const { create, store, draw } = await setup();
     const table = await create("Lost cargo", ["Glass", "Salt", { text: "Glass", weight: 5 }, { text: "Cork", weight: 3 }]);

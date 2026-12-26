@@ -2,7 +2,8 @@ import type { Actor, Item } from "@open-tabletop/core";
 import { describe, expect, it } from "vitest";
 import { dnd5eSrdSheet } from "../../../packages/system-sdk/src/index.js";
 import { actorActionConsequenceReview } from "./actor-action-review.js";
-import { actorActionOptions, actorActionSupportsEffect } from "./actor-sheet-data.js";
+import { actorActionOptions } from "./actor-sheet-data.js";
+import { actorActionSupportsEffect } from "./actor-sheet-model.js";
 
 const fighter: Actor = {
   id: "actor-fighter",

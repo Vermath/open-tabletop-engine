@@ -93,7 +93,7 @@ export function pdfContentImportMaxPageChars(): number {
 
 function agentApprovalModeInstruction(body: AgentThreadBody | undefined): string {
   if (body?.approvalMode === "auto") {
-    return "Approval mode: auto approve and apply. Proposal tools should be applied by the host inside the same turn when permissions allow; after a tool output contains autoApplied true or autoAppliedProposal refs, continue using the returned sceneIds, tokenIds, actorIds, and assetIds for the requested follow-up map, roster, token, art, and verification work. The user chose this mode so that you finish the whole job alone: never stop at a plan, a half-set table or an offer to continue, and never ask permission for a step the request already calls for. Make sensible choices yourself and mention them afterwards. Only stop early when something is truly impossible, and then say exactly what is missing.";
+    return "Approval mode: auto approve and apply. The host applies proposals and approves new memories during this turn when permissions allow. Report results marked autoApplied or autoApproved as complete. Never ask for another review or approval of those results. After a tool output contains autoApplied true or autoAppliedProposal refs, continue using the returned sceneIds, tokenIds, actorIds, and assetIds for the requested follow-up map, roster, token, art, and verification work. The user chose this mode so that you finish the whole job alone: never stop at a plan, a half-set table or an offer to continue, and never ask permission for a step the request already calls for. Make sensible choices yourself and mention them afterwards. Only stop early when something is truly impossible, and then say exactly what is missing.";
   }
   return "Approval mode: ask before applying. Pending scene ids are not live until approval, so do not target a pending scene with map or token tools. For full new-scene setup in manual mode, either create a single combined proposal with all non-generated scene/token changes, or explain which approval is needed before generated map and token-art tools can target it.";
 }
@@ -135,6 +135,8 @@ export function agentMessagesForRequest(prompt: string, body: AgentThreadBody | 
         "For board-changing work, final success requires look_at_scene after the last change. When that tool is not offered, use capture_board_view and read_board_state; if capture_board_view reports board_capture_unavailable, state that visual verification was unavailable.",
       ].join("\n"),
     });
+  } else if (body?.approvalMode === "auto") {
+    messages.push({ role: "system", content: agentApprovalModeInstruction(body) });
   }
   const history = agentHistoryMessages(body?.messages);
   if (history.length > 0) {
@@ -401,17 +403,6 @@ export function resolveAiToolCall(call: AiToolCall, result: { output: unknown; s
   call.durationMs = result.startedAtMs !== undefined ? elapsedMs(result.startedAtMs) : aiToolCallAgeMs(call);
   call.updatedAt = nowIso();
   return call;
-}
-
-export function takePendingAiToolCall(pendingToolCalls: AiToolCall[], toolName: string): AiToolCall | undefined {
-  const index = pendingToolCalls.findIndex((call) => call.toolName === toolName);
-  if (index === -1) return undefined;
-  return pendingToolCalls.splice(index, 1)[0];
-}
-
-export function removePendingAiToolCall(pendingToolCalls: AiToolCall[], toolCall: AiToolCall): void {
-  const index = pendingToolCalls.findIndex((call) => call.id === toolCall.id);
-  if (index !== -1) pendingToolCalls.splice(index, 1);
 }
 
 export function aiToolCallRetryInputCall(store: StateStore, failedCall: AiToolCall): AiToolCall | undefined {

@@ -15,7 +15,8 @@ export interface RealtimeClient {
   close?(): void;
 }
 
-export type RealtimeEventFilter = (event: EngineEvent, client: RealtimeClient) => EngineEvent | undefined;
+/** The shared event is read-only. Return a new object for any seat-specific change. */
+export type RealtimeEventFilter = (event: Readonly<EngineEvent>, client: RealtimeClient) => EngineEvent | undefined;
 
 export type RealtimeHubLifecycleEvent = "connected" | "disconnected" | "revoked" | "send_failure";
 
@@ -97,11 +98,14 @@ export class RealtimeHub {
   }
 
   broadcast(event: EngineEvent, filter?: RealtimeEventFilter): void {
+    let original: string | undefined;
     for (const client of this.clients) {
       if (client.campaignId === event.campaignId) {
         const filtered = filter ? filter(event, client) : event;
         if (!filtered) continue;
-        this.deliver(client, JSON.stringify(filtered));
+        // Authorize every seat before sharing bytes, and never share a projection.
+        const serialized = filtered === event ? (original ??= JSON.stringify(event)) : JSON.stringify(filtered);
+        this.deliver(client, serialized);
       }
     }
   }

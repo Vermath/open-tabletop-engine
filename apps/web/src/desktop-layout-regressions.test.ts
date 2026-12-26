@@ -10,6 +10,7 @@ import { workspaceInspectorTabs } from "./workspace-ui-constants.js";
 import { readUiSource } from "./source-text.js";
 
 const appSource = readUiSource(resolve(__dirname, "App.tsx"), "utf8").replace(/\r\n/g, "\n");
+const accessSource = readUiSource(resolve(__dirname, "workspace-access.ts"), "utf8").replace(/\r\n/g, "\n");
 const sceneToolsSource = readUiSource(resolve(__dirname, "use-scene-tools.tsx"), "utf8").replace(/\r\n/g, "\n");
 const characterCreationSource = readUiSource(resolve(__dirname, "use-character-creation.tsx"), "utf8").replace(/\r\n/g, "\n");
 const campaignSettingsSource = readUiSource(resolve(__dirname, "use-campaign-settings.tsx"), "utf8").replace(/\r\n/g, "\n");
@@ -31,7 +32,6 @@ const actorEditInputSource = readUiSource(resolve(__dirname, "actor-edit-input.t
 const combatPanelSource = readUiSource(resolve(__dirname, "combat-panel.tsx"), "utf8").replace(/\r\n/g, "\n");
 const chatRailSource = readUiSource(resolve(__dirname, "chat-rail.tsx"), "utf8").replace(/\r\n/g, "\n");
 const tableChatSource = readUiSource(resolve(__dirname, "use-table-chat.ts"), "utf8");
-const aiPanelSource = readUiSource(resolve(__dirname, "ai-panel.tsx"), "utf8").replace(/\r\n/g, "\n");
 const aiAgentEventUtilsSource = readUiSource(resolve(__dirname, "ai-agent-event-utils.ts"), "utf8").replace(/\r\n/g, "\n");
 const countOccurrences = (source: string, needle: string) => source.split(needle).length - 1;
 
@@ -129,7 +129,9 @@ describe("desktop layout regressions", () => {
     expect(appSource).toContain("const [aiAgentApprovalMode, setAiAgentApprovalModeState] = useState<AiAgentApprovalMode>(() => initialAiAgentApprovalMode(campaignId, currentUserId));");
     expect(appSource).toContain('approvalMode={aiAgentApprovalMode}');
     expect(appSource).toContain('onApprovalModeChange={setAiAgentApprovalMode}');
-    expect(appSource).toContain('aria-label="AI Agent approval mode"');
+    const approvalSelect = appSource.match(/<select\s+aria-label="AI Agent approval mode"[\s\S]*?<\/select>/)?.[0];
+    expect(approvalSelect).toContain('value={props.canApply ? props.approvalMode : "manual"}');
+    expect(approvalSelect).toContain("disabled={!props.canApply}");
     expect(appSource).toContain("approvalMode: aiAgentApprovalMode,");
     expect(appSource).toContain('event.type === "proposal.applied"');
     expect(appSource).toContain("autoApplyAiAgentProposals(pendingProposalIds, refreshedSnapshot, { campaignId: requestCampaignId, userId: requestUserId, sourceId: result.thread.id })");
@@ -182,8 +184,8 @@ describe("desktop layout regressions", () => {
   });
 
   it("keeps lower-permission players out of dead prep, ai, and campaign management modes", () => {
-    expect(appSource).toContain('const canUsePrepWorkspace = canManageScenes || hasPermission("world.create") || hasPermission("world.update") || hasPermission("handout.create") || hasPermission("handout.update") || hasPermission("journal.create") || hasPermission("journal.update") || hasPermission("plugin.install") || hasPermission("plugin.configure") || hasPermission("actor.create");');
-    expect(appSource).toContain('const canUseAiStudioWorkspace = hasPermission("ai.proposeChanges") || hasPermission("ai.applyChanges") || hasPermission("ai.readGmMemory") || hasPermission("combat.manage");');
+    expect(accessSource).toContain('const canUsePrepWorkspace = canManageScenes || hasPermission("world.create") || hasPermission("world.update") || hasPermission("handout.create") || hasPermission("handout.update") || hasPermission("journal.create") || hasPermission("journal.update") || hasPermission("plugin.install") || hasPermission("plugin.configure") || hasPermission("actor.create");');
+    expect(accessSource).toContain('const canUseAiStudioWorkspace = hasPermission("ai.proposeChanges") || hasPermission("ai.applyChanges") || hasPermission("ai.readGmMemory") || hasPermission("combat.manage");');
     expect(appSource).toContain('visible: canManageCampaignSettings');
     expect(appSource).toContain('visible: canManagePeople');
     expect(appSource).toContain('visible: canManageScenes');

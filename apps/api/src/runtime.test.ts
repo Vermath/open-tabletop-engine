@@ -5,8 +5,161 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { registerApiRuntimeShutdown, seedBundledPluginPackages, startApiRuntime } from "./runtime.js";
+import { SqliteStateStore } from "./sqlite-store.js";
+import { FileStateStore } from "./store.js";
+import { buildApp } from "./app.js";
+import { maintenanceSchedule } from "./maintenance-schedule.js";
 
 describe("api runtime entrypoint", () => {
+  it("closes the default file store exactly once on success and failed startup, leaving supplied stores usable", async () => {
+    const root = mkdtempSync(join(tmpdir(), "otte-app-files-"));
+    const cwd = vi.spyOn(process, "cwd").mockReturnValue(root);
+    const close = vi.spyOn(FileStateStore.prototype, "close");
+    const external = new FileStateStore(join(root, "external.json"), { seedDemo: false });
+    try {
+      vi.stubEnv("OTTE_ASSET_STORAGE", "unsupported-test-provider");
+      await expect(buildApp()).rejects.toThrow("Unsupported OTTE_ASSET_STORAGE provider");
+      expect(close).toHaveBeenCalledTimes(1);
+      await expect(buildApp({ store: external })).rejects.toThrow("Unsupported OTTE_ASSET_STORAGE provider");
+      vi.stubEnv("OTTE_ASSET_STORAGE", "local");
+      const supplied = await buildApp({ store: external });
+      await supplied.close();
+      expect(close).toHaveBeenCalledTimes(1);
+      external.save();
+      external.flush();
+      const app = await buildApp();
+      await app.close();
+      await app.close();
+      expect(close).toHaveBeenCalledTimes(2);
+      expect(close.mock.contexts[0]).not.toBe(close.mock.contexts[1]);
+    } finally {
+      vi.unstubAllEnvs();
+      close.mockRestore();
+      cwd.mockRestore();
+      external.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("preserves the startup error if closing the default file store also fails", async () => {
+    const root = mkdtempSync(join(tmpdir(), "otte-app-files-error-"));
+    const cwd = vi.spyOn(process, "cwd").mockReturnValue(root);
+    const original = FileStateStore.prototype.close;
+    const cleanup = new Error("file cleanup failed");
+    const close = vi.spyOn(FileStateStore.prototype, "close").mockImplementationOnce(function (this: FileStateStore) {
+      original.call(this);
+      throw cleanup;
+    });
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      vi.stubEnv("OTTE_ASSET_STORAGE", "unsupported-test-provider");
+      await expect(buildApp()).rejects.toThrow("Unsupported OTTE_ASSET_STORAGE provider");
+      expect(close).toHaveBeenCalledTimes(1);
+      expect(log).toHaveBeenCalledWith(expect.any(String), cleanup);
+    } finally {
+      vi.unstubAllEnvs();
+      log.mockRestore();
+      close.mockRestore();
+      cwd.mockRestore();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("drains a scheduled run that is still waiting for I/O on shutdown", async () => {
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    const schedule = maintenanceSchedule(() => pending, true, 60);
+    schedule.start();
+    let stopped = false;
+    const close = schedule.stop().then(() => { stopped = true; });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(stopped).toBe(false);
+    finish();
+    await close;
+    expect(stopped).toBe(true);
+  });
+
+  it("closes each owned database once, including concurrent shutdown and a failed bind", async () => {
+    const root = mkdtempSync(join(tmpdir(), "otte-owned-runtime-"));
+    const options = { host: "127.0.0.1", port: 0, sqlitePath: join(root, "state.sqlite"), uploadDir: root };
+    const close = vi.spyOn(SqliteStateStore.prototype, "close");
+    try {
+      const runtime = await startApiRuntime(options);
+      try {
+        await expect(startApiRuntime({ ...options, sqlitePath: join(root, "conflict.sqlite"), port: runtime.port }))
+          .rejects.toMatchObject({ code: "EADDRINUSE" });
+        expect(close).toHaveBeenCalledTimes(1);
+        const failed = close.mock.contexts[0];
+        expect(failed instanceof SqliteStateStore && failed.readiness().reason).toBe("sqlite_store_closed");
+        expect((await runtime.app.inject({ url: "/api/v1/health" })).statusCode).toBe(200);
+      } finally {
+        await Promise.all([runtime.close(), runtime.close()]);
+      }
+      await runtime.close();
+      expect(close).toHaveBeenCalledTimes(2);
+      const again = await startApiRuntime({ ...options, requireExistingSqlite: true });
+      await again.app.close();
+      expect(close).toHaveBeenCalledTimes(3);
+      for (const store of close.mock.contexts) {
+        expect(store instanceof SqliteStateStore && store.readiness().reason).toBe("sqlite_store_closed");
+      }
+    } finally {
+      close.mockRestore();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("resumes saved book work only when a localhost runtime has bound its port", async () => {
+    const root = mkdtempSync(join(tmpdir(), "otte-resume-on-bind-"));
+    const sqlitePath = join(root, "books.sqlite");
+    const signedIn = vi.fn(async () => false);
+    const aiProvider = { id: "test", label: "Test", signedIn, async *stream() { throw new Error("Unexpected model call"); } };
+    const options = { host: "localhost", port: 0, sqlitePath, uploadDir: root, aiProvider };
+    try {
+      const store = new SqliteStateStore(sqlitePath, { seedDemo: true });
+      try {
+        const stamp = "2026-01-01T00:00:00.000Z";
+        store.state.bookReadings.push({
+          id: "book", ownerUserId: "usr_demo_gm", campaignId: "camp_demo", name: "Book", status: "reading",
+          sections: [{ first: 1, last: 1 }], pools: [], pageCount: 1, createdAt: stamp, updatedAt: stamp
+        });
+        store.state.bookReadingPages.push({ id: "book:1", readingId: "book", page: 1, text: "A page" });
+        store.save();
+      } finally {
+        store.close();
+      }
+      const other = await startApiRuntime({ ...options, sqlitePath: join(root, "other.sqlite") });
+      try {
+        await expect(startApiRuntime({ ...options, port: other.port })).rejects.toMatchObject({ code: "EADDRINUSE" });
+        expect(signedIn).not.toHaveBeenCalled();
+      } finally {
+        await other.close();
+      }
+      const runtime = await startApiRuntime(options);
+      try {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        expect(signedIn).toHaveBeenCalledTimes(1);
+      } finally {
+        await runtime.close();
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("leaves caller-owned SQLite stores usable after the app closes", async () => {
+    const root = mkdtempSync(join(tmpdir(), "otte-injected-runtime-"));
+    const store = new SqliteStateStore(join(root, "injected.sqlite"), { seedDemo: false });
+    try {
+      const app = await buildApp({ store, uploadDir: root });
+      await app.close();
+      expect(store.readiness()).toEqual({ ok: true });
+    } finally {
+      store.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("refuses to initialize a missing or empty SQLite database for a returning profile", async () => {
     const root = mkdtempSync(join(tmpdir(), "otte-api-profile-"));
     const sqlitePath = join(root, "opentabletop.sqlite");
@@ -106,7 +259,12 @@ describe("api runtime entrypoint", () => {
     expect(signals.listenerCount("SIGINT")).toBe(0);
   });
 
-  it("stops a managed Codex app-server child when the API runtime closes", async () => {
+  it.each([
+    { failFlush: false, failStop: false },
+    { failFlush: false, failStop: true },
+    { failFlush: true, failStop: false },
+    { failFlush: true, failStop: true },
+  ])("stops the managed child on close (flush failure $failFlush, stop failure $failStop)", async ({ failFlush, failStop }) => {
     const previousProvider = process.env.OTTE_AI_PROVIDER;
     const root = mkdtempSync(join(tmpdir(), "otte-api-runtime-codex-close-"));
     const child = new FakeManagedCodexChild();
@@ -131,9 +289,31 @@ describe("api runtime entrypoint", () => {
         uploadDir: join(root, "uploads")
       });
 
-      await runtime.close();
+      if (!failFlush && !failStop) {
+        // A second API that cannot bind must leave this host's child running.
+        await expect(startApiRuntime({
+          host: "127.0.0.1", port: runtime.port,
+          sqlitePath: join(root, "conflict.sqlite"), uploadDir: join(root, "uploads")
+        })).rejects.toMatchObject({ code: "EADDRINUSE" });
+        expect(child.killed).toBe(false);
+      }
 
-      expect(child.killed).toBe(true);
+      const failure = new Error("terminal flush failed");
+      const stop = vi.spyOn(child, "kill");
+      if (failStop) stop.mockImplementationOnce(() => { throw new Error("child stop failed"); });
+      const flush = failFlush ? vi.spyOn(SqliteStateStore.prototype, "flush").mockImplementationOnce(() => { throw failure; }) : undefined;
+      try {
+        const closing = runtime.close();
+        runtime = undefined;
+        if (failFlush) await expect(closing).rejects.toBe(failure);
+        else if (failStop) await expect(closing).rejects.toThrow("child stop failed");
+        else await closing;
+        expect(stop).toHaveBeenCalledTimes(1);
+        expect(child.killed).toBe(!failStop);
+      } finally {
+        stop.mockRestore();
+        flush?.mockRestore();
+      }
     } finally {
       await runtime?.close();
       await stopLocalCodexAppServers({ timeoutMs: 20, forceKillTimeoutMs: 20 });

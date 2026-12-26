@@ -1,5 +1,5 @@
 import { readFileSync, readdirSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { dirname, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { assetDeliveryBase } from "./asset-operations.js";
@@ -11,6 +11,30 @@ function readWorkspaceFile(path: string): string {
 }
 
 describe("deployment smoke", () => {
+  it("tracks the web bundle's shared source and art in Turbo and Railway", () => {
+    const { tasks } = JSON.parse(readWorkspaceFile("apps/web/turbo.json"));
+    const { watchPatterns } = JSON.parse(readWorkspaceFile("railway.web.json")).build;
+    const { dependencies } = JSON.parse(readWorkspaceFile("apps/web/package.json"));
+    const directInputs = [
+      "apps/api/demo-art/NOTICE", "apps/api/demo-art/ember-vault.webp",
+      "apps/api/demo-art/previews/ember-vault-thumbnail.webp", "apps/api/src/build-fingerprint.ts",
+    ];
+    for (const task of ["build", "build:table", "test"]) {
+      const inputs: string[] = tasks[task].inputs;
+      expect(inputs).toContain("$TURBO_DEFAULT$");
+      for (const file of directInputs) {
+        expect(inputs.some(pattern => posix.matchesGlob("$TURBO_ROOT$/" + file, pattern)), task + " " + file).toBe(true);
+      }
+    }
+    // The web tests import SDK sources directly, independent of the built package.
+    expect(tasks.test.inputs.some((pattern: string) => posix.matchesGlob("$TURBO_ROOT$/packages/system-sdk/src/index.ts", pattern))).toBe(true);
+    const shared = Object.keys(dependencies).filter(name => name.startsWith("@open-tabletop/"));
+    const sources = shared.map(name => name.replace("@open-tabletop/", "packages/") + "/src/index.ts");
+    for (const file of [...directInputs, ...sources]) {
+      expect(watchPatterns.some((pattern: string) => posix.matchesGlob(file, pattern)), file).toBe(true);
+    }
+  });
+
   it("serves Railway assets through the public origin while preserving explicit delivery settings", () => {
     const headers = { host: "tabletop-api.railway.internal:8080", "x-forwarded-proto": "https" };
     try {
@@ -132,7 +156,7 @@ describe("deployment smoke", () => {
       "pnpm security:smoke && pnpm migration:smoke && pnpm deployment:smoke && pnpm compose:recovery:test && pnpm perf:smoke && pnpm perf:soak && pnpm perf:capacity",
     );
     expect(packageJson.scripts["release:smoke:packages"]).toBe(
-      "pnpm docs:site:test && pnpm docs:site:check && pnpm compose:env:test && pnpm sbom:test && pnpm sbom:api && pnpm sbom:image:policy:test && pnpm sbom:image:api",
+      "pnpm sdk:check && pnpm docs:site:test && pnpm docs:site:check && pnpm compose:env:test && pnpm sbom:test && pnpm sbom:api && pnpm sbom:image:policy:test && pnpm sbom:image:api",
     );
     expect(packageJson.scripts["release:smoke"]).toContain("v1:issues:check");
 
@@ -141,9 +165,12 @@ describe("deployment smoke", () => {
     expect(lockfile).toContain("overrides:\n  '@babel/core': 7.29.6");
     expect(lockfile).toContain("tsx>esbuild: 0.28.1");
     const workspace = readWorkspaceFile("pnpm-workspace.yaml");
+    // Desktop ships NSIS. Don't grant an install
+    // script to its unused installer or silently pull its tooling back in.
+    expect(lockfile).not.toContain("electron-winstaller@");
+    expect(workspace).not.toContain("electron-winstaller: true");
     for (const dependency of [
       "electron",
-      "electron-winstaller",
       "esbuild",
       "sharp",
       "workerd",
@@ -226,6 +253,14 @@ describe("deployment smoke", () => {
     );
     expect(desktopReleaseWorkflow).toContain("pnpm audit --audit-level high");
     expect(desktopReleaseWorkflow).not.toContain("pnpm audit --prod");
+    expect(desktopReleaseWorkflow.match(/--runtime apps\/desktop\/release\/packaged-runtime\.json/g)).toHaveLength(2);
+    expect(desktopReleaseWorkflow).toContain("OTTE_DESKTOP_RELEASE_TARGET: windows");
+    expect(desktopReleaseWorkflow).toContain("OTTE_DESKTOP_RELEASE_TARGET: macos");
+    expect(desktopReleaseWorkflow).toContain("node apps/desktop/verify-mac-release.mjs");
+    expect(desktopReleaseWorkflow).toContain("Get-AuthenticodeSignature -LiteralPath");
+    expect(desktopReleaseWorkflow.match(/steps\.signature\.outputs\.status/g)).toHaveLength(2);
+    expect(desktopReleaseWorkflow).toContain("jq -er .signing");
+    expect(desktopReleaseWorkflow).toContain("body_path: RELEASE-NOTES.md");
     expect(desktopReleaseWorkflow).toContain(
       "Verify release tag matches desktop package version",
     );
@@ -511,8 +546,9 @@ describe("deployment smoke", () => {
     expect(systemSdkPackage.contentLicense).toBe("CC-BY-4.0");
     expect(systemSdkPackage.contentNotice).toBe("CONTENT_NOTICE.md");
     expect(systemSdkPackage.files).toEqual(
-      expect.arrayContaining(["dist", "LICENSE", "CONTENT_NOTICE.md"]),
+      expect.arrayContaining(["dist/index.js", "dist/index.d.ts", "LICENSE", "CONTENT_NOTICE.md"]),
     );
+    expect(systemSdkPackage.files).not.toContain("dist");
     const systemSdkContentNotice = readWorkspaceFile(
       "packages/system-sdk/CONTENT_NOTICE.md",
     );

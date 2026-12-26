@@ -1,8 +1,8 @@
 import { adapterDefaults, afterImportPreview, emptyImportDraft, importEntry, importKinds, queueImportEntry, storedImportDraft, validImportDraft } from "./content-import-draft.js";
 import { useDeviceDraft } from "./use-device-draft.js";
 import { EmptyState } from "./workspace-states.js";
-import { foundryAdapterId, type ContentImportBatch, type ContentImportEntityKind, type ContentImportSource, type MapAsset, type Scene } from "@open-tabletop/core";
-import { Boxes, Check, ChevronDown, ChevronRight, Download, Eye, FileText, Image as ImageIcon, MapPin, Plus, RefreshCw, RotateCcw, Trash2, Upload, X } from "lucide-react";
+import { foundryAdapterId, type ContentImportBatch, type ContentImportEntityKind, type MapAsset, type Scene } from "@open-tabletop/core";
+import { Boxes, Check, Download, Eye, FileText, Image as ImageIcon, MapPin, Plus, RefreshCw, RotateCcw, Upload, X } from "lucide-react";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { assetFolderBreadcrumbsFor, assetFolderPathOptions, assetMatchesFolderFilter, childAssetFolderOptions, contentImportAdapterEntities, contentImportAdapterPresets, contentImportPreviewSource, type AssetLifecycleStatus, type ContentImportAdapterPresetId, type ContentImportDraftEntity, type ContentImportPreviewSource, type FailedAssetUpload } from "./content-import-data.js";
 import { assetThumbnailUrl, getSessionTransportEpoch, type CampaignAssetStorageInfo } from "./api.js";
@@ -147,7 +147,6 @@ export function ContentImportPanel(props: {
   const hasRecoverableAssets = recoverableAssets.length > 0;
   const hasAssetDiagnostics = largestAssets.length > 0 || Boolean(delivery) || lifecycleEntries.length > 0 || providerEntries.length > 0;
   const hasAssetActivityStatus = props.assetStatus !== "No asset action this session";
-  const isFilteringAssets = Boolean(normalizedSearch) || assetFolderFilter !== "all" || assetLifecycleFilter !== "all";
   const uploadInputId = "asset-library-upload";
   const backgroundInputId = "asset-library-background-upload";
   const pdfInputId = "content-import-pdf-upload";

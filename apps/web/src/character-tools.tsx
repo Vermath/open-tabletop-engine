@@ -2,7 +2,8 @@ import { Copy, History, Printer } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 import type { Actor, DeclarativeActorSheet, Item } from "@open-tabletop/core";
 import { canReadActorSheet } from "./actor-rails.js";
-import type { ActorCoreStatistics, ActorSheetQuickRoll } from "./actor-sheet-data.js";
+import type { ActorCoreStatistics } from "./actor-sheet-model.js";
+import type { ActorSheetQuickRoll } from "./actor-sheet-data.js";
 import type { CampaignMemberInfo } from "./api.js";
 import { seatStorageScope } from "./table-seat.js";
 

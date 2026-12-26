@@ -2,8 +2,8 @@ import { offlineShell, staticImports, type BuildChunkBudgetInput } from "./web-b
 export type { BuildChunkBudgetInput } from "./web-bundle.js";
 import react from "@vitejs/plugin-react";
 import { createHash, randomUUID } from "node:crypto";
-import { closeSync, cpSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, readlinkSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
-import { dirname, relative, resolve } from "node:path";
+import { closeSync, cpSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { dirname, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
 import { computeApiSourceFingerprint, findWorkspaceRoot } from "../api/src/build-fingerprint.js";
@@ -12,13 +12,30 @@ import { apiBuildFingerprintIssue, apiCompatibilityIssue, type ApiHealthIdentity
 const projectDir = dirname(fileURLToPath(import.meta.url));
 export const devApiSourceFingerprint = computeApiSourceFingerprint(findWorkspaceRoot(projectDir));
 
-export function syncDiceBoxAssets(source: string, target: string): void {
-  if (!existsSync(source)) return;
-  rmSync(target, { recursive: true, force: true });
-  cpSync(source, target, { recursive: true });
+function diceAssetCopyMatches(target: string, marker: string, expected: string): boolean {
+  // The private marker and the published tree can be restored independently.
+  try {
+    return lstatSync(marker, { throwIfNoEntry: false })?.isFile() === true &&
+      readFileSync(marker, "utf8") === expected && diceAssetFingerprint(target, "copy") === expected;
+  } catch {
+    // Missing files, unreadable entries and links in the generated tree are stale.
+    return false;
+  }
 }
 
-const diceAssetMarkerName = ".otte-source";
+export function syncDiceBoxAssets(source: string, target: string, marker?: string): void {
+  if (!existsSync(source)) return;
+  const fingerprint = diceAssetFingerprint(source);
+  if (marker) {
+    if (diceAssetCopyMatches(target, marker, fingerprint)) return;
+    // An interrupted copy must never leave a valid marker behind.
+    rmSync(marker, { force: true });
+  }
+  rmSync(target, { recursive: true, force: true });
+  cpSync(source, target, { recursive: true, dereference: true });
+  if (marker) writeFileSync(marker, fingerprint, "utf8");
+}
+
 const diceAssetLockStaleMs = 5 * 60_000;
 
 export interface DiceAssetLockOwner {
@@ -27,20 +44,21 @@ export interface DiceAssetLockOwner {
   createdAt: number;
 }
 
-export function diceAssetFingerprint(source: string): string {
-  const sourceRoot = resolve(source);
+export function diceAssetFingerprint(source: string, tree: "source" | "copy" = "source"): string {
+  const sourceRoot = tree === "source" ? realpathSync(source) : resolve(source);
   const hash = createHash("sha256");
   const visit = (path: string): void => {
-    const entry = lstatSync(path);
+    let entry = lstatSync(path);
     const relativePath = relative(sourceRoot, path).replaceAll("\\", "/") || ".";
     if (entry.isDirectory()) {
       hash.update(`directory\0${relativePath}\0`);
       for (const child of readdirSync(path).sort()) visit(resolve(path, child));
       return;
     }
-    if (entry.isSymbolicLink()) {
-      hash.update(`symlink\0${relativePath}\0${readlinkSync(path)}\0`);
-      return;
+    // Only links to local regular files may be materialized. The copy must
+    // never depend on paths within a previous checkout or follow a link cycle.
+    if (entry.isSymbolicLink() && tree === "source" && realpathSync(path).startsWith(sourceRoot + sep)) {
+      entry = statSync(path);
     }
     if (!entry.isFile()) throw new Error(`Unsupported dice asset entry at ${path}`);
     hash.update(`file\0${relativePath}\0${entry.mode}\0${entry.size}\0`);
@@ -48,7 +66,7 @@ export function diceAssetFingerprint(source: string): string {
     hash.update("\0");
   };
   visit(sourceRoot);
-  return `v2:${sourceRoot}:${hash.digest("hex")}`;
+  return `v3:${hash.digest("hex")}`;
 }
 
 function processIsAlive(pid: number): boolean {
@@ -112,17 +130,21 @@ function removeOwnedDiceAssetLock(lockPath: string, token: string): void {
   }
 }
 
-export async function syncDiceBoxAssetsOnce(source: string, target: string): Promise<void> {
+export async function syncDiceBoxAssetsOnce(source: string, target: string, cache: string): Promise<void> {
   if (!existsSync(source)) return;
-  const fingerprint = diceAssetFingerprint(source);
-  const marker = resolve(target, diceAssetMarkerName);
-  if (existsSync(marker) && readFileSync(marker, "utf8") === fingerprint) return;
-
+  // Vite publishes the entire public tree, including dotfiles and live locks.
+  const marker = resolve(cache, "source");
+  const lockPath = resolve(cache, "copy.lock");
+  const legacyLock = `${target}.lock`;
+  mkdirSync(cache, { recursive: true });
   mkdirSync(dirname(target), { recursive: true });
-  const lockPath = `${target}.lock`;
   let lock: number | undefined;
   let lockOwner: DiceAssetLockOwner | undefined;
   for (let attempt = 0; attempt < 400 && lock === undefined; attempt += 1) {
+    if (existsSync(legacyLock) && !reclaimAbandonedDiceAssetLock(legacyLock)) {
+      await new Promise((resolveWait) => setTimeout(resolveWait, 25));
+      continue;
+    }
     try {
       const candidate = openSync(lockPath, "wx");
       const candidateOwner = { token: randomUUID(), pid: process.pid, createdAt: Date.now() };
@@ -144,9 +166,7 @@ export async function syncDiceBoxAssetsOnce(source: string, target: string): Pro
   if (lock === undefined || !lockOwner) throw new Error(`Timed out waiting to synchronize dice assets at ${target}`);
 
   try {
-    if (existsSync(marker) && readFileSync(marker, "utf8") === fingerprint) return;
-    syncDiceBoxAssets(source, target);
-    writeFileSync(marker, fingerprint, "utf8");
+    syncDiceBoxAssets(source, target, marker);
   } finally {
     closeSync(lock);
     removeOwnedDiceAssetLock(lockPath, lockOwner.token);
@@ -163,7 +183,7 @@ function copyDiceBoxAssets(): Plugin {
     async buildStart() {
       const source = resolve(projectDir, "node_modules/@3d-dice/dice-box-threejs/public");
       const target = resolve(projectDir, "public/assets/dice-box");
-      await syncDiceBoxAssetsOnce(source, target);
+      await syncDiceBoxAssetsOnce(source, target, resolve(projectDir, ".vite/dice-box"));
     }
   };
 }
@@ -223,6 +243,7 @@ interface ChunkGraph {
 }
 
 const webSource = resolve(projectDir, "src").replaceAll("\\", "/") + "/";
+const contracts = resolve(projectDir, "../../packages/api-contracts/dist").replaceAll("\\", "/") + "/";
 const tableEntry = webSource + "App.tsx";
 
 // Group shared modules already needed at the table. Follow static parents
@@ -230,7 +251,9 @@ const tableEntry = webSource + "App.tsx";
 // at sign-in or offline. A lazy panel alone never qualifies.
 export function sharedTableChunk(id: string, graph: ChunkGraph): string | undefined {
   const path = id.replaceAll("\\", "/");
-  if (!path.startsWith(webSource) || !/\.tsx?$/.test(path) || path === tableEntry) return;
+  const tableCandidate = (path.startsWith(webSource) && /\.tsx?$/.test(path)) ||
+    (path.startsWith(contracts) && path.endsWith(".js"));
+  if (!tableCandidate || path === tableEntry) return;
   const pending = new Set([id]);
   let table = false;
   for (const current of pending) {
@@ -264,6 +287,7 @@ const apiSourceFingerprintWatchFiles = new Set([
   "turbo.json",
   "apps/api/package.json",
   "infra/docker/api.Dockerfile",
+  "infra/docker/stage-api.mjs",
 ]);
 const apiSourceFingerprintWatchDirectories = ["apps/api/src", "packages", "plugins"] as const;
 const apiSourceFingerprintIgnoredDirectories = new Set([".turbo", "artifacts", "dist", "node_modules"]);

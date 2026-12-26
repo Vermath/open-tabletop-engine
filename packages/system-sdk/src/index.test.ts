@@ -9424,17 +9424,6 @@ describe("dnd 5.5e srd rules", () => {
       createdAt: "2026-05-01T00:00:00.000Z",
       updatedAt: "2026-05-01T00:00:00.000Z"
     };
-    const web: Item = {
-      id: "itm_web",
-      campaignId: "camp_demo",
-      systemId: "dnd-5e-srd",
-      actorId: srdActor.id,
-      type: "spell",
-      name: "Web",
-      data: { ...dnd5eSrdCompendiumEntry("web")!.data, compendiumId: "web" },
-      createdAt: "2026-05-01T00:00:00.000Z",
-      updatedAt: "2026-05-01T00:00:00.000Z"
-    };
     expect(levelFourteenWizardData.features).toEqual(expect.arrayContaining(["Evoker", "Evocation Savant", "Potent Cantrip", "Sculpt Spells", "Empowered Evocation", "Overchannel"]));
     expect(levelFourteenWizardData.resources).toEqual(expect.objectContaining({ overchannel: { current: 1, max: 1, recovery: "long" } }));
     expect(dnd5eSrdQuickRolls(levelFourteenWizardActor, [levelFourteenMagicMissile])).toEqual(

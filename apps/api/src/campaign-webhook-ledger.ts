@@ -20,17 +20,13 @@ export function createCampaignWebhookDelivery(
   envelope: CampaignWebhookEnvelopeV1,
   options: { retryOfDeliveryId?: string; initiatedByUserId?: string } = {},
 ): CampaignWebhookDelivery {
-  const attempt = Math.max(
-    0,
-    ...store.state.campaignWebhookDeliveries
-      .filter((candidate) => candidate.webhookId === webhook.id && candidate.eventId === envelope.eventId)
-      .map((candidate) => candidate.attempt),
-  ) + 1;
-  const latestCreatedAt = store.state.campaignWebhookDeliveries
-    .filter((candidate) => candidate.webhookId === webhook.id)
-    .map((candidate) => candidate.createdAt)
-    .sort()
-    .at(-1);
+  let latestCreatedAt: string | undefined;
+  let latestAttempt = 0;
+  for (const row of store.state.campaignWebhookDeliveries) {
+    if (row.webhookId !== webhook.id) continue;
+    if (row.eventId === envelope.eventId) latestAttempt = Math.max(latestAttempt, row.attempt);
+    if (latestCreatedAt === undefined || row.createdAt > latestCreatedAt) latestCreatedAt = row.createdAt;
+  }
   const createdAt = latestCreatedAt ? nextRevisionTimestamp(latestCreatedAt) : nowIso();
   const delivery: CampaignWebhookDelivery = {
     id: createId("whdel"),
@@ -41,7 +37,7 @@ export function createCampaignWebhookDelivery(
     occurredAt: envelope.occurredAt,
     resourceType: envelope.resource?.type,
     resourceId: envelope.resource?.id,
-    attempt,
+    attempt: latestAttempt + 1,
     status: "queued",
     retryOfDeliveryId: options.retryOfDeliveryId,
     initiatedByUserId: options.initiatedByUserId,
@@ -54,8 +50,8 @@ export function createCampaignWebhookDelivery(
 }
 
 function retainedCampaignWebhookDeliveryIds(deliveries: CampaignWebhookDelivery[], limit: number): Set<string> {
-  const ordered = deliveries.slice().sort(sortTimestampsDesc);
-  if (ordered.length <= limit) return new Set(ordered.map((delivery) => delivery.id));
+  // Callers pass only an over-limit, filtered copy. Never reorder the stored ledger.
+  const ordered = deliveries.sort(sortTimestampsDesc);
   const byId = new Map(ordered.map((delivery) => [delivery.id, delivery]));
   const queued = ordered.filter((delivery) => delivery.status === "queued");
   const keep = new Set(queued.map((delivery) => delivery.id));
@@ -82,8 +78,7 @@ function retainedCampaignWebhookDeliveryIds(deliveries: CampaignWebhookDelivery[
 
 export function pruneCampaignWebhookDeliveryLedger(store: StateStore, webhookId: string): void {
   const deliveries = store.state.campaignWebhookDeliveries
-    .filter((candidate) => candidate.webhookId === webhookId)
-    .sort(sortTimestampsDesc);
+    .filter((candidate) => candidate.webhookId === webhookId);
   if (deliveries.length <= CAMPAIGN_WEBHOOK_DELIVERY_RETENTION_PER_WEBHOOK) return;
   const keep = retainedCampaignWebhookDeliveryIds(deliveries, CAMPAIGN_WEBHOOK_DELIVERY_RETENTION_PER_WEBHOOK);
   store.state.campaignWebhookDeliveries = store.state.campaignWebhookDeliveries.filter((candidate) => candidate.webhookId !== webhookId || keep.has(candidate.id));
@@ -91,14 +86,26 @@ export function pruneCampaignWebhookDeliveryLedger(store: StateStore, webhookId:
 
 export function pruneCampaignWebhookCampaignLedger(store: StateStore, campaignId: string): void {
   const deliveries = store.state.campaignWebhookDeliveries
-    .filter((candidate) => candidate.campaignId === campaignId)
-    .sort(sortTimestampsDesc);
+    .filter((candidate) => candidate.campaignId === campaignId);
   if (deliveries.length <= CAMPAIGN_WEBHOOK_DELIVERY_RETENTION_PER_CAMPAIGN) return;
   const keep = retainedCampaignWebhookDeliveryIds(deliveries, CAMPAIGN_WEBHOOK_DELIVERY_RETENTION_PER_CAMPAIGN);
   store.state.campaignWebhookDeliveries = store.state.campaignWebhookDeliveries.filter((candidate) => candidate.campaignId !== campaignId || keep.has(candidate.id));
 }
 
 export function pruneCampaignWebhookLedgers(store: StateStore, delivery: Pick<CampaignWebhookDelivery, "webhookId" | "campaignId">): void {
-  pruneCampaignWebhookDeliveryLedger(store, delivery.webhookId);
-  pruneCampaignWebhookCampaignLedger(store, delivery.campaignId);
+  const rows = store.state.campaignWebhookDeliveries;
+  if (rows.length <= CAMPAIGN_WEBHOOK_DELIVERY_RETENTION_PER_WEBHOOK) return;
+  let webhookCount = 0;
+  let campaignCount = 0;
+  for (const row of rows) {
+    if (row.webhookId === delivery.webhookId) webhookCount++;
+    if (row.campaignId === delivery.campaignId) campaignCount++;
+  }
+  if (webhookCount > CAMPAIGN_WEBHOOK_DELIVERY_RETENTION_PER_WEBHOOK) {
+    pruneCampaignWebhookDeliveryLedger(store, delivery.webhookId);
+  }
+  // Campaign pruning must use the ledger left by webhook pruning.
+  if (campaignCount > CAMPAIGN_WEBHOOK_DELIVERY_RETENTION_PER_CAMPAIGN) {
+    pruneCampaignWebhookCampaignLedger(store, delivery.campaignId);
+  }
 }

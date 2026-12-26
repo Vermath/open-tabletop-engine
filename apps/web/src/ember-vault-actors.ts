@@ -1,6 +1,7 @@
 import { dnd5eAbilities } from "@open-tabletop/api-contracts/domain-types";
 import { emberVaultId, emberVaultLayout, type Actor } from "@open-tabletop/core";
-import { appendActionFormulaBonus, formatActorConditions, genericFantasyAttributeModifier, parseActorConditions } from "./actor-sheet-data.js";
+import { appendActionFormulaBonus, genericFantasyAttributeModifier } from "./actor-sheet-data.js";
+import { formatActorConditions, parseActorConditions } from "./actor-conditions.js";
 import { blankCanvasDemoCampaignId, blankCanvasDemoSystemId } from "./blank-canvas-demo.js";
 import { titleCaseLabel } from "./sheet-format.js";
 

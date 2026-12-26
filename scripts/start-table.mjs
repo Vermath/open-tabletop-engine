@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { tsImport } from "tsx/esm/api";
+import { pnpmCommand } from "./pnpm-command.mjs";
 
 async function start() {
   // Use the launcher's own checks even on a clean checkout with no dist yet.
@@ -12,9 +13,7 @@ async function start() {
 
   const pnpm = process.env.npm_execpath;
   if (!pnpm) throw new Error("Start the table with pnpm table.");
-  // npm_execpath is a JS entry point for Corepack, a binary for standalone pnpm.
-  const [command, ...prefix] = /\.[cm]?js$/i.test(pnpm) ? [process.execPath, pnpm] : [pnpm];
-  const build = spawnSync(command, [...prefix, "run", "table:build"], { stdio: "inherit" });
+  const build = spawnSync(...pnpmCommand(pnpm, "run", "table:build"), { stdio: "inherit" });
   if (build.error) throw build.error;
   if (build.status !== 0) {
     process.exitCode = build.status ?? 1;

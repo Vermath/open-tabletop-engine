@@ -80,7 +80,7 @@ function table(local = false, device = false) {
 
 beforeEach(() => {
   hooks.values.length = 0;
-  vi.stubGlobal("window", { crypto: globalThis.crypto });
+  deviceStorage();
 });
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });

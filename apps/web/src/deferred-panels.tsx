@@ -22,6 +22,7 @@ export const deferredPanelImporters = {
   combatSetup: () => import("./combat-setup-dialog.js"),
   encounters: () => import("./encounter-builder.js"),
   combat: () => import("./combat-panel.js"),
+  typedDamage: () => import("./typed-damage-card.js"),
   journal: () => import("./journal-panel.js"),
   notebook: () => import("./personal-notebook-panel.js"),
   worlds: () => import("./world-atlas-panel.js"),
@@ -115,6 +116,7 @@ export const LazyCombatSetupDialog = lazy(async () => ({ default: (await deferre
 export const LazyDeviceStoragePanel = lazy(async () => ({ default: (await deferredPanelImporters.deviceStorage()).DeviceStoragePanel }));
 export const LazyEncounterBuilderDialog = lazy(async () => ({ default: (await deferredPanelImporters.encounters()).EncounterBuilderDialog }));
 export const LazyCombatPanel = lazy(async () => ({ default: (await deferredPanelImporters.combat()).CombatPanel }));
+export const LazyTypedDamageCard = lazy(async () => ({ default: (await deferredPanelImporters.typedDamage()).TypedDamageCard }));
 export const LazyJournalPanel = lazy(async () => ({ default: (await deferredPanelImporters.journal()).JournalPanel }));
 export const LazyWorldAtlasPanel = lazy(async () => ({ default: (await deferredPanelImporters.worlds()).WorldAtlasPanel }));
 export const LazyHandoutLibraryPanel = lazy(async () => ({ default: (await deferredPanelImporters.handouts()).HandoutLibraryPanel }));

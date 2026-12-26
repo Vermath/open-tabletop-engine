@@ -70,7 +70,15 @@ export type RenameProposalConformance = Assert<SameShape<RenameSdkChange, Rename
 export type RenameProposalKeysConformance = Assert<SameKeys<RenameSdkChange, RenameChange>>;
 export type MoveEntryConformance = Assert<SameShape<PluginTokenMoveBatchEntry, TokenMoveBatchEntry>>;
 export type MoveEntryKeysConformance = Assert<SameKeys<PluginTokenMoveBatchEntry, TokenMoveBatchEntry>>;
-export type MoveRequestConformance = Assert<SameShape<PluginTokenMoveBatchRequest, TokenMoveBatchRequest>>;
-export type MoveRequestKeysConformance = Assert<SameKeys<PluginTokenMoveBatchRequest, TokenMoveBatchRequest>>;
-export type MoveBridgeParameters = Assert<SameShape<Parameters<PluginBridgeContext["moveTokens"]>, [string, TokenMoveBatchRequest]>>;
-export type MoveContextParameters = Assert<SameShape<Parameters<PluginContext["moveTokens"]>, [string, TokenMoveBatchRequest]>>;
+
+// The bridge rebuilds this projection. Classify new host fields explicitly
+// even when they are optional and structural assignment would permit them.
+type BridgeMoveRequest = Pick<TokenMoveBatchRequest, "expectedSceneUpdatedAt" | "changes" | "movementPlan">;
+export type HostMoveKeys = Assert<SameShape<keyof TokenMoveBatchRequest, keyof BridgeMoveRequest | "undo">>;
+export type HostMoveUndo = Assert<SameShape<Pick<TokenMoveBatchRequest, "undo">, { undo?: boolean }>>;
+export type MoveRequestConformance = Assert<SameShape<PluginTokenMoveBatchRequest, BridgeMoveRequest>>;
+export type MoveRequestKeysConformance = Assert<SameKeys<PluginTokenMoveBatchRequest, BridgeMoveRequest>>;
+export type MoveBridgeParameters = Assert<SameShape<Parameters<PluginBridgeContext["moveTokens"]>, [string, BridgeMoveRequest]>>;
+export type MoveContextParameters = Assert<SameShape<Parameters<PluginContext["moveTokens"]>, [string, BridgeMoveRequest]>>;
+export type MoveBridgeKeys = Assert<SameKeys<Parameters<PluginBridgeContext["moveTokens"]>[1], BridgeMoveRequest>>;
+export type MoveContextKeys = Assert<SameKeys<Parameters<PluginContext["moveTokens"]>[1], BridgeMoveRequest>>;

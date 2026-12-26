@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   emptyState,
+  normalizeEngineState,
   seedState,
   type Campaign,
   type EngineState,
@@ -20,7 +21,8 @@ import {
   type User,
 } from "@open-tabletop/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { SqliteStateStore } from "./sqlite-store.js";
+import { restoreStateRevision, SqliteStateStore } from "./sqlite-store.js";
+import { hashStableJson, stableJson } from "./stable-json.js";
 
 interface WriteAuditRow {
   sequence: number;
@@ -79,6 +81,59 @@ describe("SqliteStateStore", () => {
         data: JSON.stringify(betaCampaign),
       },
     ]);
+  });
+
+  it("keeps iterating extra string fields by code point for restore confirmations", () => {
+    const versioned = { ...store.state, formatVersion: "v1.2 😀e\u0301" };
+    const asRows = { ...versioned, formatVersion: [...versioned.formatVersion] };
+    const expected = restoreStateRevision(asRows);
+    store.replace(versioned);
+
+    expect(store.storageOperations().restoreStateRevision).toBe(expected);
+    expect(store.backupStateRevision()).toBe(expected);
+  });
+
+  it("keeps the original locale sort and the order of tied rows in restore confirmations", () => {
+    const first = campaign("camp_É", "Campaign");
+    const second = campaign("camp_E\u0301", "Campaign");
+    expect(stableJson(first).localeCompare(stableJson(second))).toBe(0);
+    const revisions = new Set<string>();
+    for (const group of [[first, second], [second, first]]) {
+      const state = stateWithCampaigns([betaCampaign, ...group, alphaCampaign]);
+      const before = structuredClone(state);
+      const { auditLogs: _auditLogs, ...expected } = normalizeEngineState(structuredClone(state));
+      expected.campaigns.sort((a, b) => stableJson(a).localeCompare(stableJson(b)));
+      const revision = restoreStateRevision(state);
+      expect(revision).toBe(`sha256:${hashStableJson(expected)}`);
+      expect(state).toEqual(before);
+      revisions.add(revision);
+    }
+    expect(revisions.size).toBe(2);
+  });
+
+  it("extends an accepted prefix only after a successful commit, including after a duplicate or SQL failure", () => {
+    const third = campaign("camp_third", "Third");
+    const fourth = campaign("camp_fourth", "Fourth");
+    store.state.campaigns.push(third, { ...alphaCampaign });
+    store.save();
+    expect(() => store.flush()).toThrow(/Duplicate engine record key/);
+    store.state.campaigns.pop();
+    store.state.campaigns.push(fourth);
+    store.db.exec(`create trigger fail_suffix before insert on engine_records
+      when new.id = 'camp_fourth' begin select raise(abort, 'suffix rejected'); end`);
+    expect(() => store.flush()).toThrow(/suffix rejected/);
+    expect(writeAudit(store)).toEqual([]);
+    store.db.exec("drop trigger fail_suffix");
+    store.flush();
+    third.name = "After retry";
+    store.save();
+    store.flush();
+    expect(writeAudit(store).map(({ event, id }) => [event, id])).toEqual([
+      ["insert", third.id], ["insert", fourth.id], ["update", third.id],
+    ]);
+    store.close();
+    store = new SqliteStateStore(join(directory, "state.sqlite"), { seedDemo: false });
+    expect(store.state.campaigns.map(({ name }) => name)).toEqual(["Alpha", "Beta", "After retry", "Fourth"]);
   });
 
   it("restores the last committed database state and discards a pending mutation", () => {
@@ -736,6 +791,25 @@ describe("SqliteStateStore", () => {
     } finally {
       reopened.close();
     }
+  });
+
+  it("checksums a database spanning multiple chunks and reports a malformed latest manifest", () => {
+    alphaCampaign.description = "Large record ".repeat(50_000);
+    store.save();
+    expect(store.backupStateRevision()).toBe(store.storageOperations().restoreStateRevision);
+    const backup = store.createBackup();
+    const file = join(store.backupArtifactDirectory(), backup.fileName);
+    const bytes = readFileSync(file);
+    expect(bytes.length).toBeGreaterThan(512 * 1024);
+    expect(backup.recoveryPoint.manifest?.database.checksum)
+      .toBe(createHash("sha256").update(bytes).digest("hex"));
+    expect(store.runRestoreDrill({ backupFileName: backup.fileName }).status).toBe("passed");
+    copyFileSync(file, join(store.backupArtifactDirectory(), "zzz-unmanaged.sqlite"));
+    writeFileSync(`${file}.recovery.json`, "{");
+    expect(store.storageOperations().backups).toMatchObject({
+      count: 2,
+      latest: { fileName: backup.fileName, recoveryPoint: { manifestStatus: "invalid" } },
+    });
   });
 
   it("prunes SQLite backups to the configured retention count", () => {

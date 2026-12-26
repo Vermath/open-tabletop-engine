@@ -62,7 +62,8 @@ describe("player seat polish", () => {
   });
 
   it("keeps the Agent opt-in while preserving the rest of the player live workspace", () => {
-    expect(appSource).toContain('const canUseAiAgent = hasPermission("ai.use");');
+    expect(readUiSource(resolve(__dirname, "workspace-access.ts"))).toContain('const canUseAiAgent = hasPermission("ai.use");');
+    expect(appSource).toContain('workspaceAccess(hasPermission, activeOrganization?.role)');
     expect(appSource).toContain('if (canUseAiAgent) commands.push({ id: "action:ai-agent"');
     expect(appSource).toContain('{canUseAiAgent && (');
     expect(appSource).toContain('{canUseAiAgent && aiAgentOpen && (');

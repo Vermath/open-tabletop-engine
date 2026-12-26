@@ -31,16 +31,19 @@ export function normalizeCampaignSearchTypes(value: string | undefined): { ok: t
 
 export function campaignSearchResults(store: StateStore, userId: string, campaignId: string, query: string, types: Set<CampaignSearchResultType>, worldId?: string): CampaignSearchResult[] {
   const results: CampaignSearchResult[] = [];
+  const rawQuery = query.trim().toLocaleLowerCase();
+  const normalizedQuery = normalizeCampaignSearchText(query);
+  if (!rawQuery || !normalizedQuery) return results;
   const add = (input: Omit<CampaignSearchResult, "score" | "snippet" | "matchKind" | "target"> & { searchable: string; snippetSource?: string; actorId?: string; systemId?: string; sourceKind?: CampaignSearchSourceKind }) => {
     const title = input.title.trim();
-    const match = campaignSearchMatch(input.id, title, input.searchable, query);
+    const match = campaignSearchMatch(input.id, title, input.searchable, rawQuery, normalizedQuery);
     if (!match) return;
     const sourceKind = input.sourceKind ?? "campaign";
     results.push({
       type: input.type,
       id: input.id,
       title,
-      snippet: campaignSearchSnippet(input.snippetSource ?? input.searchable, query),
+      snippet: campaignSearchSnippet(input.snippetSource ?? input.searchable, normalizedQuery),
       updatedAt: input.updatedAt,
       ...(input.worldId ? { worldId: input.worldId } : {}),
       ...(input.visibility ? { visibility: input.visibility } : {}),
@@ -64,26 +67,23 @@ export function campaignSearchResults(store: StateStore, userId: string, campaig
       add({ type: "world", id: world.id, title: world.name, searchable: world.description, snippetSource: world.description, updatedAt: world.updatedAt, worldId: world.id });
     }
   }
-  const readableScenes = readableScenesForUser(store, userId, campaignId);
+  const searchActors = types.has("actor") && canCampaign(store, userId, campaignId, "actor.read");
+  const readableScenes = types.has("scene") || searchActors ? readableScenesForUser(store, userId, campaignId) : [];
   if (types.has("scene")) {
+    const canViewPrep = canAccessPreparedScenes(store, userId, campaignId);
     for (const scene of readableScenes) {
       if (!inWorld(scene.worldId)) continue;
-      const searchable = canAccessPreparedScenes(store, userId, campaignId) ? `${scene.folder ?? ""} ${JSON.stringify(scene.metadata)} ${(scene.difficultTerrain ?? []).map((region) => region.label).join(" ")} ${(scene.coverOverrides ?? []).map((cover) => `${cover.level} ${cover.note ?? ""}`).join(" ")}` : (scene.folder ?? "");
+      const searchable = canViewPrep ? `${scene.folder ?? ""} ${JSON.stringify(scene.metadata)} ${(scene.difficultTerrain ?? []).map((region) => region.label).join(" ")} ${(scene.coverOverrides ?? []).map((cover) => `${cover.level} ${cover.note ?? ""}`).join(" ")}` : (scene.folder ?? "");
       add({ type: "scene", id: scene.id, title: scene.name, searchable, snippetSource: scene.folder ?? (scene.active ? "Active scene" : "Prepared scene"), updatedAt: scene.updatedAt, worldId: scene.worldId });
     }
   }
-  const readableSceneIds = new Set(readableScenes.map((scene) => scene.id));
-  const visibleTokenActorIds = new Set(
-    visibleTokensForUser(
-      store,
-      userId,
-      campaignId,
-      store.state.tokens.filter((token) => readableSceneIds.has(token.sceneId)),
-    )
-      .map((token) => token.actorId)
-      .filter((actorId): actorId is string => Boolean(actorId)),
-  );
-  if (types.has("actor") && canCampaign(store, userId, campaignId, "actor.read")) {
+  if (searchActors) {
+    const readableSceneIds = new Set(readableScenes.map((scene) => scene.id));
+    const tokens = store.state.tokens.filter((token) => readableSceneIds.has(token.sceneId));
+    const visibleTokenActorIds = new Set<string>();
+    for (const token of visibleTokensForUser(store, userId, campaignId, tokens)) {
+      if (token.actorId) visibleTokenActorIds.add(token.actorId);
+    }
     for (const actor of store.state.actors) {
       if (actor.campaignId !== campaignId || !inWorld(actor.worldId)) continue;
       const canReadPrivate = canReadActorPrivateData(store, userId, campaignId, actor);
@@ -171,12 +171,9 @@ function normalizeCampaignSearchText(value: string): string {
   return value.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase().replace(/['’`]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim().replace(/\s+/g, " ");
 }
 
-function campaignSearchMatch(id: string, title: string, body: string, query: string): { kind: CampaignSearchMatchKind; score: number } | undefined {
-  const rawQuery = query.trim().toLocaleLowerCase();
-  const normalizedQuery = normalizeCampaignSearchText(query);
-  if (!rawQuery || !normalizedQuery) return undefined;
+function campaignSearchMatch(id: string, title: string, body: string, rawQuery: string, normalizedQuery: string): { kind: CampaignSearchMatchKind; score: number } | undefined {
   if (id.toLocaleLowerCase() === rawQuery) return { kind: "exact_id", score: 1200 };
-  const rawTitle = title.trim().toLocaleLowerCase();
+  const rawTitle = title.toLocaleLowerCase();
   if (rawTitle === rawQuery) return { kind: "exact_name", score: 1100 };
   const normalizedTitle = normalizeCampaignSearchText(title);
   if (normalizedTitle === normalizedQuery) return { kind: "normalized_name", score: 1000 };
@@ -210,10 +207,10 @@ function campaignSearchEditDistance(left: string, right: string, maximum: number
   return previous[right.length] ?? maximum + 1;
 }
 
-function campaignSearchSnippet(value: string, query: string): string {
+function campaignSearchSnippet(value: string, normalizedQuery: string): string {
   const compact = value.replace(/\s+/g, " ").trim();
   if (!compact) return "";
-  const index = normalizeCampaignSearchText(compact).indexOf(normalizeCampaignSearchText(query));
+  const index = normalizeCampaignSearchText(compact).indexOf(normalizedQuery);
   const start = Math.max(0, index < 0 ? 0 : index - 70);
   const end = Math.min(compact.length, start + 220);
   return `${start > 0 ? "..." : ""}${compact.slice(start, end)}${end < compact.length ? "..." : ""}`;

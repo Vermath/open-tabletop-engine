@@ -34,7 +34,7 @@ export function pruneCardTrades(game: StoredCardGame, seat: SeatKey) {
   else delete game.trades;
 }
 
-export function cardTradeView(game: StoredCardGame, userId: string, faces: CardFace[], seat: SeatKey): CardDeckTrade[] {
+export function cardTradeView(game: StoredCardGame, userId: string, faces: readonly CardFace[], seat: SeatKey): CardDeckTrade[] {
   const visible: CardDeckTrade[] = [];
   for (const trade of game.trades ?? []) {
     const { id, sender, recipient } = trade;

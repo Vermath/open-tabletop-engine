@@ -12,6 +12,9 @@ import { countText } from "./dnd-mechanics-text.js";
 type Props = {
   campaignId: string;
   records: DndCustomContentRecord[];
+  pending: string;
+  setPending(name: string): void;
+  disabled: boolean;
   /** Present when this seat may have the AI read a book. */
   aiSignIn?: Pick<AiSignIn, "open">;
   /** The campaign's entries changed, so load them again. */
@@ -25,11 +28,10 @@ export function changeText({ added, changed, removed }: Pick<RulebookCampaignRec
   return [added && added + " added", changed && changed + " updated", removed && removed + " removed"].filter(Boolean).join(", ") || "nothing to change";
 }
 
-export function DndRulebooks({ campaignId, records, aiSignIn, reload, onCampaign, onStatus }: Props) {
+export function DndRulebooks({ campaignId, records, pending, setPending, disabled, aiSignIn, reload, onCampaign, onStatus }: Props) {
   const heading = useId();
   const [list, setList] = useState<RulebookList>();
   const [message, setMessage] = useState("");
-  const [pending, setPending] = useState("");
   const [asking, setAsking] = useState<Asking>();
   const [naming, setNaming] = useState<{ id?: string; name: string; picked: Set<string> }>();
   const live = useRef(true);
@@ -58,7 +60,7 @@ export function DndRulebooks({ campaignId, records, aiSignIn, reload, onCampaign
 
   /** Every change is checked against what this list showed, then the list loads again. */
   async function run(name: string, work: (idempotencyKey: string, campaignUpdatedAt: string) => Promise<string>) {
-    if (pending || !list) return;
+    if (disabled || !list) return;
     setPending(name);
     setMessage("");
     setAsking(undefined);
@@ -76,8 +78,8 @@ export function DndRulebooks({ campaignId, records, aiSignIn, reload, onCampaign
         const updatedAt = await load();
         if (updatedAt) onCampaign(updatedAt);
         reload();
-        setPending("");
       }
+      setPending("");
     }
   }
   const use = (book: RulebookInfo) => run(book.id, async (idempotencyKey, expectedUpdatedAt) => {
@@ -140,15 +142,15 @@ export function DndRulebooks({ campaignId, records, aiSignIn, reload, onCampaign
           {ask ? <div className="row-actions" role="group" aria-label={"Confirm for " + book.name}>
             <small>{ask === "delete" ? "Delete this book from the server? Campaigns that use it keep their entries, but can’t be updated."
               : "Take these entries out of this campaign? " + (campaign?.edited ? "Your " + campaign.edited + " changes here are lost. " : "") + "Characters keep what they already have."}</small>
-            <button type="button" className="danger-button small" onClick={() => void (ask === "delete" ? remove : stop)(book)}>{ask === "delete" ? "Delete book" : "Turn off"}</button>
+            <button type="button" className="danger-button small" disabled={disabled} onClick={() => void (ask === "delete" ? remove : stop)(book)}>{ask === "delete" ? "Delete book" : "Turn off"}</button>
             <button type="button" className="ghost-button small" onClick={() => setAsking(undefined)}>Keep it</button>
           </div> : <div className="row-actions">
-            {!campaign && <button type="button" className="primary-button small" disabled={!!pending} onClick={() => void use(book)}>{busy ? "Turning on…" : "Turn on"}</button>}
-            {!!waiting && <button type="button" className="primary-button small" disabled={!!pending} onClick={() => void use(book)}>{busy ? "Updating…" : "Update"}</button>}
-            {book.owned && !!campaign?.edited && <button type="button" className="ghost-button small" disabled={!!pending} onClick={() => void saveEdits(book)}>Save changes to book</button>}
-            {book.owned && <button type="button" className="ghost-button small" disabled={!!pending} onClick={() => setNaming({ id: book.id, name: book.name, picked: new Set() })}>Rename or add</button>}
-            {campaign && <button type="button" className="ghost-button small" disabled={!!pending} onClick={() => setAsking({ id: book.id, what: "off" })}>Turn off</button>}
-            {book.owned && <button type="button" className="ghost-button small" disabled={!!pending} onClick={() => setAsking({ id: book.id, what: "delete" })}>Delete</button>}
+            {!campaign && <button type="button" className="primary-button small" disabled={disabled} onClick={() => void use(book)}>{busy ? "Turning on…" : "Turn on"}</button>}
+            {!!waiting && <button type="button" className="primary-button small" disabled={disabled} onClick={() => void use(book)}>{busy ? "Updating…" : "Update"}</button>}
+            {book.owned && !!campaign?.edited && <button type="button" className="ghost-button small" disabled={disabled} onClick={() => void saveEdits(book)}>Save changes to book</button>}
+            {book.owned && <button type="button" className="ghost-button small" disabled={disabled} onClick={() => setNaming({ id: book.id, name: book.name, picked: new Set() })}>Rename or add</button>}
+            {campaign && <button type="button" className="ghost-button small" disabled={disabled} onClick={() => setAsking({ id: book.id, what: "off" })}>Turn off</button>}
+            {book.owned && <button type="button" className="ghost-button small" disabled={disabled} onClick={() => setAsking({ id: book.id, what: "delete" })}>Delete</button>}
           </div>}
         </article>;
       })}
@@ -156,10 +158,10 @@ export function DndRulebooks({ campaignId, records, aiSignIn, reload, onCampaign
     {aiSignIn && <DndBookReadings campaignId={campaignId} aiSignIn={aiSignIn} onStatus={onStatus}
       campaignRevision={async () => (await apiGet<RulebookList>(base)).campaignUpdatedAt}
       onSaved={(receipt) => { onCampaign(receipt.campaignUpdatedAt); void load(); reload(); }} />}
-    {list && !naming && !!loose.length && <button type="button" className="ghost-button" disabled={!!pending}
+    {list && !naming && !!loose.length && <button type="button" className="ghost-button" disabled={disabled}
       onClick={() => setNaming({ name: "", picked: new Set(loose.map((record) => record.item.id)) })}>Save entries as a book</button>}
     {list && !books.length && !loose.length && <p className="empty-state compact">Create an entry below, then save it here as a book.</p>}
-    {naming && <fieldset disabled={!!pending}>
+    {naming && <fieldset disabled={disabled}>
       <legend>{naming.id ? "Change book" : "New book"}</legend>
       <TextField label="Book name" value={naming.name} onChange={(name) => setNaming({ ...naming, name: name.slice(0, 160) })} required />
       {!!loose.length && <div className="homebrew-options" role="group" aria-label={naming.id ? "Add entries" : "Entries in the book"}>

@@ -3,7 +3,7 @@ import { tableSoundFromUrl, tableSounds, tableSoundUrl, type AudioCueCommand, ty
 import { sceneWeatherKinds, type AudioTrack, type Scene, type SceneWeather } from "@open-tabletop/core";
 import { MapSoundEditor, type SoundEditor } from "./map-sound-editor.js";
 import { ArrowDown, ArrowLeft, ArrowUp, Castle, CloudLightning, Flame, Headphones, ListMusic, Pencil, Play, Plus, Snowflake, Sparkles, Trash2, X } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { CampaignMemberInfo } from "./api.js";
 import { cueInput, playlistInput, saveAudioDesk, useAudioEdit, type AudioEdit, type LibraryChange } from "./audio-edit-draft.js";
 import { useDevicePreference } from "./device-preference.js";
@@ -70,8 +70,8 @@ function CueActions({ controller, cue, inEditor, edit }: { controller: Props; cu
   </div>;
 }
 
-function CueEditor({ controller, editor, cue, save, remove }: {
-  controller: Props; editor: AudioEdit<TableCue>; cue: TableCue; save(value: TableCue): void; remove(): void;
+function CueEditor({ controller, editor, cue, tracksForCue, save, remove }: {
+  controller: Props; editor: AudioEdit<TableCue>; cue: TableCue; tracksForCue: AudioTrack[]; save(value: TableCue): void; remove(): void;
 }) {
   const { update: setCue } = editor;
   const { scenes, tracks, canActivate } = controller;
@@ -86,7 +86,7 @@ function CueEditor({ controller, editor, cue, save, remove }: {
     {audioKinds.map((kind) => {
       const source = cue.mix[kind];
       const sounds = allSounds.filter((id) => tableSounds[id].kind === kind && (id !== "map" || controller.mapEditor));
-      const choices = files(tracks).filter((item) => item.kind === kind);
+      const choices = tracksForCue.filter((item) => item.kind === kind);
       return <div className="audio-source" key={kind}>
         <label>{kindNames[kind]}
           <select aria-label={kindNames[kind] + " source"} value={source?.ref ?? ""} onChange={(event) => {
@@ -173,13 +173,23 @@ function CleanupNotice({ kind, cleanup }: { kind: "Cue" | "Playlist"; cleanup: A
   </div>;
 }
 
-function PlaylistEditor({ editor, list, tracks, save, remove }: {
-  editor: AudioEdit<Playlist>; list: Playlist; tracks: AudioTrack[]; save(value: Playlist): void; remove(): void;
+function PlaylistEditor({ editor, list, choices, save, remove }: {
+  editor: AudioEdit<Playlist>; list: Playlist; choices: AudioTrack[]; save(value: Playlist): void; remove(): void;
 }) {
   const { update: setList } = editor;
-  const choices = files(tracks);
   const [adding, setAdding] = useState("");
   const { trackIds } = list;
+  const multiple = trackIds.length > 1;
+  const lookup = useMemo(() => {
+    if (!multiple) return (id: string) => choices.find((track) => track.id === id);
+    const first = new Map<string, AudioTrack>();
+    for (const track of choices) {
+      const id = track.id;
+      if (!first.has(id)) first.set(id, track);
+    }
+    return (id: string) => first.get(id);
+  }, [choices, multiple]);
+  const steps = useMemo(() => trackIds.map(lookup), [trackIds, lookup]);
   function change(ids: string[]) { setList({ ...list, trackIds: ids, next: 0 }); }
   function move(index: number, step: number) {
     const ids = trackIds.slice();
@@ -187,7 +197,7 @@ function PlaylistEditor({ editor, list, tracks, save, remove }: {
     ids[index + step] = trackIds[index]!;
     change(ids);
   }
-  const available = trackIds.every((id) => choices.some((track) => track.id === id));
+  const available = steps.every(Boolean);
   const next = { ...list, id: editor.changed ? "draft" : list.id || "draft", name: list.name.trim() };
   return <div className="audio-editor">
     <div className="audio-row">
@@ -202,8 +212,8 @@ function PlaylistEditor({ editor, list, tracks, save, remove }: {
       <button type="button" className="ghost-button small" disabled={!adding || trackIds.length >= maxSteps} onClick={() => change([...trackIds, adding])}><Plus size={14} /> Add track</button>
     </div>
     <ol className="audio-order" aria-label="Track order">
-      {trackIds.map((id, index) => {
-        const name = choices.find((item) => item.id === id)?.name ?? "Missing track";
+      {steps.map((track, index) => {
+        const name = track?.name ?? "Missing track";
         return <li className="audio-row" key={index}>
           <span>{index + 1}. {name}</span>
           <button type="button" className="icon-button" aria-label={"Move " + name + " up"} disabled={!index} onClick={() => move(index, -1)}><ArrowUp size={15} /></button>
@@ -233,6 +243,7 @@ const tabs = ["Cues", "Tracks", "Playlists", "Map"] as const;
 const isTab = (value: unknown): value is typeof tabs[number] => tabs.some((tab) => tab === value);
 
 export default function AudioCueDesk(props: Props) {
+  const fileTracks = useMemo(() => files(props.tracks), [props.tracks]);
   const [selection, setTab] = useDevicePreference(devicePreferenceKeyForSeat("soundboard", props.deviceSeat), "Cues", isTab);
   const tab = selection === "Map" && !props.mapEditor ? "Cues" : selection;
   const [savedDesk, setSavedDesk] = useState<AudioDesk>(() => readAudioDesk(props.storageKey));
@@ -288,7 +299,7 @@ export default function AudioCueDesk(props: Props) {
     </div>}
     <div className="audio-library" hidden={tab !== "Cues"} key={editing ? "cue-editor" : "cues"}>
       <CleanupNotice kind="Cue" cleanup={cueEditor.cleanup} />
-      {editing ? <CueEditor controller={props} editor={cueEditor} cue={editing}
+      {editing ? <CueEditor controller={props} editor={cueEditor} cue={editing} tracksForCue={fileTracks}
         save={(cue) => saveDesk({ ...desk, cues: storeRecord(desk.cues, cue) }, cueEditor)}
         remove={() => saveDesk({ ...desk, cues: desk.cues.filter((cue) => cue.id !== editing.id) }, cueEditor, "removed")} /> : <>
         <div className="audio-row audio-tools">
@@ -304,13 +315,13 @@ export default function AudioCueDesk(props: Props) {
     </div>
     <div className="audio-library" hidden={tab !== "Playlists"} key={ordering ? "playlist-editor" : "playlists"}>
       <CleanupNotice kind="Playlist" cleanup={playlistEditor.cleanup} />
-      {ordering ? <PlaylistEditor editor={playlistEditor} list={ordering} tracks={props.tracks}
+      {ordering ? <PlaylistEditor editor={playlistEditor} list={ordering} choices={fileTracks}
         save={(list) => saveDesk({ ...desk, playlists: storeRecord(desk.playlists, list) }, playlistEditor)}
         remove={() => saveDesk({ ...desk, playlists: desk.playlists.filter((list) => list.id !== ordering.id) }, playlistEditor, "removed")} /> : <>
         {playlistEditor.resume ? <ResumeDraft kind="playlist" editor={playlistEditor} /> :
-          <button type="button" className="ghost-button small" disabled={props.busy || !files(props.tracks).length || desk.playlists.length >= maxPlaylists}
+          <button type="button" className="ghost-button small" disabled={props.busy || !fileTracks.length || desk.playlists.length >= maxPlaylists}
             onClick={() => setOrdering({ id: "", name: "", trackIds: [], next: 0 })}><Plus size={15} /> New playlist</button>}
-        <small>{files(props.tracks).length ? "Play next when the moment is right. Each step replaces only its own layer and the order repeats." : "Add files in Tracks to build a playlist."}</small>
+        <small>{fileTracks.length ? "Play next when the moment is right. Each step replaces only its own layer and the order repeats." : "Add files in Tracks to build a playlist."}</small>
         {desk.playlists.map((list) => {
           const current = props.tracks.find((track) => track.id === list.trackIds[list.next]);
           return <div key={list.id} className="audio-playlist">
