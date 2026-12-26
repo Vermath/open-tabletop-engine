@@ -6,6 +6,10 @@ import { afterEach, expect, it, vi } from "vitest";
 import { signingConfiguration } from "./release-signing.mjs";
 import { verifyMacRelease } from "./verify-mac-release.mjs";
 
+const builder = createRequire(createRequire(import.meta.url).resolve("electron-builder"));
+const { getConfig, validateConfiguration } = builder("app-builder-lib/out/util/config/config.js");
+const { expandMacro } = builder("app-builder-lib/out/util/macroExpander.js");
+
 const windows = { OTTE_DESKTOP_RELEASE_TARGET: "windows" };
 const mac = { OTTE_DESKTOP_RELEASE_TARGET: "macos" };
 const required = { REQUIRE_DESKTOP_SIGNING: "true" };
@@ -24,6 +28,8 @@ afterEach(() => {
   for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
 });
 
+// The first validation compiles electron-builder's full schema on a cold worker.
+const configurationTimeoutMs = 20_000;
 it.each([
   ["local build", {}],
   ["unsigned Windows", windows],
@@ -38,15 +44,12 @@ it.each([
     vi.stubEnv(name, env[name]);
   }
   // Load and validate the actual merged configuration, without building or signing.
-  const builder = createRequire(createRequire(import.meta.url).resolve("electron-builder"));
-  const { getConfig, validateConfiguration } = builder("app-builder-lib/out/util/config/config.js");
   const config = await getConfig(import.meta.dirname, null, null);
   await validateConfiguration(config, { isEnabled: false });
   expect(config.win.target).toEqual(["nsis"]);
   expect(config.mac.target).toEqual(["dmg"]);
   expect(JSON.stringify(config)).not.toMatch(/fixture-(password|secret)|test\.p(8|12)|owner@example/);
   if (env.OTTE_DESKTOP_RELEASE_TARGET === "windows") {
-    const { expandMacro } = builder("app-builder-lib/out/util/macroExpander.js");
     const app = { sanitizedProductName: config.productName, version: "1.2.3" };
     expect(expandMacro(config.nsis.artifactName, "x64", app, { ext: "exe" })).toBe("OpenTabletop-Setup-1.2.3-x64.exe");
   } else {
@@ -67,7 +70,7 @@ it.each([
     expect(config.win.azureSignOptions).toBeUndefined();
   }
   if (env.CSC_LINK || env.AZURE_CLIENT_ID) expect(config.forceCodeSigning).toBe(true);
-});
+}, configurationTimeoutMs);
 
 it("rejects incomplete, ambiguous and missing required signing inputs", () => {
   for (const env of [
