@@ -24,7 +24,7 @@ Only members with campaign management permission can view the custom steps. The 
 | Treasure | Rewards | Choose the relevant battle and use the existing D&D reward controls to review the split. For a peaceful resolution, open character sheets to record the reward. |
 | The aftermath | Session recap | Open [Session highlights](./session-highlights.md), prepare an AI recap for this session or open campaign memory. Each tool has its own save or submit action. |
 
-Party rolls start with a GM-only DC. The private instruction and recap line are never used as player instructions. A changed character may need to be selected again. A sent step opens its own results. Other checks and an unfinished regular roll request remain available through **Party rolls**.
+Party rolls start with a GM-only DC. The private instruction and recap line are never used as player instructions. A changed character may need to be selected again. A sent step opens its own results. If the connection drops after you send, reopen that step on the same device and choose **Retry roll request**. The browser keeps your submitted instructions, difficulty and selected characters with the request key until confirmation. Retrying with the same key recovers a saved request without asking the players twice. Other checks and an unfinished regular roll request remain available through **Party rolls**.
 
 A handout presentation lasts five minutes for connected recipients. It leaves the saved audience unchanged. Use **Manage saved audience** to grant lasting access. If somebody missed a presentation, open the handout to show it again.
 

@@ -14,7 +14,7 @@ import type { JournalCreateOptions } from "./journal-panel.js";
 import { MarkdownDocument } from "./markdown-document.js";
 import { partyRollsForSeat } from "./party-roll-access.js";
 import { PresentToPlayers } from "./presentation.js";
-import { currentStep, notesWithClue, pinStep, plannedRoll, playableSteps, stepReceiptId, withSavedReceipts, type RunPosition, type SessionRun, type Step } from "./session-run.js";
+import { currentStep, notesWithClue, pinStep, plannedRollEditor, playableSteps, stepReceiptId, withSavedReceipts, type RollStep, type RunPosition, type SessionRun, type Step } from "./session-run.js";
 import { errorMessage } from "./sheet-format.js";
 import "./session-run.css";
 
@@ -134,7 +134,6 @@ function StepAction({ step, tools, session, sent, onSent, checkReceipts }: {
 }) {
   const { member, snapshot } = tools;
   const { campaignId } = session;
-  const [rollKey, setRollKey] = useState("");
   const [showHandout, setShowHandout] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -162,16 +161,8 @@ function StepAction({ step, tools, session, sent, onSent, checkReceipts }: {
     await tools.onRefresh();
   }
   return <>
-    {step.kind === "roll" && tools.canRequestRoll && <>
-      <button type="button" className="ghost-button small" aria-haspopup="dialog" onClick={() => setRollKey(opaqueMutationKey("session-roll", [session.id, stepReceiptId(step)]))}>
-        <Dices size={15} /> {sent ? t("Roll results") : t("Prepare party roll")}
-      </button>
-      {rollKey && <DeferredPanel label={t("Party rolls")}>
-        <LazyPartyRollPanel campaignId={campaignId} canManage planned={{ draft: plannedRoll(step, rollKey), requestId: sent?.requestId, onSent, onClose: () => setRollKey("") }}
-          requests={partyRollsForSeat(snapshot, member, true, true)} truncated={snapshot.history?.collections.partyRollRequests?.truncated}
-          onRefresh={tools.onRefresh} />
-      </DeferredPanel>}
-    </>}
+    {step.kind === "roll" && tools.canRequestRoll &&
+      <RunRoll tools={tools} sessionId={session.id} step={step} requestId={sent?.requestId} onSent={onSent} />}
     {scene && (scene.id !== tools.sceneId
       ? <button type="button" className="ghost-button small" onClick={() => tools.onScene(scene.id)}><MapPin size={14} /> {t("Open {0}", scene.name)}</button>
       : scene.active ? <small>{t("{0} is live", scene.name)}</small>
@@ -198,6 +189,25 @@ function StepAction({ step, tools, session, sent, onSent, checkReceipts }: {
           : <button type="button" className="ghost-button small" disabled={busy} onClick={() => void change(addClue)}>{t("Add to session notes")}</button>}
       </details>)}
     {error && <small role="alert">{error}</small>}
+  </>;
+}
+
+function RunRoll({ tools, sessionId, step, requestId, onSent }: {
+  tools: RunTools; sessionId: string; step: RollStep; requestId?: string; onSent(id: string): void;
+}) {
+  const { member, snapshot } = tools;
+  const [open, setOpen] = useState(false);
+  // Keep an in-memory copy through dialog dismissal when storage is blocked.
+  const [attempt] = useState(() => plannedRollEditor(member, sessionId, step));
+  return <>
+    <button type="button" className="ghost-button small" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+      <Dices size={15} /> {requestId ? t("Roll results") : t("Prepare party roll")}
+    </button>
+    {open && <DeferredPanel label={t("Party rolls")}>
+      <LazyPartyRollPanel campaignId={member.campaignId} canManage planned={{ ...attempt, requestId, onSent, onClose: () => setOpen(false) }}
+        requests={partyRollsForSeat(snapshot, member, true, true)} truncated={snapshot.history?.collections.partyRollRequests?.truncated}
+        onRefresh={tools.onRefresh} />
+    </DeferredPanel>}
   </>;
 }
 

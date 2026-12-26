@@ -1,37 +1,57 @@
 import { browserUuid } from "./browser-uuid.js";
 import type { PartyRollChallenge, PartyRollChoice, PartyRollCreate } from "@open-tabletop/api-contracts";
 import { RefreshCw } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { apiGet } from "./api.js";
-import { emptyPartyRoll, partyRollDraft, partyRules, reviewedRecipient, reviewPartyRoll, type PartyRollDraft } from "./party-roll-state.js";
+import { emptyPartyRoll, partyRollDraft, partyRules, reviewedRecipient, reviewPartyRoll, submittedPartyRoll, type PartyRollDraft } from "./party-roll-state.js";
 import { errorMessage } from "./sheet-format.js";
-import { useDeviceDraft } from "./use-device-draft.js";
+import { createDeviceDraft, useDraftEditor } from "./use-device-draft.js";
+import type { plannedRollEditor } from "./session-run.js";
 import { t } from "./i18n.js";
 
 interface Props {
   draftKey?: string;
-  planned?: PartyRollDraft;
+  planned?: ReturnType<typeof plannedRollEditor>;
   path: string;
   busy: boolean;
-  onSend(input: PartyRollCreate, key: string, onAccepted: () => void): void;
+  onSend(input: PartyRollCreate, key: string, onAccepted: () => void, onRejected: () => void): void;
 }
 
 export function PartyRollComposer({ draftKey, planned, path, busy, onSend }: Props) {
-  const [draft, setDraft, device] = useDeviceDraft<PartyRollDraft>(draftKey, planned ?? emptyPartyRoll, partyRollDraft);
+  const editor = useMemo(() => planned?.editor ?? createDeviceDraft<PartyRollDraft>(draftKey, emptyPartyRoll, partyRollDraft),
+    [draftKey, planned?.editor]);
+  const [draft, setDraft, device] = useDraftEditor(editor);
   const roster = usePartyRollRoster(path, draft, Boolean(planned));
-  const { rollId, command } = roster;
+  const retry = planned?.key === draft.key;
+  const command = retry ? submittedPartyRoll(draft) : roster.command;
+  const key = planned?.key ?? draft.key;
 
   return <form onSubmit={(event) => {
     event.preventDefault();
-    if (!busy && command && draft.key) onSend(command, draft.key, () => device.reset(emptyPartyRoll(rollId)));
+    if (busy || !command || !key) return;
+    if (planned) {
+      if (!editor.review(editor.snapshot())) return;
+      // Save exactly what was approved before sending. A lost response must
+      // replay the same recipients, challenge and instructions with this key.
+      if (!retry) setDraft({ ...draft, key, rollId: command.rollId, recipients: command.expectedRecipients ?? draft.recipients });
+      if (editor.snapshot().status === "conflict") return;
+    }
+    const submitted = editor.snapshot();
+    onSend(command, key, () => editor.reset(emptyPartyRoll(command.rollId), submitted), () => {
+      // A definitive validation rejection permits a fresh roster review.
+      if (planned && submitted === editor.snapshot()) setDraft({ ...submitted.value, key: browserUuid() });
+    });
   }}>
-    <PartyRollFields draft={draft} setDraft={setDraft} busy={busy} roster={roster} />
+    {retry && !busy && <small role="status">{t("The roll request is unconfirmed. Retry to recover the result without asking players twice.")}</small>}
+    <PartyRollFields draft={draft} setDraft={setDraft} busy={busy || retry} retry={retry} roster={roster} />
     <div className="party-roll-actions">
-      <button type="submit" className="primary-button" disabled={busy || !command}>{t("Request roll")}</button>
+      <button type="submit" className="primary-button" disabled={busy || !command || (!!planned && device.status === "conflict")}>
+        {retry ? t("Retry roll request") : t("Request roll")}
+      </button>
       {!planned && draft.key && <button type="button" className="ghost-button small" disabled={busy}
         onClick={() => device.discard(emptyPartyRoll())}>{t("Discard draft")}</button>}
     </div>
-    {!planned && device.notice}
+    {(!planned || device.status === "failed" || device.status === "conflict") && device.notice}
   </form>;
 }
 
@@ -57,12 +77,13 @@ export function usePartyRollRoster(path: string, draft: PartyRollDraft, keepSele
   };
 }
 
-export function PartyRollFields({ draft, setDraft, roster, busy, planning }: {
+export function PartyRollFields({ draft, setDraft, roster, busy, planning, retry }: {
   draft: PartyRollDraft;
   setDraft(draft: PartyRollDraft): void;
   roster: ReturnType<typeof usePartyRollRoster>;
   busy: boolean;
   planning?: boolean;
+  retry?: boolean;
 }) {
   const { rollId, checks, eligible, selected, stale, difficultyValid, choices, failure, unavailable, refresh } = roster;
   const all = !stale && selected.length === eligible.length;
@@ -89,7 +110,7 @@ export function PartyRollFields({ draft, setDraft, roster, busy, planning }: {
         <option value="recipients">{t("GMs + selected players")}</option>
       </select></label>
     </div>}
-    {unavailable && !!choices?.length && <small role="alert">{t("This check is unavailable. Choose another check or refresh the roster.")}</small>}
+    {!retry && unavailable && !!choices?.length && <small role="alert">{t("This check is unavailable. Choose another check or refresh the roster.")}</small>}
     {!difficultyValid && <small role="alert">{t("Use a whole number from 1 to 100.")}</small>}
     <label>{t("Instructions for selected players")}<input value={draft.instruction} maxLength={180} placeholder={t("What should they look for?")}
       disabled={busy} onChange={(event) => update({ instruction: event.target.value })} /></label>
@@ -107,7 +128,9 @@ export function PartyRollFields({ draft, setDraft, roster, busy, planning }: {
       {!choices && !failure && <span>{t("Loading characters…")}</span>}
       {failure && <small role="alert">{failure}</small>}
       {choices && !eligible.length && <span>{t("No player characters have an available check.")}</span>}
-      {stale && <p role="alert">{t("A selected character or player changed. Clear the selection and review who should receive this request.")}</p>}
+      {stale && <p role="alert">{retry
+          ? t("The roster changed. Retry checks the original selection.")
+          : t("A selected character or player changed. Clear the selection and review who should receive this request.")}</p>}
       {eligible.length > 100 && <small>{t("Choose up to 100 characters.")}</small>}
       <div className="party-roll-options">
         {eligible.map((choice) => {

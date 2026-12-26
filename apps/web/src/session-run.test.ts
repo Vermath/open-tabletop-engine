@@ -1,9 +1,10 @@
 import { runStepLimits, validRunSteps, type CampaignSession } from "@open-tabletop/api-contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CampaignMemberInfo } from "./api.js";
+import { submittedPartyRoll } from "./party-roll-state.js";
 import { validSessionPlan } from "./session-plan-draft.js";
 import {
-  agendaLines, canConvertAgenda, changeStepAction, currentStep, notesWithClue, pinStep, plannedRoll, playableSteps,
+  agendaLines, canConvertAgenda, changeStepAction, currentStep, notesWithClue, pinStep, plannedRoll, plannedRollEditor, playableSteps,
   resumeSession, runKey, splitAgendaLine, stepReceiptId, validPosition, withSavedReceipts, type RollStep, type SessionRun, type Step,
 } from "./session-run.js";
 
@@ -55,6 +56,35 @@ describe("running a live session", () => {
     expect(scene).toEqual({ id: roll.id, title: roll.title, note: roll.note, recapNote: roll.recapNote, kind: "scene" });
     expect(changeStepAction(scene, "roll")).not.toHaveProperty("recipients");
     expect(changeStepAction(map, "encounter")).not.toHaveProperty("targetId");
+  });
+
+  it("keeps only an unconfirmed roll command with its seat and step, then retires it on receipt", () => {
+    const values = new Map<string, string>();
+    vi.stubGlobal("window", { localStorage: {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+      removeItem: (key: string) => values.delete(key),
+    } });
+    const { editor, key } = plannedRollEditor(gm, session.id, roll);
+    const edited = { ...editor.snapshot().value, instruction: "Listen by the gate", dc: "17", rule: "all" as const, audience: "recipients" as const };
+    editor.setValue(edited);
+    expect(values.size).toBe(0);
+    editor.setValue({ ...edited, key });
+    expect(values.size).toBe(1);
+    expect([...values.values()][0]).not.toMatch(/ambush|Hidden watcher|decoy/);
+    expect(plannedRollEditor({ ...gm, id: "other" }, session.id, roll).editor.snapshot().status).toBe("idle");
+    expect(plannedRollEditor(gm, "another", roll).editor.snapshot().status).toBe("idle");
+    expect(plannedRollEditor(gm, session.id, { ...roll, dc: 20 }).editor.snapshot().status).toBe("idle");
+    const retry = plannedRollEditor(gm, session.id, { ...roll, title: "Updated title" });
+    const pending = retry.editor.snapshot();
+    expect(pending.status).toBe("restored");
+    expect(pending.value.key).toBe(key);
+    expect(submittedPartyRoll(pending.value)).toEqual({
+      rollId: roll.rollId, actorIds: ["scout"], expectedRecipients: roll.recipients, instruction: edited.instruction,
+      challenge: { dc: 17, rule: "all", audience: "recipients" },
+    });
+    expect(retry.editor.reset(plannedRoll(roll, ""), pending)).toBe(true);
+    expect(values.size).toBe(0);
   });
 
   it("pins by id, keeps receipts across reordering, and retires receipts after a target change", () => {

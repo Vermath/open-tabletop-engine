@@ -3,8 +3,9 @@ import type { CampaignMemberInfo } from "./api.js";
 import { readDevicePreference, writeDevicePreference } from "./device-preference.js";
 import { t } from "./i18n.js";
 import { opaqueMutationKey } from "./shared-mutation.js";
-import { devicePreferenceKeyForSeat } from "./table-seat.js";
-import { emptyPartyRoll, type PartyRollDraft } from "./party-roll-state.js";
+import { devicePreferenceKeyForSeat, localDraftKeyForSeat } from "./table-seat.js";
+import { emptyPartyRoll, partyRollDraft, submittedPartyRoll, type PartyRollDraft } from "./party-roll-state.js";
+import { createDeviceDraft } from "./use-device-draft.js";
 
 export type Step = CampaignSessionStep;
 export type RollStep = Extract<Step, { kind: "roll" }>;
@@ -28,6 +29,18 @@ export function plannedRoll(step: RollStep, key: string): PartyRollDraft {
     ...emptyPartyRoll(step.rollId), key, instruction: step.instruction ?? "",
     dc: step.dc === undefined ? "" : String(step.dc), recipients: step.recipients ?? [],
   };
+}
+
+/** Keep an unconfirmed command separate from both the plan and the regular
+ * party-roll editor. Do not persist its contents before the GM chooses Send. */
+export function plannedRollEditor(member: CampaignMemberInfo, sessionId: string, step: RollStep) {
+  const action = stepReceiptId(step);
+  const key = opaqueMutationKey("session-roll", [sessionId, action]);
+  const draftKey = localDraftKeyForSeat("party-roll", member, sessionId, action);
+  const editor = createDeviceDraft<PartyRollDraft>(draftKey, () => plannedRoll(step, ""),
+    (value): value is PartyRollDraft => partyRollDraft(value, key) && !!submittedPartyRoll(value),
+    (draft) => draft.key === key ? draft : undefined);
+  return { key, editor };
 }
 
 export function agendaLines(agenda: string) {

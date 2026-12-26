@@ -5,7 +5,8 @@ import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "reac
 import { ApiError, apiPost, getSessionTransportEpoch } from "./api.js";
 import { PartyRollComposer } from "./party-roll-composer.js";
 import { PartyRollRoster } from "./party-roll-roster.js";
-import { pendingPartyRows, type PartyRollDraft } from "./party-roll-state.js";
+import { pendingPartyRows } from "./party-roll-state.js";
+import type { plannedRollEditor } from "./session-run.js";
 import { errorMessage } from "./sheet-format.js";
 import "./party-roll-panel.css";
 import { t } from "./i18n.js";
@@ -21,7 +22,7 @@ export function PartyRollPanel({ campaignId, draftKey, canManage, requests, trun
   canManage: boolean;
   requests: PartyRollRequest[];
   handle?: Ref<PartyRollHandle>;
-  planned?: { draft: PartyRollDraft; requestId?: string; onSent(id: string): void; onClose(): void };
+  planned?: ReturnType<typeof plannedRollEditor> & { requestId?: string; onSent(id: string): void; onClose(): void };
   onRefresh(): Promise<unknown>;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -65,7 +66,7 @@ export function PartyRollPanel({ campaignId, draftKey, canManage, requests, trun
   const outstanding = new Set(pending.map(({ entry }) => entry.id));
   const ordered = newest.sort((left, right) => Number(outstanding.has(right.id)) - Number(outstanding.has(left.id)));
 
-  async function mutate(path: string, body: object, idempotencyKey?: string, onAccepted?: (requestId: string) => void) {
+  async function mutate(path: string, body: object, idempotencyKey?: string, onAccepted?: (requestId: string) => void, onRejected?: () => void) {
     if (submitting.current) return;
     const controller = new AbortController();
     submitting.current = controller;
@@ -86,6 +87,7 @@ export function PartyRollPanel({ campaignId, draftKey, canManage, requests, trun
     } catch (cause) {
       if (current()) {
         setError(errorMessage(cause));
+        if (cause instanceof ApiError && (cause.status === 400 || cause.status === 409)) onRejected?.();
         if (cause instanceof ApiError && cause.status === 409) {
           setPhase("refreshing");
           await onRefresh().catch(() => undefined);
@@ -132,8 +134,8 @@ export function PartyRollPanel({ campaignId, draftKey, canManage, requests, trun
       onCancel={(event) => { event.preventDefault(); dismiss(); }} onKeyDown={(event) => event.stopPropagation()}>
       <header><h2>{canManage ? t("Party rolls") : t("My rolls")}</h2><button type="button" className="icon-button" aria-label={t("Close party rolls")} disabled={!!planned && phase === "sending"} onClick={dismiss}><X size={18} /></button></header>
       {planned?.requestId ? <p role="status">{busy || ordered.length ? t("Roll requested. Follow the results below.") : t("This request is no longer in recent rolls.")}</p>
-        : canManage ? <PartyRollComposer draftKey={planned ? undefined : draftKey} planned={planned?.draft} path={requestPath} busy={busy}
-          onSend={(input, key, onAccepted) => void mutate(requestPath, input, planned?.draft.key ?? key, (id) => { onAccepted(); planned?.onSent(id); })} />
+        : canManage ? <PartyRollComposer draftKey={draftKey} planned={planned} path={requestPath} busy={busy}
+          onSend={(input, key, onAccepted, onRejected) => void mutate(requestPath, input, key, (id) => { onAccepted(); planned?.onSent(id); }, onRejected)} />
         : <p>{t("Each check uses your current sheet. Your roll is private to you, the GMs and chat moderators.")}</p>}
       {error && <p role="alert">{error}</p>}
       <div aria-live="polite">{ordered.map((entry) => <PartyRollRoster key={entry.id}

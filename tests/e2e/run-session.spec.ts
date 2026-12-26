@@ -469,3 +469,116 @@ test("Run from here restores a private scene and rewards stay explicit at the ta
     await campaign.remove();
   }
 });
+
+test("a GM can retry an edited planned roll after losing its confirmation without asking the player twice", async ({ page, browser, baseURL }) => {
+  test.setTimeout(120_000);
+  const name = "Roll recovery " + randomUUID().slice(0, 8);
+  const campaign = await temporaryCampaign(page, name, "dnd-5e-srd");
+  const other = await browser.newContext({ baseURL, extraHTTPHeaders: { Origin: baseURL! } });
+  try {
+    const player = await other.newPage();
+    const actorId = await addPlayer(page, player, campaign.url);
+    const planned = "Inspect the gate";
+    const edited = "Listen for footsteps on the bridge";
+    const separate = "Keep this ordinary roll draft";
+    const create = await page.request.post(campaign.url + "/sessions", { headers: headers(), data: {
+      title: "Night watch", runSteps: [
+        { id: "watch", kind: "roll", title: "The sentry", rollId: "skill-perception", dc: 12, instruction: planned },
+      ],
+    } });
+    await expect(create).toBeOK();
+    const session = await create.json() as CampaignSession;
+    const url = tableApi + "/campaign-sessions/" + session.id;
+    await expect(await page.request.post(url + "/start", { headers: headers(), data: { expectedUpdatedAt: session.updatedAt } })).toBeOK();
+    await page.goto(campaign.live);
+    await expectCurrentCampaign(page, name);
+
+    const ordinary = page.getByRole("button", { name: /^Party rolls/ });
+    const roll = page.getByRole("dialog", { name: "Party rolls" });
+    const instructions = roll.getByLabel("Instructions for selected players");
+    const dc = roll.getByLabel("DC (optional)");
+    const recipient = roll.getByRole("checkbox", { name: "Rowan", exact: true });
+    const close = roll.getByRole("button", { name: "Close party rolls" });
+    const run = page.getByRole("button", { name: "Run session", exact: true });
+    const runner = page.getByRole("region", { name: "Run session", exact: true });
+    const prepare = runner.getByRole("button", { name: /^(Prepare party roll|Retry roll request)$/ });
+    const retry = roll.getByRole("button", { name: "Retry roll request", exact: true });
+    await ordinary.click();
+    await instructions.fill(separate);
+    await close.click();
+    await run.click();
+    await prepare.click();
+    await expect(instructions).toHaveValue(planned);
+    await expect(dc).toHaveValue("12");
+    await expect(recipient).not.toBeChecked();
+    await instructions.fill(edited);
+    await dc.fill("17");
+    await recipient.check();
+
+    const path = "/api/v1/campaigns/" + campaign.id + "/party-roll-requests";
+    const response = () => page.waitForResponse((result) => result.request().method() === "POST" && result.url().endsWith(path));
+    const attempts: { key: string | undefined; command: unknown }[] = [];
+    let acceptedId = "";
+    await page.route("**" + path, async (route, request) => {
+      if (request.method() !== "POST") return route.continue();
+      attempts.push({ key: request.headers()["idempotency-key"], command: request.postDataJSON() });
+      if (attempts.length > 1) return route.continue();
+      // The host commits the request. Only the GM loses the response.
+      const accepted = await route.fetch();
+      await expect(accepted).toBeOK();
+      acceptedId = (await accepted.json()).id;
+      await route.fulfill({ status: 503, json: { message: "Confirmation unavailable" } });
+    });
+    const lost = response();
+    await roll.getByRole("button", { name: "Request roll", exact: true }).click();
+    expect((await lost).status()).toBe(503);
+    expect(acceptedId).toBeTruthy();
+    expect(attempts[0]?.key).toBeTruthy();
+    expect(attempts[0]?.command).toMatchObject({
+      actorIds: [actorId], instruction: edited, challenge: { dc: 17, audience: "gm_only" },
+    });
+    await close.click();
+    const reopen = async () => {
+      await prepare.click();
+      await expect(instructions).toHaveValue(edited);
+      await expect(dc).toHaveValue("17");
+      await expect(recipient).toBeChecked();
+      await expect(retry).toBeEnabled();
+      expect(attempts).toHaveLength(1);
+    };
+    await reopen();
+    await close.click();
+    await page.reload();
+    await expectCurrentCampaign(page, name);
+    await ordinary.click();
+    await expect(instructions).toHaveValue(separate);
+    await close.click();
+    await run.click();
+    await reopen();
+
+    const confirmation = response();
+    await retry.click();
+    const replay = await confirmation;
+    expect(replay.ok(), await replay.text()).toBe(true);
+    expect(replay.headers()["idempotency-replayed"]).toBe("true");
+    expect((await replay.json()).id).toBe(acceptedId);
+    expect(attempts[1]).toEqual(attempts[0]);
+    await close.click();
+    await runner.getByRole("button", { name: "Roll results" }).click();
+    const results = roll.getByRole("region", { name: "Perception Check" });
+    await expect(results).toHaveAttribute("data-request", acceptedId);
+    await expect(results).toContainText(edited);
+    await expect(results).toContainText("DC 17");
+    await expect(retry).toHaveCount(0);
+    await close.click();
+    await ordinary.click();
+    await expect(instructions).toHaveValue(separate);
+    expect(attempts).toHaveLength(2);
+    const snapshot = await player.request.get(campaign.url + "/snapshot");
+    await expect(snapshot).toBeOK();
+    expect((await snapshot.json()).partyRollRequests).toEqual([expect.objectContaining({ id: acceptedId, instruction: edited })]);
+  } finally {
+    await other.close();
+    await campaign.remove();
+  }
+});
