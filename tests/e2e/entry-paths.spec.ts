@@ -180,7 +180,14 @@ test("a signed-in player can dismiss a link, use its code from Account and accep
     await expect(input).toHaveValue("");
     await input.fill(next.token);
     await expect(preview).toContainText(awayName);
-    await accept("Existing account", "Join");
+    await panel.getByRole("button", { name: "Use " + credentials.email, exact: true }).click();
+    await expect(panel.getByLabel("Join password")).toHaveCount(0);
+    const request = page.waitForRequest(req => req.method() === "POST" && req.url().endsWith("/invites/accept"));
+    await panel.getByRole("button", { name: "Join", exact: true }).click();
+    const payload = (await request).postDataJSON();
+    expect(payload).toEqual({
+      token: next.token, expectedUpdatedAt: next.invite.updatedAt, expectedUserId: await page.evaluate(() => localStorage.getItem("otte:userId"))
+    });
     await expectCurrentCampaign(page, awayName);
 
     const back = await playerInvite(host, home);
@@ -193,6 +200,82 @@ test("a signed-in player can dismiss a link, use its code from Account and accep
   } finally {
     await away.remove();
     await home.remove();
+    await host.close();
+  }
+});
+
+test("a passwordless player keeps the invite through SSO and a changed session cannot accept it for someone else", async ({ page, browser }) => {
+  test.setTimeout(90_000);
+  const host = await browser.newPage();
+  const name = "Moon Door " + randomUUID().slice(0, 8);
+  const game = await temporaryCampaign(host, name, "dnd-5e-srd");
+  try {
+    const invite = await playerInvite(host, game);
+    const writes = watchWrites(page);
+    await page.route("**/api/v1/auth/oidc/config", route => route.fulfill({ json: { enabled: true } }));
+    let start: URL | undefined;
+    let referer: string | undefined;
+    const signIn = async (seat: "player" | "gm") => {
+      const response = await page.request.post(tableApi + "/auth/login", { data: { email: seat + "@example.test" } });
+      await expect(response).toBeOK();
+      return (await response.json()).user.id as string;
+    };
+    // Stand in only for the provider redirect. Both tabs share a real cookie,
+    // and the table must verify it before displaying a choice or accepting.
+    await page.context().route("**/api/v1/auth/oidc/start?*", async route => {
+      start = new URL(route.request().url());
+      referer = route.request().headers().referer;
+      const id = await signIn("player");
+      const location = start.searchParams.get("returnTo") + "#ssoToken=otte-cookie-session&ssoUserId=" + id;
+      // WebKit does not support a synthetic 302 in route.fulfill.
+      await route.fulfill({ contentType: "text/html", body: `<!doctype html><meta http-equiv="refresh" content="0;url=${location}">` });
+    });
+    await page.goto("/join?invite=" + invite.token);
+    const preview = page.getByRole("region", { name: "Invitation details" });
+    const submit = page.getByRole("button", { name: "Accept Invite" });
+    const current = page.getByRole("button", { name: "Use player@example.test", exact: true });
+    await expect(preview).toContainText(name);
+    const tab = page.context().waitForEvent("page");
+    await page.getByRole("link", { name: "Sign in with SSO in a new tab" }).click();
+    const callback = await tab;
+    await expect(callback.getByLabel("Current campaign", { exact: true })).toBeVisible({ timeout: 20_000 });
+    await callback.close();
+    await page.bringToFront();
+    expect(start?.searchParams.get("returnTo")).toBe(new URL("/", page.url()).href);
+    expect(start?.href).not.toContain(invite.token);
+    expect(referer).toBeFalsy();
+    await expect(preview).toContainText(name);
+    await expect(current).toHaveAttribute("aria-pressed", "false");
+    await expect(submit).toBeDisabled();
+    expect(writes.filter(path => path.endsWith("/invites/accept"))).toEqual([]);
+    await current.click();
+    await expect(page.getByLabel("Join password")).toHaveCount(0);
+    await expect(submit).toBeEnabled();
+    const playerId = await page.evaluate(() => localStorage.getItem("otte:userId"));
+    expect(playerId).toBeTruthy();
+    // Replace only the cookie, leaving this page and the visible choice intact.
+    await signIn("gm");
+    const rejected = page.waitForResponse(response => response.url().endsWith("/invites/accept"));
+    await submit.click();
+    expect((await rejected).status()).toBe(401);
+    await expect(page.getByRole("status").filter({ hasText: "Your session changed" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Use gm@example.test", exact: true })).toHaveAttribute("aria-pressed", "false");
+    await expect(submit).toBeDisabled();
+    await signIn("player");
+    await page.reload();
+    await expect(preview).toContainText(name);
+    await current.click();
+    const accepted = page.waitForResponse(response => response.url().endsWith("/invites/accept"));
+    await submit.click();
+    const response = await accepted;
+    expect(response.ok()).toBe(true);
+    expect(response.request().postDataJSON()).toEqual({
+      token: invite.token, expectedUpdatedAt: invite.invite.updatedAt, expectedUserId: playerId
+    });
+    await expectCurrentCampaign(page, name);
+    expect(page.url()).not.toContain("invite=");
+  } finally {
+    await game.remove();
     await host.close();
   }
 });
@@ -418,6 +501,27 @@ async function playVault(page: Page, ending: "sealed" | "recovered") {
   expect(await guide.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
   return guide;
 }
+
+test("another tab signing in during solo play cannot silently replace the chosen Ember Vault setup", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto("/");
+  const guide = await playVault(page, "sealed");
+  const other = await page.context().newPage();
+  const credentials = account();
+  await other.goto("/");
+  await register(other, credentials);
+  await expect.poll(() => other.evaluate(() => localStorage.getItem("otte:sessionTransport"))).toBe("cookie");
+  await other.close();
+  const writes = watchWrites(page);
+  await guide.getByRole("button", { name: "Run this with friends" }).click();
+  const bootstrap = page.waitForResponse(response => response.url().includes("/auth/bootstrap"));
+  await guide.getByRole("button", { name: "Continue to setup" }).click();
+  await bootstrap;
+  await expect(page.getByRole("heading", { name: "Run The Ember Vault with friends" })).toBeVisible();
+  await login(page, credentials);
+  await expect(page.locator(".campaign-setup-steps").getByLabel("Starting adventure")).toHaveValue("ember-vault", { timeout: 20_000 });
+  expect(writes.filter(path => path.includes("/campaigns") || path.includes("/invites"))).toEqual([]);
+});
 
 test("recovering the key with a final miss leads to a fresh private draft only after the host signs up", async ({ page }, info) => {
   test.setTimeout(60_000);

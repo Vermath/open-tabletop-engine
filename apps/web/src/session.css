@@ -113,6 +113,7 @@ button {
 .auth-shell .entry-paths button { border-color: var(--accent-border); color: var(--accent-strong); padding-inline: 8px; }
 .invite-accept-form label { display: grid; gap: 6px; min-width: 0; }
 .invite-accept-form .auth-mode-tabs .tab { min-height: 44px; }
+.invite-accept-form .auth-mode-tabs .invite-identity { flex-basis: 100%; white-space: normal; overflow-wrap: anywhere; }
 .invite-accept-form .account-summary { overflow-wrap: anywhere; }
 .invite-accept-form [role="alert"] { font-size: var(--type-body); color: var(--red); }
 .invite-accept-form small, .reset-form small { color: var(--muted); font-size: var(--type-small); line-height: 1.4; }

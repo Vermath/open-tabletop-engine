@@ -26,14 +26,14 @@ For additional players, create a new invitation for each person. If the copied d
 ## Player: accept your invitation
 
 1. Open the link your GM sent, or choose **Join a game** and paste it into **Invite link or code**. You can also paste a code that begins with `oti_`. A link must match the server and table you opened. For a link to a different table, verify the address with your GM and open that link directly.
-2. Check the game and role in **Invitation details**. Choose **New account** or **Existing account** for this server. You can switch between them without losing the invitation or your email.
-3. Enter the email used for your invitation. For a new account, add an optional display name and choose a password of at least eight characters. For an existing account, use your current password.
+2. Check the game and role in **Invitation details**. If you are already signed in, select **Use** with your account and skip to step 4. If your table offers **Sign in with SSO in a new tab**, return here after signing in and select that account. Your invitation stays in this tab.
+3. Otherwise, choose **New account** or **Existing account** and enter the email used for your invitation. You can switch between them without losing the invitation or your email. For a new account, add an optional display name and choose a password of at least eight characters. For an existing account, use your current password.
 4. Choose **Accept Invite**. If prompted, enter your MFA code or recovery code and try again.
 5. Confirm the campaign opens. Check your name and email under **Account** or **Manage → Account**, then return to **Live Table**. Keep the table address for next time.
 
 If you are already signed in, a direct link still shows **Invitation details**. Choose **Return to my table** to dismiss it without joining. To paste a code from the table, open **Account → Join a game**. GMs with access to **Manage → People** can find **Join a game** there.
 
-If a different account is open, log out under **Account** and open the invitation again.
+If another tab changes the signed-in account, check the name or email and choose again. If a different account is open, log out under **Account** and open the invitation again.
 
 An expired, revoked, or invalid invitation needs a new link from the GM. If the invitation says it has already been accepted, use **Login** with the account that accepted it and select the campaign. Accepting an invitation is a one-time step.
 

@@ -2,11 +2,11 @@ import { Check, ChevronLeft, ChevronRight, KeyRound, LockKeyhole, Mail, Map as M
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { acceptInviteSession, ApiError, bootstrapOwnerSession, confirmPasswordResetSession, consumeSsoRedirect, getSessionToken, loadBootstrapStatus, loadOidcConfig, loginSession, loginPasswordSession, registerSession, requestPasswordReset, startOidcLogin } from "./api.js";
 import { seededDemoLoginErrorMessage, seededDemoUnavailableMessage } from "./seeded-demo-access.js";
-import { InvitePreview, useInvitePreview } from "./invite-preview.js";
+import { InvitePreview, useInviteAccount, useInvitePreview } from "./invite-preview.js";
 import { VaultInvitation } from "./vault-invitation.js";
 import { clearJoinUrl, clearResetUrl, initialInviteToken, initialResetMode, initialResetToken, mfaCredential, rememberSsoSetup, takeSsoSetup, type HostSetup } from "./startup-state.js";
 import { baseUrl as apiBase } from "./api.js";
-import { inviteCode, tableMount } from "./table-path.js";
+import { inviteCode, tableMount, tableRoot } from "./table-path.js";
 import { TemporaryNotebookWarning, temporaryNotebookWarningId } from "./notebook-session-warning.js";
 import { useSessionCredentials } from "./use-session-credentials.js";
 import { useAppendMutations } from "./use-append-mutations.js";
@@ -59,7 +59,8 @@ export function useSessionEntry() {
   const joinToken = inviteCode(joinInput);
   const [joinFormOpen, setJoinFormOpen] = useState(() => Boolean(initialInviteToken()));
   const [inviteDrawerOpen, setInviteDrawerOpen] = useState(false);
-  const [joinMode, setJoinMode] = useState<"existing" | "new">();
+  const [joinMode, setJoinMode] = useState<"existing" | "new" | { userId: string }>();
+  const [joiningWithSso, setJoiningWithSso] = useState(false);
   const [hostSetup, setHostSetup] = useState<HostSetup>();
   const entryTitle = useRef<HTMLHeadingElement>(null);
   const focusEntry = useRef(false);
@@ -92,10 +93,16 @@ export function useSessionEntry() {
   const [emailDelivery, setEmailDelivery] = useState(true);
   const canHost = hostingAvailable(publicRegistration);
   const showInvite = authRequired || resumeLaunch ? joinFormOpen : inviteDrawerOpen && launch?.kind !== "blank" && launch?.kind !== "vault";
-  const invitation = useInvitePreview(showInvite && !resetMode && !bootstrapRequired ? joinToken : "");
+  const activeInvite = showInvite && !resetMode && !bootstrapRequired;
+  const invitation = useInvitePreview(activeInvite ? joinToken : "");
   const preview = invitation.current?.preview;
-  const cannotJoin = isAcceptingInvite || !joinMode || !joinToken || !joinEmail.trim() || joinPassword.length < 8 ||
-    (joinMfaRequired && !joinMfaCode.trim()) || preview?.invite.status !== "pending" || !preview.expectedUpdatedAt;
+  const account = useInviteAccount(activeInvite && Boolean(resumeLaunch || inviteDrawerOpen || joiningWithSso), credentials.sessionTransportEpoch);
+  const signedIn = account.user;
+  const staleChoice = typeof joinMode === "object" && signedIn?.id !== joinMode.userId;
+  const missingCredentials = typeof joinMode === "string" &&
+    (!joinEmail.trim() || joinPassword.length < 8 || (joinMfaRequired && !joinMfaCode.trim()));
+  const cannotJoin = isAcceptingInvite || !joinMode || !joinToken || staleChoice || missingCredentials ||
+    preview?.invite.status !== "pending" || !preview.expectedUpdatedAt;
 
   function clearInviteSecrets() {
     discardAppendMutation(inviteAttemptScope);
@@ -110,6 +117,7 @@ export function useSessionEntry() {
     setJoinFormOpen(false);
     setInviteDrawerOpen(false);
     setJoinMode(undefined);
+    setJoiningWithSso(false);
     setJoinEmail("");
     setJoinName("");
     clearInviteSecrets();
@@ -175,7 +183,9 @@ export function useSessionEntry() {
         const ssoUserId = await consumeSsoRedirect();
         if (cancelled) return;
         if (ssoUserId) syncSessionTransportState();
-        if (!ssoUserId && !getSessionToken()) {
+        // A different tab may have signed in during local play. A deliberate
+        // handoff still needs a host choice before leaving this setup screen.
+        if (!ssoUserId && (hostSetup || !getSessionToken())) {
           setAuthRequired(true);
           setStatus(t("Sign in required"));
           setAuthStatus(bootstrap.publicRegistration ? "" : t("Sign in or use an invite link to join the beta"));
@@ -318,7 +328,9 @@ export function useSessionEntry() {
     try {
       let result: Awaited<ReturnType<typeof acceptInviteSession>>;
       try {
-        const payload = {
+        const payload = typeof joinMode === "object" ? {
+          token: joinToken, expectedUserId: joinMode.userId
+        } : {
           token: joinToken,
           accountMode: joinMode,
           email: joinEmail.trim(),
@@ -343,6 +355,12 @@ export function useSessionEntry() {
           setAuthStatus(t("Enter your MFA or recovery code to accept this invite"));
           setStatus(t("Enter your MFA or recovery code to accept this invite"));
           return;
+        }
+        if (error instanceof ApiError && error.status === 401 && typeof joinMode === "object") {
+          account.refresh();
+          clearInviteSecrets();
+          setJoinMode(undefined);
+          throw new Error(t("Your session changed. Check the account and try again."));
         }
         if (error instanceof ApiError && error.status === 401) throw new Error(t("Could not join. Check the invitation, account choice and credentials."));
         throw error;
@@ -433,6 +451,13 @@ export function useSessionEntry() {
       {joinToken && <InvitePreview current={invitation.current} />}
       {invitation.current?.error && <button type="button" className="ghost-button" onClick={invitation.refresh}>{t("Retry preview")}</button>}
       <div className="auth-mode-tabs" role="group" aria-label={t("Account mode")}>
+        {signedIn && <button type="button" className={typeof joinMode === "object" && !staleChoice ? "tab active invite-identity" : "tab invite-identity"}
+          aria-pressed={typeof joinMode === "object" && !staleChoice} disabled={isAcceptingInvite}
+          onClick={() => {
+            clearInviteSecrets();
+            setAuthStatus("");
+            setJoinMode({ userId: signedIn.id });
+          }}>{t("Use {0}", signedIn.email || signedIn.displayName || signedIn.id)}</button>}
         {(["new", "existing"] as const).map(mode => (
           <button key={mode} type="button" className={joinMode === mode ? "tab active" : "tab"} aria-pressed={joinMode === mode}
             disabled={isAcceptingInvite} onClick={() => {
@@ -443,7 +468,20 @@ export function useSessionEntry() {
             }}>{mode === "new" ? t("New account") : t("Existing account")}</button>
         ))}
       </div>
-      {!joinMode ? <span className="account-summary">{t("Choose how to join. Accounts are specific to this server.")}</span> : <>
+      {ssoEnabled && joinFormOpen && !signedIn && !isAcceptingInvite && preview?.invite.status === "pending" && (
+        <div className="account-summary">
+          <a href={apiBase + "/api/v1/auth/oidc/start?returnTo=" + encodeURIComponent(window.location.origin + tableRoot)}
+            target="_blank" rel="noreferrer noopener" onClick={() => {
+              setJoiningWithSso(true);
+              clearInviteSecrets();
+              setJoinMode(undefined);
+              setAuthStatus("");
+            }}>{t("Sign in with SSO in a new tab")}</a>
+          <span>{t("Come back here to choose your signed-in account and accept the invitation.")}</span>
+        </div>
+      )}
+      {staleChoice && <span role="alert">{t("Your session changed. Check the account and try again.")}</span>}
+      {!joinMode ? <span className="account-summary">{t("Choose how to join. Accounts are specific to this server.")}</span> : typeof joinMode === "string" && <>
         <label>
           <span>{t("Email")}</span>
           <input aria-label={t("Join email")} type="email" autoComplete="email" required value={joinEmail} placeholder={t("player@example.com")} disabled={isAcceptingInvite} onChange={(event) => {
