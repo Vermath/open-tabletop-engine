@@ -3527,6 +3527,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
             {activeManageCategory === "account" && (
               <div className="manage-card-grid">
                 {accountOpen && demoSessionPicker}
+                {accountOpen && !blankCanvasDemoOpen && !canManagePeople && renderJoinDrawer(reportError, personalNotes.temporaryNotebook)}
                 {profileUser && <DeferredPanel label={t("preferences")}><ProfilePreferences key={profileUser.id} user={profileUser} sync={syncPreferences} localDemo={blankCanvasDemoOpen} onSave={saveProfilePreferences} /></DeferredPanel>}
                 {profileUser && !blankCanvasDemoOpen && <PushNotifications key={"push:" + profileUser.id} push={pushDevice} />}
                 {deviceSeat && <DeferredPanel label={t("device storage")}>

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { capture } from "./map-drawing.js";
-import { expectCurrentCampaign, temporaryCampaign, watchForSentText } from "./table-seats.js";
+import { expectCurrentCampaign, tableApi, temporaryCampaign, watchForSentText } from "./table-seats.js";
 
 const account = () => ({ email: "entry-" + randomUUID() + "@example.test", password: randomUUID() });
 
@@ -30,23 +30,24 @@ function watchWrites(page: Page) {
   return writes;
 }
 
+async function playerInvite(host: Page, campaign: { url: string }) {
+  const response = await host.request.post(campaign.url + "/invites", {
+    headers: { "idempotency-key": randomUUID() }, data: { role: "player" }
+  });
+  await expect(response).toBeOK();
+  return await response.json() as { token: string; invite: { updatedAt: string } };
+}
+
 test("a copied link and a typed code preview one game, preserve the account choice and send only the selected credentials", async ({ page, browser }, info) => {
   test.setTimeout(90_000);
   const host = await browser.newPage();
   const game = "The Salt Door " + randomUUID().slice(0, 8);
   const campaign = await temporaryCampaign(host, game, "dnd-5e-srd");
   const credentials = account();
-  const invite = async () => {
-    const response = await host.request.post(campaign.url + "/invites", {
-      headers: { "idempotency-key": randomUUID() }, data: { role: "player" }
-    });
-    await expect(response).toBeOK();
-    return await response.json() as { token: string; invite: { updatedAt: string } };
-  };
   const returning = await browser.newPage();
   const restricted = await browser.newPage();
   try {
-    const first = await invite();
+    const first = await playerInvite(host, campaign);
     const noForeignSecret = watchForSentText(page, "oti_wrong_table");
     const noExtraData = watchForSentText(page, "private-fragment");
     const previews: string[] = [];
@@ -95,7 +96,7 @@ test("a copied link and a typed code preview one game, preserve the account choi
     expect(noForeignSecret).toEqual([]);
     expect(noExtraData).toEqual([]);
 
-    const next = await invite();
+    const next = await playerInvite(host, campaign);
     await returning.goto(entry);
     await returning.getByRole("button", { name: "Join a game" }).click();
     await returning.getByRole("textbox", { name: "Invite link or code" }).fill(next.token);
@@ -124,6 +125,74 @@ test("a copied link and a typed code preview one game, preserve the account choi
     await restricted.close();
     await returning.close();
     await campaign.remove();
+    await host.close();
+  }
+});
+
+test("a signed-in player can dismiss a link, use its code from Account and accept a direct link", async ({ page, browser }) => {
+  test.setTimeout(90_000);
+  const host = await browser.newPage();
+  const homeName = "Home " + randomUUID().slice(0, 8);
+  const awayName = "Away " + randomUUID().slice(0, 8);
+  const home = await temporaryCampaign(host, homeName, "dnd-5e-srd");
+  const away = await temporaryCampaign(host, awayName, "dnd-5e-srd");
+  const credentials = account();
+  const sessionId = async () => {
+    const response = await page.request.get(tableApi + "/auth/session");
+    await expect(response).toBeOK();
+    const { session } = await response.json();
+    expect(session.id).toBeTruthy();
+    return session.id as string;
+  };
+  const preview = page.getByRole("region", { name: "Invitation details" });
+  const accept = async (mode: "New account" | "Existing account", submit = "Accept Invite") => {
+    await page.getByRole("button", { name: mode, exact: true }).click();
+    await page.getByLabel("Join email").fill(credentials.email);
+    await page.getByLabel("Join password").fill(credentials.password);
+    await page.getByRole("button", { name: submit, exact: true }).click();
+  };
+  try {
+    const first = await playerInvite(host, home);
+    await page.goto("/join?invite=" + first.token);
+    await expect(preview).toContainText(homeName);
+    await accept("New account");
+    await expectCurrentCampaign(page, homeName);
+    const originalSession = await sessionId();
+
+    const next = await playerInvite(host, away);
+    const writes = watchWrites(page);
+    await page.goto("/join?invite=" + next.token);
+    await expect(preview).toContainText(awayName);
+    await expect(page.getByLabel("Current campaign", { exact: true })).toHaveCount(0);
+    await page.getByRole("button", { name: "Return to my table" }).click();
+    await expectCurrentCampaign(page, homeName);
+    expect(page.url()).not.toContain("invite=");
+    expect(await sessionId()).toBe(originalSession);
+    expect(writes.filter(path => path.includes("/auth/") || path.includes("/invites/"))).toEqual([]);
+
+    await page.getByRole("group", { name: "Workspace mode" }).getByRole("button", { name: "Account" }).click();
+    const panel = page.getByRole("region", { name: "Manage workspace panel" });
+    await expect(panel).toBeVisible();
+    const sections = panel.getByRole("navigation", { name: "Manage sections" });
+    await expect(sections.getByRole("button", { name: /^People\b/ })).toHaveCount(0);
+    await panel.locator("summary").filter({ hasText: "Join a game" }).click();
+    const input = panel.getByRole("textbox", { name: "Invite link or code" });
+    await expect(input).toHaveValue("");
+    await input.fill(next.token);
+    await expect(preview).toContainText(awayName);
+    await accept("Existing account", "Join");
+    await expectCurrentCampaign(page, awayName);
+
+    const back = await playerInvite(host, home);
+    await page.goto("/join?invite=" + back.token);
+    await expect(preview).toContainText(homeName);
+    await expect(page.getByRole("button", { name: "Return to my table" })).toBeVisible();
+    await accept("Existing account");
+    await expectCurrentCampaign(page, homeName);
+    expect(writes.filter(path => path.endsWith("/invites/accept"))).toHaveLength(2);
+  } finally {
+    await away.remove();
+    await home.remove();
     await host.close();
   }
 });

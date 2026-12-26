@@ -42,10 +42,11 @@ function hostingAvailable(publicRegistration: boolean) {
   return import.meta.env.MODE !== "table-sample" && !tableMount && (publicRegistration || Boolean(window.otteDesktop));
 }
 
-/** The entry screen and the People drawer share one cancellable invite attempt.
+/** The entry screen and the Manage drawer share one cancellable invite attempt.
  * Only a committed credential (or an explicit local demo) can launch the workspace. */
 export function useSessionEntry() {
   const [launch, setLaunch] = useState<SessionLaunch>();
+  const [resumeLaunch, setResumeLaunch] = useState<SessionLaunch>();
   const [localRun, setLocalRun] = useState(0);
   const [status, setStatus] = useState("Loading campaign");
   const credentials = useSessionCredentials();
@@ -90,7 +91,7 @@ export function useSessionEntry() {
   const [bootstrapRequired, setBootstrapRequired] = useState(false);
   const [emailDelivery, setEmailDelivery] = useState(true);
   const canHost = hostingAvailable(publicRegistration);
-  const showInvite = authRequired ? joinFormOpen : inviteDrawerOpen && launch?.kind !== "blank" && launch?.kind !== "vault";
+  const showInvite = authRequired || resumeLaunch ? joinFormOpen : inviteDrawerOpen && launch?.kind !== "blank" && launch?.kind !== "vault";
   const invitation = useInvitePreview(showInvite && !resetMode && !bootstrapRequired ? joinToken : "");
   const preview = invitation.current?.preview;
   const cannotJoin = isAcceptingInvite || !joinMode || !joinToken || !joinEmail.trim() || joinPassword.length < 8 ||
@@ -104,6 +105,7 @@ export function useSessionEntry() {
   }
 
   function clearInvitation() {
+    setResumeLaunch(undefined);
     setJoinInput("");
     setJoinFormOpen(false);
     setInviteDrawerOpen(false);
@@ -130,7 +132,7 @@ export function useSessionEntry() {
     clearInvitation();
   }
 
-  // Only attach while open. Leaving People unmounts the drawer without
+  // Only attach while open. Leaving the section unmounts the drawer without
   // firing a toggle event. Closing it must also release the retry fingerprint.
   const openDrawerRef = useCallback((node: HTMLDetailsElement | null) => {
     if (node) return cancelInviteAcceptance;
@@ -180,7 +182,13 @@ export function useSessionEntry() {
           return;
         }
         const setup = ssoUserId ? takeSsoSetup() : undefined;
-        setLaunch({ kind: "restore", setup: setup && ssoUserId && hostingAvailable(bootstrap.publicRegistration) ? { kind: setup, userId: ssoUserId } : undefined });
+        const restore: SessionLaunch = { kind: "restore", setup: setup && ssoUserId && hostingAvailable(bootstrap.publicRegistration) ? { kind: setup, userId: ssoUserId } : undefined };
+        // Preview a direct invitation before mounting the saved workspace. Dismissing
+        // it resumes the same session without making a credential or membership change.
+        if (joinFormOpen) {
+          setResumeLaunch(restore);
+          setAuthStatus("");
+        } else setLaunch(restore);
         setAuthRequired(false);
         setHostSetup(undefined);
       })
@@ -568,7 +576,7 @@ export function useSessionEntry() {
       </DeferredPanelErrorBoundary>
     );
 
-    if (authRequired) {
+    if (authRequired || resumeLaunch) {
       const heading = joinFormOpen ? t("Accept Invite")
         : hostSetup === "ember-vault" ? t("Run The Ember Vault with friends")
         : hostSetup ? t("Start a campaign")
@@ -618,9 +626,18 @@ export function useSessionEntry() {
                 <button className="primary-button wide" type="submit" disabled={cannotJoin}>
                   <UserPlus size={16} /> {isAcceptingInvite ? t("Accepting Invite...") : t("Accept Invite")}
                 </button>
-                <button className="ghost-button wide" type="button" onClick={() => chooseEntry("login")}>
-                  <ChevronLeft size={16} /> {t("Use sign in instead")}
-                </button>
+                {resumeLaunch ? (
+                  <button className="ghost-button wide" type="button" disabled={isAcceptingInvite} onClick={() => {
+                    cancelInviteAcceptance();
+                    setLaunch(resumeLaunch);
+                  }}>
+                    <ChevronLeft size={16} /> {t("Return to my table")}
+                  </button>
+                ) : (
+                  <button className="ghost-button wide" type="button" onClick={() => chooseEntry("login")}>
+                    <ChevronLeft size={16} /> {t("Use sign in instead")}
+                  </button>
+                )}
               </form>
             )}
             {!joinFormOpen && (
