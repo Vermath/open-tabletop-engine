@@ -24507,7 +24507,7 @@ registerCommand("/state", (input) => {
           appliedCount: 1,
           rejectedCount: 1,
           applyReadyCount: 1,
-          approvalRequiredCount: 5,
+          approvalRequiredCount: 2,
           staleReviewThresholdMs: 24 * 60 * 60 * 1000,
           stalePendingCount: 1,
           staleApprovedCount: 1,

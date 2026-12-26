@@ -45,7 +45,7 @@ export function adminAiOperations(store: StateStore, aiProvider: AiProvider) {
   const evaluationCoverage = summarizeAiEvaluationCoverage(store.state.aiThreads, store.state.aiEvaluations, store.state.campaigns);
   const safetyPosture = summarizeAiSafetyPosture(store.state.aiEvaluations);
   const risk = summarizeAiOperationsRisk(store);
-  const proposalReview = summarizeAiProposalReview(store);
+  const { unresolvedApplyFailures, ...proposalReview } = summarizeAiProposalReview(store);
   const providerHealth = summarizeAiProviderHealth(store.state.aiThreads);
   const toolCatalog = summarizeAiToolCatalog(createAiThreadTools());
   const replayOperations = summarizeAiToolReplayOperations(store);
@@ -59,7 +59,7 @@ export function adminAiOperations(store: StateStore, aiProvider: AiProvider) {
     provider: { id: aiProvider.id, label: aiProvider.label },
     actionRequired: actionReasons.length > 0,
     actionReasons,
-    remediationQueue: aiOperationsRemediationQueue({ runtimePosture, risk, proposalReview, providerHealth, replayOperations }),
+    remediationQueue: aiOperationsRemediationQueue({ runtimePosture, risk, proposalReview: { ...proposalReview, unresolvedApplyFailures }, providerHealth, replayOperations }),
     runtime,
     runtimePosture,
     policy: { installation: { enabled: installationPolicy.enabled, status: installationPolicy.status, contextScopes: installationPolicy.contextScopes, retentionDays: installationPolicy.retentionDays, explicitlyConfigured: installationPolicy.explicitlyConfigured, readinessIssues: installationPolicy.readinessIssues }, unreviewedCampaignPolicies, actionRequired: policyActionReasons.length > 0, actionReasons: policyActionReasons },
@@ -103,6 +103,9 @@ function summarizeAiProposalReview(store: StateStore) {
     .filter((log) => log.action === "ai.proposal.apply.failed")
     .sort(sortTimestampsDesc)
     .map((log) => redactedAiProposalApplyFailureInfo(log, campaignById));
+  // Keep every failed attempt visible in history, including when a later retry succeeded.
+  const resolved = new Set(aiProposals.filter((proposal) => proposal.status === "applied" || proposal.status === "reverted" || proposal.status === "rejected").map((proposal) => proposal.id));
+  const unresolvedApplyFailures = applyFailures.filter((failure) => !failure.proposalId || !resolved.has(failure.proposalId));
   const pendingByCampaign = store.state.campaigns
     .map((campaign) => {
       const campaignPending = pending.filter((proposal) => proposal.campaignId === campaign.id);
@@ -119,17 +122,19 @@ function summarizeAiProposalReview(store: StateStore) {
     appliedCount: applied.length,
     rejectedCount: rejected.length,
     applyReadyCount: failedApplyReady.length,
-    approvalRequiredCount: aiProposals.filter((proposal) => proposal.approvalRequired).length,
+    // The stored flag describes how the proposal was created. Only pending work still needs approval.
+    approvalRequiredCount: pending.filter((proposal) => proposal.approvalRequired).length,
     staleReviewThresholdMs: AI_STALE_PROPOSAL_REVIEW_MS,
     stalePendingCount: stalePending.length,
     staleApprovedCount: staleApproved.length,
     applyFailureCount: applyFailures.length,
+    unresolvedApplyFailures,
     oldestPendingAgeMs: pending.length > 0 ? Math.max(...pending.map((proposal) => ageMs(proposal.createdAt))) : 0,
     oldestApprovedAgeMs: failedApplyReady.length > 0 ? Math.max(...failedApplyReady.map((proposal) => ageMs(proposal.updatedAt))) : 0,
     sourceCounts,
     entityCounts,
     actionRequired: pending.length > 0 || failedApplyReady.length > 0,
-    actionReasons: [pending.length > 0 ? "pending_ai_proposals" : undefined, failedApplyReady.length > 0 ? "approved_ai_proposals_waiting_apply" : undefined, stalePending.length > 0 ? "stale_pending_ai_proposals" : undefined, staleApproved.length > 0 ? "stale_approved_ai_proposals" : undefined, applyFailures.length > 0 ? "ai_proposal_apply_failures" : undefined].filter((reason): reason is string => Boolean(reason)),
+    actionReasons: [pending.length > 0 ? "pending_ai_proposals" : undefined, failedApplyReady.length > 0 ? "approved_ai_proposals_waiting_apply" : undefined, stalePending.length > 0 ? "stale_pending_ai_proposals" : undefined, staleApproved.length > 0 ? "stale_approved_ai_proposals" : undefined, unresolvedApplyFailures.length > 0 ? "ai_proposal_apply_failures" : undefined].filter((reason): reason is string => Boolean(reason)),
     campaigns: pendingByCampaign.slice(0, 12),
     recentPending: pending
       .slice()
@@ -267,8 +272,8 @@ function aiOperationsRemediationQueue(input: { runtimePosture: ReturnType<typeof
   if (input.proposalReview.applyReadyCount > 0) {
     remediations.push({ code: "apply_approved_ai_proposals", severity: input.proposalReview.staleApprovedCount > 0 ? "error" : "warning", action: "Apply approved AI-created proposals or reject them if the approved diff is no longer valid.", affectedCount: input.proposalReview.applyReadyCount, samples: input.proposalReview.recentApproved.slice(0, 3).map((proposal) => ({ proposalId: proposal.id, campaignId: proposal.campaignId, campaignName: proposal.campaignName, title: proposal.title, changeCount: proposal.changeCount, entities: proposal.entities, approvedByUserId: proposal.approvedByUserId })) });
   }
-  if (input.proposalReview.applyFailureCount > 0) {
-    remediations.push({ code: "review_ai_proposal_apply_failures", severity: "error", action: "Review failed AI proposal apply attempts; stale or invalid approved diffs should be rejected, repaired, or regenerated before retry.", affectedCount: input.proposalReview.applyFailureCount, samples: input.proposalReview.recentApplyFailures.slice(0, 3).map((failure) => ({ auditLogId: failure.auditLogId, proposalId: failure.proposalId, campaignId: failure.campaignId, campaignName: failure.campaignName, actorUserId: failure.actorUserId, status: failure.status, changeCount: failure.changeCount, entities: failure.entities, reason: failure.reason, message: failure.message, createdAt: failure.createdAt })) });
+  if (input.proposalReview.unresolvedApplyFailures.length > 0) {
+    remediations.push({ code: "review_ai_proposal_apply_failures", severity: "error", action: "Review failed AI proposal apply attempts; stale or invalid approved diffs should be rejected, repaired, or regenerated before retry.", affectedCount: input.proposalReview.unresolvedApplyFailures.length, samples: input.proposalReview.unresolvedApplyFailures.slice(0, 3).map((failure) => ({ auditLogId: failure.auditLogId, proposalId: failure.proposalId, campaignId: failure.campaignId, campaignName: failure.campaignName, actorUserId: failure.actorUserId, status: failure.status, changeCount: failure.changeCount, entities: failure.entities, reason: failure.reason, message: failure.message, createdAt: failure.createdAt })) });
   }
   return remediations.sort((left, right) => severityRank(right.severity) - severityRank(left.severity) || right.affectedCount - left.affectedCount || left.code.localeCompare(right.code)).slice(0, 12);
 }

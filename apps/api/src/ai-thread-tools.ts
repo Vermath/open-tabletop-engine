@@ -287,7 +287,7 @@ export function createAiThreadTools(): AiToolDefinition[] {
     },
     {
       name: "send_chat_message",
-      description: "Draft a plain, emote, OOC, GM, or whisper chat message for human approval.",
+      description: "Draft a plain, emote, OOC, GM, or whisper chat message using the campaign's approval mode.",
       requiredPermissions: ["ai.proposeChanges", "chat.write"],
       parameters: { type: "object", properties: { body: { type: "string", description: "Message body." }, sceneId: { type: "string", description: "Optional scene id to associate with the message." }, type: { type: "string", description: "Message type.", enum: ["plain", "emote", "whisper", "gm", "ooc"] }, visibility: { type: "string", description: "Message visibility.", enum: ["public", "gm_only", "whisper"] }, recipientUserIds: { type: "array", description: "Whisper recipient user ids.", items: { type: "string" } } }, required: ["body"], additionalProperties: false },
       async execute(input: unknown, context: AiToolContext): Promise<unknown> {
@@ -697,7 +697,7 @@ export function createAiThreadTools(): AiToolDefinition[] {
     },
     {
       name: "create_memory",
-      description: "Queue a campaign memory fact for later GM review.",
+      description: "Save a campaign memory fact. It awaits GM approval unless the host returns autoApproved true.",
       requiredPermissions: ["ai.proposeChanges"],
       parameters: { type: "object", properties: { text: { type: "string", description: "Durable campaign fact to remember." }, visibility: { type: "string", description: "Who can read the memory after approval.", enum: ["public", "gm_only"] }, sourceIds: { type: "array", description: "Optional source ids that support this fact.", items: { type: "string" } } }, required: ["text"], additionalProperties: false },
       async execute(input: unknown, context: AiToolContext): Promise<MemoryToolOutput> {
@@ -1060,7 +1060,7 @@ export function createAiThreadTools(): AiToolDefinition[] {
     },
     {
       name: "roll_dice",
-      description: "Roll dice through the campaign dice engine and draft the result plus chat card for human approval.",
+      description: "Roll dice through the campaign dice engine and draft the result plus chat card using the campaign's approval mode.",
       requiredPermissions: ["ai.proposeChanges", "dice.roll", "chat.write"],
       parameters: { type: "object", properties: { formula: { type: "string", description: "Dice formula such as 1d20+5." }, label: { type: "string", description: "Optional roll label." }, visibility: { type: "string", description: "Chat visibility for the roll.", enum: ["public", "gm_only", "whisper"] } }, required: ["formula"], additionalProperties: false },
       async execute(input: unknown, context: AiToolContext) {

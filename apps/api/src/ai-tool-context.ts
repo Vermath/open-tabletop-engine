@@ -124,6 +124,7 @@ export function createAiToolContext(
   signal?: AbortSignal,
   sourceId?: string,
   runMutation: AiToolMutationRunner = async (operation) => operation(),
+  turn?: { createdProposal(id: string): void; approveNewMemory?(id: string): void },
 ): AiToolContext {
   const refreshMutationPermissions = (context: OpenTabletopAiToolContext): PermissionName[] => {
     const current = permissionsForUser(store, userId, campaignId);
@@ -143,6 +144,7 @@ export function createAiToolContext(
       store.state.proposals.push(proposal);
       return { proposalId: proposal.id, changes: normalizedChanges };
     });
+    turn?.createdProposal(created.proposalId);
     adoptAiGeneratedAssets(created.changes);
     return created.proposalId;
   };
@@ -253,9 +255,13 @@ export function createAiToolContext(
     },
     createMemory: async ({ text, visibility, sourceIds }) => {
       return runMutation(() => {
-        if (!refreshMutationPermissions(context).includes("ai.proposeChanges")) throw new Error("Missing permission: ai.proposeChanges");
+        const current = refreshMutationPermissions(context);
+        if (!current.includes("ai.use")) throw new Error("Missing permission: ai.use");
+        if (!current.includes("ai.proposeChanges")) throw new Error("Missing permission: ai.proposeChanges");
         const memory = normalizeAiMemoryFact(createTimestamped("mem", { campaignId, text: text.slice(0, 500), type: "ai_suggestion" as const, visibility, sourceIds, source: { type: "ai_tool" }, createdBy: "ai" as const, status: "candidate" as const }) satisfies AiMemoryFact);
         store.state.aiMemory.push(memory);
+        // Only a fact created in this governed mutation can use the turn's auto-approval.
+        if (current.includes("ai.applyChanges")) turn?.approveNewMemory?.(memory.id);
         return memory.id;
       });
     },
@@ -293,7 +299,7 @@ export function createAiToolContext(
       const message = createTimestamped("msg", { campaignId, userId, type: "roll" as const, body: `${label ? `${label}: ` : ""}${formula} = ${roll.total}`, visibility, recipientUserIds: [], rollId: roll.id }) satisfies ChatMessage;
       const proposalId = await createAiProposal({
         title: label ? `Roll: ${label}` : `Roll ${formula}`,
-        summary: `${formula} = ${roll.total}. Publish the verified result to campaign roll history and chat after approval.`,
+        summary: `${formula} = ${roll.total}. Publish the verified result to campaign roll history and chat.`,
         changes: [
           { entity: "roll", action: "create", data: { ...roll } },
           { entity: "chat", action: "create", data: { ...message } },
@@ -312,7 +318,7 @@ export function createAiToolContext(
         if (invalidRecipient) return toolError("not_found", { entity: "recipient_user", id: invalidRecipient });
       }
       const message = createTimestamped("msg", { campaignId, sceneId, userId, type: messageType as MessageType, body, visibility: resolvedVisibility, recipientUserIds: resolvedVisibility === "whisper" ? [...new Set(recipientUserIds)].sort() : [] }) satisfies ChatMessage;
-      const proposalId = await createAiProposal({ title: messageType === "whisper" ? "Send private chat message" : "Send campaign chat message", summary: "Publish the drafted chat message after human review.", changes: [{ entity: "chat", action: "create", data: { ...message } }] });
+      const proposalId = await createAiProposal({ title: messageType === "whisper" ? "Send private chat message" : "Send campaign chat message", summary: "Publish the drafted chat message.", changes: [{ entity: "chat", action: "create", data: { ...message } }] });
       return { proposalId, messageId: message.id, type: message.type, visibility: message.visibility, recipientUserIds: message.recipientUserIds, sceneId: message.sceneId, approvalRequired: true };
     },
     targetToken: async ({ tokenId, targeted }) => {

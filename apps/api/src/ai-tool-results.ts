@@ -149,11 +149,6 @@ export interface CompendiumToolOutput {
   entries: Array<{ id: string; type: string; name: string; summary: string; provenance?: CompendiumProvenance }>;
 }
 
-export function autoAppliedProposalIdFromToolOutput(output: unknown): string | undefined {
-  if (!isRecord(output) || output.autoApplied !== true || !isRecord(output.autoAppliedProposal)) return undefined;
-  return typeof output.autoAppliedProposal.proposalId === "string" ? output.autoAppliedProposal.proposalId : undefined;
-}
-
 export function missingPermissionToolOutput(permission: PermissionName): ToolErrorOutput {
   return { error: "missing_permission", permission };
 }

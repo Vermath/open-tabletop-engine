@@ -1,0 +1,128 @@
+import type { AiProvider } from "@open-tabletop/ai-core";
+import { createTimestamped, type PermissionName } from "@open-tabletop/core";
+import { describe, expect, it } from "vitest";
+import { buildApp } from "./app.js";
+import { appendServerAuditLog } from "./server-audit.js";
+import { MemoryStateStore } from "./store.js";
+
+const campaignId = "camp_demo";
+const gm = "usr_demo_gm";
+const player = "usr_demo_player";
+
+describe("AI Agent approvals", () => {
+  it("keeps an earlier draft pending when another turn mentions its ID or tries to apply it", async () => {
+    const store = new MemoryStateStore();
+    let previousId = "";
+    const aiProvider: AiProvider = {
+      id: "approval-scope", label: "Approval scope",
+      async *stream() {
+        if (previousId) {
+          yield { type: "tool.started", toolName: "apply_approved_proposal", input: { proposalId: previousId } };
+          yield { type: "proposal.created", proposalId: previousId };
+          yield { type: "proposal.applied", proposalId: previousId };
+          yield { type: "tool.completed", toolName: "create_proposal", output: { proposalId: previousId } };
+        }
+        yield { type: "tool.started", toolName: "send_chat_message", input: { body: previousId ? "Current message" : "Earlier draft" } };
+        yield { type: "message.completed", content: "Done" };
+      },
+    };
+    const app = await buildApp({ store, aiProvider });
+    try {
+      const turn = async (approvalMode: "auto" | "manual") => {
+        const response = await app.inject({
+          method: "POST", url: "/api/v1/campaigns/camp_demo/ai/threads",
+          headers: { "x-user-id": gm, "idempotency-key": "scope-" + approvalMode },
+          payload: { prompt: "Say hello", approvalMode, expectedUpdatedAt: store.state.campaigns.find((campaign) => campaign.id === campaignId)!.updatedAt },
+        });
+        expect(response.statusCode, response.body).toBe(200);
+        return response.json().events as Array<{ type: string; proposalId?: string }>;
+      };
+      const manual = await turn("manual");
+      previousId = manual.find((event) => event.type === "proposal.created")!.proposalId!;
+      const automatic = await turn("auto");
+      const current = store.state.proposals.find((proposal) => proposal.id !== previousId)!;
+      expect(automatic.filter((event) => event.type.startsWith("proposal."))).toEqual([
+        { type: "proposal.created", proposalId: current.id }, { type: "proposal.applied", proposalId: current.id },
+      ]);
+      expect(current.status).toBe("applied");
+      expect(store.state.proposals.find((proposal) => proposal.id === previousId)?.status).toBe("pending");
+      expect(store.state.chat.some((message) => message.body === "Earlier draft")).toBe(false);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it.each([
+    { mode: "auto", user: gm, revoke: false, automatic: true },
+    { mode: "manual", user: gm, revoke: false, automatic: false },
+    { mode: "auto", user: player, revoke: false, automatic: false },
+    { mode: "auto", user: player, revoke: true, automatic: false },
+  ])("$mode for $user with mid-turn revocation $revoke", async ({ mode, user, revoke, automatic }) => {
+    const store = new MemoryStateStore();
+    store.state.users.find((user) => user.id === gm)!.serverAdmin = true;
+    const permissions: PermissionName[] = ["ai.use", "ai.proposeChanges", "chat.write"];
+    if (revoke) permissions.push("ai.applyChanges");
+    const grant = createTimestamped("grant", { campaignId, subjectType: "user" as const, subjectId: player, permissions });
+    store.state.permissionGrants.push(grant);
+    const text = "The bell tower rings at dawn.";
+    const aiProvider: AiProvider = {
+      id: "approval-test", label: "Approval test",
+      async *stream() {
+        if (revoke) {
+          const active = store.state.permissionGrants.find((item) => item.id === grant.id)!;
+          active.permissions = active.permissions.filter((permission) => permission !== "ai.applyChanges");
+        }
+        yield { type: "tool.started", toolName: "create_memory", input: { text, visibility: "public" } };
+        yield { type: "tool.started", toolName: "send_chat_message", input: { body: text } };
+        yield { type: "message.completed", content: "Done" };
+      },
+    };
+    const app = await buildApp({ store, aiProvider });
+    try {
+      const request = {
+        method: "POST" as const, url: "/api/v1/campaigns/camp_demo/ai/threads",
+        headers: { "x-user-id": user, "idempotency-key": "agent-save" },
+        payload: { prompt: "Remember and announce the bell time", approvalMode: mode, surface: "agent_panel",
+          expectedUpdatedAt: store.state.campaigns.find((campaign) => campaign.id === campaignId)!.updatedAt },
+      };
+      const response = await app.inject(request);
+      expect(response.statusCode, response.body).toBe(200);
+      const retry = await app.inject(request);
+      expect(retry.statusCode, retry.body).toBe(200);
+      const facts = store.state.aiMemory.filter((fact) => fact.text === text);
+      expect(facts).toHaveLength(1);
+      const fact = facts[0]!;
+      expect(fact.status).toBe(automatic ? "approved" : "candidate");
+      expect(fact.approvedByUserId).toBe(automatic ? gm : undefined);
+      expect(store.state.auditLogs.filter((log) => log.targetId === fact.id && log.action === "ai.memory.approve")).toHaveLength(automatic ? 1 : 0);
+      const proposals = store.state.proposals.filter((item) => item.sourceId === response.json().thread.id);
+      expect(proposals).toHaveLength(1);
+      const proposal = proposals[0]!;
+      expect(proposal.status).toBe(automatic ? "applied" : "pending");
+      expect(store.state.chat.filter((message) => message.body === text)).toHaveLength(automatic ? 1 : 0);
+      const output = (name: string) => store.state.aiToolCalls.find((call) => call.threadId === proposal.sourceId && call.toolName === name)?.output;
+      expect(output("create_memory")).toMatchObject({ memoryId: fact.id });
+      expect(output("send_chat_message")).toMatchObject({ proposalId: proposal.id, approvalRequired: !automatic });
+      if (automatic) {
+        expect(output("create_memory")).toMatchObject({ autoApproved: true });
+        expect(output("send_chat_message")).toMatchObject({ autoApplied: true, autoAppliedProposal: { proposal: { status: "applied", approvalRequired: false } } });
+      } else {
+        expect(output("create_memory")).not.toHaveProperty("autoApproved");
+        expect(output("send_chat_message")).not.toHaveProperty("autoApplied");
+      }
+
+      // A failed attempt before the final decision remains inspectable in the audit history.
+      appendServerAuditLog(store, user, { campaignId, action: "ai.proposal.apply.failed", targetType: "proposal", targetId: proposal.id });
+      const operations = await app.inject({ method: "GET", url: "/api/v1/admin/ai/operations", headers: { "x-user-id": gm } });
+      expect(operations.statusCode, operations.body).toBe(200);
+      expect(operations.json().proposalReview).toMatchObject({
+        approvalRequiredCount: automatic ? 0 : 1, actionRequired: !automatic,
+        applyFailureCount: 1, recentApplyFailures: [expect.objectContaining({ proposalId: proposal.id })],
+      });
+      const outstanding = operations.json().remediationQueue.filter((row: { code: string }) => row.code === "review_ai_proposal_apply_failures");
+      expect(outstanding).toHaveLength(automatic ? 0 : 1);
+    } finally {
+      await app.close();
+    }
+  });
+});

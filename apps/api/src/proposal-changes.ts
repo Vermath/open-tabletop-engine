@@ -330,7 +330,7 @@ function normalizeProposalTokenDimension(value: unknown, sceneAxisSize: number, 
 }
 
 export function proposalToolSummary(proposal: Proposal): Record<string, unknown> {
-  return { id: proposal.id, campaignId: proposal.campaignId, createdByUserId: proposal.createdByUserId, createdByType: proposal.createdByType, sourceId: proposal.sourceId, title: proposal.title, summary: proposal.summary, status: proposal.status, changeCount: proposal.changesJson.length, entities: [...new Set(proposal.changesJson.map((change) => change.entity))], boardStateChanged: proposalTouchesBoardState(proposal), approvalRequired: proposal.approvalRequired, approvedByUserId: proposal.approvedByUserId, createdAt: proposal.createdAt, updatedAt: proposal.updatedAt };
+  return { id: proposal.id, campaignId: proposal.campaignId, createdByUserId: proposal.createdByUserId, createdByType: proposal.createdByType, sourceId: proposal.sourceId, title: proposal.title, summary: proposal.summary, status: proposal.status, changeCount: proposal.changesJson.length, entities: [...new Set(proposal.changesJson.map((change) => change.entity))], boardStateChanged: proposalTouchesBoardState(proposal), approvalRequired: proposal.status === "pending" && proposal.approvalRequired, approvedByUserId: proposal.approvedByUserId, createdAt: proposal.createdAt, updatedAt: proposal.updatedAt };
 }
 
 export function proposalAppliedEntityRefs(proposal: Proposal): Omit<AutoAppliedProposalToolOutput, "proposalId" | "boardStateChanged" | "proposal"> {
