@@ -162,7 +162,16 @@ test("a GM runs saved steps beside a live player without leaking, repeating or a
     await expectCurrentCampaign(page, name);
     await page.getByRole("button", { name: "Run session", exact: true }).click();
     await expect(runner).toContainText("Map fragment");
-    await action("Present A torn map").click();
+    // The same GM has the presentation ready in another tab.
+    const peer = await page.context().newPage();
+    await peer.goto(campaign.live);
+    await expectCurrentCampaign(peer, name);
+    await peer.getByRole("button", { name: "Run session", exact: true }).click();
+    const peerRun = peer.getByRole("region", { name: "Run session", exact: true });
+    await peerRun.getByRole("button", { name: "Present A torn map" }).press("Enter");
+    const peerDialog = peer.getByRole("dialog", { name: "A torn map" });
+    await peerDialog.getByRole("checkbox", { name: "Demo Player" }).check();
+    await action("Present A torn map").press("Enter");
     const share = page.getByRole("dialog", { name: "A torn map" });
     await expect(share.getByRole("button", { name: "Show selected players" })).toBeDisabled();
     await share.getByRole("checkbox", { name: "Demo Player" }).check();
@@ -185,6 +194,19 @@ test("a GM runs saved steps beside a live player without leaking, repeating or a
     await expect(share).toContainText("Reached 1 of 1 selected players.");
     await expect(player.getByRole("dialog", { name: "Shared by the GM" })).toContainText("Take the river road.");
     await share.getByRole("button", { name: "Close handout" }).click();
+    await expect(action("Open in Handouts")).toBeFocused();
+    await expect(peerDialog).toContainText("Handout presented");
+    await expect(peerDialog.getByRole("button", { name: "Show selected players" })).toHaveCount(0);
+    await peerDialog.getByRole("button", { name: "Close handout" }).click();
+    await expect(peerRun.getByRole("button", { name: "Open in Handouts" })).toBeFocused();
+    await peerRun.getByRole("button", { name: "Next", exact: true }).click();
+    await expect(peerRun).toContainText("Treasure");
+    await expect(runner).toContainText("Map fragment");
+    await peer.reload();
+    await peer.getByRole("button", { name: "Run session", exact: true }).click();
+    await peerRun.getByRole("button", { name: "Back", exact: true }).click();
+    await expect(peerRun).toContainText("Handout presented");
+    await peer.close();
     await runner.getByText("Mark for recap").click();
     await action("Add to session notes").click();
     await expect(runner).toContainText("Added to notes");
@@ -308,6 +330,54 @@ test("a phone GM can run a text agenda, resume after resizing and intentionally 
     await expect(runner).toHaveCount(0);
     expect((await (await page.request.get(url)).json()).status).toBe("completed");
     expect(calls).toHaveLength(1);
+  } finally {
+    await campaign.remove();
+  }
+});
+
+test("a GM resumes additions to a finished agenda and can recap the latest played session", async ({ page }) => {
+  const name = "More steps " + randomUUID().slice(0, 8);
+  const campaign = await temporaryCampaign(page, name, "dnd-5e-srd");
+  try {
+    const create = await page.request.post(campaign.url + "/sessions", {
+      headers: headers(), data: { title: "The lookout", agenda: "Reach the bridge" },
+    });
+    await expect(create).toBeOK();
+    const session = await create.json() as CampaignSession;
+    const url = tableApi + "/campaign-sessions/" + session.id;
+    await expect(await page.request.post(url + "/start", { headers: headers(), data: { expectedUpdatedAt: session.updatedAt } })).toBeOK();
+    await signedInStudio(page);
+    await page.goto(campaign.live);
+    await expectCurrentCampaign(page, name);
+    const resume = page.getByRole("button", { name: "Run session", exact: true });
+    const runner = page.getByRole("region", { name: "Run session", exact: true });
+    const next = runner.getByRole("button", { name: "Next", exact: true });
+    await resume.click();
+    await next.click();
+    await expect(runner).toContainText("End of plan");
+    const current = await (await page.request.get(url)).json() as CampaignSession;
+    await expect(await page.request.patch(url, { headers: headers(), data: {
+      expectedUpdatedAt: current.updatedAt, agenda: current.agenda + "\nLower the gate\nMeet the sentry",
+    } })).toBeOK();
+    await expect(await page.request.post(campaign.url + "/sessions", {
+      headers: headers(), data: { title: "Next week's session" },
+    })).toBeOK();
+    await page.reload();
+    await expectCurrentCampaign(page, name);
+    await resume.click();
+    await expect(runner).toContainText("Lower the gate");
+    await next.click();
+    await expect(runner).toContainText("Meet the sentry");
+    await next.click();
+    await runner.getByRole("button", { name: "AI recap" }).click();
+    const studio = page.getByRole("region", { name: "AI Studio workspace" });
+    await studio.getByRole("button", { name: "Use latest session" }).click();
+    const pending = page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith("/ai/session-recap"));
+    await studio.getByRole("button", { name: "Recap Session", exact: true }).click();
+    const result = await pending;
+    expect(result.request().postDataJSON()).not.toHaveProperty("sessionId");
+    expect(result.ok(), await result.text()).toBe(true);
+    expect((await result.json()).session.id).toBe(session.id);
   } finally {
     await campaign.remove();
   }

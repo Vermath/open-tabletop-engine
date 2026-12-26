@@ -58,8 +58,8 @@ export function playableSteps(session: CampaignSession): Step[] {
 /** Persist only an opaque reference to the planned action, never a cue or a player's name.
  * Changing prose preserves a receipt. Changing the action invalidates it. */
 export function stepReceiptId(step: Step) {
-  const target = step.kind === "roll" ? [step.rollId, step.dc, step.instruction ?? "",
-    step.recipients?.map((row) => [row.actorId, row.recipientVersion]) ?? []] : "targetId" in step ? step.targetId : undefined;
+  const target = step.kind === "roll" ? [step.rollId, step.dc, step.instruction?.trim() ?? "",
+    step.recipients?.map((row) => [row.actorId, row.recipientVersion]).sort() ?? []] : "targetId" in step ? step.targetId : undefined;
   return opaqueMutationKey("step", [step.id, step.kind, target]);
 }
 
@@ -80,16 +80,32 @@ export function validPosition(value: unknown): value is RunPosition {
 }
 
 export function currentStep(steps: Step[], position: RunPosition) {
-  return position.finished ? steps.length : Math.max(0, steps.findIndex((step) => step.id === position.stepId));
+  const index = steps.findIndex((step) => step.id === position.stepId);
+  // A GM can append to a live plan from Wrap up, even if it started empty.
+  return position.finished ? index + 1 : Math.max(0, index);
+}
+
+function activeReceipts(receipts: RunPosition["sent"], steps: Step[]) {
+  const actions = new Set(steps.filter((row) => row.kind === "roll" || row.kind === "handout").map(stepReceiptId));
+  return receipts.filter((row) => actions.delete(row.actionId));
 }
 
 export function pinStep(position: RunPosition, steps: Step[], index: number): RunPosition {
-  const receipts = new Set(steps.filter((row) => row.kind === "roll" || row.kind === "handout").map(stepReceiptId));
-  const sent = position.sent.filter((row) => receipts.has(row.actionId));
+  const sent = activeReceipts(position.sent, steps);
   const ids = new Set(steps.map((row) => row.id));
   const skipped = position.skipped?.filter((id) => ids.has(id));
   const step = steps[Math.max(0, index)];
-  return step ? { sent, skipped, stepId: step.id } : { sent, skipped, finished: true };
+  return step ? { sent, skipped, stepId: step.id } : { sent, skipped, finished: true, stepId: steps.at(-1)?.id };
+}
+
+/** Tabs keep their own place. A navigation in another tab must not forget
+ * which actions this seat has already sent for the current plan. */
+export function withSavedReceipts(key: string, position: RunPosition, steps: Step[]): RunPosition {
+  const saved = readDevicePreference(key, validPosition);
+  if (!saved?.sent.length) return position;
+  const sent = activeReceipts([...position.sent, ...saved.sent], steps);
+  if (sent.length === position.sent.length && sent.every((row, index) => row === position.sent[index])) return position;
+  return { ...position, sent };
 }
 
 export interface SessionRun {

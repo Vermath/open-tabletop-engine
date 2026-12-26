@@ -4,7 +4,7 @@ import type { CampaignMemberInfo } from "./api.js";
 import { validSessionPlan } from "./session-plan-draft.js";
 import {
   agendaLines, canConvertAgenda, changeStepAction, currentStep, notesWithClue, pinStep, plannedRoll, playableSteps,
-  resumeSession, runKey, splitAgendaLine, stepReceiptId, validPosition, type RollStep, type SessionRun, type Step,
+  resumeSession, runKey, splitAgendaLine, stepReceiptId, validPosition, withSavedReceipts, type RollStep, type SessionRun, type Step,
 } from "./session-run.js";
 
 const timestamps = { createdAt: "2026-06-01T00:00:00Z", updatedAt: "2026-06-02T00:00:00Z" };
@@ -70,6 +70,33 @@ describe("running a live session", () => {
     expect(currentStep([map], start)).toBe(0);
     expect(stepReceiptId({ ...roll, recipients: [] })).not.toBe(stepReceiptId(roll));
     expect(stepReceiptId({ ...roll, instruction: "Climb" })).not.toBe(stepReceiptId(roll));
+    const recipients = [...roll.recipients!, { actorId: "bard", recipientVersion: "b".repeat(64) }];
+    expect(stepReceiptId({ ...roll, recipients, instruction: " Climb " })).toBe(
+      stepReceiptId({ ...roll, recipients: [...recipients].reverse(), instruction: "Climb" }));
+  });
+
+  it("resumes with the first added step after reaching the end of a live plan", () => {
+    const end = pinStep({ sent: [] }, [map], 1);
+    expect(currentStep([map], end)).toBe(1);
+    expect(currentStep([map, roll, { ...map, id: "last" }], end)).toBe(1);
+    expect(currentStep([roll], end)).toBe(0);
+    expect(currentStep([map], pinStep({ sent: [] }, [], 0))).toBe(0);
+  });
+
+  it("keeps each tab's place while merging only current sent actions for the same seat", () => {
+    const key = runKey(gm, session)!;
+    const request = { actionId: stepReceiptId(roll), requestId: "request" };
+    const shown = { actionId: stepReceiptId(map) };
+    const tab = { sent: [request], stepId: map.id, skipped: [roll.id] };
+    const other = { sent: [shown, shown], stepId: roll.id };
+    vi.stubGlobal("localStorage", { getItem: (name: string) => name === key ? JSON.stringify(other) : null });
+    const merged = withSavedReceipts(key, tab, [map, roll]);
+    expect(merged).toEqual({ ...tab, sent: [request, shown] });
+    expect(withSavedReceipts(key, merged, [map, roll])).toBe(merged);
+    expect(withSavedReceipts(key, tab, [{ ...map, targetId: "changed" }, roll])).toBe(tab);
+    expect(withSavedReceipts("other", tab, [map, roll])).toBe(tab);
+    expect(withSavedReceipts(key, pinStep({ sent: [] }, [map, roll], 2), [map, roll]))
+      .toEqual({ finished: true, stepId: roll.id, sent: [shown] });
   });
 
   it("allows only the current managing seat to resume that table and session", () => {

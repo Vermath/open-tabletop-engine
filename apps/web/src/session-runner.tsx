@@ -1,6 +1,6 @@
 import type { CampaignSession, Combat } from "@open-tabletop/core";
 import { BookOpen, Check, ChevronLeft, ChevronRight, Dices, Eye, Film, Lock, MapPin, ScrollText, SkipForward, Sparkles, Swords, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { apiPatch, type CampaignMemberInfo, type Snapshot } from "./api.js";
 import { opaqueMutationKey } from "./shared-mutation.js";
 import { DeferredPanel, LazyPartyRollPanel, LazySessionReplayEditor } from "./deferred-panels.js";
@@ -14,7 +14,7 @@ import type { JournalCreateOptions } from "./journal-panel.js";
 import { MarkdownDocument } from "./markdown-document.js";
 import { partyRollsForSeat } from "./party-roll-access.js";
 import { PresentToPlayers } from "./presentation.js";
-import { currentStep, notesWithClue, pinStep, plannedRoll, playableSteps, stepReceiptId, type RunPosition, type SessionRun, type Step } from "./session-run.js";
+import { currentStep, notesWithClue, pinStep, plannedRoll, playableSteps, stepReceiptId, withSavedReceipts, type RunPosition, type SessionRun, type Step } from "./session-run.js";
 import { errorMessage } from "./sheet-format.js";
 import "./session-run.css";
 
@@ -68,7 +68,28 @@ export function SessionRunner({ session, tools, run, onOpen, onComplete }: RunPr
     label.current.focus({ preventScroll: true });
     onChange({ ...run, focusCue: false });
   }, [run, onChange]);
-  function save(next: RunPosition, focusCue = false) {
+  function checkReceipts() {
+    const next = withSavedReceipts(run.key, position, steps);
+    if (next !== position) onChange({ ...run, position: next });
+    return next.sent.some((row) => row.actionId === actionId);
+  }
+  const refreshReceipts = useEffectEvent(() => { checkReceipts(); });
+  useEffect(() => {
+    // Recheck on mount too, for example after leaving a player preview.
+    refreshReceipts();
+    const focus = () => refreshReceipts();
+    const sync = (event: StorageEvent) => {
+      if (event.key === run.key) refreshReceipts();
+    };
+    window.addEventListener("storage", sync);
+    window.addEventListener("focus", focus);
+    return () => {
+      window.removeEventListener("storage", sync);
+      window.removeEventListener("focus", focus);
+    };
+  }, [run.key]);
+  function save(update: RunPosition, focusCue = false) {
+    const next = withSavedReceipts(run.key, update, steps);
     onChange({ key: run.key, position: next, focusCue, unsaved: !writeDevicePreference(run.key, next) });
   }
   function go(to: number, skip = false) {
@@ -88,7 +109,7 @@ export function SessionRunner({ session, tools, run, onOpen, onComplete }: RunPr
     </div>
     <div className="runner-options">
       {step && actionId && <StepAction key={actionId}
-        session={session} tools={tools} step={step} sent={position.sent.find((row) => row.actionId === actionId)}
+        session={session} tools={tools} step={step} checkReceipts={checkReceipts} sent={position.sent.find((row) => row.actionId === actionId)}
         onSent={(requestId) => save({ ...position, sent: [...position.sent.filter((row) => row.actionId !== actionId), { actionId, requestId }] })} />}
       {!step && firstSkipped >= 0 && <button type="button" className="ghost-button small" onClick={() => go(firstSkipped)}>{t("Revisit skipped steps ({0})", skipped.length)}</button>}
       {(!step || step.kind === "recap") && <WrapUp session={session} tools={tools} />}
@@ -107,7 +128,8 @@ export function SessionRunner({ session, tools, run, onOpen, onComplete }: RunPr
   </section>;
 }
 
-function StepAction({ step, tools, session, sent, onSent }: {
+function StepAction({ step, tools, session, sent, onSent, checkReceipts }: {
+  checkReceipts(): boolean;
   step: Step; tools: RunTools; session: CampaignSession; sent?: RunPosition["sent"][number]; onSent(requestId?: string): void;
 }) {
   const { member, snapshot } = tools;
@@ -156,12 +178,12 @@ function StepAction({ step, tools, session, sent, onSent }: {
         : tools.onActivate && <button type="button" className="ghost-button small" disabled={busy} onClick={() => void change(tools.onActivate!)}><Eye size={14} /> {t("Show {0} to players", scene.name)}</button>)}
     {encounter && <button type="button" className="ghost-button small" aria-haspopup="dialog" onClick={() => tools.onEncounter(encounter.id)}><Swords size={14} /> {t("Open {0}", encounter.name)}</button>}
     {handout && <>
-      {sent ? <small>{t("Handout presented")}</small> :
-      <button type="button" className="ghost-button small" aria-haspopup="dialog" onClick={() => setShowHandout(true)}>
-        <ScrollText size={14} /> {t("Present {0}", handout.title)}
-      </button>}
-      {sent && <button type="button" className="ghost-button small" onClick={() => tools.onHandout(handout.id)}>{t("Open in Handouts")}</button>}
-      {showHandout && <ShowHandout key={handout.updatedAt} tools={tools} handout={handout} onClose={() => setShowHandout(false)} onSent={onSent} />}
+      {sent && <small>{t("Handout presented")}</small>}
+      <button type="button" className="ghost-button small" aria-haspopup={sent ? undefined : "dialog"}
+        onClick={() => sent ? tools.onHandout(handout.id) : setShowHandout(true)}>
+        <ScrollText size={14} /> {sent ? t("Open in Handouts") : t("Present {0}", handout.title)}
+      </button>
+      {showHandout && <ShowHandout key={handout.updatedAt} tools={tools} handout={handout} presented={!!sent} checkReceipts={checkReceipts} onClose={() => setShowHandout(false)} onSent={onSent} />}
     </>}
     {step.kind === "rewards" && <Rewards tools={tools} session={session} />}
     {scene && scene.id === tools.sceneId && !scene.active && !tools.onActivate &&
@@ -179,7 +201,8 @@ function StepAction({ step, tools, session, sent, onSent }: {
   </>;
 }
 
-function ShowHandout({ tools, handout, onClose, onSent }: {
+function ShowHandout({ tools, handout, onClose, onSent, presented, checkReceipts }: {
+  presented: boolean; checkReceipts(): boolean;
   tools: RunTools; handout: HandoutLibraryItem; onClose(): void; onSent(): void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -199,8 +222,8 @@ function ShowHandout({ tools, handout, onClose, onSent }: {
     <header><h2>{handout.title}</h2>
       <button type="button" className="icon-button" aria-label={t("Close handout")} disabled={pending} onClick={dismiss}><X size={16} /></button>
     </header>
-    {receipt ? <p role="status">{receipt}</p> :
-      <PresentToPlayers initiallyOpen onPending={setPending} campaignId={handout.campaignId} members={tools.snapshot.members}
+    {receipt || (presented && !pending) ? <p role="status">{receipt || t("Handout presented")}</p> :
+      <PresentToPlayers initiallyOpen alreadyPresented={checkReceipts} onPending={setPending} campaignId={handout.campaignId} members={tools.snapshot.members}
         target={{ targetType: "handout", targetId: handout.id, expectedUpdatedAt: handout.updatedAt }}
         onDelivery={(delivered, total) => {
           if (!delivered) return;

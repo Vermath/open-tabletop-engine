@@ -21,6 +21,7 @@ interface PresentationProps {
   savedPreview?: ReactNode;
   onDelivery?(delivered: number, requested: number): void;
   onPending?(pending: boolean): void;
+  alreadyPresented?(): boolean;
   initiallyOpen?: boolean;
 }
 
@@ -36,7 +37,7 @@ export function presentationRecipients(campaignId: string, members: Snapshot["me
     .map((member) => ({ user: member.user, key: JSON.stringify([member.id, member.userId, member.createdAt, member.updatedAt]) }));
 }
 
-function PresentationRecipients({ campaignId, target, members, savedPreview, onDelivery, onPending, initiallyOpen }: PresentationProps) {
+function PresentationRecipients({ campaignId, target, members, savedPreview, onDelivery, onPending, initiallyOpen, alreadyPresented }: PresentationProps) {
   const [selected, setSelected] = useState<string[]>([]);
   const submitting = useRef<AbortController | null>(null);
   useEffect(() => () => submitting.current?.abort(), []);
@@ -60,7 +61,7 @@ function PresentationRecipients({ campaignId, target, members, savedPreview, onD
   const players = presentationRecipients(campaignId, currentRoster ?? members);
   const recipientUserIds = players.filter(({ key }) => selected.includes(key)).map(({ user }) => user.id);
   async function present() {
-    if (submitting.current || !currentRoster || !recipientUserIds.length) return;
+    if (submitting.current || !currentRoster || !recipientUserIds.length || alreadyPresented?.()) return;
     const controller = new AbortController();
     submitting.current = controller;
     const epoch = getSessionTransportEpoch();
