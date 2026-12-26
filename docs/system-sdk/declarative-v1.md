@@ -6,6 +6,8 @@ For a visual way to create a package, see [Make a playable character sheet](shee
 
 This guide describes the workspace implementation. `@open-tabletop/system-sdk` and `@open-tabletop/api-client` are private workspace packages. Each depends on `@open-tabletop/api-contracts`. You can pack those three packages locally for a separate consumer without installing `@open-tabletop/core` in the consumer. Verify the licenses of the code and any content you intend to distribute. Publishing and any dependency or licensing changes require separate review and the user's approval.
 
+From a checkout with dependencies installed, run `pnpm sdk:check` to pack the current sources and test fresh offline consumers. The check loads each public entry point, verifies strict TypeScript declarations and compares the archive contents and notices with the checkout. When adding a production module to `api-contracts`, include both its JavaScript and declaration paths in the package's `files` list.
+
 ## Original example: Lantern Road
 
 [Lantern Road's complete manifest](../../packages/system-sdk/examples/lantern-road/system.json) describes surveyors charting a route between isolated settlements. It is original example content and does not contain D&D material.

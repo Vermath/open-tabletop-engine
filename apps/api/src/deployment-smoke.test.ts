@@ -132,7 +132,7 @@ describe("deployment smoke", () => {
       "pnpm security:smoke && pnpm migration:smoke && pnpm deployment:smoke && pnpm compose:recovery:test && pnpm perf:smoke && pnpm perf:soak && pnpm perf:capacity",
     );
     expect(packageJson.scripts["release:smoke:packages"]).toBe(
-      "pnpm docs:site:test && pnpm docs:site:check && pnpm compose:env:test && pnpm sbom:test && pnpm sbom:api && pnpm sbom:image:policy:test && pnpm sbom:image:api",
+      "pnpm sdk:check && pnpm docs:site:test && pnpm docs:site:check && pnpm compose:env:test && pnpm sbom:test && pnpm sbom:api && pnpm sbom:image:policy:test && pnpm sbom:image:api",
     );
     expect(packageJson.scripts["release:smoke"]).toContain("v1:issues:check");
 
