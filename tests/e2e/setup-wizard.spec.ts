@@ -1,5 +1,6 @@
+import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
-import { tableSeat } from "./table-seats.js";
+import { expectCurrentCampaign, tableSeat, temporaryCampaign } from "./table-seats.js";
 
 /** The seeded server, as it looks before anyone has decided about AI. Saving goes to the real API. */
 async function undecidedServer(page: Page) {
@@ -26,41 +27,57 @@ const wizard = (page: Page, title: string) => page.getByRole("dialog", { name: t
 test("Thistlewick turns on AI from its banner, survives a reload and invites a player", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const server = await undecidedServer(page);
-  await tableSeat(page, "gm");
-  await page.getByRole("button", { name: "AI Studio", exact: true }).click();
-  const banner = page.getByRole("status", { name: "AI availability" });
-  await expect(banner).toContainText("AI isn't set up yet");
-  await banner.getByRole("button", { name: "Set up AI" }).click();
+  const name = "Wizard " + randomUUID().slice(0, 8);
+  const campaign = await temporaryCampaign(page, name, "dnd-5e-srd");
+  try {
+    await page.goto(campaign.live);
+    await expectCurrentCampaign(page, name);
+    await page.getByRole("button", { name: "AI Studio", exact: true }).click();
+    const banner = page.getByRole("status", { name: "AI availability" });
+    await expect(banner).toContainText("AI isn't set up yet");
+    await banner.getByRole("button", { name: "Set up AI" }).click();
 
-  const ai = wizard(page, "Turn on AI?");
-  await expect(ai.getByRole("heading", { name: "Turn on AI?" })).toBeFocused();
-  await expect(ai.getByRole("button", { name: "Turn on AI" })).toBeDisabled();
-  await ai.getByRole("radio", { name: /^Only what players can see/ }).check();
-  await ai.getByRole("button", { name: "Turn on AI" }).click();
+    const ai = wizard(page, "Turn on AI?");
+    await expect(ai.getByRole("heading", { name: "Turn on AI?" })).toBeFocused();
+    await expect(ai.getByRole("button", { name: "Turn on AI" })).toBeDisabled();
+    await ai.getByRole("radio", { name: /^Only what players can see/ }).check();
+    await ai.getByRole("button", { name: "Turn on AI" }).click();
 
-  const openai = wizard(page, "Sign in to OpenAI");
-  await expect(openai).toContainText("WXYZ-000");
-  expect(server.scopes).toEqual(["public"]);
-  await page.reload();
-  await expect(openai).toContainText("WXYZ-000");
-  expect(await openai.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
-  server.signedIn = true;
-  await expect(openai).toContainText("AI is ready", { timeout: 10_000 });
-  await openai.getByRole("button", { name: "Continue" }).click();
+    const openai = wizard(page, "Sign in to OpenAI");
+    await expect(openai).toContainText("WXYZ-000");
+    expect(server.scopes).toEqual(["public"]);
+    await page.reload();
+    await expectCurrentCampaign(page, name);
+    const current = await page.request.get(campaign.url);
+    await expect(current).toBeOK();
+    const privateMemory = await page.request.post(campaign.url + "/ai/memory/extract", {
+      headers: { "idempotency-key": randomUUID() },
+      data: { sourceText: "A GM secret", visibility: "gm_only", expectedUpdatedAt: (await current.json()).updatedAt },
+    });
+    expect(privateMemory.status()).toBe(403);
+    expect(await privateMemory.json()).toMatchObject({ error: "ai_context_scope_denied" });
+    await expect(openai).toContainText("WXYZ-000");
+    expect(await openai.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+    server.signedIn = true;
+    await expect(openai).toContainText("AI is ready", { timeout: 10_000 });
+    await openai.getByRole("button", { name: "Continue" }).click();
 
-  const party = wizard(page, "Gather your party");
-  await party.getByRole("button", { name: "Make an invite link" }).click();
-  await expect(party.getByRole("textbox", { name: "Invite link 1" })).toHaveValue(/\/join\?invite=/);
-  await party.getByRole("button", { name: "Continue" }).click();
+    const party = wizard(page, "Gather your party");
+    await party.getByRole("button", { name: "Make an invite link" }).click();
+    await expect(party.getByRole("textbox", { name: "Invite link 1" })).toHaveValue(/\/join\?invite=/);
+    await party.getByRole("button", { name: "Continue" }).click();
 
-  const done = wizard(page, "Your table is ready");
-  await expect(done).toContainText("AI is on");
-  await expect(done).toContainText("1 invite link made");
-  await done.getByRole("button", { name: "Open the table" }).click();
-  await expect(done).toHaveCount(0);
-  await page.getByRole("button", { name: "AI Studio", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Draft Encounter", exact: true })).toBeVisible();
-  await expect(banner).toHaveCount(0);
+    const done = wizard(page, "Your table is ready");
+    await expect(done).toContainText("AI is on");
+    await expect(done).toContainText("1 invite link made");
+    await done.getByRole("button", { name: "Open the table" }).click();
+    await expect(done).toHaveCount(0);
+    await page.getByRole("button", { name: "AI Studio", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Draft Encounter", exact: true })).toBeVisible();
+    await expect(banner).toHaveCount(0);
+  } finally {
+    await campaign.remove();
+  }
 });
 
 test("he speaks a letter at a time, can be muted, and stands still when asked", async ({ page }) => {
