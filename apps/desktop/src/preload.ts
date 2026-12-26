@@ -2,6 +2,7 @@
 const { contextBridge, ipcRenderer } = require("electron") as typeof import("electron");
 type DesktopPreloadApi = import("./desktop-api.js").DesktopPreloadApi;
 type DesktopStatus = import("./desktop-api.js").DesktopStatus;
+type BeyondSignIn = import("./desktop-api.js").BeyondSignIn;
 type StartInternetShareInput = import("./desktop-api.js").StartInternetShareInput;
 
 const desktopApi: DesktopPreloadApi = {
@@ -11,7 +12,8 @@ const desktopApi: DesktopPreloadApi = {
   retireShareAddress: () => ipcRenderer.invoke("desktop:retireShareAddress") as Promise<DesktopStatus>,
   copyInviteLink: () => ipcRenderer.invoke("desktop:copyInviteLink") as Promise<string>,
   openDataFolder: () => ipcRenderer.invoke("desktop:openDataFolder") as Promise<string>,
-  exportLogs: () => ipcRenderer.invoke("desktop:exportLogs") as Promise<string>
+  exportLogs: () => ipcRenderer.invoke("desktop:exportLogs") as Promise<string>,
+  signInToBeyond: () => ipcRenderer.invoke("desktop:signInToBeyond") as Promise<BeyondSignIn>
 };
 
 contextBridge.exposeInMainWorld("otteDesktop", desktopApi);

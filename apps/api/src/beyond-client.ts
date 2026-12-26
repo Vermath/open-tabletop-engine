@@ -42,7 +42,7 @@ export const homebrewSource = 0;
 
 const signInRefused = "D&D Beyond didn’t accept that sign-in. Sign in on dndbeyond.com again and paste a fresh cookie.";
 const unavailable = "D&D Beyond isn’t answering right now. Try again in a while.";
-const refused = "D&D Beyond turned this server away. It may block servers like this one. Wait a while and try again, or make the copy on a server at home and load its file here.";
+const refused = "D&D Beyond turned this server away. It may block servers like this one. Wait a while and try again, or make the copy in the desktop app at home and load its file here.";
 
 /** Takes the cookie out of whatever was pasted. Anything that couldn't be one is refused before it is sent anywhere. */
 export function beyondCookie(pasted: string): string | undefined {
@@ -67,6 +67,26 @@ const wait = (ms: number, signal: AbortSignal) => new Promise<void>((resolve, re
 // Only successful responses are read. Cleanup must never delay or change a retry or refusal.
 async function discardBody(response: Response): Promise<void> {
   try { await response.body?.cancel(); } catch { /* Best effort, including a body already closed by abort. */ }
+}
+
+const askForToken = (cookie: string): RequestInit => ({ method: "POST", headers: { "Content-Type": "application/json", Cookie: `CobaltSession=${cookie}` }, body: "{}" });
+const tokenOf = (answer: unknown) => {
+  const value = isRecord(answer) ? answer.token : undefined;
+  return typeof value === "string" && /^[\w.~+/=-]+$/.test(value) ? value : undefined;
+};
+
+/** False only when D&D Beyond says that nobody is signed in with this cookie. The copy itself reports any other problem. */
+export async function beyondSignInWorks(cookie: string, send: typeof fetch = fetch): Promise<boolean> {
+  if (!beyondCookie(cookie)) return false;
+  try {
+    const init = askForToken(cookie);
+    const response = await send(signInService, { ...init, redirect: "manual", headers: { Accept: "application/json", "User-Agent": "OpenTabletop", ...init.headers }, signal: AbortSignal.timeout(20_000) });
+    if (!response.ok) {
+      void discardBody(response);
+      return response.status !== 401;
+    }
+    return Boolean(tokenOf(await response.json()));
+  } catch { return true; }
 }
 
 export interface BeyondPullOptions {
@@ -113,13 +133,13 @@ export async function pullBeyond({ cookie, signal, onStep, fetch: send = fetch, 
   }
 
   async function signIn() {
-    const response = await request(signInService, { method: "POST", headers: { "Content-Type": "application/json", Cookie: `CobaltSession=${cookie}` }, body: "{}" });
+    const response = await request(signInService, askForToken(cookie));
     if (response.status === 401) throw new BeyondStopped(signInRefused);
     if (response.status === 403) throw new BeyondStopped(refused);
     if (!response.ok) throw new BeyondStopped(unavailable);
     const answer = await body(response);
-    const value = isRecord(answer) ? answer.token : undefined;
-    if (typeof value !== "string" || !/^[\w.~+/=-]+$/.test(value)) throw new BeyondStopped(signInRefused);
+    const value = tokenOf(answer);
+    if (!value) throw new BeyondStopped(signInRefused);
     const seconds = isRecord(answer) && typeof answer.ttl === "number" ? answer.ttl : 300;
     token = value;
     renewAt = Date.now() + Math.max(30, Math.min(seconds - 30, 240)) * 1_000;

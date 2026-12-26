@@ -105,11 +105,19 @@ export function DndBeyondCopy({ campaignId, onStarted, onStatus }: Props) {
     catch (error) { failed(error); }
     finally { if (live.current) setBusy(""); }
   }
-  const start = () => run("start", async () => {
-    const pasted = cookie;
-    setCookie("");
-    show(await apiPost<BeyondCopyInfo>(base, { cookie: pasted }, { idempotencyKey: key() }));
+  async function begin(signIn: string) {
+    show(await apiPost<BeyondCopyInfo>(base, { cookie: signIn }, { idempotencyKey: key() }));
     if (live.current) setConnecting(false);
+  }
+  const start = () => run("start", () => {
+    setCookie("");
+    return begin(cookie);
+  });
+  const desktop = window.otteDesktop;
+  const signIn = () => run("sign-in", async () => {
+    const answer = await desktop?.signInToBeyond?.();
+    if (answer?.problem) throw new Error(answer.problem);
+    if (answer?.cookie) await begin(answer.cookie);
   });
   const stop = () => run("stop", async () => {
     before.current = undefined;
@@ -140,6 +148,25 @@ export function DndBeyondCopy({ campaignId, onStarted, onStatus }: Props) {
 
   const books = copy?.books.filter((book) => book.name.toLowerCase().includes(search.trim().toLowerCase())) ?? [];
   const saved = Boolean(copy?.copiedAt);
+  const cancel = <button type="button" className="ghost-button small" disabled={!!busy} onClick={() => { setConnecting(false); setCookie(""); }}>Cancel</button>;
+  const trust = "is used for this copy only and is never saved. D&D Beyond doesn’t offer this officially, so it can stop working at any time.";
+  const paste = (standalone: boolean) => <form onSubmit={(event) => { event.preventDefault(); void start(); }}>
+    {standalone && <p>The desktop app (0.4 or later) does this with a normal sign-in. Make the copy there, choose <strong>Download copy</strong>, and load the file here.</p>}
+    <p>Your sign-in is a cookie called CobaltSession. On a computer:</p>
+    <ol>
+      <li>Sign in on dndbeyond.com.</li>
+      <li>Open the browser’s developer tools (F12, or Option+Command+I on a Mac).</li>
+      <li>Open <strong>Application</strong> (<strong>Storage</strong> in Firefox), then <strong>Cookies</strong>, then dndbeyond.com.</li>
+      <li>Copy the value of <strong>CobaltSession</strong> and paste it here.</li>
+    </ol>
+    <label className="compact-field"><span>CobaltSession cookie</span>
+      <input type="password" autoComplete="off" spellCheck={false} value={cookie} required onChange={({ target }) => setCookie(target.value)} /></label>
+    <p>It works like your password, so only paste it on a server you trust. It {trust}</p>
+    <div className="row-actions">
+      <button type="submit" className="primary-button small" disabled={!!busy || !cookie.trim()}>{busy === "start" ? "Starting…" : "Start copying"}</button>
+      {standalone && cancel}
+    </div>
+  </form>;
   return <div className="book-readings" role="group" aria-labelledby={heading}>
     <strong id={heading}>Copy your D&amp;D Beyond books</strong>
     <p>Copies everything your own D&amp;D Beyond account can use, once, and keeps it on this server. After that the AI can build any of it whenever you like.</p>
@@ -156,22 +183,16 @@ export function DndBeyondCopy({ campaignId, onStarted, onStatus }: Props) {
       {books.slice(0, limit).map((book) => <BeyondBook key={book.sourceId} book={book} busy={!!busy} onBuild={(kinds, withIncluded) => void build(book, kinds, withIncluded)} />)}
       {books.length > limit && <button type="button" className="ghost-button small" onClick={() => setLimit(limit + listLimit * 4)}>Show more ({books.length - limit})</button>}
       {saved && !books.length && <small role="status">Nothing matches that search.</small>}
-      {connecting ? <form onSubmit={(event) => { event.preventDefault(); void start(); }}>
-        <p>Your sign-in is a cookie called CobaltSession. On a computer:</p>
-        <ol>
-          <li>Sign in on dndbeyond.com.</li>
-          <li>Open the browser’s developer tools (F12, or Option+Command+I on a Mac).</li>
-          <li>Open <strong>Application</strong> (<strong>Storage</strong> in Firefox), then <strong>Cookies</strong>, then dndbeyond.com.</li>
-          <li>Copy the value of <strong>CobaltSession</strong> and paste it here.</li>
-        </ol>
-        <label className="compact-field"><span>CobaltSession cookie</span>
-          <input type="password" autoComplete="off" spellCheck={false} value={cookie} required onChange={({ target }) => setCookie(target.value)} /></label>
-        <p>It works like your password, so only paste it on a server you trust. It is used for this copy only and is never saved. D&amp;D Beyond doesn’t offer this officially, so it can stop working at any time.</p>
+      {connecting ? desktop?.signInToBeyond ? <>
+        <p>Sign in on D&amp;D Beyond’s own page and the copy starts by itself. Your sign-in {trust}</p>
         <div className="row-actions">
-          <button type="submit" className="primary-button small" disabled={!!busy || !cookie.trim()}>{busy === "start" ? "Starting…" : "Start copying"}</button>
-          <button type="button" className="ghost-button small" onClick={() => { setConnecting(false); setCookie(""); }}>Cancel</button>
+          <button type="button" className="primary-button small" disabled={!!busy} onClick={() => void signIn()}>{busy === "sign-in" ? "Waiting for you to sign in…" : "Sign in to D&D Beyond"}</button>
+          {cancel}
         </div>
-      </form> : deleting ? <div className="row-actions" role="group" aria-label="Confirm deleting the copy">
+        <details className="homebrew-part"><summary>Sign-in window not working?</summary>
+          <div className="homebrew-part-body"><p>Google often refuses to sign people in inside other apps. You can use your normal browser instead.</p>{paste(false)}</div>
+        </details>
+      </> : paste(true) : deleting ? <div className="row-actions" role="group" aria-label="Confirm deleting the copy">
         <small>Delete the copy from this server? Books you already built stay.</small>
         <button type="button" className="danger-button small" onClick={() => void remove()}>Delete copy</button>
         <button type="button" className="ghost-button small" onClick={() => setDeleting(false)}>Keep it</button>

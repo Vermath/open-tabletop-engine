@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildApp } from "./app.js";
-import { beyondCookie, pullBeyond } from "./beyond-client.js";
+import { beyondCookie, beyondSignInWorks, pullBeyond } from "./beyond-client.js";
 import { alreadyIncluded, beyondPages, beyondText, plainText } from "./beyond-text.js";
 import { bookKindGuides } from "./book-guide.js";
 import { campaign, campaignId, gm, player } from "./fixtures/area-spells.js";
@@ -93,6 +93,23 @@ describe("copying from D&D Beyond", () => {
     expect(t.beyond.calls).toHaveLength(0);
     expect(beyondCookie(`Geo=1; CobaltSession=${cookie}; other=2`)).toBe(cookie);
     expect(beyondCookie(`  "${cookie}"\n`)).toBe(cookie);
+  });
+
+  it("tells a real sign-in from a visitor's cookie, and leaves other problems to the copy", async () => {
+    const { fetch, calls } = beyondStandIn();
+    expect(await beyondSignInWorks(cookie, fetch)).toBe(true);
+    expect(await beyondSignInWorks("somebody-who-is-only-visiting", fetch)).toBe(false);
+    expect(calls.map((call) => call.url.host)).toEqual(["auth-service.dndbeyond.com", "auth-service.dndbeyond.com"]);
+    expect(await beyondSignInWorks("short", fetch)).toBe(false);
+    expect(calls).toHaveLength(2);
+    const discarded: number[] = [];
+    const answers = (status: number) => beyondStandIn(() => new Response(
+      new ReadableStream({ cancel() { discarded.push(status); } }), { status },
+    )).fetch;
+    expect(await beyondSignInWorks(cookie, answers(401))).toBe(false);
+    expect(await beyondSignInWorks(cookie, answers(403))).toBe(true);
+    expect(discarded).toEqual([401, 403]);
+    expect(await beyondSignInWorks(cookie, () => Promise.reject(new Error("offline")))).toBe(true);
   });
 
   it("says what went wrong with the sign-in and keeps the older copy", async () => {
