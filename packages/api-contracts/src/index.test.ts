@@ -1077,8 +1077,9 @@ describe("api contracts", () => {
   it("overrides bearer authentication for public and optionally authenticated operations", () => {
     expect(openApiSpec.paths["/api/v1/health"]?.get?.security).toEqual([]);
     expect(openApiSpec.paths["/api/v1/auth/login"]?.post?.security).toEqual([]);
+    expect(openApiSpec.paths["/api/v1/invites/preview"]?.get?.security).toEqual([]);
     expect(openApiSpec.paths["/api/v1/invites/accept"]?.post?.security).toEqual(
-      [{}, { BearerAuth: [] }],
+      [{}, { BearerAuth: [] }, { SessionCookie: [] }],
     );
     expect(openApiSpec.paths["/api/v1/mcp"]?.post?.security).toEqual([
       {},

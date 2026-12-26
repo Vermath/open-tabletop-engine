@@ -63,6 +63,7 @@ const publicOperations = new Set([
   `POST ${routes.login}`,
   `POST ${routes.passwordResetRequest}`,
   `POST ${routes.passwordResetConfirm}`,
+  `GET ${routes.invitePreview}`,
   `GET ${routes.oidcConfig}`,
   `GET ${routes.oidcStart}`,
   `POST ${routes.oidcStart}`,
@@ -74,10 +75,9 @@ function operationSecurity(
   path: string,
 ): Array<Record<string, string[]>> | undefined {
   if (publicOperations.has(`${method} ${path}`)) return [];
-  if (
-    method === "POST" &&
-    (path === routes.mcp || path === routes.acceptInvite)
-  )
+  if (method === "POST" && path === routes.acceptInvite)
+    return [{}, { BearerAuth: [] }, { SessionCookie: [] }];
+  if (method === "POST" && path === routes.mcp)
     return [{}, { BearerAuth: [] }];
   return undefined;
 }
