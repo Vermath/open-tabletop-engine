@@ -2413,7 +2413,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
             ? `Agent drafted ${proposalIds.length} proposal${proposalIds.length === 1 ? "" : "s"}`
             : t("Agent ready")
       );
-      const refreshedSnapshot = await refresh(requestCampaignId, selectedScene?.id ?? "", { syncStatus: false });
+      const refreshedSnapshot = await refresh(requestCampaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
       if (!workspaceRequestIsCurrent(requestCampaignId, requestUserId)) return;
       const appliedProposalIdSet = new Set(appliedProposalIds);
       const pendingProposalIds = proposalIds.filter((proposalId) => !appliedProposalIdSet.has(proposalId));
@@ -2504,10 +2504,9 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     if (proposal.changesJson.some((change) => change.entity === "scene") && blockUnsavedSceneDraft("applying a scene proposal")) {
       throw new Error("Save or discard scene changes before applying a scene proposal");
     }
-    if (blankCanvasDemoOpen) return applyBlankCanvasDemoProposal(proposal);
+    if (blankCanvasDemoOpen) return applyBlankCanvasDemoProposal(proposal, Boolean(decision));
     const current = decision?.inWorkspace ?? (() => workspaceRequestIsCurrent(proposal.campaignId, currentUserId));
     if (!current()) return undefined;
-    const sceneIdToOpen = sceneIdToOpenAfterProposalApply(proposal);
     const steps = proposalReviewSteps(proposal);
     if (!steps.includes("apply")) throw new Error(`Proposal is ${proposal.status} and cannot be applied.`);
     let expectedUpdatedAt = proposal.updatedAt;
@@ -2536,17 +2535,19 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     }
     setSnapshot((current) => applyProposalChangesToSnapshot(current, applied));
     if (proposalChangesExternalLore(applied)) setLoreReloadVersion((version) => version + 1);
-    const appliedSceneId = sceneIdToOpenAfterProposalApply(applied) ?? sceneIdToOpen;
+    // Only an explicit decision can open a scene. Automatic Studio and Agent
+    // work can finish while the GM is using a different map.
+    const appliedSceneId = decision && (sceneIdToOpenAfterProposalApply(applied) ?? sceneIdToOpenAfterProposalApply(proposal));
     if (appliedSceneId) {
       setSceneId(appliedSceneId);
       await refreshAiDecision(proposal, t("Proposal applied; opened scene"), appliedSceneId, decision);
       return { applied, openedSceneId: appliedSceneId };
     }
-    await refreshAiDecision(proposal, t("Proposal applied"), sceneId, decision);
+    await refreshAiDecision(proposal, t("Proposal applied"), realtimeSelectionRef.current.sceneId, decision);
     return { applied };
   }
 
-  function applyBlankCanvasDemoProposal(proposal: Proposal): { applied: Proposal; openedSceneId?: string } {
+  function applyBlankCanvasDemoProposal(proposal: Proposal, openScene: boolean): { applied: Proposal; openedSceneId?: string } {
     const timestamp = new Date().toISOString();
     const history: NonNullable<Proposal["history"]> = [...(proposal.history ?? [])];
     if (proposal.status === "pending") {
@@ -2577,7 +2578,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       updatedAt: timestamp
     };
     setSnapshot((current) => applyProposalChangesToSnapshot(current, applied));
-    const openedSceneId = sceneIdToOpenAfterProposalApply(applied);
+    const openedSceneId = openScene ? sceneIdToOpenAfterProposalApply(applied) : undefined;
     if (openedSceneId) setSceneId(openedSceneId);
     setStatus(openedSceneId ? t("Demo proposal applied; opened scene") : t("Demo proposal applied locally"));
     return openedSceneId ? { applied, openedSceneId } : { applied };

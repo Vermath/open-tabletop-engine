@@ -218,7 +218,7 @@ test("auto-approved Agent changes go straight to history and manual changes stil
   }
 });
 
-test("an automatic encounter waits for artwork without asking for a second decision", async ({ page }) => {
+test("an automatic encounter waits for artwork without asking for a second decision or switching the live map", async ({ page }) => {
   await signedInStudio(page);
   let release = () => {};
   const painting = new Promise<void>((resolve) => { release = resolve; });
@@ -248,12 +248,22 @@ test("an automatic encounter waits for artwork without asking for a second decis
     await expect(page.locator(".ai-agent-proposal-row")).toHaveCount(0);
     await page.getByRole("button", { name: "Close AI Agent" }).click();
 
+    // The GM can return to the table while the artwork is still pending.
+    await page.getByRole("button", { name: "Live Table", exact: true }).click();
+    const scene = page.locator(".workspace-heading h1");
+    await expect(scene).toHaveText("First Session");
+    const studio = page.getByRole("button", { name: "AI Studio", exact: true });
+    await studio.focus();
+
     // The draft is usable without its map. Retrying the map must remain possible.
     const applied = page.waitForResponse((response) => response.request().method() === "POST" && /\/proposals\/[^/]+\/apply$/.test(response.url()));
     const kept = page.waitForResponse((response) => response.request().method() === "POST" && /\/ai\/memory\/[^/]+\/approve$/.test(response.url()));
     release();
     expect((await applied).ok()).toBe(true);
     expect((await kept).ok()).toBe(true);
+    await expect(scene).toHaveText("First Session");
+    await expect(studio).toBeFocused();
+    await studio.click();
     await pages.getByRole("button", { name: "Create", exact: true }).click();
     await expect(page.getByRole("button", { name: "Paint the map again" })).toBeVisible();
     await expect(page.getByText("On your table", { exact: true })).toBeVisible();
