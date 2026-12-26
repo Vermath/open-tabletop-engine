@@ -4,6 +4,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpa
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
+import { pnpmCommand } from "./pnpm-command.mjs";
 
 const root = process.cwd();
 const compiler = join(root, "node_modules/typescript/bin/tsc");
@@ -23,7 +24,7 @@ try {
   // Run each real prepack hook in dependency order, including on a clean checkout.
   assert(process.env.npm_execpath, "Run this check with pnpm sdk:check");
   for (const name of all) {
-    execFileSync(process.execPath, [process.env.npm_execpath, "pack", "--out", join(temp, name + ".tgz")], {
+    execFileSync(...pnpmCommand(process.env.npm_execpath, "pack", "--out", join(temp, name + ".tgz")), {
       cwd: join(root, "packages", name),
       stdio: ["ignore", "ignore", "inherit"],
     });

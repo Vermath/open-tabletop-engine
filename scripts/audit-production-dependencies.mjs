@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { pnpmCommand } from "./pnpm-command.mjs";
 
 const pnpmCli = process.env.npm_execpath;
 if (!pnpmCli) {
@@ -6,7 +7,7 @@ if (!pnpmCli) {
   process.exit(1);
 }
 
-const listed = spawnSync(process.execPath, [pnpmCli, "-r", "list", "--prod", "--json", "--depth", "Infinity"], {
+const listed = spawnSync(...pnpmCommand(pnpmCli, "-r", "list", "--prod", "--json", "--depth", "Infinity"), {
   encoding: "utf8",
   maxBuffer: 32 * 1024 * 1024
 });
