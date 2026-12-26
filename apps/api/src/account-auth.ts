@@ -207,11 +207,21 @@ type PreparedInviteAuthentication =
   | { kind: "new"; email: string; displayName: string; passwordHash: string }
   | { kind: "reply"; response: FastifyReply };
 
-export function inviteAuthenticationUsesExplicitCredentials(input: { userId?: string; email?: string; displayName?: string; password?: string }): boolean {
-  return input.userId !== undefined || input.email !== undefined || input.displayName !== undefined || input.password !== undefined;
+export interface InviteCredentials {
+  accountMode?: "existing" | "new";
+  userId?: string;
+  email?: string;
+  displayName?: string;
+  password?: string;
+  mfaCode?: string;
+  recoveryCode?: string;
 }
 
-export async function prepareInviteAuthentication(store: StateStore, headers: Record<string, string | string[] | undefined>, input: { userId?: string; email?: string; displayName?: string; password?: string; mfaCode?: string; recoveryCode?: string }, reply: FastifyReply, passwordVerifier: BoundedPasswordVerifier): Promise<PreparedInviteAuthentication> {
+export function inviteAuthenticationUsesExplicitCredentials(input: InviteCredentials): boolean {
+  return input.accountMode !== undefined || input.userId !== undefined || input.email !== undefined || input.displayName !== undefined || input.password !== undefined;
+}
+
+export async function prepareInviteAuthentication(store: StateStore, headers: Record<string, string | string[] | undefined>, input: InviteCredentials, reply: FastifyReply, passwordVerifier: BoundedPasswordVerifier): Promise<PreparedInviteAuthentication> {
   if (!inviteAuthenticationUsesExplicitCredentials(input)) {
     const credential = sessionCredentialFromRequest(undefined, headers);
     if (credential.status === "valid") {
@@ -223,8 +233,21 @@ export async function prepareInviteAuthentication(store: StateStore, headers: Re
   }
 
   const existingUser = findLoginUser(store, input);
+  // Keep token-only and legacy clients working. An explicit account choice
+  // must never fall back to the other operation, even with a session cookie.
+  if (input.accountMode !== undefined) {
+    if (input.accountMode !== "existing" && input.accountMode !== "new") return { kind: "reply", response: badRequest(reply, "Choose an existing or new account") };
+    if (input.userId !== undefined || !normalizeEmail(input.email)) return { kind: "reply", response: badRequest(reply, "A valid email is required") };
+    if (!isUsablePassword(input.password)) return { kind: "reply", response: badRequest(reply, "Password must be at least 8 characters") };
+    if (input.accountMode === "existing" ? !existingUser?.passwordHash : existingUser) {
+      // Match the password work and generic failure of an incorrect login.
+      const work = await passwordVerifier.hash(input.password);
+      if (work.status !== "hashed") return { kind: "reply", response: authenticationCapacityExceeded(reply) };
+      return { kind: "reply", response: unauthorized(reply, "Invalid login credentials") };
+    }
+  }
   if (existingUser) {
-    if (existingUser.passwordResetRequired) return { kind: "reply", response: forbidden(reply, "Password reset required") };
+    if (!input.accountMode && existingUser.passwordResetRequired) return { kind: "reply", response: forbidden(reply, "Password reset required") };
     if (!existingUser.passwordHash && !allowPasswordlessDevelopmentLogin(input)) return { kind: "reply", response: unauthorized(reply, "Invalid login credentials") };
     if (existingUser.passwordHash) {
       const verification = await passwordVerifier.verify(input.password ?? "", existingUser.passwordHash);

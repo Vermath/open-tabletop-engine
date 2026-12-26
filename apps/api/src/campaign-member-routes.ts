@@ -1,10 +1,10 @@
 /** Campaign members, ownership and invites. */
 import {
-  type CampaignMember, type CampaignPresence, createEvent, createTimestamped, type EngineEvent, type EngineState, nowIso,
+  type CampaignInvite, type CampaignMember, type CampaignPresence, createEvent, createTimestamped, type EngineEvent, type EngineState, nowIso,
   type OrganizationMember, type User, type UserRole,
 } from "@open-tabletop/core";
 import type { FastifyInstance } from "fastify";
-import { inviteAuthenticationUsesExplicitCredentials, prepareInviteAuthentication, verifyLoginMfa } from "./account-auth.js";
+import { type InviteCredentials, inviteAuthenticationUsesExplicitCredentials, prepareInviteAuthentication, verifyLoginMfa } from "./account-auth.js";
 import { publicSession } from "./admin-identity-operations.js";
 import type { CampaignOwnershipTransferBody } from "./ai-threads.js";
 import { flushStore, hashSessionToken } from "./app-values.js";
@@ -202,7 +202,7 @@ export function registerCampaignMemberRoutes(
     return { invite: publicInvite(invite), campaign: { id: campaign.id, name: campaign.name, description: campaign.description }, expectedUpdatedAt: invite.updatedAt };
   });
 
-  app.post<{ Body: { token?: string; userId?: string; email?: string; displayName?: string; password?: string; mfaCode?: string; recoveryCode?: string; expectedUpdatedAt?: string } }>("/api/v1/invites/accept", async (request, reply) => {
+  app.post<{ Body: InviteCredentials & { token?: string; expectedUpdatedAt?: string } }>("/api/v1/invites/accept", async (request, reply) => {
     const token = request.body.token?.trim();
     if (!token) return badRequest(reply, "Invite token is required");
     if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Accepting an invite requires an Idempotency-Key header");
@@ -236,6 +236,16 @@ export function registerCampaignMemberRoutes(
       }
     }
 
+    const checkRevision = (invite: CampaignInvite) => requireExpectedRevision(reply, {
+      resourceType: "campaign_invite", resourceId: invite.id, currentUpdatedAt: invite.updatedAt,
+      expectedUpdatedAt: request.body.expectedUpdatedAt, current: publicInvite(invite), label: "Campaign invite"
+    });
+    // Reject a stale preview independently of the account choice. The
+    // revision is checked again after asynchronous password work.
+    if (request.body.accountMode !== undefined) {
+      const revision = checkRevision(initialInvite);
+      if (revision !== true) return revision;
+    }
     const prepared = await prepareInviteAuthentication(store, request.headers, request.body, reply, passwordVerifier);
     if (prepared.kind === "reply") return prepared.response;
     const outcome = await runPhasedAuthMutation(request, store, durableMutations, () => {
@@ -244,7 +254,7 @@ export function registerCampaignMemberRoutes(
       if (invite.revokedAt) return { status: "reply" as const, reply: forbidden(reply, "Invite has been revoked") };
       if (invite.acceptedAt) return { status: "reply" as const, reply: conflict(reply, "Invite has already been accepted") };
       if (Date.parse(invite.expiresAt) <= Date.now()) return { status: "reply" as const, reply: forbidden(reply, "Invite has expired") };
-      const inviteRevision = requireExpectedRevision(reply, { resourceType: "campaign_invite", resourceId: invite.id, currentUpdatedAt: invite.updatedAt, expectedUpdatedAt: request.body.expectedUpdatedAt, current: publicInvite(invite), label: "Campaign invite" });
+      const inviteRevision = checkRevision(invite);
       if (inviteRevision !== true) return { status: "reply" as const, reply: inviteRevision };
       const campaign = store.state.campaigns.find((item) => item.id === invite.campaignId);
       if (!campaign) return { status: "reply" as const, reply: notFound(reply, "Campaign not found") };
@@ -262,7 +272,11 @@ export function registerCampaignMemberRoutes(
         if (mfaResult === "required") return { status: "reply" as const, reply: reply.code(401).send({ error: "mfa_required", message: "MFA code required", mfaRequired: true, userId: user.id }) };
         if (mfaResult === "invalid") return { status: "reply" as const, reply: unauthorized(reply, "Invalid MFA code") };
       } else {
-        if (store.state.users.some((item) => normalizeEmail(item.email) === prepared.email)) return { status: "reply" as const, reply: conflict(reply, "An account now exists for this email; sign in and retry the invite") };
+        if (store.state.users.some((item) => normalizeEmail(item.email) === prepared.email)) {
+          return { status: "reply" as const, reply: request.body.accountMode === "new"
+            ? unauthorized(reply, "Invalid login credentials")
+            : conflict(reply, "An account now exists for this email; sign in and retry the invite") };
+        }
         user = createTimestamped("usr", { displayName: prepared.displayName, email: prepared.email, passwordHash: prepared.passwordHash }) satisfies User;
         store.state.users.push(user);
       }

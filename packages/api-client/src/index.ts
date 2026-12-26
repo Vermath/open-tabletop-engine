@@ -3230,6 +3230,7 @@ export class OpenTabletopClient {
         CampaignSession,
         | "title"
         | "agenda"
+        | "runSteps"
         | "notes"
         | "scheduledFor"
         | "sceneIds"
@@ -3254,6 +3255,7 @@ export class OpenTabletopClient {
         CampaignSession,
         | "title"
         | "agenda"
+        | "runSteps"
         | "notes"
         | "scheduledFor"
         | "sceneIds"
@@ -3343,10 +3345,13 @@ export class OpenTabletopClient {
   async acceptInvite(
     input: {
       token: string;
+      accountMode?: "existing" | "new";
       userId?: string;
       email?: string;
       displayName?: string;
       password?: string;
+      mfaCode?: string;
+      recoveryCode?: string;
       expectedUpdatedAt: string;
     },
     idempotencyKey: string,

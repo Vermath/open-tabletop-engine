@@ -2,7 +2,7 @@ import {
   type AiMemoryFact, type AiMemoryFactSource, type AiMemoryFactType, type CampaignSession, createTimestamped, type Visibility,
 } from "@open-tabletop/core";
 import { boundedString, boundedStringArray, parseFirstJsonObject } from "./app-values.js";
-import { canReadChatMessage, canReadJournalEntry } from "./campaign-record-access.js";
+import { canCampaign, canReadJournalEntry, visibleChatHistory } from "./campaign-record-access.js";
 import { isRecord } from "./route-input.js";
 import type { StateStore } from "./store.js";
 
@@ -17,13 +17,34 @@ interface StructuredSessionRecap {
   prepSuggestions: string[];
 }
 
-export function defaultMemoryExtractionSource(store: StateStore, campaignId: string, userId: string): string {
-  const chat = store.state.chat
-    .filter((message) => message.campaignId === campaignId && canReadChatMessage(store, userId, message))
+type EvidenceScope = "public" | "gm_private";
+
+function shareable(visibility: Visibility | "whisper", scope: EvidenceScope) {
+  return visibility === "public" || (scope === "gm_private" && visibility === "gm_only");
+}
+
+// AI threads can be read by other GMs. A moderator's access to whispers or
+// protected imports does not make those records shareable with that audience.
+function sessionHistory(store: StateStore, campaignId: string, userId: string, scope: EvidenceScope) {
+  if (!canCampaign(store, userId, campaignId, "chat.read")) return { chat: [], rolls: [] };
+  const history = visibleChatHistory(store, userId, campaignId);
+  const hidden = new Set<string>();
+  for (const roll of history.rolls) {
+    if (!shareable(roll.visibility, scope) || roll.requiresChatModeration || roll.hasPrivateChatLink) hidden.add(roll.id);
+  }
+  // In old imports the public message itself can repeat a private roll's total.
+  return {
+    chat: history.chat.filter((message) => shareable(message.visibility, scope) && !(message.rollId && hidden.has(message.rollId))),
+    rolls: history.rolls.filter((roll) => !hidden.has(roll.id)),
+  };
+}
+
+export function defaultMemoryExtractionSource(store: StateStore, campaignId: string, userId: string, scope: EvidenceScope = "gm_private"): string {
+  const chat = sessionHistory(store, campaignId, userId, scope).chat
     .slice(-8)
     .map((message) => `${message.type}: ${message.body}`);
   const journals = store.state.journals
-    .filter((journal) => journal.campaignId === campaignId)
+    .filter((journal) => journal.campaignId === campaignId && shareable(journal.visibility, scope))
     .filter((journal) => canReadJournalEntry(store, userId, journal))
     .slice(-4)
     .map((journal) => `${journal.title}: ${journal.body}`);
@@ -43,12 +64,13 @@ export function sessionRecapSource(store: StateStore, userId: string, campaignId
     const value = Date.parse(createdAt);
     return Number.isFinite(value) && value >= startedAtMs && value <= endedAtMs;
   };
-  const chat = store.state.chat
-    .filter((message) => message.campaignId === campaignId && inWindow(message.createdAt) && canReadChatMessage(store, userId, message))
+  const history = sessionHistory(store, campaignId, userId, "gm_private");
+  const chat = history.chat
+    .filter((message) => inWindow(message.createdAt))
     .slice(-500)
     .map((message) => ({ at: message.createdAt, userId: message.userId, type: message.type, visibility: message.visibility, body: message.body }));
-  const rolls = store.state.rolls
-    .filter((roll) => roll.campaignId === campaignId && inWindow(roll.createdAt))
+  const rolls = history.rolls
+    .filter((roll) => inWindow(roll.createdAt))
     .slice(-300)
     .map((roll) => ({ at: roll.createdAt, userId: roll.userId, label: roll.label, formula: roll.formula, total: roll.total, visibility: roll.visibility }));
   const combats = store.state.combats
@@ -70,7 +92,7 @@ export function parseStructuredSessionRecap(providerOutput: string, source: stri
   const parsed = parseFirstJsonObject(providerOutput);
   const record = isRecord(parsed) ? parsed : {};
   const sourceEvidence = sessionRecapSourceEvidence(source);
-  const playerRecap = boundedString(record.playerRecap, 20_000) ?? "The session is complete. The GM is reviewing the detailed recap before publication.";
+  const playerRecap = boundedString(record.playerRecap, 20_000) ?? "No player-facing summary was provided.";
   // A provider can return prose or malformed JSON. Keep that response on the
   // AI thread, but seed reviewable memory from supplied evidence rather than
   // accidentally treating unstructured model prose as campaign canon.
@@ -112,8 +134,9 @@ export function localSessionRecap(store: StateStore, userId: string, campaignId:
     const value = Date.parse(timestamp);
     return Number.isFinite(value) && value >= windowStart && value <= windowEnd;
   };
-  const publicMessages = store.state.chat.filter((message) => message.campaignId === campaignId && message.visibility === "public" && inWindow(message.createdAt)).sort((left, right) => left.createdAt.localeCompare(right.createdAt));
-  const visibleRolls = store.state.rolls.filter((roll) => roll.campaignId === campaignId && (roll.visibility === "public" || roll.userId === userId) && inWindow(roll.createdAt)).sort((left, right) => left.createdAt.localeCompare(right.createdAt));
+  const history = sessionHistory(store, campaignId, userId, "public");
+  const publicMessages = history.chat.filter((message) => inWindow(message.createdAt)).sort((left, right) => left.createdAt.localeCompare(right.createdAt));
+  const visibleRolls = history.rolls.filter((roll) => inWindow(roll.createdAt));
   const sessionCombats = store.state.combats.filter((combat) => {
     if (combat.campaignId !== campaignId || (!inWindow(combat.createdAt) && !inWindow(combat.updatedAt))) return false;
     return !session || session.encounterIds.length === 0 || (combat.encounterId !== undefined && session.encounterIds.includes(combat.encounterId));

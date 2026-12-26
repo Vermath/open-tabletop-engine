@@ -2,7 +2,7 @@ import type { AiToolContext } from "@open-tabletop/ai-core";
 import {
   type Actor, aiMemoryFactStatus, createTimestamped, type DiceMacro, type EngineState, type FogPreset, type Item,
   normalizeHandout, nowIso, type ProposalChange, type Scene, type SceneAnnotationKind, type SceneAnnotationLayer, type Token,
-  type TokenLayer, type User,
+  type TokenLayer, type User, withoutRunSteps,
 } from "@open-tabletop/core";
 import { rollFormula } from "@open-tabletop/dice-engine";
 import { DND_5E_SRD_SYSTEM_ID, dnd5eSrdCharacterOrigins } from "@open-tabletop/system-sdk";
@@ -131,14 +131,14 @@ export function searchCampaignToolOutput(context: AiToolContext, input: { query:
   return { query, types: [...normalizedTypes.value], worldId: input.worldId, count: results.length, results };
 }
 
-export function readCampaignSessionToolOutput(context: AiToolContext, input: { sessionId?: string; status?: string; limit: number }): unknown {
+export function readCampaignSessionToolOutput(context: Pick<AiToolContext, "state" | "campaignId">, input: { sessionId?: string; status?: string; limit: number }): unknown {
   const sessions = context.state.campaignSessions
     .filter((session) => session.campaignId === context.campaignId)
     .filter((session) => !input.sessionId || session.id === input.sessionId)
     .filter((session) => !input.status || session.status === input.status)
     .sort((left, right) => left.number - right.number || left.createdAt.localeCompare(right.createdAt))
     .slice(0, input.limit)
-    .map((session) => ({ ...session, sceneIds: [...session.sceneIds], encounterIds: [...session.encounterIds] }));
+    .map((session) => ({ ...withoutRunSteps(session), sceneIds: [...session.sceneIds], encounterIds: [...session.encounterIds] }));
   if (input.sessionId && sessions.length === 0) return toolError("not_found", { entity: "campaignSession", id: input.sessionId });
   return { sessionId: input.sessionId, status: input.status, count: sessions.length, sessions };
 }

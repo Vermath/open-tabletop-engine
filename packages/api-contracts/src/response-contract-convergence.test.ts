@@ -48,6 +48,7 @@ describe("non-AI runtime response contract convergence", () => {
     });
     expect(schemas.CampaignInviteCreateRequest.properties.expectedUpdatedAt).toEqual(dateTime);
     expect(schemas.InviteAcceptRequest.properties).toMatchObject({
+      accountMode: { type: "string", enum: ["existing", "new"] },
       expectedUpdatedAt: dateTime,
       mfaCode: { type: "string" },
       recoveryCode: { type: "string" },

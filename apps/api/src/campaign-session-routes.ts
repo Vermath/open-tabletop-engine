@@ -1,5 +1,8 @@
 import { badRequest, notFound, conflict } from "./route-errors.js";
 import { isRecord } from "./route-input.js";
+import { validRunSteps } from "@open-tabletop/api-contracts";
+import { sessionForUser } from "./session-privacy.js";
+import { sessionStepReferences } from "./session-step-references.js";
 import { createEvent, createTimestamped, normalizeJournalEntry, type CampaignSession, type EngineEvent, type JournalEntry, type JournalEntryRevision, type PermissionName, type Scene } from "@open-tabletop/core";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { StateStore } from "./store.js";
@@ -8,6 +11,7 @@ import { retireSharedDates } from "./table-schedule.js";
 interface CampaignSessionCreateBody {
   title?: unknown;
   agenda?: unknown;
+  runSteps?: unknown;
   notes?: unknown;
   scheduledFor?: unknown;
   sceneIds?: unknown;
@@ -158,10 +162,10 @@ function normalizeCampaignSessionInput(
   rawBody: unknown,
   existing?: CampaignSession,
 ):
-  | { ok: true; value: Partial<Pick<CampaignSession, "title" | "agenda" | "notes" | "scheduledFor" | "sceneIds" | "encounterIds">> }
+  | { ok: true; value: Partial<Pick<CampaignSession, "title" | "agenda" | "notes" | "runSteps" | "scheduledFor" | "sceneIds" | "encounterIds">> }
   | { ok: false; error: string } {
   if (!isRecord(rawBody)) return { ok: false, error: "Campaign session body must be a JSON object" };
-  const value: Partial<Pick<CampaignSession, "title" | "agenda" | "notes" | "scheduledFor" | "sceneIds" | "encounterIds">> = {};
+  const value: Partial<Pick<CampaignSession, "title" | "agenda" | "notes" | "runSteps" | "scheduledFor" | "sceneIds" | "encounterIds">> = {};
   if ("title" in rawBody) {
     const title = boundedText(rawBody.title, 160);
     if (!title) return { ok: false, error: "Session title must be 1-160 characters" };
@@ -174,6 +178,20 @@ function normalizeCampaignSessionInput(
     const text = boundedText(rawBody[field], maxLength);
     if (text === undefined) return { ok: false, error: `${field} must be a string no longer than ${maxLength} characters` };
     value[field] = text;
+  }
+  if ("runSteps" in rawBody) {
+    if (!validRunSteps(rawBody.runSteps)) return { ok: false, error: "Invalid session steps. Check the titles, actions and unique step IDs." };
+    const previous = sessionStepReferences(existing?.runSteps);
+    const ids = new Map<string, Set<string>>();
+    for (const { collection, id, stepId } of sessionStepReferences(rawBody.runSteps)) {
+      if (!ids.has(collection)) ids.set(collection, new Set(store.state[collection].filter((row) => row.campaignId === campaignId).map((row) => row.id)));
+      if (ids.get(collection)?.has(id)) continue;
+      // A removed link can stay in place until the GM edits it. Never bind a new step to an unavailable record.
+      if (!previous.some((ref) => ref.collection === collection && ref.stepId === stepId && ref.id === id)) {
+        return { ok: false, error: "A session step references a record outside this campaign" };
+      }
+    }
+    value.runSteps = rawBody.runSteps;
   }
   if ("scheduledFor" in rawBody) {
     if (rawBody.scheduledFor === null || rawBody.scheduledFor === "") value.scheduledFor = undefined;
@@ -241,6 +259,7 @@ export function registerCampaignSessionRoutes(
       title: normalized.value.title ?? `Session ${number}`,
       number,
       agenda: normalized.value.agenda ?? "",
+      ...(normalized.value.runSteps && { runSteps: normalized.value.runSteps }),
       notes: normalized.value.notes ?? "",
       scheduledFor: normalized.value.scheduledFor,
       sceneIds: normalized.value.sceneIds ?? [],
@@ -295,12 +314,12 @@ export function registerCampaignSessionRoutes(
     const allowed = dependencies.requireCampaignPermission(reply, request.headers, session.campaignId, "scene.activate");
     if (allowed !== true) return allowed;
     if (!idempotencyKey(request.headers)) return badRequest(reply, "Starting a campaign session requires an Idempotency-Key header");
-    const revision = dependencies.requireExpectedRevision(reply, { resourceType: "campaign_session", resourceId: session.id, currentUpdatedAt: session.updatedAt, expectedUpdatedAt: request.body?.expectedUpdatedAt, current: session, label: "Campaign session" });
+    const userId = dependencies.currentUserId(request.headers);
+    const revision = dependencies.requireExpectedRevision(reply, { resourceType: "campaign_session", resourceId: session.id, currentUpdatedAt: session.updatedAt, expectedUpdatedAt: request.body?.expectedUpdatedAt, current: sessionForUser(store, userId, session), label: "Campaign session" });
     if (revision !== true) return revision;
     if (session.status !== "planned") return conflict(reply, "Only a planned session can be started");
     const existingLive = store.state.campaignSessions.find((item) => item.campaignId === session.campaignId && item.status === "live");
     if (existingLive) return conflict(reply, `Session ${existingLive.number} is already live`);
-    const userId = dependencies.currentUserId(request.headers);
     const activateSceneId = typeof request.body?.activateSceneId === "string" ? request.body.activateSceneId.trim() : undefined;
     if (request.body?.activateSceneId !== undefined && !activateSceneId) return badRequest(reply, "activateSceneId must be a non-empty string");
     if (activateSceneId && !session.sceneIds.includes(activateSceneId)) return badRequest(reply, "activateSceneId must be linked to this session");
@@ -317,7 +336,7 @@ export function registerCampaignSessionRoutes(
     if (scene) dependencies.broadcast(createEvent({ campaignId: scene.campaignId, type: "scene.activated", actorUserId: userId, targetId: scene.id, payload: scene }));
     broadcastSynchronizedSessionReports(dependencies, synchronizedReports, userId);
     dependencies.broadcast(createEvent({ campaignId: session.campaignId, type: "campaign.session.started", actorUserId: userId, targetId: session.id, payload: session }));
-    return session;
+    return sessionForUser(store, userId, session);
   });
 
   app.post<{ Params: { sessionId: string }; Body: CampaignSessionActionBody }>("/api/v1/campaign-sessions/:sessionId/complete", async (request, reply) => {

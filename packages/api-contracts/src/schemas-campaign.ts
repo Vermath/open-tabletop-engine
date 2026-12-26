@@ -3,6 +3,19 @@ import {
   idTimestampProperties, organizationWorkspaceProperties, organizationWorkspaceRequired, schemaRef, stringSchema, worldSchema,
 } from "./openapi-helpers.js";
 import { assetDeliveryBatchSize } from "./contract-policy.js";
+import { runStepLimits } from "./session-steps.js";
+
+const stepId = { type: "string", minLength: 1, maxLength: runStepLimits.id };
+const stepFields = {
+  id: stepId,
+  title: { type: "string", minLength: 1, maxLength: runStepLimits.title },
+  note: { type: "string", maxLength: runStepLimits.note },
+  recapNote: { type: "string", maxLength: runStepLimits.recapNote },
+};
+const runSteps = {
+  type: "array", maxItems: runStepLimits.count, items: schemaRef("CampaignSessionStep"),
+  description: "Ordered private GM instructions. Only campaign managers may read and write these steps. Each ID must be unique within the session.",
+};
 
 export const campaignSchemas = {
   LoginResponse: {
@@ -986,6 +999,30 @@ export const campaignSchemas = {
       { type: "object", required: ["sourceRecordId", "targetRecordId", "type", "expectedCampaignUpdatedAt"] },
     ],
   },
+  CampaignSessionStep: {
+    oneOf: [
+      {
+        type: "object", additionalProperties: false, required: ["id", "kind", "title"],
+        properties: { ...stepFields, kind: { type: "string", enum: ["note", "rewards", "recap"] } },
+      },
+      {
+        type: "object", additionalProperties: false, required: ["id", "kind", "title"],
+        properties: { ...stepFields, kind: { type: "string", enum: ["scene", "encounter", "handout"] }, targetId: stepId },
+      },
+      {
+        type: "object", additionalProperties: false, required: ["id", "kind", "title", "rollId"],
+        properties: {
+          ...stepFields, kind: { type: "string", enum: ["roll"] }, rollId: stepId,
+          instruction: { type: "string", maxLength: runStepLimits.instruction },
+          dc: { type: "integer", minimum: 1, maximum: 100 },
+          recipients: { type: "array", maxItems: runStepLimits.recipients, uniqueItems: true, items: {
+            type: "object", additionalProperties: false, required: ["actorId", "recipientVersion"],
+            properties: { actorId: stepId, recipientVersion: { type: "string", pattern: "^[a-f0-9]{64}$" } },
+          } },
+        },
+      },
+    ],
+  },
   CampaignSession: {
     type: "object",
     additionalProperties: false,
@@ -1011,6 +1048,7 @@ export const campaignSchemas = {
       title: stringSchema,
       number: { type: "integer", minimum: 1 },
       agenda: stringSchema,
+      runSteps,
       notes: stringSchema,
       scheduledFor: { type: "string", format: "date-time" },
       startedAt: { type: "string", format: "date-time" },
@@ -1029,6 +1067,7 @@ export const campaignSchemas = {
     properties: {
       title: stringSchema,
       agenda: stringSchema,
+      runSteps,
       notes: stringSchema,
       scheduledFor: {
         oneOf: [{ type: "string", format: "date-time" }, { type: "null" }],
@@ -1044,6 +1083,7 @@ export const campaignSchemas = {
     properties: {
       title: stringSchema,
       agenda: stringSchema,
+      runSteps,
       notes: stringSchema,
       scheduledFor: { oneOf: [{ type: "string", format: "date-time" }, { type: "null" }] },
       sceneIds: arrayOf(idSchema),

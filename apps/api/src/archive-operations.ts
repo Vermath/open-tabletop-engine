@@ -1,3 +1,4 @@
+import { sessionStepReferences } from "./session-step-references.js";
 import { campaignCharacterClaimRoster } from "./character-claims.js";
 import { historiesMatchActors, importedCharacterHistory } from "./character-history-archive.js";
 import { DND_CHARACTER_REVIEW_DATA_KEY } from "./dnd-character-review.js";
@@ -292,6 +293,10 @@ export function closeArchiveRecordDependencies(data: EngineState, source: Engine
       .map((relation) => relation.id);
     changed = add("worldRelations", relatedRelationIds) || changed;
 
+    const stepRefs = data.campaignSessions.flatMap((session) => sessionStepReferences(session.runSteps));
+    for (const collection of new Set(stepRefs.map((ref) => ref.collection))) {
+      changed = add(collection, stepRefs.filter((ref) => ref.collection === collection).map((ref) => ref.id)) || changed;
+    }
     const sceneIds = [
       ...data.scenes.flatMap((scene) => scene.levels?.links.map((link) => link.destinationSceneId) ?? []),
       ...data.tokens.map((record) => record.sceneId),
@@ -491,12 +496,16 @@ export function archiveForExportScope(
   }
   data.journals = archive.data.journals.filter((journal) => journalIds.has(journal.id));
   data.handouts = archive.data.handouts.filter((handout) => handout.worldId === worldId);
+  const handoutIds = new Set(data.handouts.map((handout) => handout.id));
   const encounterIds = new Set(data.encounters.map((encounter) => encounter.id));
   data.combats = archive.data.combats.filter(
     (combat) => (combat.encounterId !== undefined && encounterIds.has(combat.encounterId)) || combat.combatants.some((combatant) => tokenIds.has(combatant.tokenId) || (combatant.actorId !== undefined && actorIds.has(combatant.actorId)))
   );
   data.campaignSessions = archive.data.campaignSessions.filter((session) => {
-    const hasScopedReference = session.sceneIds.some((id) => sceneIds.has(id)) || session.encounterIds.some((id) => encounterIds.has(id));
+    const targets = { scenes: sceneIds, encounters: encounterIds, actors: actorIds, handouts: handoutIds };
+    const refs = sessionStepReferences(session.runSteps);
+    if (!refs.every(({ collection, id }) => targets[collection].has(id))) return false;
+    const hasScopedReference = refs.length > 0 || session.sceneIds.some((id) => sceneIds.has(id)) || session.encounterIds.some((id) => encounterIds.has(id));
     return hasScopedReference && session.sceneIds.every((id) => sceneIds.has(id)) && session.encounterIds.every((id) => encounterIds.has(id));
   });
   data.chat = archive.data.chat.filter((message) => message.sceneId !== undefined && sceneIds.has(message.sceneId));
@@ -1050,6 +1059,7 @@ export function contentImportRollbackConflicts(state: EngineState, campaignId: s
     for (const actorId of encounter.partyActorIds ?? []) addDependency("actors", actorId, "encounters", encounter.id, "partyActorIds");
   }
   for (const session of state.campaignSessions.filter((session) => session.campaignId === campaignId)) {
+    for (const { collection, id } of sessionStepReferences(session.runSteps)) addDependency(collection, id, "campaignSessions", session.id, "runSteps");
     for (const sceneId of session.sceneIds) addDependency("scenes", sceneId, "campaignSessions", session.id, "sceneIds");
     addDependency("journals", session.recapJournalId, "campaignSessions", session.id, "recapJournalId");
     for (const encounterId of session.encounterIds) addDependency("encounters", encounterId, "campaignSessions", session.id, "encounterIds");
@@ -1227,7 +1237,8 @@ export function archiveImportDependencyWarnings(scope: "all" | "assets_only" | "
     chat: ["rolls", ...(archive.data.chat.some((message) => message.rollableTableId) ? ["rollableTables" as const] : []),
       ...(archive.data.chat.some((message) => message.cardDeckId) ? ["cardDecks" as const] : [])],
     encounters: ["worlds", "actors", "tokens"],
-    campaignSessions: ["scenes", "encounters", "journals"],
+    campaignSessions: [...new Set(["scenes" as const, "encounters" as const, "journals" as const,
+      ...archive.data.campaignSessions.flatMap((session) => sessionStepReferences(session.runSteps).map((ref) => ref.collection))])],
     tableRules: (["scenes", "tableClocks", "actors", "items"] as const).filter((collection) => linked[collection].size > 0),
     combats: ["actors", "tokens", "scenes"],
     contentImports: [...new Set(archive.data.contentImports.flatMap((batch) => batch.appliedRecords.map((record) => record.collection)))]
@@ -1391,6 +1402,15 @@ export function archiveWithRegeneratedIds(archive: CampaignArchive, options: {
   }
 
   const remappedData = remapArchiveReferences(data, idMap) as EngineState;
+  // Step IDs, roll keys and prose are local to the plan. Never rewrite text
+  // matching a record ID, or carry a previous campaign's audience into a copy.
+  for (const [index, session] of data.campaignSessions.entries()) {
+    if (session.runSteps) remappedData.campaignSessions[index]!.runSteps = session.runSteps.map((step) => {
+      if (step.kind === "roll") return { ...step, recipients: [] };
+      if ("targetId" in step && step.targetId) return { ...step, targetId: idMap.get(step.targetId) };
+      return { ...step };
+    });
+  }
   // Advancement summaries contain prose, never references or portable undo state.
   for (const [index, history] of data.characterHistories.entries()) {
     remappedData.characterHistories[index]!.entries = history.entries;
@@ -2180,6 +2200,10 @@ export function archiveReferenceProtection(
     if (error) return { ok: false, error };
   }
   for (const session of archive.data.campaignSessions) {
+    for (const { collection, id } of sessionStepReferences(session.runSteps)) {
+      const error = validateReference(session.campaignId, collection, id, `Session ${session.id}`, false);
+      if (error) return { ok: false, error };
+    }
     const error =
       validateMany(session.campaignId, "scenes", session.sceneIds, `Session ${session.id}`) ??
       validateMany(session.campaignId, "encounters", session.encounterIds, `Session ${session.id}`) ??

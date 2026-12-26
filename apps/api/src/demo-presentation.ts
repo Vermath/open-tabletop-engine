@@ -35,6 +35,12 @@ const { width, height, gridSize, visionRadius, heroes: [valenStart, miraStart] }
 const threats = { sentry: "animated-armor", scout: "goblin-warrior", elemental: "magma-mephit" };
 const adversaries = emberVaultLayout.adversaries.map((row) => ({ ...row, threatId: threats[row.id] }));
 
+function starterTemplate(templateId: string) {
+  const template = dnd5eSrdCharacterTemplate(templateId);
+  if (!template) throw new Error(`Missing starter character template: ${templateId}`);
+  return template;
+}
+
 export async function seedDemoPresentation(store: StateStore, ingest: IngestDemoAsset): Promise<boolean> {
   const campaignId = "camp_demo";
   const sceneId = "scn_vault_entry";
@@ -48,6 +54,10 @@ export async function seedDemoPresentation(store: StateStore, ingest: IngestDemo
   if (!campaign || !scene || !valen || !mira || scene.name !== "Vault Entry" || scene.backgroundAssetId || scene.metadata.demoPresentationVersion) return false;
   if (scene.updatedAt !== scene.createdAt || sceneTokens.length !== 1 || valenToken?.id !== "tok_valen" || valenToken.actorId !== valen.id || valenToken.updatedAt !== valenToken.createdAt) return false;
 
+  // Keep the demo seat and token, but give Valen the same level-one loadout as a new adventure.
+  const fighter = starterTemplate("fighter");
+  valen.data = structuredClone(fighter.data);
+  state.items.push(...createTemplateItems(campaignId, valen, fighter));
   await populateVault(store, campaign, scene, valenToken, valen, mira, ingest, emberVaultId);
   scene.metadata.demoPresentationVersion = 1;
   return true;
@@ -65,8 +75,7 @@ export async function buildEmberVaultStarter(
   });
   store.state.scenes.push(scene);
   function hero(name: string, templateId: string): Actor {
-    const template = dnd5eSrdCharacterTemplate(templateId);
-    if (!template) throw new Error(`Missing starter character template: ${templateId}`);
+    const template = starterTemplate(templateId);
     const actor = createTimestamped("act", { campaignId, type: "character" as const, systemId: template.systemId,
       name, data: structuredClone(template.data), permissions: {}, characterClaimOffered: true });
     store.state.actors.push(actor);

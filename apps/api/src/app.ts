@@ -1,3 +1,4 @@
+import { sessionForUser } from "./session-privacy.js";
 import { combatActionPayloadForUser } from "./combat-action-projection.js";
 import { registerActorProgressionRoutes } from "./actor-progression-routes.js";
 import { registerSpellPreparationRoutes } from "./spell-preparation-routes.js";
@@ -1712,7 +1713,7 @@ async function buildAppWithStore(options: BuildAppOptions, store: StateStore, re
       broadcast(createEvent({ campaignId, type: "encounter.updated", actorUserId: userId, targetId: encounter.id, payload: encounter }));
       if (linkedSession) broadcast(createEvent({ campaignId, type: "campaign.session.updated", actorUserId: userId, targetId: linkedSession.id, payload: linkedSession }));
     });
-    return { placements: prepared.map((placement) => placement.result), scene, encounter, ...(linkedSession ? { campaignSession: linkedSession } : {}) } satisfies EncounterMonsterPlacementBatchResult;
+    return { placements: prepared.map((placement) => placement.result), scene, encounter, ...(linkedSession ? { campaignSession: sessionForUser(store, userId, linkedSession) } : {}) } satisfies EncounterMonsterPlacementBatchResult;
   });
 
   registerCharacterImportRoutes(app, contentRoutes);

@@ -2061,6 +2061,7 @@ describe("OpenTabletopClient", () => {
       client.acceptInvite(
         {
           token: "invite_token",
+          accountMode: "new",
           email: "player@example.test",
           displayName: "Player",
           password: "password123",

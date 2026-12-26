@@ -7,7 +7,7 @@ import {
 import {
   type AiContextScope, type AiMemoryFact, aiMemoryFactStatus, type AiSourceReference, type AiThread,
   type CampaignSession, type ChatMessage, createEvent, createTimestamped, type Encounter, type EngineEvent, normalizeAiMemoryFact,
-  nowIso, type PermissionName, type Proposal, type ProposalChange, proposalHistoryEntry, type Scene,
+  nowIso, type PermissionName, type Proposal, type ProposalChange, proposalHistoryEntry, type Scene, withoutRunSteps,
 } from "@open-tabletop/core";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { createHash } from "node:crypto";
@@ -848,7 +848,7 @@ export function registerAiRoutes(
         preparationFailure = { statusCode: 403, body: { error: "ai_context_scope_denied", message: `AI memory extraction requires the ${sourceScope} context scope.` } };
         return;
       }
-      sourceText = requestedSourceText || defaultMemoryExtractionSource(store, request.params.campaignId, userId);
+      sourceText = requestedSourceText || defaultMemoryExtractionSource(store, request.params.campaignId, userId, sourceScope);
       context = governedContext.context;
       const extractionSource: AiSourceReference = { id: `memory-extraction:${createHash("sha256").update(sourceText).digest("hex").slice(0, 20)}`, kind: "campaign_note", title: "Memory extraction source", locator: "request:memory-extraction-source", visibility: sourceScope, trust: "untrusted_campaign_content" };
       context.sources = [...(context.sources ?? []), extractionSource];
@@ -1105,7 +1105,7 @@ export function registerAiRoutes(
         preparationFailure = { statusCode: 409, body: { error: "conflict", message: "A planned session must be started before it can be recapped" } };
         return;
       }
-      session = selectedSession ? structuredClone(selectedSession) : undefined;
+      session = selectedSession ? structuredClone(withoutRunSteps(selectedSession)) : undefined;
       const permissions = workerExecution ? [...ALL_PERMISSIONS] : permissionsForUser(store, userId, request.params.campaignId);
       const governedContext = governedAiContext({ store, campaignId: request.params.campaignId, userId, permissions });
       if (!governedContext.ok) {

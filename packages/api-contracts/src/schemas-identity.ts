@@ -752,6 +752,7 @@ export const identitySchemas = {
     required: ["token"],
     properties: {
       token: { type: "string", pattern: "^oti_" },
+      accountMode: { type: "string", enum: ["existing", "new"], description: "Require the selected account path with email and password. Omit for a signed-in or legacy client." },
       userId: idSchema,
       email: { type: "string", format: "email" },
       displayName: { type: "string", minLength: 1, maxLength: 80 },

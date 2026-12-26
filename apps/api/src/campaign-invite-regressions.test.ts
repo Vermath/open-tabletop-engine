@@ -5,6 +5,72 @@ import { MemoryStateStore } from "./store.js";
 const gmHeaders = { "x-user-id": "usr_demo_gm" };
 
 describe("campaign invite regressions", () => {
+  it("honors the explicit account choice without consuming an invite or identifying an account on a mismatch", async () => {
+    const store = new MemoryStateStore();
+    const app = await buildApp({ store });
+    let attempt = 0;
+    const email = "join.account@example.test";
+    const password = "correct horse battery staple";
+    async function invite() {
+      const creation = await app.inject({
+        method: "POST",
+        url: "/api/v1/campaigns/camp_demo/invites",
+        headers: { ...gmHeaders, "idempotency-key": "choice-create-" + ++attempt },
+        payload: { role: "player" },
+      });
+      expect(creation.statusCode, creation.body).toBe(200);
+      return { token: creation.json().token, expectedUpdatedAt: creation.json().invite.updatedAt };
+    }
+    function accept(invitation: Awaited<ReturnType<typeof invite>>, input: Record<string, unknown>, cookie?: string) {
+      return app.inject({
+        method: "POST",
+        url: "/api/v1/invites/accept",
+        headers: { "idempotency-key": "choice-accept-" + ++attempt, ...(cookie ? { cookie, "sec-fetch-site": "same-origin" } : {}) },
+        payload: { ...invitation, ...input },
+      });
+    }
+    try {
+      const count = store.state.users.length;
+      const first = await invite();
+      const unknown = await accept(first, { accountMode: "existing", email: "typo@example.test", password });
+      expect(unknown.statusCode).toBe(401);
+      expect(unknown.json()).toMatchObject({ message: "Invalid login credentials" });
+      expect((await accept(first, { accountMode: "other", email: "other@example.test", password })).statusCode).toBe(400);
+      expect(store.state.users).toHaveLength(count);
+      expect(store.state.invites[0]?.acceptedAt).toBeUndefined();
+
+      const created = await accept(first, { accountMode: "new", email, password, displayName: "First name" });
+      expect(created.statusCode, created.body).toBe(200);
+      const second = await invite();
+      const cookie = "otte_session=" + created.json().token;
+      const stale = { ...second, expectedUpdatedAt: "2000-01-01T00:00:00.000Z" };
+      const conflict = await accept(stale, { accountMode: "new", email, password });
+      expect(conflict.statusCode).toBe(409);
+      expect(conflict.json()).toMatchObject({ code: "stale_write" });
+      const another = await accept(stale, { accountMode: "new", email: "another@example.test", password });
+      expect(another.statusCode).toBe(conflict.statusCode);
+      expect(another.json()).toEqual(conflict.json());
+      expect((await accept(second, { accountMode: "existing" }, cookie)).statusCode).toBe(400);
+      const duplicate = await accept(second, { accountMode: "new", email, password }, cookie);
+      const wrong = await accept(second, { accountMode: "existing", email, password: "incorrect password" });
+      for (const mismatch of [duplicate, wrong]) {
+        expect(mismatch.statusCode).toBe(unknown.statusCode);
+        expect(mismatch.json()).toEqual(unknown.json());
+      }
+      expect(store.state.invites[1]?.acceptedAt).toBeUndefined();
+      const joined = await accept(second, { accountMode: "existing", email, password });
+      expect(joined.statusCode, joined.body).toBe(200);
+      expect(joined.json().user).toMatchObject({ id: created.json().user.id, displayName: "First name" });
+      expect(store.state.users).toHaveLength(count + 1);
+
+      const signedIn = await accept(await invite(), {}, cookie);
+      expect(signedIn.statusCode, signedIn.body).toBe(200);
+      expect(signedIn.json().user.id).toBe(created.json().user.id);
+    } finally {
+      await app.close();
+    }
+  });
+
   it("returns the advanced campaign revision so several organization invites can be created consecutively", async () => {
     const store = new MemoryStateStore();
     const app = await buildApp({ store });

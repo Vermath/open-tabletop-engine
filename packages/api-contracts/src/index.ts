@@ -17,6 +17,7 @@ export type * from "./push-notifications.js";
 export type * from "./dice-fairness.js";
 export type * from "./detection.js";
 export type * from "./party-rest.js";
+export { validRunSteps, runStepLimits } from "./session-steps.js";
 export type * from "./dnd-homebrew.js";
 export type * from "./dnd-mechanics.js";
 export type * from "./character-plans.js";

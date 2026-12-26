@@ -4,7 +4,7 @@ import {
   type CharacterTransfer, type ChatMessage, type Combat, type CombatZone, type ContentImportBatch, createEvent, type DiceMacro,
   type DiceRoll, type Encounter, type FogPreset, type Handout, type Item, type JournalEntry, type MapAsset, normalizeAiMemoryFact,
   nowIso, type OpportunityAttack, type PartyRollRequest, type Proposal, type RollableTable, type Scene, type Token,
-  type VisionSnapshot, type World, type WorldRecord, type WorldRelation,
+  type VisionSnapshot, type World, type WorldRecord, type WorldRelation, withoutRunSteps,
 } from "@open-tabletop/core";
 import { assetDeliveryBatchSize } from "@open-tabletop/api-contracts";
 import type { CharacterTemplate } from "@open-tabletop/system-sdk";
@@ -286,8 +286,8 @@ export function buildCampaignSnapshot(store: StateStore, userId: string, campaig
     tokenFaceSets: tokenFaceSetsForUser(store, userId, campaignId, tokens),
     partyRest: partyRestForUser(store, campaignId, userId),
     tableTools: tableToolsForUser(store.state, campaignId, userId),
-    campaignSessions: canViewPrep ? sessions : sessions.map((session) => ({
-      ...session, agenda: "", notes: "",
+    campaignSessions: canManage ? sessions : canViewPrep ? sessions.map(withoutRunSteps) : sessions.map((session) => ({
+      ...withoutRunSteps(session), agenda: "", notes: "",
       encounterIds: session.encounterIds.filter((id) => activeEncounterIds.has(id)),
       sceneIds: session.sceneIds.filter((id) => campaignSceneIds.has(id)),
     })),

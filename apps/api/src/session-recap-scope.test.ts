@@ -11,6 +11,35 @@ const localFallbackProvider: AiProvider = {
 };
 
 describe("session recap scope", () => {
+  it("omits private instructions from the recap response for an assistant GM", async () => {
+    const store = new MemoryStateStore();
+    const campaignId = "camp_demo";
+    const member = store.state.members.find((row) => row.campaignId === campaignId && row.userId === "usr_demo_player")!;
+    member.role = "assistant_gm";
+    const session = createTimestamped("cses", {
+      campaignId, status: "live" as const, number: 1, title: "First Bell", agenda: "", notes: "",
+      runSteps: [{ id: "bell", title: "Private bell cue", kind: "note" as const, note: "Hidden final trap" }],
+      startedAt: new Date().toISOString(), sceneIds: [], encounterIds: [], createdBy: "usr_demo_gm", updatedBy: "usr_demo_gm",
+    });
+    store.state.campaignSessions.push(session);
+    store.save();
+    const app = await buildApp({ store, aiProvider: localFallbackProvider });
+    try {
+      const response = await app.inject({
+        method: "POST", url: "/api/v1/campaigns/camp_demo/ai/session-recap",
+        headers: { "x-user-id": member.userId, "idempotency-key": "recap-private-steps" },
+        payload: { sessionId: session.id, expectedUpdatedAt: store.state.campaigns.find((row) => row.id === campaignId)!.updatedAt },
+      });
+      expect(response.statusCode, response.body).toBe(200);
+      expect(response.json().session).toMatchObject({ id: session.id });
+      expect(response.body).not.toContain("runSteps");
+      expect(response.body).not.toContain("Hidden final trap");
+      expect(store.state.campaignSessions[0]?.runSteps?.[0]?.note).toBe("Hidden final trap");
+    } finally {
+      await app.close();
+    }
+  });
+
   it("bounds fallback evidence to the selected session and its linked encounters", async () => {
     const store = new MemoryStateStore();
     const session = createTimestamped("cses", {

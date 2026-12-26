@@ -88,6 +88,8 @@
     "dist/scene-levels.d.ts",
     "dist/scene-vision-budget.js",
     "dist/scene-vision-budget.d.ts",
+    "dist/session-privacy.js",
+    "dist/session-privacy.d.ts",
     "dist/state.js",
     "dist/state.d.ts",
     "dist/table-call.js",

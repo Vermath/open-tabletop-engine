@@ -2,7 +2,7 @@ import { apiContractPolicy } from "@open-tabletop/api-contracts";
 import {
   type Actor, type AiMemoryFact, aiMemoryFactStatus, type CharacterTransfer, type ChatMessage, type Combat, type DiceMacro,
   type DiceRoll, type Encounter, type EngineEvent, type Handout, type JournalEntry, type MapAsset, normalizeAiMemoryFact,
-  type Proposal, type Scene, type Token,
+  type Proposal, type Scene, type Token, withoutRunSteps,
 } from "@open-tabletop/core";
 import { areaSpellSeat } from "./area-spell-access.js";
 import { canReadAssetRecord } from "./asset-records.js";
@@ -109,8 +109,9 @@ export function filterRealtimeEvent(
     return event;
   }
   if (event.type.startsWith("campaign.session.")) {
-    const payload = isRecord(event.payload) ? event.payload : {};
-    if (canAccessPreparedScenes(store, userId, event.campaignId)) return event;
+    if (canCampaign(store, userId, event.campaignId, "campaign.update")) return event;
+    const payload = isRecord(event.payload) ? withoutRunSteps(event.payload) : {};
+    if (canAccessPreparedScenes(store, userId, event.campaignId)) return redactedRealtimeEvent(event, payload);
     if (event.type === "campaign.session.completed") return redactedRealtimeEvent(event, { refreshRequired: true });
     if (payload.status !== "live") return undefined;
     const allowedScenes = new Set(readableScenesForUser(store, userId, event.campaignId).map((scene) => scene.id));

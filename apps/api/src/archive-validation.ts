@@ -2,7 +2,7 @@ import { validTableEntries } from "./rollable-tables.js";
 import { validArchivedCardDeck } from "./card-deck-validation.js";
 import { isTokenFaceList, validSoundZones } from "@open-tabletop/core";
 import { validMapPinCollection } from "./scene-map-pins.js";
-import { rollableTableLimits, terrainSurfaces, validSceneMix, type TableDrawReceipt } from "@open-tabletop/api-contracts";
+import { validRunSteps, rollableTableLimits, terrainSurfaces, validSceneMix, type TableDrawReceipt } from "@open-tabletop/api-contracts";
 import { archivedMixSourcesMatch } from "./scene-mix.js";
 import { isMapVideoMetadata, isMapVideoMimeType, isSceneDaylight, isSceneWeather, isTokenLamp, isTokenVisionCone, mapVideoLimits, validWallSight } from "@open-tabletop/core";
 import { validArchivedTableRules } from "./table-rules-validation.js";
@@ -564,6 +564,9 @@ function validateNestedArchiveRecord(collection: string, record: Record<string, 
   if (collection === "tokens" && ("tokenFaces" in record || "faceChange" in record || "tokenFaceSets" in record || "faces" in record)) {
     return "Private token faces must be separate from public tokens";
   }
+  if (collection === "campaignSessions" && record.runSteps !== undefined && !validRunSteps(record.runSteps)) {
+    return "Invalid session steps";
+  }
   if (collection === "tokenFaceSets" && Object.keys(record).some((key) => !["id", "campaignId", "tokenId", "faces", "createdAt", "updatedAt"].includes(key))) {
     return "Unknown token face set field";
   }
@@ -733,10 +736,19 @@ function validateNestedArchiveRecord(collection: string, record: Record<string, 
     if (entryError) return entryError;
   }
   if (collection === "proposals") {
-    for (const field of ["changesJson", "inverseChangesJson"]) {
-      if (record[field] === undefined) continue;
-      const error = validateNestedRecords(record[field], [name("entity"), enumeration("action", "create", "update", "delete"), object("data")], field);
-      if (error) return error;
+    for (const field of ["changesJson", "inverseChangesJson", "revertGuardsJson"]) {
+      const rows = record[field];
+      if (rows === undefined) continue;
+      if (field !== "revertGuardsJson") {
+        const error = validateNestedRecords(rows, [name("entity"), enumeration("action", "create", "update", "delete"), object("data")], field);
+        if (error) return error;
+      }
+      // Proposal history is visible to a wider audience than a session plan.
+      if (Array.isArray(rows)) for (const row of rows) {
+        if (!isRecord(row) || row.entity !== "campaignSession") continue;
+        const snapshot = field === "revertGuardsJson" ? row.expected : row.data;
+        if (isRecord(snapshot) && "runSteps" in snapshot) return "Private session steps cannot appear in proposal history";
+      }
     }
   }
   if (collection === "contentImports") {
