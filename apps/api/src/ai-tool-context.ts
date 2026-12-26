@@ -115,6 +115,11 @@ export function boardCaptureTtlMs(): number {
 
 export type AiToolMutationRunner = <T>(operation: () => Promise<T> | T) => Promise<T>;
 
+export interface AiToolTurn {
+  createdProposal(id: string): void;
+  approveNewMemory?(id: string): void;
+}
+
 export function createAiToolContext(
   store: StateStore,
   campaignId: string,
@@ -124,7 +129,7 @@ export function createAiToolContext(
   signal?: AbortSignal,
   sourceId?: string,
   runMutation: AiToolMutationRunner = async (operation) => operation(),
-  turn?: { createdProposal(id: string): void; approveNewMemory?(id: string): void },
+  turn?: AiToolTurn,
 ): AiToolContext {
   const refreshMutationPermissions = (context: OpenTabletopAiToolContext): PermissionName[] => {
     const current = permissionsForUser(store, userId, campaignId);

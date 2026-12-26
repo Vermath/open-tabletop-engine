@@ -135,6 +135,8 @@ export function agentMessagesForRequest(prompt: string, body: AgentThreadBody | 
         "For board-changing work, final success requires look_at_scene after the last change. When that tool is not offered, use capture_board_view and read_board_state; if capture_board_view reports board_capture_unavailable, state that visual verification was unavailable.",
       ].join("\n"),
     });
+  } else if (body?.approvalMode === "auto") {
+    messages.push({ role: "system", content: agentApprovalModeInstruction(body) });
   }
   const history = agentHistoryMessages(body?.messages);
   if (history.length > 0) {

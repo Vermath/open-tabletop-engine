@@ -357,6 +357,7 @@ export function registerAiRoutes(
         || permissions.includes("ai.readGmMemory")
         || contextContainsGmPrivateData);
       thread = createTimestamped("thr", { campaignId: currentCampaign.id, userId, provider: aiProvider.id, title: prompt.slice(0, 80) || "AI Thread", prompt, status: "running" as const, startedAt, sources: [...(context.sources ?? [])], citations: [], citationWarnings: [], contextScopes: threadContextScopes, policyRevision: currentPolicy.campaign.revision, retentionExpiresAt: aiRetentionExpiresAt(startedAt, currentPolicy.retentionDays), retryAttempts: 0, eventCount: 0, toolCallCount: 0, usage: createInitialAiUsage(prompt, context) });
+      thread.approvalMode = approvalMode === "auto" && permissions.includes("ai.applyChanges") ? "auto" : "manual";
       providerTools = tools.filter((tool) => aiToolAvailableToCaller(tool, permissions));
       thread.advertisedToolNames = providerTools.map((tool) => tool.name);
       thread.advertisedTools = providerTools.map((tool) => ({ name: tool.name, requiredPermissions: [...tool.requiredPermissions], permissionSafe: aiToolPermissionSafe(tool) }));
@@ -383,7 +384,7 @@ export function registerAiRoutes(
       if (!canCampaign(store, userId, request.params.campaignId, "ai.use")) throw new Error("Missing permission: ai.use");
       return operation();
     });
-    const autoApproveTurn = approvalMode === "auto" && permissions.includes("ai.applyChanges");
+    const autoApproveTurn = thread.approvalMode === "auto";
     const autoApprovedMemoryIds = new Set<string>();
     // Lifecycle notifications can echo other turns. Only host-created IDs and
     // confirmed applications from this request may drive automatic decisions.
@@ -726,7 +727,7 @@ export function registerAiRoutes(
     return store.state.aiToolCalls.filter((call) => threadIds.has(call.threadId));
   });
 
-  app.post<{ Params: { campaignId: string; toolCallId: string }; Body: { dryRun?: boolean; expectedUpdatedAt: string } }>("/api/v1/campaigns/:campaignId/ai/tool-calls/:toolCallId/retry", async (request, reply) => {
+  app.post<{ Params: { campaignId: string; toolCallId: string }; Body: { dryRun?: boolean; approvalMode?: "auto" | "manual"; expectedUpdatedAt: string } }>("/api/v1/campaigns/:campaignId/ai/tool-calls/:toolCallId/retry", async (request, reply) => {
     const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "ai.proposeChanges");
     if (allowed !== true) return allowed;
     const userId = requireUser(store, reply, request.headers);
@@ -738,12 +739,39 @@ export function registerAiRoutes(
     const body = optionalJsonObjectBody(request.body);
     if (!body) return badRequest(reply, "AI tool-call retry body must be a JSON object");
     if (body.dryRun !== undefined && typeof body.dryRun !== "boolean") return badRequest(reply, "dryRun must be a boolean");
+    // A retry needs both the original author's consent and a fresh request.
+    // Only IDs issued by the host for this attempt may be applied.
+    const canApplyRetry = () => body.dryRun !== true && !request.raw.aborted && !reply.raw.destroyed
+      && thread.userId === userId && thread.approvalMode === "auto"
+      && wantsAutoApproval(thread.campaignId, userId, body)
+      && canCampaign(store, userId, thread.campaignId, "ai.use")
+      && canCampaign(store, userId, thread.campaignId, "ai.proposeChanges")
+      && !aiPhasePolicyFailure(store, thread.campaignId, thread);
+    let newProposalId: string | undefined;
+    let newMemoryId: string | undefined;
+    const turn = canApplyRetry() ? {
+      createdProposal(id: string) { newProposalId = id; },
+      approveNewMemory(id: string) { newMemoryId = id; },
+    } : undefined;
     let result: Awaited<ReturnType<typeof retryFailedAiToolCalls>>;
     try {
-      result = await retryFailedAiToolCalls(store, aiToolRuntime, { actorUserId: userId, dryRun: body.dryRun === true, campaignId: request.params.campaignId, toolCallId: request.params.toolCallId, limit: 1, stopForSignIn: true });
+      result = await retryFailedAiToolCalls(store, aiToolRuntime, { actorUserId: userId, dryRun: body.dryRun === true, campaignId: request.params.campaignId, toolCallId: request.params.toolCallId, limit: 1, stopForSignIn: true }, turn);
     } catch (error) {
       if (!codexAuthRequiredPayload(error)) throw error;
       return sendAiSignInRequired(reply, error);
+    }
+    if (turn && result.completed === 1 && canApplyRetry()) {
+      const resultId = result.toolCalls[0]?.retry?.resultCallId;
+      const completed = store.state.aiToolCalls.find((call) => call.id === resultId && call.threadId === thread.id && call.status === "completed");
+      const output = completed?.output;
+      if (completed?.toolName === "create_memory" && newMemoryId && isRecord(output) && output.memoryId === newMemoryId && approveMemory(newMemoryId, userId)) {
+        completed.output = { ...output, autoApproved: true };
+      } else if (completed && newProposalId && isProposalToolOutput(output) && output.proposalId === newProposalId) {
+        const autoAppliedProposal = autoApplyAiThreadProposal(store, aiToolRuntime, thread.campaignId, userId, newProposalId);
+        // Application replaces the store, including the resolved retry record.
+        const persisted = store.state.aiToolCalls.find((call) => call.id === completed.id);
+        if (persisted && autoAppliedProposal) persisted.output = { ...output, approvalRequired: false, autoApplied: true, autoAppliedProposal };
+      }
     }
     store.state.auditLogs.push(createTimestamped("audit", { campaignId: request.params.campaignId, actorUserId: userId, actorType: "user" as const, action: "ai.toolCalls.retry", targetType: "ai_tool_call", targetId: request.params.toolCallId, after: { dryRun: result.dryRun, campaignId: request.params.campaignId, toolCallId: request.params.toolCallId, matched: result.matched, retried: result.retried, skipped: result.skipped, completed: result.completed, failed: result.failed } }));
     store.save();

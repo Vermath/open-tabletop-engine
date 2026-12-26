@@ -62,6 +62,109 @@ describe("AI Agent approvals", () => {
     }
   });
 
+  it.each([
+    { scenario: "automatic", automatic: true },
+    { scenario: "manual original", automatic: false },
+    { scenario: "manual retry", automatic: false },
+    { scenario: "legacy original", automatic: false },
+    { scenario: "different user", automatic: false },
+    { scenario: "permission withdrawn", automatic: false },
+    { scenario: "policy changed", automatic: false },
+  ])("limits $scenario retries to the new result and records one decision", async ({ scenario, automatic }) => {
+    const store = new MemoryStateStore();
+    const permissions: PermissionName[] = ["ai.use", "ai.proposeChanges", "ai.applyChanges", "chat.write"];
+    const grant = createTimestamped("grant", { campaignId, subjectType: "user" as const, subjectId: player, permissions });
+    store.state.permissionGrants.push(grant);
+    const aiProvider: AiProvider = {
+      id: "replay", label: "Replay",
+      async *stream(input) {
+        if (scenario !== "manual original") {
+          expect(input.messages).toContainEqual({ role: "system", content: expect.stringContaining("Never ask for another review") });
+        }
+        yield { type: "message.completed", content: "Ready" };
+      },
+    };
+    const app = await buildApp({ store, aiProvider });
+    try {
+      const approvalMode = scenario === "manual original" ? "manual" : "auto";
+      const started = await app.inject({
+        method: "POST", url: "/api/v1/campaigns/camp_demo/ai/threads",
+        headers: { "x-user-id": player, "idempotency-key": "start-retry" },
+        payload: { prompt: "Remember and send", approvalMode, contextScopes: ["public"],
+          expectedUpdatedAt: store.state.campaigns.find((campaign) => campaign.id === campaignId)!.updatedAt },
+      });
+      expect(started.statusCode, started.body).toBe(200);
+      expect(started.json().thread.approvalMode).toBe(approvalMode);
+      const thread = store.state.aiThreads.find((item) => item.id === started.json().thread.id)!;
+      if (scenario === "legacy original") delete thread.approvalMode;
+      if (scenario === "permission withdrawn") {
+        const active = store.state.permissionGrants.find((row) => row.id === grant.id)!;
+        active.permissions = active.permissions.filter((name) => name !== "ai.applyChanges");
+      }
+      if (scenario === "policy changed") delete thread.policyRevision;
+      const pending = createTimestamped("prop", {
+        campaignId, sourceId: thread.id, createdByType: "ai" as const, createdByUserId: player,
+        title: "Other draft", summary: "Leave pending", status: "pending" as const,
+        changesJson: [], diffJson: {}, approvalRequired: true,
+      });
+      store.state.proposals.push(pending);
+
+      const text = "The signal at dawn";
+      const retry = async (toolName: string, input: Record<string, unknown>) => {
+        const call = createTimestamped("tool", {
+          threadId: thread.id, toolName, input, output: { error: "tool_failed" }, status: "failed" as const,
+        });
+        store.state.aiToolCalls.push(call);
+        const request = (dryRun: boolean) => ({
+          method: "POST" as const, url: `/api/v1/campaigns/camp_demo/ai/tool-calls/${call.id}/retry`,
+          headers: { "x-user-id": scenario === "different user" ? gm : player, "idempotency-key": `retry-${toolName}-${dryRun}` },
+          payload: { expectedUpdatedAt: call.updatedAt, dryRun, ...(scenario !== "manual retry" && { approvalMode: "auto" }) },
+        });
+        const preview = await app.inject(request(true));
+        expect(preview.statusCode, preview.body).toBe(200);
+        expect(preview.json()).toMatchObject({ matched: 1, retried: 0 });
+        const response = await app.inject(request(false));
+        expect(response.statusCode, response.body).toBe(200);
+        expect(response.json()).toMatchObject({ completed: 1, failed: 0 });
+        const repeated = await app.inject(request(false));
+        expect(repeated.statusCode, repeated.body).toBe(200);
+        const resultId = store.state.aiToolCalls.find((item) => item.id === call.id)!.retry!.resultCallId;
+        const completed = store.state.aiToolCalls.find((item) => item.id === resultId)!;
+        expect(completed.status).toBe("completed");
+        return completed.output;
+      };
+
+      const output = await retry("send_chat_message", { body: text });
+      const drafts = store.state.proposals.filter((item) => item.sourceId === thread.id && item.id !== pending.id);
+      expect(drafts).toHaveLength(1);
+      const draft = drafts[0]!;
+      expect(output).toMatchObject({ proposalId: draft.id, approvalRequired: !automatic });
+      expect(draft.status).toBe(automatic ? "applied" : "pending");
+      expect(store.state.chat.filter((message) => message.body === text)).toHaveLength(automatic ? 1 : 0);
+      const memory = await retry("create_memory", { text, visibility: "public" });
+      const facts = store.state.aiMemory.filter((fact) => fact.text === text);
+      expect(facts).toHaveLength(1);
+      expect(facts[0]!.status).toBe(automatic ? "approved" : "candidate");
+      expect(store.state.auditLogs.filter((log) => log.targetId === facts[0]!.id && log.action === "ai.memory.approve")).toHaveLength(automatic ? 1 : 0);
+      if (automatic) {
+        expect(output).toMatchObject({ autoApplied: true, autoAppliedProposal: { proposal: { status: "applied" } } });
+        expect(memory).toMatchObject({ autoApproved: true });
+      } else {
+        expect(output).not.toHaveProperty("autoApplied");
+        expect(memory).not.toHaveProperty("autoApproved");
+      }
+      expect(store.state.proposals.find((item) => item.id === pending.id)?.status).toBe("pending");
+      if (scenario === "manual retry") {
+        Object.assign(draft, { status: "approved", approvalRequired: false });
+        await retry("apply_approved_proposal", { proposalId: draft.id });
+        expect(store.state.chat.filter((message) => message.body === text)).toHaveLength(1);
+        expect(store.state.aiToolCalls.some((item) => item.status === "started" && item.threadId === thread.id)).toBe(false);
+      }
+    } finally {
+      await app.close();
+    }
+  });
+
   it("rejects empty memory without approving a placeholder fact", async () => {
     const store = new MemoryStateStore();
     const before = structuredClone(store.state.aiMemory);
@@ -201,6 +304,7 @@ describe("AI Agent approvals", () => {
       };
       const response = await app.inject(request);
       expect(response.statusCode, response.body).toBe(200);
+      expect(response.json().thread.approvalMode).toBe(automatic || revoke ? "auto" : "manual");
       const retry = await app.inject(request);
       expect(retry.statusCode, retry.body).toBe(200);
       const facts = store.state.aiMemory.filter((fact) => fact.text === text);
