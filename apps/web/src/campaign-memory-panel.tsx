@@ -24,6 +24,19 @@ export function memoryFactStatus(fact: CampaignMemoryFact): CampaignMemoryStatus
   return aiMemoryFactStatus(fact);
 }
 
+type MemoryChange = { before: CampaignMemoryFact; after?: CampaignMemoryFact } | { before?: never; after: CampaignMemoryFact };
+
+/** Merge a completed request into the latest snapshot. Realtime may already
+ * have delivered this change, a later revision or a deletion. */
+export function campaignMemoryChange({ before, after }: MemoryChange) {
+  return (facts: CampaignMemoryFact[]) => {
+    if (!before) return facts.some((fact) => fact.id === after.id) ? facts : [after, ...facts];
+    const current = facts.find((fact) => fact.id === before.id);
+    if (!current || current.updatedAt !== before.updatedAt) return facts;
+    return after ? facts.map((fact) => fact === current ? after : fact) : facts.filter((fact) => fact !== current);
+  };
+}
+
 export function filterCampaignMemory(facts: CampaignMemoryFact[], input: { view: CampaignMemoryView; query: string; type: string; subject: string; status: string; visibility: string }): CampaignMemoryFact[] {
   const query = input.query.trim().toLocaleLowerCase();
   const subject = input.subject.trim().toLocaleLowerCase();
@@ -93,10 +106,9 @@ export function CampaignMemoryPanel(props: {
   campaignId: string;
   campaignUpdatedAt: string;
   facts: CampaignMemoryFact[];
-  visibleFacts?: CampaignMemoryFact[];
   canCreate: boolean;
   canReview: boolean;
-  onFactsChange(facts: CampaignMemoryFact[]): void;
+  onFactsChange(update: (current: CampaignMemoryFact[]) => CampaignMemoryFact[]): void;
   onExtract(): void;
   onStatus(message: string): void;
 }) {
@@ -108,8 +120,7 @@ export function CampaignMemoryPanel(props: {
   const [visibilityFilter, setVisibilityFilter] = useState("");
   const [creating, setCreating] = useState(false);
   const [busyId, setBusyId] = useState("");
-  // Keep the full collection for writes while Studio is assembling an automatic result.
-  const visible = props.visibleFacts ?? props.facts;
+  const visible = props.facts;
   const filtered = useMemo(() => filterCampaignMemory(visible, { view, query, type: typeFilter, subject: subjectFilter, status: statusFilter, visibility: visibilityFilter }), [visible, query, statusFilter, subjectFilter, typeFilter, view, visibilityFilter]);
   const candidateCount = visible.filter((fact) => memoryFactStatus(fact) === "candidate").length;
   const canonCount = visible.filter((fact) => memoryFactStatus(fact) === "approved").length;
@@ -120,16 +131,12 @@ export function CampaignMemoryPanel(props: {
     setStatusFilter("");
   }, [props.canReview]);
 
-  function replaceFact(updated: CampaignMemoryFact) {
-    props.onFactsChange(props.facts.some((fact) => fact.id === updated.id) ? props.facts.map((fact) => (fact.id === updated.id ? updated : fact)) : [updated, ...props.facts]);
-  }
-
   async function createFact(input: MemoryDraft) {
     if (!input.text.trim()) return;
     setBusyId("new");
     try {
       const created = await createCampaignMemory(props.campaignId, props.campaignUpdatedAt, input);
-      replaceFact(created);
+      props.onFactsChange(campaignMemoryChange({ after: created }));
       setCreating(false);
       setView("review");
       setStatusFilter("candidate");
@@ -145,7 +152,7 @@ export function CampaignMemoryPanel(props: {
     setBusyId(fact.id);
     try {
       const updated = await updateCampaignMemory(fact.id, fact.updatedAt, input);
-      replaceFact(updated);
+      props.onFactsChange(campaignMemoryChange({ before: fact, after: updated }));
       props.onStatus("Memory details updated");
     } catch (error) {
       props.onStatus(`Memory update failed: ${errorMessage(error)}`);
@@ -158,7 +165,7 @@ export function CampaignMemoryPanel(props: {
     setBusyId(fact.id);
     try {
       const updated = await transitionCampaignMemory(fact.id, fact.updatedAt, action);
-      replaceFact(updated);
+      props.onFactsChange(campaignMemoryChange({ before: fact, after: updated }));
       props.onStatus(action === "approve" ? "Memory approved into canon" : "Memory candidate rejected");
     } catch (error) {
       props.onStatus(`Memory ${action} failed: ${errorMessage(error)}`);
@@ -171,7 +178,7 @@ export function CampaignMemoryPanel(props: {
     setBusyId(fact.id);
     try {
       const updated = await retconCampaignMemory(fact.id, fact.updatedAt);
-      replaceFact(updated);
+      props.onFactsChange(campaignMemoryChange({ before: fact, after: updated }));
       props.onStatus("Memory moved out of canon; add a replacement candidate if the fact changed");
     } catch (error) {
       props.onStatus(`Memory retcon failed: ${errorMessage(error)}`);
@@ -184,7 +191,7 @@ export function CampaignMemoryPanel(props: {
     setBusyId(fact.id);
     try {
       await deleteCampaignMemory(fact.id, fact.updatedAt);
-      props.onFactsChange(props.facts.filter((item) => item.id !== fact.id));
+      props.onFactsChange(campaignMemoryChange({ before: fact }));
       props.onStatus("Memory deleted");
     } catch (error) {
       props.onStatus(`Memory deletion failed: ${errorMessage(error)}`);
