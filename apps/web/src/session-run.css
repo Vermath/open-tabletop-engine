@@ -49,6 +49,7 @@
 .session-strip { min-width: 0; container-type: inline-size; }
 .session-strip .live-session-banner { grid-template-columns: auto minmax(0, 1fr) repeat(3, auto); }
 .session-strip .live-session-banner .run-start { display: inline-flex; }
+.live-session-banner .session-plan-warning { grid-column: 1 / -1; color: var(--accent-strong); }
 .session-runner {
   display: grid;
   grid-template-columns: minmax(13rem, 1fr) minmax(0, auto) auto;

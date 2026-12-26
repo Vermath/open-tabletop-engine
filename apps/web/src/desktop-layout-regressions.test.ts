@@ -38,7 +38,8 @@ const countOccurrences = (source: string, needle: string) => source.split(needle
 describe("desktop layout regressions", () => {
   it("keeps the Electron-only host panel in the responsive Tools menu at the minimum desktop width", () => {
     const rail = appSource.slice(appSource.indexOf("<RailTools "), appSource.indexOf("</RailTools>"));
-    expect(rail).toContain("window.otteDesktop && <DesktopHost desktop={window.otteDesktop} inviteToken={inviteToken}");
+    expect(appSource).not.toContain('from "./desktop-host.js"');
+    expect(rail).toMatch(/window\.otteDesktop && <DeferredPanel[^>]*>\s*<LazyDesktopHost desktop=\{window\.otteDesktop\} inviteToken=\{inviteToken\}/);
     const hostStyles = readUiSource(resolve(__dirname, "desktop-host.css"), "utf8");
     const railStyles = readUiSource(resolve(__dirname, "rail-tools.css"), "utf8");
     expect(stylesSource + hostStyles + railStyles).not.toMatch(/\.desktop-host-panel\s*\{[^}]*display:\s*none/);

@@ -7,7 +7,7 @@ import { browserUuid } from "./browser-uuid.js";
 import type { Encounter, JournalEntry, Scene } from "@open-tabletop/core";
 import { CalendarDays, CheckCircle2, ClipboardCheck, ClipboardList, Clock3, Film, Play, Plus, Save, X } from "lucide-react";
 import { DeleteAction, useDeleteConfirmation } from "./delete-confirmation.js";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ApiError, apiDelete, apiGet, apiPatch, apiPost, type CampaignMemberInfo, type CampaignSessionInfo } from "./api.js";
 import type { ReceivedTableTools, TableToolsUpdate } from "./table-tools-state.js";
 import type { SessionRecapSnapshot } from "./session-recap.js";
@@ -16,10 +16,9 @@ import type { JournalCreateOptions } from "./journal-panel.js";
 import { DeferredPanel, LazySessionCheckPanel, LazySessionReplayEditor, LazyTableSchedulePlanner } from "./deferred-panels.js";
 import { prepareSessionReportAttempt, type SessionReportAttempt } from "./session-report.js";
 import { mutationReceipt } from "./shared-mutation.js";
-import { validSessionPlan, type DeviceSessionPlan } from "./session-plan-draft.js";
+import { usePlanEditor, type LivePlan } from "./session-plan-draft.js";
 import { deviceTimeZone } from "./table-schedule-time.js";
 import { localDraftKeyForSeat } from "./table-seat.js";
-import { useDeviceDraft } from "./use-device-draft.js";
 import { errorMessage, formatDateTime, formatNumber } from "./sheet-format.js";
 
 export { sessionReportAllowed } from "./session-report.js";
@@ -180,8 +179,11 @@ async function refreshStaleCampaignSession(error: unknown, sessionId: string): P
   }
 }
 
+const noPlanChanges = () => () => {};
+
 export function LiveSessionBanner(props: {
   session: CampaignSessionInfo;
+  livePlan?: LivePlan;
   sceneName?: string;
   canComplete: boolean;
   tools?: RunTools;
@@ -190,10 +192,16 @@ export function LiveSessionBanner(props: {
   onComplete(): void | Promise<void>;
 }) {
   const completionRequestsRef = useRef(new Set<string>());
-  const complete = () => { void completeCampaignSessionOnce(completionRequestsRef.current, props.session, async () => { await props.onComplete(); }); };
+  const hasDraft = () => !!props.livePlan?.snapshot().value;
+  const dirty = useSyncExternalStore(props.livePlan?.subscribe ?? noPlanChanges, hasDraft, hasDraft);
+  const planWarning = dirty ? t("Save or discard your changes in Full plan before adding notes or completing the session.") : undefined;
+  const complete = () => {
+    if (!props.canComplete || hasDraft()) return;
+    void completeCampaignSessionOnce(completionRequestsRef.current, props.session, async () => { await props.onComplete(); });
+  };
   const { session, tools } = props;
   if (tools?.run && tools.run.key === runKey(tools.member, session)) {
-    return <SessionRunner key={tools.run.key} session={session} tools={tools} run={tools.run} onOpen={props.canOpen ? props.onOpen : undefined} onComplete={complete} />;
+    return <SessionRunner key={tools.run.key} session={session} tools={tools} run={tools.run} planWarning={planWarning} onOpen={props.canOpen ? props.onOpen : undefined} onComplete={complete} />;
   }
   return (
     <section className="live-session-banner" aria-label={`Live session ${props.session.title}`}>
@@ -204,14 +212,16 @@ export function LiveSessionBanner(props: {
       </div>
       {tools && <button className="primary-button small run-start" type="button" onClick={() => resumeSession(tools.member, session, tools.onRun)}>
         <Play size={13} /> {t("Run session")}</button>}
-      {props.canOpen && <button className="ghost-button small" type="button" onClick={props.onOpen}>{t("Open desk")}</button>}
-      {props.canComplete && <button className="ghost-button small session-complete" type="button" onClick={complete}><CheckCircle2 size={13} /> {t("Complete")}</button>}
+      {props.canOpen && <button className="ghost-button small" type="button" onClick={props.onOpen}>{dirty ? t("Full plan") : t("Open desk")}</button>}
+      {props.canComplete && <button className="ghost-button small session-complete" type="button" disabled={dirty} onClick={complete}><CheckCircle2 size={13} /> {t("Complete")}</button>}
+      {planWarning && <small className="session-plan-warning" role="status">{planWarning}</small>}
     </section>
   );
 }
 
 export function SessionDeskPanel(props: SessionPlanResources & {
   focus?: { sessionId: string };
+  livePlan?: LivePlan;
   onRun?(run: SessionRun): void;
   currentUserId?: string;
   sessions: CampaignSessionInfo[];
@@ -464,6 +474,7 @@ export function SessionDeskPanel(props: SessionPlanResources & {
             <SessionEditor
               key={planKey ?? selected?.id ?? "new-session"}
               draftKey={planKey}
+              livePlan={props.livePlan}
               onDraftChange={() => { if (retryAction?.label === "Retry session save") setRetryAction(undefined); }}
               session={selected}
               stepResources={{ campaignId: props.campaignId, scenes: props.scenes, encounters: props.encounters,
@@ -520,6 +531,7 @@ export function SessionDeskPanel(props: SessionPlanResources & {
 
 export function SessionEditor(props: {
   session?: CampaignSessionInfo;
+  livePlan?: LivePlan;
   stepResources?: SessionPlanResources;
   onRun?(stepId?: string): void;
   draftKey?: string;
@@ -540,8 +552,7 @@ export function SessionEditor(props: {
   onCancel(): void;
 }) {
   const [baseline, setBaseline] = useState(() => sessionDraftFromSession(props.session, props.nextNumber));
-  const [local, setLocal, device] = useDeviceDraft<DeviceSessionPlan | undefined>(
-    props.canManage ? props.draftKey : undefined, undefined, (value): value is DeviceSessionPlan => validSessionPlan(value, props.session));
+  const [local, setLocal, device] = usePlanEditor(props.canManage ? props.draftKey : undefined, props.session, props.livePlan);
   const draft = local?.draft ?? baseline;
   const timeZone = deviceTimeZone();
   const zoneChanged = !!local && !!draft.scheduledFor && local.timeZone !== timeZone;

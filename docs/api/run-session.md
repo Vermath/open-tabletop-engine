@@ -34,6 +34,8 @@ Use **Check table** to catch missing scene, encounter and handout links in your 
 
 **Hide session steps** returns to the live banner. **Run session** resumes on this device for this seat and session when browser storage is available. It saves step identifiers, skipped steps and references to sent rolls or handouts. Tabs for the same seat keep their own place while sharing sent roll and handout references. Other GMs can follow the same plan at their own pace. On a different device, check the table’s recent activity before sending something again.
 
+If you have unsaved changes to this plan, choose **Full plan** to save or discard them before adding a recap line to the session notes or completing the session. You can still move between steps, hide the runner and resume it.
+
 At the end, revisit skipped steps or wrap up. If you append steps to a live plan after reaching the end, return to **Run session** to pick up at the first addition. Opening AI Studio does not submit anything. **Use latest session** picks the most recent live or completed session, even if a future plan is newer. The normal approval preference applies when you submit. Auto-approved results appear in **Results** with **Undo** when available. **Complete session** asks for confirmation separately.
 
 ## API

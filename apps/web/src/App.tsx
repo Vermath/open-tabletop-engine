@@ -67,7 +67,6 @@ import { palettePinKey, type PaletteCommand } from "./command-palette.js";
 import { PaletteLaunch, usePaletteLaunch } from "./palette-launch.js";
 import { paletteDestinations } from "./palette-destinations.js";
 import { useSetupWizard } from "./setup-wizard-state.js";
-import { DesktopHost } from "./desktop-host.js";
 import { useDiceReveal } from "./use-dice-reveal.js";
 import { useTableOutbox } from "./use-table-outbox.js";
 import { type AiDecision, AiDecisions, aiResultsForReview, applyProposalChangesToSnapshot, proposalApplicationState, proposalChangesExternalLore, proposalReviewActionLabel, proposalReviewSteps, recordMemoryDecision, recordProposalDecision, setProposalHidden, visibleAiAgentProposals } from "./proposal-review.js";
@@ -121,6 +120,7 @@ import { campaignSearchAnchorId, campaignSearchDestination, campaignSearchTypeHa
 import { TacticalMapAids } from "./tactical-map-aids.js";
 import { fireReviewer } from "./line-of-fire/control.js";
 import {
+  LazyDesktopHost,
   LazySceneDelegationPanel,
   LazyEncounterBuilderDialog as EncounterBuilderDialog,
   LazyCombatPanel as CombatPanel,
@@ -137,6 +137,7 @@ import { showRulebooks } from "./rulebooks-link.js";
 import { DeferredPanel, LazyActorPanel as ActorPanel, LazyAudioSoundboard, LazyAiPanel, LazyCampaignMemoryPanel, LazyCompatibilityPanel, LazyCompendiumPanel, LazyContentImportPanel, LazyControlledCreaturesPanel, LazyDndCharacterReviewPanel, LazyDndCustomContentPanel, LazySdkPanel } from "./deferred-panels.js";
 
 import type { SessionRun } from "./session-run.js";
+import { useLivePlan } from "./session-plan-draft.js";
 import type { PartyRollRequest } from "@open-tabletop/api-contracts";
 import { sessionCheckContext } from "./session-check-navigation.js";
 import { sessionReportAllowed } from "./session-report.js";
@@ -537,6 +538,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const activeCombat = snapshot.combats.find((combat) => combat.active);
   const campaignSessions = snapshot.campaignSessions ?? [];
   const liveCampaignSession = campaignSessions.find((session) => session.status === "live");
+  const livePlan = useLivePlan(librarySeat, liveCampaignSession, sessionTransportEpoch);
   const [sessionRun, setSessionRun] = useState<SessionRun>();
   const [deskFocus, setDeskFocus] = useState<{ sessionId: string }>();
   useEffect(() => {
@@ -3437,7 +3439,9 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
         {!blankCanvasDemoOpen && <RailUtilityButton label={canUpdateScenes ? t("Soundboard") : t("Table audio")} compact="Audio" icon={<Music size={16} />} open={audioSoundboardOpen}
           title={playback.muted ? t("Audio muted on this device") : undefined} onClick={() => setAudioSoundboardOpen((open) => !open)} />}
         <RailTools quickActions={quickActions}>
-          {window.otteDesktop && <DesktopHost desktop={window.otteDesktop} inviteToken={inviteToken} onStatus={setStatus} onError={reportError} />}
+          {window.otteDesktop && <DeferredPanel label={t("desktop host")} compact>
+            <LazyDesktopHost desktop={window.otteDesktop} inviteToken={inviteToken} onStatus={setStatus} onError={reportError} />
+          </DeferredPanel>}
           {canUseAiAgent && (
             <button ref={aiAgentToggleRef} className={aiAgentOpen ? "ai-agent-toggle active" : "ai-agent-toggle"} type="button" onClick={() => aiAgentOpen ? closeAiAgent() : openAiAgent()} aria-label={t("AI Agent")} title={t("AI Agent")} aria-expanded={aiAgentOpen}>
               <Bot size={16} />
@@ -3731,6 +3735,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
           <div className="session-strip"><DeferredPanel label={t("live session")}>
             <LiveSessionBanner
               session={liveCampaignSession}
+              livePlan={livePlan}
               sceneName={activeScene?.name}
               canComplete={hasPermission("campaign.update")}
               canOpen={canUsePrepWorkspace}
@@ -4023,7 +4028,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                 )}
               </>
             )}
-            {tab === "sessions" && <SessionDeskPanel focus={deskFocus} handouts={handouts} canRequestRoll={canManagePartyRolls}
+            {tab === "sessions" && <SessionDeskPanel focus={deskFocus} livePlan={livePlan} handouts={handouts} canRequestRoll={canManagePartyRolls}
               onRun={deviceSeat && hasPermission("campaign.update") ? runSession : undefined} tableCheck={sessionCheckContext({ snapshot, campaignId, currentUserId, blankCanvasDemoOpen, hasPermission, selectWorkspaceMode, selectManageCategory, selectScene, selectInspectorTab, selectActor, selectTokenLayer, selectSingleToken, setAssetSearch: tableAssets.library.setAssetSearch })} recapSource={snapshot} onCreateRecap={createJournal} tools={snapshot.tableTools} onToolsUpdate={applyTableTools} members={snapshot.members} key={`sessions:${campaignId}:${currentUserId}`} campaignId={campaignId} currentUserId={currentUserId} sessions={campaignSessions} scenes={accessibleScenes} encounters={snapshot.encounters} canManage={hasPermission("campaign.update")} canStart={hasPermission("scene.activate")} canCreateReport={sessionReportAllowed(hasPermission)} onSessionsChange={(sessions) => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) updateCampaignSessions(sessions); }} onSceneActivated={(nextSceneId) => { if (!workspaceRequestIsCurrent(campaignId, currentUserId)) return; realtimeSelectionRef.current = { ...realtimeSelectionRef.current, sceneId: nextSceneId }; invalidateInFlightRefreshes(); setSnapshot((current) => ({ ...current, scenes: applyActiveSceneIdentity(current.scenes, campaignId, nextSceneId) })); setSceneId(nextSceneId); void refresh(campaignId, nextSceneId, { syncStatus: false }); }} onJournalCreated={applyJournalToSnapshot} {...loreCallbacks} />}
             {tab === "worlds" && <WorldAtlasPanel seat={deviceSeat} key={`worlds:${campaignId}:${currentUserId}`} campaignId={campaignId} campaignUpdatedAt={selectedCampaign?.updatedAt ?? ""} worlds={worlds} worldRecords={snapshot.worldRecords} worldRelations={snapshot.worldRelations} scenes={accessibleScenes} selectedWorldId={selectedWorldId} canCreate={hasPermission("world.create")} canUpdateWorld={hasPermission("world.update")} canAssignScenes={hasPermission("scene.update")} canDelete={hasPermission("world.delete")} loadState={worldsLoadState} loadError={worldsLoadError} onRetryLoad={() => setLoreReloadVersion((version) => version + 1)} onCampaignRevision={applyWorldCampaignRevision} onWorldsChange={(nextWorlds) => { if (loreIsCurrent()) setWorlds(nextWorlds); }} onWorldRecordsChange={(worldRecords) => { if (loreIsCurrent()) setSnapshot((current) => ({ ...current, worldRecords })); }} onWorldRelationsChange={(worldRelations) => { if (loreIsCurrent()) setSnapshot((current) => ({ ...current, worldRelations })); }} onSelectWorld={(worldId) => { if (!loreIsCurrent()) return; setSelectedWorldId(worldId); const nextScene = accessibleScenes.find((scene) => worldFilterMatchesScene(scene, worldId)); setSceneId(nextScene?.id ?? ""); }} onSceneUpdated={applySceneToSnapshot} {...loreCallbacks} />}
             {tab === "handouts" && <HandoutLibraryPanel pageClipAccess={{

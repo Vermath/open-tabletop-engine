@@ -507,19 +507,35 @@ test("a GM can retry an edited planned roll after losing its confirmation withou
     await instructions.fill(separate);
     await close.click();
     await run.click();
+
+    // A second GM tab has already viewed this step before the request is sent.
+    const peer = await page.context().newPage();
+    await peer.goto(campaign.live);
+    await expectCurrentCampaign(peer, name);
+    await peer.getByRole("button", { name: "Run session", exact: true }).click();
+    const peerRun = peer.getByRole("region", { name: "Run session", exact: true });
+    const peerPrepare = peerRun.getByRole("button", { name: /^(Prepare party roll|Retry roll request)$/ });
+    const peerRoll = peer.getByRole("dialog", { name: "Party rolls" });
+    await peerPrepare.click();
+    await expect(peerRoll.getByLabel("Instructions for selected players")).toHaveValue(planned);
+    await peerRoll.getByRole("button", { name: "Close party rolls" }).click();
+
     await prepare.click();
     await expect(instructions).toHaveValue(planned);
     await expect(dc).toHaveValue("12");
     await expect(recipient).not.toBeChecked();
     await instructions.fill(edited);
-    await dc.fill("17");
+    await close.click();
+    await prepare.click();
+    await expect(instructions).toHaveValue(edited);
+    await dc.fill("17.000000");
     await recipient.check();
 
     const path = "/api/v1/campaigns/" + campaign.id + "/party-roll-requests";
     const response = () => page.waitForResponse((result) => result.request().method() === "POST" && result.url().endsWith(path));
     const attempts: { key: string | undefined; command: unknown }[] = [];
     let acceptedId = "";
-    await page.route("**" + path, async (route, request) => {
+    await page.context().route("**" + path, async (route, request) => {
       if (request.method() !== "POST") return route.continue();
       attempts.push({ key: request.headers()["idempotency-key"], command: request.postDataJSON() });
       if (attempts.length > 1) return route.continue();
@@ -538,6 +554,13 @@ test("a GM can retry an edited planned roll after losing its confirmation withou
       actorIds: [actorId], instruction: edited, challenge: { dc: 17, audience: "gm_only" },
     });
     await close.click();
+    await peerPrepare.click();
+    await expect(peerRoll.getByLabel("Instructions for selected players")).toHaveValue(edited);
+    await expect(peerRoll.getByLabel("DC (optional)")).toHaveValue("17");
+    await expect(peerRoll.getByRole("checkbox", { name: "Rowan", exact: true })).toBeChecked();
+    await expect(peerRoll.getByRole("button", { name: "Retry roll request" })).toBeEnabled();
+    expect(attempts).toHaveLength(1);
+    await peer.close();
     const reopen = async () => {
       await prepare.click();
       await expect(instructions).toHaveValue(edited);
@@ -579,6 +602,76 @@ test("a GM can retry an edited planned roll after losing its confirmation withou
     expect((await snapshot.json()).partyRollRequests).toEqual([expect.objectContaining({ id: acceptedId, instruction: edited })]);
   } finally {
     await other.close();
+    await campaign.remove();
+  }
+});
+
+test("a local live plan blocks recap notes and completion across hiding, resuming and reloading", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const name = "Unfinished plan " + randomUUID().slice(0, 8);
+  const campaign = await temporaryCampaign(page, name, "dnd-5e-srd");
+  try {
+    const created = await page.request.post(campaign.url + "/sessions", { headers: headers(), data: {
+      title: "The signal", runSteps: [{ id: "gate", title: "A clue", kind: "note", recapNote: "Gate opened" }],
+    } });
+    await expect(created).toBeOK();
+    const plan = await created.json() as CampaignSession;
+    const url = tableApi + "/campaign-sessions/" + plan.id;
+    await expect(await page.request.post(url + "/start", { headers: headers(), data: { expectedUpdatedAt: plan.updatedAt } })).toBeOK();
+    const writes: string[] = [];
+    page.on("request", (request) => {
+      if (request.url().includes("/campaign-sessions/" + plan.id) && ["POST", "PATCH"].includes(request.method())) {
+        writes.push(request.method());
+      }
+    });
+    await page.goto(campaign.live);
+    await expectCurrentCampaign(page, name);
+    const banner = page.getByRole("region", { name: "Live session The signal" });
+    const runner = page.getByRole("region", { name: "Run session", exact: true });
+    const desk = page.getByRole("region", { name: "Session Desk" });
+    const notes = desk.getByLabel("Session notes");
+    const action = (name: string) => runner.getByRole("button", { name, exact: true });
+    await banner.getByRole("button", { name: "Run session" }).click();
+    await action("Full plan").click();
+    await notes.fill("Private draft");
+    await expect(banner.getByRole("button", { name: "Complete", exact: true })).toBeDisabled();
+    await page.getByRole("button", { name: "Live Table", exact: true }).click();
+    await expect(runner).toContainText("Save or discard your changes in Full plan");
+    await runner.getByText("Mark for recap").click();
+    await expect(action("Add to session notes")).toBeDisabled();
+    await action("Next").click();
+    await expect(action("Complete session")).toBeDisabled();
+    await action("Hide session steps").click();
+    await expect(banner.getByRole("button", { name: "Complete", exact: true })).toBeDisabled();
+    await banner.getByRole("button", { name: "Full plan" }).click();
+    await expect(notes).toHaveValue("Private draft");
+    await page.getByRole("button", { name: "Live Table", exact: true }).click();
+    await expect(banner).toBeVisible();
+    await page.reload();
+    await expectCurrentCampaign(page, name);
+    await banner.getByRole("button", { name: "Run session" }).click();
+    await expect(action("Complete session")).toBeDisabled();
+    await action("Back").click();
+    await action("Full plan").click();
+    await expect(notes).toHaveValue("Private draft");
+    await expect(desk.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
+    expect(writes).toEqual([]);
+    await desk.getByRole("button", { name: "Save", exact: true }).click();
+    await desk.getByRole("button", { name: "Run session", exact: true }).click();
+    await runner.getByText("Mark for recap").click();
+    await action("Add to session notes").click();
+    await expect(runner).toContainText("Added to notes");
+    await action("Full plan").click();
+    await expect(notes).toHaveValue("Private draft\nGate opened");
+    await notes.fill("Temporary edit");
+    await desk.getByRole("button", { name: "Discard draft" }).click();
+    await expect(notes).toHaveValue("Private draft\nGate opened");
+    await desk.getByRole("button", { name: "Run session", exact: true }).click();
+    await action("Next").click();
+    await expect(action("Complete session")).toBeEnabled();
+    expect(writes).toEqual(["PATCH", "PATCH"]);
+  } finally {
     await campaign.remove();
   }
 });

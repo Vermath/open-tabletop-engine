@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { CampaignMemberInfo, CampaignSessionInfo } from "./api.js";
 import { readLocalDraft, writeLocalDraft } from "./local-draft-storage.js";
 import { SessionEditor, sessionDraftFromSession } from "./session-desk-panel.js";
+import { useLivePlan, usePlanEditor } from "./session-plan-draft.js";
 import { discardReplayDrafts, useReplayDraft } from "./session-replay-draft.js";
 import { useTableDraft, validTimerDraft } from "./table-tool-drafts.js";
 
@@ -80,6 +81,31 @@ it.each([false, true])("keeps the session plan and retry key until discard succe
   expect(onDraftChange).toHaveBeenCalledOnce();
   expect(readLocalDraft(key)).toBeUndefined();
   expect(onSave).not.toHaveBeenCalled();
+});
+
+it("retains in-memory live edits across reopening without giving another seat or session the draft", () => {
+  const gm: CampaignMemberInfo = { ...seat, permissions: ["campaign.update"] };
+  const live = { ...session, status: "live" as const };
+  const plan = open(() => useLivePlan(gm, live, 1))!;
+  const reopen = () => open(() => usePlanEditor(plan.key, live, plan));
+  const update = vi.fn();
+  plan.subscribe(update);
+  vi.stubGlobal("window", { localStorage: { getItem: () => null, setItem: () => { throw new Error("Quota exceeded"); } } });
+  const limited = open(() => useLivePlan(gm, live, 1))!;
+  const edit = { draft: { ...sessionDraftFromSession(live), notes: "Wait for the signal" }, requestKey: "a".repeat(36), timeZone: "UTC" };
+  open(() => usePlanEditor(limited.key, live, limited))[1](edit);
+  expect(limited.snapshot()).toMatchObject({ value: edit, status: "failed" });
+  expect(open(() => usePlanEditor(limited.key, live, limited))[0]).toEqual(edit);
+  expect(open(() => useLivePlan(seat, live, 1))).toBeUndefined();
+  expect(open(() => useLivePlan(gm, session, 1))).toBeUndefined();
+  const other = open(() => useLivePlan({ ...gm, id: "other-seat" }, live, 1))!;
+  expect(open(() => usePlanEditor(other.key, live, limited))[0]).toBeUndefined();
+  expect(reopen()[0]).toBeUndefined();
+  reopen()[1](edit);
+  expect(update).toHaveBeenCalledOnce();
+  expect(reopen()[0]).toEqual(edit);
+  expect(reopen()[2].discard(undefined)).toBe(true);
+  expect(plan.snapshot().value).toBeUndefined();
 });
 
 it("only dismisses a table tool editor after removing the reviewed draft", () => {

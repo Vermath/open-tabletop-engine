@@ -3,7 +3,7 @@ import type { PartyRollChallenge, PartyRollChoice, PartyRollCreate } from "@open
 import { RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { apiGet } from "./api.js";
-import { emptyPartyRoll, partyRollDraft, partyRules, reviewedRecipient, reviewPartyRoll, submittedPartyRoll, type PartyRollDraft } from "./party-roll-state.js";
+import { emptyPartyRoll, partyRollDraft, partyRollRetryDraft, partyRules, reviewedRecipient, reviewPartyRoll, submittedPartyRoll, type PartyRollDraft } from "./party-roll-state.js";
 import { errorMessage } from "./sheet-format.js";
 import { createDeviceDraft, useDraftEditor } from "./use-device-draft.js";
 import type { plannedRollEditor } from "./session-run.js";
@@ -33,7 +33,7 @@ export function PartyRollComposer({ draftKey, planned, path, busy, onSend }: Pro
       if (!editor.review(editor.snapshot())) return;
       // Save exactly what was approved before sending. A lost response must
       // replay the same recipients, challenge and instructions with this key.
-      if (!retry) setDraft({ ...draft, key, rollId: command.rollId, recipients: command.expectedRecipients ?? draft.recipients });
+      if (!retry) setDraft(partyRollRetryDraft(command, key));
       if (editor.snapshot().status === "conflict") return;
     }
     const submitted = editor.snapshot();

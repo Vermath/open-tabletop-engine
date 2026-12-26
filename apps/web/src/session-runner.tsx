@@ -45,11 +45,12 @@ interface RunProps {
   tools: RunTools;
   session: CampaignSession;
   run: SessionRun;
+  planWarning?: string;
   onOpen?(): void;
   onComplete(): void;
 }
 
-export function SessionRunner({ session, tools, run, onOpen, onComplete }: RunProps) {
+export function SessionRunner({ session, tools, run, planWarning, onOpen, onComplete }: RunProps) {
   const { position } = run;
   const steps = playableSteps(session);
   const index = currentStep(steps, position);
@@ -106,14 +107,15 @@ export function SessionRunner({ session, tools, run, onOpen, onComplete }: RunPr
       {step && skipped.includes(step.id) && <small>{t("Skipped")}</small>}
       <strong>{step?.title ?? (steps.length ? t("End of plan") : t("Add an agenda or steps in the full plan."))}</strong>
       {step?.note && <p>{step.note}</p>}
+      {planWarning && <small role="status">{planWarning}</small>}
     </div>
     <div className="runner-options">
-      {step && actionId && <StepAction key={actionId}
+      {step && actionId && <StepAction key={actionId} planDirty={!!planWarning}
         session={session} tools={tools} step={step} checkReceipts={checkReceipts} sent={position.sent.find((row) => row.actionId === actionId)}
         onSent={(requestId) => save({ ...position, sent: [...position.sent.filter((row) => row.actionId !== actionId), { actionId, requestId }] })} />}
       {!step && firstSkipped >= 0 && <button type="button" className="ghost-button small" onClick={() => go(firstSkipped)}>{t("Revisit skipped steps ({0})", skipped.length)}</button>}
       {(!step || step.kind === "recap") && <WrapUp session={session} tools={tools} />}
-      {!step && <button type="button" className="primary-button small" onClick={onComplete}><Check size={14} /> {t("Complete session")}</button>}
+      {!step && <button type="button" className="primary-button small" disabled={!!planWarning} onClick={onComplete}><Check size={14} /> {t("Complete session")}</button>}
     </div>
     <nav aria-label={t("Session steps")}>
       <button type="button" className="ghost-button small" disabled={index < 1} onClick={() => go(index - 1)}><ChevronLeft size={14} /> {t("Back")}</button>
@@ -128,7 +130,8 @@ export function SessionRunner({ session, tools, run, onOpen, onComplete }: RunPr
   </section>;
 }
 
-function StepAction({ step, tools, session, sent, onSent, checkReceipts }: {
+function StepAction({ step, tools, session, sent, onSent, checkReceipts, planDirty }: {
+  planDirty: boolean;
   checkReceipts(): boolean;
   step: Step; tools: RunTools; session: CampaignSession; sent?: RunPosition["sent"][number]; onSent(requestId?: string): void;
 }) {
@@ -155,7 +158,7 @@ function StepAction({ step, tools, session, sent, onSent, checkReceipts }: {
     finally { saving.current = false; setBusy(false); }
   }
   async function addClue() {
-    if (!notes || notes === session.notes) return;
+    if (planDirty || !notes || notes === session.notes) return;
     await apiPatch(`/api/v1/campaign-sessions/${encodeURIComponent(session.id)}`, { expectedUpdatedAt: session.updatedAt, notes },
       { idempotencyKey: opaqueMutationKey("session-clue", [session.id, session.updatedAt, step.id, clue]) });
     await tools.onRefresh();
@@ -186,7 +189,7 @@ function StepAction({ step, tools, session, sent, onSent, checkReceipts }: {
         <summary>{t("Mark for recap")}</summary>
         <p>{clue}</p>
         {notes.length > 20000 ? <small>{t("Make room in session notes first.")}</small>
-          : <button type="button" className="ghost-button small" disabled={busy} onClick={() => void change(addClue)}>{t("Add to session notes")}</button>}
+          : <button type="button" className="ghost-button small" disabled={busy || planDirty} onClick={() => void change(addClue)}>{t("Add to session notes")}</button>}
       </details>)}
     {error && <small role="alert">{error}</small>}
   </>;
@@ -197,13 +200,21 @@ function RunRoll({ tools, sessionId, step, requestId, onSent }: {
 }) {
   const { member, snapshot } = tools;
   const [open, setOpen] = useState(false);
-  // Keep an in-memory copy through dialog dismissal when storage is blocked.
-  const [attempt] = useState(() => plannedRollEditor(member, sessionId, step));
+  const [attempt, setAttempt] = useState<ReturnType<typeof plannedRollEditor>>();
+  function openRoll() {
+    // Another tab can submit while this step is visible. Read on open,
+    // retaining local edits and any submission held only in memory.
+    const draft = attempt?.editor.snapshot();
+    if (!attempt || !draft?.value.key || (draft.value.key === attempt.key && !attempt.editor.review(draft))) {
+      setAttempt(plannedRollEditor(member, sessionId, step));
+    }
+    setOpen(true);
+  }
   return <>
-    <button type="button" className="ghost-button small" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+    <button type="button" className="ghost-button small" aria-haspopup="dialog" onClick={openRoll}>
       <Dices size={15} /> {requestId ? t("Roll results") : t("Prepare party roll")}
     </button>
-    {open && <DeferredPanel label={t("Party rolls")}>
+    {open && attempt && <DeferredPanel label={t("Party rolls")}>
       <LazyPartyRollPanel campaignId={member.campaignId} canManage planned={{ ...attempt, requestId, onSent, onClose: () => setOpen(false) }}
         requests={partyRollsForSeat(snapshot, member, true, true)} truncated={snapshot.history?.collections.partyRollRequests?.truncated}
         onRefresh={tools.onRefresh} />
