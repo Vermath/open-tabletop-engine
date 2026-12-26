@@ -52,6 +52,7 @@ test("an Ember Vault GM brings an invited player to their first character roll i
     const inviteReadyMs = elapsed();
 
     await player.goto(await inviteLink.inputValue());
+    await player.getByRole("button", { name: "New account", exact: true }).click();
     await player.getByRole("textbox", { name: "Join email" }).fill(email);
     await player.getByRole("textbox", { name: "Display name" }).fill("Invited Adventurer");
     await player.getByLabel("Join password").fill("invited adventurer password");

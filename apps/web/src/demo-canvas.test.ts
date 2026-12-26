@@ -123,9 +123,13 @@ describe("blank canvas demo", () => {
     expect(sessionEntrySource).toContain("Account help");
     expect(sessionEntrySource).toContain("Forgot password?");
     expect(sessionEntrySource).toContain("Back to sign in");
-    expect(sessionEntrySource).toContain("Have an invite token?");
+    expect(sessionEntrySource).toContain("Join a game");
+    expect(sessionEntrySource).toContain("Start a campaign");
+    expect(sessionEntrySource).toContain("Invite link or code");
+    expect(sessionEntrySource).toContain("Existing account");
+    expect(sessionEntrySource).toContain("New account");
     expect(sessionEntrySource).toContain('aria-label="Invite MFA code or recovery code"');
-    expect(sessionEntrySource.match(/aria-label="Invite MFA code or recovery code"/g)).toHaveLength(2);
+    expect(sessionEntrySource.match(/\{renderInviteFields\(\)\}/g)).toHaveLength(2);
     expect(sessionEntrySource).not.toContain("Or try it without an account");
   });
 });

@@ -63,6 +63,12 @@ describe("browser UUIDs", () => {
     expect(begin()).toBe(first);
     append.completeAppendMutation("roll", first);
     expect(begin().idempotencyKey).not.toBe(first.idempotencyKey);
+    const invite = () => append.beginAppendMutation("accept", { password: "temporary" });
+    const original = invite();
+    const unrelated = begin();
+    append.discardAppendMutation("accept");
+    expect(invite().idempotencyKey).not.toBe(original.idempotencyKey);
+    expect(begin()).toBe(unrelated);
 
     post.mockRejectedValueOnce(new Error("response lost")).mockResolvedValue({});
     const send = () => tools.send({ action: "pause.request" });

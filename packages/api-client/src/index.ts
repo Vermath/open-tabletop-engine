@@ -369,6 +369,25 @@ export interface CampaignInvitePreviewResult {
   expectedUpdatedAt: string;
 }
 
+type InviteAccountCredentials = {
+  displayName?: string;
+  mfaCode?: string;
+  recoveryCode?: string;
+} & (
+  | { accountMode: "existing" | "new"; email: string; password: string; userId?: never }
+  /** Omit the mode for a signed-in session or the legacy combined flow. */
+  | { accountMode?: never; userId?: string; email?: string; password?: string }
+);
+
+export type InviteAcceptInput = {
+  token: string;
+  expectedUpdatedAt: string;
+} & (
+  | ({ expectedUserId?: never } & InviteAccountCredentials)
+  /** Bind acceptance to the reviewed session without sending login credentials. */
+  | ({ expectedUserId: string } & Partial<Record<keyof InviteAccountCredentials, never>>)
+);
+
 export interface CampaignWebhookDeliveryInfo {
   id: string;
   campaignId: string;
@@ -3230,6 +3249,7 @@ export class OpenTabletopClient {
         CampaignSession,
         | "title"
         | "agenda"
+        | "runSteps"
         | "notes"
         | "scheduledFor"
         | "sceneIds"
@@ -3254,6 +3274,7 @@ export class OpenTabletopClient {
         CampaignSession,
         | "title"
         | "agenda"
+        | "runSteps"
         | "notes"
         | "scheduledFor"
         | "sceneIds"
@@ -3341,14 +3362,7 @@ export class OpenTabletopClient {
   }
 
   async acceptInvite(
-    input: {
-      token: string;
-      userId?: string;
-      email?: string;
-      displayName?: string;
-      password?: string;
-      expectedUpdatedAt: string;
-    },
+    input: InviteAcceptInput,
     idempotencyKey: string,
   ): Promise<unknown> {
     return this.post(routes.acceptInvite, input, {

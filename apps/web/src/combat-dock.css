@@ -1,6 +1,9 @@
 /* The turn in hand: two rows under the map, so nobody leaves it to fight. */
 .map-play-surface:has(> .combat-dock) { grid-template-rows: minmax(0, 1fr) auto auto; }
-.map-play-surface:has(> .combat-dock[data-turn]) > .personal-hotbar[data-ready] { display: none; }
+/* The turn already offers rolls. Keep page selection and shortcuts available
+   even on an empty page when a different page has pins. */
+.map-play-surface:has(> .combat-dock[data-turn]) > .personal-hotbar:not([data-pinned]),
+.map-play-surface:has(> .combat-dock[data-turn]) > .personal-hotbar .action-bar .hotbar-pages { display: none; }
 /* Tools drawn over the map stay over the map. */
 .map-play-surface:has(> .combat-dock) > .scene-canvas-tools { grid-area: 1 / 1 / 2 / 2; bottom: 12px; }
 .combat-dock {
@@ -109,8 +112,9 @@
 @media (max-width: 900px) {
   .combat-dock { margin-top: 4px; border: 1px solid var(--glass-border); border-radius: var(--radius-m); background: var(--glass); }
   /* The map tools keep their row below. */
-  .combat-dock[data-turn] { margin-bottom: 60px; border: 1px solid var(--accent); }
-  .table-area:has(.combat-dock[data-turn]):has(.personal-hotbar[data-ready]) > .toolbar { left: 8px; visibility: visible; }
+  .combat-dock[data-turn] { border: 1px solid var(--accent); }
+  .map-play-surface:not(:has(> .personal-hotbar[data-pinned])) > .combat-dock[data-turn] { margin-bottom: 60px; }
+  .table-area:has(.combat-dock[data-turn]):has(.personal-hotbar:not([data-pinned])) > .toolbar { left: 8px; visibility: visible; }
   .combat-dock-who { gap: 6px; }
   .combat-dock-who .action-bar-actor, .combat-dock-note > button { min-height: 44px; }
   .combat-dock-end { padding-inline: 10px 6px; }

@@ -5,7 +5,7 @@ import { Check, ChevronLeft, ChevronRight, Eye, FileText, Plus, RotateCcw, UserX
 import { useEffect, useId, useLayoutEffect, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { apiDelete, apiPatch, apiPost, type CampaignMemberInfo, type Snapshot } from "./api.js";
 import { normalizeSceneGridSize, normalizeSceneSizeValue, sceneDimensionsFromCells, type SceneSizePreset } from "./scene-size.js";
-import { sceneDeleteConfirmationMatches } from "./scene-tabs.js";
+import { sceneCopyName, sceneDeleteConfirmationMatches } from "./scene-tabs.js";
 import { MapThumbnail } from "./animated-map.js";
 import { createPreparedSceneMap, newPreparedSceneMapPayload, reviewSceneMapPreparation, type useSceneMapPreparation } from "./scene-map-preparation.js";
 import { sceneMapConfigurationChanged, sceneMapConfigurationMetadata } from "./scene-background-calibration.js";
@@ -91,7 +91,7 @@ export function useSceneEditor(options: SceneEditorOptions) {
 
   useLayoutEffect(() => {
     if (!selectedScene || sceneEditDirty) return;
-    setSceneDuplicateName(`${selectedScene.name} Copy`);
+    setSceneDuplicateName(sceneCopyName(selectedScene.name));
     if (selectedScene.gridType === "gridless") onGridless();
   }, [sceneEditDirty, selectedScene?.id, selectedScene?.name, selectedScene?.gridType]);
 
@@ -220,8 +220,8 @@ export function useSceneEditor(options: SceneEditorOptions) {
     );
   }
 
-  async function duplicateSelectedScene() {
-    if (!selectedScene || sceneDuplicationBusy) return;
+  async function duplicateSelectedScene(copyName?: string) {
+    if (!selectedScene || sceneDuplicationBusy || !hasPermission("scene.create")) return;
     if (sceneEditDirty) {
       setStatus("Save or discard scene changes before duplicating this scene");
       return;
@@ -236,7 +236,7 @@ export function useSceneEditor(options: SceneEditorOptions) {
       sources: [{
         sceneId: sourceScene.id,
         expectedUpdatedAt: sourceScene.updatedAt,
-        name: sceneDuplicateName.trim() || `${sourceScene.name} Copy`,
+        name: sceneCopyName(sourceScene.name, copyName),
       }],
     };
     await runSceneDuplication(request,
@@ -245,7 +245,7 @@ export function useSceneEditor(options: SceneEditorOptions) {
         const scene = result.scenes[0];
         if (!scene) throw new Error("Scene duplication completed without returning the copied scene.");
         if (!library.selectCreatedScene({ ...scene, campaignUpdatedAt: result.campaign?.updatedAt })) return;
-        setSceneDuplicateName(`${scene.name} Copy`);
+        setSceneDuplicateName(sceneCopyName(scene.name));
         setStatus(`${scene.name} duplicated with its scene graph`);
         await refresh(campaignId, scene.id, { syncStatus: false });
       }
@@ -407,8 +407,8 @@ export function useSceneEditor(options: SceneEditorOptions) {
           </div>
           {hasPermission("scene.create") && (
             <div className="mini-form">
-              <input aria-label="Duplicate scene name" value={sceneDuplicateName} onChange={(event) => setSceneDuplicateName(event.target.value)} />
-              <button className="ghost-button wide" type="button" disabled={sceneEditDirty || sceneDuplicationBusy || !sceneDuplicateName.trim()} onClick={() => duplicateSelectedScene().catch((error) => reportError(error))}>
+              <input aria-label="Duplicate scene name" maxLength={160} value={sceneDuplicateName} onChange={(event) => setSceneDuplicateName(event.target.value)} />
+              <button className="ghost-button wide" type="button" disabled={sceneEditDirty || sceneDuplicationBusy || !sceneDuplicateName.trim()} onClick={() => duplicateSelectedScene(sceneDuplicateName).catch((error) => reportError(error))}>
                 <Plus size={16} /> Duplicate Scene
               </button>
             </div>
@@ -449,5 +449,5 @@ export function useSceneEditor(options: SceneEditorOptions) {
     );
   }
 
-  return { sceneEditDirty, clearSceneDeleteConfirm: () => setSceneDeleteConfirm(""), renderSceneEditor };
+  return { sceneEditDirty, activateSelectedScene, clearSceneDeleteConfirm: () => setSceneDeleteConfirm(""), renderSceneEditor, duplicateSelectedScene };
 }

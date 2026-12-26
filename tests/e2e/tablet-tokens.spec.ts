@@ -191,7 +191,7 @@ test("compact board actions dismiss, retain editor work through rotation and kee
   await expect(board).toBeVisible();
   await reachable(toggle);
   await expect(foreground).toBeHidden();
-  const slots = page.getByRole("button", { name: /^(Show hotbar slots|Act with .+)$/ });
+  const slots = page.getByRole("button", { name: /^(Show hotbar slots|Actions for .+)$/ });
   await reachable(slots);
   await reachable(page.locator(".tool-more > summary"));
   await capture(page, info, "short-board");

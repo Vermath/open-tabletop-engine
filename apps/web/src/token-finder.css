@@ -1,4 +1,37 @@
 .scene-canvas-tools > .token-finder-launch[data-compact="false"] { display: none; }
+.map-play-surface > .back-to-hero {
+  position: absolute;
+  grid-area: 1 / 1 / 2 / 2;
+  bottom: var(--space-3);
+  right: var(--space-3);
+  z-index: 4;
+  max-width: min(50%, 16rem);
+  min-height: 44px;
+  color: var(--accent-strong);
+  background: var(--glass);
+  border-color: var(--accent-border);
+  box-shadow: var(--shadow-1);
+}
+.back-to-hero > svg { flex: none; }
+.back-to-hero > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.map-play-surface:has([data-board-actions="open"], .vault-guide) > .back-to-hero { display: none; }
+@media (min-width: 1041px) {
+  /* The desktop zoom dock sits in this corner. */
+  .map-play-surface > .back-to-hero { bottom: 72px; }
+}
+@media (max-width: 900px) {
+  .scene-canvas-tools > .token-finder-launch[data-compact="false"] { display: inline-flex; }
+  .shell:not([data-table-focus="true"]) .map-play-surface:not(:has(> .personal-hotbar, > .combat-dock)) > .back-to-hero { bottom: 72px; }
+}
+@media (min-width: 480px) and (max-width: 900px) and (max-height: 520px) and (orientation: landscape) {
+  /* A session banner can leave room for only one row. Clear two 44px
+     tools and their gutters on the left, leaving the map centre free. */
+  .table-grid[data-short-phone] .map-play-surface > .back-to-hero {
+    right: auto;
+    left: 112px;
+    max-width: min(50% - 120px, 16rem);
+  }
+}
 .token-finder {
   width: min(28rem, calc(100vw - 24px));
   max-height: min(40rem, calc(100dvh - 24px));

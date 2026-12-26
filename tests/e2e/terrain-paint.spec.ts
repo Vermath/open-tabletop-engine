@@ -13,6 +13,45 @@ async function terrainPalette(page: Page) {
   return panel;
 }
 
+test("a GM can open terrain controls from Layers by keyboard without changing the scene", async ({ page, activeTestScene }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openBoard(page, activeTestScene, "gm");
+  const scenePath = "/api/v1/scenes/" + activeTestScene.id;
+  const writes: string[] = [];
+  page.on("request", request => {
+    if (new URL(request.url()).pathname.startsWith(scenePath) && !["GET", "HEAD", "OPTIONS"].includes(request.method())) writes.push(request.method());
+  });
+  const open = button(page, "Expand layer panel");
+  const terrain = page.locator("summary").filter({ hasText: "Terrain & cover" });
+  await expect(terrain).toHaveCount(0);
+  await open.focus();
+  await page.keyboard.press("Enter");
+  await expect(terrain).toBeVisible();
+  await expect(button(page, "Collapse layer panel")).toBeFocused();
+  for (let i = 0; i < 10 && !await terrain.evaluate(node => node === document.activeElement); i++) {
+    await page.keyboard.press("Tab");
+  }
+  await expect(terrain).toBeFocused();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
+  await expect(button(page, "Paint terrain")).toBeFocused();
+  await page.keyboard.press("Enter");
+  const close = button(page, "Close annotation settings");
+  await expect(close).toBeFocused();
+  await expect(page.getByRole("group", { name: "Difficult terrain" })).toBeVisible();
+  await expect(open).toHaveAttribute("aria-expanded", "false");
+  await page.keyboard.press("Tab");
+  await expect(button(page, "Save to map")).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(close).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(open).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(terrain).toBeVisible();
+  await expect(button(page, "Collapse layer panel")).toBeFocused();
+  expect(writes).toEqual([]);
+});
+
 test("a GM paints, measures, restyles and redraws difficult terrain without replacing other map edits", async ({ page, request, activeTestScene: scene }, info) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1450, height: 940 });

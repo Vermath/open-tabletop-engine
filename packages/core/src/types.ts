@@ -317,6 +317,7 @@ export type {
   EncounterMonsterPlacementResult,
   EncounterMonsterPlacementBatchResult,
   CampaignSessionStatus,
+  CampaignSessionStep,
   CampaignSession,
   Combat,
   CombatLegendaryActionPrompt,

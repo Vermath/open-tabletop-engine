@@ -3,6 +3,7 @@ import type { PartyRollChallenge, PartyRollChoice, PartyRollCreate, PartyRollReq
 export const partyRules = { any: "At least one", half: "At least half", all: "Everyone" };
 
 type Reviewed = NonNullable<PartyRollCreate["expectedRecipients"]>[number];
+type ReviewedPartyRoll = PartyRollCreate & { expectedRecipients: Reviewed[] };
 
 export interface PartyRollDraft {
   rollId: string;
@@ -18,13 +19,15 @@ export function emptyPartyRoll(rollId = "skill-perception"): PartyRollDraft {
   return { rollId, recipients: [], instruction: "", dc: "", rule: "half", audience: "gm_only", key: "" };
 }
 
-export function partyRollDraft(value: unknown): value is PartyRollDraft {
+export function partyRollDraft(value: unknown, plannedKey?: string): value is PartyRollDraft {
   if (!value || typeof value !== "object") return false;
   const draft = value as PartyRollDraft;
-  return typeof draft.key === "string" && /^[a-f0-9-]{36}$/.test(draft.key)
+  return typeof draft.key === "string" && (plannedKey ? draft.key === plannedKey : /^[a-f0-9-]{36}$/.test(draft.key))
     && typeof draft.rollId === "string" && draft.rollId.length <= 200
     && typeof draft.instruction === "string" && draft.instruction.length <= 180
-    && typeof draft.dc === "string" && draft.dc.length <= 8
+    // Ordinary drafts retain raw number input, including precision and
+    // unfinished exponents. Only submission requires an integer from 1 to 100.
+    && typeof draft.dc === "string" && draft.dc.length <= 256
     && (draft.rule === "any" || draft.rule === "half" || draft.rule === "all")
     && (draft.audience === "gm_only" || draft.audience === "recipients")
     && Array.isArray(draft.recipients) && draft.recipients.length <= 100
@@ -37,6 +40,29 @@ export function reviewedRecipient({ actorId, recipientVersion }: PartyRollChoice
   return { actorId, recipientVersion };
 }
 
+/** A retry uses the approved command, including its normalized difficulty. */
+export function partyRollRetryDraft(command: ReviewedPartyRoll, key: string): PartyRollDraft {
+  const { rollId, instruction, challenge, expectedRecipients } = command;
+  return {
+    ...emptyPartyRoll(rollId), key, recipients: expectedRecipients, instruction: instruction ?? "",
+    ...(challenge && { ...challenge, dc: String(challenge.dc) }),
+  };
+}
+
+/** Retry with the exact versions reviewed at submission, even if roster order
+ * has changed. The server checks these versions before creating a new request. */
+export function submittedPartyRoll(draft: PartyRollDraft): ReviewedPartyRoll | undefined {
+  const dc = Number(draft.dc);
+  if (!draft.rollId || !draft.recipients.length || (draft.dc && (!Number.isInteger(dc) || dc < 1 || dc > 100))) return;
+  const instruction = draft.instruction.trim();
+  return {
+    rollId: draft.rollId, actorIds: draft.recipients.map((row) => row.actorId),
+    expectedRecipients: draft.recipients.map(({ actorId, recipientVersion }) => ({ actorId, recipientVersion })),
+    ...(instruction && { instruction }),
+    ...(draft.dc && { challenge: { dc, rule: draft.rule, audience: draft.audience } }),
+  };
+}
+
 export function reviewPartyRoll(draft: PartyRollDraft, choices?: PartyRollChoice[]) {
   const checks = Array.from(new Map(choices?.flatMap((row) => row.rolls.map((check) => [check.id, check] as const))).values());
   const rollId = checks.some((check) => check.id === draft.rollId) ? draft.rollId : checks[0]?.id ?? "";
@@ -46,12 +72,8 @@ export function reviewPartyRoll(draft: PartyRollDraft, choices?: PartyRollChoice
   const stale = !!choices && (selected.length !== draft.recipients.length || (!!selected.length && draft.rollId !== rollId));
   const dc = Number(draft.dc);
   const difficultyValid = draft.dc === "" || (Number.isInteger(dc) && dc >= 1 && dc <= 100);
-  const instruction = draft.instruction.trim();
-  const command: PartyRollCreate | undefined = !stale && difficultyValid && selected.length && selected.length <= 100 ? {
-    rollId, actorIds: selected.map((row) => row.actorId), expectedRecipients: selected.map(reviewedRecipient),
-    ...(instruction && { instruction }),
-    ...(draft.dc && { challenge: { dc, rule: draft.rule, audience: draft.audience } }),
-  } : undefined;
+  const command = !stale && selected.length && selected.length <= 100
+    ? submittedPartyRoll({ ...draft, rollId, recipients: selected }) : undefined;
   return { rollId, checks, eligible, selected, stale, difficultyValid, command };
 }
 

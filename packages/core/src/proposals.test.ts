@@ -580,6 +580,7 @@ describe("proposal domain semantics", () => {
       campaignId,
       status: "completed" as const,
       title: "Linked session",
+      runSteps: [{ id: "hidden", kind: "note" as const, title: "Secret plans" }],
       number: 100,
       agenda: "",
       notes: "",
@@ -599,7 +600,13 @@ describe("proposal domain semantics", () => {
     const applied = applyProposal(state, proposal, "usr_demo_gm");
     expect(
       applied.campaignSessions.find((entry) => entry.id === session.id),
-    ).toMatchObject({ encounterIds: [], recapJournalId: undefined });
+    ).toMatchObject({ encounterIds: [], recapJournalId: undefined, runSteps: session.runSteps });
+    const saved = applied.proposals.find((entry) => entry.id === proposal.id)!;
+    expect(JSON.stringify(saved)).not.toContain("Secret plans");
+    expect(JSON.stringify(saved)).not.toContain("runSteps");
+    const changed = structuredClone(applied);
+    changed.campaignSessions.find((entry) => entry.id === session.id)!.updatedAt = "2100-01-01T00:00:00Z";
+    expect(() => revertProposal(changed, saved, "usr_demo_gm")).toThrow(/revert conflict/);
 
     const reverted = revertProposal(
       applied,
@@ -611,6 +618,7 @@ describe("proposal domain semantics", () => {
     ).toMatchObject({
       encounterIds: [encounter.id],
       recapJournalId: journal.id,
+      runSteps: session.runSteps,
     });
   });
 

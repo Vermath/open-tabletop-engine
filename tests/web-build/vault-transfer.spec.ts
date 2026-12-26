@@ -71,7 +71,7 @@ test("the anonymous adventure exports a playable campaign without touching a ser
   // A new GM must be able to use the download without creating a throwaway campaign.
   await page.getByRole("button", { name: "Exit", exact: true }).click();
   await expect(page.locator("html")).not.toHaveAttribute("data-text-size");
-  await page.getByRole("group", { name: "Account mode" }).getByRole("button", { name: "Register" }).click();
+  await page.getByRole("group", { name: "Account mode" }).getByRole("button", { name: "New account" }).click();
   await page.getByLabel("Register email").fill("vault-" + randomUUID() + "@example.test");
   await page.getByLabel("Register display name").fill("New GM");
   await page.getByLabel("Register password").fill(randomUUID());

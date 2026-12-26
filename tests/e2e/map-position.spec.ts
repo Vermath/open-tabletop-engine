@@ -1,6 +1,6 @@
 import { expect, type Locator } from "@playwright/test";
-import { openTable, test } from "./active-scene-fixture.js";
-import { expectEmberTable } from "./table-seats.js";
+import { openTable, placeSceneToken, test } from "./active-scene-fixture.js";
+import { expectEmberTable, tableApi } from "./table-seats.js";
 
 function centre(map: Locator) {
   return map.evaluate((element) => {
@@ -43,4 +43,48 @@ test("a player resumes a private zoom and pan after a reload without changing th
   await percentage.click();
   await expect.poll(async () => (await read())[0]?.zoom).toBe(1);
   expect(changes).toEqual([]);
+});
+
+test("switching the active scene in focus mode keeps private positions and return targets separate", async ({ page, request, activeTestScene }) => {
+  test.setTimeout(75_000);
+  const gm = { "x-user-id": "usr_demo_gm" };
+  const scenes = await request.get(tableApi + "/campaigns/camp_demo/scenes", { headers: gm });
+  await expect(scenes).toBeOK();
+  const other = (await scenes.json() as { id: string }[]).find(scene => scene.id !== activeTestScene.id)!;
+  async function activate(id: string) {
+    const url = tableApi + "/scenes/" + id;
+    const scene = await request.get(url, { headers: gm });
+    await expect(scene).toBeOK();
+    await expect(await request.patch(url, {
+      headers: { ...gm, "idempotency-key": crypto.randomUUID() },
+      data: { active: true, expectedUpdatedAt: (await scene.json()).updatedAt },
+    })).toBeOK();
+    await expect(page.locator(".scene-board")).toHaveAttribute("data-scene-id", id);
+  }
+  await placeSceneToken(request, activeTestScene.id, {
+    name: "Wayfarer", disposition: "friendly", ownerUserIds: ["usr_demo_player"], x: 680, y: 480,
+  });
+  const map = await openTable(page, activeTestScene.name, true);
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  for (let step = 0; step < 8; step++) await button("Zoom battle map in").click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const viewport = page.locator(".scene-viewport");
+  await expect.poll(() => viewport.evaluate(view => view.clientWidth)).toBeLessThan(390);
+  await viewport.evaluate(view => view.scrollTo(view.scrollWidth * .12, view.scrollHeight * .22));
+  const back = button("Back to Wayfarer");
+  await expect(back).toBeVisible();
+  const saved = await centre(map);
+  await button("Enter map focus mode").click();
+  await activate(other.id);
+  await expect(back).toHaveCount(0);
+  const exit = button("Exit map focus mode");
+  if (await exit.isVisible()) await exit.click();
+  await viewport.evaluate(view => view.scrollTo(view.scrollWidth, view.scrollHeight));
+  await activate(activeTestScene.id);
+  await expect(page.locator(".map-zoom-value")).toHaveText("300%");
+  await expect.poll(() => centre(map)).toEqual({ x: expect.closeTo(saved.x, 2), y: expect.closeTo(saved.y, 2) });
+  await expect(back).toBeVisible();
+  await back.click();
+  await expect(map.getByRole("button", { name: /token Wayfarer$/ })).toBeInViewport({ ratio: .99 });
+  await expect(back).toHaveCount(0);
 });

@@ -1,7 +1,8 @@
 import { useMedia } from "./use-media.js";
-import { BookOpen, MessageSquare } from "lucide-react";
+import { BookOpen, Maximize2, MessageSquare, Minimize2 } from "lucide-react";
 import { useEffect, useState, type CSSProperties } from "react";
 import type { InspectorTab } from "./workspace-navigation.js";
+import { t } from "./i18n.js";
 
 const minShare = 28;
 const maxShare = 65;
@@ -30,7 +31,7 @@ export function useLiveLayout(live: boolean, tab: InspectorTab) {
   const panelOnly = live && phone && fullPanel;
   useEffect(() => { if (!live || !phone) setFullPanel(false); }, [live, phone]);
   return {
-    canPin, docked, panelOnly, setFullPanel, share,
+    canPin, docked, phone, panelOnly, setFullPanel, share,
     togglePin() {
       remember("otte:chatPin", docked ? "no" : "yes");
       setPinned(!docked);
@@ -68,17 +69,32 @@ export function ChatSplitter({ share, resize }: { share: number; resize: (percen
   />;
 }
 
-export function PhonePanels({ focused, choose, short }: {
-  focused?: InspectorTab; choose(tab: "actors" | "chat", full: boolean): void; short: boolean;
+/** Put the size control beside the active panel. Keep the other destination
+ * one tap away, even when the map occupies the entire screen. */
+export function PhonePanelSize({ tab, full, toggle }: { tab: InspectorTab; full: boolean; toggle(): void }) {
+  const name = tab === "actors" ? t("Sheet") : tab === "chat" ? t("Chat") : t("Inspector");
+  const label = full ? t("Split view with {0}", name) : t("{0} · full screen", name);
+  const Icon = full ? Minimize2 : Maximize2;
+  return <button type="button" className="ghost-button phone-panel-size" aria-controls="workspace-inspector"
+    aria-label={label} aria-expanded={full} title={label} onClick={toggle}>
+    <Icon size={17} aria-hidden="true" />
+  </button>;
+}
+
+export function PhonePanels({ current, choose, short }: {
+  current?: InspectorTab; choose(tab: "actors" | "chat"): void; short: boolean;
 }) {
   return <>{(["actors", "chat"] as const).map((destination) => {
-    const selected = focused === destination;
-    const name = destination === "actors" ? "Sheet" : "Chat";
-    return <button type="button" key={destination} className="ghost-button phone-panel-link"
-      aria-label={selected && !short ? "Split view with " + name : name + " · full screen"}
-      aria-pressed={selected} onClick={() => choose(destination, short || !selected)}>
-      {destination === "actors" ? <BookOpen size={15} /> : <MessageSquare size={15} />}
-      {selected && !short ? "Split" : name}
+    if (!short && current === destination) return null;
+    const name = destination === "actors" ? t("Sheet") : t("Chat");
+    const label = t("{0} · full screen", name);
+    const Icon = short ? (destination === "actors" ? BookOpen : MessageSquare) : Maximize2;
+    return <button type="button" key={destination} className="ghost-button phone-panel-link" aria-controls="workspace-inspector"
+      aria-label={label} title={label} aria-pressed={short ? current === destination : undefined} onClick={() => {
+        choose(destination);
+        if (!short) requestAnimationFrame(() => document.getElementById("inspector-tab-" + destination)?.focus({ preventScroll: true }));
+      }}>
+      <Icon size={15} aria-hidden="true" />{name}
     </button>;
   })}</>;
 }

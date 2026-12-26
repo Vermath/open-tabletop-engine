@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { seedState } from "@open-tabletop/core";
 import type { CampaignMemberInfo } from "./api.js";
-import { mapPositionKey, openingVaultView, rememberMapPosition } from "./use-map-camera.js";
+import { mapPositionKey, openingVaultView, playerMapHero, rememberMapPosition } from "./use-map-camera.js";
 
 const scene = { id: "s", campaignId: "c", createdAt: "now", width: 1200, height: 800, backgroundAssetId: "map" };
 const seat = { id: "seat", userId: "player", user: { id: "player" }, campaignId: "c", active: true,
@@ -23,6 +23,25 @@ function setup(raw?: string, opening?: () => typeof original) {
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe("camera recovery", () => {
+  it("offers a way back only to a friendly, visible piece controlled by this seat", () => {
+    const seed = seedState();
+    const map = { ...seed.scenes[0]!, ...scene, active: true };
+    const player: CampaignMemberInfo = { ...seat, permissions: ["scene.read", "token.read"] };
+    const first = { ...seed.tokens[0]!, sceneId: map.id, ownerUserIds: [player.userId] };
+    const second = { ...first, id: "other" };
+    const stranger = { ...first, id: "foreign", ownerUserIds: ["someone"] };
+    const visible = [stranger, first, second];
+    expect(playerMapHero(map, player, visible, new Map(), second)).toBe(second);
+    expect(playerMapHero(map, player, visible, new Map(), stranger)).toBe(first);
+    expect(playerMapHero(map, player, [stranger], new Map(), second)).toBeUndefined();
+    expect(playerMapHero(map, player, [], new Map(), first)).toBeUndefined();
+    for (const change of [{ hidden: true }, { layer: "gm" as const }, { disposition: "hostile" as const }, { sceneId: "another" }]) {
+      expect(playerMapHero(map, player, [{ ...first, ...change }], new Map(), first)).toBeUndefined();
+    }
+    expect(playerMapHero({ ...map, active: false }, player, visible, new Map())).toBeUndefined();
+    expect(playerMapHero(map, seat, visible, new Map())).toBeUndefined();
+  });
+
   it("opens a phone on the visible, owned hero's approach to the gate", () => {
     const seed = seedState();
     const vault = { ...seed.scenes[0]!, ...scene, width: 2800, height: 2100, metadata: { demoPresentationVersion: 1 } };

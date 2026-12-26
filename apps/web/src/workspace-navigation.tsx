@@ -1,7 +1,7 @@
 import { shortLandscape, useMedia } from "./use-media.js";
 import type { Campaign, MapAsset, Scene } from "@open-tabletop/core";
-import { BookOpen, Boxes, Brain, ChevronDown, ChevronUp, Eye, FileText, Globe2, Map as MapIcon, MessageSquare, PanelRightClose, PanelRightOpen, PencilLine, Plus, ScrollText, Search, Shield, Swords, Timer, Trash2, Upload, Users } from "lucide-react";
-import { Fragment, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { BookOpen, Boxes, Brain, ChevronDown, ChevronUp, Copy, Eye, FileText, Globe2, Map as MapIcon, MessageSquare, PanelRightClose, PanelRightOpen, PencilLine, Plus, ScrollText, Search, Shield, Swords, Timer, Trash2, Upload, Users } from "lucide-react";
+import { Fragment, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { MapThumbnail } from "./animated-map.js";
 import { useBoardDisclosure } from "./board-actions.js";
 import { isMapBackground } from "./map-media.js";
@@ -253,6 +253,7 @@ interface WorkspaceInspectorTabsProps {
   tab: InspectorTab;
   chatUnreadCount: number;
   onSelectTab: (tab: InspectorTab) => void;
+  panelSize?: ReactNode;
 }
 
 const inspectorIcons = {
@@ -261,9 +262,10 @@ const inspectorIcons = {
 } satisfies Record<InspectorTab, typeof Users>;
 const inspectorMoreClassName = "ghost-button small inspector-tab-more";
 
-export function WorkspaceInspectorTabs({ inspectorTabs, tab, chatUnreadCount, onSelectTab }: WorkspaceInspectorTabsProps) {
+export function WorkspaceInspectorTabs({ inspectorTabs, tab, chatUnreadCount, onSelectTab, panelSize }: WorkspaceInspectorTabsProps) {
   const ordered = (Object.keys(inspectorPanelNames) as InspectorTab[]).filter((item) => inspectorTabs.includes(item));
   const row = useRef<HTMLDivElement>(null);
+  const sizeControl = useRef<HTMLDivElement>(null);
   const measurement = useRef<HTMLDivElement>(null);
   const [available, setAvailable] = useState<number | undefined>(undefined);
   const [widths, setWidths] = useState<Record<string, number>>({});
@@ -273,17 +275,18 @@ export function WorkspaceInspectorTabs({ inspectorTabs, tab, chatUnreadCount, on
   useLayoutEffect(() => {
     if (!row.current || !measurement.current) return;
     const measure = () => {
-      setAvailable(row.current?.clientWidth);
+      setAvailable((row.current?.clientWidth ?? 0) - (sizeControl.current ? sizeControl.current.offsetWidth + 4 : 0));
       setWidths(Object.fromEntries(Array.from(measurement.current?.querySelectorAll<HTMLElement>("[data-measure]") ?? []).map((element) => [element.dataset.measure!, element.getBoundingClientRect().width])));
     };
     const observer = new ResizeObserver(measure);
     observer.observe(row.current);
+    if (sizeControl.current) observer.observe(sizeControl.current);
     // The measuring strip is capped to the panel width. Its labels can still
     // grow or shrink when the user changes text size or a font finishes loading.
     measurement.current.querySelectorAll("[data-measure]").forEach(label => observer.observe(label));
     measure();
     return () => observer.disconnect();
-  }, [choicesKey, chatUnreadCount]);
+  }, [choicesKey, chatUnreadCount, Boolean(panelSize)]);
 
   const visibleIds = new Set(ordered);
   if (available !== undefined && ordered.every((item) => widths[item] !== undefined)) {
@@ -336,6 +339,7 @@ export function WorkspaceInspectorTabs({ inspectorTabs, tab, chatUnreadCount, on
           })}
         </ActionMenu>
       )}
+      {panelSize && <div ref={sizeControl}>{panelSize}</div>}
       <div className="inspector-tab-measure" aria-hidden="true" ref={measurement}>
         {ordered.map((item) => {
           const Icon = inspectorIcons[item];
@@ -357,11 +361,14 @@ interface WorkspaceHeadingProps {
   onlineCount: number;
   localDemo?: boolean;
   sceneActive?: boolean;
+  onViewAsPlayer?(): void;
+  onWorkOnCopy?(): void;
+  copyDisabled?: boolean;
 }
 
 export function WorkspaceHeading({
   campaignName, workspaceEyebrow, heading, realtimeUiState,
-  sessionPulseStatus, onlineParticipantLabel, onlineCount, sceneActive, localDemo
+  sessionPulseStatus, onlineParticipantLabel, onlineCount, sceneActive, localDemo, onViewAsPlayer, onWorkOnCopy, copyDisabled
 }: WorkspaceHeadingProps) {
   const sharedTitle = campaignName === heading;
   const campaign = <span aria-label={t("Current campaign")}>{campaignName ?? t("No campaign selected")}</span>;
@@ -376,12 +383,18 @@ export function WorkspaceHeading({
         <span aria-hidden="true" />
         {t("{0} · {1} online", sessionPulseStatus, formatNumber(onlineCount))}
       </div>}
-      {!localDemo && sceneActive !== undefined && (
-        <div className={sceneActive ? "scene-visibility-badge live" : "scene-visibility-badge draft"} role="status">
-          {sceneActive ? <Eye size={13} aria-hidden="true" /> : <PencilLine size={13} aria-hidden="true" />}
-          {sceneActive ? t("Live to players") : t("Draft preview")}
-        </div>
-      )}
+      {!localDemo && sceneActive !== undefined && (sceneActive ? <>
+        {onViewAsPlayer ? (
+          <button className="scene-visibility-badge live" type="button" aria-haspopup="dialog"
+            aria-label={t("Live to players · View as player")} title={t("View as player")} onClick={onViewAsPlayer}>
+            <Eye size={15} aria-hidden="true" /> {t("Live to players")}
+          </button>
+        ) : <div className="scene-visibility-badge live" role="status"><Eye size={13} aria-hidden="true" /> {t("Live to players")}</div>}
+        {onWorkOnCopy && <button type="button" className="ghost-button small work-on-copy" onClick={onWorkOnCopy} disabled={copyDisabled}
+          title={t("Create a draft and leave the live scene unchanged")}>
+          <Copy size={14} aria-hidden="true" /> {t("Work on a copy")}
+        </button>}
+      </> : <div className="scene-visibility-badge draft" role="status"><PencilLine size={13} aria-hidden="true" /> {t("Draft preview")}</div>)}
     </div>
   );
 }

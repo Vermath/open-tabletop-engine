@@ -2635,6 +2635,25 @@ export interface EncounterMonsterPlacementBatchResult {
 
 export type CampaignSessionStatus = "planned" | "live" | "completed";
 
+/** Private instructions for a session manager. A step is never an executable command. */
+export type CampaignSessionStep = {
+  id: ID;
+  title: string;
+  note?: string;
+  /** Separate text a GM can explicitly add to the session notes during play. */
+  recapNote?: string;
+} & (
+  | { kind: "note" | "rewards" | "recap" }
+  | { kind: "scene" | "encounter" | "handout"; targetId?: ID }
+  | {
+      kind: "roll";
+      rollId: string;
+      recipients?: PartyRollCreate["expectedRecipients"];
+      instruction?: string;
+      dc?: number;
+    }
+);
+
 export interface CampaignSession extends Timestamps {
   id: ID;
   campaignId: ID;
@@ -2642,6 +2661,7 @@ export interface CampaignSession extends Timestamps {
   title: string;
   number: number;
   agenda: string;
+  runSteps?: CampaignSessionStep[];
   notes: string;
   scheduledFor?: string;
   startedAt?: string;

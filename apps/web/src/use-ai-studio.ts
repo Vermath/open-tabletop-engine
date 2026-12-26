@@ -102,6 +102,7 @@ interface ArtResult { proposalId?: string; proposalStatus?: Proposal["status"]; 
 
 export interface AiStudioDraft {
   task: AiStudioTask;
+  recapTarget?: { id: string; title: string };
   encounter: string;
   difficulty: AiEncounterDifficulty;
   withParty: boolean;
@@ -402,8 +403,8 @@ export function useAiStudio(context: AiStudioContext) {
     });
   }
 
-  function recapSession() {
-    const write = once((request) => post<{ proposal: Proposal; memories?: Array<{ id: string }> }>(request, "session-recap", {}));
+  function recapSession(sessionId?: string) {
+    const write = once((request) => post<{ proposal: Proposal; memories?: Array<{ id: string }> }>(request, "session-recap", sessionId ? { sessionId } : {}));
     return start({
       task: "recap",
       title: t("Session recap"),

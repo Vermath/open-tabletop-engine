@@ -67,10 +67,9 @@ import { palettePinKey, type PaletteCommand } from "./command-palette.js";
 import { PaletteLaunch, usePaletteLaunch } from "./palette-launch.js";
 import { paletteDestinations } from "./palette-destinations.js";
 import { useSetupWizard } from "./setup-wizard-state.js";
-import { DesktopHost } from "./desktop-host.js";
 import { useDiceReveal } from "./use-dice-reveal.js";
 import { useTableOutbox } from "./use-table-outbox.js";
-import { type AgentProposalDecision, AgentProposalDecisions, aiResultsForReview, applyProposalChangesToSnapshot, proposalApplicationState, proposalChangesExternalLore, proposalReviewActionLabel, proposalReviewSteps, recordProposalDecision, setProposalHidden, visibleAiAgentProposals } from "./proposal-review.js";
+import { type AiDecision, AiDecisions, aiResultsForReview, applyProposalChangesToSnapshot, proposalApplicationState, proposalChangesExternalLore, proposalReviewActionLabel, proposalReviewSteps, recordMemoryDecision, recordProposalDecision, setProposalHidden, visibleAiAgentProposals } from "./proposal-review.js";
 import { realtimeConnectionIdentity, realtimeUiLabel } from "./realtime-connection.js";
 import { useLiveConnection } from "./use-live-connection.js";
 import { createSnapshotRequests } from "./snapshot-requests.js";
@@ -103,7 +102,7 @@ import { TextSizePreference } from "./text-size.js";
 import { saveScenePin } from "./scene-pin-client.js";
 import type { ActionMapPick } from "./action-map-target.js";
 import { useMedia } from "./use-media.js";
-import { ChatSplitter, PhonePanels, useLiveLayout } from "./live-layout.js";
+import { ChatSplitter, PhonePanels, PhonePanelSize, useLiveLayout } from "./live-layout.js";
 import { MemoizedChatRail as ChatRail } from "./chat-rail.js";
 import { campaignPeopleCount } from "./campaign-people-state.js";
 import { combatTurnCombatant } from "./combat-order.js";
@@ -118,9 +117,10 @@ import { canonicalSceneIdForWorldFilter, selectedSceneForWorldFilter, worldFilte
 import type { WorldAtlasWorld } from "./world-atlas-panel.js";
 import { handoutEventUpdate, handoutsForSeat, updateHandoutsForSeat, type HandoutLibraryUpdate } from "./handout-library-state.js";
 import { campaignSearchAnchorId, campaignSearchDestination, campaignSearchTypeHasRenderedAnchor, type CampaignSearchResult } from "./campaign-search-navigation.js";
-import { TacticalMapAids } from "./tactical-map-aids.js";
 import { fireReviewer } from "./line-of-fire/control.js";
 import {
+  LazyDesktopHost,
+  LazyTacticalMapAids,
   LazySceneDelegationPanel,
   LazyEncounterBuilderDialog as EncounterBuilderDialog,
   LazyCombatPanel as CombatPanel,
@@ -136,10 +136,12 @@ import {
 import { showRulebooks } from "./rulebooks-link.js";
 import { DeferredPanel, LazyActorPanel as ActorPanel, LazyAudioSoundboard, LazyAiPanel, LazyCampaignMemoryPanel, LazyCompatibilityPanel, LazyCompendiumPanel, LazyContentImportPanel, LazyControlledCreaturesPanel, LazyDndCharacterReviewPanel, LazyDndCustomContentPanel, LazySdkPanel } from "./deferred-panels.js";
 
+import type { SessionRun } from "./session-run.js";
+import { useLivePlan } from "./session-plan-draft.js";
 import type { PartyRollRequest } from "@open-tabletop/api-contracts";
 import { sessionCheckContext } from "./session-check-navigation.js";
 import { sessionReportAllowed } from "./session-report.js";
-import { usePlayerPreview } from "./player-preview.js";
+import { canPreviewPlayerScene, usePlayerPreview } from "./player-preview.js";
 import { LazyPlayerPreviewPanel as PlayerPreviewPanel, LazyCampaignSearchPanel as CampaignSearchPanel } from "./deferred-panels.js";
 import { beginSessionSwitch, sessionSwitchIsCurrent } from "./session-switch-guard.js";
 import { errorMessage, formatNumber, recordValue, stringArrayValue, titleCaseLabel } from "./sheet-format.js";
@@ -206,6 +208,7 @@ interface AiAgentPendingAuthRequest {
   prompt: string;
   requestMessages: AiAgentMessage[];
   selectedAssetId?: string;
+  approvalMode: AiAgentApprovalMode;
 }
 
 function aiAgentApprovalModeStorageKey(campaignId: string, userId: string | null): string {
@@ -369,9 +372,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     });
   };
   const [aiAgentPrompt, setAiAgentPrompt] = useState("");
-  const [aiAgentApprovalMode, setAiAgentApprovalModeState] = useState<AiAgentApprovalMode>(() => initialAiAgentApprovalMode(campaignId, currentUserId));
-  const approvalModeRef = useRef(aiAgentApprovalMode);
-  useLayoutEffect(() => { approvalModeRef.current = aiAgentApprovalMode; }, [aiAgentApprovalMode]);
+  const [storedAiAgentApprovalMode, setAiAgentApprovalModeState] = useState<AiAgentApprovalMode>(() => initialAiAgentApprovalMode(campaignId, currentUserId));
   const setAiAgentApprovalMode = (value: AiAgentApprovalMode) => {
     setAiAgentApprovalModeState(value);
     persistAiAgentApprovalMode(campaignId, currentUserId, value);
@@ -386,9 +387,12 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const [aiAgentCodexAuth, setAiAgentCodexAuth] = useState<CodexAuthStart | null>(null);
   const [aiAgentHiddenProposalIds, setAiAgentHiddenProposalIds] = useState<Set<string>>(() => new Set());
   const [decidingProposalIds, setDecidingProposalIds] = useState<ReadonlySet<string>>(() => new Set());
-  const [agentDecisions] = useState(() => new AgentProposalDecisions(setDecidingProposalIds));
+  const [proposalDecisions] = useState(() => new AiDecisions(setDecidingProposalIds));
+  const [decidingMemoryIds, setDecidingMemoryIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [memoryDecisions] = useState(() => new AiDecisions(setDecidingMemoryIds));
   const aiAgentAbortRef = useRef<AbortController | null>(null);
   const tableFocusToggleRef = useRef<HTMLButtonElement | null>(null);
+  const mapLayerToggleRef = useRef<HTMLButtonElement | null>(null);
   const tableFocusRestoreRef = useRef<HTMLElement | null>(null);
   const aiAgentToggleRef = useRef<HTMLButtonElement | null>(null);
   const workspaceModeButtonRefs = useRef<Partial<Record<WorkspaceMode, HTMLButtonElement | null>>>({});
@@ -427,6 +431,10 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const canManagePartyRolls = Boolean(currentMember && ["owner", "gm", "assistant_gm"].includes(currentMember.role) && currentMember.permissions.includes("combat.manage"));
   const playerPresentation = usePlayerPresentation(snapshot, campaignId, currentUserId, sessionTransportEpoch, realtimeConnectionKey);
   const hasPermission = (permission: PermissionName) => currentMember?.permissions.includes(permission) ?? false;
+  // A live role change suspends auto-approval without overwriting this member's preference.
+  const aiAgentApprovalMode = hasPermission("ai.applyChanges") ? storedAiAgentApprovalMode : "manual";
+  const approvalModeRef = useRef(aiAgentApprovalMode);
+  useLayoutEffect(() => { approvalModeRef.current = aiAgentApprovalMode; }, [aiAgentApprovalMode]);
   const requests = useWorkspaceRequests(realtimeSelectionRef, snapshotRef, refresh);
   const {
     workspaceRequestIsCurrent, currentWorkspaceRequestIdentity, workspaceIdentityIsCurrent,
@@ -452,11 +460,13 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     visibleScenes, selectedPrepScenes, selectedPrepSceneIds, togglePrepSceneSelection,
     resetSceneFilters, renderSceneFilters
   } = sceneLibrary;
-  const canPreviewPlayer = hasPermission("campaign.update") && hasPermission("actor.readPrivate") && (hasPermission("scene.update") || selectedScene?.permissions?.[currentUserId]?.includes("scene.update") === true);
+  const canPreviewPlayer = canPreviewPlayerScene(hasPermission, currentUserId, selectedScene);
   const playerPreview = usePlayerPreview({ campaignId, sceneId: selectedScene?.id, viewerId: currentUserId, canPreview: canPreviewPlayer, members: snapshot.members, revision: snapshot });
   const liveTable = snapshotReady && !blankCanvasDemoOpen && !playerPreview.open;
   const librarySeat = snapshotReady && !blankCanvasDemoOpen ? activeTableSeat(snapshot, campaignId, currentUserId, sessionTransportEpoch) : undefined;
   const deviceSeat = liveTable ? librarySeat : undefined;
+  const openPlayerPreview = librarySeat && !sceneSwitchTarget && selectedScene?.campaignId === campaignId
+    && selectedScene.active && canPreviewPlayer && playerPreview.players.length > 0 ? playerPreview.show : undefined;
   const chatCorrections = useMemo(createChatCorrections, [
     campaignId, currentUserId, sessionTransportEpoch, deviceSeat?.id, deviceSeat?.createdAt,
     deviceSeat?.role, deviceSeat?.updatedAt, deviceSeat?.permissions.join(","),
@@ -464,7 +474,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const campaignEditor = deviceSeat?.permissions.includes("campaign.update") ? deviceSeat : undefined;
   const handouts = useMemo(() => handoutsForSeat(snapshot, librarySeat), [snapshot.handouts, snapshot.actors, librarySeat]);
   const setHandouts = (update: HandoutLibraryUpdate) => setSnapshot((current) => updateHandoutsForSeat(current, librarySeat, sessionTransportEpoch, update));
-  const { sceneEditDirty, clearSceneDeleteConfirm, renderSceneEditor } = useSceneEditor({
+  const { sceneEditDirty, clearSceneDeleteConfirm, renderSceneEditor, duplicateSelectedScene, activateSelectedScene } = useSceneEditor({
     editingSeat: workspaceMode === "manage" && manageCategory === "scenes" ? deviceSeat : undefined,
     selectedScene, campaignId, sceneId, orderedScenes, accessibleScenes, snapshotRef, requests, refresh,
     library: sceneLibrary, blankCanvasDemoOpen, sceneMapPreparation, createDemoScene, hasPermission,
@@ -529,6 +539,13 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const activeCombat = snapshot.combats.find((combat) => combat.active);
   const campaignSessions = snapshot.campaignSessions ?? [];
   const liveCampaignSession = campaignSessions.find((session) => session.status === "live");
+  const livePlan = useLivePlan(librarySeat, liveCampaignSession, sessionTransportEpoch);
+  const [sessionRun, setSessionRun] = useState<SessionRun>();
+  const [deskFocus, setDeskFocus] = useState<{ sessionId: string }>();
+  useEffect(() => {
+    setSessionRun(undefined);
+    setDeskFocus(undefined);
+  }, [campaignId, currentUserId, sessionTransportEpoch, liveCampaignSession?.id]);
   const currentTurnCombatant = combatTurnCombatant(activeCombat, "current");
   const nextTurnCombatant = combatTurnCombatant(activeCombat, "next");
   const { audioSoundboardOpen, setAudioSoundboardOpen, playback, controls: soundboardControls } = useSoundboard({
@@ -1145,6 +1162,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     blockCampaignSetupNavigation, invalidateCampaignSetupProgress, resetCampaignSetupDraft,
     leaveCampaignSetup, renderCampaignSetup
   } = useCampaignSetup({
+    entryRequest: !entry.authRequired && !blankCanvasDemoOpen ? launch.setup : undefined, canManageCampaignSettings,
     campaignId, currentUserId, activeOrganizationId, snapshotReady, snapshot,
     setStatus, refresh, invalidateInFlightRefreshes, selectWorkspaceContext, resetWorkspaceNavigation,
     setManageCategory, setWorkspaceMode, showSetupInvite,
@@ -1739,6 +1757,11 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     entry.leaveLocalDemo();
   }
 
+  function hostVault() {
+    setStatelessDemoApiMode(false);
+    entry.leaveLocalDemo("ember-vault");
+  }
+
   async function submitLogout() {
     invalidateCampaignSetupProgress();
     cancelInviteAcceptance();
@@ -2181,7 +2204,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     aiSignIn, announce: setStatus, begin: beginWorkspaceBoundRequest, finish: finishWorkspaceBoundRequest, isCurrent: workspaceBoundRequestIsCurrent,
     reload: (id: string) => refresh(id, realtimeSelectionRef.current.sceneId, { syncStatus: false }),
   };
-  const aiStudio = useAiStudio({ ...aiWork, autoApprove: aiAgentApprovalMode === "auto" && hasPermission("ai.applyChanges"), snapshotRef, approveAndApply });
+  const aiStudio = useAiStudio({ ...aiWork, autoApprove: aiAgentApprovalMode === "auto", snapshotRef, approveAndApply });
   const aiResults = aiResultsForReview(snapshot, aiStudio.runs, automaticTurn?.threadId, decidingProposalIds);
   const characterArt = { ...aiWork, assets: snapshot.assets, canPaint: hasPermission("ai.proposeChanges") && hasPermission("ai.applyChanges") && hasPermission("token.update") };
 
@@ -2204,7 +2227,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     aiAgentLiveThreadIdRef.current = null;
     aiAgentPendingAssistantIdRef.current = null;
     setAiAgentCodexAuth(null);
-    agentDecisions.resetChat();
+    proposalDecisions.resetChat();
     setAiAgentHiddenProposalIds(new Set());
     setAiAgentMessages([]);
     persistAiAgentMessages(aiAgentHistoryKey, []);
@@ -2228,7 +2251,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     setAiAgentMessages((messages) => [...messages, userMessage]);
     setAiAgentPrompt("");
     try {
-      await submitAiAgentTurn({ prompt, requestMessages, selectedAssetId });
+      await submitAiAgentTurn({ prompt, requestMessages, selectedAssetId, approvalMode: aiAgentApprovalMode });
     } finally {
       if (attachedReferenceAssetId) clearAiAgentReferenceAsset();
     }
@@ -2318,18 +2341,21 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     }
   }
 
-  async function submitAiAgentTurn({ prompt, requestMessages, selectedAssetId }: AiAgentPendingAuthRequest, options: { authRetry?: boolean } = {}) {
+  async function submitAiAgentTurn(request: AiAgentPendingAuthRequest, options: { authRetry?: boolean } = {}) {
     if (blankCanvasDemoOpen) {
-      await submitBlankCanvasDemoAiAgentTurn({ prompt, requestMessages, selectedAssetId }, options);
+      await submitBlankCanvasDemoAiAgentTurn(request, options);
       return;
     }
     if (aiAgentBusyRef.current && !options.authRetry) return;
+    const { prompt, requestMessages, selectedAssetId } = request;
+    // A resumed turn requires both the original choice and current permission to auto-apply.
+    const approvalMode = request.approvalMode === "auto" && approvalModeRef.current === "auto" ? "auto" : "manual";
     const requestCampaignId = campaignId;
     const requestUserId = currentUserId;
     aiAgentBusyRef.current = true;
     setAiAgentBusy(true);
     setAiAgentStatus(options.authRetry ? t("Retrying agent request after sign-in") : t("Agent working"));
-    setAutomaticTurn(aiAgentApprovalMode === "auto" ? {} : undefined);
+    setAutomaticTurn(approvalMode === "auto" ? {} : undefined);
     setAiAgentCodexAuth(null);
     aiAgentLiveThreadIdRef.current = null;
     const pendingAssistantId = `agent-live-${Date.now()}`;
@@ -2354,14 +2380,14 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
         prompt,
         expectedUpdatedAt: requestCampaignUpdatedAt,
         surface: "agent_panel",
-        approvalMode: aiAgentApprovalMode,
+        approvalMode,
         selectedSceneId: selectedScene?.id,
         selectedAssetId: requestSelectedAssetId,
         selectedTokenIds,
         messages: aiAgentProviderMessages(requestMessages)
       }, { signal: abortController.signal, idempotencyKey: `ai-thread:${browserUuid()}` });
       if (!workspaceRequestIsCurrent(requestCampaignId, requestUserId)) return;
-      if (aiAgentApprovalMode === "auto") setAutomaticTurn({ threadId: result.thread.id });
+      if (approvalMode === "auto") setAutomaticTurn({ threadId: result.thread.id });
       const proposalIds = result.events.filter((event) => event.type === "proposal.created").map((event) => event.proposalId).filter((proposalId): proposalId is string => Boolean(proposalId));
       const appliedProposalIds = result.events.filter((event) => event.type === "proposal.applied").map((event) => event.proposalId).filter((proposalId): proposalId is string => Boolean(proposalId));
       const reasoning = reasoningTracesFromEvents(result.events);
@@ -2390,11 +2416,11 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
             ? `Agent drafted ${proposalIds.length} proposal${proposalIds.length === 1 ? "" : "s"}`
             : t("Agent ready")
       );
-      const refreshedSnapshot = await refresh(requestCampaignId, selectedScene?.id ?? "", { syncStatus: false });
+      const refreshedSnapshot = await refresh(requestCampaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
       if (!workspaceRequestIsCurrent(requestCampaignId, requestUserId)) return;
       const appliedProposalIdSet = new Set(appliedProposalIds);
       const pendingProposalIds = proposalIds.filter((proposalId) => !appliedProposalIdSet.has(proposalId));
-      if (aiAgentApprovalMode === "auto" && pendingProposalIds.length > 0) {
+      if (approvalMode === "auto" && approvalModeRef.current === "auto" && pendingProposalIds.length > 0) {
         await autoApplyAiAgentProposals(pendingProposalIds, refreshedSnapshot, { campaignId: requestCampaignId, userId: requestUserId, sourceId: result.thread.id });
       }
     } catch (error) {
@@ -2409,7 +2435,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       }
       const codexAuth = codexAuthPromptFromError(error);
       if (codexAuth) {
-        aiAgentPendingAuthRequestRef.current = { prompt, requestMessages, selectedAssetId: requestSelectedAssetId };
+        aiAgentPendingAuthRequestRef.current = { prompt, requestMessages, selectedAssetId: requestSelectedAssetId, approvalMode };
         setAiAgentCodexAuth(codexAuth);
         clearPendingAiAgentAssistantMessage();
         setAiAgentStatus(t("Waiting for ChatGPT sign-in"));
@@ -2467,24 +2493,23 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   }
 
   // The server has committed the decision. A failed refresh cannot undo it.
-  async function refreshProposalDecision(proposal: Proposal, message: string, targetSceneId: string, decision?: AgentProposalDecision) {
-    const canReport = () => decision ? decision.inChat() : workspaceRequestIsCurrent(proposal.campaignId, currentUserId);
+  async function refreshAiDecision(item: Proposal | AiMemoryFact, message: string, targetSceneId: string, decision?: AiDecision) {
+    const canReport = () => decision ? decision.canReport() : workspaceRequestIsCurrent(item.campaignId, currentUserId);
     if (canReport()) setStatus(message);
     try {
-      await refresh(proposal.campaignId, targetSceneId, { syncStatus: false });
+      await refresh(item.campaignId, targetSceneId, { syncStatus: false });
     } catch (error) {
       if (canReport()) setStatus(t("{0}; background refresh failed: {1}. Reload to reconcile the workspace.", message, errorMessage(error)));
     }
   }
 
-  async function approveAndApply(proposal: Proposal, decision?: AgentProposalDecision) {
+  async function approveAndApply(proposal: Proposal, decision?: AiDecision) {
     if (proposal.changesJson.some((change) => change.entity === "scene") && blockUnsavedSceneDraft("applying a scene proposal")) {
       throw new Error("Save or discard scene changes before applying a scene proposal");
     }
-    if (blankCanvasDemoOpen) return applyBlankCanvasDemoProposal(proposal);
+    if (blankCanvasDemoOpen) return applyBlankCanvasDemoProposal(proposal, Boolean(decision));
     const current = decision?.inWorkspace ?? (() => workspaceRequestIsCurrent(proposal.campaignId, currentUserId));
     if (!current()) return undefined;
-    const sceneIdToOpen = sceneIdToOpenAfterProposalApply(proposal);
     const steps = proposalReviewSteps(proposal);
     if (!steps.includes("apply")) throw new Error(`Proposal is ${proposal.status} and cannot be applied.`);
     let expectedUpdatedAt = proposal.updatedAt;
@@ -2508,22 +2533,24 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     if (receipt === "reverted" || receipt === "superseded") {
       const message = receipt === "reverted" ? t("Proposal changes reverted") : t("No work was repeated.");
       if (decision?.inChat()) setAiAgentStatus(message);
-      if (!decision) setStatus(message);
+      if (!decision || decision.origin === "studio") setStatus(message);
       return undefined;
     }
     setSnapshot((current) => applyProposalChangesToSnapshot(current, applied));
     if (proposalChangesExternalLore(applied)) setLoreReloadVersion((version) => version + 1);
-    const appliedSceneId = sceneIdToOpenAfterProposalApply(applied) ?? sceneIdToOpen;
+    // Only an explicit decision can open a scene. Automatic Studio and Agent
+    // work can finish while the GM is using a different map.
+    const appliedSceneId = decision && (sceneIdToOpenAfterProposalApply(applied) ?? sceneIdToOpenAfterProposalApply(proposal));
     if (appliedSceneId) {
       setSceneId(appliedSceneId);
-      await refreshProposalDecision(proposal, t("Proposal applied; opened scene"), appliedSceneId, decision);
+      await refreshAiDecision(proposal, t("Proposal applied; opened scene"), appliedSceneId, decision);
       return { applied, openedSceneId: appliedSceneId };
     }
-    await refreshProposalDecision(proposal, t("Proposal applied"), sceneId, decision);
+    await refreshAiDecision(proposal, t("Proposal applied"), realtimeSelectionRef.current.sceneId, decision);
     return { applied };
   }
 
-  function applyBlankCanvasDemoProposal(proposal: Proposal): { applied: Proposal; openedSceneId?: string } {
+  function applyBlankCanvasDemoProposal(proposal: Proposal, openScene: boolean): { applied: Proposal; openedSceneId?: string } {
     const timestamp = new Date().toISOString();
     const history: NonNullable<Proposal["history"]> = [...(proposal.history ?? [])];
     if (proposal.status === "pending") {
@@ -2554,7 +2581,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       updatedAt: timestamp
     };
     setSnapshot((current) => applyProposalChangesToSnapshot(current, applied));
-    const openedSceneId = sceneIdToOpenAfterProposalApply(applied);
+    const openedSceneId = openScene ? sceneIdToOpenAfterProposalApply(applied) : undefined;
     if (openedSceneId) setSceneId(openedSceneId);
     setStatus(openedSceneId ? t("Demo proposal applied; opened scene") : t("Demo proposal applied locally"));
     return openedSceneId ? { applied, openedSceneId } : { applied };
@@ -2580,7 +2607,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     let appliedCount = 0;
     let failedCount = 0;
     for (const proposal of proposalsToApply) {
-      if (!workspaceRequestIsCurrent(request.campaignId, request.userId)) return;
+      if (!workspaceRequestIsCurrent(request.campaignId, request.userId) || approvalModeRef.current !== "auto") return;
       hideAiAgentProposal(proposal.id);
       try {
         const result = await approveAndApply(proposal);
@@ -2612,16 +2639,22 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     setAiAgentMessages((messages) => [...messages, { id: `agent-auto-apply-${Date.now()}`, role: "system", content: message, createdAt: new Date().toISOString() }]);
   }
 
-  async function decideAiAgentProposal(proposal: Proposal, action: "apply" | "reject") {
+  function beginAiDecision(decisions: AiDecisions, item: Proposal | AiMemoryFact, origin: "agent" | "studio") {
     const request = beginWorkspaceBoundRequest();
-    const decision = agentDecisions.begin(proposal.id, () =>
-      request.campaignId === proposal.campaignId && request.userId === currentUserId
-      && workspaceBoundRequestIsCurrent(request) && sessionTransportEpoch === getSessionTransportEpoch());
+    const decision = decisions.begin(item.id, () =>
+      request.campaignId === item.campaignId && request.userId === currentUserId
+      && workspaceBoundRequestIsCurrent(request) && sessionTransportEpoch === getSessionTransportEpoch(), origin);
     if (!decision) {
       finishWorkspaceBoundRequest(request);
       return;
     }
-    setAiAgentStatus(action === "reject" ? t("Rejecting proposal")
+    return { ...decision, finish() { decision.finish(); finishWorkspaceBoundRequest(request); } };
+  }
+
+  async function decideProposal(proposal: Proposal, action: "apply" | "reject", origin: "agent" | "studio") {
+    const decision = beginAiDecision(proposalDecisions, proposal, origin);
+    if (!decision) return;
+    if (origin === "agent") setAiAgentStatus(action === "reject" ? t("Rejecting proposal")
       : proposal.status === "pending" ? t("Approving and applying proposal") : t("Applying proposal"));
     try {
       let message = "Proposal rejected";
@@ -2640,22 +2673,26 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       const missing = isProposalNotFoundError(error);
       if (missing) setSnapshot((current) => ({ ...current, proposals: current.proposals.filter((item) => item.id !== proposal.id) }));
       if (!isSessionAuthError(error)) refresh(proposal.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }).catch(() => undefined);
-      if (!decision.inChat()) return;
+      if (!decision.canReport()) return;
       const message = errorMessage(error);
       if (isSessionAuthError(error)) {
         requireInteractiveSignIn(`Sign in required. ${message}`);
-        setAiAgentStatus(t("Sign in required"));
+        if (origin === "agent") setAiAgentStatus(t("Sign in required"));
         return;
       }
-      setAiAgentStatus(missing ? t("Proposal no longer exists")
-        : action === "apply" ? t("Apply failed: {0}", message) : t("Reject failed: {0}", message));
+      const failure = missing ? t("Proposal no longer exists")
+        : action === "apply" ? t("Apply failed: {0}", message) : t("Reject failed: {0}", message);
+      if (origin === "studio") {
+        setStatus(failure);
+        return failure;
+      }
+      setAiAgentStatus(failure);
       setAiAgentMessages((messages) => [...messages, {
         id: `agent-${action}-${missing ? "missing" : "error"}-${Date.now()}`, role: "system",
         content: missing ? `Proposal ${proposal.id} no longer exists.` : message, createdAt: new Date().toISOString()
       }]);
     } finally {
       decision.finish();
-      finishWorkspaceBoundRequest(request);
     }
   }
 
@@ -2667,7 +2704,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     setAiAgentHiddenProposalIds((proposalIds) => setProposalHidden(proposalIds, proposalId, false));
   }
 
-  async function rejectProposalReview(proposal: Proposal, decision?: AgentProposalDecision) {
+  async function rejectProposalReview(proposal: Proposal, decision?: AiDecision) {
     if (blankCanvasDemoOpen) {
       const timestamp = new Date().toISOString();
       const history: NonNullable<Proposal["history"]> = [
@@ -2700,7 +2737,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     });
     if (!current()) return;
     setSnapshot((snapshot) => recordProposalDecision(snapshot, rejected));
-    await refreshProposalDecision(proposal, t("Proposal rejected"), sceneId, decision);
+    await refreshAiDecision(proposal, t("Proposal rejected"), sceneId, decision);
   }
 
   async function revertProposalReview(proposal: Proposal) {
@@ -2737,17 +2774,36 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     }
   }
 
-  async function approveMemory(fact: AiMemoryFact) {
-    const payload = { expectedUpdatedAt: fact.updatedAt };
-    await apiPost(`/api/v1/ai/memory/${fact.id}/approve`, payload, { idempotencyKey: sharedMutationIdempotencyKey(`ai-memory:approve:${fact.id}`, fact.updatedAt, payload) });
-    setStatus(t("Memory approved"));
-    await refresh();
+  function beginMemoryDecision(fact: AiMemoryFact) {
+    if (hasPermission("ai.applyChanges")) return beginAiDecision(memoryDecisions, fact, "studio");
   }
 
-  async function deleteMemory(fact: AiMemoryFact) {
-    await apiDelete(`/api/v1/ai/memory/${fact.id}?expectedUpdatedAt=${encodeURIComponent(fact.updatedAt)}`, { idempotencyKey: sharedMutationIdempotencyKey(`ai-memory:delete:${fact.id}`, fact.updatedAt, {}) });
-    setStatus(t("Memory deleted"));
-    await refresh();
+  async function decideMemory(fact: AiMemoryFact, action: "approve" | "delete") {
+    const decision = beginMemoryDecision(fact);
+    if (!decision) return;
+    try {
+      const payload = { expectedUpdatedAt: fact.updatedAt };
+      const options = { idempotencyKey: sharedMutationIdempotencyKey(`ai-memory:${action}:${fact.id}`, fact.updatedAt, action === "approve" ? payload : {}) };
+      const saved = action === "approve"
+        ? await apiPost<AiMemoryFact>(`/api/v1/ai/memory/${fact.id}/approve`, payload, options)
+        : await apiDelete<AiMemoryFact>(`/api/v1/ai/memory/${fact.id}?expectedUpdatedAt=${encodeURIComponent(fact.updatedAt)}`, options);
+      if (!decision.inWorkspace()) return;
+      invalidateInFlightRefreshes();
+      setSnapshot((current) => ({ ...current, memory: recordMemoryDecision(current.memory, fact, action === "approve" ? saved : null) }));
+      await refreshAiDecision(fact, action === "approve" ? t("Memory approved") : t("Memory deleted"), realtimeSelectionRef.current.sceneId, decision);
+    } catch (error) {
+      if (!decision.inWorkspace()) return;
+      if (isSessionAuthError(error)) {
+        requireInteractiveSignIn(`Sign in required. ${errorMessage(error)}`);
+        return;
+      }
+      const failure = action === "approve" ? t("Could not approve this memory: {0}", errorMessage(error)) : t("Could not delete this memory: {0}", errorMessage(error));
+      setStatus(failure);
+      refresh(fact.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }).catch(() => undefined);
+      return failure;
+    } finally {
+      decision.finish();
+    }
   }
 
   function updateCampaignSessions(nextSessions: CampaignSessionInfo[]) {
@@ -3000,16 +3056,24 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     if (workspaceMode === "prep" || shortPhone) showScene();
     return true;
   };
-  function openSavedEncounter(id: string) {
+  function openSavedEncounter(id: string, stayLive = false) {
     const encounter = snapshot.encounters.find((entry) => entry.id === id && entry.campaignId === selectedCampaign?.id);
     if (!encounter) {
       setStatus(t("This encounter is no longer available. Refresh the campaign and choose a current encounter."));
       return;
     }
     setCampaignSearchFocus({ type: "encounter", title: encounter.name, target: { type: "encounter", id, systemId: encounter.systemId, sourceKind: "campaign" } });
-    if (canUsePrepWorkspace) setWorkspaceMode("prep");
+    if (!stayLive && canUsePrepWorkspace) setWorkspaceMode("prep");
     setEncounterBuilderOpen(true);
     setStatus(t("Opening {0} in Encounter Builder", encounter.name));
+  }
+
+  function runSession(run: SessionRun) {
+    if (!selectWorkspaceMode("live")) return;
+    liveLayout.setFullPanel(false);
+    if (liveLayout.phone) setInspectorOpen(false);
+    showScene();
+    setSessionRun(run);
   }
 
   const openCampaignSearchResult = (result: CampaignSearchResult) => {
@@ -3118,7 +3182,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       macros: macroDesk.palette, formulas: savedDiceFormulas, rollAudience,
       destinations: paletteDestinations({
         mode: workspaceMode, seat: deviceSeat, snapshot, actor: selectedActor, token: selectedToken, scene: sceneSwitchTarget ? undefined : selectedScene, map: selectedMapAsset,
-        prep: canUsePrepWorkspace, editing: sceneEditDirty, canPreview: canPreviewPlayer, canManagePartyRolls, openSetupWizard: openSetup,
+        prep: canUsePrepWorkspace, editing: sceneEditDirty, canPreview: canPreviewPlayer, canManagePartyRolls, openSetupWizard: openSetup, openPlayerPreview,
         open(target, { mode, tab }) {
           if (workspaceMode !== mode && !selectWorkspaceMode(mode)) return;
           if (mode === "manage" && !selectManageCategory("account")) return;
@@ -3176,11 +3240,15 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const showTableWorkspace = workspaceMode === "live" || workspaceMode === "prep";
   const contentWorkspace = workspaceMode === "prep" && ["sessions", "worlds", "handouts", "journal", "memory", "search", "compendium", "plugins"].includes(tab);
   const phonePanel = liveLayout.panelOnly && workspaceModeOptions.length === 2 && inspectorVisible;
+  const splitPhone = liveLayout.phone && !shortPhone && workspaceMode === "live" && workspaceModeOptions.length === 2 && inspectorVisible;
   const sceneWorkspaceHidden = showTableWorkspace && ((contentWorkspace && !prepScenePreview) || shortPhone || phonePanel) && inspectorVisible;
   // The banner gives its room to the map, so it stays put wherever the map isn't showing.
   const bannerMinimized = bannerHidden && workspaceMode === "live" && showTableWorkspace && !sceneWorkspaceHidden;
   const showSceneTabs = workspaceMode !== "manage" && (workspaceMode !== "ai" || accessibleScenes.length > 1) && !sceneWorkspaceHidden && !(playingVault && accessibleScenes.length === 1);
   const showScenePrepControls = workspaceMode === "prep" && !sceneWorkspaceHidden;
+  const canWorkOnCopy = showScenePrepControls && librarySeat && !sceneSwitchTarget && selectedScene?.campaignId === campaignId
+    && selectedScene.active && canUpdateScenes && hasPermission("scene.create")
+    && (hasPermission("scene.read") || selectedScene.permissions?.[currentUserId]?.includes("scene.read"));
   const canJumpToMap = showTableWorkspace && !sceneWorkspaceHidden && Boolean(selectedScene);
   const selectionStatus = selectedTokens.length > 1 && <MapSelectionStatus selectedCount={selectedTokens.length} onClear={clearTokenSelection} />;
   const inspectorTabId = "inspector-tab-" + tab;
@@ -3249,15 +3317,16 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       retryAiToolCall={retryAiToolCall}
       proposals={aiResults.proposals}
       records={snapshot}
+      accessibleScenes={accessibleScenes}
       memory={aiResults.memory}
       aiThreads={snapshot.aiThreads}
       aiUsage={snapshot.aiUsage}
       aiToolCalls={snapshot.aiToolCalls}
-      approveAndApply={approveAndApply}
-      rejectProposal={rejectProposalReview}
+      decideResult={(proposal, action) => decideProposal(proposal, action, "studio")}
+      savingResult={snapshot.proposals.some((proposal) => decidingProposalIds.has(proposal.id) && (proposal.status === "pending" || proposal.status === "approved"))}
       revertProposal={revertProposalReview}
-      approveMemory={approveMemory}
-      deleteMemory={deleteMemory}
+      decideMemory={decideMemory}
+      decidingMemoryIds={decidingMemoryIds}
       can={{
         encounter: (["ai.proposeChanges", "combat.manage", "scene.create", "actor.create", "token.create"] as const).every(hasPermission),
         map: (["ai.proposeChanges", "scene.create", "scene.update"] as const).every(hasPermission),
@@ -3363,15 +3432,17 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
             </button>
           ))}
           {workspaceMode === "live" && workspaceModeOptions.length === 2 && (
-            <PhonePanels focused={(shortPhone || phonePanel) && inspectorVisible ? tab : undefined} short={shortPhone}
-              choose={(next, full) => { liveLayout.setFullPanel(full); selectInspectorTab(next); }} />
+            <PhonePanels current={inspectorVisible ? tab : undefined} short={shortPhone}
+              choose={(next) => { liveLayout.setFullPanel(true); selectInspectorTab(next); }} />
           )}
         </div>
         <div className="rail-utilities-heading" aria-hidden="true">{t("Utilities")}</div>
         {!blankCanvasDemoOpen && <RailUtilityButton label={canUpdateScenes ? t("Soundboard") : t("Table audio")} compact="Audio" icon={<Music size={16} />} open={audioSoundboardOpen}
           title={playback.muted ? t("Audio muted on this device") : undefined} onClick={() => setAudioSoundboardOpen((open) => !open)} />}
         <RailTools quickActions={quickActions}>
-          {window.otteDesktop && <DesktopHost desktop={window.otteDesktop} inviteToken={inviteToken} onStatus={setStatus} onError={reportError} />}
+          {window.otteDesktop && <DeferredPanel label={t("desktop host")} compact>
+            <LazyDesktopHost desktop={window.otteDesktop} inviteToken={inviteToken} onStatus={setStatus} onError={reportError} />
+          </DeferredPanel>}
           {canUseAiAgent && (
             <button ref={aiAgentToggleRef} className={aiAgentOpen ? "ai-agent-toggle active" : "ai-agent-toggle"} type="button" onClick={() => aiAgentOpen ? closeAiAgent() : openAiAgent()} aria-label={t("AI Agent")} title={t("AI Agent")} aria-expanded={aiAgentOpen}>
               <Bot size={16} />
@@ -3466,6 +3537,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
             {activeManageCategory === "account" && (
               <div className="manage-card-grid">
                 {accountOpen && demoSessionPicker}
+                {accountOpen && !blankCanvasDemoOpen && !canManagePeople && renderJoinDrawer(reportError, personalNotes.temporaryNotebook)}
                 {profileUser && <DeferredPanel label={t("preferences")}><ProfilePreferences key={profileUser.id} user={profileUser} sync={syncPreferences} localDemo={blankCanvasDemoOpen} onSave={saveProfilePreferences} /></DeferredPanel>}
                 {profileUser && !blankCanvasDemoOpen && <PushNotifications key={"push:" + profileUser.id} push={pushDevice} />}
                 {deviceSeat && <DeferredPanel label={t("device storage")}>
@@ -3494,7 +3566,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                 {renderCampaignPeople({ selectedCampaign, hasPermission })}
                 {currentMember && ["owner", "gm", "assistant_gm"].includes(currentMember.role) && hasPermission("actor.update") && hasPermission("token.update") && <CharacterClaimPanel key={campaignId + currentUserId} campaignId={campaignId} managing snapshot={snapshot} onChoose={(option, key) => chooseCharacter(option, key, true)} />}
                 {characterTransferPanel}
-                {renderJoinDrawer(reportError, personalNotes.temporaryNotebook)}
+                {workspaceMode === "manage" && renderJoinDrawer(reportError, personalNotes.temporaryNotebook)}
               </div>
             )}
             {activeManageCategory === "scenes" && (
@@ -3549,7 +3621,10 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
             onlineParticipantLabel={onlineParticipantLabel}
             onlineCount={snapshot.presences.length}
             localDemo={blankCanvasDemoOpen}
-            sceneActive={canManageScenes && selectedScene && showTableWorkspace && !sceneWorkspaceHidden ? selectedScene.active : undefined}
+            sceneActive={(canManageScenes || openPlayerPreview) && selectedScene && showTableWorkspace && !sceneWorkspaceHidden ? selectedScene.active : undefined}
+            onViewAsPlayer={openPlayerPreview}
+            onWorkOnCopy={canWorkOnCopy ? () => void duplicateSelectedScene().catch(reportError) : undefined}
+            copyDisabled={sceneEditDirty || sceneLibrary.sceneDuplicationBusy || playerPreview.open}
           />
           {workspaceMode === "live" && liveMember && <LiveTableActions
             onReviewCombat={reviewCombat}
@@ -3657,22 +3732,45 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
           </form>}
         </header>
 
-        {liveCampaignSession && workspaceMode !== "manage" && (
-          <DeferredPanel label={t("live session")}>
+        {liveCampaignSession && workspaceMode !== "manage" && !playerPreview.open && !tableFocusMode && (
+          <div className="session-strip"><DeferredPanel label={t("live session")}>
             <LiveSessionBanner
               session={liveCampaignSession}
+              livePlan={livePlan}
               sceneName={activeScene?.name}
               canComplete={hasPermission("campaign.update")}
-              onOpen={() => { setWorkspaceMode("prep"); selectInspectorTab("sessions"); }}
+              canOpen={canUsePrepWorkspace}
+              tools={deviceSeat && hasPermission("campaign.update") && workspaceMode === "live" ? {
+                member: deviceSeat, snapshot, handouts, run: sessionRun, scenes: accessibleScenes, sceneId: selectedScene?.id,
+                canRequestRoll: canManagePartyRolls, dnd: activeSystemId === "dnd-5e-srd",
+                onRun: runSession, onChange: setSessionRun,
+                onScene: (id) => { if (selectScene(id, "all")) showScene(); },
+                onActivate: !sceneSwitchTarget && !sceneEditDirty && hasPermission("scene.update") && hasPermission("scene.activate") ? activateSelectedScene : undefined,
+                onEncounter: (id) => openSavedEncounter(id, true),
+                onCombat: () => selectInspectorTab("combat"), onCharacters: () => selectInspectorTab("actors"), onShowActor: selectActor,
+                onHandout: (id) => { if (selectWorkspaceMode("prep")) { selectHandout(id); selectInspectorTab("handouts"); } },
+                onRefresh: async () => { if (loreIsCurrent()) await refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }); },
+                onCreateRecap: sessionReportAllowed(hasPermission) ? createJournal : undefined,
+                onStudio: canUseAiStudioWorkspace && hasPermission("ai.proposeChanges") ? (task) => {
+                  if (selectWorkspaceMode("ai")) aiStudio.editDraft({ task, recapTarget: task === "recap" ? { id: liveCampaignSession.id, title: liveCampaignSession.title } : undefined });
+                } : undefined,
+              } : undefined}
+              onOpen={() => {
+                if (!selectWorkspaceMode("prep")) return;
+                setDeskFocus({ sessionId: liveCampaignSession.id });
+                setPrepScenePreview(false);
+                selectInspectorTab("sessions");
+              }}
               onComplete={() => completeLiveCampaignSession(liveCampaignSession).catch((error) => setStatus(t("Session completion failed: {0}", errorMessage(error))))}
             />
-          </DeferredPanel>
+          </DeferredPanel></div>
         )}
 
         {playerPreview.open && <DeferredPanel label={t("player preview")}><PlayerPreviewPanel preview={playerPreview} members={snapshot.members} /></DeferredPanel>}
 
         {showTableWorkspace ? (
-        <div className={`table-grid workspace-${workspaceMode}`} data-phone-panel={phonePanel || undefined} data-short-phone={shortPhone ? "true" : undefined} data-content-workspace={contentWorkspace ? "true" : undefined} data-scene-preview={contentWorkspace && prepScenePreview ? "true" : undefined} data-inspector-open={inspectorVisible ? "true" : "false"} {...inspectorWidth.layoutProps}>
+        <div className={`table-grid workspace-${workspaceMode}`} data-phone-panel={phonePanel || undefined}
+          data-phone-sheet={(splitPhone && !phonePanel && tab === "actors") || undefined} data-short-phone={shortPhone ? "true" : undefined} data-content-workspace={contentWorkspace ? "true" : undefined} data-scene-preview={contentWorkspace && prepScenePreview ? "true" : undefined} data-inspector-open={inspectorVisible ? "true" : "false"} {...inspectorWidth.layoutProps}>
           <section id="scene-workspace" className={`table-area scene-workspace ${canvasAssetDragging ? "canvas-asset-dragging" : ""}`} hidden={sceneWorkspaceHidden}>
             {showCharacterChoices && (
               <CharacterClaimPanel key={campaignId + currentUserId} campaignId={campaignId} snapshot={snapshot} onChoose={(option, key) => chooseCharacter(option, key, false)} onPlan={!planLauncher?.gm ? planLauncher?.open : undefined} />
@@ -3738,6 +3836,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
               )}
               {adventure && (
                 <VaultGuide adventure={adventure} snapshot={snapshot} select={selectSingleToken} roll={rollDice} move={persistSceneCanvasTokenMove}
+                  runWithFriends={entry.canHost ? hostVault : undefined}
                   openDoor={toggleScenePortal} reset={entry.restartVault} showLog={() => selectInspectorTab("chat")} reportError={reportError} />
               )}
               {workspaceMode === "live" && !sceneWorkspaceHidden && !playerPreview.open && !blankCanvasDemoOpen && activeCombat && selectedScene?.campaignId === campaignId && currentMember?.campaignId === campaignId &&
@@ -3792,7 +3891,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                 <kbd aria-hidden="true">F</kbd>
               </button>
               {(!compactMap || !layersShown) && selectionStatus}
-              <button className="ghost-button map-layer-dock-toggle" type="button" aria-expanded={layersShown} aria-label={layersShown ? t("Collapse layer panel") : t("Expand layer panel")} onClick={toggleMapDock}>
+              <button ref={mapLayerToggleRef} className="ghost-button map-layer-dock-toggle" type="button" aria-expanded={layersShown} aria-label={layersShown ? t("Collapse layer panel") : t("Expand layer panel")} onClick={toggleMapDock}>
                 <Layers size={15} />
                 <span>{t("Layers")}</span>
                 {layersShown ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
@@ -3801,11 +3900,13 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                 {compactMap && selectionStatus}
                 <LiveMapLayerStack visionStore={visionStore} vision={snapshot.vision} userId={currentUserId} scene={selectedScene} tokens={snapshot.tokens} activeTokenLayer={activeTokenLayer} visibleAnnotationLayers={visibleAnnotationLayers} onSelectTokenLayer={selectTokenLayer} onToggleAnnotationLayer={setAnnotationLayerVisible}
                   showGeometry={geometry.shown} onToggleGeometry={geometry.toggle} onEditGeometry={geometry.open} />
-                {selectedScene && <TacticalMapAids key={`tactical:${selectedScene.id}`} scene={selectedScene} tokens={snapshot.tokens}
-                  reviewer={reviewer} selected={selectedToken?.id}
-                  canManage={hasPermission("scene.update")} canMoveTokens={hasPermission("token.move")} local={blankCanvasDemoOpen}
-                  onPaintTerrain={() => { toggleMapDock(); openTerrain(); }} combat={activeCombat} onSceneChange={applySceneToSnapshot}
-                  onTokenChange={(token) => applyTokensToSnapshot([token])} onStatus={setStatus} />}
+                {selectedScene && <DeferredPanel label={t("Map tools")} compact>
+                  <LazyTacticalMapAids key={`tactical:${selectedScene.id}`} scene={selectedScene} tokens={snapshot.tokens}
+                    reviewer={reviewer} selected={selectedToken?.id}
+                    canManage={hasPermission("scene.update")} canMoveTokens={hasPermission("token.move")} local={blankCanvasDemoOpen}
+                    onPaintTerrain={() => { toggleMapDock(); openTerrain(mapLayerToggleRef.current); }} combat={activeCombat} onSceneChange={applySceneToSnapshot}
+                    onTokenChange={(token) => applyTokensToSnapshot([token])} onStatus={setStatus} />
+                </DeferredPanel>}
               </div>}
             </div>
             {hasPermission("token.reveal") && renderFogPanel()}
@@ -3823,7 +3924,8 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
           {inspectorVisible && <InspectorResizeHandle inspectorId="workspace-inspector" onResize={inspectorWidth.setWidth} />}
           <aside id="workspace-inspector" className="inspector" aria-label={t("Inspector")} hidden={!inspectorVisible} inert={Boolean(actionPick)} {...liveLayout.inspectorProps}>
             {canJumpToMap && inspectorVisible && <TableSkipLink targetId="table-battle-map">{t("Back to map")}</TableSkipLink>}
-            <WorkspaceInspectorTabs inspectorTabs={liveLayout.docked ? inspectorTabs.filter((item) => item !== "chat") : inspectorTabs} tab={tab} chatUnreadCount={chatUnreadCount} onSelectTab={selectInspectorTab} />
+            <WorkspaceInspectorTabs inspectorTabs={liveLayout.docked ? inspectorTabs.filter((item) => item !== "chat") : inspectorTabs} tab={tab} chatUnreadCount={chatUnreadCount} onSelectTab={selectInspectorTab}
+              panelSize={splitPhone && <PhonePanelSize tab={tab} full={phonePanel} toggle={() => liveLayout.setFullPanel(!phonePanel)} />} />
             <InspectorPanelContent key={`${campaignId}:${currentUserId}:${sessionTransportEpoch}`} tab={tab}>
             <DeferredPanel label={t("{0} panel", tab)}>
             {tab === "actors" && <ActorPanel {...lampTools.props} onCharacterChange={refreshTable} onShowCharacter={selectActor}
@@ -3929,7 +4031,8 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                 )}
               </>
             )}
-            {tab === "sessions" && <SessionDeskPanel tableCheck={sessionCheckContext({ snapshot, campaignId, currentUserId, blankCanvasDemoOpen, hasPermission, selectWorkspaceMode, selectManageCategory, selectScene, selectInspectorTab, selectActor, selectTokenLayer, selectSingleToken, setAssetSearch: tableAssets.library.setAssetSearch })} recapSource={snapshot} onCreateRecap={createJournal} tools={snapshot.tableTools} onToolsUpdate={applyTableTools} members={snapshot.members} key={`sessions:${campaignId}:${currentUserId}`} campaignId={campaignId} currentUserId={currentUserId} sessions={campaignSessions} scenes={accessibleScenes} encounters={snapshot.encounters} canManage={hasPermission("campaign.update")} canStart={hasPermission("scene.activate")} canCreateReport={sessionReportAllowed(hasPermission)} onSessionsChange={(sessions) => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) updateCampaignSessions(sessions); }} onSceneActivated={(nextSceneId) => { if (!workspaceRequestIsCurrent(campaignId, currentUserId)) return; realtimeSelectionRef.current = { ...realtimeSelectionRef.current, sceneId: nextSceneId }; invalidateInFlightRefreshes(); setSnapshot((current) => ({ ...current, scenes: applyActiveSceneIdentity(current.scenes, campaignId, nextSceneId) })); setSceneId(nextSceneId); void refresh(campaignId, nextSceneId, { syncStatus: false }); }} onJournalCreated={applyJournalToSnapshot} {...loreCallbacks} />}
+            {tab === "sessions" && <SessionDeskPanel focus={deskFocus} livePlan={livePlan} handouts={handouts} canRequestRoll={canManagePartyRolls}
+              onRun={deviceSeat && hasPermission("campaign.update") ? runSession : undefined} tableCheck={sessionCheckContext({ snapshot, campaignId, currentUserId, blankCanvasDemoOpen, hasPermission, selectWorkspaceMode, selectManageCategory, selectScene, selectInspectorTab, selectActor, selectTokenLayer, selectSingleToken, setAssetSearch: tableAssets.library.setAssetSearch })} recapSource={snapshot} onCreateRecap={createJournal} tools={snapshot.tableTools} onToolsUpdate={applyTableTools} members={snapshot.members} key={`sessions:${campaignId}:${currentUserId}`} campaignId={campaignId} currentUserId={currentUserId} sessions={campaignSessions} scenes={accessibleScenes} encounters={snapshot.encounters} canManage={hasPermission("campaign.update")} canStart={hasPermission("scene.activate")} canCreateReport={sessionReportAllowed(hasPermission)} onSessionsChange={(sessions) => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) updateCampaignSessions(sessions); }} onSceneActivated={(nextSceneId) => { if (!workspaceRequestIsCurrent(campaignId, currentUserId)) return; realtimeSelectionRef.current = { ...realtimeSelectionRef.current, sceneId: nextSceneId }; invalidateInFlightRefreshes(); setSnapshot((current) => ({ ...current, scenes: applyActiveSceneIdentity(current.scenes, campaignId, nextSceneId) })); setSceneId(nextSceneId); void refresh(campaignId, nextSceneId, { syncStatus: false }); }} onJournalCreated={applyJournalToSnapshot} {...loreCallbacks} />}
             {tab === "worlds" && <WorldAtlasPanel seat={deviceSeat} key={`worlds:${campaignId}:${currentUserId}`} campaignId={campaignId} campaignUpdatedAt={selectedCampaign?.updatedAt ?? ""} worlds={worlds} worldRecords={snapshot.worldRecords} worldRelations={snapshot.worldRelations} scenes={accessibleScenes} selectedWorldId={selectedWorldId} canCreate={hasPermission("world.create")} canUpdateWorld={hasPermission("world.update")} canAssignScenes={hasPermission("scene.update")} canDelete={hasPermission("world.delete")} loadState={worldsLoadState} loadError={worldsLoadError} onRetryLoad={() => setLoreReloadVersion((version) => version + 1)} onCampaignRevision={applyWorldCampaignRevision} onWorldsChange={(nextWorlds) => { if (loreIsCurrent()) setWorlds(nextWorlds); }} onWorldRecordsChange={(worldRecords) => { if (loreIsCurrent()) setSnapshot((current) => ({ ...current, worldRecords })); }} onWorldRelationsChange={(worldRelations) => { if (loreIsCurrent()) setSnapshot((current) => ({ ...current, worldRelations })); }} onSelectWorld={(worldId) => { if (!loreIsCurrent()) return; setSelectedWorldId(worldId); const nextScene = accessibleScenes.find((scene) => worldFilterMatchesScene(scene, worldId)); setSceneId(nextScene?.id ?? ""); }} onSceneUpdated={applySceneToSnapshot} {...loreCallbacks} />}
             {tab === "handouts" && <HandoutLibraryPanel pageClipAccess={{
               scene: !blankCanvasDemoOpen && hasPermission("scene.create"),
@@ -3969,7 +4072,15 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                 canCanonReview={hasPermission("campaign.update")}
               />
             )}
-            {tab === "memory" && <LazyCampaignMemoryPanel key={`memory:${campaignId}:${currentUserId}`} campaignId={campaignId} campaignUpdatedAt={selectedCampaign?.updatedAt ?? ""} facts={aiResults.memory} canCreate={hasPermission("ai.proposeChanges")} canReview={hasPermission("ai.applyChanges")} onFactsChange={(update) => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) setSnapshot((current) => ({ ...current, memory: update(current.memory) })); }} onExtract={() => aiStudio.extractMemory("")} onStatus={(message) => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) setStatus(message); }} />}
+            {tab === "memory" && <LazyCampaignMemoryPanel key={`memory:${campaignId}:${currentUserId}`} campaignId={campaignId} campaignUpdatedAt={selectedCampaign?.updatedAt ?? ""}
+              facts={aiResults.memory} canCreate={hasPermission("ai.proposeChanges")} canReview={hasPermission("ai.applyChanges")}
+              decidingIds={decidingMemoryIds} beginDecision={beginMemoryDecision}
+              onFactsChange={(update) => {
+                if (!workspaceRequestIsCurrent(campaignId, currentUserId)) return;
+                invalidateInFlightRefreshes();
+                setSnapshot((current) => ({ ...current, memory: update(current.memory) }));
+              }}
+              onExtract={() => aiStudio.extractMemory("")} onStatus={(message) => { if (workspaceRequestIsCurrent(campaignId, currentUserId)) setStatus(message); }} />}
             {tab === "search" && <CampaignSearchPanel key={`search:${campaignId}:${currentUserId}`} campaignId={campaignId} worlds={worlds} revision={snapshot.eventSequence + "/" + searchChanges} storageKey={`otte:campaign-search:${campaignId}:${currentUserId}`} onOpenResult={openCampaignSearchResult} />}
             {tab === "chat" && chatElement}
             {tab === "combat" && <CombatPanel dndSeat={activeSystemId === "dnd-5e-srd" ? deviceSeat : undefined} onShowRewardActor={selectActor} campaignId={campaignId} currentUserId={currentUserId} sceneId={selectedScene?.id} combat={activeCombat} recentCombats={recentEndedCombats} auditLogs={snapshot.combatAudit} actors={snapshot.actors} tokens={selectedSceneTokens} portraits={roster.portraits} onFocusCombatant={(combatant) => selectSingleToken(combatant.tokenId)} onStart={openCombatSetup} onPlanEncounter={planSystemEncounter} onNext={(combat) => advanceCombatTurn(combat, 1)} onPrevious={(combat) => advanceCombatTurn(combat, -1)} onEnd={endCombat} onAwardPartyXp={awardPartyXp} onAwardPartyGold={awardPartyGold} onRecordLoot={recordCombatLoot} canAwardRewards={hasPermission("combat.manage") && hasPermission("actor.update")} onUpdateCombatant={updateCombatant} onConfirmAction={confirmCombatAction} onRejectAction={rejectCombatAction} onDefendAction={defendCombatAction} onCombatUpdated={(combat) => setSnapshot((current) => ({ ...current, combats: current.combats.map((candidate) => candidate.id === combat.id ? combat : candidate) }))} onRefresh={async () => { await refresh(campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }); }} onStatus={setStatus} onRulesMutationApplied={setLastDndRulesUndo} onTypedDamageApplied={applyTypedDamageResult} onEndConcentration={endConcentration} onAdjustVitals={adjustCombatVitals} onAddCombatant={addCombatantToActiveCombat} onRemoveCombatant={removeCombatantFromActiveCombat} onSpendLegendaryAction={spendLegendaryAction} onPilot={setMonsterPilot} canManage={hasPermission("combat.manage")} canManageEffects={hasPermission("combat.manage") && hasPermission("actor.update")} canPreviewEffects={hasPermission("actor.readPrivate")} canAdjustVitals={hasPermission("combat.manage") && hasPermission("actor.update")} vitalsDisabledReason={hasPermission("combat.manage") ? "Requires actor.update permission" : "Requires combat.manage permission"} canManageRoster={hasPermission("combat.manage")} rosterDisabledReason="Requires combat.manage permission" canManageLegendaryActions={hasPermission("combat.manage") && hasPermission("actor.update")} legendaryActionsDisabledReason={hasPermission("combat.manage") ? "Requires actor.update permission" : "Requires combat.manage permission"} />}
@@ -4038,8 +4149,8 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
           onClearReference={clearAiAgentReferenceAsset}
           onStartCodexAuth={() => void retryAiAgentPendingAuthRequest().catch(reportError)}
           onClose={closeAiAgent}
-          onApply={(proposal) => decideAiAgentProposal(proposal, "apply")}
-          onReject={(proposal) => decideAiAgentProposal(proposal, "reject")}
+          onApply={(proposal) => decideProposal(proposal, "apply", "agent")}
+          onReject={(proposal) => decideProposal(proposal, "reject", "agent")}
         />
       )}
       <DiceTableStage boardId={showTableWorkspace && !sceneWorkspaceHidden ? selectedScene?.id : undefined} casts={activeDiceCasts.filter((cast) => snapshot.rolls.some((roll) => roll.id === cast.rollId))} />

@@ -1,6 +1,6 @@
 import type { Actor, Token } from "@open-tabletop/core";
 import { Image as ImageIcon, Map as MapIcon, NotebookPen, ScrollText, Sparkles, Swords } from "lucide-react";
-import type { ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import { AiStudioRuns, type AiStudioRunActions } from "./ai-studio-runs.js";
 import { t } from "./i18n.js";
 import type { AiEncounterDifficulty, AiStudio, AiStudioTask } from "./use-ai-studio.js";
@@ -25,9 +25,26 @@ const difficulties = (): Array<{ id: AiEncounterDifficulty; label: string }> => 
 
 const encounterIdeas = () => [t("Goblins ambush the party at a rope bridge in the rain"), t("Restless dead guard a flooded crypt"), t("A smugglers' dock at night, with a way to talk it out")];
 
+// Browsers can consider a field visible even when the sticky submit bar covers it.
+function revealFocusedField(target: Element) {
+  if (!target.matches(":focus-visible, textarea")) return;
+  const submit = target.closest(".ai-task-form")?.querySelector(".ai-submit");
+  const stage = submit?.closest(".ai-studio-stage");
+  if (!stage || !submit || submit.contains(target)) return;
+  const field = (target.closest("label") ?? target).getBoundingClientRect();
+  const covered = field.bottom - submit.getBoundingClientRect().top + 8;
+  if (covered > 0) stage.scrollTop += Math.max(0, Math.min(covered, field.top - stage.getBoundingClientRect().top - 8));
+}
+
 export function AiStudioCreate(props: AiStudioCreateProps) {
   const { studio, scene, party } = props;
   const { draft, editDraft } = studio;
+  const main = useRef<HTMLDivElement>(null);
+  // The model and approval controls can appear after the user starts typing.
+  useLayoutEffect(() => {
+    const active = main.current?.querySelector(":focus");
+    if (active) revealFocusedField(active);
+  }, [props.ready]);
   const tasks: Array<{ id: AiStudioTask; label: string; detail: string; icon: ReactNode }> = [
     { id: "encounter", label: t("Encounter"), detail: t("A scene, a map and painted enemies, ready to run"), icon: <Swords size={18} /> },
     { id: "map", label: t("Battle map"), detail: scene ? t("Paint a map for {0}", scene.name) : t("Open a scene first"), icon: <MapIcon size={18} /> },
@@ -39,7 +56,8 @@ export function AiStudioCreate(props: AiStudioCreateProps) {
   const blocked = (task: AiStudioTask) => !props.ready || !props.can[task] || busy(task);
   const label = (task: AiStudioTask, idle: string) => busy(task) ? t("Working…") : idle;
   const automatic = props.autoApprove && props.canApply;
-  const outcome = !automatic ? t("You check the result before anything changes.")
+  const outcome = !props.canApply ? t("Someone who may apply AI changes has to approve this.")
+    : !automatic ? t("You check the result before anything changes.")
     : draft.task === "memory" ? t("Facts are saved automatically. You can manage them in Memory.")
     : draft.task === "encounter" || draft.task === "recap" ? t("Changes apply automatically. You can manage saved facts separately in Memory.")
     : props.canRevert ? t("The result goes straight onto your table. You can undo it.") : t("The result goes straight onto your table.");
@@ -57,7 +75,7 @@ export function AiStudioCreate(props: AiStudioCreateProps) {
           </button>
         ))}
       </nav>
-      <div className="ai-create-main">
+      <div className="ai-create-main" ref={main} onFocus={(event) => revealFocusedField(event.target)}>
         {draft.task === "encounter" && (
           <form className="ai-task-form" aria-label={t("Encounter")} onSubmit={(event) => {
             event.preventDefault();
@@ -70,9 +88,11 @@ export function AiStudioCreate(props: AiStudioCreateProps) {
               <legend>{t("Difficulty")}</legend>
               {difficulties().map((level) => <label key={level.id}><input type="radio" name="ai-difficulty" checked={draft.difficulty === level.id} onChange={() => editDraft({ difficulty: level.id })} />{level.label}</label>)}
             </fieldset>
-            <label className="ai-check"><input type="checkbox" checked={draft.withMap && props.can.map} disabled={!props.can.map} onChange={(event) => editDraft({ withMap: event.target.checked })} /><span>{t("Paint a map")}<small>{t("Everyone is placed on solid ground once it is painted")}</small></span></label>
-            <label className="ai-check"><input type="checkbox" checked={draft.withArt && props.can.token} disabled={!props.can.token} onChange={(event) => editDraft({ withArt: event.target.checked })} /><span>{t("Paint the monsters")}<small>{t("One portrait for each kind, on every token")}</small></span></label>
-            <label className="ai-check"><input type="checkbox" checked={draft.withParty && party.length > 0} disabled={!party.length} onChange={(event) => editDraft({ withParty: event.target.checked })} /><span>{t("Place the party too")}<small>{party.length ? party.map((actor) => actor.name).join(", ") : t("There are no characters yet")}</small></span></label>
+            <div className="ai-encounter-options">
+              <label className="ai-check"><input type="checkbox" checked={draft.withMap && props.can.map} disabled={!props.can.map} onChange={(event) => editDraft({ withMap: event.target.checked })} /><span>{t("Paint a map")}<small>{t("Everyone is placed on solid ground once it is painted")}</small></span></label>
+              <label className="ai-check"><input type="checkbox" checked={draft.withArt && props.can.token} disabled={!props.can.token} onChange={(event) => editDraft({ withArt: event.target.checked })} /><span>{t("Paint the monsters")}<small>{t("One portrait for each kind, on every token")}</small></span></label>
+              <label className="ai-check"><input type="checkbox" checked={draft.withParty && party.length > 0} disabled={!party.length} onChange={(event) => editDraft({ withParty: event.target.checked })} /><span>{t("Place the party too")}<small>{party.length ? party.map((actor) => actor.name).join(", ") : t("There are no characters yet")}</small></span></label>
+            </div>
             <Submit text={label("encounter", t("Draft Encounter"))} disabled={blocked("encounter") || !draft.encounter.trim()} note={outcome} />
           </form>
         )}
@@ -97,13 +117,14 @@ export function AiStudioCreate(props: AiStudioCreateProps) {
               <textarea aria-label={t("AI token generation prompt")} rows={3} value={draft.token} placeholder={t("Oil painting, muted colors, a scar over one eye")} onChange={(event) => editDraft({ token: event.target.value })} />
             </label>
             <Submit text={label("token", t("Generate Token Art"))} disabled={blocked("token") || !selectedToken} note={outcome}>
-              {props.tokensWithoutArt.length > 1 && <button className="ghost-button" type="button" disabled={blocked("token")} onClick={() => tokenArt(props.tokensWithoutArt)}><ImageIcon size={16} /> {t("Paint all {0} without art", props.tokensWithoutArt.length)}</button>}
+              {(noteId) => props.tokensWithoutArt.length > 1 && <button className="ghost-button" type="button" aria-describedby={noteId} disabled={blocked("token")} onClick={() => tokenArt(props.tokensWithoutArt)}><ImageIcon size={16} /> {t("Paint all {0} without art", props.tokensWithoutArt.length)}</button>}
             </Submit>
           </form>
         )}
         {draft.task === "recap" && (
-          <form className="ai-task-form" aria-label={t("Session recap")} onSubmit={(event) => { event.preventDefault(); void studio.recapSession(); }}>
-            <h2>{t("Write up the last session")}</h2>
+          <form className="ai-task-form" aria-label={t("Session recap")} onSubmit={(event) => { event.preventDefault(); void studio.recapSession(draft.recapTarget?.id); }}>
+            <h2>{draft.recapTarget ? t("Recap {0}", draft.recapTarget.title) : t("Write up the last session")}</h2>
+            {draft.recapTarget && <button type="button" className="ghost-button small" onClick={() => editDraft({ recapTarget: undefined })}>{t("Use latest session")}</button>}
             <p>{t("AI goes through what happened at the table and writes a journal page about it.")}</p>
             <Submit text={label("recap", t("Recap Session"))} disabled={blocked("recap")} note={outcome} />
           </form>
@@ -121,12 +142,13 @@ export function AiStudioCreate(props: AiStudioCreateProps) {
   );
 }
 
-function Submit(props: { text: string; disabled: boolean; note: string; children?: ReactNode }) {
+function Submit(props: { text: string; disabled: boolean; note: string; children?(noteId: string): ReactNode }) {
+  const noteId = useId();
   return (
     <div className="ai-submit">
-      <button className="primary-button" type="submit" disabled={props.disabled}><Sparkles size={16} /> {props.text}</button>
-      {props.children}
-      <small>{props.note}</small>
+      <button className="primary-button" type="submit" aria-describedby={noteId} disabled={props.disabled}><Sparkles size={16} /> {props.text}</button>
+      {props.children?.(noteId)}
+      <small id={noteId}>{props.note}</small>
     </div>
   );
 }

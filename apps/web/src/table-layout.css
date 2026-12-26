@@ -188,6 +188,10 @@
 .rail .workspace-mode-switcher .phone-panel-link { display: none; }
 @media (max-width: 640px) {
   .rail .workspace-mode-switcher .phone-panel-link { display: inline-flex; }
+  .inspector-tab-bar .phone-panel-size { width: 44px; min-height: 44px; padding: 0; justify-content: center; }
+  .shell .table-grid.workspace-live[data-phone-sheet] {
+    grid-template-rows: minmax(0, 1fr) minmax(0, min(42%, 232px));
+  }
   .phone-panel-link[aria-pressed="true"] { color: var(--accent-strong); border-color: var(--accent-border); }
   .shell .table-grid[data-phone-panel] { grid-template-rows: minmax(0, 1fr); }
   .shell .table-grid[data-phone-panel] > .inspector { grid-row: 1; }

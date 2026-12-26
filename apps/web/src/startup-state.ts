@@ -15,7 +15,31 @@ export function dice3dPreferenceEnvironment(): Dice3dPreferenceEnvironment {
 }
 
 export function initialInviteToken(): string {
-  return new URLSearchParams(window.location.search).get("invite") ?? "";
+  const tokens = new URLSearchParams(window.location.search).getAll("invite");
+  return tokens.length === 1 ? tokens[0]! : "";
+}
+
+export type HostSetup = "campaign" | "ember-vault";
+
+// Only SSO needs to carry the selection across a redirect. Keep it in this
+// tab, single-use and short lived. It grants no permissions or credentials.
+export function rememberSsoSetup(setup?: HostSetup) {
+  try {
+    const key = tableStorageKey("otte:ssoSetup");
+    if (setup) sessionStorage.setItem(key, JSON.stringify({ setup, expires: Date.now() + 10 * 60_000 }));
+    else sessionStorage.removeItem(key);
+  } catch { /* Sign-in still works when tab storage is unavailable. */ }
+}
+
+export function takeSsoSetup(): HostSetup | undefined {
+  try {
+    const key = tableStorageKey("otte:ssoSetup");
+    const stored = sessionStorage.getItem(key);
+    if (!stored) return;
+    sessionStorage.removeItem(key);
+    const { setup, expires } = JSON.parse(stored);
+    if (typeof expires === "number" && expires > Date.now() && (setup === "campaign" || setup === "ember-vault")) return setup;
+  } catch { /* Ignore expired, invalid or unavailable storage. */ }
 }
 
 export function initialResetMode(): boolean {

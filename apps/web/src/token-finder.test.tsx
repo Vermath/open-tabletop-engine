@@ -3,7 +3,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { movementSteps } from "./movement-controls.js";
 import { boardArrowDelta } from "./scene-canvas.js";
-import { compactTargets, findableTokens, finderZoom, raiseStackedPiece, TokenPicker } from "./token-finder.js";
+import { compactTargets, findableTokens, finderZoom, raiseStackedPiece } from "./token-finder.js";
+import TokenPicker from "./token-picker.js";
 
 const state = seedState();
 const scene = { ...state.scenes[0]!, width: 800, height: 600, gridSize: 50 };

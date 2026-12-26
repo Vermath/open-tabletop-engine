@@ -4420,7 +4420,9 @@ input {
   *::before,
   *::after {
     scroll-behavior: auto !important;
-    transition-duration: var(--motion-reduced) !important;
+    /* Even a microsecond makes Firefox and WebKit return the previous frame's
+       dimensions when the camera measures a newly zoomed map. */
+    transition: none !important;
     animation-duration: var(--motion-reduced) !important;
     animation-iteration-count: 1 !important;
   }
@@ -11083,6 +11085,11 @@ a:focus-visible {
   gap: 12px;
   color: var(--paper);
 }
+
+/* In Prep the inspector scrolls. Containing input on its full-height child
+   would swallow wheel and touch gestures even with more content below. */
+.inspector-panel-content > .lore-panel { overscroll-behavior-y: auto; }
+.inspector-panel-content:has(> .lore-panel) { overscroll-behavior-y: contain; }
 
 .lore-panel-heading,
 .lore-list-heading,

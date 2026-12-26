@@ -27,6 +27,7 @@ export * from "./scene-grid.js";
 export * from "./scene-levels.js";
 export * from "./scene-vision-budget.js";
 export * from "./state.js";
+export * from "./session-privacy.js";
 export * from "./table-signals.js";
 export type * from "./table-call.js";
 export * from "./tactical.js";

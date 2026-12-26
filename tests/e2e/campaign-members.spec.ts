@@ -26,6 +26,7 @@ test("owner changes an invited member role and removal revokes that live session
   const playerContext = await browser.newContext();
   const playerPage = await playerContext.newPage();
   await playerPage.goto(`/join?invite=${encodeURIComponent(inviteToken)}`);
+  await playerPage.getByRole("button", { name: "New account", exact: true }).click();
   await playerPage.getByRole("textbox", { name: "Join email" }).fill(email);
   await playerPage.getByRole("textbox", { name: "Display name" }).fill(displayName);
   await playerPage.getByLabel("Join password").fill("correct horse");

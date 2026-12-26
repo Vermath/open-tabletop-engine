@@ -700,6 +700,7 @@ async function createIndependentPlayer(browser: Browser, inviteToken: string, ob
   observeFirstPartyUrls(page, observedUrls);
   await page.goto(`/join?invite=${encodeURIComponent(inviteToken)}`);
   await expect(page.getByRole("heading", { name: "Accept Invite", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "New account", exact: true }).click();
   await page.getByRole("textbox", { name: "Join email" }).fill("canonical.player@example.test");
   await page.getByRole("textbox", { name: "Display name" }).fill("Canonical Player");
   await page.getByLabel("Join password").fill("correct horse");

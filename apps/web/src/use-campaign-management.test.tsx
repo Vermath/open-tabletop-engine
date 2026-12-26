@@ -33,6 +33,7 @@ function CampaignPanels({ permissions, organizationAdmin = false, empty = false 
     workspaceMode: "manage", snapshot, snapshotRef, setSnapshot, realtimeSelectionRef, requests, refresh, setStatus, reportError
   });
   const setup = useCampaignSetup({
+    canManageCampaignSettings: organizationAdmin || hasPermission("campaign.update") || hasPermission("campaign.delete"),
     campaignId, currentUserId, activeOrganizationId: snapshot.organizations[0]!.id, snapshotReady: true, snapshot,
     setStatus, refresh, invalidateInFlightRefreshes: vi.fn(), selectWorkspaceContext, resetWorkspaceNavigation: vi.fn(),
     setManageCategory: vi.fn(), setWorkspaceMode: vi.fn(), showSetupInvite: people.showSetupInvite,

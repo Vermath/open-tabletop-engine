@@ -1,12 +1,16 @@
 import { tokenCenter, type Scene, type Token } from "@open-tabletop/core";
-import { Footprints, LocateFixed, LockKeyhole, Search, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { planningSeat } from "./movement-controls.js";
+import { LocateFixed, Undo2 } from "lucide-react";
+import { lazy, useEffect, useMemo, useState, type RefObject } from "react";
+import { t } from "./i18n.js";
+import { DeferredPanel } from "./deferred-panels.js";
+import type { planningSeat } from "./movement-controls.js";
 import { tokenVisualScaleFor } from "./board-token-motion.js";
 import "./token-finder.css";
 
+const TokenPicker = lazy(() => import("./token-picker.js"));
+
 type Seat = Parameters<typeof planningSeat>[0];
-interface FinderProps {
+export interface FinderProps {
   seat: Seat;
   tokens: Token[];
   selectedId: string;
@@ -64,76 +68,39 @@ export function finderZoom(scene: Pick<Scene, "gridSize">, token: Token, pixel: 
   return Math.max(zoom, Math.ceil(zoom * 56 * pixel / Math.max(1, size) * 4) / 4);
 }
 
-function locationLabel(scene: Scene, token: Token) {
-  const { x, y } = tokenCenter(token);
-  const row = y < scene.height / 3 ? 0 : y < scene.height * 2 / 3 ? 1 : 2;
-  const col = x < scene.width / 3 ? 0 : x < scene.width * 2 / 3 ? 1 : 2;
-  return ["Upper left", "Top", "Upper right", "Left", "Center", "Right", "Lower left", "Bottom", "Lower right"][row * 3 + col];
+/** Observe the piece instead of measuring its bounds on every pan. */
+export function BackToHero({ viewport, size, hero, onReturn }: {
+  viewport: RefObject<HTMLElement | null>; size: { width: number; height: number }; hero: Token; onReturn(): void;
+}) {
+  const [outside, setOutside] = useState(false);
+  // Rotation can briefly hide the board or replace its token element.
+  useEffect(() => {
+    const root = viewport.current;
+    const piece = root?.querySelector(`[data-token-id="${CSS.escape(hero.id)}"]`);
+    if (!root || !piece) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry) setOutside(!entry.isIntersecting && entry.boundingClientRect.width > 0);
+    }, { root });
+    observer.observe(piece);
+    return () => observer.disconnect();
+  }, [viewport, size, hero.id]);
+  if (!outside) return null;
+  const label = t("Back to {0}", hero.name);
+  return <button type="button" className="ghost-button back-to-hero" title={label} onClick={onReturn}>
+    <Undo2 size={16} aria-hidden="true" /><span>{label}</span>
+  </button>;
 }
 
 export function TokenFinder({ tokens, seat, selectedId, pixel, onChoose }: FinderProps) {
   const [open, setOpen] = useState(false);
-  const pieces = useMemo(() => findableTokens(seat, tokens), [tokens, seat.activeTokenLayer, seat.boardCurrentUserId,
-    seat.canResizeToken, seat.canUpdateAnnotations, seat.readOnly, seat.scene.id, seat.vision, seat.visionPreviewLabel]);
-  const compact = useMemo(() => compactTargets(pieces, pixel, seat.scene.gridSize), [pieces, pixel, seat.scene.gridSize]);
-  useEffect(() => { if (!pieces.length) setOpen(false); }, [pieces.length]);
-  if (!pieces.length) return null;
+  const compact = useMemo(() => compactTargets(tokens, pixel, seat.scene.gridSize), [tokens, pixel, seat.scene.gridSize]);
   return <>
-    <button type="button" className="ghost-button token-finder-launch" aria-label="Find token" aria-haspopup="dialog"
-      data-compact={compact} title="Find a token to zoom in or plan a move" onClick={() => setOpen(true)}>
-      <LocateFixed size={17} aria-hidden="true" /><span>Find token</span>
+    <button type="button" className="ghost-button token-finder-launch" aria-label={t("Find token")} aria-haspopup="dialog"
+      data-compact={compact} title={t("Find a token to zoom in or plan a move")} onClick={() => setOpen(true)}>
+      <LocateFixed size={17} aria-hidden="true" /><span>{t("Find token")}</span>
     </button>
-    {open && <TokenPicker seat={seat} selectedId={selectedId} tokens={pieces} onChoose={onChoose} close={() => setOpen(false)} />}
+    {open && <DeferredPanel label={t("Find token")} compact>
+      <TokenPicker seat={seat} selectedId={selectedId} tokens={tokens} onChoose={onChoose} close={() => setOpen(false)} />
+    </DeferredPanel>}
   </>;
-}
-
-export function TokenPicker({ tokens, seat, selectedId, onChoose, close }: Omit<FinderProps, "pixel"> & { close(): void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const [filter, setFilter] = useState("");
-  useEffect(() => {
-    const element = dialog.current;
-    element?.showModal();
-    return () => element?.close();
-  }, []);
-  const query = filter.trim().toLowerCase();
-  const rows = tokens.map((token, index) => ({ token, index, role: planningSeat(seat, token) }))
-    .filter(({ token }) => token.name.toLowerCase().includes(query))
-    .sort((a, b) => Number(b.role === "player") - Number(a.role === "player") ||
-      Number(b.token.id === selectedId) - Number(a.token.id === selectedId) || a.token.name.localeCompare(b.token.name));
-  function pick(token: Token, plan: boolean) {
-    dialog.current?.close();
-    close();
-    onChoose(token, plan);
-  }
-  return <dialog ref={dialog} className="token-finder" aria-label="Find token" onCancel={close} onKeyDown={(event) => event.stopPropagation()}>
-    <header>
-      <LocateFixed size={20} aria-hidden="true" /><h2>Find token</h2>
-      <button className="icon-button" type="button" aria-label="Close token finder" onClick={close}><X size={18} /></button>
-    </header>
-    <p>Choose a name to zoom in.{rows.some(({ role }) => role) && " Use Plan to move by tapping."}</p>
-    {(tokens.length > 5 || filter) && <label>
-      <Search size={16} aria-hidden="true" />
-      <input type="search" aria-label="Search tokens on this layer" value={filter} placeholder="Search this layer"
-        onChange={(event) => setFilter(event.target.value)} />
-    </label>}
-    {!rows.length && <p role="status">No matching tokens on this layer.</p>}
-    <ul>
-      {rows.map(({ token, index, role }) => {
-        const point = tokenCenter(token);
-        const description = [role === "player" && "Yours", token.id === selectedId && "Selected", token.hidden && "Hidden",
-          token.locked && "Locked", locationLabel(seat.scene, token)].filter(Boolean).join(" · ");
-        return <li key={token.id} data-selected={token.id === selectedId}>
-          <button type="button" className="ghost-button token-finder-focus" onClick={() => pick(token, false)}>
-            <span className="token-finder-position" aria-hidden="true">
-              <i style={{ left: point.x / seat.scene.width * 100 + "%", top: point.y / seat.scene.height * 100 + "%" }} />
-            </span>
-            <span><strong>{token.name}</strong><small>{description} · #{index + 1}</small></span>
-          </button>
-          {role && <button type="button" className="ghost-button token-finder-plan" aria-label={"Plan move for " + token.name}
-            onClick={() => pick(token, true)}><Footprints size={16} aria-hidden="true" />Plan</button>}
-          {token.locked && <LockKeyhole size={16} aria-hidden="true" />}
-        </li>;
-      })}
-    </ul>
-  </dialog>;
 }

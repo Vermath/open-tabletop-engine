@@ -4,15 +4,20 @@ Before joining, check the [supported browser statement](./supported-browsers.md)
 
 ## Join
 
-1. Get the invite token or invite URL from the GM.
-2. Open the web client.
-3. Use the Join form with the invite token, email, display name, and password.
-4. Confirm the session switcher shows your player name.
+1. Open the link your GM sent, or open the table and choose **Join a game**. Paste the link or code into **Invite link or code**.
+2. Check the campaign name and role. Choose **Existing account** to use your current password on this server or **New account** to set one.
+3. Enter your email and password, then choose **Accept Invite**. New players can also choose a display name.
+4. Check your player name under **Manage → Account** or **Account**.
 5. In **Live Table**, [select or claim your character](./invite-session-guide.md#choose-your-character).
+
+Already playing on this server? Open **Account → Join a game** to paste another code. From an invitation link, choose **Return to my table** to go back without joining.
 
 ## At The Table
 
 - Use the scene tabs for the current scene.
+- On a phone, use the diagonal arrows on the map for focus mode. Close it to return to the same spot. If you pan or zoom in focus mode, the map keeps your new view.
+- If you pan away from your hero, tap **Back to** followed by their name to return at the same zoom. **Find token** lets you choose a visible piece by name and zoom in.
+- In split view, use the arrows next to **More** to expand a panel and bring the map back. Tap [**Actions**](./personal-hotbar.md) next to the map tools for ready rolls.
 - Focus a token you control and press the arrow keys to move it. On a larger map the view stays still for small steps near the center and follows your piece as it approaches the edge.
 - If a move fails, **Retry** checks the pieces again. If someone moved or resized one, choose **Dismiss**, check the current board and start a new move.
 - Open **Actors → Stats** to review [conditions](./markers-and-auras.md) or check nearby targets in **Token settings** when a token has an aura.

@@ -1,10 +1,10 @@
 /** Campaign members, ownership and invites. */
 import {
-  type CampaignMember, type CampaignPresence, createEvent, createTimestamped, type EngineEvent, type EngineState, nowIso,
+  type CampaignInvite, type CampaignMember, type CampaignPresence, createEvent, createTimestamped, type EngineEvent, type EngineState, nowIso,
   type OrganizationMember, type User, type UserRole,
 } from "@open-tabletop/core";
 import type { FastifyInstance } from "fastify";
-import { inviteAuthenticationUsesExplicitCredentials, prepareInviteAuthentication, verifyLoginMfa } from "./account-auth.js";
+import { type InviteCredentials, inviteAuthenticationUsesExplicitCredentials, prepareInviteAuthentication, verifyLoginMfa } from "./account-auth.js";
 import { publicSession } from "./admin-identity-operations.js";
 import type { CampaignOwnershipTransferBody } from "./ai-threads.js";
 import { flushStore, hashSessionToken } from "./app-values.js";
@@ -16,7 +16,7 @@ import {
 } from "./organizations.js";
 import {
   appendAuthLoginFailureAudit, attachSessionCookie, authenticationClientIp, canAccessOrganization, createOrganizationMember,
-  createUserSession, currentUserId, deferSessionCookieActivation, isActiveUserId, isServerAdminUser, markSessionCookieDeferred,
+  createUserSession, currentUserId, deferSessionCookieActivation, findSessionFromCredential, isActiveUserId, isServerAdminUser, markSessionCookieDeferred,
   memberSessionInfo, requireCampaignActiveOrganization, requireCampaignPermission, requireUser, sessionCookieDeferred,
 } from "./request-access.js";
 import { DurableMutationCoordinator, type EngineEventDispatchOptions, runPhasedAuthMutation } from "./request-durability.js";
@@ -202,10 +202,24 @@ export function registerCampaignMemberRoutes(
     return { invite: publicInvite(invite), campaign: { id: campaign.id, name: campaign.name, description: campaign.description }, expectedUpdatedAt: invite.updatedAt };
   });
 
-  app.post<{ Body: { token?: string; userId?: string; email?: string; displayName?: string; password?: string; mfaCode?: string; recoveryCode?: string; expectedUpdatedAt?: string } }>("/api/v1/invites/accept", async (request, reply) => {
+  app.post<{ Body: InviteCredentials & { token?: string; expectedUpdatedAt?: string; expectedUserId?: string } }>("/api/v1/invites/accept", async (request, reply) => {
     const token = request.body.token?.trim();
     if (!token) return badRequest(reply, "Invite token is required");
     if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Accepting an invite requires an Idempotency-Key header");
+    const { expectedUserId } = request.body;
+    const credential = sessionCredentialFromRequest(undefined, request.headers);
+    const explicit = inviteAuthenticationUsesExplicitCredentials(request.body);
+    const authenticatedInviteSession = explicit ? undefined : findSessionFromCredential(store, credential);
+    if (expectedUserId !== undefined) {
+      // A sibling tab can replace the cookie after the player reviews the account.
+      // Never use a user ID, login credentials or a development header as proof.
+      if (explicit || request.body.mfaCode !== undefined || request.body.recoveryCode !== undefined) {
+        return badRequest(reply, "Use a signed-in session or account credentials separately");
+      }
+      if (authenticatedInviteSession?.userId !== expectedUserId || !isActiveUserId(store, expectedUserId)) {
+        return unauthorized(reply, "The signed-in account changed. Check your account before joining.");
+      }
+    }
     const inviteTokenHash = hashSessionToken(token);
     const initialInvite = store.state.invites.find((item) => item.tokenHash === inviteTokenHash);
     if (!initialInvite) return unauthorized(reply, "Invite token is invalid");
@@ -214,10 +228,6 @@ export function registerCampaignMemberRoutes(
     if (Date.parse(initialInvite.expiresAt) <= Date.now()) return forbidden(reply, "Invite has expired");
     if (initialInvite.email && request.body.email !== undefined && normalizeEmail(request.body.email) !== initialInvite.email) return forbidden(reply, "Invite is restricted to a different email");
 
-    const credential = sessionCredentialFromRequest(undefined, request.headers);
-    const authenticatedInviteSession = !inviteAuthenticationUsesExplicitCredentials(request.body) && credential.status === "valid"
-      ? store.state.sessions.find((session) => session.tokenHash === hashSessionToken(credential.token) && Date.parse(session.expiresAt) > Date.now())
-      : undefined;
     if (!authenticatedInviteSession) {
       const inviteThrottle = loginAttemptThrottle.consume({
         account: normalizeEmail(request.body.email) ?? request.body.userId,
@@ -236,6 +246,16 @@ export function registerCampaignMemberRoutes(
       }
     }
 
+    const checkRevision = (invite: CampaignInvite) => requireExpectedRevision(reply, {
+      resourceType: "campaign_invite", resourceId: invite.id, currentUpdatedAt: invite.updatedAt,
+      expectedUpdatedAt: request.body.expectedUpdatedAt, current: publicInvite(invite), label: "Campaign invite"
+    });
+    // Reject a stale preview independently of the account choice. The
+    // revision is checked again after asynchronous password work.
+    if (request.body.accountMode !== undefined) {
+      const revision = checkRevision(initialInvite);
+      if (revision !== true) return revision;
+    }
     const prepared = await prepareInviteAuthentication(store, request.headers, request.body, reply, passwordVerifier);
     if (prepared.kind === "reply") return prepared.response;
     const outcome = await runPhasedAuthMutation(request, store, durableMutations, () => {
@@ -244,15 +264,16 @@ export function registerCampaignMemberRoutes(
       if (invite.revokedAt) return { status: "reply" as const, reply: forbidden(reply, "Invite has been revoked") };
       if (invite.acceptedAt) return { status: "reply" as const, reply: conflict(reply, "Invite has already been accepted") };
       if (Date.parse(invite.expiresAt) <= Date.now()) return { status: "reply" as const, reply: forbidden(reply, "Invite has expired") };
-      const inviteRevision = requireExpectedRevision(reply, { resourceType: "campaign_invite", resourceId: invite.id, currentUpdatedAt: invite.updatedAt, expectedUpdatedAt: request.body.expectedUpdatedAt, current: publicInvite(invite), label: "Campaign invite" });
+      const inviteRevision = checkRevision(invite);
       if (inviteRevision !== true) return { status: "reply" as const, reply: inviteRevision };
       const campaign = store.state.campaigns.find((item) => item.id === invite.campaignId);
       if (!campaign) return { status: "reply" as const, reply: notFound(reply, "Campaign not found") };
 
       let user: User | undefined;
       if (prepared.kind === "session") {
-        const session = store.state.sessions.find((item) => item.id === prepared.sessionId && item.userId === prepared.userId && Date.parse(item.expiresAt) > Date.now());
-        user = session ? store.state.users.find((item) => item.id === session.userId) : undefined;
+        const session = findSessionFromCredential(store, credential);
+        user = session?.id === prepared.sessionId && session.userId === prepared.userId
+          ? store.state.users.find((item) => item.id === session.userId) : undefined;
         if (!user) return { status: "reply" as const, reply: unauthorized(reply, "Unknown user session") };
       } else if (prepared.kind === "existing") {
         user = store.state.users.find((item) => item.id === prepared.userId && item.passwordHash === prepared.passwordHash);
@@ -262,7 +283,11 @@ export function registerCampaignMemberRoutes(
         if (mfaResult === "required") return { status: "reply" as const, reply: reply.code(401).send({ error: "mfa_required", message: "MFA code required", mfaRequired: true, userId: user.id }) };
         if (mfaResult === "invalid") return { status: "reply" as const, reply: unauthorized(reply, "Invalid MFA code") };
       } else {
-        if (store.state.users.some((item) => normalizeEmail(item.email) === prepared.email)) return { status: "reply" as const, reply: conflict(reply, "An account now exists for this email; sign in and retry the invite") };
+        if (store.state.users.some((item) => normalizeEmail(item.email) === prepared.email)) {
+          return { status: "reply" as const, reply: request.body.accountMode === "new"
+            ? unauthorized(reply, "Invalid login credentials")
+            : conflict(reply, "An account now exists for this email; sign in and retry the invite") };
+        }
         user = createTimestamped("usr", { displayName: prepared.displayName, email: prepared.email, passwordHash: prepared.passwordHash }) satisfies User;
         store.state.users.push(user);
       }

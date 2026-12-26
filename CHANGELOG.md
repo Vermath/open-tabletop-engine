@@ -4,6 +4,12 @@ All notable OpenTabletop Engine release-track changes are recorded here. Release
 
 ## Unreleased
 
+- [Run session](docs/api/run-session.md) keeps the GM’s next step beside the live map. Prepare rolls, open encounters, present handouts and record discoveries for the recap. Skipping a step leaves the table unchanged.
+- Join a game with a link or a code. Hosts can start a campaign directly or bring friends into a fresh Ember Vault after the solo adventure.
+- The map keeps your hero in reach on phones. The action bar makes room for pinned actions and keeps the current page accessible.
+- GMs can open **View as player** from the live scene label and **Work on a copy** before editing a live map. New illustrated demo tables give Valen a Fighter’s actions.
+- Session recaps respect private roll audiences. Only public rolls contribute to the automatic public summary.
+
 - Spells play on the map. Rays, bursts, blades and healing each have their own animation, in the color of their damage. Reduced motion is respected.
 - [More spells run themselves](docs/api/area-spells.md#spells-that-stay-on-the-map). Web, Entangle, Grease, Spirit Guardians, Wall of Fire, Cloudkill, Insect Plague and Ice Storm stay on the map and ask for saves at the right moment. Misty Step moves you, and Conjure Animals and Spiritual Weapon place a piece you can drag.
 - Ray of Frost slows, Thunderwave pushes, and Guiding Bolt, Chill Touch, Shocking Grasp and Ray of Sickness [apply their extra effects](docs/api/area-spells.md#effects-that-follow-a-hit).
@@ -19,7 +25,7 @@ All notable OpenTabletop Engine release-track changes are recorded here. Release
 - The first visit downloads less code.
 - Rebuilt the character creator. It now fills the screen with one page per decision, a list of steps you can open in any order, and a live sheet that shows Armor Class, Hit Points, saves, attacks and skills as you choose. Classes, species, backgrounds, feats, skills, weapon masteries and spells explain what they do. Species, background and scores start on picks that suit the class.
 - Starting combat includes everyone players can see on the map, with portraits. Pick two or more tokens first to start with just those.
-- AI Studio's Review, Memory and Activity pages use plain language, show what each result changes and say what to do when they're empty.
+- AI Studio's Results, Memory and Activity pages show what each result changes and say what to do when they're empty. The Results badge counts changes waiting for your decision. Open Applied for completed work.
 - Manage → People starts with invites and members. The Encounter Builder has roomier fields.
 - Fixed restoring or copying a campaign while an encounter draft is waiting for review.
 - Fixed a see-through character sheet, map tools covering the Assets button, a misshapen auto-approve switch on phones and hard-to-see button icons.

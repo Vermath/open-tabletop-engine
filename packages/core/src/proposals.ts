@@ -1,4 +1,5 @@
 import { nowIso } from "./ids.js";
+import { withoutRunSteps } from "./session-privacy.js";
 import type {
   Combatant,
   EngineState,
@@ -130,6 +131,11 @@ export function applyProposal(
       copiedCollections,
       true,
     );
+    // Undo merges the previous fields. Private GM instructions must never
+    // enter proposal history, even when removing a linked scene or encounter.
+    for (const undo of inverse) {
+      if (undo.entity === "campaignSession") delete undo.data.runSteps;
+    }
     inverseChanges = [...inverse, ...inverseChanges];
   }
   const revertGuards = proposalRevertGuards(
@@ -292,6 +298,10 @@ function applyProposalChange(
   captureInverse: boolean,
 ): ProposalChange[] {
   assertCampaignProposalChange(change);
+  if (change.entity === "campaignSession" && ("runSteps" in change.data ||
+    (change.action === "delete" && state.campaignSessions.some((session) => session.id === change.id && session.runSteps?.length)))) {
+    throw new Error("Edit or delete private session steps through the campaign sessions API");
+  }
   if (change.action === "delete") {
     if ((change.entity === "journal" || change.entity === "handout") && state.scenes.some((scene) =>
       scene.campaignId === campaignId && scene.mapPins?.some((pin) => pin.targetType === change.entity && pin.targetId === change.id))) {
@@ -480,6 +490,12 @@ function campaignProposalInverseData(
   );
 }
 
+function guardRecord(entity: ProposalChange["entity"], current: object) {
+  // A session's revision still changes with its plan. Keep the revision in
+  // the guard without copying private material to another audience.
+  return entity === "campaignSession" ? withoutRunSteps(current) : current;
+}
+
 function proposalRevertGuards(
   state: EngineState,
   inverseChanges: ProposalChange[],
@@ -503,7 +519,7 @@ function proposalRevertGuards(
       entity: change.entity,
       id,
       expected: current
-        ? (structuredClone(current) as Record<string, unknown>)
+        ? (structuredClone(guardRecord(change.entity, current)) as Record<string, unknown>)
         : null,
     });
   }
@@ -554,7 +570,7 @@ function assertProposalRevertGuards(
     if (
       (expected === null && current) ||
       (expected !== null &&
-        (!current || !proposalValuesEqual(current, expected)))
+        (!current || !proposalValuesEqual(guardRecord(guard.entity, current), expected)))
     ) {
       throw new Error(
         `Proposal revert conflict: ${key} changed after the proposal was applied`,

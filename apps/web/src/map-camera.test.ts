@@ -23,6 +23,12 @@ describe("personal map views", () => {
     expect(move).toHaveBeenCalledTimes(1);
   });
 
+  it("can save a temporarily clamped centre without shifting shared bookmarks", () => {
+    const camera = boardCamera(scene, box(10, 20, 400, 860), box(-190, 50, 1200, 800), () => 2, vi.fn());
+    expect(camera.read({ x: 0, y: 190 })).toEqual({ at: { x: 400, y: 590 }, zoom: 2 });
+    expect(camera.read()).toEqual({ at: { x: 400, y: 400 }, zoom: 2 });
+  });
+
   it("isolates bookmarks across accounts, servers, campaigns, scenes and replacement maps", () => {
     const link = cameraLink("host", "camp", "player");
     const key = link.storageKey(scene);

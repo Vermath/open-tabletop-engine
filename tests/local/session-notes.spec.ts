@@ -70,7 +70,7 @@ for (const storage of ["default", "temporary"]) {
           await gm.getByRole("button", { name: "Close my notes" }).click();
           await gm.getByRole("button", { name: "Manage", exact: true }).click();
           await gm.getByRole("button", { name: /^People\b/ }).click();
-          await gm.getByText("Join with an invite token", { exact: true }).click();
+          await gm.getByText("Join a game", { exact: true }).click();
           await expect(gm.getByRole("button", { name: "Join", exact: true })).toHaveAccessibleDescription(/Accepting an invitation clears temporary notes.*My notes/);
         } else await expect(notes).toContainText("Autosaves on this device");
         await editor.fill(clue);
@@ -91,16 +91,25 @@ for (const storage of ["default", "temporary"]) {
         await button("Close my notes").click();
         await button("Account").click();
         const settings = p.getByRole("region", { name: "Manage workspace panel" });
-        const warning = settings.getByText(/clears temporary notes in this tab/);
+        const warning = settings.getByText(/Signing out or changing your password clears temporary notes in this tab/);
+        const invitationWarning = settings.getByText(/Accepting an invitation clears temporary notes in this tab/);
         const change = settings.getByRole("button", { name: "Password", exact: true });
         if (storage === "temporary") {
           await expect(warning).toBeVisible();
+          const drawer = settings.getByText("Join a game", { exact: true });
+          await drawer.click();
+          await expect(invitationWarning).toBeVisible();
+          await expect(button("Join")).toHaveAccessibleDescription(/^Accepting an invitation clears temporary notes.*My notes/);
           for (const action of [change, button("Logout")]) {
             await expect(action).toHaveAccessibleDescription(/Signing out or changing your password clears temporary notes.*My notes.*entries and unfinished drafts/);
           }
           await expect(settings).not.toContainText(mark);
           expect(await warning.evaluate(node => node.parentElement!.scrollWidth <= node.parentElement!.clientWidth)).toBe(true);
-        } else await expect(warning).toHaveCount(0);
+          await drawer.click();
+        } else {
+          await expect(warning).toHaveCount(0);
+          await expect(invitationWarning).toHaveCount(0);
+        }
         await settings.getByLabel("Current password", { exact: true }).fill(key);
         await settings.getByLabel("New password", { exact: true }).fill(randomUUID());
         if (storage === "temporary") {
@@ -123,6 +132,7 @@ for (const storage of ["default", "temporary"]) {
         await change.click();
         await expect(p.getByText("Password changed", { exact: true })).toBeVisible();
         await expect(warning).toHaveCount(0);
+        await expect(invitationWarning).toHaveCount(0);
         await settings.getByRole("button", { name: "Close", exact: true }).click();
         await open();
         if (storage === "default") {

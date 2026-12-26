@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { realtimeWebSocketUrl } from "./realtime-connection.js";
-import { recordShareUrl, relayMount, tableApiBase, tableInviteUrl, tableStorageKey } from "./table-path.js";
+import { inviteCode, recordShareUrl, relayMount, tableApiBase, tableInviteUrl, tableStorageKey } from "./table-path.js";
 import { isWorkspaceAddress } from "./workspace-route.js";
 
 const origin = "https://relay.test";
@@ -14,6 +14,23 @@ const link = "/#/c/camp_demo/live/scn_one";
 afterEach(() => { vi.unstubAllGlobals(); vi.resetModules(); });
 
 describe("table-specific browser addresses", () => {
+  it("extracts just an invitation code from the current server and publication", () => {
+    const token = "oti_ab-Z_34";
+    const link = "/join?invite=oti_ab%2DZ_34";
+    for (const mount of ["", first]) {
+      for (const value of [token, mount + link, origin + mount + link, origin + mount + link + "#extra"]) {
+        expect(inviteCode("  " + value + "\n", origin, mount)).toBe(token);
+      }
+    }
+    for (const value of [
+      "", "oti_", "ots_login", "opr_reset", "oti_test?x=1", "oti_secret other", "https://[", "javascript:alert(1)",
+      "https://elsewhere.test" + first + link, "http://relay.test" + first + link,
+      "https://other.test@relay.test" + first + link, origin + link, origin + second + link,
+      origin + first + link + "&invite=oti_second", origin + first + link + "&token=opr_other",
+      publicUrl + "/join?invite=oti_%3Fsecret", publicUrl + "/?invite=" + token
+    ]) expect(inviteCode(value, origin, first)).toBe("");
+  });
+
   it("recognizes only the documented relay path, independent of search and fragment", () => {
     for (const suffix of ["", "/", "/join", "/?table-display", link]) expect(relayMount(new URL(publicUrl + suffix).pathname)).toBe(first);
     for (const path of ["/", "/other" + first, "/t/user", "/t/tbl_short", first + "%2Fother"]) expect(relayMount(path)).toBe("");

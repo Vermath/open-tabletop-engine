@@ -2,7 +2,7 @@ import type { PartyRollChoice, PartyRollRequest } from "@open-tabletop/api-contr
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import { PartyRollRoster } from "./party-roll-roster.js";
-import { emptyPartyRoll, partyOutcome, partyRollDraft, pendingPartyRows, reviewedRecipient, reviewPartyRoll } from "./party-roll-state.js";
+import { emptyPartyRoll, partyOutcome, partyRollDraft, partyRollRetryDraft, pendingPartyRows, reviewedRecipient, reviewPartyRoll, submittedPartyRoll } from "./party-roll-state.js";
 
 const time = "2026-01-01T00:00:00.000Z";
 const role = "skill-perception";
@@ -34,6 +34,37 @@ it("requires explicit recipient review and omits unset fields", () => {
     { ...draft, audience: "public" }, { ...draft, key: "" }, { ...draft, instruction: "a".repeat(181) }]) expect(partyRollDraft(invalid)).toBe(false);
   for (const choices of [[], [{ ...hero, recipientVersion: "b".repeat(64) }], [{ ...hero, rolls: [{ id: "new", label: "New" }] }]]) {
     expect(reviewPartyRoll(draft, choices)).toMatchObject({ command: undefined, stale: true });
+  }
+});
+
+it("restores ordinary drafts with long or unfinished DC input without approving an invalid check", () => {
+  const draft = { ...emptyPartyRoll(), key: "a".repeat(36), recipients: [reviewedRecipient(hero)] };
+  for (const dc of ["17.000000", "1.7e00001", "000000017", "1.700000e", "1.2345678", "100.00001"]) {
+    const saved = { ...draft, dc };
+    expect(partyRollDraft(saved)).toBe(true);
+    const review = reviewPartyRoll(saved, [hero]);
+    if (Number(dc) === 17) expect(review.command?.challenge?.dc).toBe(17);
+    else expect(review.command).toBeUndefined();
+    expect(saved.dc).toBe(dc);
+  }
+  expect(partyRollDraft({ ...draft, dc: "1".repeat(1000) })).toBe(false);
+});
+
+it("restores exactly the reviewed request with a normalized DC", () => {
+  const key = "session-roll:planned";
+  const scout = { ...hero, actorId: "scout", recipientVersion: "b".repeat(64) };
+  const draft = {
+    ...emptyPartyRoll(), recipients: [reviewedRecipient(scout), reviewedRecipient(hero)],
+    rule: "all" as const, audience: "recipients" as const, instruction: "  Check the hinges  ",
+  };
+  for (const dc of ["17.000000", "1.7e00001", ""]) {
+    const command = reviewPartyRoll({ ...draft, dc }, [hero, scout]).command!;
+    const retry = partyRollRetryDraft(command, key);
+    expect(partyRollDraft(retry, key)).toBe(true);
+    expect(retry).toMatchObject({
+      dc: dc ? "17" : "", instruction: "Check the hinges", recipients: [reviewedRecipient(hero), reviewedRecipient(scout)],
+    });
+    expect(submittedPartyRoll(retry)).toEqual(command);
   }
 });
 

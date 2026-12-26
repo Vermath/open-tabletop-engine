@@ -199,18 +199,25 @@ export function setStatelessDemoApiMode(enabled: boolean): void {
   statelessDemoApiMode = enabled;
 }
 
+/** Verify the browser cookie itself before offering the account on an invitation.
+ * Reading an identity must not activate a new session or trust a storage hint. */
+export async function readBrowserAccount(signal?: AbortSignal): Promise<Pick<User, "id" | "email" | "displayName">> {
+  const response = await apiFetch(`${baseUrl}/api/v1/auth/session`, {
+    headers: { authorization: `Bearer ${cookieSessionMarker}` },
+    cache: "no-store", signal
+  });
+  if (!response.ok) throw await apiErrorFromResponse(response);
+  const { user } = await response.json() as Pick<SessionInfo, "user">;
+  if (!user?.id) throw new Error("OIDC session response did not include an authenticated user.");
+  return { id: user.id, displayName: user.displayName, email: user.email };
+}
+
 export async function consumeSsoRedirect(): Promise<string | undefined> {
   const hash = window.location.hash.startsWith("#") ? window.location.hash.slice(1) : window.location.hash;
   const params = new URLSearchParams(hash);
   const token = params.get("ssoToken");
   if (token !== cookieSessionMarker) return undefined;
-  const response = await apiFetch(`${baseUrl}/api/v1/auth/session`, {
-    headers: { authorization: `Bearer ${cookieSessionMarker}` },
-  });
-  if (!response.ok) throw await apiErrorFromResponse(response);
-  const authenticated = await response.json() as { user?: { id?: string } };
-  const userId = authenticated.user?.id;
-  if (!userId) throw new Error("OIDC session response did not include an authenticated user.");
+  const { id: userId } = await readBrowserAccount();
   useBrowserIdentity(userId);
   // Keep the callback marker available for a retry until the cookie has been
   // verified and the corresponding browser identity is safely committed.
@@ -399,7 +406,8 @@ export async function loadInvitePreview(token: string, options: { signal?: Abort
 }
 
 export async function acceptInviteSession(
-  input: { token: string; email: string; displayName?: string; password: string; mfaCode?: string; recoveryCode?: string },
+  input: { token: string; expectedUserId: string }
+    | { token: string; accountMode?: "existing" | "new"; email: string; displayName?: string; password: string; mfaCode?: string; recoveryCode?: string },
   options: { persist?: boolean; signal?: AbortSignal; idempotencyKey: string; expectedUpdatedAt?: string }
 ): Promise<InviteAcceptInfo> {
   const expectedUpdatedAt = options.expectedUpdatedAt ?? (await loadInvitePreview(input.token, { signal: options.signal })).expectedUpdatedAt;
@@ -757,26 +765,7 @@ export async function switchOrganization(organizationId: string): Promise<Organi
   return apiPatch<OrganizationSwitchInfo>("/api/v1/organization/session", { organizationId });
 }
 
-export interface CampaignSessionInfo {
-  id: string;
-  campaignId: string;
-  status: "planned" | "live" | "completed";
-  title: string;
-  number: number;
-  agenda: string;
-  notes: string;
-  scheduledFor?: string;
-  startedAt?: string;
-  endedAt?: string;
-  sceneIds: string[];
-  encounterIds: string[];
-  recapProposalId?: string;
-  recapJournalId?: string;
-  createdBy: string;
-  updatedBy: string;
-  createdAt: string;
-  updatedAt: string;
-}
+export type CampaignSessionInfo = import("@open-tabletop/api-contracts").CampaignSession;
 
 export interface Snapshot {
   membershipScope?: { campaignId: string; userId: string; sessionEpoch: number };

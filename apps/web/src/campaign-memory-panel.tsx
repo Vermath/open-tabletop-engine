@@ -25,6 +25,7 @@ export function memoryFactStatus(fact: CampaignMemoryFact): CampaignMemoryStatus
   return aiMemoryFactStatus(fact);
 }
 
+type MemoryAction = "approve" | "reject" | "retcon" | "delete" | MemoryDraft;
 type MemoryChange = { before: CampaignMemoryFact; after?: CampaignMemoryFact } | { before?: never; after: CampaignMemoryFact };
 
 /** Merge a completed request into the latest snapshot. Realtime may already
@@ -109,6 +110,8 @@ export function CampaignMemoryPanel(props: {
   facts: CampaignMemoryFact[];
   canCreate: boolean;
   canReview: boolean;
+  decidingIds: ReadonlySet<string>;
+  beginDecision(fact: CampaignMemoryFact): { inWorkspace(): boolean; finish(): void } | undefined;
   onFactsChange(update: (current: CampaignMemoryFact[]) => CampaignMemoryFact[]): void;
   onExtract(): void;
   onStatus(message: string): void;
@@ -120,10 +123,10 @@ export function CampaignMemoryPanel(props: {
   const [statusFilter, setStatusFilter] = useState(props.canReview ? "candidate" : "");
   const [visibilityFilter, setVisibilityFilter] = useState("");
   const [creating, setCreating] = useState(false);
-  const [busyId, setBusyId] = useState("");
+  const [savingNew, setSavingNew] = useState(false);
   const visible = props.facts;
   const filtered = useMemo(() => filterCampaignMemory(visible, { view, query, type: typeFilter, subject: subjectFilter, status: statusFilter, visibility: visibilityFilter }), [visible, query, statusFilter, subjectFilter, typeFilter, view, visibilityFilter]);
-  const candidateCount = visible.filter((fact) => memoryFactStatus(fact) === "candidate").length;
+  const candidateCount = visible.filter((fact) => memoryFactStatus(fact) === "candidate" && !props.decidingIds.has(fact.id)).length;
   const canonCount = visible.filter((fact) => memoryFactStatus(fact) === "approved").length;
 
   useEffect(() => {
@@ -134,7 +137,7 @@ export function CampaignMemoryPanel(props: {
 
   async function createFact(input: MemoryDraft) {
     if (!input.text.trim()) return;
-    setBusyId("new");
+    setSavingNew(true);
     try {
       const created = await createCampaignMemory(props.campaignId, props.campaignUpdatedAt, input);
       props.onFactsChange(campaignMemoryChange({ after: created }));
@@ -145,59 +148,39 @@ export function CampaignMemoryPanel(props: {
     } catch (error) {
       props.onStatus(`Memory creation failed: ${errorMessage(error)}`);
     } finally {
-      setBusyId("");
+      setSavingNew(false);
     }
   }
 
-  async function updateFact(fact: CampaignMemoryFact, input: MemoryDraft) {
-    setBusyId(fact.id);
+  async function changeFact(fact: CampaignMemoryFact, action: MemoryAction) {
+    const decision = props.beginDecision(fact);
+    if (!decision) return false;
     try {
-      const updated = await updateCampaignMemory(fact.id, fact.updatedAt, input);
-      props.onFactsChange(campaignMemoryChange({ before: fact, after: updated }));
-      props.onStatus("Memory details updated");
+      let after: CampaignMemoryFact | undefined;
+      let message: string;
+      if (typeof action !== "string") {
+        after = await updateCampaignMemory(fact.id, fact.updatedAt, action);
+        message = "Memory details updated";
+      } else if (action === "retcon") {
+        after = await retconCampaignMemory(fact.id, fact.updatedAt);
+        message = "Memory moved out of canon; add a replacement candidate if the fact changed";
+      } else if (action === "delete") {
+        await deleteCampaignMemory(fact.id, fact.updatedAt);
+        message = "Memory deleted";
+      } else {
+        after = await transitionCampaignMemory(fact.id, fact.updatedAt, action);
+        message = action === "approve" ? "Memory approved into canon" : "Memory candidate rejected";
+      }
+      if (!decision.inWorkspace()) return false;
+      props.onFactsChange(campaignMemoryChange({ before: fact, after }));
+      props.onStatus(message);
+      return true;
     } catch (error) {
-      props.onStatus(`Memory update failed: ${errorMessage(error)}`);
+      const operation = typeof action !== "string" ? "update" : action === "delete" ? "deletion" : action;
+      if (decision.inWorkspace()) props.onStatus(`Memory ${operation} failed: ${errorMessage(error)}`);
+      return false;
     } finally {
-      setBusyId("");
-    }
-  }
-
-  async function transitionFact(fact: CampaignMemoryFact, action: "approve" | "reject") {
-    setBusyId(fact.id);
-    try {
-      const updated = await transitionCampaignMemory(fact.id, fact.updatedAt, action);
-      props.onFactsChange(campaignMemoryChange({ before: fact, after: updated }));
-      props.onStatus(action === "approve" ? "Memory approved into canon" : "Memory candidate rejected");
-    } catch (error) {
-      props.onStatus(`Memory ${action} failed: ${errorMessage(error)}`);
-    } finally {
-      setBusyId("");
-    }
-  }
-
-  async function retconFact(fact: CampaignMemoryFact) {
-    setBusyId(fact.id);
-    try {
-      const updated = await retconCampaignMemory(fact.id, fact.updatedAt);
-      props.onFactsChange(campaignMemoryChange({ before: fact, after: updated }));
-      props.onStatus("Memory moved out of canon; add a replacement candidate if the fact changed");
-    } catch (error) {
-      props.onStatus(`Memory retcon failed: ${errorMessage(error)}`);
-    } finally {
-      setBusyId("");
-    }
-  }
-
-  async function deleteFact(fact: CampaignMemoryFact) {
-    setBusyId(fact.id);
-    try {
-      await deleteCampaignMemory(fact.id, fact.updatedAt);
-      props.onFactsChange(campaignMemoryChange({ before: fact }));
-      props.onStatus("Memory deleted");
-    } catch (error) {
-      props.onStatus(`Memory deletion failed: ${errorMessage(error)}`);
-    } finally {
-      setBusyId("");
+      decision.finish();
     }
   }
 
@@ -261,20 +244,16 @@ export function CampaignMemoryPanel(props: {
           <button className="ghost-button" type="button" onClick={props.onExtract}><RefreshCw size={14} /> {t("Extract Memory")}</button>
         </div>
       )}
-      {creating && <MemoryEditor busy={busyId === "new"} onSave={createFact} onCancel={() => setCreating(false)} />}
+      {creating && <MemoryEditor busy={savingNew} onSave={createFact} onCancel={() => setCreating(false)} />}
 
       <div className="memory-results" role="list" aria-label={view === "canon" ? "Canon search results" : "Memory review results"}>
         {filtered.length === 0 ? <div className="empty-state compact">{view === "canon" ? "No established facts match this search." : "No memory candidates match these filters."}</div> : filtered.map((fact) => (
           <MemoryCard
             key={fact.id}
             fact={fact}
-            busy={busyId === fact.id}
+            busy={props.decidingIds.has(fact.id)}
             canReview={props.canReview}
-            onUpdate={(input) => updateFact(fact, input)}
-            onApprove={() => transitionFact(fact, "approve")}
-            onReject={() => transitionFact(fact, "reject")}
-            onRetcon={() => retconFact(fact)}
-            onDelete={() => deleteFact(fact)}
+            onAction={(action) => changeFact(fact, action)}
           />
         ))}
       </div>
@@ -339,7 +318,7 @@ function MemoryEditor(props: { fact?: CampaignMemoryFact; busy: boolean; onSave(
   );
 }
 
-function MemoryCard(props: { fact: CampaignMemoryFact; busy: boolean; canReview: boolean; onUpdate(input: MemoryDraft): Promise<void>; onApprove(): Promise<void>; onReject(): Promise<void>; onRetcon(): Promise<void>; onDelete(): Promise<void> }) {
+function MemoryCard(props: { fact: CampaignMemoryFact; busy: boolean; canReview: boolean; onAction(action: MemoryAction): Promise<boolean> }) {
   const status = memoryFactStatus(props.fact);
   const [editing, setEditing] = useState(false);
   const [retconArmed, setRetconArmed] = useState(false);
@@ -354,22 +333,23 @@ function MemoryCard(props: { fact: CampaignMemoryFact; busy: boolean; canReview:
         <span className={`memory-status status-${status}`}>{status}</span>
       </header>
       <p>{props.fact.text}</p>
+      {props.busy && <p role="status">{t("Saving your decision…")}</p>}
       <footer>
         <span>{props.fact.visibility === "public" ? "Players" : "GM only"} · {formatDateTime(props.fact.updatedAt)}</span>
         {props.fact.confidence !== undefined && <span>{Math.round(props.fact.confidence * 100)}% confidence</span>}
       </footer>
       {props.canReview && (
         <div className="button-row wrap memory-card-actions">
-          {status === "candidate" && <button className="ghost-button" type="button" disabled={props.busy} onClick={() => void props.onApprove()}><Check size={14} /> Approve</button>}
-          {status === "candidate" && <button className="ghost-button" type="button" disabled={props.busy} onClick={() => void props.onReject()}><X size={14} /> Reject</button>}
+          {status === "candidate" && <button className="ghost-button" type="button" disabled={props.busy} onClick={() => void props.onAction("approve")}><Check size={14} /> Approve</button>}
+          {status === "candidate" && <button className="ghost-button" type="button" disabled={props.busy} onClick={() => void props.onAction("reject")}><X size={14} /> Reject</button>}
           {status === "candidate" && <button className="ghost-button" type="button" disabled={props.busy} onClick={() => setEditing((open) => !open)}><History size={14} /> {editing ? "Close edit" : "Edit"}</button>}
           {status === "approved" && (retconArmed
-            ? <button className="danger-button" type="button" disabled={props.busy} onClick={() => void props.onRetcon()}><History size={14} /> Confirm retcon</button>
+            ? <button className="danger-button" type="button" disabled={props.busy} onClick={() => void props.onAction("retcon")}><History size={14} /> Confirm retcon</button>
             : <button className="ghost-button" type="button" disabled={props.busy} onClick={() => setRetconArmed(true)}><History size={14} /> Retcon</button>)}
-          {deleteArmed ? <button className="danger-button" type="button" disabled={props.busy} onClick={() => void props.onDelete()}><Trash2 size={14} /> Confirm</button> : <button className="ghost-button" type="button" disabled={props.busy} onClick={() => setDeleteArmed(true)}><Trash2 size={14} /> Delete</button>}
+          {deleteArmed ? <button className="danger-button" type="button" disabled={props.busy} onClick={() => void props.onAction("delete")}><Trash2 size={14} /> Confirm</button> : <button className="ghost-button" type="button" disabled={props.busy} onClick={() => setDeleteArmed(true)}><Trash2 size={14} /> Delete</button>}
         </div>
       )}
-      {editing && status === "candidate" && <MemoryEditor fact={props.fact} busy={props.busy} onSave={async (input) => { await props.onUpdate(input); setEditing(false); }} onCancel={() => setEditing(false)} />}
+      {props.canReview && editing && status === "candidate" && <MemoryEditor fact={props.fact} busy={props.busy} onSave={async (input) => { if (await props.onAction(input)) setEditing(false); }} onCancel={() => setEditing(false)} />}
     </article>
   );
 }

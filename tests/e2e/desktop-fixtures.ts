@@ -57,6 +57,7 @@ export async function invitePlayers(host: Page, emails: string[]) {
 
 export async function joinDesktopTable(player: Page, invitation: URL, campaign: string, email: string, name: string, password: string = randomUUID()) {
   await player.goto(invitation.href);
+  await player.getByRole("button", { name: "New account", exact: true }).click();
   await player.getByRole("textbox", { name: "Join email" }).fill(email);
   await player.getByRole("textbox", { name: "Display name" }).fill(name);
   await player.getByLabel("Join password").fill(password);

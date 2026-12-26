@@ -1,6 +1,6 @@
 import {
   arrayOf, dateTimeSchema, errorResponse, idempotencyKeyParameter, idSchema, jsonRequestBody, jsonResponse, type OpenApiOperation,
-  requiredWebhookIdempotencyKeyParameter, schemaRef, stringSchema,
+  requiredInviteKeyParameter, requiredWebhookIdempotencyKeyParameter, schemaRef, stringSchema,
 } from "./openapi-helpers.js";
 
 export const campaignOperations: Record<string, Partial<OpenApiOperation>> = {
@@ -562,6 +562,7 @@ export const campaignOperations: Record<string, Partial<OpenApiOperation>> = {
     },
   },
   "POST /api/v1/campaigns/{campaignId}/invites": {
+    parameters: [requiredInviteKeyParameter],
     requestBody: jsonRequestBody(schemaRef("CampaignInviteCreateRequest")),
     responses: {
       "200": jsonResponse(
@@ -571,6 +572,7 @@ export const campaignOperations: Record<string, Partial<OpenApiOperation>> = {
     },
   },
   "POST /api/v1/invites/accept": {
+    parameters: [requiredInviteKeyParameter],
     requestBody: jsonRequestBody(schemaRef("InviteAcceptRequest")),
     responses: {
       "200": jsonResponse(

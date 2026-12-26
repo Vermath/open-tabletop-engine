@@ -5,6 +5,7 @@ import { seedState, type MapAsset } from "@open-tabletop/core";
 import { expect, it } from "vitest";
 import { LocalAssetStorage } from "./asset-storage.js";
 import { buildApp } from "./fixtures/legacy-build-app.js";
+import { createSrdGame } from "./fixtures/srd-game.js";
 import { SqliteStateStore } from "./sqlite-store.js";
 import { FileStateStore, MemoryStateStore } from "./store.js";
 
@@ -37,6 +38,8 @@ it("installs the illustrated demo once and restores its six originals from a cam
     for (const token of tokens) {
       expect(store.state.actors.find((actor) => actor.id === token.actorId)?.imageAssetId).toBe(token.imageAssetId);
     }
+    const kit = store.state.items.filter((item) => item.actorId === "act_valen");
+    expect(kit).toMatchObject([{ name: "Longsword", data: { category: "weapon", equipped: true } }]);
     const hook = await app.inject({ method: "GET", url: "/api/v1/campaigns/camp_demo/handouts", headers: { "x-user-id": "usr_demo_player" } });
     expect(hook.json()).toMatchObject([{ title: "The Ember Key", visibility: "public" }]);
     expect(store.state.encounters.find((encounter) => encounter.name === "The Vault Watch")?.tokenIds).toEqual(tokens.filter((token) => token.disposition === "hostile").map((token) => token.id));
@@ -54,6 +57,7 @@ it("installs the illustrated demo once and restores its six originals from a cam
     await restarted.close();
     expect(store.state.assets).toEqual(assets);
     expect(store.state.tokens.filter((token) => token.sceneId === scene?.id)).toEqual(tokens);
+    expect(store.state.items.filter((item) => item.actorId === "act_valen")).toEqual(kit);
 
     const exported = await app.inject({ method: "GET", url: "/api/v1/campaigns/camp_demo/export", headers });
     expect(exported.statusCode, exported.body).toBe(200);
@@ -78,6 +82,41 @@ it("installs the illustrated demo once and restores its six originals from a cam
   }
 });
 
+it("lets Valen's player attack and use Second Wind without granting Monk abilities", async () => {
+  const uploadDir = await mkdtemp(join(tmpdir(), "otte-demo-fighter-"));
+  const store = new MemoryStateStore();
+  const app = await buildApp({ store, uploadDir, seedDemoPresentation: true });
+  try {
+    const valen = store.state.actors.find((actor) => actor.id === "act_valen")!;
+    expect(valen).toMatchObject({
+      ownerUserId: "usr_demo_player",
+      data: { level: 1, class: "Fighter", resources: { secondWind: { current: 2, max: 2 } } },
+    });
+    expect(valen.data.resources).not.toHaveProperty("focus");
+    const actorUrl = "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/act_valen";
+    const player = { "x-user-id": "usr_demo_player" };
+    const sheet = await app.inject({ url: actorUrl + "/sheet", headers: player });
+    expect(sheet.statusCode, sheet.body).toBe(200);
+    const rolls = sheet.json<{ quickRolls: { id: string; label: string }[] }>().quickRolls;
+    const labels = rolls.map((roll) => roll.label);
+    expect(labels).toEqual(expect.arrayContaining(["Longsword Attack", "Longsword Damage", "Second Wind Healing"]));
+    expect(labels).not.toContainEqual(expect.stringMatching(/Flurry|Patient Defense|Metabolism|Step of the Wind/i));
+    const srd = createSrdGame(app, store);
+    valen.data.hp = { current: 4, max: 12 };
+    const attack = await app.inject({ method: "POST", url: actorUrl + "/roll", headers: player,
+      payload: { rollId: rolls.find(({ label }) => label === "Longsword Attack")!.id } });
+    expect(attack.statusCode, attack.body).toBe(200);
+    expect(attack.json().roll.formula).toBe("1d20+5");
+    const wind = await srd.roll(valen.id, { rollId: "feature-second-wind-healing", consumeResources: true, applyEffect: true });
+    expect(wind.statusCode, wind.body).toBe(200);
+    expect(wind.json().effect).toMatchObject({ type: "healing", targetActorId: valen.id, before: 4 });
+    expect(wind.json().usage.consumed).toMatchObject([{ key: "secondWind", remaining: 1 }]);
+  } finally {
+    await app.close();
+    await rm(uploadDir, { recursive: true, force: true });
+  }
+});
+
 it.each(["SQLite", "JSON"])("only illustrates the fresh %s store, even if another store has identical seed IDs and timestamps", async (kind) => {
   const directory = await mkdtemp(join(tmpdir(), "otte-demo-boot-"));
   const create = (name: string) => kind === "SQLite"
@@ -86,6 +125,7 @@ it.each(["SQLite", "JSON"])("only illustrates the fresh %s store, even if anothe
   try {
     const existing = create("existing");
     existing.state.scenes[0]!.walls[0]!.x1 = 350;
+    existing.state.actors.find((actor) => actor.id === "act_valen")!.data.resources = { focus: 7 };
     existing.save();
     existing.close();
     for (const name of ["existing", "fresh"]) {
@@ -102,6 +142,8 @@ it.each(["SQLite", "JSON"])("only illustrates the fresh %s store, even if anothe
           expect(reopened.state.assets).toHaveLength(0);
           expect(reopened.state.scenes[0]?.walls[0]?.x1).toBe(350);
           expect(reopened.state.tokens).toHaveLength(1);
+          expect(reopened.state.actors.find((actor) => actor.id === "act_valen")?.data.resources).toEqual({ focus: 7 });
+          expect(reopened.state.items.filter((item) => item.actorId === "act_valen")).toHaveLength(0);
         } else {
           expect(reopened.state.assets).toHaveLength(6);
           expect(reopened.state.scenes[0]).toMatchObject({ width: 2800, height: 2100, backgroundAssetId: expect.any(String) });
@@ -167,6 +209,7 @@ it.each(["rendition", "state"])("rolls back attempted files and preserves the ba
     expect(store.state.assets).toHaveLength(0);
     expect(store.state.scenes[0]?.backgroundAssetId).toBeUndefined();
     expect(store.state.actors.map((actor) => actor.imageAssetId)).toEqual([undefined, undefined]);
+    expect(store.state.items).toHaveLength(0);
     expect(store.state.tokens).toHaveLength(1);
     expect((await readdir(uploadDir, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile())).toHaveLength(0);
   } finally {

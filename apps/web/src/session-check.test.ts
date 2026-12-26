@@ -1,10 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import type { Actor, MapAsset, Scene, Token, VisionPolygon } from "@open-tabletop/core";
 import { apiCheckMapAsset, getSessionTransportEpoch, type CampaignMemberInfo, type CampaignSessionInfo, type Snapshot } from "./api.js";
 import type { PlayerPreviewContext, PlayerPreviewResponse } from "./player-preview.js";
 import { checkResources, checkScenes, checkSeat, checkSeats, checkSessionLinks } from "./session-check.js";
 import { sessionCheckContext, type SessionCheckSource } from "./session-check-navigation.js";
 import { checkRevision, runSeatChecks, validatedBoard } from "./session-check-previews.js";
+import { SessionCheckPanel } from "./session-check-panel.js";
+
+vi.mock("react-dom", async (load) => ({
+  ...await load<typeof import("react-dom")>(), createPortal: (children: ReactNode) => children,
+}));
 
 const time = "2026-10-03T12:00:00.000Z";
 const timestamps = { createdAt: time, updatedAt: time };
@@ -125,6 +132,82 @@ describe("session desk seat checks", () => {
     expect(checkSessionLinks(data, campaignId, {
       ...plan, sceneIds: ["outside"], encounterIds: ["none", "battle"],
     }).map((item) => item.title)).toEqual(["Linked scene unavailable", "Linked encounter unavailable", "Gate guards"]);
+  });
+
+  it("checks private step targets without adding them to the linked maps or recap scope", () => {
+    const active = { ...scene, id: "live", active: true };
+    const battle = { ...timestamps, id: "battle", campaignId, name: "Gate guards", summary: "", tokenIds: [token.id] };
+    const handout = { ...timestamps, id: "letter", campaignId, title: "Letter", body: "", visibility: "gm_only" as const,
+      assetIds: [], tags: [], visibleToUserIds: [], visibleToActorIds: [], readByUserIds: [] };
+    const data = source({ scenes: [active, scene], encounters: [battle], handouts: [handout] });
+    const custom: CampaignSessionInfo = { ...plan, sceneIds: [], runSteps: [
+      { id: "a", kind: "scene", title: "Hidden passage", targetId: scene.id },
+      { id: "b", kind: "encounter", title: "Guard ambush", targetId: battle.id },
+      { id: "c", kind: "handout", title: "Secret letter", targetId: handout.id },
+    ] };
+    expect(checkScenes(data, campaignId, undefined, custom)).toEqual([scene, active]);
+    expect(checkScenes(data, campaignId, active.id, custom)).toEqual([active, scene]);
+    expect(checkSessionLinks(data, campaignId, custom)).toEqual([]);
+    const missing = { ...data, scenes: [active], encounters: [], handouts: [{ ...handout, campaignId: "elsewhere" }] };
+    const findings = checkSessionLinks(missing, campaignId, custom);
+    expect(findings.map((row) => row.title)).toEqual(["Linked scene unavailable", "Linked encounter unavailable", "Linked handout unavailable"]);
+    expect(JSON.stringify(findings)).not.toMatch(/Hidden passage|Guard ambush|Secret letter/);
+    expect(checkSessionLinks(missing, campaignId, { ...custom, campaignId: "elsewhere" })).toEqual([]);
+    expect(custom.sceneIds).toEqual([]);
+    expect(custom.encounterIds).toEqual([]);
+  });
+
+  it("checks a step encounter roster once and flags unassigned actions by position", () => {
+    const data = source({ encounters: [{ ...timestamps, id: "battle", campaignId, name: "Gate guards", summary: "", tokenIds: ["lost"] }] });
+    const custom: CampaignSessionInfo = { ...plan, runSteps: [
+      { id: "a", kind: "encounter", title: "Ambush", targetId: "battle" },
+      { id: "b", kind: "note", title: "Reminder" },
+      { id: "c", kind: "handout", title: "Show map" },
+    ] };
+    const findings = checkSessionLinks(data, campaignId, custom);
+    expect(findings.map((row) => row.title)).toEqual(["Gate guards", "Step 3 needs a link"]);
+    expect(checkSessionLinks(data, campaignId, { ...custom, encounterIds: ["battle"] })).toEqual(findings);
+  });
+});
+
+describe("saved plan link review", () => {
+  function render(data: SessionCheckSource, session: CampaignSessionInfo) {
+    vi.stubGlobal("document", { body: {} });
+    return renderToStaticMarkup(createElement(SessionCheckPanel, {
+      campaignId, context: { source: data, viewerId: "gm", open: () => false }, session, unsaved: false, onClose: () => {},
+    }));
+  }
+
+  it("marks step maps as linked and counts each record once, retaining old plan labels", () => {
+    const data = source({ members: [], handouts: [] });
+    const legacy = render(data, plan);
+    expect(legacy).toContain("0 media references · 1 linked map · 0 linked encounters");
+    expect(legacy).not.toContain("linked handout");
+    const html = render(data, { ...plan, sceneIds: [], encounterIds: ["battle"], runSteps: [
+      { id: "a", kind: "scene", title: "West entrance", targetId: scene.id },
+      { id: "b", kind: "encounter", title: "Ambush", targetId: "battle" },
+      { id: "c", kind: "handout", title: "Letter", targetId: "missing" },
+    ] });
+    expect(html).toContain("The watchtower · Linked");
+    expect(html).toContain("1 linked map · 1 linked encounter · 1 linked handout");
+    expect(html).toContain("2 to review");
+  });
+
+  it("still reports unavailable targets when the last scene was removed", () => {
+    const data = source({ scenes: [], handouts: [] });
+    const session: CampaignSessionInfo = { ...plan, sceneIds: [], runSteps: [
+      { id: "a", kind: "scene", title: "Hidden stair", targetId: scene.id },
+      { id: "b", kind: "handout", title: "Hidden map", targetId: "lost" },
+    ] };
+    const html = render(data, session);
+    expect(html).toContain("Choose a scene in Manage to preview player seats.");
+    expect(html).toContain("Check links");
+    expect(html).toContain("2 to review");
+    expect(html).toContain("Linked scene unavailable");
+    expect(html).toContain("Linked handout unavailable");
+    expect(html).toContain("Review plan");
+    expect(html).not.toMatch(/Hidden stair|Hidden map|No issues found/);
+    expect(render(data, { ...session, campaignId: "other" })).not.toContain("Check links");
   });
 });
 

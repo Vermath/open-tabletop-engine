@@ -6,6 +6,13 @@ export function showTrailingSceneCreate(sceneCount: number): boolean {
   return sceneCount > 0;
 }
 
+export function sceneCopyName(sceneName: string, customName?: string): string {
+  // The server allows 160 UTF-16 code units. Keep the suffix and avoid
+  // cutting a non-BMP character in half when a map has a long name.
+  const base = sceneName.slice(0, 155).replace(/[\uD800-\uDBFF]$/, "").trimEnd();
+  return customName?.trim() || base + " Copy";
+}
+
 export function sceneDeleteConfirmationMatches(sceneName: string | undefined, confirmation: string): boolean {
   return Boolean(sceneName && confirmation === sceneName);
 }

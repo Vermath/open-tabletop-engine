@@ -98,7 +98,7 @@ The engine retains up to 1,000 eligible idempotency responses across the server.
 - `POST /api/v1/campaigns/{campaignId}/restore`
 - `GET /api/v1/campaigns/{campaignId}/members`; `PATCH|DELETE /api/v1/campaigns/{campaignId}/members/{memberId}` changes or removes a non-owner, non-SCIM membership and clears direct user grants on removal. Mutations require `Idempotency-Key` plus the exact member `expectedUpdatedAt`; callers cannot change or remove their own membership through these routes.
 - `GET|POST /api/v1/campaigns/{campaignId}/webhooks`; `PATCH|DELETE /api/v1/campaigns/{campaignId}/webhooks/{webhookId}`; `POST .../disable|rotate-secret|test`; `GET .../deliveries`; and `POST .../deliveries/{deliveryId}/retry` manage signed outbound metadata notifications. Every write requires `campaign.update`, an exact revision, and an `Idempotency-Key`. Create and rotation reveal a plaintext signing secret once; safe replays never reveal it again. See [Campaign Webhooks](./campaign-webhooks.md) for the envelope, receiver verification, and delivery-ledger contract.
-- `GET|POST /api/v1/campaigns/{campaignId}/sessions`; `GET|PATCH|DELETE /api/v1/campaign-sessions/{sessionId}`; and `POST /api/v1/campaign-sessions/{sessionId}/start|complete` manage planned, live, and completed session records.
+- `GET|POST /api/v1/campaigns/{campaignId}/sessions`; `GET|PATCH|DELETE /api/v1/campaign-sessions/{sessionId}`; and `POST /api/v1/campaign-sessions/{sessionId}/start|complete` manage planned, live, and completed session records. See [Run a session](./run-session.md) for optional private steps and their permissions.
 - `GET|POST /api/v1/campaigns/{campaignId}/table-tools` manages [ready checks, polls, shared countdowns, progress clocks, session scheduling, RSVPs and pause requests](./table-tools.md).
 - `GET|POST /api/v1/campaigns/{campaignId}/table-rules` manages [GM table rules, activation previews, decisions, pause and recent outcomes](./table-rules.md).
 - `GET /api/v1/campaigns/{campaignId}/search?q=...&types=...&worldId=...` searches permission-filtered campaign content.
@@ -681,18 +681,24 @@ curl -H "Authorization: Bearer $OTTE_ADMIN_SESSION_TOKEN" \
   -o opentabletop-audit.ndjson
 ```
 
-Invite a player and accept the invite:
+Use a separate, nonempty `Idempotency-Key` for each invitation creation and acceptance. The server never replays responses containing an invitation or session token.
+
+To accept, supply the one-time `token` and set `expectedUpdatedAt` to the invite's current `updatedAt` from creation or preview. Signed-in clients can send just those two fields. The browser also sends `expectedUserId` from the authenticated session it showed the player. With this field the server requires the same active account and rejects a missing, expired or changed session with `401`. Do not mix this field with account selection, a password or MFA credentials. Clients that supply credentials without `accountMode` keep the legacy combined flow.
+
+To choose an account explicitly, send `accountMode` with `email` and `password` and omit `userId`. Choose `new` to create a user or `existing` to sign in. A mismatch returns the same error as invalid credentials. For an existing account with MFA, use `mfaCode` or `recoveryCode`.
 
 ```bash
 curl -X POST \
   -H "Authorization: Bearer $OTTE_SESSION_TOKEN" \
   -H "content-type: application/json" \
+  -H "Idempotency-Key: $CREATE_INVITE_KEY" \
   --data '{"email":"player@example.com","role":"player","expiresInDays":14}' \
   "http://localhost:4000/api/v1/campaigns/camp_demo/invites"
 
 curl -X POST \
   -H "content-type: application/json" \
-  --data '{"token":"oti_...","email":"player@example.com","displayName":"New Player","password":"replace-this-password"}' \
+  -H "Idempotency-Key: $ACCEPT_INVITE_KEY" \
+  --data '{"token":"oti_...","expectedUpdatedAt":"2026-01-02T03:04:05.000Z","accountMode":"new","email":"player@example.com","displayName":"New Player","password":"replace-this-password"}' \
   "http://localhost:4000/api/v1/invites/accept"
 ```
 

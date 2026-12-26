@@ -85,6 +85,40 @@ const delegatedUserId = "usr_delegated_client";
 const archiveImportOperationId = "arcimp_client";
 
 describe("OpenTabletopClient", () => {
+  it("keeps legacy invitation payloads and requires email and password for an explicit account choice", async () => {
+    type Input = Parameters<OpenTabletopClient["acceptInvite"]>[0];
+    type Explicit = { token: string; expectedUpdatedAt: string; accountMode: "new" | "existing" };
+    type Reviewed = { token: string; expectedUpdatedAt: string; expectedUserId: string };
+    expectTypeOf<{ token: string }>().not.toMatchTypeOf<Input>();
+    expectTypeOf<Explicit & { password: string }>().not.toMatchTypeOf<Input>();
+    expectTypeOf<Explicit & { email: string }>().not.toMatchTypeOf<Input>();
+    expectTypeOf<Explicit & { email: string; password: string; userId: string }>().not.toMatchTypeOf<Input>();
+    expectTypeOf<Reviewed & { userId: string }>().not.toMatchTypeOf<Input>();
+    expectTypeOf<Reviewed & { recoveryCode: string }>().not.toMatchTypeOf<Input>();
+    expectTypeOf<Reviewed & Explicit & { email: string; password: string }>().not.toMatchTypeOf<Input>();
+
+    const sent: unknown[] = [];
+    const client = new OpenTabletopClient("https://api.test", {
+      fetch: async (_input, init) => {
+        sent.push({ body: JSON.parse(String(init?.body)), key: new Headers(init?.headers).get("Idempotency-Key") });
+        return Response.json({});
+      },
+    });
+    const invite = { token: "oti_test", expectedUpdatedAt: "2026-07-13T00:00:00.000Z" };
+    const credentials = { ...invite, email: "player@example.test", password: "password123" };
+    const inputs: Input[] = [
+      invite,
+      { ...invite, expectedUserId: "usr_player" },
+      { ...invite, userId: "usr_player", password: credentials.password },
+      credentials,
+      { ...credentials, accountMode: "new", displayName: "New Player" },
+      { ...credentials, accountMode: "existing", mfaCode: "123456" },
+      { ...credentials, accountMode: "existing", recoveryCode: "code" },
+    ];
+    for (const [index, input] of inputs.entries()) await client.acceptInvite(input, "accept-invite-" + index);
+    expect(sent).toEqual(inputs.map((body, index) => ({ body, key: "accept-invite-" + index })));
+  });
+
   it("only sends approval mode for a tool retry when requested", async () => {
     const sent: unknown[] = [];
     const client = new OpenTabletopClient("https://api.test", {
@@ -2061,6 +2095,7 @@ describe("OpenTabletopClient", () => {
       client.acceptInvite(
         {
           token: "invite_token",
+          accountMode: "new",
           email: "player@example.test",
           displayName: "Player",
           password: "password123",

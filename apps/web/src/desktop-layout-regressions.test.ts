@@ -38,7 +38,8 @@ const countOccurrences = (source: string, needle: string) => source.split(needle
 describe("desktop layout regressions", () => {
   it("keeps the Electron-only host panel in the responsive Tools menu at the minimum desktop width", () => {
     const rail = appSource.slice(appSource.indexOf("<RailTools "), appSource.indexOf("</RailTools>"));
-    expect(rail).toContain("window.otteDesktop && <DesktopHost desktop={window.otteDesktop} inviteToken={inviteToken}");
+    expect(appSource).not.toContain('from "./desktop-host.js"');
+    expect(rail).toMatch(/window\.otteDesktop && <DeferredPanel[^>]*>\s*<LazyDesktopHost desktop=\{window\.otteDesktop\} inviteToken=\{inviteToken\}/);
     const hostStyles = readUiSource(resolve(__dirname, "desktop-host.css"), "utf8");
     const railStyles = readUiSource(resolve(__dirname, "rail-tools.css"), "utf8");
     expect(stylesSource + hostStyles + railStyles).not.toMatch(/\.desktop-host-panel\s*\{[^}]*display:\s*none/);
@@ -126,19 +127,21 @@ describe("desktop layout regressions", () => {
     expect(appSource).toContain('function initialAiAgentApprovalMode(campaignId: string, userId: string | null): AiAgentApprovalMode');
     expect(appSource).toContain('return localStorage.getItem(aiAgentApprovalModeStorageKey(campaignId, userId)) === "auto" ? "auto" : "manual";');
     expect(appSource).toContain('return "manual";');
-    expect(appSource).toContain("const [aiAgentApprovalMode, setAiAgentApprovalModeState] = useState<AiAgentApprovalMode>(() => initialAiAgentApprovalMode(campaignId, currentUserId));");
+    expect(appSource).toContain("const [storedAiAgentApprovalMode, setAiAgentApprovalModeState] = useState<AiAgentApprovalMode>(() => initialAiAgentApprovalMode(campaignId, currentUserId));");
+    expect(appSource).toContain('const aiAgentApprovalMode = hasPermission("ai.applyChanges") ? storedAiAgentApprovalMode : "manual";');
     expect(appSource).toContain('approvalMode={aiAgentApprovalMode}');
     expect(appSource).toContain('onApprovalModeChange={setAiAgentApprovalMode}');
     const approvalSelect = appSource.match(/<select\s+aria-label="AI Agent approval mode"[\s\S]*?<\/select>/)?.[0];
     expect(approvalSelect).toContain('value={props.canApply ? props.approvalMode : "manual"}');
     expect(approvalSelect).toContain("disabled={!props.canApply}");
-    expect(appSource).toContain("approvalMode: aiAgentApprovalMode,");
+    expect(appSource).toContain("submitAiAgentTurn({ prompt, requestMessages, selectedAssetId, approvalMode: aiAgentApprovalMode })");
+    expect(appSource).toContain('const approvalMode = request.approvalMode === "auto" && approvalModeRef.current === "auto" ? "auto" : "manual";');
     expect(appSource).toContain('event.type === "proposal.applied"');
     expect(appSource).toContain("autoApplyAiAgentProposals(pendingProposalIds, refreshedSnapshot, { campaignId: requestCampaignId, userId: requestUserId, sourceId: result.thread.id })");
     expect(appSource).toContain('proposal.createdByType === "ai" && proposal.sourceId === request.sourceId');
     expect(appSource).toContain('if (event.key === "Enter" && (event.ctrlKey || event.metaKey))');
     expect(appSource).toContain('onKeyDown={handleAiAgentPromptKeyDown}');
-    expect(appSource).toContain('aiAgentPendingAuthRequestRef.current = { prompt, requestMessages, selectedAssetId: requestSelectedAssetId };');
+    expect(appSource).toContain('aiAgentPendingAuthRequestRef.current = { prompt, requestMessages, selectedAssetId: requestSelectedAssetId, approvalMode };');
     expect(appSource).toContain("aiSignIn.open(codexAuth, () => void retryAiAgentPendingAuthRequest()");
     expect(appSource).toContain("Review proposed changes");
     expect(appSource).toContain("proposal.changesJson.slice(0, 8)");

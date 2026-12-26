@@ -1,5 +1,6 @@
 import { isPointVisibleInSceneVision, type Actor, type MapAsset, type Scene, type Token } from "@open-tabletop/core";
 import type { CampaignMemberInfo, CampaignSessionInfo } from "./api.js";
+import { t } from "./i18n.js";
 import { isMapBackground } from "./map-media.js";
 import type { PlayerPreviewSnapshot } from "./player-preview.js";
 import type { CheckTarget, SessionCheckSource } from "./session-check-navigation.js";
@@ -36,35 +37,58 @@ export interface SceneMedia {
   target: CheckTarget;
 }
 
+/** Check private targets alongside saved links without changing the session's recap scope. */
+export function planLinks(session: CampaignSessionInfo) {
+  const links = { scene: new Set(session.sceneIds), encounter: new Set(session.encounterIds), handout: new Set<string>() };
+  const incomplete: number[] = [];
+  session.runSteps?.forEach((step, index) => {
+    if (step.kind !== "scene" && step.kind !== "encounter" && step.kind !== "handout") return;
+    if (step.targetId) links[step.kind].add(step.targetId);
+    else incomplete.push(index + 1);
+  });
+  return { ...links, incomplete };
+}
+
 export function checkScenes(source: SessionCheckSource, campaignId: string, preferred?: string, session?: CampaignSessionInfo): Scene[] {
   const scenes = source.scenes.filter((scene) => scene.campaignId === campaignId);
-  const linked = new Set(session?.campaignId === campaignId ? session.sceneIds : []);
-  const rank = (scene: Scene) => scene.id === preferred ? 0 : linked.has(scene.id) ? 1 : scene.active ? 2 : 3;
+  const linked = session?.campaignId === campaignId ? planLinks(session).scene : undefined;
+  const rank = (scene: Scene) => scene.id === preferred ? 0 : linked?.has(scene.id) ? 1 : scene.active ? 2 : 3;
   return scenes.sort((a, b) => rank(a) - rank(b) || a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
 }
 
 export function checkSessionLinks(source: SessionCheckSource, campaignId: string, session?: CampaignSessionInfo): CheckFinding[] {
   if (!session || session.campaignId !== campaignId) return [];
   const findings: CheckFinding[] = [];
+  const links = planLinks(session);
+  const action = t("Review plan");
   const scenes = source.scenes.filter((scene) => scene.campaignId === campaignId);
   const sceneIds = new Set(scenes.map((item) => item.id));
-  const missingScenes = session.sceneIds.filter((id) => !sceneIds.has(id));
-  if (missingScenes.length) findings.push({
-    title: "Linked scene unavailable", detail: "Review linked scenes in the plan and replace any missing maps.", action: "Review plan",
+  if ([...links.scene].some((id) => !sceneIds.has(id))) findings.push({
+    title: t("Linked scene unavailable"), action,
+    detail: session.runSteps?.length ? t("Check the maps in the plan and its session steps.") : "Review linked scenes in the plan and replace any missing maps.",
   });
   const tokens = new Set(source.tokens.filter((item) => sceneIds.has(item.sceneId)).map((item) => item.id));
   const encounters = source.encounters.filter((item) => item.campaignId === campaignId);
-  for (const id of session.encounterIds) {
+  for (const id of links.encounter) {
     const encounter = encounters.find((item) => item.id === id);
     if (!encounter) {
-      findings.push({ title: "Linked encounter unavailable", detail: "Check the encounter links in the session plan.", action: "Review plan" });
+      findings.push({
+        title: t("Linked encounter unavailable"), action,
+        detail: session.runSteps?.length ? t("Check the encounters in the plan and its session steps.") : "Check the encounter links in the session plan.",
+      });
       continue;
     }
     const missing = encounter.tokenIds.filter((id) => !tokens.has(id)).length;
     if (missing) findings.push({
-      title: encounter.name, detail: "Missing " + missing + (missing === 1 ? " token" : " tokens") + " from this encounter. Review its roster.", action: "Review plan",
+      title: encounter.name, detail: "Missing " + missing + (missing === 1 ? " token" : " tokens") + " from this encounter. Review its roster.", action,
     });
   }
+  if ([...links.handout].some((id) => !source.handouts?.some((item) => item.campaignId === campaignId && item.id === id))) {
+    findings.push({ title: t("Linked handout unavailable"), detail: t("Check the handouts in your session steps."), action });
+  }
+  for (const number of links.incomplete) findings.push({
+    title: t("Step {0} needs a link", number), detail: t("Choose a record for this step in the session plan."), action,
+  });
   return findings;
 }
 
