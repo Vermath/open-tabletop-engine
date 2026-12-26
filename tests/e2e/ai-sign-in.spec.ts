@@ -1,7 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { tableSeat } from "./table-seats.js";
 
-test.use({ hasTouch: true, viewport: { width: 876, height: 551 } });
+// Keep the simulated provider's sign-in responses on Playwright's routes.
+test.use({ hasTouch: true, viewport: { width: 876, height: 551 }, serviceWorkers: "block" });
 
 /** A server whose ChatGPT account is signed out until `signIn` is called. Every refused action gets a new code, as OpenAI's do. */
 async function signedOutServer(page: Page, admin: boolean) {

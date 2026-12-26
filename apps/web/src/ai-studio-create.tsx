@@ -1,6 +1,6 @@
 import type { Actor, Token } from "@open-tabletop/core";
 import { Image as ImageIcon, Map as MapIcon, NotebookPen, ScrollText, Sparkles, Swords } from "lucide-react";
-import { useId, type FocusEvent, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import { AiStudioRuns, type AiStudioRunActions } from "./ai-studio-runs.js";
 import { t } from "./i18n.js";
 import type { AiEncounterDifficulty, AiStudio, AiStudioTask } from "./use-ai-studio.js";
@@ -26,7 +26,7 @@ const difficulties = (): Array<{ id: AiEncounterDifficulty; label: string }> => 
 const encounterIdeas = () => [t("Goblins ambush the party at a rope bridge in the rain"), t("Restless dead guard a flooded crypt"), t("A smugglers' dock at night, with a way to talk it out")];
 
 // Browsers can consider a field visible even when the sticky submit bar covers it.
-function revealFocusedField({ target }: FocusEvent<HTMLDivElement>) {
+function revealFocusedField(target: Element) {
   if (!target.matches(":focus-visible, textarea")) return;
   const submit = target.closest(".ai-task-form")?.querySelector(".ai-submit");
   const stage = submit?.closest(".ai-studio-stage");
@@ -39,6 +39,12 @@ function revealFocusedField({ target }: FocusEvent<HTMLDivElement>) {
 export function AiStudioCreate(props: AiStudioCreateProps) {
   const { studio, scene, party } = props;
   const { draft, editDraft } = studio;
+  const main = useRef<HTMLDivElement>(null);
+  // The model and approval controls can appear after the user starts typing.
+  useLayoutEffect(() => {
+    const active = main.current?.querySelector(":focus");
+    if (active) revealFocusedField(active);
+  }, [props.ready]);
   const tasks: Array<{ id: AiStudioTask; label: string; detail: string; icon: ReactNode }> = [
     { id: "encounter", label: t("Encounter"), detail: t("A scene, a map and painted enemies, ready to run"), icon: <Swords size={18} /> },
     { id: "map", label: t("Battle map"), detail: scene ? t("Paint a map for {0}", scene.name) : t("Open a scene first"), icon: <MapIcon size={18} /> },
@@ -69,7 +75,7 @@ export function AiStudioCreate(props: AiStudioCreateProps) {
           </button>
         ))}
       </nav>
-      <div className="ai-create-main" onFocus={revealFocusedField}>
+      <div className="ai-create-main" ref={main} onFocus={(event) => revealFocusedField(event.target)}>
         {draft.task === "encounter" && (
           <form className="ai-task-form" aria-label={t("Encounter")} onSubmit={(event) => {
             event.preventDefault();

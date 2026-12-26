@@ -5,6 +5,10 @@ import { expectCurrentCampaign, prepareTableSeat, tableApi, tableSeat, temporary
 
 import { signedInStudio } from "./studio-fixtures.js";
 
+// WebKit can otherwise send mocked provider and delayed decision requests
+// through the installed table worker, bypassing Playwright's routes.
+test.use({ serviceWorkers: "block" });
+
 /** A signed-in server whose first draft waits until `finish` is called, so the page can be read while it works. */
 async function studioServer(page: Page) {
   await signedInStudio(page);
@@ -78,15 +82,27 @@ for (const [width, height] of [[916, 575], [390, 760]] as const) {
     const server = await studioServer(page);
     server.finish();
     await tableSeat(page, "gm");
-    await page.getByRole("button", { name: "AI Studio", exact: true }).click();
-    await page.getByRole("textbox", { name: "What should happen?" }).fill("Goblins hold the bridge");
-    await expect(page.getByRole("button", { name: "Draft Encounter", exact: true })).toBeEnabled();
-    await expect.poll(() => page.locator(".ai-task-form textarea").evaluate((area) =>
+    // Start typing before account settings replace the loading message above the form.
+    let releasePolicy = () => {};
+    const policy = new Promise<void>((resolve) => { releasePolicy = resolve; });
+    await page.route(/\/ai\/policy$/, async (route) => { await policy; await route.fallback(); });
+    const prompt = page.getByRole("textbox", { name: "What should happen?" });
+    const submit = page.getByRole("button", { name: "Draft Encounter", exact: true });
+    try {
+      await page.getByRole("button", { name: "AI Studio", exact: true }).click();
+      await prompt.fill("Goblins hold the bridge");
+      await expect(submit).toBeDisabled();
+    } finally {
+      releasePolicy();
+    }
+    await expect(submit).toBeEnabled();
+    await expect(prompt).toBeFocused();
+    await expect.poll(() => prompt.evaluate((area) =>
       area.getBoundingClientRect().bottom <= document.querySelector(".ai-submit")!.getBoundingClientRect().top)).toBe(true);
-    await expect(page.getByRole("button", { name: "Draft Encounter", exact: true })).toBeInViewport({ ratio: 0.99 });
+    await expect(submit).toBeInViewport({ ratio: 0.99 });
     await expect(page.locator(".ai-submit small")).toBeInViewport({ ratio: 0.99 });
     if (process.env.OTTE_E2E_EVIDENCE) await page.screenshot({ path: info.outputPath(`ai-draft-${width}.png`) });
-    await page.getByRole("button", { name: "Draft Encounter", exact: true }).click();
+    await submit.click();
     await expect(page.getByText("The model stopped answering.")).toBeInViewport();
     const stage = page.getByRole("region", { name: "AI Studio workspace" });
     const frame = await stage.evaluate((element) => {
