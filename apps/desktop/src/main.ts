@@ -9,6 +9,7 @@ import { desktopDataPaths, desktopRendererUrlAllowed, shutdownDesktopResources, 
 import { startDesktopHost } from "./local-host.js";
 import { RelayTunnelSession } from "./tunnel-client.js";
 import { relayAddressStore, relayClientProof } from "./relay-address.js";
+import { beyondSignIn } from "./beyond-sign-in.js";
 import { restrictTableDisplayWindow, tableDisplayWindow } from "./table-display-window.js";
 import type { DesktopStatus, StartInternetShareInput } from "./desktop-api.js";
 
@@ -159,6 +160,10 @@ function registerIpcHandlers(): void {
     await writeFile(exportPath, JSON.stringify({ exportedAt: new Date().toISOString(), status: desktopStatus() }, null, 2));
     shell.showItemInFolder(exportPath);
     return exportPath;
+  });
+  ipcMain.handle("desktop:signInToBeyond", (event) => {
+    assertTrustedRenderer(event);
+    return beyondSignIn(mainWindow!);
   });
 }
 
