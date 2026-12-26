@@ -369,6 +369,18 @@ export interface CampaignInvitePreviewResult {
   expectedUpdatedAt: string;
 }
 
+export type InviteAcceptInput = {
+  token: string;
+  expectedUpdatedAt: string;
+  displayName?: string;
+  mfaCode?: string;
+  recoveryCode?: string;
+} & (
+  | { accountMode: "existing" | "new"; email: string; password: string; userId?: never }
+  /** Omit the mode for a signed-in session or the legacy combined flow. */
+  | { accountMode?: never; userId?: string; email?: string; password?: string }
+);
+
 export interface CampaignWebhookDeliveryInfo {
   id: string;
   campaignId: string;
@@ -3343,17 +3355,7 @@ export class OpenTabletopClient {
   }
 
   async acceptInvite(
-    input: {
-      token: string;
-      accountMode?: "existing" | "new";
-      userId?: string;
-      email?: string;
-      displayName?: string;
-      password?: string;
-      mfaCode?: string;
-      recoveryCode?: string;
-      expectedUpdatedAt: string;
-    },
+    input: InviteAcceptInput,
     idempotencyKey: string,
   ): Promise<unknown> {
     return this.post(routes.acceptInvite, input, {

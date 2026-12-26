@@ -47,11 +47,18 @@ describe("non-AI runtime response contract convergence", () => {
       properties: { expectedCampaignUpdatedAt: dateTime },
     });
     expect(schemas.CampaignInviteCreateRequest.properties.expectedUpdatedAt).toEqual(dateTime);
-    expect(schemas.InviteAcceptRequest.properties).toMatchObject({
-      accountMode: { type: "string", enum: ["existing", "new"] },
-      expectedUpdatedAt: dateTime,
-      mfaCode: { type: "string" },
-      recoveryCode: { type: "string" },
+    expect(schemas.InviteAcceptRequest).toMatchObject({
+      required: ["token", "expectedUpdatedAt"],
+      if: { required: ["accountMode"] },
+      then: { required: ["email", "password"], not: { required: ["userId"] } },
+      properties: {
+        accountMode: { type: "string", enum: ["existing", "new"] },
+        expectedUpdatedAt: dateTime,
+        email: { type: "string", format: "email" },
+        password: { type: "string", minLength: 8 },
+        mfaCode: { type: "string" },
+        recoveryCode: { type: "string" },
+      },
     });
     expect(schemas.FogPresetCreateRequest.properties.expectedUpdatedAt).toEqual(dateTime);
     expect(schemas.ProposalCreateRequest.properties.expectedUpdatedAt).toEqual(dateTime);

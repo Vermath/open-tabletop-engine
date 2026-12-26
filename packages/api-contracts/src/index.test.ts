@@ -1145,13 +1145,16 @@ describe("api contracts", () => {
     ).toBe(true);
     expect(hasIdempotencyKey("post", "/api/v1/auth/login")).toBe(false);
     expect(hasIdempotencyKey("post", "/api/v1/auth/register")).toBe(false);
-    expect(hasIdempotencyKey("post", "/api/v1/invites/accept")).toBe(false);
-    expect(hasIdempotencyKey("post", "/api/v1/organization/invites")).toBe(
-      false,
-    );
-    expect(
-      hasIdempotencyKey("post", "/api/v1/campaigns/{campaignId}/invites"),
-    ).toBe(false);
+    for (const path of ["/api/v1/invites/accept", "/api/v1/organization/invites", "/api/v1/campaigns/{campaignId}/invites"]) {
+      const keys = openApiSpec.paths[path]?.post?.parameters?.filter((parameter) => parameter.name === "Idempotency-Key");
+      expect(keys).toEqual([expect.objectContaining({
+        in: "header",
+        required: true,
+        schema: { type: "string", minLength: 1 },
+        description: expect.stringContaining("never replays"),
+      })]);
+    }
+    expect(openApiSpec["x-otte-idempotency-policy"].excludes).toContain("invite issuance and acceptance");
     expect(
       hasIdempotencyKey("post", "/api/v1/assets/{assetId}/delivery-url"),
     ).toBe(false);

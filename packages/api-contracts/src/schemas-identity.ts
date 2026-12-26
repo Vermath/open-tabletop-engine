@@ -749,7 +749,9 @@ export const identitySchemas = {
   InviteAcceptRequest: {
     type: "object",
     additionalProperties: false,
-    required: ["token"],
+    required: ["token", "expectedUpdatedAt"],
+    if: { required: ["accountMode"] },
+    then: { required: ["email", "password"], not: { required: ["userId"] } },
     properties: {
       token: { type: "string", pattern: "^oti_" },
       accountMode: { type: "string", enum: ["existing", "new"], description: "Require the selected account path with email and password. Omit for a signed-in or legacy client." },

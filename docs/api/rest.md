@@ -681,7 +681,11 @@ curl -H "Authorization: Bearer $OTTE_ADMIN_SESSION_TOKEN" \
   -o opentabletop-audit.ndjson
 ```
 
-Invite a player and accept the invite. Use the one-time token and the invite's current `updatedAt` from creation or preview. Send `accountMode` with email and password to choose `new` or `existing`. An existing-account attempt never creates a user. A new-account attempt never signs in an existing user. A mismatch uses the same error as invalid credentials. Clients that omit this field retain the combined flow or can accept with an authenticated session and no explicit credentials.
+Use a separate, nonempty `Idempotency-Key` for each invitation creation and acceptance. The server never replays responses containing an invitation or session token.
+
+To accept, supply the one-time `token` and set `expectedUpdatedAt` to the invite's current `updatedAt` from creation or preview. Signed-in clients can send just those two fields. Clients that supply credentials without `accountMode` keep the legacy combined flow.
+
+To choose an account explicitly, send `accountMode` with `email` and `password` and omit `userId`. Choose `new` to create a user or `existing` to sign in. A mismatch returns the same error as invalid credentials. For an existing account with MFA, use `mfaCode` or `recoveryCode`.
 
 ```bash
 curl -X POST \

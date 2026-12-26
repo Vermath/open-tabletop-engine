@@ -1,5 +1,5 @@
 import {
-  arrayOf, dateTimeSchema, idempotencyKeyParameter, jsonRequestBody, jsonResponse, type OpenApiOperation, schemaRef,
+  arrayOf, dateTimeSchema, idempotencyKeyParameter, jsonRequestBody, jsonResponse, type OpenApiOperation, requiredInviteKeyParameter, schemaRef,
   sessionCookieResponseHeaders, stringSchema,
 } from "./openapi-helpers.js";
 
@@ -438,6 +438,7 @@ export const accountOperations: Record<string, Partial<OpenApiOperation>> = {
     },
   },
   "POST /api/v1/organization/invites": {
+    parameters: [requiredInviteKeyParameter],
     requestBody: jsonRequestBody(schemaRef("OrganizationInviteCreateRequest")),
     responses: {
       "201": jsonResponse(

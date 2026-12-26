@@ -55,6 +55,14 @@ export const idempotencyKeyParameter: OpenApiParameter = {
   },
 };
 
+export const requiredInviteKeyParameter: OpenApiParameter = {
+  name: apiContractPolicy.idempotency.header,
+  in: "header",
+  required: true,
+  description: "Provide a unique key for each invite operation. The server never replays responses containing invite or session tokens.",
+  schema: { type: "string", minLength: 1 },
+};
+
 export const creationParameters: OpenApiParameter[] = [
   { ...idempotencyKeyParameter, required: true },
   {
