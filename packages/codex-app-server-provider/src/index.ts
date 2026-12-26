@@ -2067,10 +2067,10 @@ function memoryExtractionContent(params: unknown): string | undefined {
 
 function promptFromParams(params: unknown): string {
   if (!isRecord(params) || !Array.isArray(params.messages)) return "";
-  return params.messages
-    .filter(isRecord)
-    .map((message) => (typeof message.content === "string" ? message.content : ""))
-    .join(" ");
+  // Only the current request can trigger a loopback tool. The system prompt
+  // describes every tool, and earlier turns may already have been applied.
+  const request = params.messages.at(-1);
+  return isRecord(request) && request.role === "user" && request.origin !== "board_check" && typeof request.content === "string" ? request.content : "";
 }
 
 function campaignIdFromParams(params: unknown): string {

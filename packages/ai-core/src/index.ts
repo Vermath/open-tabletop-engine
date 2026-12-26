@@ -15,6 +15,8 @@ import {
 
 export interface AiMessage {
   role: "system" | "user" | "assistant" | "tool";
+  /** A host verification prompt is a continuation, not another user request. */
+  origin?: "board_check";
   content: string;
   parts?: AiMessagePart[];
 }

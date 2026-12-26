@@ -72,6 +72,7 @@ export class AgentBoardWork {
     this.lastComplaint = complaint;
     return {
       role: "user",
+      origin: "board_check",
       content: `OpenTabletop checked the table after your work and the job is not finished:\n${complaint}\nFix what is wrong now with your tools. Leave out anything the request ruled out. Then say in one or two sentences what you fixed, without repeating your earlier answer. If nothing needs fixing, answer only: All set.`,
       ...(parts.length ? { parts } : {}),
     };

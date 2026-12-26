@@ -124,7 +124,7 @@ describe("an agent in automatic mode", () => {
     expect(foes.every((token) => token.x > middle)).toBe(true);
     // It saw the finished table once before the turn ended.
     expect(t.asked).toHaveLength(2);
-    expect(t.asked[1]!.messages.at(-1)).toMatchObject({ role: "user", content: expect.stringContaining("you have not looked at the result"), parts: [{ type: "image_url", mimeType: "image/png" }] });
+    expect(t.asked[1]!.messages.at(-1)).toMatchObject({ role: "user", origin: "board_check", content: expect.stringContaining("you have not looked at the result"), parts: [{ type: "image_url", mimeType: "image/png" }] });
   });
 
   it("sends a lazy agent back for the art, the map and the people in the water", async () => {

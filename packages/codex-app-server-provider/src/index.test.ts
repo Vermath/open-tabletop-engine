@@ -7,6 +7,7 @@ import {
   CodexAppServerAuthRequiredError,
   CodexAppServerProvider,
   CodexAppServerWebSocketTransport,
+  LoopbackCodexTransport,
   codexAppServerCommandCandidates,
   startLocalCodexAppServer,
   stopLocalCodexAppServers,
@@ -45,6 +46,27 @@ const baseRequest: AiProviderRequest = {
     }
   ]
 };
+
+it("loopback acts on the current request without repeating earlier tools or matching instructions", async () => {
+  const transport = new LoopbackCodexTransport();
+  const executeTool = vi.fn();
+  const turn = (content: string, origin?: "board_check") => transport.request("turn/start", {
+    messages: [
+      { role: "system", content: "Use a proposal to create a scene and map." },
+      { role: "user", content: "Roll dice and save a memory." },
+      { role: "assistant", content: "I applied the proposal and saved a memory." },
+      { role: "user", content, origin },
+    ],
+    tools: ["create_proposal", "draft_scene", "create_memory", "roll_dice"].map((name) => ({ name })),
+    executeTool,
+  });
+  await turn("Thank you");
+  await turn("Scene 'Bridge': no map has been painted", "board_check");
+  expect(executeTool).not.toHaveBeenCalled();
+  await turn("Make a prep proposal.");
+  expect(executeTool).toHaveBeenCalledOnce();
+  expect(executeTool).toHaveBeenCalledWith("create_proposal", expect.any(Object));
+});
 
 describe("CodexAppServerWebSocketTransport", () => {
   it("resolves local Windows Codex launcher aliases to cmd shims", () => {
