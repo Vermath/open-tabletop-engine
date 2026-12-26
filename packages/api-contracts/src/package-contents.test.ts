@@ -10,4 +10,3 @@ it("ships each contract module and its declaration in the packaged client depend
     .flatMap((name) => [".js", ".d.ts"].map((ext) => "dist/" + name.slice(0, -3) + ext));
   expect(expected.filter((file) => !files.has(file))).toEqual([]);
 });
-

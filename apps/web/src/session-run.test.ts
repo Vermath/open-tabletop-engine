@@ -124,4 +124,3 @@ describe("running a live session", () => {
     expect(validSessionPlan({ ...saved, draft: { ...draft, runSteps: [{ ...roll, kind: "unknown" }] } })).toBe(false);
   });
 });
-

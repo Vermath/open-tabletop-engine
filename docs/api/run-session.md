@@ -68,4 +68,3 @@ Supply the optional `runSteps` array when creating a session with `POST /api/v1/
 - `note`, `rewards` and `recap` need only the common fields. `scene`, `encounter` and `handout` can link to a campaign record by `targetId`. New links must refer to this campaign.
 - `roll` requires `rollId` and supports an integer `dc` from 1 to 100, an `instruction` of up to 180 characters and up to 100 recipients. Each recipient contains `actorId` and `recipientVersion` from the party roll choices endpoint. Copied plans require a fresh recipient selection.
 - `campaign.update` is required to read and write custom steps. The session step list is excluded from AI recap input. A line explicitly added to session notes can become part of that input.
-
