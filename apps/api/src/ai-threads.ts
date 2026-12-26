@@ -28,7 +28,6 @@ import { badRequest } from "./route-errors.js";
 import { isRecord } from "./route-input.js";
 import { envNumber } from "./runtime-settings.js";
 import { appendServerAuditLog } from "./server-audit.js";
-import { stableJson } from "./stable-json.js";
 import type { StateStore } from "./store.js";
 
 export interface AgentThreadBody {
@@ -404,19 +403,6 @@ export function resolveAiToolCall(call: AiToolCall, result: { output: unknown; s
   call.durationMs = result.startedAtMs !== undefined ? elapsedMs(result.startedAtMs) : aiToolCallAgeMs(call);
   call.updatedAt = nowIso();
   return call;
-}
-
-export function takePendingAiToolCall(pendingToolCalls: AiToolCall[], toolName: string, receipt?: { input: unknown }): AiToolCall | undefined {
-  // Same-name calls can finish out of order. Match the host's input if available.
-  const input = receipt && stableJson(receipt.input);
-  const index = pendingToolCalls.findIndex((call) => call.toolName === toolName && (input === undefined || stableJson(call.input) === input));
-  if (index === -1) return undefined;
-  return pendingToolCalls.splice(index, 1)[0];
-}
-
-export function removePendingAiToolCall(pendingToolCalls: AiToolCall[], toolCall: AiToolCall): void {
-  const index = pendingToolCalls.findIndex((call) => call.id === toolCall.id);
-  if (index !== -1) pendingToolCalls.splice(index, 1);
 }
 
 export function aiToolCallRetryInputCall(store: StateStore, failedCall: AiToolCall): AiToolCall | undefined {

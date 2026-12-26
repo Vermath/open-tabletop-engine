@@ -1,7 +1,7 @@
 import type { AiProvider, AiToolDefinition } from "@open-tabletop/ai-core";
 import type { AdminAiThreadSummary, AdminAiToolCallSummary } from "@open-tabletop/api-contracts";
 import {
-  type AiEvaluationRun, type AiThread, type AiToolCall, type AiUsageMetrics, type AuditLog, type Campaign, createTimestamped,
+  type AiEvaluationRun, type AiMemoryFact, type AiThread, type AiToolCall, type AiUsageMetrics, type AuditLog, type Campaign, createTimestamped,
   nowIso, type Proposal, proposalHistoryEntry,
 } from "@open-tabletop/core";
 import {
@@ -11,10 +11,10 @@ import { aiProviderRetryAttempts, codexAuthRequiredPayload, configuredAiProvider
 import { installationAiPolicy } from "./ai-safety.js";
 import { aggregateAiUsage, sanitizeAiProviderError, summarizeAiThreads, summarizeDurations } from "./ai-thread-summaries.js";
 import { createAiThreadTools } from "./ai-thread-tools.js";
-import { aiToolCallAgeMs, aiToolCallRetryInputCall, resolveAiToolCall } from "./ai-threads.js";
+import { aiPhasePolicyFailure, aiToolCallAgeMs, aiToolCallRetryInputCall, autoApplyAiThreadProposal, resolveAiToolCall } from "./ai-threads.js";
 import { type AiToolRuntime, type AiToolTurn, createAiToolContext } from "./ai-tool-context.js";
 import { AI_PERMISSION_SAFE_TOOL_NAMES, aiToolPermissionSafe, executeAiTool } from "./ai-tool-execution.js";
-import { aiToolErrorCode } from "./ai-tool-results.js";
+import { aiToolErrorCode, isProposalToolOutput } from "./ai-tool-results.js";
 import { ageMs, aiRuntimeNumberEnv, roundCurrency, sortTimestampsAsc, sumNumbers } from "./app-values.js";
 import { severityRank } from "./asset-operations.js";
 import { countBy } from "./collection-counts.js";
@@ -549,6 +549,63 @@ export function failStaleAiToolCalls(store: StateStore, options: { dryRun?: bool
       return { id: call.id, threadId: call.threadId, campaignId: thread?.campaignId, provider: thread?.provider, toolName: call.toolName, previousStatus: "started", status: dryRun ? call.status : "failed", createdAt: call.createdAt, ageMs: aiToolCallAgeMs(call) };
     }),
   };
+}
+
+/** A campaign retry needs both the original author's consent and a fresh request.
+ * Bulk administrator retries never receive this single-turn approval capability. */
+export async function retryCampaignAiToolCall(store: StateStore, runtime: AiToolRuntime, options: {
+  userId: string;
+  thread: AiThread;
+  toolCallId: string;
+  dryRun: boolean;
+  automatic: boolean;
+  disconnected: () => boolean;
+  approveMemory: (id: string, userId: string) => AiMemoryFact | undefined;
+}) {
+  const { userId, thread, toolCallId, dryRun, automatic, disconnected, approveMemory } = options;
+  const { campaignId } = thread;
+  const canApply = () => {
+    if (!automatic || dryRun || disconnected() || thread.userId !== userId || thread.approvalMode !== "auto") return false;
+    const permissions = permissionsForUser(store, userId, campaignId);
+    return permissions.includes("ai.use") && permissions.includes("ai.proposeChanges") && permissions.includes("ai.applyChanges")
+      && !aiPhasePolicyFailure(store, campaignId, thread);
+  };
+  // Only IDs issued by the host for this attempt may be applied.
+  let newProposalId: string | undefined;
+  let newMemoryId: string | undefined;
+  const turn = canApply() ? {
+    createdProposal(id: string) { newProposalId = id; },
+    approveNewMemory(id: string) { newMemoryId = id; },
+  } : undefined;
+  const result = await retryFailedAiToolCalls(store, runtime, {
+    actorUserId: userId, dryRun, campaignId, toolCallId, limit: 1, stopForSignIn: true,
+  }, turn);
+  if (turn && result.completed === 1 && canApply()) {
+    const resultId = result.toolCalls[0]?.retry?.resultCallId;
+    const completed = store.state.aiToolCalls.find((call) => call.id === resultId && call.threadId === thread.id && call.status === "completed");
+    const output = completed?.output;
+    if (completed?.toolName === "create_memory" && newMemoryId && isRecord(output) && output.memoryId === newMemoryId && approveMemory(newMemoryId, userId)) {
+      thread.hasAppliedChanges = true;
+      completed.output = { ...output, autoApproved: true };
+    } else if (completed && newProposalId && isProposalToolOutput(output) && output.proposalId === newProposalId) {
+      const autoAppliedProposal = autoApplyAiThreadProposal(store, runtime, campaignId, userId, newProposalId);
+      // Application replaces the store, including the resolved retry record.
+      const persisted = store.state.aiToolCalls.find((call) => call.id === completed.id);
+      if (persisted && autoAppliedProposal) {
+        const updated = store.state.aiThreads.find((item) => item.id === thread.id);
+        if (updated) updated.hasAppliedChanges = true;
+        persisted.output = { ...output, approvalRequired: false, autoApplied: true, autoAppliedProposal };
+      }
+    }
+  }
+  const { matched, retried, skipped, completed, failed } = result;
+  store.state.auditLogs.push(createTimestamped("audit", {
+    campaignId, actorUserId: userId, actorType: "user" as const, action: "ai.toolCalls.retry",
+    targetType: "ai_tool_call", targetId: toolCallId,
+    after: { dryRun, campaignId, toolCallId, matched, retried, skipped, completed, failed },
+  }));
+  store.save();
+  return result;
 }
 
 export async function retryFailedAiToolCalls(
