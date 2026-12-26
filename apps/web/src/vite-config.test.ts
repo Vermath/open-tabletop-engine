@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -90,6 +90,100 @@ describe("Dice Box build assets", () => {
 
     expect(secondFingerprint).not.toBe(firstFingerprint);
     expect(readFileSync(join(target, "textures", "die.webp"), "utf8")).toBe("version-two");
+  });
+
+  function diceAssetFixture() {
+    const root = mkdtempSync(join(tmpdir(), "otte-dice-assets-cache-"));
+    temporaryRoots.push(root);
+    const source = join(root, "source");
+    mkdirSync(source);
+    return { root, source, target: join(root, "target"), cache: join(root, "cache") };
+  }
+
+  it("repairs incomplete or modified cache hits but does not rewrite a clean tree", async () => {
+    const { source, target, cache } = diceAssetFixture();
+    const sync = () => syncDiceBoxAssetsOnce(source, target, cache);
+    const die = join(target, "textures", "die.webp");
+    mkdirSync(join(source, "textures"));
+    writeFileSync(join(source, "textures", "die.webp"), "dice");
+    await sync();
+    const saved = new Date("2020-01-01T00:00:00Z");
+    utimesSync(die, saved, saved);
+    await sync();
+    expect(lstatSync(die).mtimeMs).toBe(saved.getTime());
+
+    writeFileSync(die, "oops");
+    utimesSync(die, saved, saved);
+    await sync();
+    expect(readFileSync(die, "utf8")).toBe("dice");
+    rmSync(die);
+    await sync();
+    expect(readFileSync(die, "utf8")).toBe("dice");
+
+    // A second server must validate the tree after the owner releases the lock.
+    const lock = join(cache, "copy.lock");
+    writeFileSync(lock, JSON.stringify({ token: "owner", pid: process.pid, createdAt: Date.now() }));
+    const waiting = [sync(), sync()];
+    writeFileSync(join(target, "stale.mp3"), "unexpected");
+    rmSync(lock);
+    await Promise.all(waiting);
+    expect(readdirSync(target)).toEqual(["textures"]);
+    expect(readFileSync(die, "utf8")).toBe("dice");
+  });
+
+  it("replaces a linked destination without changing what the link points to", async () => {
+    const { root, source, target, cache } = diceAssetFixture();
+    writeFileSync(join(source, "die.webp"), "dice");
+    await syncDiceBoxAssetsOnce(source, target, cache);
+    const previous = join(root, "previous");
+    renameSync(target, previous);
+    symlinkSync(previous, target, "junction");
+    await syncDiceBoxAssetsOnce(source, target, cache);
+    expect(lstatSync(target).isSymbolicLink()).toBe(false);
+    expect(readFileSync(join(previous, "die.webp"), "utf8")).toBe("dice");
+    expect(readFileSync(join(target, "die.webp"), "utf8")).toBe("dice");
+  });
+
+  it("rejects recursive directory links before copying anything", async () => {
+    const { source, target, cache } = diceAssetFixture();
+    const textures = join(source, "textures");
+    mkdirSync(textures);
+    symlinkSync(textures, join(textures, "loop"), "junction");
+    await expect(syncDiceBoxAssetsOnce(source, target, cache)).rejects.toThrow(/Unsupported dice asset/);
+    expect(existsSync(target)).toBe(false);
+    expect(readdirSync(cache)).toEqual([]);
+  });
+
+  it("materializes local file links without retaining a path to a previous checkout", async ({ skip }) => {
+    const { root, source, target, cache } = diceAssetFixture();
+    writeFileSync(join(source, "die.webp"), "dice");
+    try {
+      symlinkSync("die.webp", join(source, "alt.webp"), "file");
+    } catch (error) {
+      if (process.platform === "win32" && (error as NodeJS.ErrnoException).code === "EPERM") {
+        return skip("Windows requires permission to create file symlinks.");
+      }
+      throw error;
+    }
+    await syncDiceBoxAssetsOnce(source, target, cache);
+    const copy = join(target, "alt.webp");
+    expect(lstatSync(copy).isSymbolicLink()).toBe(false);
+
+    // A previous build copied a relative link as an absolute source path.
+    rmSync(copy);
+    symlinkSync(join(source, "die.webp"), copy, "file");
+    const moved = join(root, "moved");
+    renameSync(source, moved);
+    await syncDiceBoxAssetsOnce(moved, target, cache);
+    expect(lstatSync(copy).isSymbolicLink()).toBe(false);
+    expect(readFileSync(copy, "utf8")).toBe("dice");
+
+    writeFileSync(join(root, "other.webp"), "outside the asset directory");
+    symlinkSync("../other.webp", join(moved, "outside.webp"), "file");
+    await expect(syncDiceBoxAssetsOnce(moved, target, cache)).rejects.toThrow(/Unsupported dice asset/);
+    expect(existsSync(join(target, "outside.webp"))).toBe(false);
+    expect(readFileSync(join(target, "die.webp"), "utf8")).toBe("dice");
+    expect(readdirSync(cache)).toEqual(["source"]);
   });
 
   it("classifies dead and stale lock owners without reclaiming a live fresh owner", () => {
