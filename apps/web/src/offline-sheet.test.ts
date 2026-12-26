@@ -254,6 +254,7 @@ describe("offline entry graph", () => {
     expect(files).toContain("assets/shared.js");
     expect(files).toContain("assets/offline.css");
     expect(files).toContain("assets/figtree-latin-abc.woff2");
+    expect(files).toContain("assets/THIRD_PARTY_NOTICES.txt");
     expect(files).not.toContain("assets/main.js");
     expect(files).not.toContain("assets/dice/asset.png");
     expect(files).not.toContain("api/map");

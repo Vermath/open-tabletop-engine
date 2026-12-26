@@ -3,6 +3,21 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Plugin } from "vite";
 
+const assetNotice = "assets/THIRD_PARTY_NOTICES.txt";
+
+export function bundledAssetNotices(projectDir: string): string {
+  const packages = ["@fontsource-variable/alegreya", "@fontsource-variable/figtree", "@3d-dice/dice-box-threejs"];
+  const notices = packages.map(name => {
+    const folder = resolve(projectDir, "node_modules", name);
+    const { version, license } = JSON.parse(readFileSync(resolve(folder, "package.json"), "utf8"));
+    const text = readFileSync(resolve(folder, "LICENSE"), "utf8");
+    if (!version || !license || !text.trim()) throw new Error(`Incomplete bundled asset license for ${name}`);
+    return `${name}@${version} (${license})\n\n${text}`;
+  });
+  const art = readFileSync(resolve(projectDir, "../api/demo-art/NOTICE"), "utf8");
+  return ["OpenTabletop bundled fonts, dice and demo artwork", ...notices, art].join("\n\n");
+}
+
 export interface BuildChunkBudgetInput {
   fileName: string;
   type: string;
@@ -27,7 +42,7 @@ export function staticImports(chunks: BuildChunkBudgetInput[], from: readonly st
 }
 
 export function offlineFiles(chunks: BuildChunkBudgetInput[], html: string) {
-  const files = new Set(["offline.html", "favicon.svg", "tabletop.webmanifest", "tabletop-192.png", "tabletop-512.png"]);
+  const files = new Set(["offline.html", "favicon.svg", "tabletop.webmanifest", "tabletop-192.png", "tabletop-512.png", assetNotice]);
   const linked = Array.from(html.matchAll(/(?:href|src)="\/(assets\/[\w.-]+\.(?:js|css))"/g), match => match[1]!);
   if (!linked.some(filename => filename.endsWith(".js"))) throw new Error("Missing offline client entry.");
   linked.forEach(file => files.add(file));
@@ -42,6 +57,9 @@ export function offlineShell(projectDir: string): Plugin {
   return {
     name: "tabletop-offline-shell",
     apply: "build",
+    generateBundle() {
+      this.emitFile({ type: "asset", fileName: assetNotice, source: bundledAssetNotices(projectDir) });
+    },
     writeBundle({ dir }, bundle) {
       const root = resolve(projectDir, dir ?? "dist");
       const files = offlineFiles(Object.values(bundle), readFileSync(resolve(root, "offline.html"), "utf8"));

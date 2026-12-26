@@ -18,7 +18,6 @@ export function syncDiceBoxAssets(source: string, target: string): void {
   cpSync(source, target, { recursive: true });
 }
 
-const diceAssetMarkerName = ".otte-source";
 const diceAssetLockStaleMs = 5 * 60_000;
 
 export interface DiceAssetLockOwner {
@@ -48,7 +47,7 @@ export function diceAssetFingerprint(source: string): string {
     hash.update("\0");
   };
   visit(sourceRoot);
-  return `v2:${sourceRoot}:${hash.digest("hex")}`;
+  return `v3:${hash.digest("hex")}`;
 }
 
 function processIsAlive(pid: number): boolean {
@@ -112,17 +111,22 @@ function removeOwnedDiceAssetLock(lockPath: string, token: string): void {
   }
 }
 
-export async function syncDiceBoxAssetsOnce(source: string, target: string): Promise<void> {
+export async function syncDiceBoxAssetsOnce(source: string, target: string, cache: string): Promise<void> {
   if (!existsSync(source)) return;
   const fingerprint = diceAssetFingerprint(source);
-  const marker = resolve(target, diceAssetMarkerName);
-  if (existsSync(marker) && readFileSync(marker, "utf8") === fingerprint) return;
-
+  // Vite publishes the entire public tree, including dotfiles and live locks.
+  const marker = resolve(cache, "source");
+  const lockPath = resolve(cache, "copy.lock");
+  const legacyLock = `${target}.lock`;
+  mkdirSync(cache, { recursive: true });
   mkdirSync(dirname(target), { recursive: true });
-  const lockPath = `${target}.lock`;
   let lock: number | undefined;
   let lockOwner: DiceAssetLockOwner | undefined;
   for (let attempt = 0; attempt < 400 && lock === undefined; attempt += 1) {
+    if (existsSync(legacyLock) && !reclaimAbandonedDiceAssetLock(legacyLock)) {
+      await new Promise((resolveWait) => setTimeout(resolveWait, 25));
+      continue;
+    }
     try {
       const candidate = openSync(lockPath, "wx");
       const candidateOwner = { token: randomUUID(), pid: process.pid, createdAt: Date.now() };
@@ -144,7 +148,10 @@ export async function syncDiceBoxAssetsOnce(source: string, target: string): Pro
   if (lock === undefined || !lockOwner) throw new Error(`Timed out waiting to synchronize dice assets at ${target}`);
 
   try {
-    if (existsSync(marker) && readFileSync(marker, "utf8") === fingerprint) return;
+    if (existsSync(target) && !existsSync(resolve(target, ".otte-source")) &&
+        existsSync(marker) && readFileSync(marker, "utf8") === fingerprint) return;
+    // An interrupted copy must never leave a valid marker behind.
+    rmSync(marker, { force: true });
     syncDiceBoxAssets(source, target);
     writeFileSync(marker, fingerprint, "utf8");
   } finally {
@@ -163,7 +170,7 @@ function copyDiceBoxAssets(): Plugin {
     async buildStart() {
       const source = resolve(projectDir, "node_modules/@3d-dice/dice-box-threejs/public");
       const target = resolve(projectDir, "public/assets/dice-box");
-      await syncDiceBoxAssetsOnce(source, target);
+      await syncDiceBoxAssetsOnce(source, target, resolve(projectDir, ".vite/dice-box"));
     }
   };
 }
