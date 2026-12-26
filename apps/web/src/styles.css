@@ -11086,6 +11086,11 @@ a:focus-visible {
   color: var(--paper);
 }
 
+/* In Prep the inspector scrolls. Containing input on its full-height child
+   would swallow wheel and touch gestures even with more content below. */
+.inspector-panel-content > .lore-panel { overscroll-behavior-y: auto; }
+.inspector-panel-content:has(> .lore-panel) { overscroll-behavior-y: contain; }
+
 .lore-panel-heading,
 .lore-list-heading,
 .lore-editor-title {

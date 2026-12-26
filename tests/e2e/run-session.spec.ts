@@ -418,7 +418,17 @@ test("Run from here restores a private scene and rewards stay explicit at the ta
     await expectCurrentCampaign(page, name);
     await page.getByRole("button", { name: "Open desk" }).click();
     const desk = page.getByRole("region", { name: "Session Desk" });
-    await desk.locator("summary").filter({ hasText: "Run session steps" }).click();
+    const steps = desk.locator("summary").filter({ hasText: "Run session steps" });
+    await steps.click();
+    // Wheel input over a step must scroll the plan, leaving the Prep tabs in place.
+    const tabs = page.getByRole("tablist", { name: "Inspector panels" });
+    const top = (target: typeof steps) => target.evaluate(node => node.getBoundingClientRect().top);
+    await steps.hover();
+    const tabsBefore = await top(tabs);
+    const before = await top(steps);
+    await page.mouse.wheel(0, 240);
+    await expect.poll(() => top(steps)).toBeLessThan(before - 20);
+    expect(await top(tabs)).toBe(tabsBefore);
     await desk.getByRole("button", { name: /2\. Reach the tower/ }).click();
     await desk.getByRole("button", { name: "Run from here" }).click();
     const runner = page.getByRole("region", { name: "Run session", exact: true });
