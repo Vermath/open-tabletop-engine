@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
 import type { JournalEntry, Scene, UniversalVttImportResult } from "../../packages/core/src/types.js";
-import { tableApi, tableRoute, tableSeat } from "./table-seats.js";
+import { expectCurrentCampaign, tableApi, tableRoute, tableSeat, temporaryCampaign } from "./table-seats.js";
 
 const campaign = tableApi + "/campaigns/camp_demo";
 const importing = tableRoute(campaign + "/scenes/import-universal-vtt");
@@ -19,9 +19,9 @@ async function checkPreview(page: Page, dialog: Locator, info: TestInfo, name: s
   if (process.env.OTTE_E2E_EVIDENCE === "true") await page.screenshot({ path: info.outputPath(name + ".png"), animations: "disabled" });
 }
 
-test("Prep keeps the dungeon launcher alongside scene filters and first in tab order", async ({ page }, info) => {
-  await page.setViewportSize({ width: 1366, height: 840 });
-  await tableSeat(page, "gm");
+const widths = [1366, 1440, 1200, 1024, 768, 390, 320];
+
+async function checkPrepLauncher(page: Page, info: TestInfo) {
   await page.getByRole("button", { name: "Prep", exact: true }).click();
   const show = page.getByRole("button", { name: "Show scene", exact: true });
   if (await show.isVisible()) await show.click();
@@ -36,11 +36,12 @@ test("Prep keeps the dungeon launcher alongside scene filters and first in tab o
   await page.keyboard.press("Tab");
   await expect(folder).toBeFocused();
   await page.evaluate(() => document.fonts.ready);
-  for (const width of [1366, 1440, 1200, 1024, 390, 320]) {
+  for (const width of widths) {
     await page.setViewportSize({ width, height: 840 });
     for (const control of [summary, launcher, folder, tools.getByLabel("Scene search")]) {
       await expect(control).toBeInViewport({ ratio: 1 });
     }
+    await expect(page.locator(".scene-tabs .scene-tab.active")).toBeInViewport({ ratio: 1 });
     if (width >= 1366) {
       const actions = page.locator(".prep-primary-actions");
       const first = (await actions.getByRole("button").first().boundingBox())!;
@@ -55,6 +56,60 @@ test("Prep keeps the dungeon launcher alongside scene filters and first in tab o
     if (process.env.OTTE_E2E_EVIDENCE === "true" && [1366, 390].includes(width)) {
       await page.screenshot({ path: info.outputPath("prep-" + width + ".png"), animations: "disabled" });
     }
+  }
+  return launcher;
+}
+
+test("Prep keeps the dungeon launcher alongside scene filters and first in tab order", async ({ page }, info) => {
+  await page.setViewportSize({ width: 1366, height: 840 });
+  await tableSeat(page, "gm");
+  await checkPrepLauncher(page, info);
+});
+
+test("a populated scene strip scrolls without pushing the dungeon launcher or filters offscreen", async ({ page }, info) => {
+  await page.setViewportSize({ width: 1366, height: 840 });
+  const name = "Dungeon gallery " + randomUUID();
+  const gallery = await temporaryCampaign(page, name, "dnd-5e-srd");
+  try {
+    let lastId = "";
+    for (let index = 1; index <= 32; index++) {
+      const current = await page.request.get(gallery.url);
+      await expect(current).toBeOK();
+      const scene = await page.request.post(gallery.url + "/scenes", {
+        headers: { "idempotency-key": randomUUID() },
+        data: {
+          expectedUpdatedAt: (await current.json()).updatedAt,
+          name: "The cavern underneath the abandoned watchtower " + index,
+          active: false, width: 900, height: 700, gridSize: 50,
+        },
+      });
+      await expect(scene).toBeOK();
+      lastId = (await scene.json()).id;
+    }
+    await page.goto(gallery.live);
+    await expectCurrentCampaign(page, name);
+    const strip = page.getByRole("group", { name: "Scene navigation" });
+    const tabs = strip.locator("button.scene-tab");
+    await expect(tabs).toHaveCount(33);
+    await expect.poll(() => strip.evaluate(node => node.scrollWidth > node.clientWidth)).toBe(true);
+    await strip.locator(".scene-tab.active").press("End");
+    await expect(tabs.last()).toBeFocused();
+    await tabs.last().press("Enter");
+    await expect(page.locator(".scene-board")).toHaveAttribute("data-scene-id", lastId);
+    for (const width of widths) {
+      await page.setViewportSize({ width, height: 840 });
+      await expect(strip).toBeInViewport({ ratio: 1 });
+      await expect(strip.locator(".scene-tab.active")).toBeInViewport({ ratio: 1 });
+    }
+    await page.setViewportSize({ width: 1366, height: 840 });
+    const launcher = await checkPrepLauncher(page, info);
+    expect(await strip.evaluate(node => node.scrollWidth > node.clientWidth && node.scrollLeft > 0)).toBe(true);
+    await page.addStyleTag({ content: "html { font-size: 20px }" });
+    await expect(launcher).toBeInViewport({ ratio: 1 });
+    await launcher.click();
+    await expect(page.getByRole("dialog", { name: "Dungeon builder" })).toBeVisible();
+  } finally {
+    await gallery.remove();
   }
 });
 
