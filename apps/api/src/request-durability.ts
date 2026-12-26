@@ -740,22 +740,24 @@ export function registerDurableMutationFlush(app: FastifyInstance, store: StateS
   // before acquiring any gate. In particular, a backup must never join the
   // upload owner queue it needs to drain. Keep the usual writer ordering
   // between uploads and other writes queued on the same receipt.
-  type ReceiptWaiters = { writers: Set<Promise<void>>; phases: Set<Promise<void>> };
+  type ReceiptWaiters = { writers?: Set<Promise<void>>; phases: Set<Promise<void>> };
   const activeReceipts = new Map<string, ReceiptWaiters>();
   function reserveReceipt(request: FastifyRequest, userId: string, receipt: string, copy: boolean, phased: boolean): Promise<void>[] {
     const key = stableJson([userId, receipt]);
-    const existing = activeReceipts.get(key);
-    if (!copy && !phased && !existing?.writers.size) return [];
-    const group = existing ?? { writers: new Set<Promise<void>>(), phases: new Set<Promise<void>>() };
-    const own = phased ? group.phases : group.writers;
-    const previous = Array.from(phased ? group.writers : group.phases);
+    const group: ReceiptWaiters = activeReceipts.get(key) ?? { phases: new Set() };
+    if (!copy && !phased && !group.writers) return [];
+    // Once an upload joins, preserve order through the last waiter. Otherwise
+    // a failed upload releases every queued phase to claim its key at once.
+    const own = phased ? group.phases : (group.writers ??= new Set());
+    const previous = group.writers ? [...group.phases] : [];
+    if (phased && group.writers) previous.push(...group.writers);
     let finish!: () => void;
     const done = new Promise<void>(resolve => { finish = resolve; });
     own.add(done);
     activeReceipts.set(key, group);
     pending.set(request, () => {
       own.delete(done);
-      if (!group.writers.size && !group.phases.size) activeReceipts.delete(key);
+      if (!group.writers?.size && !group.phases.size) activeReceipts.delete(key);
       finish();
     });
     return previous;

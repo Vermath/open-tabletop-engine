@@ -66,11 +66,14 @@ function file(...ids: number[]): BeyondCopyFile {
   };
 }
 
+function signInProvider() {
+  return { id: "test", label: "Test", startSignIn: vi.fn(async () => undefined), async *stream() { throw new Error("Unexpected model call"); } };
+}
+
 async function table(remote = beyondStandIn()) {
   const store = new MemoryStateStore(seedState());
   const flush = vi.spyOn(store, "flush");
-  const startSignIn = vi.fn(async () => undefined);
-  const aiProvider = { id: "test", label: "Test", startSignIn, async *stream() { throw new Error("Unexpected model call"); } };
+  const aiProvider = signInProvider();
   const app = await buildApp({ store, aiProvider, rateLimit: { enabled: false }, beyond: { fetch: remote.fetch, pauseMs: 0 }, requestLogStream: { write() {} } });
   const closing = vi.fn(async () => {});
   app.addHook("preClose", closing);
@@ -91,7 +94,7 @@ async function table(remote = beyondStandIn()) {
     store.flush();
     return { session, token, headers: { authorization: "Bearer " + token, "idempotency-key": randomUUID() } };
   };
-  return { app, store, url, upload, scene, actions, flush, session, closing, startSignIn };
+  return { app, store, url, upload, scene, actions, flush, session, closing, startSignIn: aiProvider.startSignIn };
 }
 
 describe("D&D Beyond upload coordination", () => {
@@ -107,20 +110,22 @@ describe("D&D Beyond upload coordination", () => {
     const { token } = createUserSession(store, gm);
     store.save();
     store.flush();
+    const aiProvider = signInProvider();
     const app = await buildApp({
-      store, seedDemoPresentation: false, uploadDir: join(directory, "media"), pluginRoot: join(directory, "plugins"),
+      store, aiProvider, seedDemoPresentation: false, uploadDir: join(directory, "media"), pluginRoot: join(directory, "plugins"),
       rateLimit: { enabled: false }, requestLogStream: { write() {} },
     });
     close.push(() => app.close());
-    const post = async (url: string, payload: object, key: string = randomUUID(), session = token) => app.inject({
+    const post = async (url: string, payload: object | undefined, key: string = randomUUID(), session = token) => app.inject({
       method: "POST", url, headers: { authorization: "Bearer " + session, "idempotency-key": key }, payload,
     });
-    return { store, post };
+    return { store, post, startSignIn: aiProvider.startSignIn };
   }
 
-  it.each([true, false])("checks a backup's shared key before reserving storage (valid upload %s)", async valid => {
-    const { store, post } = await storageTable();
+  it.each([true, false])("orders a backup and sign-in sharing an upload key (valid upload %s)", async valid => {
+    const { store, post, startSignIn } = await storageTable();
     const { token } = createUserSession(store, gm);
+    const { token: third } = createUserSession(store, gm);
     store.save();
     store.flush();
     const key = randomUUID(), payload = file(501);
@@ -133,9 +138,13 @@ describe("D&D Beyond upload coordination", () => {
     const backup = () => post(backupPath, { requireAssetSnapshot: true }, key, token);
     const competing = backup();
     await setImmediate();
+    const signIn = post("/api/v1/admin/ai/sign-in", undefined, key, third);
+    await setImmediate();
     resume();
     expect((await upload).statusCode).toBe(valid ? 200 : 400);
     expect((await competing).statusCode).toBe(valid ? 409 : 200);
+    expect((await signIn).statusCode).toBe(409);
+    expect(startSignIn).not.toHaveBeenCalled();
     const retry = await backup();
     if (valid) expect(retry.statusCode).toBe(409);
     else expect(retry.headers["idempotency-replayed"]).toBe("true");
