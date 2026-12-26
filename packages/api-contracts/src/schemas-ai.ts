@@ -157,6 +157,7 @@ export const aiSchemas = {
       title: stringSchema,
       prompt: stringSchema,
       approvalMode: { ...approvalModeSchema, description: "Effective approval when the turn began. A missing mode means manual approval on retry." },
+      hasAppliedChanges: { type: "boolean", description: "The host applied changes during this turn. Do not automatically repeat the request after an interruption." },
       status: {
         type: "string",
         enum: ["running", "completed", "failed", "cancelled"],

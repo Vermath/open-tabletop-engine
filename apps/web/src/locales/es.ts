@@ -1564,6 +1564,7 @@ export const es: Readonly<Record<string, string>> = {
   "Run as GM": "Dirigir como DJ",
   "Run again repeats the whole request. Try again repeats only the failed step.": "Ejecutar de nuevo repite toda la solicitud. Intentar de nuevo repite solo el paso que falló.",
   "Some changes already took effect. A new run will use manual approval.": "Algunos cambios ya se aplicaron. La nueva ejecución requerirá aprobación manual.",
+  "AI stopped after saving some changes. See Activity in AI Studio for details.": "La IA se detuvo tras guardar algunos cambios. Consulta Actividad en Estudio IA para ver los detalles.",
   "AI thread replayed": "Se ha vuelto a ejecutar la solicitud de IA",
   "{0} completed.": "Se ha completado {0}.",
   "{0} failed again.": "{0} ha vuelto a fallar.",

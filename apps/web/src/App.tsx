@@ -155,7 +155,7 @@ import type { FirstSessionSetupStep } from "./campaign-setup-steps.js";
 import { closeWorkspaceDialogState, isInspectorTabAllowed, workspaceInspectorTabs, bannerHiddenStorageKey, mapDockOpenStorageKey, quickCreateOpenStorageKey } from "./workspace-ui-constants.js";
 import { initialStoredId, initialStoredPanelFlag, persistStoredId, persistStoredPanelFlag } from "./startup-state.js";
 import { useAiSignIn } from "./ai-sign-in.js";
-import { activityTracesFromEvents, aiAgentToolProgressText, appendAiAgentActivity, appendReasoningDelta, codexAuthPromptFromError, completedReasoningTraces, isAbortError, isProposalNotFoundError, isSessionAuthError, reasoningTracesFromEvents, sceneIdToOpenAfterProposalApply, upsertAiAgentMessage, type AiAgentMessage, type AiAgentProviderEvent, type AiAgentRealtimeEvent, type CodexAuthStart } from "./ai-agent-event-utils.js";
+import { activityTracesFromEvents, aiAgentToolProgressText, appendAiAgentActivity, appendReasoningDelta, codexAuthPromptFromError, completedReasoningTraces, interruptedAiTurnAppliedChanges, isAbortError, isProposalNotFoundError, isSessionAuthError, reasoningTracesFromEvents, sceneIdToOpenAfterProposalApply, upsertAiAgentMessage, type AiAgentMessage, type AiAgentProviderEvent, type AiAgentRealtimeEvent, type CodexAuthStart } from "./ai-agent-event-utils.js";
 import { aiAgentReadinessPresentation, useAiStudioReadiness, type AiStudioReadiness } from "./ai-readiness.js";
 import { InitiativeStrip } from "./initiative-strip.js";
 import { useTableCues } from "./use-table-cues.js";
@@ -2149,6 +2149,12 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const openSetup = canOpenSetup ? () => setup.setStep("ai") : undefined;
   const { signIn: aiSignIn, dialog: aiSignInDialog } = useAiSignIn(campaignId, currentUserId, () => setStatus(t("Signed in to OpenAI")));
 
+  function refreshInterruptedAiTurn(error: unknown, requestCampaignId: string) {
+    if (!interruptedAiTurnAppliedChanges(error)) return;
+    void refresh(requestCampaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false }).catch(reportError);
+    return t("AI stopped after saving some changes. See Activity in AI Studio for details.");
+  }
+
   async function runWorkspaceBoundAiRequest<T>(label: string, task: (request: WorkspaceBoundRequest) => Promise<T>, successMessage: (result: T) => string) {
     const request = beginWorkspaceBoundRequest();
     try {
@@ -2163,7 +2169,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
           void runWorkspaceBoundAiRequest(label, task, successMessage);
         }
       })) setStatus(t("Sign in to OpenAI to continue"));
-      else setStatus(t("{0} failed: {1}", label, errorMessage(error)));
+      else setStatus(refreshInterruptedAiTurn(error, request.campaignId) ?? t("{0} failed: {1}", label, errorMessage(error)));
     } finally {
       finishWorkspaceBoundRequest(request);
     }
@@ -2407,7 +2413,8 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
         aiSignIn.open(codexAuth, () => void retryAiAgentPendingAuthRequest().catch(reportError));
         return;
       }
-      if (isSessionAuthError(error)) {
+      const saved = refreshInterruptedAiTurn(error, requestCampaignId);
+      if (!saved && isSessionAuthError(error)) {
         const message = errorMessage(error);
         aiAgentPendingAuthRequestRef.current = null;
         requireInteractiveSignIn(`Sign in required. ${message}`);
@@ -2416,11 +2423,11 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
         setAiAgentStatus(t("Sign in required"));
         return;
       }
-      const message = errorMessage(error);
+      const message = saved ?? errorMessage(error);
       aiAgentPendingAuthRequestRef.current = null;
       clearPendingAiAgentAssistantMessage();
       setAiAgentMessages((messages) => [...messages, { id: `agent-error-${Date.now()}`, role: "system", content: message, createdAt: new Date().toISOString() }]);
-      setAiAgentStatus(t("Agent failed: {0}", message));
+      setAiAgentStatus(saved ?? t("Agent failed: {0}", message));
     } finally {
       if (aiAgentAbortRef.current === abortController) {
         aiAgentAbortRef.current = null;

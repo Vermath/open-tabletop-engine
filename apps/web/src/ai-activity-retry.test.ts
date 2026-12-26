@@ -1,6 +1,7 @@
 import type { AiThread, AiToolCall } from "@open-tabletop/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { hasAppliedAiWork, prepareAiThreadReplay, prepareAiToolRetry } from "./ai-activity-retry.js";
+import { codexAuthPromptFromError } from "./ai-agent-event-utils.js";
 import * as api from "./api.js";
 import { createBlankCanvasDemoSnapshot } from "./blank-canvas-demo.js";
 
@@ -78,9 +79,11 @@ describe("AI Studio Activity retries", () => {
     expect(post.mock.calls[0]![1]).toEqual({ prompt: "Add", contextScopes: [], expectedUpdatedAt: "campaign-revision" });
   });
 
-  it.each(["applied", "reverted", "memory", "combat"] as const)("avoids repeating %s work automatically but can still retry one failed step", async (work) => {
+  it.each(["applied", "reverted", "memory", "combat", "host-confirmed"] as const)("avoids repeating %s work automatically but can still retry one failed step", async (work) => {
     const { thread, snapshot, call, sendBoth, post } = activity();
-    if (work === "applied" || work === "reverted") {
+    if (work === "host-confirmed") {
+      thread.hasAppliedChanges = true;
+    } else if (work === "applied" || work === "reverted") {
       snapshot.proposals = [{
         id: "prop", sourceId: thread.id, campaignId: thread.campaignId, status: work, title: "Bridge", summary: "",
         createdByType: "ai", approvalRequired: false, changesJson: [], diffJson: {}, createdAt: "", updatedAt: "",
@@ -106,19 +109,19 @@ describe("AI Studio Activity retries", () => {
   });
 
   it.each([
-    { events: [{ type: "proposal.applied" }], auto: false },
-    { events: [{ type: "tool.completed", toolName: "create_memory", output: { autoApproved: true } }], auto: false },
-    { events: [{ type: "tool.completed", toolName: "read_scene", output: {} }], auto: true },
-  ])("checks work completed by the replay itself before resuming after sign-in", async ({ events, auto }) => {
+    { body: { thread: { hasAppliedChanges: true } }, requests: 1 },
+    { body: { events: [{ type: "proposal.applied" }] }, requests: 1 },
+    { body: { events: [{ type: "tool.completed", toolName: "create_memory", output: { autoApproved: true } }] }, requests: 1 },
+    { body: { events: [{ type: "tool.completed", toolName: "read_scene", output: {} }] }, requests: 2 },
+  ])("only offers to resume after sign-in when the interrupted turn made no changes", async ({ body, requests }) => {
     const { thread, context, request, post } = activity();
     const replay = prepareAiThreadReplay(thread, context)!;
-    post.mockRejectedValueOnce(new api.ApiError("sign in", 428, { events }, ""));
-    await expect(replay(request)).rejects.toThrow("sign in");
-    await replay(request);
-    expect(post.mock.calls[0]![1]).toHaveProperty("approvalMode", "auto");
-    expect(post.mock.calls[1]![1]).toEqual({
-      prompt: thread.prompt, contextScopes: ["public"], expectedUpdatedAt: "campaign-revision", ...(auto && { approvalMode: "auto" }),
+    post.mockRejectedValueOnce(new api.ApiError("sign in", 428, { ...body, error: "codex_auth_required", codexAuth: { type: "chatgpt" } }, ""));
+    await replay(request).catch((error) => {
+      if (codexAuthPromptFromError(error)) return replay(request);
     });
+    expect(post).toHaveBeenCalledTimes(requests);
+    for (const [, payload] of post.mock.calls) expect(payload).toHaveProperty("approvalMode", "auto");
   });
 
   it.each(["permission", "preference"])("rechecks the latest %s after sign-in and keys the actual tool payload", async (change) => {

@@ -3327,6 +3327,8 @@ export interface AiThread extends Timestamps {
   prompt?: string;
   /** Effective approval when this turn began. Older threads without a mode require manual review on retry. */
   approvalMode?: "manual" | "auto";
+  /** The host applied work during this turn, even if the provider stopped before reporting it. */
+  hasAppliedChanges?: boolean;
   status?: "running" | "completed" | "failed" | "cancelled";
   startedAt?: string;
   completedAt?: string;

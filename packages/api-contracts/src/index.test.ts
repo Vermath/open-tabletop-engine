@@ -62,6 +62,8 @@ describe("api contracts", () => {
       expect(schema.required).not.toContain("approvalMode");
     }
     expect(AiToolCallRetryRequest.required).toEqual(["expectedUpdatedAt"]);
+    expect(AiThread.properties.hasAppliedChanges.type).toBe("boolean");
+    expect(AiThread.required).not.toContain("hasAppliedChanges");
     expect(AdminAiToolCallRetryRequest.properties).not.toHaveProperty("approvalMode");
   });
 

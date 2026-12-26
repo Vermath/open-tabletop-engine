@@ -55,8 +55,25 @@ export function isAbortError(error: unknown): boolean {
   return error instanceof Error && error.name === "AbortError";
 }
 
+export function appliedAiToolResult(name: unknown, result: unknown) {
+  const output = recordValue(result);
+  return output.autoApplied === true || output.autoApproved === true ||
+    (!output.error && (name === "apply_approved_proposal" || name === "run_combat"));
+}
+
+/** The host can commit before the provider sends its completion event. Older hosts only return events. */
+export function interruptedAiTurnAppliedChanges(error: unknown): boolean {
+  if (!(error instanceof ApiError)) return false;
+  const { thread, events } = recordValue(error.body);
+  return recordValue(thread).hasAppliedChanges === true || (Array.isArray(events) && events.some((item) => {
+    const event = recordValue(item);
+    return event.type === "proposal.applied" || (event.type === "tool.completed" && appliedAiToolResult(event.toolName, event.output));
+  }));
+}
+
 export function codexAuthPromptFromError(error: unknown): CodexAuthStart | undefined {
-  if (!(error instanceof ApiError)) return undefined;
+  // Every sign-in prompt resumes the interrupted request. Never repeat work that already took effect.
+  if (!(error instanceof ApiError) || interruptedAiTurnAppliedChanges(error)) return undefined;
   const body = recordValue(error.body);
   if (body.error !== "codex_auth_required") return undefined;
   const auth = recordValue(body.codexAuth);
