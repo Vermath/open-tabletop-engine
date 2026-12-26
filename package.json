@@ -44,7 +44,7 @@
     "docs:site": "node scripts/build-docs-site.mjs",
     "docs:site:check": "node scripts/build-docs-site.mjs --check",
     "docs:site:test": "node scripts/test-docs-site.mjs",
-    "sdk:check": "node scripts/test-sdk-packages.mjs",
+    "sdk:check": "node scripts/test-sdk-packages.mjs && pnpm --filter @open-tabletop/api exec tsc -p type-tests/tsconfig.plugin-sdk.json",
     "sbom:test": "node scripts/test-generate-cyclonedx-sbom.mjs",
     "sbom:api": "pnpm --filter @open-tabletop/api list --prod --depth Infinity --json | node scripts/generate-cyclonedx-sbom.mjs --output .codex-artifacts/sbom/open-tabletop-api.cdx.json --platform linux-container",
     "sbom:image:policy:test": "node scripts/test-container-sbom-policy.mjs",

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, execSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
@@ -29,6 +29,11 @@ try {
   }
   checkConsumer("independent", sdks);
   checkConsumer("with-core", all);
+  const author = checkConsumer("plugin-author", ["plugin-sdk"]);
+  for (const file of ["command-consumer.ts", "tsconfig.json"]) {
+    copyFileSync(join(root, "packages/plugin-sdk/examples", file), join(author, file));
+  }
+  execFileSync(process.execPath, [compiler, "-p", "tsconfig.json"], { cwd: author, stdio: "inherit" });
 } finally {
   rmSync(temp, { recursive: true, force: true });
 }
@@ -100,4 +105,5 @@ function checkConsumer(label, names) {
     compiler, "--noEmit", "--strict", "--target", "ES2022", "--module", "NodeNext", "--skipLibCheck", "false", "use.mts",
   ], { cwd, stdio: "inherit" });
   console.log(label + " consumer passed " + imports.size + " runtime and strict TypeScript imports.");
+  return cwd;
 }

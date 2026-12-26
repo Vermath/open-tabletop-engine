@@ -38,16 +38,16 @@ The live chat-command path awaits async handlers. Token input is controlled by t
 
 `PluginPermissionName` is the exact existing 18-name plugin allowlist. It is narrower than the platform's general permission type: callers passing unsupported names such as `campaign.update` now fail typechecking, matching the manifest validator's existing rejection. Valid manifests and runtime grants keep the same behavior.
 
-The SDK owns its event metadata, proposal, and token-move request declarations. Actor and item proposal changes remain rename-only; other rules changes use typed system transactions. API-owned compile-time checks keep these wire shapes aligned with the host without importing platform types into the SDK.
+The SDK owns its event metadata, proposal, and token-move request declarations. The bridge forwards `expectedSceneUpdatedAt`, `changes` and an optional `movementPlan`. The host's `undo` flag is omitted. Actor and item proposal changes remain rename-only. Other rules changes use typed system transactions. API-owned compile-time checks keep these wire shapes aligned with the host without importing platform types into the SDK.
 
 ## Package maintenance
 
 Run package builds/packing from the repository. `prepack` builds current output; the exact `files` allowlist excludes source/config and compiled tests. Add every emitted production JavaScript/declaration pair when introducing a new production module. Installed consumers use the shipped declarations without rebuilding this package.
 
-After changing author contracts, build the package and run the API's compile-only conformance fixture:
+Run `pnpm sdk:check` to check the packed example in isolation and compile the API's conformance fixture. To run just the host check from a clean checkout, build its dependencies first.
 
 ```sh
-pnpm --filter @open-tabletop/plugin-sdk build
+pnpm --filter @open-tabletop/core... --filter @open-tabletop/plugin-sdk build
 pnpm --filter @open-tabletop/api exec tsc -p type-tests/tsconfig.plugin-sdk.json
 ```
 

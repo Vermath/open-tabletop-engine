@@ -370,7 +370,7 @@ registerCommand("/probe", async (input, context) => {
     }
   });
 
-  it("collects one typed revision-guarded atomic token move from an async command handler", async () => {
+  it.each([{}, { undo: true }])("collects one revision-guarded atomic move and omits host-only fields %j", async (extra) => {
     const pluginRoot = mkdtempSync(join(tmpdir(), "otte-plugin-runtime-"));
     try {
       writePluginPackage(
@@ -379,6 +379,7 @@ registerCommand("/probe", async (input, context) => {
         `
 registerCommand("/move", async (_input, context) => {
   const receipt = await context.moveTokens("scn_vault_entry", {
+    ...${JSON.stringify(extra)},
     expectedSceneUpdatedAt: "2026-07-17T00:00:00.000Z",
     changes: [
       { tokenId: "tok_valen", x: 425, y: 450, expectedUpdatedAt: "2026-07-17T00:00:01.000Z" },
