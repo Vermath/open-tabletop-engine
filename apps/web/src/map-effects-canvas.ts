@@ -1,6 +1,7 @@
 import { castFitsScene, momentImpactMs, type Scene } from "@open-tabletop/core";
 import { cueDurationMs, cueHeldMs, paintCue } from "./cue-painter.js";
 import { momentDurationMs, paintMoment } from "./moment-painter.js";
+import { castMs } from "./moment-timing.js";
 import { castSeed, paintSpell } from "./spell-painter.js";
 import type { TableSignals } from "./table-signals.js";
 
@@ -13,7 +14,7 @@ interface Drawing {
   held: number;
   paint(ctx: CanvasRenderingContext2D, ms: number, size: number): void;
 }
-const castMs = 1450, stillMs = 2000;
+const stillMs = 2000;
 
 /** Draws every cast and moment for one scene until the returned function is called. */
 export function subscribeToCasts(table: TableSignals, canvas: HTMLCanvasElement, board: Board, still: boolean) {

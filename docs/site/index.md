@@ -14,6 +14,8 @@ This page is the Markdown source for the public documentation site. `pnpm docs:s
 
 ## GM and Player Guides
 
+- [Watch the Ember Vault walkthrough and play the soundboard](../media/Start.html)
+- [Run the Ember Vault with hero voices, AI sound and desktop sharing](../media/guide/index.html)
 - [The Bell at Low Water and twelve editable character plans](../demo/low-water.md)
 - [From a new character to the first encounter](../dogfood/character-to-combat.md)
 - [Try the Ember Vault with two seats](../dogfood/ember-vault-tour.md)

@@ -15,6 +15,8 @@ const tick = async () => { await Promise.resolve(); await Promise.resolve(); awa
 function setup(options: { load?: PlaybackEnvironment["load"]; play?: () => Promise<void> } = {}) {
   const elements: HTMLAudioElement[] = [];
   const report = vi.fn();
+  const onEffect = vi.fn();
+  const onPreviewEnded = vi.fn();
   const release = vi.fn();
   const play = vi.fn(options.play ?? (() => Promise.resolve()));
   const load = vi.fn<PlaybackEnvironment["load"]>(options.load ?? (async (state) => ({ url: state.url, release })));
@@ -26,7 +28,7 @@ function setup(options: { load?: PlaybackEnvironment["load"]; play?: () => Promi
     elements.push(entry);
     return entry;
   }
-  return { ...createAudioPlayer({ load, report, element }), elements, play, load, release, report };
+  return { ...createAudioPlayer({ load, report, element, onEffect, onPreviewEnded }), elements, play, load, release, report, onEffect, onPreviewEnded };
 }
 
 afterEach(() => vi.useRealTimers());
@@ -137,6 +139,75 @@ describe("table audio playback", () => {
     await tick();
     expect(manager.play).toHaveBeenCalledOnce();
     expect(manager.release).toHaveBeenCalledOnce();
+    manager.close();
+  });
+
+  it("aligns captions with playback and ignores a stale preview ending after replacement", async () => {
+    let start!: () => void;
+    const manager = setup();
+    manager.play.mockImplementationOnce(() => new Promise<void>(resolve => { start = resolve; }));
+    const first = { ...effect, id: "local:horn" };
+    const replacement = { ...first, startedAt: later };
+    manager.sync([], preferences, [first]);
+    await tick();
+    const old = manager.elements[0]!;
+    const finish = old.onended!.bind(old);
+    expect(manager.onEffect).not.toHaveBeenCalled();
+    manager.sync([], preferences, [replacement]);
+    start();
+    finish(new Event("ended"));
+    await tick();
+    expect(manager.onEffect).toHaveBeenCalledOnce();
+    expect(manager.onEffect).toHaveBeenCalledWith(replacement);
+    expect(manager.onPreviewEnded).not.toHaveBeenCalled();
+    manager.elements[1]!.onended?.(new Event("ended"));
+    expect(manager.onPreviewEnded).toHaveBeenCalledExactlyOnceWith(replacement);
+    manager.close();
+  });
+
+  it.each([{ muted: true }, { masterVolume: 0 }, { files: false }])("keeps captions without a media request for %o", disabled => {
+    const manager = setup();
+    const clip = { ...effect, url: "/assets/ember-vault/mira-touch.mp3" };
+    manager.sync([], preferences);
+    manager.sync([clip], { ...preferences, ...disabled });
+    manager.sync([clip], preferences);
+    expect(manager.onEffect).toHaveBeenCalledExactlyOnceWith(clip);
+    expect(manager.load).not.toHaveBeenCalled();
+    manager.close();
+  });
+
+  it("captions a buffering table voice once when a listener mutes before playback", async () => {
+    const manager = setup();
+    manager.sync([], preferences);
+    manager.sync([effect], preferences);
+    manager.sync([effect], { ...preferences, muted: true });
+    manager.sync([effect], { ...preferences, muted: true });
+    manager.sync([effect], preferences);
+    await tick();
+    expect(manager.onEffect).toHaveBeenCalledExactlyOnceWith(effect);
+    expect(manager.play).not.toHaveBeenCalled();
+    manager.close();
+  });
+
+  it("retries only a failed private preview and never resurrects failed table one-shots", async () => {
+    const manager = setup();
+    manager.sync([], preferences);
+    manager.sync([effect], preferences);
+    await tick();
+    manager.elements[0]!.onerror?.(new Event("error"));
+    manager.resume();
+    await tick();
+    expect(manager.load).toHaveBeenCalledOnce();
+    const preview = [{ ...effect, id: "local:horn" }];
+    manager.load.mockRejectedValueOnce(new Error("offline"));
+    manager.sync([effect], preferences, preview);
+    await tick();
+    expect(manager.report).toHaveBeenLastCalledWith("unavailable");
+    manager.resume();
+    await tick();
+    expect(manager.load).toHaveBeenCalledTimes(3);
+    expect(manager.play).toHaveBeenCalledTimes(2);
+    expect(manager.report).toHaveBeenLastCalledWith("ready");
     manager.close();
   });
 

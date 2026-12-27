@@ -10,10 +10,13 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, extname, join, relative } from "node:path";
+import { publicMedia } from "./docs-media.mjs";
 import { releaseEvidenceGates } from "./v1-release-gates.mjs";
 
 const root = process.cwd();
 const outputDir = join(root, "dist", "docs-site");
+const repository =
+  process.env.GITHUB_REPOSITORY || "Vermath/open-tabletop-engine";
 // Only these public example files can be downloaded from the adventure guide.
 // Other campaign exports can contain private table data.
 const adventureFiles = new Set([
@@ -52,17 +55,32 @@ rmSync(outputDir, { recursive: true, force: true });
 mkdirSync(outputDir, { recursive: true });
 
 const markdownFiles = markdownRoots.flatMap((entry) => collectMarkdown(entry));
-const rendered = new Set();
+const rendered = new Map();
 
 for (const file of markdownFiles) {
   const relativePath = relative(root, file);
   const outputPath = htmlOutputPath(relativePath);
+  const sections = new Set();
   mkdirSync(dirname(outputPath), { recursive: true });
   writeFileSync(
     outputPath,
-    renderPage(relativePath, readFileSync(file, "utf8")),
+    renderPage(relativePath, readFileSync(file, "utf8"), sections),
   );
-  rendered.add(relativePath.replaceAll("\\", "/"));
+  rendered.set(relativePath.replaceAll("\\", "/"), sections);
+}
+
+for (const file of publicMedia) {
+  const source = join(root, "docs", "media", file);
+  const target = join(outputDir, "docs", "media", file);
+  if (
+    !lstatSync(source).isFile() ||
+    !lstatSync(dirname(source)).isDirectory() ||
+    !lstatSync(join(root, "docs", "media")).isDirectory()
+  ) {
+    throw new Error(`Expected regular public media: ${file}`);
+  }
+  mkdirSync(dirname(target), { recursive: true });
+  copyFileSync(source, target);
 }
 
 const siteIndex = join(outputDir, "index.html");
@@ -74,7 +92,7 @@ if (existsSync(publicIndex)) {
 const manifest = {
   generatedAt: new Date().toISOString(),
   sourceCount: rendered.size,
-  sources: Array.from(rendered).sort(),
+  sources: Array.from(rendered.keys()).sort(),
 };
 writeFileSync(
   join(outputDir, "site-manifest.json"),
@@ -143,6 +161,8 @@ if (process.argv.includes("--check")) {
 }
 
 function collectMarkdown(entry) {
+  // The media directory publishes only the files listed in publicMedia.
+  if (entry === join(root, "docs", "media")) return [];
   if (!existsSync(entry)) return [];
   const stats = statSync(entry);
   if (stats.isFile()) {
@@ -166,18 +186,57 @@ function htmlOutputPath(relativePath) {
   return join(outputDir, normalized);
 }
 
+// Reports cite both checked-in source files and machine-local captures.
+// Neither belongs in the downloadable Pages assets.
+function reportReference(source, href) {
+  if (!href || /^(?:[a-z][\w+.-]*:|[/#?\\])/i.test(href)) return;
+  const [path, hash] = href.split("#");
+  const file = join(dirname(source), path).replaceAll("\\", "/");
+  if (file.startsWith("output/")) return { file, local: true };
+  if (
+    /^(?:apps|artifacts|packages|tests|docs\/verification)\/.+\.(?:ts|json|png)$/.test(
+      file,
+    )
+  ) {
+    const encoded = file.split("/").map(encodeURIComponent).join("/");
+    return {
+      file,
+      url: `https://github.com/${repository}/blob/main/${encoded}${hash ? "#" + hash : ""}`,
+    };
+  }
+}
+
 function findBrokenMarkdownLinks(file) {
   const markdown = readFileSync(file, "utf8").replace(/```[\s\S]*?```/g, "");
   const sourceRelative = relative(root, file).replaceAll("\\", "/");
   const broken = [];
   for (const match of markdown.matchAll(/\[([^\]]+)\]\(([^)]+)\)/g)) {
     const href = match[2].trim();
-    if (!href || /^[a-z]+:/i.test(href) || href.startsWith("#")) continue;
-    const [path] = href.split("#");
-    if (!path || !path.endsWith(".md")) continue;
-    const target = join(dirname(file), path);
+    if (!href || /^[a-z]+:/i.test(href)) continue;
+    const reference = reportReference(sourceRelative, href);
+    if (reference) {
+      if (
+        !reference.local &&
+        !lstatSync(join(root, reference.file), {
+          throwIfNoEntry: false,
+        })?.isFile()
+      ) {
+        broken.push(`${sourceRelative} -> ${href}`);
+      }
+      continue;
+    }
+    const [path, hash] = href.split("#");
+    if (path && !path.endsWith(".md")) continue;
+    const target = path ? join(dirname(file), path) : file;
     const targetRelative = relative(root, target).replaceAll("\\", "/");
-    if (!existsSync(target) || !rendered.has(targetRelative)) {
+    const sections = rendered.get(targetRelative);
+    let section;
+    try {
+      section = hash && decodeURIComponent(hash);
+    } catch {
+      section = hash;
+    }
+    if (!sections || (section && !sections.has(section))) {
       broken.push(`${sourceRelative} -> ${href}`);
     }
   }
@@ -281,7 +340,7 @@ function latestPassingHostedReleaseSmokeCommit(markdown) {
     .at(-1);
 }
 
-function renderPage(relativePath, markdown) {
+function renderPage(relativePath, markdown, sections) {
   const title = pageTitle(
     markdown,
     basename(relativePath, extname(relativePath)),
@@ -304,7 +363,7 @@ function renderPage(relativePath, markdown) {
       </nav>
     </header>
     <main>
-${renderMarkdown(markdown, relativePath)}
+${renderMarkdown(markdown, relativePath, sections)}
     </main>
   </body>
 </html>
@@ -334,11 +393,34 @@ function renderLandingPage() {
 `;
 }
 
-function renderMarkdown(markdown, relativePath) {
+function sectionId(heading, sections) {
+  const base =
+    heading
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+      .trim()
+      .toLowerCase()
+      .replace(/[^\p{L}\p{M}\p{N}\s_-]/gu, "")
+      .replace(/\s/g, "-") || "section";
+  let id = base;
+  for (let n = 1; sections.has(id); n++) id = `${base}-${n}`;
+  sections.add(id);
+  return id;
+}
+
+function tableCells(line) {
+  if (!line?.startsWith("|") || !line.trimEnd().endsWith("|")) return;
+  return line
+    .trimEnd()
+    .slice(1, -1)
+    .split(/(?<!\\)\|/)
+    .map((cell) => cell.trim().replaceAll("\\|", "|"));
+}
+
+function renderMarkdown(markdown, relativePath, sections) {
   const lines = markdown.replace(/\r\n/g, "\n").split("\n");
   const html = [];
-  let inCode = false;
-  let listOpen = false;
+  let codeBlock;
+  let listTag;
   let paragraph = [];
 
   const flushParagraph = () => {
@@ -347,21 +429,29 @@ function renderMarkdown(markdown, relativePath) {
     paragraph = [];
   };
   const closeList = () => {
-    if (!listOpen) return;
-    html.push("      </ul>");
-    listOpen = false;
+    if (!listTag) return;
+    html.push(`      </${listTag}>`);
+    listTag = undefined;
+  };
+  const closeCode = () => {
+    if (!codeBlock) return;
+    html.push(
+      `      <pre><code>${escapeHtml(codeBlock.join("\n"))}</code></pre>`,
+    );
+    codeBlock = undefined;
   };
 
-  for (const line of lines) {
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index];
     if (line.startsWith("```")) {
       flushParagraph();
       closeList();
-      inCode = !inCode;
-      html.push(inCode ? "      <pre><code>" : "</code></pre>");
+      if (codeBlock) closeCode();
+      else codeBlock = [];
       continue;
     }
-    if (inCode) {
-      html.push(escapeHtml(line));
+    if (codeBlock) {
+      codeBlock.push(line);
       continue;
     }
     if (!line.trim()) {
@@ -369,37 +459,83 @@ function renderMarkdown(markdown, relativePath) {
       closeList();
       continue;
     }
+    const header = tableCells(line);
+    const divider = header && tableCells(lines[index + 1]);
+    if (
+      divider &&
+      divider.length === header.length &&
+      divider.every((cell) => /^:?-+:?$/.test(cell))
+    ) {
+      flushParagraph();
+      closeList();
+      const row = (cells, tag, attrs = "") =>
+        "<tr>" +
+        cells
+          .map(
+            (cell) => `<${tag}${attrs}>${inline(cell, relativePath)}</${tag}>`,
+          )
+          .join("") +
+        "</tr>";
+      html.push(
+        '      <div class="table-scroll"><table><thead>',
+        row(header, "th", ' scope="col"'),
+        "</thead><tbody>",
+      );
+      index++;
+      for (;;) {
+        const cells = tableCells(lines[index + 1]);
+        if (!cells || cells.length !== header.length) break;
+        html.push(row(cells, "td"));
+        index++;
+      }
+      html.push("</tbody></table></div>");
+      continue;
+    }
     const heading = line.match(/^(#{1,6})\s+(.+)$/);
     if (heading) {
       flushParagraph();
       closeList();
       const level = heading[1].length;
+      const id = sectionId(heading[2], sections);
       html.push(
-        `      <h${level}>${inline(heading[2], relativePath)}</h${level}>`,
+        `      <h${level} id="${id}">${inline(heading[2], relativePath)}</h${level}>`,
       );
       continue;
     }
-    const bullet = line.match(/^\s*-\s+(.+)$/);
-    if (bullet) {
+    const item = line.match(/^\s*(-|\d{1,9}\.)\s+(.+)$/);
+    if (item) {
       flushParagraph();
-      if (!listOpen) {
-        html.push("      <ul>");
-        listOpen = true;
+      const tag = item[1] === "-" ? "ul" : "ol";
+      if (tag !== listTag) {
+        closeList();
+        const start = item[1].slice(0, -1);
+        const attr = tag === "ol" && start !== "1" ? ` start="${start}"` : "";
+        html.push(`      <${tag}${attr}>`);
+        listTag = tag;
       }
-      html.push(`        <li>${inline(bullet[1], relativePath)}</li>`);
+      html.push(`        <li>${inline(item[2], relativePath)}</li>`);
       continue;
     }
     paragraph.push(line.trim());
   }
   flushParagraph();
   closeList();
+  closeCode();
   return html.join("\n");
 }
 
 function inline(value, relativePath) {
   return escapeHtml(value)
-    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/`([^`]+)`|\*\*([^*`[\]]+)\*\*/g, (_match, code, strong) =>
+      code ? `<code>${code}</code>` : `<strong>${strong}</strong>`,
+    )
     .replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_match, text, href) => {
+      const reference = reportReference(relativePath, href.trim());
+      if (reference?.local) {
+        return `${text} <small>(local file <code>${escapeHtml(reference.file)}</code>)</small>`;
+      }
+      if (reference?.url)
+        return `<a href="${escapeAttribute(reference.url)}">${text}</a>`;
       if (
         relativePath.replaceAll("\\", "/") === "docs/demo/low-water.md" &&
         adventureFiles.has(href)
@@ -467,11 +603,23 @@ body { margin: 0; font-family: Inter, ui-sans-serif, system-ui, -apple-system, B
 header { position: sticky; top: 0; display: flex; justify-content: space-between; gap: 1rem; padding: 1rem clamp(1rem, 4vw, 3rem); background: #ffffff; border-bottom: 1px solid #d8ded2; }
 header a { color: #0f4c45; font-weight: 700; text-decoration: none; }
 nav { display: flex; flex-wrap: wrap; gap: 1rem; }
-main { max-width: 960px; margin: 0 auto; padding: 2rem clamp(1rem, 4vw, 3rem) 4rem; }
-h1, h2, h3, h4, h5, h6 { line-height: 1.25; color: #10231f; }
+main { max-width: 960px; margin: 0 auto; padding: 2rem clamp(1rem, 4vw, 3rem) 4rem; overflow-wrap: anywhere; }
+h1, h2, h3, h4, h5, h6 { line-height: 1.25; color: #10231f; scroll-margin-top: 5rem; }
+@media (max-width: 40rem) {
+  header { position: static; flex-wrap: wrap; }
+  h1, h2, h3, h4, h5, h6 { scroll-margin-top: 1rem; }
+}
 a { color: #0f5f86; }
-code { padding: 0.1rem 0.3rem; border-radius: 4px; background: #e8ece4; }
-pre { overflow-x: auto; padding: 1rem; border-radius: 8px; background: #172026; color: #f7f8f5; }
+.table-scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; text-align: left; overflow-wrap: normal; }
+th, td { padding: .6rem .8rem; border-bottom: 1px solid #d8ded2; vertical-align: top; }
+th { background: #e8ece4; color: #10231f; }
+:not(pre) > code { padding: 0.1rem 0.3rem; border-radius: 4px; background: #e8ece4; }
+pre { white-space: pre-wrap; padding: 1rem; border-radius: 8px; background: #172026; color: #f7f8f5; }
+@media (max-width: 40rem) {
+  th, td { padding: .5rem .35rem; font-size: .9rem; }
+  ol, ul { padding-inline-start: 1.5rem; }
+}
 li { margin: 0.3rem 0; }
 `;
 }

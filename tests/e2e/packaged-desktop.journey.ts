@@ -51,7 +51,7 @@ test("the packaged app opens, creates a campaign and finds it again", async () =
             const resources = process.getBuiltinModule("node:path").dirname(root);
             const assets = resources + "/web/assets";
             const notices = fs.readFileSync(assets + "/THIRD_PARTY_NOTICES.txt", "utf8");
-            for (const label of ["Alegreya Project Authors", "Figtree Project Authors", "3D Dice", "Ember Vault demo art"]) {
+            for (const label of ["Alegreya Project Authors", "Figtree Project Authors", "3D Dice", "Ember Vault demo art", "Ember Vault hero voices"]) {
               if (!notices.includes(label)) throw new Error("Missing packaged notice for " + label);
             }
             if (fs.existsSync(assets + "/dice-box/.otte-source") || fs.existsSync(assets + "/dice-box.lock")) {
@@ -67,11 +67,19 @@ test("the packaged app opens, creates a campaign and finds it again", async () =
             }
             const forbidden = files.filter((file) =>
               /(?:^|\/)(?:src|storage|uploads|fixtures)(?:\/|$)|\.(?:test|spec)\.|\bvitest\.setup\./.test(file));
-            const required = ["main.js", "api/dist/runtime.js", "api/demo-art/NOTICE", "web/dist/server/static-runtime.js",
+            const required = ["main.js", "cloudflare-session.js", "cloudflare-helper.js", "cloudflare-origin.js",
+              "api/dist/runtime.js", "api/dist/ai-audio.js", "api/dist/ai-audio-render.js", "api/demo-art/NOTICE", "web/dist/server/static-runtime.js",
               "api-contracts/TYPE_CONTRACT_NOTICE.md", "system-sdk/CONTENT_NOTICE.md"];
-            return { forbidden, missing: required.filter((file) => !files.includes(file)) };
+            // Vite fingerprints the effects file. A voice keeps its public path in saved tracks.
+            const effects = fs.readdirSync(assets).filter(file => /^table-effects-[\w-]+\.mp3$/.test(file));
+            const voices = fs.readdirSync(assets + "/ember-vault").filter(file => file.endsWith(".mp3")).sort();
+            for (const file of [...effects, ...voices.map(file => "ember-vault/" + file)]) {
+              if (fs.statSync(assets + "/" + file).size === 0) throw new Error("Empty packaged audio file " + file);
+            }
+            return { forbidden, missing: required.filter((file) => !files.includes(file)), effects: effects.length, voices };
           });
-          expect(inventory).toEqual({ forbidden: [], missing: [] });
+          const recorded = readdirSync(join(process.cwd(), "apps/web/public/assets/ember-vault")).filter(file => file.endsWith(".mp3")).sort();
+          expect(inventory).toEqual({ forbidden: [], missing: [], effects: 1, voices: recorded });
           await writeFile(join(release, "packaged-runtime.json"), JSON.stringify(runtime) + "\n");
         }
         const window = await app.firstWindow();

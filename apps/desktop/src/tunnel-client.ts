@@ -7,7 +7,6 @@ import { InvalidWebSocketMessageError, normalizeWebSocketCloseCode, parseTunnelF
 export interface RelayTunnelSessionOptions {
   relayBaseUrl: string;
   localWebBaseUrl: string;
-  inviteToken?: string;
   /** Keeps the public address between shares and restarts. Without it, every share gets a new address. */
   addressStore?: RelayAddressStore;
   /** Vouches for the relay's player identity on the loopback hop. */
@@ -25,7 +24,6 @@ export interface RelayTunnelSessionStatus {
   addressChanged?: boolean;
   tableSlug?: string;
   publicUrl?: string;
-  inviteUrl?: string;
   lastError?: string;
 }
 
@@ -189,8 +187,7 @@ export class RelayTunnelSession {
       state: this.statusValue.state === "reconnecting" ? "reconnecting" : "starting",
       relayBaseUrl: normalizeBaseUrl(this.options.relayBaseUrl),
       tableSlug: table.slug,
-      publicUrl: table.publicUrl,
-      inviteUrl: withInviteToken(table.publicUrl, this.options.inviteToken)
+      publicUrl: table.publicUrl
     };
   }
 
@@ -506,18 +503,9 @@ export class RelayTunnelSession {
       }
       const body = request.chunks.length > 0 ? Buffer.concat(request.chunks) : undefined;
       request.chunks = [];
-      let response = await fetch(
-        new URL(request.path, this.options.localWebBaseUrl),
-        localHttpRequestOptions(request.method, incoming, body, abortController.signal)
+      const { response, headers } = await fetchMountedTable(
+        mount, request.path, request.method, incoming, body, abortController.signal
       );
-      const headers = mountedResponseHeaders(mount, response);
-      if (request.method === "GET" && response.ok && isRelayAppShell(request.path, response)) {
-        const source: Buffer[] = [];
-        await streamResponseBodyChunks(response, (chunk) => { source.push(chunk); }, 256 * 1024, abortController.signal);
-        response = new Response(mountedAppShell(mount, Buffer.concat(source).toString("utf8")), { status: response.status });
-        delete headers["content-length"];
-        delete headers["content-encoding"];
-      }
       await this.sendFrameAsync({ type: "http.response", requestId, status: response.status, headers }, relaySocket);
       await streamResponseBodyChunks(response, async (chunk) => {
         for (const frameChunk of chunkBufferForTunnel(chunk)) {
@@ -705,11 +693,11 @@ function normalizeBaseUrl(value: string): string {
   return value.replace(/\/+$/, "");
 }
 
-function withInviteToken(publicUrl: string, inviteToken?: string): string {
-  const trimmed = inviteToken?.trim();
-  if (!trimmed) return publicUrl;
+export function withInviteToken(publicUrl: string, inviteToken?: string): string {
+  if (inviteToken === undefined || inviteToken === "") return publicUrl;
+  if (typeof inviteToken !== "string" || !/^oti_[a-zA-Z0-9_-]{1,128}$/.test(inviteToken)) throw new Error("Invalid invitation");
   const url = new URL(`${publicUrl.replace(/\/+$/, "")}/join`);
-  url.searchParams.set("invite", trimmed);
+  url.searchParams.set("invite", inviteToken);
   return url.toString();
 }
 
@@ -721,6 +709,23 @@ export function localRequestHeaders(headers: TunnelHeaders): TunnelHeaders {
     clean[lower] = value;
   }
   return clean;
+}
+
+/** The relay and Cloudflare use the same scoped cookies, redirects and app shell. */
+export async function fetchMountedTable(
+  mount: RelayMount, path: string, method: string, incoming: TunnelHeaders,
+  body: BodyInit | undefined, signal: AbortSignal
+) {
+  let response = await fetch(new URL(path, mount.localOrigin), localHttpRequestOptions(method, incoming, body, signal));
+  const headers = mountedResponseHeaders(mount, response);
+  if (method === "GET" && response.ok && isRelayAppShell(path, response)) {
+    const source: Buffer[] = [];
+    await streamResponseBodyChunks(response, (chunk) => { source.push(chunk); }, 256 * 1024, signal);
+    response = new Response(mountedAppShell(mount, Buffer.concat(source).toString("utf8")), { status: response.status });
+    delete headers["content-length"];
+    delete headers["content-encoding"];
+  }
+  return { response, headers };
 }
 
 export function localHttpRequestOptions(method: string, headers: TunnelHeaders, body?: BodyInit, signal?: AbortSignal): RequestInit {

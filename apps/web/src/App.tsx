@@ -553,7 +553,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     campaignId, snapshotRef, realtimeSelectionRef, requests, refresh, setStatus: setQuietStatus,
     seat: { store: visionStore, vision: snapshot.vision, sceneId: selectedScene?.id, userId: currentUserId },
     mapScene: canUpdateScenes && hasPermission("token.reveal") && !blankCanvasDemoOpen && !playerPreview.open ? selectedScene : undefined, mapAsset: selectedMapAsset,
-    canManage: canUpdateScenes, followLive: workspaceMode === "live", sceneSwitch: sceneSwitchRef, sceneDraftDirty: sceneDraftDirtyRef
+    canManage: canUpdateScenes && (!blankCanvasDemoOpen || playingVault), followLive: workspaceMode === "live", sceneSwitch: sceneSwitchRef, sceneDraftDirty: sceneDraftDirtyRef
   });
   const {
     uiTheme, themeTitle, themeActionLabel, toggleTheme, dice3dEnabled, dice3dActionLabel, toggleDice3d,
@@ -562,7 +562,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     signedInUser: snapshot.session?.user, localDemo: blankCanvasDemoOpen,
     snapshotRef, setSnapshot, realtimeSelectionRef, runAction: campaignAction.runAction, setStatus: blankCanvasDemoOpen ? setQuietStatus : setStatus,
     sounds: {
-      muted: playback.muted, masterVolume: playback.masterVolume, scene: selectedScene, userId: currentUserId, combat: activeCombat, combatant: currentTurnCombatant,
+      muted: playback.muted, masterVolume: playback.masterVolume, files: playback.files, scene: selectedScene, userId: currentUserId, combat: activeCombat, combatant: currentTurnCombatant,
       tokens: snapshot.tokens, actors: snapshot.actors
     }
   });
@@ -1284,7 +1284,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     handleBoardCaptureEvent: handleBoardCaptureRealtimeEvent, applyRealtimeEvent
   });
   const sessionPulseStatus = realtimeUiLabel(realtimeUiState);
-  useMomentSounds(tableSignals, selectedScene?.id, playInterfaceCue);
+  useMomentSounds(tableSignals, selectedScene, playInterfaceCue);
 
   const { adminPanel, adminSynced, registryRevision, clearAdminState, clearAdminSnapshot } = useWorkspaceAdmin({
     snapshot, snapshotRef, setSnapshot, requests, realtimeSelectionRef, refresh, invalidateInFlightRefreshes,
@@ -3302,6 +3302,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       approvalMode={aiAgentApprovalMode}
       setApprovalMode={setAiAgentApprovalMode}
       studio={aiStudio}
+      playback={playback}
       scene={selectedScene}
       selectedToken={selectedToken}
       tokens={selectedSceneTokens}
@@ -3331,6 +3332,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
         encounter: (["ai.proposeChanges", "combat.manage", "scene.create", "actor.create", "token.create"] as const).every(hasPermission),
         map: (["ai.proposeChanges", "scene.create", "scene.update"] as const).every(hasPermission),
         token: (["ai.proposeChanges", "scene.create", "token.update"] as const).every(hasPermission),
+        sound: (["ai.use", "ai.proposeChanges", "scene.create"] as const).every(hasPermission),
         recap: hasPermission("ai.proposeChanges") && hasPermission("journal.create"),
         memory: hasPermission("ai.proposeChanges"),
       }}
@@ -3437,7 +3439,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
           )}
         </div>
         <div className="rail-utilities-heading" aria-hidden="true">{t("Utilities")}</div>
-        {!blankCanvasDemoOpen && <RailUtilityButton label={canUpdateScenes ? t("Soundboard") : t("Table audio")} compact="Audio" icon={<Music size={16} />} open={audioSoundboardOpen}
+        {(!blankCanvasDemoOpen || playingVault) && <RailUtilityButton label={playingVault ? t("Hero voices") : canUpdateScenes ? t("Soundboard") : t("Table audio")} compact="Audio" icon={<Music size={16} />} open={audioSoundboardOpen}
           title={playback.muted ? t("Audio muted on this device") : undefined} onClick={() => setAudioSoundboardOpen((open) => !open)} />}
         <RailTools quickActions={quickActions}>
           {window.otteDesktop && <DeferredPanel label={t("desktop host")} compact>
@@ -4154,11 +4156,11 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
         />
       )}
       <DiceTableStage boardId={showTableWorkspace && !sceneWorkspaceHidden ? selectedScene?.id : undefined} casts={activeDiceCasts.filter((cast) => snapshot.rolls.some((roll) => roll.id === cast.rollId))} />
-      {!blankCanvasDemoOpen && snapshotReady && currentMember?.campaignId === campaignId && snapshot.session?.user.id === currentUserId && <>
+      {(playingVault || (!blankCanvasDemoOpen && snapshotReady && currentMember?.campaignId === campaignId && snapshot.session?.user.id === currentUserId)) && <>
         <AudioPlaybackLayer key={playback.keyScope} tracks={snapshot.audioTracks} {...playback} panelOpen={audioSoundboardOpen} onToggleMuted={soundboardControls.onToggleMuted} />
         <InterfaceSurface key={`audio:${campaignId}:${currentUserId}:${canUpdateScenes}`} open={audioSoundboardOpen} render={(closing) => (
           <DeferredPanel label={t("table audio")}>
-            <LazyAudioSoundboard closing={closing} tracks={snapshot.audioTracks} scenes={accessibleScenes} canManage={canUpdateScenes} canActivate={hasPermission("scene.activate")} {...playback} {...soundboardControls} />
+            <LazyAudioSoundboard closing={closing} privateVoices={playingVault} assets={snapshot.assets} tracks={snapshot.audioTracks} scenes={accessibleScenes} canManage={canUpdateScenes} canActivate={hasPermission("scene.activate")} {...playback} {...soundboardControls} />
           </DeferredPanel>
         )} />
       </>}

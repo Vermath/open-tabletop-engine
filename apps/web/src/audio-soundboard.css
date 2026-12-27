@@ -10,6 +10,7 @@
   font-variant-numeric: tabular-nums;
 }
 .audio-desk.audio-soundboard[data-listener] { height: auto; max-height: min(70dvh, 550px); }
+.audio-desk.audio-soundboard[data-listener]:has(.audio-heroes) { max-height: calc(100dvh - 110px); }
 .audio-desk .audio-soundboard-header {
   padding: 10px var(--audio-inset);
   border-bottom: 1px solid var(--line);
@@ -60,6 +61,53 @@
 .audio-device :is(label, p), .audio-links :is(div, p) { margin-top: 6px; }
 .audio-desk .audio-device label { color: var(--paper); }
 .audio-links summary { color: var(--accent-strong); }
+.audio-heroes {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--surface-0);
+}
+.audio-heroes summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--accent-strong);
+  font-weight: 650;
+  padding: 8px 10px;
+}
+.audio-heroes summary small { margin-left: auto; font-weight: 500; }
+.audio-heroes[open] summary svg { transform: rotate(180deg); }
+.audio-hero-picker { display: grid; padding: 10px; gap: 8px; }
+.audio-heroes[open] .audio-hero-picker { padding-top: 0; }
+.audio-hero-speakers, .audio-hero-lines { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+.audio-hero-picker :is(.audio-hero-speakers, .audio-hero-lines) button {
+  min-height: 36px;
+  border: 1px solid var(--line);
+  color: var(--paper);
+  border-radius: var(--radius-s);
+  background: var(--surface-1);
+  font-size: var(--type-small);
+  text-align: left;
+  overflow-wrap: anywhere;
+  padding: 5px 8px;
+}
+.audio-hero-picker .audio-hero-speakers button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 650 var(--type-body)/1.1 var(--font-display);
+}
+.audio-hero-speakers img { width: 34px; height: 34px; border-radius: 50%; }
+.audio-hero-picker :is(.audio-hero-speakers, .audio-hero-lines) button:is(:hover, [aria-pressed="true"]) {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent-strong);
+}
+.audio-hero-picker .audio-row { flex-wrap: wrap; }
+.audio-hero-picker .audio-row button { flex: 1 1 auto; }
+@media (pointer: coarse) {
+  .audio-hero-picker :is(.audio-hero-speakers, .audio-hero-lines, .audio-row) button { min-height: 44px; }
+}
 .audio-now, .audio-preview, .audio-desk .audio-warning {
   padding: 7px 9px;
   border-radius: var(--radius-s);
@@ -159,6 +207,8 @@
 .audio-desk .audio-soundboard-list { overflow: visible; }
 .audio-desk .audio-soundboard-add { gap: 10px; }
 .audio-desk .audio-soundboard-add-row input { flex: 1.3; }
+.audio-desk .audio-from-library select { min-width: 0; flex: 1; }
+.audio-desk .audio-from-library button { flex: none; }
 @media (max-width: 900px) {
   .audio-desk.audio-soundboard.movable-panel { height: min(700px, calc(100dvh - 90px - env(safe-area-inset-bottom, 0px))); max-height: none; }
   .audio-desk.audio-soundboard[data-listener] { height: auto; max-height: 66dvh; }

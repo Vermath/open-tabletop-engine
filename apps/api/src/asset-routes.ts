@@ -16,7 +16,7 @@ import {
 } from "./asset-operations.js";
 import { assetDeliveryAudit, createAssetReadAudit } from "./asset-read-audit.js";
 import {
-  assetRecordForRendition, assetUnavailable, canReadAssetRecord, draftImageForReview, persistUploadedMapAsset, readableAssetIdsForUser,
+  assetRecordForRendition, assetUnavailable, canReadAssetRecord, draftAssetForReview, persistUploadedMapAsset, readableAssetIdsForUser,
   reusableUploadedAsset,
 } from "./asset-records.js";
 import type { AssetStorage } from "./asset-storage.js";
@@ -56,7 +56,7 @@ export interface AssetRouteDependencies {
 type DeliveryOptions = { expiresInSeconds?: number; disposition?: "inline" | "attachment" };
 
 function canSignAsset(store: StateStore, userId: string, asset: MapAsset,
-  draft: ReturnType<typeof draftImageForReview>, readableIds?: ReadonlySet<string>): boolean {
+  draft: ReturnType<typeof draftAssetForReview>, readableIds?: ReadonlySet<string>): boolean {
   return draft
     ? proposalVisibleToUser(store.state, userId, asset.campaignId, permissionsForUser(store, userId, asset.campaignId), draft.proposal)
     : canReadAssetRecord(store, userId, asset, readableIds);
@@ -225,7 +225,7 @@ export function registerAssetRoutes(
   app.post<{ Params: { assetId: string }; Body: DeliveryOptions }>("/api/v1/assets/:assetId/delivery-url", async (request, reply) => {
     const body = request.body ?? {};
     const saved = store.state.assets.find((item) => item.id === request.params.assetId);
-    const draft = saved ? undefined : draftImageForReview(store, request.params.assetId);
+    const draft = saved ? undefined : draftAssetForReview(store, request.params.assetId);
     const asset = saved ?? draft?.asset;
     if (!asset) return notFound(reply, "Asset not found");
     if (!isAssetDeliverable(asset)) return assetUnavailable(reply, asset);
@@ -261,7 +261,7 @@ export function registerAssetRoutes(
     const links: { assetId: string; url: string }[] = [];
     let failed = false;
     for (const assetId of requested) {
-      const draft = saved.has(assetId) ? undefined : draftImageForReview(store, assetId);
+      const draft = saved.has(assetId) ? undefined : draftAssetForReview(store, assetId);
       const asset = saved.get(assetId) ?? draft?.asset;
       if (!asset || asset.campaignId !== campaignId || !isAssetDeliverable(asset)) continue;
       if (!canSignAsset(store, userId, asset, draft, readableIds)) continue;
@@ -313,7 +313,7 @@ export function registerAssetRoutes(
     const accessMode = request.query.signature ? "signed" : "session";
     // A draft's image has no record yet. Only the signed link its reviewer was given opens it.
     const asset = store.state.assets.find((item) => item.id === request.params.assetId)
-      ?? (accessMode === "signed" ? draftImageForReview(store, request.params.assetId)?.asset : undefined);
+      ?? (accessMode === "signed" ? draftAssetForReview(store, request.params.assetId)?.asset : undefined);
     if (!asset) return notFound(reply, "Asset not found");
     if (!isAssetDeliverable(asset)) {
       assetReadAudit.record(asset, { status: "unavailable", accessMode, reason: asset.lifecycle?.status === "deleted" ? "deleted" : "expired_or_deleted" });

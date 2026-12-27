@@ -141,7 +141,10 @@ describe("showing it", () => {
     expect(new Set(heard).size).toBe(all.length - 1);
     expect(heard).not.toContain("[]");
     expect(cueSound([{ kind: "roll" }, { kind: "turn", quiet: true }])).toEqual([]);
-    expect(cueSound(Array.from({ length: 30 }, () => ({ kind: "steps" as const, squares: 40 })))).toHaveLength(12);
+    const steps = cueSound(Array.from({ length: 30 }, () => ({ kind: "steps" as const, squares: 40 })));
+    expect(steps).toHaveLength(6);
+    expect(steps.every(row => "effect" in row && row.effect === "step" && row.fallback.length === 2)).toBe(true);
+    expect(cueSound([{ kind: "steps", squares: 2 }, { kind: "steps", squares: 30, quiet: true }])).toHaveLength(2);
     expect(cueSound(all.map((kind) => ({ kind }))).length).toBeLessThan(32);
   });
 });

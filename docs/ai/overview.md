@@ -52,6 +52,7 @@ AI thread tools currently include:
 - `draft_journal_entry` for journal-entry proposal drafts.
 - `draft_scene` for scene proposal drafts.
 - `draft_token_update` for token update proposal drafts.
+- `generate_audio_asset` for original one-shot sound effects and looping ambience. The tool creates a WAV in the campaign library. It never plays it for the table.
 - `generate_map_asset` for generated map image assets, staged as asset-create proposals and optional scene background updates.
 - `generate_token_asset` for generated token art assets, staged as asset-create proposals and optional token `imageAssetId` updates.
 - `draft_actor_update` for actor update proposal drafts.
@@ -70,6 +71,31 @@ AI thread tools currently include:
 ### Which model answers
 
 AI follows the model Codex recommends for the signed-in account, which is OpenAI's latest flagship. When OpenAI ships a new one, updating Codex is enough. `GET /api/v1/campaigns/{campaignId}/ai/models` lists what the account can use. A campaign editor can pick another in AI Studio, saved as the campaign's `aiModel`. A pick that OpenAI later retires falls back to the recommendation. `OTTE_CODEX_MODEL`, or `OTTE_AGENT_MODEL` for text work alone, fixes the model for campaigns that haven't picked one.
+
+### Sound effects and ambience
+
+1. Enable AI for the installation and campaign. For subscription access, use **Sign in with ChatGPT** and confirm `codex login status` reports ChatGPT. A listener using an API key can incur API charges. Pick **GPT-6.3 Astra** in **AI model** if the subscription offers it, or keep the recommended model. Sound uses the same campaign model selection and host override as other Studio tasks.
+2. Open **AI Studio → Create → Sound**. Choose **Sound effect** or **Ambient loop**, name the clip and describe what the party should hear. Try “One bronze bell strike with a bright attack and a long metallic tail” for three seconds or “Slow gusts through pine trees, light rain to the left” for twelve seconds. Duration ranges from 0.5 to 30 seconds.
+3. Select **Generate Sound**. The private preview follows your device’s master volume. If muted, at zero volume or with **Play audio files** off, your browser skips the WAV download. Adjust these settings in **Soundboard** to listen. In manual mode, approve the draft to save it. Auto-approve saves immediately for callers who can apply changes. Neither mode starts playback.
+4. From **Live Table → Soundboard → Tracks**, select the sound and choose **Add from library**. The track starts stopped. You can trigger effects, play ambient loops, and add either to cues. Players need **Play audio files** enabled to hear campaign audio. To undo a saved sound, remove any track that uses it first.
+
+The default path uses the existing Codex subscription. It needs no additional key, and the host account’s model limits still apply. The separate Codex request includes the synthesis instructions, sound description, duration and sound type. The campaign ID, board images, summary, memories and GM secrets stay out of this request. Leave private information out of the description and name. The [GPT-6.3 Astra model card](https://developers.openai.com/api/docs/models/gpt-6.3-astra) lists audio input and text output. The model supplies numeric sound-design parameters. The server mixes those layers into a stereo, 24 kHz PCM WAV, with a crossfade for loops. This path creates synthesized effects and ambience. It does not generate speech, music or field recordings. See [Codex model selection](https://developers.openai.com/codex/models) for account availability.
+
+If no model is available, have the host sign into Codex and check **AI Studio → Activity and privacy**. The echo and loopback development adapters cannot design sounds. An unavailable provider or invalid design yields an error. No replacement clip is silently inserted.
+
+**Optional Codex Sound tool.** Some installations also expose a compatible Sound tool through [Codex app-server](https://developers.openai.com/codex/app-server). A ChatGPT subscription alone does not guarantee that a local Codex installation lists that tool or can read its output. To enable the extra **Sound source** selector, set `OTTE_CODEX_SOUND_MCP_SERVER` to the exact local server name and `OTTE_CODEX_SOUND_MCP_TOOL` to the exact advertised tool name, such as `generate_audio` or `sound_generate_audio`. Restart the API. The default source remains **AI design · local WAV**. Only an explicit Studio selection sends the description and duration to the configured tool. The Agent cannot choose a different source.
+
+The bridge checks `mcpServerStatus/list` for the configured tool and calls it once with `caption.description` and `seconds`. It accepts a WAV as MCP audio, embedded binary data, or a `sediment://` resource readable through the same thread and server with `mcpServer/resource/read`. It ignores download URLs, file paths, text instructions and private continuation data.
+
+For a job that takes longer, the bridge can check the result under these conditions.
+
+- The generation reply must contain `structuredContent.status` set to `pending` and a `structuredContent.task_id` consisting of `audiogen_` followed by 32 lowercase hexadecimal digits. An ID in a text message cannot start a lookup.
+- The same server must advertise `get_audio_result` with the same prefix as the generator. For example, `sound_generate_audio` pairs with `sound_get_audio_result`. Its input schema must require a single string field, `task_id`. Each check sends only the original ID on the same thread.
+- The bridge waits at least five seconds between checks. A longer positive numeric `structuredContent.retry_after_seconds` extends the wait. The limits are 24 checks, 120 seconds of cumulative waits and three minutes for the entire request. Cancellation or a shorter host timeout stops it earlier. A changed ID, malformed receipt, error or unknown status ends the request.
+
+If the tool returns only text, a download link, an incompatible receipt or an unreadable resource, select **AI design · local WAV** for a new request. The bridge never resubmits the generation or switches sources automatically. The Sound tool has its own usage and retention terms. Codex app-server 0.179.0 forwarded both immediate WAV resources and pending receipts in a local MCP fixture. Access to hosted Sound, its pending metadata and resource availability on individual subscriptions remain unverified.
+
+The [generation endpoint](../api/rest.md#ai-audio-generation) uses ordinary campaign permissions, quota, scanning, private preview signing and undo. The browser tests use a fixed model response for a small bronze bell and run the real renderer and storage pipeline. They do not require a subscription or call a paid service.
 
 ### Encounter drafts
 

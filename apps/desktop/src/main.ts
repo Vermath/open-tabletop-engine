@@ -7,7 +7,9 @@ import type { ApiRuntime } from "@open-tabletop/api/runtime";
 import type { WebStaticRuntime } from "@open-tabletop/web/static-runtime";
 import { desktopDataPaths, desktopRendererUrlAllowed, shutdownDesktopResources, type DesktopDataPaths } from "./desktop-runtime.js";
 import { startDesktopHost } from "./local-host.js";
-import { RelayTunnelSession } from "./tunnel-client.js";
+import { CloudflareHelper } from "./cloudflare-helper.js";
+import { CloudflareSession } from "./cloudflare-session.js";
+import { RelayTunnelSession, withInviteToken } from "./tunnel-client.js";
 import { relayAddressStore, relayClientProof } from "./relay-address.js";
 import { beyondSignIn } from "./beyond-sign-in.js";
 import { restrictTableDisplayWindow, tableDisplayWindow } from "./table-display-window.js";
@@ -27,7 +29,8 @@ let paths: DesktopDataPaths;
 let apiRuntime: ApiRuntime | undefined;
 let webRuntime: WebStaticRuntime | undefined;
 let mainWindow: BrowserWindow | undefined;
-let shareSession: RelayTunnelSession | undefined;
+let shareSession: RelayTunnelSession | CloudflareSession | undefined;
+let cloudflare: CloudflareHelper;
 let shareStartPromise: Promise<unknown> | undefined;
 let shutdownStarted = false;
 let relayClientSecret = "";
@@ -60,6 +63,7 @@ async function main(): Promise<void> {
   relayClientSecret = host.relayClientSecret;
   // A sleeping computer keeps a dead socket. Check as soon as it wakes.
   powerMonitor.on("resume", () => shareSession?.checkConnection());
+  cloudflare = new CloudflareHelper(paths.root);
   registerIpcHandlers();
   mainWindow = createMainWindow();
   await mainWindow.loadURL(webRuntime.url);
@@ -105,16 +109,25 @@ function registerIpcHandlers(): void {
     assertTrustedRenderer(event);
     return desktopStatus();
   });
+  ipcMain.handle("desktop:installCloudflare", async event => {
+    assertTrustedRenderer(event);
+    if (shutdownStarted) throw new Error("OpenTabletop is closing");
+    await cloudflare.install();
+    return desktopStatus();
+  });
   ipcMain.handle("desktop:startInternetShare", async (event, input?: StartInternetShareInput) => {
     assertTrustedRenderer(event);
-    if (!webRuntime) throw new Error("Desktop web runtime is not ready");
+    if (shutdownStarted || !webRuntime) throw new Error("Desktop web runtime is not ready");
     const current = shareSession?.status().state;
     if (current === "connected" || current === "reconnecting") return desktopStatus();
     if (shareStartPromise) {
       await shareStartPromise;
       return desktopStatus();
     }
-    const session = createShareSession(webRuntime.url, input?.inviteToken);
+    if (input?.provider !== undefined && input.provider !== "cloudflare") throw new Error("Unknown sharing method");
+    const session = input?.provider === "cloudflare"
+      ? new CloudflareSession(webRuntime.url, cloudflare)
+      : createShareSession(webRuntime.url);
     shareSession = session;
     const starting = session.start();
     shareStartPromise = starting;
@@ -137,16 +150,25 @@ function registerIpcHandlers(): void {
   });
   ipcMain.handle("desktop:retireShareAddress", async (event) => {
     assertTrustedRenderer(event);
-    if (!webRuntime) throw new Error("Desktop web runtime is not ready");
+    if (shutdownStarted || !webRuntime) throw new Error("Desktop web runtime is not ready");
+    if (shareSession instanceof CloudflareSession) {
+      if (shareSession.status().state !== "error") throw new Error("Stop Cloudflare before replacing a relay link");
+      shareSession = undefined;
+    }
     const session = shareSession ?? createShareSession(webRuntime.url);
     await session.retireAddress();
     if (shareSession === session) shareSession = undefined;
     return desktopStatus();
   });
-  ipcMain.handle("desktop:copyInviteLink", (event) => {
+  ipcMain.handle("desktop:copyInviteLink", (event, inviteToken?: string) => {
     assertTrustedRenderer(event);
-    const link = shareSession?.status().inviteUrl ?? shareSession?.status().publicUrl ?? "";
-    if (link) clipboard.writeText(link);
+    const current = shareSession?.status();
+    if (!current?.publicUrl || (current.state !== "connected" &&
+      !(shareSession instanceof RelayTunnelSession && current.state === "reconnecting"))) return "";
+    // Only the session owns the verified address. Never retain a one-time
+    // invite across users, campaign switches, revocation or a later copy.
+    const link = withInviteToken(current.publicUrl, inviteToken);
+    clipboard.writeText(link);
     return link;
   });
   ipcMain.handle("desktop:openDataFolder", async (event) => {
@@ -157,7 +179,12 @@ function registerIpcHandlers(): void {
   ipcMain.handle("desktop:exportLogs", async (event) => {
     assertTrustedRenderer(event);
     const exportPath = join(paths.backupsDir, `desktop-diagnostics-${new Date().toISOString().replace(/[:.]/g, "-")}.json`);
-    await writeFile(exportPath, JSON.stringify({ exportedAt: new Date().toISOString(), status: desktopStatus() }, null, 2));
+    const { relay, ...status } = desktopStatus();
+    // Do not export either invitation tokens or private table addresses.
+    await writeFile(exportPath, JSON.stringify({
+      exportedAt: new Date().toISOString(),
+      status: { ...status, relay: { state: relay.state, provider: relay.provider ?? "relay", since: relay.since } }
+    }, null, 2));
     shell.showItemInFolder(exportPath);
     return exportPath;
   });
@@ -167,11 +194,10 @@ function registerIpcHandlers(): void {
   });
 }
 
-function createShareSession(localWebBaseUrl: string, inviteToken?: string): RelayTunnelSession {
+function createShareSession(localWebBaseUrl: string): RelayTunnelSession {
   return new RelayTunnelSession({
     relayBaseUrl,
     localWebBaseUrl,
-    inviteToken,
     addressStore: relayAddressStore(paths.root, relayBaseUrl),
     clientProof: relayClientProof(relayClientSecret),
     log: (message) => console.warn(`[desktop-relay] ${message}`)
@@ -192,6 +218,7 @@ function desktopStatus(): DesktopStatus {
     dataRoot: paths.root,
     uploadDir: paths.uploadDir,
     logsDir: paths.logsDir,
+    cloudflare: cloudflare.status(),
     relay: shareSession?.status() ?? { state: "stopped", relayBaseUrl }
   };
 }

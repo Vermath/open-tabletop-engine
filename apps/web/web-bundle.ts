@@ -15,7 +15,10 @@ export function bundledAssetNotices(projectDir: string): string {
     return `${name}@${version} (${license})\n\n${text}`;
   });
   const art = readFileSync(resolve(projectDir, "../api/demo-art/NOTICE"), "utf8");
-  return ["OpenTabletop bundled fonts, dice and demo artwork", ...notices, art].join("\n\n");
+  const audio = "Tabletop effects and Ember Vault hero voices\n\n" +
+    "These original effects and fictional voices were generated for OpenTabletop Engine using OpenAI Sound, " +
+    "edited and encoded as MP3 for distribution under the repository’s AGPL-3.0-only license.";
+  return ["OpenTabletop bundled fonts, dice and demo artwork", ...notices, art, audio].join("\n\n");
 }
 
 export interface BuildChunkBudgetInput {

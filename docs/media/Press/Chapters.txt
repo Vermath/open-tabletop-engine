@@ -1,0 +1,17 @@
+00:00  One wrong step
+00:06  Run Session and hidden information
+00:13  Checks, phone rolls and 3D dice
+00:27  A private clue
+00:40  Design an encounter with AI Studio
+00:55  Approvals and the AI Agent
+01:00  Create a character
+01:10  Hero voices and live weather
+01:17  Place sounds on the map
+01:24  Design a sound with AI
+01:33  Mira and the bell
+01:43  Initiative and spell effects
+01:56  AI monster turns
+02:01  Loot, recaps and memory
+02:12  Remote play and desktop hosting
+02:21  Take the campaign with you
+02:25  Get OpenTabletop Engine

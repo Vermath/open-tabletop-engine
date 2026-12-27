@@ -51,7 +51,8 @@ test("a player joins the desktop relay, recovers a private note and sees shared 
       await expect(stop).toHaveAccessibleDescription(/My notes/);
       await expect(copy).toBeEnabled();
       await expect(copy).toBeFocused();
-      const invitation = new URL(await panel.locator(".desktop-host-url").innerText());
+      await copy.click();
+      const invitation = new URL(await app.evaluate(({ clipboard }) => clipboard.readText()));
       expect(invitation.origin).toBe(origin);
       expect(invitation.pathname).toMatch(/^\/t\/tbl_[\w-]+\/join$/);
       expect(invitation.searchParams.has("invite")).toBe(true);
@@ -134,6 +135,61 @@ test("a player joins the desktop relay, recovers a private note and sees shared 
     const db = await readFile(join(profile, "data", "opentabletop.sqlite"));
     expect(db.includes(shared)).toBe(true);
     expect(db.includes(marker)).toBe(false);
+  } finally {
+    try { await relay?.stop(); }
+    finally { await rm(root, { recursive: true, force: true, maxRetries: 3 }); }
+  }
+});
+
+test("relay Copy uses a newer invitation without restarting and drops it after revocation", async () => {
+  const root = await mkdtemp(join(tmpdir(), "otte-current-invite-"));
+  let relay: Awaited<ReturnType<typeof startLocalRelay>> | undefined;
+  try {
+    relay = await startLocalRelay(root);
+    const app = await launchDesktop(join(root, "host"), { localRelay: relay.origin });
+    try {
+      const host = await app.firstWindow();
+      await createOwner(host, "Winter pass", "gm@example.test", randomUUID());
+      await expectCurrentCampaign(host, "Winter pass");
+      const [original] = await invitePlayers(host, ["first@example.test"]);
+      const panel = host.getByRole("region", { name: "Desktop host" });
+      await panel.getByRole("button", { name: "Share", exact: true }).click();
+      const copy = panel.getByRole("button", { name: "Copy", exact: true });
+      await expect(copy).toBeEnabled();
+      const address = await panel.locator(".desktop-host-url").innerText();
+      expect(address).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/t\/tbl_[\w-]+$/);
+      const copied = async () => {
+        await copy.click();
+        return app.evaluate(({ clipboard }) => clipboard.readText());
+      };
+      expect(await copied()).toBe(address + "/join?invite=" + original);
+      await host.getByRole("button", { name: "Manage", exact: true }).click();
+      const people = host.getByRole("region", { name: "Manage workspace panel" });
+      await people.getByRole("button", { name: /^People\b/ }).click();
+      await people.getByRole("textbox", { name: "Invite email", exact: true }).fill("second@example.test");
+      await people.getByRole("button", { name: "Create invite link" }).click();
+      const token = people.getByRole("textbox", { name: "Invite token", exact: true });
+      await expect(token).not.toHaveValue(original!);
+      await expect(token).toHaveValue(/^oti_/);
+      const latest = await token.inputValue();
+      await people.getByRole("button", { name: "Close", exact: true }).click();
+      await host.getByRole("button", { name: "Live Table", exact: true }).click();
+      expect(await copied()).toBe(address + "/join?invite=" + latest);
+      await expect(panel).not.toContainText("oti_");
+      await host.getByRole("button", { name: "Manage", exact: true }).click();
+      await people.getByRole("button", { name: /^People\b/ }).click();
+      const row = people.locator(".operator-row", { hasText: "second@example.test" });
+      await row.getByRole("button", { name: "Revoke invite" }).click();
+      await expect(token).toHaveCount(0);
+      await people.getByRole("button", { name: "Close", exact: true }).click();
+      await host.getByRole("button", { name: "Live Table", exact: true }).click();
+      await expect(copy).toHaveAttribute("title", "Copy table link");
+      expect(await copied()).toBe(address);
+      await panel.getByRole("button", { name: "Stop", exact: true }).click();
+      await expect(copy).toBeDisabled();
+    } finally {
+      await app.close();
+    }
   } finally {
     try { await relay?.stop(); }
     finally { await rm(root, { recursive: true, force: true, maxRetries: 3 }); }

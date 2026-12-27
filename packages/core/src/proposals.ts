@@ -620,7 +620,7 @@ function proposalDeleteDependencyKeys(
 ): Set<string> {
   const keys = new Set<string>();
   const add = (
-    dependencyEntity: ProposalChange["entity"],
+    dependencyEntity: ProposalChange["entity"] | "audioTrack",
     dependencyId: string,
   ): void => {
     keys.add(`${dependencyEntity}:${dependencyId}`);
@@ -806,6 +806,9 @@ function proposalDeleteDependencyKeys(
     for (const item of state.handouts)
       if (item.campaignId === campaignId && item.assetIds.includes(id))
         add("handout", item.id);
+    for (const item of state.audioTracks)
+      if (item.campaignId === campaignId && item.url === `/api/v1/assets/${id}/blob`)
+        add("audioTrack", item.id);
   }
   return keys;
 }

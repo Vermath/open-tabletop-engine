@@ -9,6 +9,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { publicMedia } from "./docs-media.mjs";
 import { releaseEvidenceGates } from "./v1-release-gates.mjs";
 
 const repoRoot = process.cwd();
@@ -25,9 +26,12 @@ const finalEvidenceText = finalEvidenceTerms
   .replace(/, ([^,]+)$/, ", and $1");
 
 runPassesWithRequiredDocsAndExcludedInternalLogs();
+runCopiesOnlyPublicMedia();
 runCopiesOnlyLinkedAdventureDownloads();
 runFailsWhenRequiredReleasePageLeaksLocalPath();
 runFailsWhenPublicDocsLinkIsBroken();
+runChecksHeadingLinks();
+runChecksReportReferences();
 runFailsWhenPublicDocsLinkTargetsExcludedSource();
 runNeutralizesUnsafeLinkProtocols();
 runFailsWhenReleaseGateCommandsAreMissing();
@@ -45,10 +49,7 @@ function runPassesWithRequiredDocsAndExcludedInternalLogs() {
 
   try {
     const result = runBuilder(root);
-    assert(
-      result.status === 0,
-      "docs check should pass with required docs and excluded internal logs",
-    );
+    assert(result.status === 0, result.stderr);
     assert(
       !existsSync(
         join(
@@ -71,6 +72,35 @@ function runPassesWithRequiredDocsAndExcludedInternalLogs() {
     assert(
       !manifest.sources.includes("docs/verification/mvp-progress.md"),
       "excluded internal log should not appear in manifest",
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+function runCopiesOnlyPublicMedia() {
+  const root = fixtureRoot();
+  try {
+    writeRequiredDocs(root);
+    const media = join(root, "docs", "media");
+    const built = join(root, "dist", "docs-site", "docs", "media");
+    writeFileSync(join(media, "Clips", "session.mp3"), "private recording");
+    writeFileSync(join(media, "Press", "notes.md"), "private draft");
+    const result = runBuilder(root);
+    assert(result.status === 0, result.stderr);
+    for (const file of publicMedia) {
+      assert(
+        readFileSync(join(built, file), "utf8") === file,
+        `missing or changed media: ${file}`,
+      );
+    }
+    assert(!existsSync(join(built, "Clips", "session.mp3")), "private clip");
+    assert(!existsSync(join(built, "Press", "notes.html")), "private draft");
+    rmSync(join(media, "Start.html"));
+    const missing = runBuilder(root);
+    assert(
+      missing.status !== 0 && missing.stderr.includes("Start.html"),
+      "a missing gallery should block publication",
     );
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -168,6 +198,149 @@ function runFailsWhenPublicDocsLinkIsBroken() {
       result.stderr.includes("docs/site/index.md -> ../missing-page.md"),
       "docs check should name the broken source and target",
     );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+function runChecksReportReferences() {
+  const root = fixtureRoot();
+  try {
+    writeRequiredDocs(root);
+    const directory = join(root, "docs", "verification");
+    const report = join(directory, "proof.md");
+    const source = join(root, "tests", "example.ts");
+    mkdirSync(dirname(source), { recursive: true });
+    mkdirSync(join(root, "output"));
+    writeFileSync(source, "example");
+    writeFileSync(join(directory, "summary.json"), "{}");
+    writeFileSync(join(root, "output", "private.json"), "private data");
+    writeFileSync(
+      report,
+      [
+        "# Report",
+        "[Source](../../tests/example.ts#L2)",
+        "[Summary](summary.json)",
+        "[Trace](../../output/private.json)",
+        "[Other](https://example.org/output/external.json)",
+      ].join("\n"),
+    );
+    const res = runBuilder(root);
+    assert(res.status === 0, res.stderr);
+    const site = join(root, "dist", "docs-site");
+    const html = readFileSync(
+      join(site, "docs", "verification", "proof.html"),
+      "utf8",
+    );
+    assert(html.includes('/blob/main/tests/example.ts#L2"'), "source link");
+    assert(
+      html.includes('/blob/main/docs/verification/summary.json"'),
+      "evidence link",
+    );
+    assert(
+      html.includes('href="https://example.org/output/external.json"'),
+      "external link",
+    );
+    assert(
+      html.includes("local file <code>output/private.json</code>"),
+      "local evidence label",
+    );
+    assert(
+      !html.includes("private data") && !html.includes('href="../../output/'),
+      "local contents stay private",
+    );
+    for (const file of [
+      "tests/example.ts",
+      "docs/verification/summary.json",
+      "output/private.json",
+    ]) {
+      assert(!existsSync(join(site, file)), "unexpected copy of " + file);
+    }
+    writeFileSync(report, "[Broken](missing.json)");
+    const broken = runBuilder(root);
+    assert(
+      broken.status === 1 && broken.stderr.includes("proof.md -> missing.json"),
+      "missing report file",
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+function runChecksHeadingLinks() {
+  const root = fixtureRoot();
+  try {
+    writeRequiredDocs(root);
+    const notes = join(root, "docs", "notes.md");
+    const content = [
+      "# Notes",
+      "[Return](#sound-effects-and-ambience-1)",
+      "[Release](release/v1.0.md#release-gate)",
+      "[Café](#caf%C3%A9)",
+      "## Sound effects and ambience",
+      "1. Open **AI Studio**.",
+      "2. Select **Sound**.",
+      "- Keep `**` literal in code.",
+      "3. Preview the sound.",
+      "| Choice | Link lifetime |",
+      "| --- | ---: |",
+      "| **Cloudflare Tunnel** | One \\| session |",
+      "| Relay | <reusable> |",
+      "## Sound effects and `ambience`!",
+      "### Café",
+      "```",
+      "# Comment",
+      "a < b",
+      "```",
+    ].join("\n");
+    writeFileSync(notes, content);
+    const result = runBuilder(root);
+    assert(result.status === 0, result.stderr);
+    const html = readFileSync(
+      join(root, "dist", "docs-site", "docs", "notes.html"),
+      "utf8",
+    );
+    assert(html.includes('<h2 id="sound-effects-and-ambience">'), "heading");
+    assert(html.includes('<h2 id="sound-effects-and-ambience-1">'), "repeat");
+    assert(html.includes('href="./release/v1.0.html#release-gate"'), "link");
+    assert(
+      html.includes("<ol>\n        <li>Open <strong>AI Studio</strong>."),
+      "numbered steps",
+    );
+    assert(
+      html.includes("Select <strong>Sound</strong>.</li>\n      </ol>"),
+      "end of steps",
+    );
+    assert(
+      html.includes("<ul>\n        <li>Keep <code>**</code> literal"),
+      "code in bullet",
+    );
+    assert(html.includes('<ol start="3">'), "resumed steps");
+    assert(
+      html.includes('<th scope="col">Link lifetime</th>'),
+      "column header",
+    );
+    assert(
+      html.includes(
+        "<td><strong>Cloudflare Tunnel</strong></td><td>One | session</td>",
+      ),
+      "table row",
+    );
+    assert(html.includes("<td>&lt;reusable&gt;</td>"), "escaped cell");
+    assert(
+      html.includes("<pre><code># Comment\na &lt; b</code></pre>"),
+      "verbatim code",
+    );
+    writeFileSync(
+      notes,
+      content +
+        "\n[Code](#comment) [Missing](release/v1.0.md#missing) [Bad](#%)",
+    );
+    const broken = runBuilder(root);
+    assert(broken.status === 1, "missing sections should block publication");
+    for (const link of ["#comment", "release/v1.0.md#missing", "#%"]) {
+      assert(broken.stderr.includes("docs/notes.md -> " + link), link);
+    }
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -325,6 +498,11 @@ function fixtureRoot() {
 }
 
 function writeRequiredDocs(root) {
+  for (const file of publicMedia) {
+    const path = join(root, "docs", "media", file);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, file);
+  }
   writeFileSync(
     join(root, "README.md"),
     "# README\n\nSee [release notes](docs/release/v1.0.md).\n",
@@ -371,10 +549,12 @@ function writeRequiredDocs(root) {
 }
 
 function runBuilder(root) {
-  return spawnSync(process.execPath, [builder, "--check"], {
+  const result = spawnSync(process.execPath, [builder, "--check"], {
     cwd: root,
     encoding: "utf8",
   });
+  if (result.error) throw result.error;
+  return result;
 }
 
 function fixtureReleaseCommit() {

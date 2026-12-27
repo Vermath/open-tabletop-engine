@@ -13,6 +13,7 @@ import { seatStorageScope } from "./table-seat.js";
 import { isMapVideoMimeType, isSceneWeather, snapScenePointToGrid } from "@open-tabletop/core";
 import { MapEffects } from "./map-effects.js";
 import { openingVaultView, playerMapHero, useMapCamera } from "./use-map-camera.js";
+import { viewportCenter, type CameraAnchor } from "./map-camera.js";
 import { PartySketches } from "./sketch/marks.js";
 import { drawingUnderPoint, type DrawingStyle } from "./sketch/stroke.js";
 import { createPointerFrame } from "./board-pointer-frame.js";
@@ -633,7 +634,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   const zoomRequestRef = useRef(props.zoom);
   /** Unquantised zoom, so many small trackpad or pinch deltas add up instead of rounding away. */
   const zoomPreciseRef = useRef(props.zoom);
-  const zoomAnchorRef = useRef<ZoomAnchor | null>(null);
+  const zoomAnchorRef = useRef<ZoomAnchor | CameraAnchor | null>(null);
   const zoomAnchorReleaseTimerRef = useRef<number | undefined>(undefined);
   const skipTokenRecentreRef = useRef(false);
   const cameraScope = JSON.stringify([props.boardCurrentUserId, props.deviceSeat?.id, props.deviceSeat?.role, props.deviceSeat?.createdAt,
@@ -645,8 +646,11 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   const pinchFrameRef = useRef<number | undefined>(undefined);
   const secondaryPanRef = useRef<{ pointerId: number; start: ViewportPoint; startScrollLeft: number; startScrollTop: number; moved: boolean; tokenId?: string } | null>(null);
 
-  function applyZoomAnchor(viewport: HTMLElement, board: HTMLElement, anchor: ZoomAnchor) {
-    const delta = anchorScrollDelta(board.getBoundingClientRect(), anchor);
+  function applyZoomAnchor(viewport: HTMLElement, board: HTMLElement, anchor: ZoomAnchor | CameraAnchor) {
+    // The toolbar can move the viewport while a saved zoom is being restored.
+    // Resolve its centre here, while wheel and pinch gestures stay under the pointer.
+    const target = "center" in anchor ? { ...anchor, ...viewportCenter(viewport) } : anchor;
+    const delta = anchorScrollDelta(board.getBoundingClientRect(), target);
     return applyScroll(viewport, { x: viewport.scrollLeft + delta.x, y: viewport.scrollTop + delta.y });
   }
 
@@ -657,7 +661,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   }
 
   /** Zooms to `nextZoom` while keeping the anchored board point under its screen position. Uses refs only, so it is safe to call from long-lived listeners. */
-  function requestZoom(nextZoom: number, anchor: ZoomAnchor) {
+  function requestZoom(nextZoom: number, anchor: ZoomAnchor | CameraAnchor) {
     zoomPreciseRef.current = Math.max(battleMapZoomMin, Math.min(battleMapZoomMax, nextZoom));
     const target = clampBattleMapZoom(zoomPreciseRef.current);
     zoomAnchorRef.current = anchor;

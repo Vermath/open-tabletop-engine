@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from "node:os";
 import { basename, join, resolve, sep } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { IpcMainInvokeEvent } from "electron";
 import type { ApiRuntimeOptions } from "@open-tabletop/api/runtime";
 import type { WebStaticRuntimeOptions } from "@open-tabletop/web/static-runtime";
 
@@ -23,7 +24,7 @@ const startup = vi.hoisted(() => ({
   loadURL: vi.fn(),
   exit: vi.fn(),
   onApp: vi.fn<(name: string, listener: (event?: { preventDefault(): void }) => void) => void>(),
-  createWindow: vi.fn<(window: EventEmitter & { show(): void }) => void>(),
+  createWindow: vi.fn<(window: EventEmitter & { show(): void; webContents: object }) => void>(),
 }));
 
 vi.mock("electron", () => ({
@@ -167,6 +168,79 @@ describe("desktop runtime startup", () => {
     expect(startup.apiEnv!.OTTE_CORS_ALLOWED_ORIGINS).not.toContain(startup.apiUrl);
     expect(startup.events).toEqual(["web", "api", "window", "load"]);
     expect(startup.exit).not.toHaveBeenCalled();
+  });
+
+  it("passes the host's explicit local Codex choice to the API while respecting a disabled installation policy", async () => {
+    vi.stubEnv("OTTE_AI_PROVIDER", "codex-app-server");
+    vi.stubEnv("OTTE_CODEX_APP_SERVER_URL", "ws://127.0.0.1:4501");
+    vi.stubEnv("OTTE_AI_ENABLED", "false");
+    vi.stubEnv("OTTE_WEB_ORIGIN", "");
+    await import("./main.js");
+    await vi.waitFor(() => expect(startup.loadURL).toHaveBeenCalledOnce());
+    expect(startup.apiEnv).toMatchObject({
+      NODE_ENV: "production", OTTE_AI_ENABLED: "false", OTTE_AI_PROVIDER: "codex-app-server",
+      OTTE_CODEX_APP_SERVER_URL: "ws://127.0.0.1:4501", OTTE_CODEX_APP_SERVER_AUTOSTART: "false",
+    });
+    expect(startup.apiEnv!.OTTE_WEB_ORIGIN).toBe(startup.webUrl);
+  });
+
+  it("limits Cloudflare setup and publication to the local main renderer and keeps the actions separate", async () => {
+    const { ipcMain } = await import("electron");
+    const { CloudflareHelper } = await import("./cloudflare-helper.js");
+    const { CloudflareSession } = await import("./cloudflare-session.js");
+    const install = vi.spyOn(CloudflareHelper.prototype, "install").mockResolvedValue(undefined);
+    const start = vi.spyOn(CloudflareSession.prototype, "start").mockResolvedValue(undefined);
+    await import("./main.js");
+    await vi.waitFor(() => expect(startup.loadURL).toHaveBeenCalledOnce());
+    const sender = startup.createWindow.mock.calls[0]![0].webContents;
+    const calls = vi.mocked(ipcMain.handle).mock.calls;
+    const setup = calls.find(([name]) => name === "desktop:installCloudflare")![1];
+    const publish = calls.find(([name]) => name === "desktop:startInternetShare")![1];
+    for (const event of [
+      { sender, senderFrame: { url: "https://remote.trycloudflare.com/" } },
+      { sender: {}, senderFrame: { url: startup.webUrl } },
+    ]) {
+      await expect(setup(event as IpcMainInvokeEvent)).rejects.toThrow(/local OpenTabletop/);
+      await expect(publish(event as IpcMainInvokeEvent, { provider: "cloudflare" })).rejects.toThrow(/local OpenTabletop/);
+    }
+    const local = { sender, senderFrame: { url: startup.webUrl } } as IpcMainInvokeEvent;
+    await expect(publish(local, { provider: "other" })).rejects.toThrow(/Unknown sharing/);
+    expect(install).not.toHaveBeenCalled();
+    await setup(local);
+    expect(install).toHaveBeenCalledOnce();
+    expect(start).not.toHaveBeenCalled();
+    await publish(local, { provider: "cloudflare" });
+    expect(start).toHaveBeenCalledOnce();
+    expect(install).toHaveBeenCalledOnce();
+  });
+
+  it("copies only the current relay invitation and never retains an earlier seat's code", async () => {
+    const { clipboard, ipcMain } = await import("electron");
+    const { RelayTunnelSession } = await import("./tunnel-client.js");
+    const relayBaseUrl = "https://relay.example.test";
+    const publicUrl = relayBaseUrl + "/t/tbl_invite_test_publication";
+    const status = { state: "connected" as const, relayBaseUrl, publicUrl };
+    vi.spyOn(RelayTunnelSession.prototype, "start").mockResolvedValue(status);
+    vi.spyOn(RelayTunnelSession.prototype, "status").mockReturnValue(status);
+    await import("./main.js");
+    await vi.waitFor(() => expect(startup.loadURL).toHaveBeenCalledOnce());
+    const sender = startup.createWindow.mock.calls[0]![0].webContents;
+    const local = { sender, senderFrame: { url: startup.webUrl } } as IpcMainInvokeEvent;
+    const calls = vi.mocked(ipcMain.handle).mock.calls;
+    const publish = calls.find(([name]) => name === "desktop:startInternetShare")![1];
+    const copy = calls.find(([name]) => name === "desktop:copyInviteLink")![1];
+    expect(copy(local, "oti_first")).toBe("");
+    const started = await publish(local, { inviteToken: "oti_stale" });
+    expect(JSON.stringify(started)).not.toContain("oti_stale");
+    expect(copy(local, "oti_first")).toBe(publicUrl + "/join?invite=oti_first");
+    expect(copy(local, "oti_next")).toBe(publicUrl + "/join?invite=oti_next");
+    expect(copy(local, "")).toBe(publicUrl);
+    expect(copy(local)).toBe(publicUrl);
+    expect(() => copy(local, "oti_next&redirect=other")).toThrow("Invalid invitation");
+    expect(() => copy({ ...local, sender: {} } as IpcMainInvokeEvent, "oti_next")).toThrow(/local OpenTabletop/);
+    expect(vi.mocked(clipboard.writeText).mock.calls).toEqual([
+      [publicUrl + "/join?invite=oti_first"], [publicUrl + "/join?invite=oti_next"], [publicUrl], [publicUrl]
+    ]);
   });
 
   it("shows the replacement window when macOS activates the running host after its last window closes", async () => {

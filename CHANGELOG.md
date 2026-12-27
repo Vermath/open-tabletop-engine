@@ -4,6 +4,11 @@ All notable OpenTabletop Engine release-track changes are recorded here. Release
 
 ## Unreleased
 
+- [The Ember Vault heroes have voices](docs/dogfood/soundboard.md#give-the-ember-vault-heroes-a-voice). Choose from eight English lines for Mira and Valen. Preview a line in private or play it for the group. New sound effects follow dice, movement, spell launches and impacts.
+- [AI Studio can make sound effects and ambient loops](docs/ai/overview.md#sound-effects-and-ambience). Describe a sound, listen to the result and add it to the soundboard. Auto-approve saves it immediately. You decide when to play it.
+- Desktop hosts can [share a temporary Cloudflare Tunnel link](docs/deployment/desktop-hosting.md#share-a-game-from-the-desktop) or keep using the default relay. Copying a link uses the current campaign invitation.
+- Desktop hosts can [connect a local Codex subscription](docs/deployment/desktop-hosting.md#use-a-local-codex-subscription) for AI Studio and the Agent. AI stays off until the host enables it.
+
 - [Run session](docs/api/run-session.md) keeps the GM’s next step beside the live map. Prepare rolls, open encounters, present handouts and record discoveries for the recap. Skipping a step leaves the table unchanged.
 - Join a game with a link or a code. Hosts can start a campaign directly or bring friends into a fresh Ember Vault after the solo adventure.
 - The map keeps your hero in reach on phones. The action bar makes room for pinned actions and keeps the current page accessible.

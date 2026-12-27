@@ -629,7 +629,7 @@ function journalPayloadVisibleToUser(userId: string, permissions: PermissionName
 }
 
 export function proposalTouchesBoardState(proposal: Proposal): boolean {
-  return proposal.changesJson.some((change) => change.entity === "scene" || change.entity === "token" || change.entity === "asset" || change.entity === "combat");
+  return proposal.changesJson.some((change) => change.entity === "scene" || change.entity === "token" || (change.entity === "asset" && change.data.mimeType !== "audio/wav") || change.entity === "combat");
 }
 
 export function proposalIdsFromAiEvents(events: AiProviderEvent[]): string[] {

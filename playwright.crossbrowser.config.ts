@@ -33,11 +33,23 @@ export default defineConfig({
   testMatch:
     suite === "bootstrap"
       ? "**/bootstrap.spec.ts"
-      : ["**/auth-tabletop.spec.ts", "**/browser-evidence.spec.ts"],
+      : [
+          "**/auth-tabletop.spec.ts",
+          "**/browser-evidence.spec.ts",
+          "**/map-position.spec.ts",
+          "**/table-cues.spec.ts",
+        ],
   grep:
     suite === "bootstrap"
       ? /clean deployment routes to owner bootstrap and opens the starter campaign/
-      : /GM can box-select and drag multiple scene tokens|GM can export and safely re-import a campaign archive|player can accept an invite from a private browser session|reviewed D&D core state survives API restart and archive round trip/,
+      : [
+          /GM can box-select and drag multiple scene tokens/,
+          /GM can export and safely re-import a campaign archive/,
+          /player can accept an invite from a private browser session/,
+          /reviewed D&D core state survives API restart and archive round trip/,
+          /map-position\.spec\.ts/,
+          /table-cues\.spec\.ts/,
+        ],
   fullyParallel: false,
   workers: 1,
   retries: 0,

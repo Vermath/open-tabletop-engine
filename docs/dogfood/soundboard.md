@@ -11,6 +11,20 @@ Pick a quick cue such as **Fireside** to play a short bell over harp music and a
 - Check **Match weather** to apply the weather shown on quick cues. For example, **Thunder pass** can bring a storm to the live scene. Leave it off for sound alone.
 - Use **Stop all** to silence the shared mix, even if your own device is muted. This keeps the current scene and weather.
 
+## Hear a roll, a footstep or a spell
+
+Roll dice, move a token, open a door or cast a map effect. Listen for the launch and impact, including staggered hits and a creature falling. **Interface sounds** controls these effects. Master volume and mute apply on this device. Turning off **Play audio files** switches the effects to synthesized sounds, which also play while the recording loads. The small effects file comes from the table’s own site after an interaction.
+
+## Give the Ember Vault heroes a voice
+
+In the solo adventure, open **Hero voices**, choose Valen Ash or Mira Vale, select a line and press **Play voice**. Only you hear it.
+
+In a hosted Ember Vault scene, the GM can open **Soundboard → Hero voices**. Choose a line and **Preview privately**. **Add to tracks** saves it as a one-shot effect without broadcasting. Press **Play for table** to say the line once over the current music and ambience. Play it again from **Tracks**, or include it as the effect in a saved cue. Remove it from **Tracks** like any other effect.
+
+The eight English lines use generated voices. Each recording loads on demand. A private preview gives way to the table mix when the line finishes. Use **End preview** to stop early or **Retry audio** if the file failed to load.
+
+A short caption shows the speaker and line when playback starts. Listeners who muted playback or turned off audio files see the caption immediately. Opening the soundboard, joining the game and unmuting never trigger dialogue.
+
 ## Place a sound on the map
 
 Give a locked gate an audible clue. Select the scene, open **Soundboard → Map** and choose **Add sound**. Pick **Running water** and tap the other side of the gate. Drag the numbered dot or focus the map and use the arrow keys. Hold Shift to move one pixel at a time.

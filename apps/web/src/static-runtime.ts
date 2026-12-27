@@ -356,7 +356,7 @@ function proxyApiRequest(
   request.pipe(proxy);
 }
 
-function proxyApiUpgrade(
+export function proxyApiUpgrade(
   apiBaseUrl: string,
   request: IncomingMessage,
   socket: Duplex,

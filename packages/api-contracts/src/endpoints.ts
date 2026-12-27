@@ -376,6 +376,7 @@ export const endpointSpecs = [
   ["POST", "/api/v1/campaigns/{campaignId}/ai/encounter-design"],
   ["POST", "/api/v1/campaigns/{campaignId}/ai/generate-map-asset"],
   ["POST", "/api/v1/campaigns/{campaignId}/ai/generate-token-asset"],
+  ["POST", "/api/v1/campaigns/{campaignId}/ai/generate-audio-asset"],
   ["GET", routes.plugins],
   ["POST", "/api/v1/plugins/install"],
   ["POST", routes.pluginRegistrySync],

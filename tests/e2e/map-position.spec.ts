@@ -1,6 +1,15 @@
-import { expect, type Locator } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { openTable, placeSceneToken, test } from "./active-scene-fixture.js";
 import { expectEmberTable, tableApi } from "./table-seats.js";
+
+async function zoomIn(page: Page, steps: number) {
+  const zoom = page.getByRole("button", { name: "Zoom battle map in", exact: true });
+  const value = page.locator(".map-zoom-value");
+  for (let step = 1; step <= steps; step++) {
+    await zoom.click();
+    await expect(value).toHaveText(`${100 + step * 25}%`);
+  }
+}
 
 function centre(map: Locator) {
   return map.evaluate((element) => {
@@ -17,12 +26,11 @@ function centre(map: Locator) {
 test("a player resumes a private zoom and pan after a reload without changing the map", async ({ page, activeTestScene }) => {
   test.setTimeout(75_000);
   const map = await openTable(page, activeTestScene.name, true);
-  const zoom = page.getByRole("button", { name: "Zoom battle map in", exact: true });
   const changes: string[] = [];
   page.on("request", (request) => {
     if (request.method() !== "GET" && request.url().includes("/scenes/" + activeTestScene.id)) changes.push(request.method());
   });
-  for (let step = 0; step < 5; step++) await zoom.click();
+  await zoomIn(page, 5);
   const percentage = page.getByRole("button", { name: "Reset battle map zoom from 225%", exact: true });
   await expect(percentage).toBeVisible();
   const viewport = page.locator(".scene-viewport");
@@ -38,6 +46,19 @@ test("a player resumes a private zoom and pan after a reload without changing th
   await page.reload();
   await expectEmberTable(page);
   await expect(map).toBeVisible();
+  await expect(percentage).toBeVisible();
+  await expect.poll(() => centre(map)).toEqual({ x: expect.closeTo(expected.x, 2), y: expect.closeTo(expected.y, 2) });
+  // A late toolbar can move the viewport between the initial fit and the
+  // restored zoom. Reproduce the 13px shift without depending on load speed.
+  await page.addInitScript(() => {
+    document.addEventListener("DOMContentLoaded", () => {
+      const style = document.createElement("style");
+      style.textContent = '.scene-viewport:has(.scene-board[style*="--map-zoom: 1;"]) { top: -13px; }';
+      document.head.append(style);
+    }, { once: true });
+  });
+  await page.reload();
+  await expectEmberTable(page);
   await expect(percentage).toBeVisible();
   await expect.poll(() => centre(map)).toEqual({ x: expect.closeTo(expected.x, 2), y: expect.closeTo(expected.y, 2) });
   await percentage.click();
@@ -66,12 +87,17 @@ test("switching the active scene in focus mode keeps private positions and retur
   });
   const map = await openTable(page, activeTestScene.name, true);
   const button = (name: string) => page.getByRole("button", { name, exact: true });
-  for (let step = 0; step < 8; step++) await button("Zoom battle map in").click();
+  await zoomIn(page, 8);
   await page.setViewportSize({ width: 390, height: 844 });
   const viewport = page.locator(".scene-viewport");
   await expect.poll(() => viewport.evaluate(view => view.clientWidth)).toBeLessThan(390);
+  // WebKit can expose the phone viewport a frame before ResizeObserver
+  // replaces the desktop board. Pan only after the 300% board fits that width.
+  await expect.poll(() => map.evaluate(board => board.clientWidth / board.closest(".scene-viewport")!.clientWidth)).toBeLessThanOrEqual(3);
   await viewport.evaluate(view => view.scrollTo(view.scrollWidth * .12, view.scrollHeight * .22));
   const back = button("Back to Wayfarer");
+  const hero = map.getByRole("button", { name: /token Wayfarer$/ });
+  await expect(hero).not.toBeInViewport();
   await expect(back).toBeVisible();
   const saved = await centre(map);
   await button("Enter map focus mode").click();
@@ -83,8 +109,9 @@ test("switching the active scene in focus mode keeps private positions and retur
   await activate(activeTestScene.id);
   await expect(page.locator(".map-zoom-value")).toHaveText("300%");
   await expect.poll(() => centre(map)).toEqual({ x: expect.closeTo(saved.x, 2), y: expect.closeTo(saved.y, 2) });
+  await expect(hero).not.toBeInViewport();
   await expect(back).toBeVisible();
   await back.click();
-  await expect(map.getByRole("button", { name: /token Wayfarer$/ })).toBeInViewport({ ratio: .99 });
+  await expect(hero).toBeInViewport({ ratio: .99 });
   await expect(back).toHaveCount(0);
 });

@@ -12,6 +12,7 @@ node_modules
 **/artifacts
 apps/desktop/release
 artifacts
+docs/media
 coverage
 output
 playwright-report

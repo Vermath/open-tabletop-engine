@@ -1,8 +1,9 @@
 import type { AudioTrack } from "@open-tabletop/core";
 import { Volume2 } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createAudioPlayer } from "./audio-player.js";
 import { loadSound } from "./audio-source.js";
+import { heroCaptionMs, heroVoice, type HeroVoice } from "./hero-voices.js";
 import { listeningTracks, useAudibleMap } from "./map-audio.js";
 import type { useSoundboard } from "./use-soundboard.js";
 import "./audio-workspace.css";
@@ -15,25 +16,42 @@ export function audioTrackNameFromFile(file: File): string {
 
 export function AudioPlaybackLayer(props: Playback & { panelOpen: boolean; onToggleMuted(): void }) {
   const player = useRef<ReturnType<typeof createAudioPlayer> | undefined>(undefined);
-  const { resumeRef, onStatus, tracks, preview, masterVolume, muted, files, linked } = props;
+  const [caption, setCaption] = useState<HeroVoice>();
+  const { resumeRef, onStatus, onPreviewEnded, tracks, preview, masterVolume, muted, files, linked } = props;
   const mix = useAudibleMap(props.seat, tracks, props.mapSounds !== false);
   useEffect(() => {
-    const next = createAudioPlayer({ element: () => new Audio(), load: loadSound, report: onStatus });
+    let timer: number | undefined;
+    const next = createAudioPlayer({
+      element: () => new Audio(), load: loadSound, report: onStatus, onPreviewEnded,
+      onEffect(track) {
+        const voice = heroVoice(track.url);
+        if (!voice) return;
+        window.clearTimeout(timer);
+        setCaption(voice);
+        timer = window.setTimeout(() => setCaption(undefined), heroCaptionMs);
+      },
+    });
     player.current = next;
     resumeRef.current = next.resume;
     return () => {
+      window.clearTimeout(timer);
       next.close();
       resumeRef.current = player.current = undefined;
     };
-  }, [resumeRef, onStatus]);
+  }, [resumeRef, onStatus, onPreviewEnded]);
 
   useEffect(() => {
     player.current?.sync(listeningTracks(tracks, mix), { masterVolume, muted, linked, files }, preview);
   }, [tracks, masterVolume, muted, linked, files, preview, mix]);
 
-  if (props.status !== "blocked" || muted || !masterVolume || props.panelOpen) return null;
-  return <div className="audio-unlock" role="group" aria-label="Table audio paused by your browser">
-    <button className="primary-button small" type="button" onClick={() => resumeRef.current?.()}><Volume2 size={15} /> Enable table audio</button>
-    <button className="ghost-button small" type="button" onClick={props.onToggleMuted}>Stay muted</button>
-  </div>;
+  return <>
+    <div role="status" className="audio-caption" data-desk-open={props.panelOpen || undefined} lang="en" aria-atomic="true">
+      {caption && <><strong>{caption.speaker}</strong> {caption.text}</>}
+    </div>
+    {props.status === "blocked" && !muted && masterVolume > 0 && !props.panelOpen &&
+      <div className="audio-unlock" role="group" aria-label="Table audio paused by your browser">
+        <button className="primary-button small" type="button" onClick={() => resumeRef.current?.()}><Volume2 size={15} /> Enable table audio</button>
+        <button className="ghost-button small" type="button" onClick={props.onToggleMuted}>Stay muted</button>
+      </div>}
+  </>;
 }

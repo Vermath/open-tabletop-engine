@@ -36,6 +36,9 @@
 .ai-task-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); padding: var(--space-5); border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--surface-1); }
 .ai-task-form h2 { margin: 0; font-family: var(--font-display); font-size: var(--type-heading); line-height: 1.15; }
 .ai-task-form p { margin: 0; }
+.ai-sound-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(122px, .48fr); align-items: end; gap: var(--space-3); }
+.ai-sound-fields .ai-field, .ai-sound-fields input { width: 100%; min-width: 0; }
+.proposal-asset-preview audio { display: block; min-width: 0; width: 100%; }
 .ai-task-form textarea { width: 100%; min-height: 104px; padding: var(--space-3); background-color: var(--surface-0); font-size: var(--type-control); line-height: 1.5; resize: vertical; }
 .ai-form-note { color: var(--muted); font-size: var(--type-small); }
 .ai-ideas { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: calc(var(--space-2) * -1); }

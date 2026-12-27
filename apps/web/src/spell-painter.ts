@@ -1,4 +1,5 @@
 import type { MapCast, VisionPoint } from "@open-tabletop/core";
+import { castFlight } from "./moment-timing.js";
 import { castColors } from "./moment-colors.js";
 
 // Linear time, fixed particle counts and a stable seed. The same bolt forks in
@@ -83,12 +84,12 @@ export function paintSpell(ctx: Brush, cast: MapCast, seed: number, progress: nu
   const random = seeded(seed);
   const dx = to.x - from.x, dy = to.y - from.y;
   const length = Math.hypot(dx, dy);
-  const flight = length < 1 ? 0 : effect === "lightning" ? .12 : .32;
+  const flight = castFlight(cast);
   const age = clamp((progress - flight) / (1 - flight));
   const fade = 1 - age ** 1.75;
   ctx.save();
   ctx.globalCompositeOperation = "lighter";
-  if (effect === "lightning" && length > 0) {
+  if (effect === "lightning" && flight) {
     const t = ease(clamp(progress / flight));
     lightning(ctx, from, { x: from.x + t * dx, y: from.y + t * dy }, Math.min(size * .57, length * .32), 1 - ease(age), random);
   } else if (flight && progress < flight + .15) {

@@ -130,3 +130,40 @@
   .rail-play > .rail-utility,
   .rail-play .rail-tools-toggle { font-size: var(--type-label); }
 }
+
+/* In the solo adventure, Exit and Hero voices both need a place alongside Tools.
+   Keep all four workspace modes together when seven touch targets no longer fit. */
+@media (max-width: 1040px) {
+  .shell[data-vault-guide] .workspace-mode-switcher .ghost-button {
+    flex-basis: auto;
+    white-space: normal;
+  }
+}
+@media (min-width: 641px) and (max-width: 840px) {
+  .shell[data-vault-guide] .workspace-mode-switcher .ghost-button,
+  .shell[data-vault-guide] .rail-play > .rail-utility,
+  .shell[data-vault-guide] .rail-tools-toggle {
+    flex-direction: column;
+    padding-inline: 3px;
+    gap: 3px;
+  }
+}
+@media (max-width: 520px) {
+  .shell[data-vault-guide] > .rail-play { flex-wrap: wrap; }
+  .shell[data-vault-guide] .workspace-mode-switcher { flex-basis: var(--vault-mode-width, 100%); }
+  .shell[data-vault-guide] .rail-play > :is(.demo-mode-banner, .rail-utility),
+  .shell[data-vault-guide] .rail-tools-toggle {
+    flex: var(--vault-action-flex, 1 1 auto);
+    flex-direction: var(--vault-action-direction, row);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .shell[data-vault-guide] .demo-mode-banner .ghost-button { width: 100%; }
+}
+@media (min-width: 360px) and (max-width: 520px) {
+  :root:lang(en):not([data-text-size="larger"], [data-text-size="largest"]) .shell[data-vault-guide] {
+    --vault-mode-width: 0;
+    --vault-action-flex: none;
+    --vault-action-direction: column;
+  }
+}

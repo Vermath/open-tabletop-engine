@@ -940,6 +940,17 @@ export interface AiModelList {
   selectedModel: string | null;
   /** The model the next AI request uses. Null when only the provider knows. */
   activeModel: string | null;
+  /** Configuration only. The host checks the actual tool at generation time. */
+  audio?: { codexSound: boolean };
+}
+
+export interface AiAudioAssetResult {
+  proposalId: string;
+  proposalStatus: Proposal["status"];
+  title: string;
+  changeCount: number;
+  assetId: string;
+  provider: "synth" | "codex-sound";
 }
 
 export interface AiSignInStart {
@@ -5071,6 +5082,26 @@ export class OpenTabletopClient {
       routes.aiGenerateMapAsset(campaignId),
       input,
       requiredIdempotencyHeaders(options, "AI map asset generation"),
+    );
+  }
+
+  async aiGenerateAudioAsset(
+    campaignId: string,
+    input: {
+      prompt: string;
+      name?: string;
+      kind?: "sfx" | "ambient";
+      renderer?: "synth" | "codex-sound";
+      durationSeconds?: number;
+      approvalMode?: "manual" | "auto";
+      expectedUpdatedAt: string;
+    },
+    options: PreparedMutationRequestOptions,
+  ): Promise<AiAudioAssetResult> {
+    return this.post(
+      routes.aiGenerateAudioAsset(campaignId),
+      input,
+      requiredIdempotencyHeaders(options, "AI audio asset generation"),
     );
   }
 

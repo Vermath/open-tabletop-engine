@@ -186,6 +186,17 @@ export const aiPluginOperations: Record<string, Partial<OpenApiOperation>> = {
       "428": jsonResponse("Codex app-server ChatGPT sign-in required", schemaRef("AiAuthRequiredResponse")),
     },
   },
+  "POST /api/v1/campaigns/{campaignId}/ai/generate-audio-asset": {
+    parameters: [{ ...idempotencyKeyParameter, required: true, description: "Replays a completed sound request without generating the clip or proposal again." }],
+    requestBody: jsonRequestBody(schemaRef("AiGenerateAudioAssetRequest")),
+    responses: {
+      "200": jsonResponse("Generated an audio asset proposal", schemaRef("AiGeneratedAssetProposalResponse")),
+      "400": jsonResponse("Invalid sound request", schemaRef("ErrorResponse")),
+      "413": jsonResponse("Audio file or storage allowance exceeded", schemaRef("ErrorResponse")),
+      "428": jsonResponse("Codex app-server ChatGPT sign-in required", schemaRef("AiAuthRequiredResponse")),
+      "502": jsonResponse("Audio generation failed", schemaRef("ErrorResponse")),
+    },
+  },
   "POST /api/v1/campaigns/{campaignId}/ai/generate-token-asset": {
     parameters: [{ ...idempotencyKeyParameter, required: true, description: "Stable image-generation identity used to replay a completed request without generating or proposing token art twice." }],
     requestBody: jsonRequestBody(schemaRef("AiGenerateTokenAssetRequest")),

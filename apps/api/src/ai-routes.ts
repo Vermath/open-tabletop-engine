@@ -1,6 +1,8 @@
 /** AI threads, memory, recaps, encounter design and generated assets. */
+import { audioAssetTool } from "./ai-audio.js";
+import { audioOptions } from "./ai-audio-provider.js";
 import {
-  aiCitationWarnings, type AiProvider, type AiProviderEvent, AiProviderModel, type AiProviderRequest, type AiToolDefinition,
+  aiCitationWarnings, type AiProvider, type AiProviderEvent, type AiProviderRequest, type AiToolDefinition,
   buildPermissionFilteredContext, filterPermissionFilteredContextByScopes, type PermissionFilteredContext,
   validateAiCitationClaims,
 } from "@open-tabletop/ai-core";
@@ -14,7 +16,7 @@ import { createHash } from "node:crypto";
 import { AgentBoardWork, maxBoardFollowUps } from "./ai-board-work.js";
 import { type AiEvaluationInput, aiEvaluationSnapshot, createAiEvaluationRun, ensureAiEvaluations } from "./ai-evaluations.js";
 import { retryCampaignAiToolCall } from "./ai-operations.js";
-import { agentReasoningEffort, aiModelForCampaign, aiProviderRetryAttempts, codexAuthRequiredPayload, sendAiProviderFailure, sendAiSignInRequired, serverAiModel } from "./ai-providers.js";
+import { agentReasoningEffort, aiModelForCampaign, aiProviderRetryAttempts, codexAuthRequiredPayload, createAiModelChoices, sendAiProviderFailure, sendAiSignInRequired } from "./ai-providers.js";
 import {
   aiProviderConfiguration, aiRetentionExpiresAt, annotateAiToolOutput, installationAiPolicy, normalizeAiCampaignPolicyInput, resolveEffectiveAiPolicy,
   validateAiContextScopes,
@@ -105,15 +107,7 @@ export function registerAiRoutes(
 
   const campaignFor = (campaignId: string) => store.state.campaigns.find((item) => item.id === campaignId);
 
-  // The list belongs to the provider's one account, so everyone who opens a panel shares a recent answer.
-  let recentModels: { at: number; models: Promise<AiProviderModel[]> } | undefined;
-  const providerModels = async (): Promise<AiProviderModel[]> => {
-    if (recentModels && Date.now() - recentModels.at < 60_000) return recentModels.models;
-    const recent = { at: Date.now(), models: aiProvider.listModels?.() ?? Promise.resolve([]) };
-    recentModels = recent;
-    recent.models.catch(() => { if (recentModels === recent) recentModels = undefined; });
-    return recent.models;
-  };
+  const modelChoices = createAiModelChoices(aiProvider);
 
   app.get<{ Params: { campaignId: string } }>("/api/v1/campaigns/:campaignId/ai/policy", async (request, reply) => {
     const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "campaign.read");
@@ -140,19 +134,12 @@ export function registerAiRoutes(
     if (allowed !== true) return allowed;
     const campaign = campaignFor(request.params.campaignId);
     if (!campaign) return notFound(reply, "Campaign not found");
-    let models: AiProviderModel[];
     try {
-      models = await providerModels();
+      return { ...await modelChoices(campaign), audio: audioOptions() };
     } catch (error) {
       request.log.warn({ err: error }, "AI model list failed");
       return reply.code(502).send({ error: "ai_provider_failed", message: "The AI provider could not be reached." });
     }
-    const selected = models.find((model) => model.id === campaign.aiModel)?.id;
-    return {
-      models,
-      selectedModel: campaign.aiModel ?? null,
-      activeModel: selected ?? serverAiModel() ?? models.find((model) => model.isDefault)?.id ?? null,
-    };
   });
 
   app.patch<{ Params: { campaignId: string }; Body: unknown }>("/api/v1/campaigns/:campaignId/ai/policy", async (request, reply) => {
@@ -640,7 +627,8 @@ export function registerAiRoutes(
           return reply.code(499).send({ error: "ai_turn_cancelled", message: thread.providerError, thread, events });
         }
         const codexAuthRequired = codexAuthRequiredPayload(error);
-        if (!codexAuthRequired && !providerToolInvoked && providerEventsSeen === 0 && retryAttempts < maxRetryAttempts) {
+        const retryable = !codexAuthRequired && !(isRecord(error) && error.retryable === false);
+        if (retryable && !providerToolInvoked && providerEventsSeen === 0 && retryAttempts < maxRetryAttempts) {
           retryAttempts += 1;
           continue;
         }
@@ -1420,7 +1408,7 @@ export function registerAiRoutes(
     return { proposal, encounter, scene, memory, thread, design, plan, providerOutput, events, fallbackUsed };
   });
 
-  async function executeAiAssetProposalRoute(request: FastifyRequest<{ Params: { campaignId: string }; Body: unknown }>, reply: FastifyReply, toolName: "generate_map_asset" | "generate_token_asset"): Promise<FastifyReply | unknown> {
+  async function executeAiAssetProposalRoute(request: FastifyRequest<{ Params: { campaignId: string }; Body: unknown }>, reply: FastifyReply, toolName: "generate_map_asset" | "generate_token_asset" | "generate_audio_asset"): Promise<FastifyReply | unknown> {
     const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "ai.proposeChanges");
     if (allowed !== true) return allowed;
     const userId = requireUser(store, reply, request.headers);
@@ -1464,8 +1452,17 @@ export function registerAiRoutes(
       return operation();
     });
     const { expectedUpdatedAt: _expectedUpdatedAt, approvalMode: _approvalMode, ...toolInput } = body;
+    let tools;
+    if (toolName === "generate_audio_asset") {
+      const renderer = toolInput.renderer ?? "synth";
+      if (renderer !== "synth" && renderer !== "codex-sound") return badRequest(reply, "Unknown audio renderer.");
+      delete toolInput.renderer;
+      tools = [audioAssetTool(renderer)];
+    } else {
+      tools = createAiThreadTools();
+    }
     const result = await executeAiTool(
-      createAiThreadTools(),
+      tools,
       toolName,
       toolInput,
       createAiToolContext(store, request.params.campaignId, userId, permissions, aiToolRuntime, providerSignal, undefined, runGovernedAssetMutation),
@@ -1489,6 +1486,8 @@ export function registerAiRoutes(
     });
     return proposal ? { ...(output as Record<string, unknown>), proposalStatus: proposal.status } : output;
   }
+
+  app.post<{ Params: { campaignId: string }; Body: unknown }>("/api/v1/campaigns/:campaignId/ai/generate-audio-asset", async (request, reply) => executeAiAssetProposalRoute(request, reply, "generate_audio_asset"));
 
   app.post<{ Params: { campaignId: string }; Body: unknown }>("/api/v1/campaigns/:campaignId/ai/generate-map-asset", async (request, reply) => executeAiAssetProposalRoute(request, reply, "generate_map_asset"));
 

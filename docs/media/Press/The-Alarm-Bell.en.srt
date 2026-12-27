@@ -1,0 +1,56 @@
+1
+00:00:00,060 --> 00:00:02,430
+A little bronze alarm bell.
+
+2
+00:00:02,580 --> 00:00:03,790
+Generate it.
+
+3
+00:00:03,920 --> 00:00:06,796
+Mira? What are you doing?
+
+4
+00:00:06,958 --> 00:00:08,570
+Don’t touch the…
+
+5
+00:00:08,780 --> 00:00:11,635
+[Bell rings]
+[Mira] What? I barely touched it!
+
+6
+00:00:11,770 --> 00:00:14,010
+Roll initiative!
+
+7
+00:00:14,240 --> 00:00:16,050
+[Mira] Storm, answer me!
+
+8
+00:00:16,129 --> 00:00:17,889
+[Lightning cracks]
+
+9
+00:00:18,008 --> 00:00:19,029
+Nice!
+
+10
+00:00:19,150 --> 00:00:20,282
+[Fireball bursts]
+
+11
+00:00:20,390 --> 00:00:22,462
+[Valen] A little healing, please?
+
+12
+00:00:22,575 --> 00:00:23,961
+[Healing chime]
+
+13
+00:00:24,309 --> 00:00:26,815
+OpenTabletop Engine.
+
+14
+00:00:26,883 --> 00:00:29,624
+Free and open source.

@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import type { AiProvider, AiProviderEvent, AiProviderRequest } from "../../packages/ai-core/src/index.js";
 import { CodexAppServerProvider, LoopbackCodexTransport } from "../../packages/codex-app-server-provider/src/index.js";
 import { beyondStandIn } from "../../apps/api/src/fixtures/beyond.js";
+import { smallBronzeBell } from "./sound-design.js";
 import { readTestBook } from "./book-reader-ai.js";
 import { registerApiRuntimeShutdown, startApiRuntime } from "../../apps/api/src/runtime.js";
 
@@ -17,6 +18,10 @@ class GatedE2eAiProvider implements AiProvider {
   }
 
   async *stream(input: AiProviderRequest): AsyncIterable<AiProviderEvent> {
+    if (input.surface === "audio_design") {
+      yield { type: "message.completed", content: smallBronzeBell };
+      return;
+    }
     if (input.surface === "book_reading") {
       yield* readTestBook(input);
       return;

@@ -41,6 +41,48 @@ describe("desktop runtime configuration", () => {
     expect(env.PORT).toBeUndefined();
   });
 
+  it.each([undefined, "disabled", "openai", "codex-loopback", "unknown"])("keeps desktop AI off without an explicit Codex opt-in (%s)", provider => {
+    const env = desktopRuntimeEnv(desktopDataPaths("/table"), {
+      OTTE_AI_PROVIDER: provider, OTTE_AI_ENABLED: "true", OTTE_AI_IMAGE_PROVIDER: "codex-app-server",
+      OTTE_CODEX_APP_SERVER_URL: "ws://127.0.0.1:4500", OTTE_CODEX_SOUND_MCP_SERVER: "sound"
+    });
+    expect(env.OTTE_AI_PROVIDER).toBe("disabled");
+    expect(env.OTTE_AI_IMAGE_PROVIDER).toBe("disabled");
+    expect(env.OTTE_CODEX_APP_SERVER_URL).toBeUndefined();
+  });
+
+  it.each([
+    [undefined, "ws://127.0.0.1:4500"],
+    ["ws://localhost:4501/", "ws://127.0.0.1:4501"],
+    ["ws://[::1]:53000", "ws://[::1]:53000"],
+  ])("connects to an opted-in local Codex listener %s without starting it or granting AI permissions", (url, expected) => {
+    const env = desktopRuntimeEnv(desktopDataPaths("/table"), {
+      OTTE_AI_PROVIDER: "codex-app-server", OTTE_CODEX_APP_SERVER_URL: url,
+      OTTE_CODEX_APP_SERVER_AUTOSTART: "true", OTTE_AI_IMAGE_PROVIDER: "disabled",
+      OTTE_CODEX_SOUND_MCP_SERVER: "sound", OTTE_CODEX_SOUND_MCP_TOOL: "generate_audio"
+    });
+    expect(env).toMatchObject({
+      NODE_ENV: "production", HOST: "127.0.0.1", OTTE_AI_PROVIDER: "codex-app-server",
+      OTTE_CODEX_APP_SERVER_URL: expected, OTTE_CODEX_APP_SERVER_AUTOSTART: "false",
+      OTTE_AI_IMAGE_PROVIDER: "disabled", OTTE_CODEX_SOUND_MCP_SERVER: "sound", OTTE_CODEX_SOUND_MCP_TOOL: "generate_audio"
+    });
+    expect(env.OTTE_AI_ENABLED).toBeUndefined();
+    expect(env.OTTE_AI_CONTEXT_SCOPES).toBeUndefined();
+  });
+
+  it.each([
+    "ws://example.test:4500", "wss://127.0.0.1:4500", "ws://0.0.0.0:4500", "ws://localhost:0",
+    "ws://127.0.0.1:65536", "ws://user@localhost:4500", "ws://localhost:4500/other",
+    "ws://localhost:4500?key=example", "ws://localhost:4500#fragment", "not a URL"
+  ])("keeps the table usable with AI off for an unsupported listener %s", url => {
+    const env = desktopRuntimeEnv(desktopDataPaths("/table"), {
+      OTTE_AI_PROVIDER: "codex-app-server", OTTE_CODEX_APP_SERVER_URL: url, OTTE_AI_IMAGE_PROVIDER: "codex-app-server"
+    });
+    expect(env.OTTE_AI_PROVIDER).toBe("disabled");
+    expect(env.OTTE_AI_IMAGE_PROVIDER).toBe("disabled");
+    expect(env.OTTE_CODEX_APP_SERVER_URL).toBeUndefined();
+  });
+
   it("preserves filesystem roots and UNC shares when joining desktop paths", () => {
     expect(joinDesktopPath("/", "data", "opentabletop.sqlite")).toBe("/data/opentabletop.sqlite");
     expect(joinDesktopPath("\\\\server\\share\\", "uploads")).toBe("//server/share/uploads");
