@@ -1,11 +1,12 @@
 import { aiMemoryFactStatus, type AiMemoryFact, type Proposal } from "@open-tabletop/core";
 import { Check, Circle, CircleAlert, CircleStop, LoaderCircle, Map as MapIcon, RotateCcw, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { ProposalAssetPreview, proposalAssetPreviews } from "./proposal-asset-preview.js";
+import { ProposalAssetPreview, proposalAssetPreviews, type PreviewPlayback } from "./proposal-asset-preview.js";
 import { t } from "./i18n.js";
 import type { AiStudio, AiStudioRun, AiStudioStepState, EncounterTrial } from "./use-ai-studio.js";
 
 export interface AiStudioRunActions {
+  playback: PreviewPlayback;
   proposals: Proposal[];
   memory: AiMemoryFact[];
   canApply: boolean;
@@ -15,6 +16,11 @@ export interface AiStudioRunActions {
   revertProposal(proposal: Proposal): Promise<void>;
   approveMemory(fact: AiMemoryFact): Promise<unknown> | void;
   openScene(sceneId: string): void;
+}
+
+interface RunProps extends AiStudioRunActions {
+  studio: AiStudio;
+  soundUnavailable(renderer: AiStudioRun["soundRenderer"]): boolean;
 }
 
 const difficultyNames = () => ({ trivial: t("Trivial"), easy: t("Easy"), standard: t("Standard"), hard: t("Hard"), deadly: t("Deadly") }) as Record<string, string>;
@@ -50,7 +56,7 @@ function Elapsed({ run }: { run: AiStudioRun }) {
 }
 
 /** What AI Studio is working on now, and what came out of it, with the decision right beside the result. */
-export function AiStudioRuns(props: AiStudioRunActions & { studio: AiStudio }) {
+export function AiStudioRuns(props: RunProps) {
   const list = useRef<HTMLElement>(null);
   const newest = props.studio.runs[0];
   const started = newest?.status === "running" ? newest.startedAt : undefined;
@@ -68,6 +74,9 @@ export function AiStudioRuns(props: AiStudioRunActions & { studio: AiStudio }) {
 
 /** Connection trouble reads the same whatever caused it, so it gets plain words and keeps the details for whoever runs the server. */
 function RunError({ message }: { message: string }) {
+  if (message.includes("Codex Sound")) {
+    return <p className="ai-run-error" role="alert">{t("The Sound tool couldn’t return a WAV. Choose AI design · local WAV or ask the host to check the tool.")}</p>;
+  }
   if (!/codex|websocket|ws:\/\//i.test(message)) return <p className="ai-run-error" role="alert">{message}</p>;
   return (
     <div className="ai-run-error" role="alert">
@@ -77,7 +86,7 @@ function RunError({ message }: { message: string }) {
   );
 }
 
-function RunCard(props: AiStudioRunActions & { studio: AiStudio; run: AiStudioRun }) {
+function RunCard(props: RunProps & { run: AiStudioRun }) {
   const { run, studio } = props;
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string>();
@@ -86,13 +95,13 @@ function RunCard(props: AiStudioRunActions & { studio: AiStudio; run: AiStudioRu
   const applied = drafts.filter((proposal) => proposal.status === "applied");
   const undoable = applied.length > 0 && !waiting.length && applied.every((proposal) => proposal.inverseChangesJson?.length && proposal.revertGuardsJson?.length);
   const facts = props.memory.filter((fact) => run.memoryIds.includes(fact.id));
-  const images = drafts.filter((proposal) => proposal.status !== "rejected" && proposal.status !== "reverted").flatMap(proposalAssetPreviews);
+  const previews = drafts.filter((proposal) => proposal.status !== "rejected" && proposal.status !== "reverted").flatMap(proposalAssetPreviews);
   const running = run.status === "running";
   const mapMissing = run.task === "encounter" && Boolean(run.encounter) && run.steps.some((step) => step.id === "map" && step.state !== "done");
   const outcome = running ? t("Working")
     : run.status === "waiting" ? t("Waiting for sign-in")
     : waiting.length ? t("Ready to review")
-    : applied.length ? t("On your table")
+    : applied.length ? run.task === "sound" ? t("Saved to your library") : t("On your table")
     : drafts.some((proposal) => proposal.status === "reverted") ? t("Undone")
     : drafts.some((proposal) => proposal.status === "rejected") ? t("Discarded")
     : run.status === "stopped" ? t("Stopped") : run.status === "failed" ? t("Didn't finish") : t("Done");
@@ -143,7 +152,8 @@ function RunCard(props: AiStudioRunActions & { studio: AiStudio; run: AiStudioRu
           </dl>
         </div>
       )}
-      {images.length > 0 && <div className="ai-run-images" data-single={images.length === 1 || undefined}>{images.map((asset) => <ProposalAssetPreview key={asset.id} asset={asset} />)}</div>}
+      {previews.length > 0 && <div className="ai-run-images" data-single={previews.length === 1 || undefined}>{previews.map((asset) => <ProposalAssetPreview key={asset.id} asset={asset} playback={props.playback} deferSound={run !== studio.runs[0]} />)}</div>}
+      {run.task === "sound" && applied.length > 0 && <p className="ai-run-text">{t("Open Soundboard → Tracks and choose Add from library to use this sound.")}</p>}
       {run.task !== "encounter" && drafts.filter((proposal) => !proposalAssetPreviews(proposal).length).map((proposal) => <p key={proposal.id} className="ai-run-text">{recapText(proposal)}</p>)}
       {run.task === "memory" && facts.map((fact) => (
         <div className="ai-run-memory" key={fact.id}>
@@ -157,13 +167,14 @@ function RunCard(props: AiStudioRunActions & { studio: AiStudio; run: AiStudioRu
       {!running && (
         <div className="ai-run-actions">
           {waiting.length > 0 && <>
-            <button className="primary-button" type="button" disabled={busy || !props.canApply} onClick={() => void applyAll()}><Check size={16} /> {encounter ? t("Add to table and open") : waiting.length > 1 ? t("Use all {0}", waiting.length) : t("Use this")}</button>
+            <button className="primary-button" type="button" disabled={busy || !props.canApply} onClick={() => void applyAll()}><Check size={16} /> {run.task === "sound" ? t("Save to library") : encounter ? t("Add to table and open") : waiting.length > 1 ? t("Use all {0}", waiting.length) : t("Use this")}</button>
             <button className="ghost-button" type="button" disabled={busy || !props.canApply} onClick={() => void discardAll()}><X size={15} /> {t("Discard")}</button>
           </>}
           {encounter && applied.length > 0 && !waiting.length && <button className="primary-button" type="button" onClick={() => props.openScene(encounter.sceneId)}><MapIcon size={16} /> {t("Open scene")}</button>}
           {/* Closing the sign-in screen leaves the job waiting, so it needs a way on. */}
           {run.status !== "done" && drafts.every((proposal) => proposal.status !== "rejected" && proposal.status !== "reverted")
-            && <button className="ghost-button" type="button" onClick={() => studio.retry(run.id)}><RotateCcw size={15} /> {run.status === "waiting" ? t("Continue") : mapMissing ? t("Paint the map again") : t("Try again")}</button>}
+            && <button className="ghost-button" type="button" disabled={run.task === "sound" && props.soundUnavailable(run.soundRenderer)}
+              onClick={() => studio.retry(run.id)}><RotateCcw size={15} /> {run.status === "waiting" ? t("Continue") : mapMissing ? t("Paint the map again") : t("Try again")}</button>}
           {undoable && <button className="ghost-button" type="button" disabled={busy || !props.canRevert} onClick={() => void undoAll()}><RotateCcw size={15} /> {t("Undo")}</button>}
         </div>
       )}

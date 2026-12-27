@@ -518,8 +518,10 @@ describe("desktop layout regressions", () => {
   });
 
   it("replaces failed generated-asset images with the preview fallback", () => {
-    expect(readUiSource(resolve(__dirname, "proposal-asset-preview.tsx"), "utf8")).toContain("setPreviewFailed(true);\n            setDeliveryUrl(undefined);");
-    expect(readUiSource(resolve(__dirname, "proposal-asset-preview.tsx"), "utf8")).toContain('previewFailed ? "Preview unavailable" : "Preparing preview"');
+    const preview = readUiSource(resolve(__dirname, "proposal-asset-preview.tsx"), "utf8");
+    expect(preview).toMatch(/<img\b[^>]*onError=\{onError\}/);
+    expect(preview).toMatch(/const onError = \(\) => \{\s*setPreviewFailed\(true\);\s*setDeliveryUrl\(undefined\);/);
+    expect(preview).toContain('previewFailed ? "Preview unavailable" : "Preparing preview"');
   });
 
   it("supports clearing AI Agent conversation context", () => {

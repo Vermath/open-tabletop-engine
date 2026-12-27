@@ -8,10 +8,33 @@ import { DeferredPanel, LazyCampaignMembersPanel, LazyCampaignOwnershipTransfer,
 import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
 import type { CampaignSetupProgress } from "./campaign-setup-state.js";
 import { absoluteInviteUrl } from "./startup-state.js";
+import { recordShareUrl } from "./table-path.js";
 import type { ManageCategoryId, WorkspaceMode } from "./workspace-types.js";
 import type { RefreshWorkspace, SnapshotUpdates, WorkspaceRequests, WorkspaceSelection } from "./use-workspace-requests.js";
 
 const localLink = (url: string) => /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])[:/]/.test(url);
+
+// Invitations are issued locally, including when sharing has already started.
+// Keep the People link and the desktop Copy button on the same public address.
+function useDesktopInvite(local: string, token: string, visible: boolean) {
+  const [published, setPublished] = useState("");
+  useEffect(() => {
+    const desktop = window.otteDesktop;
+    if (!desktop || !visible || !token) {
+      setPublished("");
+      return;
+    }
+    let active = true;
+    const read = async () => {
+      const relay = await desktop.getDesktopStatus().then(status => status.relay).catch(() => undefined);
+      if (active) setPublished(recordShareUrl("", "", relay));
+    };
+    void read();
+    const timer = window.setInterval(read, 3000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [visible, token]);
+  return published && token && visible ? published + "/join?invite=" + encodeURIComponent(token) : local;
+}
 
 interface CampaignPeopleOptions extends SnapshotUpdates {
   seat?: Snapshot["members"][number];
@@ -71,9 +94,11 @@ export function useCampaignPeople(options: CampaignPeopleOptions) {
   const [inviteRole, setInviteRole] = useState<UserRole>("player");
   const [issuedInvite, setIssuedInvite] = useState<InviteCreateInfo>();
   const activeInvite = issuedInvite?.invite.campaignId === campaignId && issuedInvite.invite.invitedByUserId === currentUserId
+    && snapshot.session?.user.id === currentUserId && (canManageActiveOrganization || options.seat?.permissions.includes("campaign.update"))
     ? issuedInvite : undefined;
   const inviteToken = activeInvite?.token ?? "";
-  const inviteAcceptUrl = activeInvite ? absoluteInviteUrl(activeInvite.acceptUrl) : "";
+  const localAcceptUrl = activeInvite ? absoluteInviteUrl(activeInvite.acceptUrl) : "";
+  const inviteAcceptUrl = useDesktopInvite(localAcceptUrl, inviteToken, workspaceMode === "manage");
   const issuingInvite = useRef(false);
   const [inviteBusy, setInviteBusy] = useState(false);
   const organizationRoster = canManageActiveOrganization || snapshot.session?.serverAdmin === true;

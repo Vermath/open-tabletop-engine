@@ -1,11 +1,12 @@
 import type { AiProvider, AiProviderRequest } from "@open-tabletop/ai-core";
 import { createTimestamped, type Encounter, type MapAsset, type Proposal, type Scene, type Token } from "@open-tabletop/core";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createAiModelChoices } from "./ai-providers.js";
 import { buildApp, type ImageAssetGenerator } from "./app.js";
 import { type AssetStorage, assetStorageKey } from "./asset-storage.js";
 import { MemoryStateStore } from "./store.js";
 
-const modelKeys = ["OTTE_AGENT_MODEL", "OTTE_CODEX_MODEL"] as const;
+const modelKeys = ["OTTE_AGENT_MODEL", "OTTE_CODEX_MODEL", "OTTE_CODEX_SOUND_MCP_SERVER"] as const;
 const original = Object.fromEntries(modelKeys.map((key) => [key, process.env[key]]));
 beforeEach(() => { for (const key of modelKeys) delete process.env[key]; });
 afterEach(() => {
@@ -21,6 +22,7 @@ function table(output = "", painted: Promise<void> = Promise.resolve(), thinking
   const store = new MemoryStateStore();
   const requests: AiProviderRequest[] = [];
   const files = new Set<string>();
+  const bodies = new Map<string, Buffer>();
   const aiProvider: AiProvider = {
     id: "studio-test", label: "Studio test",
     async *stream(input) { requests.push(input); thinking(); yield { type: "message.completed", content: output }; },
@@ -34,14 +36,14 @@ function table(output = "", painted: Promise<void> = Promise.resolve(), thinking
     async generate(input) { await painted; return { body: png, mimeType: "image/png", provider: "studio-images", sourcePrompt: input.prompt }; },
   };
   const assetStorage = {
-    provider: "local", async put(asset: MapAsset) { files.add(asset.id); return { provider: "local", key: assetStorageKey(asset) }; },
-    async read(asset: MapAsset) { return files.has(asset.id) ? png : undefined; }, async delete(asset: { id: string }) { files.delete(asset.id); }, async list() { return []; },
+    provider: "local", async put(asset: MapAsset, data: Buffer) { files.add(asset.id); bodies.set(asset.id, data); return { provider: "local", key: assetStorageKey(asset) }; },
+    async read(asset: MapAsset) { return bodies.get(asset.id); }, async delete(asset: { id: string }) { files.delete(asset.id); bodies.delete(asset.id); }, async list() { return []; },
   } as unknown as AssetStorage;
   const campaign = () => store.state.campaigns.find((item) => item.id === "camp_demo")!;
   let key = 0;
   const app = buildApp({ store, aiProvider, imageAssetGenerator, assetStorage });
-  const send = async (method: "GET" | "POST" | "PATCH", path: string, body: object = {}, user = "usr_demo_gm") => (await app).inject({
-    method, url: `/api/v1/${path}`, headers: { "x-user-id": user, "idempotency-key": `studio-${++key}` },
+  const send = async (method: "GET" | "POST" | "PATCH", path: string, body: object = {}, user = "usr_demo_gm", idempotencyKey?: string) => (await app).inject({
+    method, url: `/api/v1/${path}`, headers: { "x-user-id": user, "idempotency-key": idempotencyKey ?? `studio-${++key}` },
     ...(method === "GET" ? {} : path.startsWith("assets/") ? { payload: body } : { payload: { expectedUpdatedAt: (store.state.proposals.find((item) => path.includes(item.id)) ?? campaign()).updatedAt, ...body } }),
   });
   return { store, requests, files, campaign, send, close: async () => (await app).close() };
@@ -59,7 +61,111 @@ function drafted(result: DesignResult) {
   return { scenes: data("scene"), actors: data("actor"), tokens: data("token") as unknown as Token[], assets: data("asset") };
 }
 
+const audioPath = "campaigns/camp_demo/ai/generate-audio-asset";
+const chime = JSON.stringify({ layers: [{ source: "metal", frequency: 740, decay: 7 }, { source: "impact", duration: .07 }] });
+
+describe("AI Studio sound", () => {
+  it("uses the campaign model without sharing private context, auto-applies once and never plays a track", async () => {
+    const { store, campaign, requests, files, send, close } = table(chime);
+    try {
+      campaign().aiModel = "gpt-6.3-astra";
+      const body = { prompt: "Ring once", name: "Watch bell", durationSeconds: 1.5, approvalMode: "auto", expectedUpdatedAt: campaign().updatedAt };
+      const before = structuredClone(store.state.audioTracks);
+      const first = await send("POST", audioPath, body, "usr_demo_gm", "studio-chime");
+      expect(first.statusCode, first.body).toBe(200);
+      const result = first.json();
+      expect(result).toMatchObject({ provider: "synth", proposalStatus: "applied", changeCount: 1 });
+      expect((await send("POST", audioPath, body, "usr_demo_gm", "studio-chime")).json()).toEqual(result);
+      expect(files.size).toBe(1);
+      expect(requests).toHaveLength(1);
+      expect(requests[0]).toMatchObject({
+        surface: "audio_design", preferredModel: "gpt-6.3-astra", tools: [],
+        context: { campaignId: "camp_demo", publicSummary: "", gmSecrets: [], memory: [] },
+      });
+      expect(requests[0]?.messages.map((row) => row.content)).toEqual([expect.stringContaining("Ring once")]);
+      expect(store.state.assets.find((asset) => asset.id === result.assetId)).toMatchObject({
+        name: "Watch bell", mimeType: "audio/wav", sizeBytes: 44 + 24_000 * 4 * 1.5, folder: "audio/generated",
+        tags: expect.arrayContaining(["generated", "audio", "sfx", "synth"]),
+      });
+      expect(store.state.audioTracks).toEqual(before);
+      expect((await send("POST", `assets/${result.assetId}/delivery-url`, {}, "usr_demo_player")).statusCode).toBe(404);
+      const undo = await send("POST", `proposals/${result.proposalId}/revert`);
+      expect(undo.statusCode, undo.body).toBe(200);
+      expect(store.state.assets.some((asset) => asset.id === result.assetId)).toBe(false);
+    } finally { await close(); }
+  });
+
+  it("keeps a loop private until approved and invalidates its signed preview on rejection", async () => {
+    const { store, files, send, close } = table(chime);
+    try {
+      const access = await send("POST", audioPath, { prompt: "Heavy rain", kind: "ambient" });
+      expect(access.statusCode, access.body).toBe(200);
+      const { assetId, proposalId, proposalStatus } = access.json();
+      expect(proposalStatus).toBe("pending");
+      expect(store.state.assets.some((asset) => asset.id === assetId)).toBe(false);
+      const link = await send("POST", `assets/${assetId}/delivery-url`);
+      expect(link.statusCode, link.body).toBe(200);
+      const url = new URL(link.json().url, "http://table");
+      const path = url.pathname.replace("/api/v1/", "") + url.search;
+      const preview = await send("GET", path, {}, "nobody");
+      expect(preview.statusCode).toBe(200);
+      expect(preview.headers["content-type"]).toMatch(/^audio\/wav/);
+      expect(preview.rawPayload.length).toBe(44 + 24_000 * 4 * 12);
+      expect((await send("GET", `assets/${assetId}/blob`)).statusCode).toBe(404);
+      expect((await send("POST", `assets/${assetId}/delivery-url`, {}, "usr_demo_player")).statusCode).toBe(404);
+      expect((await send("POST", `proposals/${proposalId}/reject`)).statusCode).toBe(200);
+      expect(files.has(assetId)).toBe(false);
+      expect((await send("GET", path, {}, "nobody")).statusCode).toBe(404);
+    } finally { await close(); }
+  });
+
+  it("requires permission, rejects invalid options and never fails over to another provider", async () => {
+    const { requests, files, send, close, store } = table(chime);
+    try {
+      const input = { prompt: "An iron bell", approvalMode: "auto" };
+      expect((await send("POST", audioPath, input, "usr_demo_player")).statusCode).toBe(403);
+      for (const invalid of [{ prompt: "   " }, { durationSeconds: 35 }, { renderer: "anything" }, { kind: "speech" }]) {
+        const result = await send("POST", audioPath, { ...input, ...invalid });
+        expect(result.statusCode, result.body).toBe(400);
+      }
+      expect((await send("GET", "campaigns/camp_demo/ai/models")).json().audio).toEqual({ codexSound: false });
+      expect((await send("POST", audioPath, { ...input, renderer: "codex-sound" })).statusCode).toBe(502);
+      expect(requests).toHaveLength(0);
+      expect(files.size).toBe(0);
+      store.state.permissionGrants.push(createTimestamped("grant", {
+        campaignId: "camp_demo", subjectType: "user" as const, subjectId: "usr_demo_player",
+        permissions: ["ai.use" as const, "ai.proposeChanges" as const, "scene.create" as const],
+      }));
+      const manual = await send("POST", audioPath, input, "usr_demo_player");
+      expect(manual.statusCode, manual.body).toBe(200);
+      expect(manual.json().proposalStatus).toBe("pending");
+    } finally { await close(); }
+  });
+});
+
 describe("AI Studio", () => {
+  it("shares the provider catalog across campaigns, retries a failed read and refreshes after a minute", async () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1_000);
+    try {
+      const listModels = vi.fn(async () => [
+        { id: "flagship", name: "Flagship", description: "Default", isDefault: true },
+        { id: "quick", name: "Quick", description: "Faster", isDefault: false },
+      ]).mockRejectedValueOnce(new Error("Unavailable"));
+      const choices = createAiModelChoices({
+        id: "catalog-test", label: "Catalog", listModels, async *stream() { throw new Error("Unexpected generation"); },
+      });
+      await expect(choices({})).rejects.toThrow("Unavailable");
+      const reads = await Promise.all([choices({ aiModel: "quick" }), choices({})]);
+      expect(reads.map(result => result.activeModel)).toEqual(["quick", "flagship"]);
+      clock.mockReturnValue(60_999);
+      await choices({});
+      expect(listModels).toHaveBeenCalledTimes(2);
+      clock.mockReturnValue(61_000);
+      await choices({});
+      expect(listModels).toHaveBeenCalledTimes(3);
+    } finally { clock.mockRestore(); }
+  });
+
   it("follows the provider's flagship until a campaign picks another model", async () => {
     const { store, requests, campaign, send, close } = table(design());
     try {

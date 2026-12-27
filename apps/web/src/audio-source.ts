@@ -2,7 +2,8 @@ import { tableSoundFromUrl, type TableSound } from "@open-tabletop/api-contracts
 import { apiAudioBlob } from "./api.js";
 import type { SoundResource } from "./audio-player.js";
 import type { DesiredAudioState } from "./audio-sync.js";
-import { tableApiBase } from "./table-path.js";
+import { heroVoice } from "./hero-voices.js";
+import { tableApiBase, tableMount } from "./table-path.js";
 
 const apiBase = tableApiBase(import.meta.env.VITE_API_URL);
 const instruments = new Map<TableSound, Blob>();
@@ -44,6 +45,7 @@ function temporary(blob: Blob): SoundResource {
 
 export async function loadSound(state: DesiredAudioState, signal: AbortSignal): Promise<SoundResource> {
   signal.throwIfAborted();
+  if (heroVoice(state.sourceUrl)) return { url: tableMount + state.sourceUrl };
   const builtIn = tableSoundFromUrl(state.sourceUrl);
   if (builtIn) return temporary(await synthesize(builtIn, signal));
   const managed = /^\/api\/v1\/assets\/([\w.-]+)\/blob$/.exec(state.sourceUrl);

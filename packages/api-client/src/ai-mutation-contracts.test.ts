@@ -32,6 +32,8 @@ describe("hardened AI mutation contracts", () => {
       .toEqualTypeOf<PreparedMutationRequestOptions>();
     expectTypeOf<Parameters<OpenTabletopClient["aiGenerateTokenAsset"]>[2]>()
       .toEqualTypeOf<PreparedMutationRequestOptions>();
+    expectTypeOf<Parameters<OpenTabletopClient["aiGenerateAudioAsset"]>[2]>()
+      .toEqualTypeOf<PreparedMutationRequestOptions>();
   });
 
   it("sends every required revision and idempotency key", async () => {
@@ -86,6 +88,11 @@ describe("hardened AI mutation contracts", () => {
       { prompt: "A guarded bridge token", expectedUpdatedAt: campaignRevision },
       { idempotencyKey: "token-generate" },
     );
+    await client.aiGenerateAudioAsset(
+      campaignId,
+      { prompt: "Rain on a wooden bridge", expectedUpdatedAt: campaignRevision },
+      { idempotencyKey: "audio-generate" },
+    );
 
     expect(requests.map(({ url, init }) => ({
       method: init?.method,
@@ -139,6 +146,12 @@ describe("hardened AI mutation contracts", () => {
         path: `/api/v1/campaigns/${campaignId}/ai/generate-token-asset`,
         idempotencyKey: "token-generate",
         body: { prompt: "A guarded bridge token", expectedUpdatedAt: campaignRevision },
+      },
+      {
+        method: "POST",
+        path: `/api/v1/campaigns/${campaignId}/ai/generate-audio-asset`,
+        idempotencyKey: "audio-generate",
+        body: { prompt: "Rain on a wooden bridge", expectedUpdatedAt: campaignRevision },
       },
     ]);
   });

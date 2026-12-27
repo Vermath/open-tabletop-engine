@@ -1,11 +1,11 @@
-import type { SoundLayer } from "./interface-sounds.js";
+import { recording, type Effect, type SoundLayer, type SynthLayer } from "./effect-samples.js";
 import type { CueKind, TableCue } from "./table-cues.js";
 
-type Note = readonly [wave: SoundLayer["wave"], from: number, to: number, at: number, lasts: number, level: number];
-const make = (...notes: Note[]): SoundLayer[] => notes.map(([wave, from, to, at, lasts, level]) => ({ wave, from, to, at, lasts, level }));
+type Note = readonly [wave: SynthLayer["wave"], from: number, to: number, at: number, lasts: number, level: number];
+const make = (...notes: Note[]): SynthLayer[] => notes.map(([wave, from, to, at, lasts, level]) => ({ wave, from, to, at, lasts, level }));
 
 /** One short sound for each thing that can happen at the table. A rolled number is silent, since the dice were just heard. */
-const sounds: Record<Exclude<CueKind, "steps" | "roll">, SoundLayer[]> = {
+const sounds: Record<Exclude<CueKind, "steps" | "roll">, SynthLayer[]> = {
   fly: make(["noise", 500, 1500, 0, .3, .9], ["noise", 1300, 500, .22, .32, .8]),
   rise: make(["noise", 500, 1900, 0, .4, .9], ["sine", 294, 440, 0, .35, .5]),
   descend: make(["noise", 1700, 400, 0, .4, .9], ["sine", 440, 262, 0, .35, .5]),
@@ -36,9 +36,16 @@ const sounds: Record<Exclude<CueKind, "steps" | "roll">, SoundLayer[]> = {
   peace: make(["sine", 392, 392, 0, .4, .7], ["sine", 494, 494, .14, .4, .7], ["sine", 587, 587, .28, .8, .8]),
 };
 
+const recordings: Partial<Record<CueKind, Effect>> = {
+  place: "place", fall: "fall", open: "open", close: "close", lock: "lock", unlock: "lock",
+  coins: "coins", handout: "handout", equip: "steel", recover: "heal", level: "critical",
+};
+
 function steps(squares: number): SoundLayer[] {
   const count = Math.max(2, Math.min(6, Math.round(squares)));
-  return Array.from({ length: count }, (_, i) => make(["triangle", i % 2 ? 112 : 128, 58, i * .15, .07, 1], ["noise", i % 2 ? 620 : 760, 260, i * .15, .06, .8])).flat();
+  return Array.from({ length: count }, (_, i) => recording("step",
+    make(["triangle", i % 2 ? 112 : 128, 58, 0, .07, 1], ["noise", i % 2 ? 620 : 760, 260, 0, .06, .8]),
+    i * .15, .48, i % 2 ? .95 : 1.04));
 }
 
 /** A whole party can move at once. Each kind is heard once, and never more than four kinds together. */
@@ -48,7 +55,13 @@ export function cueSound(cues: readonly TableCue[]): SoundLayer[] {
   for (const { kind, quiet } of cues) {
     if (quiet || kind === "roll" || heard.has(kind) || heard.size >= 4) continue;
     heard.add(kind);
-    layers.push(...(kind === "steps" ? steps(Math.max(...cues.map((row) => row.kind === "steps" ? row.squares ?? 0 : 0))) : sounds[kind]));
+    if (kind === "steps") {
+      layers.push(...steps(Math.max(...cues.map((row) => row.kind === "steps" && !row.quiet ? row.squares ?? 0 : 0))));
+      continue;
+    }
+    const effect = recordings[kind];
+    if (effect) layers.push(recording(effect, sounds[kind], 0, .8, kind === "unlock" ? 1.25 : 1));
+    else layers.push(...sounds[kind]);
   }
   return layers;
 }

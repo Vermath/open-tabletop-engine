@@ -1,6 +1,6 @@
 # Desktop Hosting
 
-The desktop app packages the API and built web client into Electron. It binds both servers to `127.0.0.1`, stores SQLite and files under the OS app data directory, and exposes games to remote players only when the host starts the managed relay. The API uses a new port on each launch. The app saves the first available web port for the profile so private notes, drafts and preferences remain available after quitting and reopening.
+The desktop app packages the API and built web client into Electron. It binds both servers to `127.0.0.1`, stores SQLite and files under the OS app data directory, and exposes games to remote players only when the host starts the managed relay or an optional Cloudflare Quick Tunnel. The API uses a new port on each launch. The app saves the first available web port for the profile so private notes, drafts and preferences remain available after quitting and reopening.
 
 The web server binds before API startup so the desktop can configure its exact browser origin. Blank `OTTE_WEB_ORIGIN` and `OTTE_PUBLIC_URL` values default to that address; explicitly configured values and CDN settings remain honored. The assigned browser origin is added to the existing `OTTE_CORS_ALLOWED_ORIGINS` list. Default signed image URLs use the bundled web proxy, while cookie origin checks and the content security policy remain enforced.
 
@@ -44,9 +44,68 @@ For a separate data directory, pass an absolute path when starting the executabl
 
 The selected directory contains both campaign data and Electron browser state. Relative or empty paths are rejected. Omitting the flag preserves the normal OS userData location.
 
-### One link for the whole campaign
+### Use a local Codex subscription
 
-The first share creates a public address and saves it in the profile. Later shares, app restarts and dropped connections use the same address, so players keep one link and one personal notebook. If the connection drops, the desktop shows **Reconnecting** and retries with growing pauses of up to 30 seconds. It also checks the connection when the computer wakes. Players who keep the table open rejoin when the host returns.
+Desktop AI is off by default. To opt in for a launch, quit OpenTabletop completely and install the [Codex CLI](https://developers.openai.com/codex/cli/) on the host computer. Run `codex login status` in a terminal and verify that it reports **ChatGPT**. API key authentication can incur separate API charges. If the status shows an API key, run `codex logout` to switch the CLI account. When signed out, run `codex login`, choose **Sign in with ChatGPT**, and check `codex login status` again before starting the listener.
+
+Start the listener in that terminal and keep it open during the game.
+
+```sh
+codex app-server --listen ws://127.0.0.1:4500
+```
+
+Launch the installed app from a second terminal.
+
+**Windows** — Open PowerShell in the folder containing the installed `OpenTabletop.exe`. The app shortcut’s **Properties → Target** shows that location.
+
+```powershell
+$env:OTTE_AI_PROVIDER = "codex-app-server"
+$env:OTTE_CODEX_APP_SERVER_URL = "ws://127.0.0.1:4500"
+.\OpenTabletop.exe
+```
+
+**macOS** — Run the app’s executable from Terminal. Adjust the path if you installed it outside Applications.
+
+```sh
+OTTE_AI_PROVIDER=codex-app-server OTTE_CODEX_APP_SERVER_URL=ws://127.0.0.1:4500 \
+  /Applications/OpenTabletop.app/Contents/MacOS/OpenTabletop
+```
+
+As the server admin, open **AI Studio → Set up AI** if prompted. Review what can be sent to OpenAI, choose a scope such as **Only what players can see**, then choose **Turn on AI**. Existing installation and campaign policies still apply. Only a server admin can start account sign-in. Everyone you authorize uses the host’s account and shares its limits.
+
+In **AI Studio**, select **GPT-6.3 Astra** in **AI model** if the account offers it. Open **Create → Sound** for effects or looping ambience. The default renderer uses your model to design a WAV that the desktop renders locally. The optional [Codex Sound integration](../ai/overview.md#sound-effects-and-ambience) requires a compatible installed tool. Set its two environment variables in the second terminal before launching OpenTabletop.
+
+Desktop never starts Codex automatically. It accepts only `ws://127.0.0.1:PORT`, `ws://localhost:PORT` (mapped to IPv4 loopback) or `ws://[::1]:PORT`. The default is port 4500 on IPv4. Invalid or remote addresses leave AI off. Never share the Codex listener through a tunnel. To return to local play without AI, quit the app, stop the listener with **Ctrl+C**, then reopen OpenTabletop normally from the desktop.
+
+### Share a game from the desktop
+
+Open **Live Table → Desktop host** in the left sidebar. On narrower windows, open **Tools → Desktop host**. Both sharing methods show the table address without an invitation code. **Copy** includes your currently selected invitation for this campaign, or just the table address when no invitation is selected.
+
+| Choice | Best for | Link lifetime |
+| --- | --- | --- |
+| OpenTabletop relay (default) | A regular group that wants to keep one URL and browser notebook | Reusable across sessions |
+| Cloudflare Tunnel | A short trial or testing your table from another network | A new URL each time you start sharing |
+
+The Cloudflare option uses [Quick Tunnels](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/do-more-with-tunnels/trycloudflare/). [Cloudflare Gateway](https://developers.cloudflare.com/cloudflare-one/traffic-controls/) filters outbound traffic. For hosting a game on your computer, Tunnel supplies the inbound web address.
+
+1. Select **Cloudflare Tunnel**. Choose **Install cloudflared** once to download Cloudflare’s connector for this profile. No administrator rights, domain, Cloudflare account or router changes are needed. Installation does not share your game.
+2. Review [Cloudflare’s terms](https://www.cloudflare.com/website-terms/) and choose **Share**. The app starts a temporary connection to Cloudflare. Choose **Cancel** to interrupt setup. Wait for **Connected** before copying the link.
+3. A returning player can sign in at the table link. For each new player, open **Manage → People**, create an invitation and choose **Copy link**. The desktop’s **Copy** button also uses the current invitation. Send each invite privately to its intended player. Anyone with the table link can reach the sign-in screen. Normal account and campaign permissions apply.
+4. Keep OpenTabletop open. If the computer sleeps or the network drops, wait for **Reconnecting** to clear. A stopped connector needs a new **Share** and a new URL. If setup fails, retry the install or switch **Share via** back to the relay.
+5. Have players export personal notes and drafts using **My notes → Files** before you choose **Stop** or quit the app. Stopping closes the link immediately. A new URL uses a different browser origin, even on the same computer.
+
+Cloudflare documents Quick Tunnels for testing and development. They have no uptime guarantee, support up to 200 simultaneous requests and do not support server-sent events. OpenTabletop uses WebSockets for realtime play. A Quick Tunnel sends traffic through Cloudflare and shares a network sign-in allowance across the group. Use the managed relay for persistent links.
+
+#### Connector setup and maintenance
+
+- The app downloads a [pinned cloudflared release](https://github.com/cloudflare/cloudflared/releases/tag/2026.12.2) from Cloudflare’s GitHub releases into `tools/<version>` under the profile on supported Windows, macOS and Linux desktops. It verifies the published SHA-256 digest before installation and rechecks the executable before each use. On macOS it checks the archive and extracted binary separately. A different pinned version requires an explicit new install.
+- For a managed installation, set `OTTE_CLOUDFLARED_PATH` to the absolute path of a [trusted cloudflared executable](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/) before launching OpenTabletop. The operator is responsible for that executable and updates. The desktop never chooses a command from a web page or searches the working directory.
+- The connector receives an isolated loopback port, a separate loopback readiness endpoint and no named-tunnel configuration. The app opens only the assigned HTTPS host and random table path after the connector reports readiness. The API and renderer keep their local ports. Session cookies are scoped to the publication, and desktop diagnostics omit table URLs and invitations.
+- To refresh the bundled release metadata, update `apps/desktop/src/cloudflare-helper.ts` using GitHub’s release asset sizes and digests plus Cloudflare’s executable checksums in the release notes. Validate target installers and run the desktop test suite before distribution.
+
+### One relay link for the whole campaign
+
+The first share with the OpenTabletop relay creates a public address and saves it in the profile. Later shares, app restarts and dropped connections use the same address, so players keep one link and one personal notebook. If the connection drops, the desktop shows **Reconnecting** and retries with growing pauses of up to 30 seconds. It also checks the connection when the computer wakes. Players who keep the table open rejoin when the host returns.
 
 Choose **Replace link** to stop sharing and permanently disable the address, for example after a link was posted publicly. The next share creates a new one. If the relay no longer has the saved address, the desktop creates a new one and tells the host to send it out.
 
@@ -103,6 +162,7 @@ Run `pnpm e2e:desktop` with Electron and Playwright Chromium installed. On a hea
 - A full quit and restart verifies the same web address, personal notes and drafts, and the shared message in SQLite. With retention set to one, the check removes the active database from a temporary profile, verifies the desktop host refuses to replace the database or the last backup, then restores the file and reopens the game.
 - A local Wrangler instance handles an invitation and a phone-sized browser joins. The player reloads into chat with the browser HTTP cache disabled and sends a message. The host stops sharing at 200% zoom before the player returns to the notebook. The player checks the old link and exports a note and draft from the still-open table tab. No public relay is needed.
 - Five players share a single relay address with a desktop GM. They listen for the GM’s message, send chat together, save private drafts and reload all five profiles. They resume chat and check all 14 public lines on the host. The test checks for private writing in network requests, WebSocket frames and SQLite.
+- The Cloudflare journeys cover setup separately from sharing. A local connector fixture announces a temporary URL and readiness on loopback. The desktop generates an invitation, the player joins through the private test gate, and Stop shuts down the listener. No Cloudflare account, external tunnel or executable download is used.
 
 These checks cover the development build. After packaging, run `pnpm e2e:desktop:packaged` to open the packaged app, create a campaign and find it again after a restart. CI does this on Linux for every change, and on Windows and both kinds of Mac when it builds installers. Verify signatures and a real public relay separately.
 

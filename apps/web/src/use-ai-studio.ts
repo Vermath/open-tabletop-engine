@@ -6,7 +6,7 @@ import { browserUuid } from "./browser-uuid.js";
 import { t } from "./i18n.js";
 import type { WorkspaceBoundRequest } from "./workspace-bound-action.js";
 
-export type AiStudioTask = "encounter" | "map" | "token" | "recap" | "memory";
+export type AiStudioTask = "encounter" | "map" | "token" | "sound" | "recap" | "memory";
 export type AiStudioStepState = "waiting" | "active" | "done" | "failed" | "stopped";
 export type AiEncounterDifficulty = "easy" | "standard" | "hard" | "deadly";
 
@@ -34,6 +34,8 @@ export interface AiStudioEncounter {
 export interface AiStudioRun {
   id: string;
   task: AiStudioTask;
+  /** Retrying uses the original sound source even if the draft has changed. */
+  soundRenderer?: AiStudioDraft["soundRenderer"];
   title: string;
   startedAt: number;
   finishedAt?: number;
@@ -70,6 +72,7 @@ interface Job {
   /** Retry only the original work, with at most the approval granted when it began. */
   autoApprove?: boolean;
   task: AiStudioTask;
+  soundRenderer?: AiStudioDraft["soundRenderer"];
   title: string;
   steps: Array<Pick<AiStudioStep, "id" | "label">>;
   /** Resolves to the sentence announced when the job is finished. A retry runs it again, so it skips what it already has. */
@@ -110,10 +113,15 @@ export interface AiStudioDraft {
   withArt: boolean;
   map: string;
   token: string;
+  sound: string;
+  soundName: string;
+  soundKind: "sfx" | "ambient";
+  soundSeconds: string;
+  soundRenderer: "synth" | "codex-sound";
   memory: string;
 }
 
-const emptyDraft: AiStudioDraft = { task: "encounter", encounter: "", difficulty: "standard", withParty: true, withMap: true, withArt: true, map: "", token: "", memory: "" };
+const emptyDraft: AiStudioDraft = { task: "encounter", encounter: "", difficulty: "standard", withParty: true, withMap: true, withArt: true, map: "", token: "", sound: "", soundName: "", soundKind: "sfx", soundSeconds: "3", soundRenderer: "synth", memory: "" };
 const runsKept = 8;
 /** Drops the oldest results, but never a job that is still going or waiting for a sign-in. */
 const recentRuns = (runs: AiStudioRun[]) => runs.filter((run, index) => index < runsKept || run.status === "running" || run.status === "waiting");
@@ -171,6 +179,7 @@ export function useAiStudio(context: AiStudioContext) {
       const before = current.find((run) => run.id === id);
       const run: AiStudioRun = {
         proposalIds: [], memoryIds: [], title: job.title, ...before, id, task: job.task, autoApprove, status: "running", startedAt: Date.now(), finishedAt: undefined, error: undefined,
+        soundRenderer: job.soundRenderer,
         steps: job.steps.map((step) => before?.steps.find((item) => item.id === step.id && item.state === "done") ?? { ...step, state: "waiting" }),
       };
       return recentRuns([run, ...current.filter((item) => item.id !== id)]);
@@ -357,6 +366,23 @@ export function useAiStudio(context: AiStudioContext) {
 
   const finished = (result: ArtResult | undefined, applied: string, waiting: string) => result?.proposalStatus === "applied" ? applied : waiting;
 
+  function generateSound(input: { prompt: string; name?: string; kind: AiStudioDraft["soundKind"]; renderer: AiStudioDraft["soundRenderer"]; durationSeconds: number }) {
+    const make = once((request) => post<ArtResult>(request, "generate-audio-asset", { ...input }));
+    return start({
+      task: "sound",
+      soundRenderer: input.renderer,
+      title: input.name || t("Sound for the table"),
+      steps: [{ id: "sound", label: t("Making the sound") }],
+      async work({ request, step, addResults }) {
+        step("sound", "active");
+        const result = await make(request);
+        addResults(result);
+        await latest.current.reload(request.campaignId);
+        return finished(result, t("Sound saved. Add it from Soundboard → Tracks."), t("The sound is ready to review"));
+      },
+    });
+  }
+
   function paintMap(input: { prompt: string; scene: { id: string; name: string } }) {
     const { prompt, scene } = input;
     const paint = once((request) => post<ArtResult>(request, "generate-map-asset", { ...mapArt, prompt: prompt || `A top-down battle map for the scene "${scene.name}" with clear tactical lanes and cover.`, name: t("{0} map", scene.name).slice(0, 160), sceneId: scene.id }));
@@ -438,7 +464,7 @@ export function useAiStudio(context: AiStudioContext) {
 
   const editDraft = (patch: Partial<AiStudioDraft>) => setDraft((current) => ({ ...current, ...patch }));
 
-  return { runs, draft, editDraft, stop, retry, dismiss, reset, draftEncounter, paintMap, paintTokens, recapSession, extractMemory };
+  return { runs, draft, editDraft, stop, retry, dismiss, reset, draftEncounter, paintMap, paintTokens, generateSound, recapSession, extractMemory };
 }
 
 export type AiStudio = ReturnType<typeof useAiStudio>;

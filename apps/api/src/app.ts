@@ -713,7 +713,7 @@ async function buildAppWithStore(options: BuildAppOptions, store: StateStore, re
   const pendingBoardCaptures = new Map<string, PendingBoardCapture>();
   const storedBoardCaptures = new Map<string, StoredBoardCapture>();
   const activeAiThreadIds = new Set<string>();
-  const aiToolRuntime: AiToolRuntime = { imageAssetGenerator, assetStorage, maxAssetBytes, requestBoardCapture, broadcast, aiProvider, keepPicture: keepBoardPicture };
+  const aiToolRuntime: AiToolRuntime = { imageAssetGenerator, assetStorage, assetScannerTransport: options.assetScannerTransport, maxAssetBytes, requestBoardCapture, broadcast, aiProvider, keepPicture: keepBoardPicture };
   const pluginRegistry = options.pluginRegistry ?? loadPluginRegistry({ pluginRoot: options.pluginRoot });
   const app = Fastify({
     logger: createRequestLoggerOptions(options.requestLogStream),

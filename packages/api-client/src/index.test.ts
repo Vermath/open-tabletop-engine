@@ -2886,6 +2886,7 @@ describe("OpenTabletopClient", () => {
       client.aiSessionRecap(campaignId, { transcript: "Transcript", expectedUpdatedAt: "2026-07-13T00:00:00.000Z" }, { idempotencyKey: "ai-session-recap-client" }),
       client.aiEncounterDesign(campaignId, { prompt: "Encounter", expectedUpdatedAt: "2026-07-13T00:00:00.000Z" }, { idempotencyKey: "ai-encounter-design-client" }),
       client.aiGenerateMapAsset(campaignId, { prompt: "Map", sceneId, expectedUpdatedAt: "2026-07-13T00:00:00.000Z" }, { idempotencyKey: "ai-map-asset-client" }),
+      client.aiGenerateAudioAsset(campaignId, { prompt: "Iron bell", expectedUpdatedAt: "2026-07-13T00:00:00.000Z" }, { idempotencyKey: "ai-audio-asset-client" }),
       client.aiGenerateTokenAsset(campaignId, { prompt: "Token", tokenId, expectedUpdatedAt: "2026-07-13T00:00:00.000Z" }, { idempotencyKey: "ai-token-asset-client" }),
       client.mcp({
         jsonrpc: "2.0",

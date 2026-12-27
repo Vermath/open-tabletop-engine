@@ -14,6 +14,9 @@ export interface PlaybackEnvironment {
   load(state: DesiredAudioState, signal: AbortSignal): Promise<SoundResource>;
   element(): HTMLAudioElement;
   report(status: PlaybackStatus): void;
+  /** Includes muted listeners so captions don't depend on media permission. */
+  onEffect?(track: AudioTrack): void;
+  onPreviewEnded?(track: AudioTrack): void;
 }
 
 interface Voice {
@@ -22,6 +25,7 @@ interface Voice {
   track: AudioTrack;
   resource?: SoundResource;
   status: "ready" | "loading" | "blocked" | "unavailable";
+  captioned: boolean;
   gain: number;
   ramp?: ReturnType<typeof setInterval>;
 }
@@ -100,17 +104,23 @@ export function createAudioPlayer(environment: PlaybackEnvironment) {
     }, 30);
   }
 
+  function settled(voice: Voice, status: Exclude<Voice["status"], "loading">) {
+    if (voice.controller.signal.aborted) return;
+    voice.status = status;
+    // Align a caption to the first audible frame or provide it as a fallback on media failure.
+    if (voice.track.kind === "sfx" && !voice.captioned) {
+      voice.captioned = true;
+      environment.onEffect?.(voice.track);
+    }
+    report();
+  }
+
   function play(voice: Voice) {
     voice.status = "loading";
-    void voice.element.play().then(() => {
-      if (voice.controller.signal.aborted) return;
-      voice.status = "ready";
-      report();
-    }).catch((error: unknown) => {
-      if (voice.controller.signal.aborted) return;
-      voice.status = error instanceof Error && error.name === "NotAllowedError" ? "blocked" : "unavailable";
-      report();
-    });
+    void voice.element.play().then(
+      () => settled(voice, "ready"),
+      (error: unknown) => settled(voice, error instanceof Error && error.name === "NotAllowedError" ? "blocked" : "unavailable"),
+    );
   }
 
   async function start(voice: Voice, state: DesiredAudioState) {
@@ -126,19 +136,17 @@ export function createAudioPlayer(environment: PlaybackEnvironment) {
         const elapsed = (Date.now() - Date.parse(track.startedAt)) / 1000;
         if (elapsed > 0.25) element.currentTime = elapsed % element.duration;
       };
-      element.onerror = () => {
-        voice.status = "unavailable";
-        report();
-      };
+      element.onerror = () => settled(voice, "unavailable");
       element.onended = () => {
-        if (voices.get(track.id) === voice) { retire(voice, false); report(); }
+        if (voices.get(track.id) !== voice) return;
+        retire(voice, false);
+        report();
+        if (frame?.preview?.includes(track)) environment.onPreviewEnded?.(track);
       };
       element.src = resource.url;
       play(voice);
     } catch {
-      if (controller.signal.aborted) return;
-      voice.status = "unavailable";
-      report();
+      settled(voice, "unavailable");
     }
   }
 
@@ -147,11 +155,18 @@ export function createAudioPlayer(environment: PlaybackEnvironment) {
     const candidates = preview ?? tracks;
     const active = new Map(candidates.filter((track) => track.playing).map((track) => [track.id, track]));
     const desired = desiredAudioStates([...active.values()], preferences);
+    const started = (track: AudioTrack) => (!first || preview !== undefined) &&
+      (!triggers.has(track.id) || triggers.get(track.id) !== track.startedAt);
     const usable = new Map<string, DesiredAudioState>();
     blockedSource = undefined;
     for (const state of desired) {
-      if (state.volume === 0) continue;
+      const track = active.get(state.trackId)!;
       const reason = restriction(state.sourceUrl, preferences);
+      if ((state.volume === 0 || reason) && track.kind === "sfx") {
+        // A listener can also mute while a voice is still buffering.
+        if (started(track) || voices.get(track.id)?.captioned === false) environment.onEffect?.(track);
+      }
+      if (state.volume === 0) continue;
       if (reason) blockedSource = reason;
       else usable.set(state.trackId, state);
     }
@@ -173,9 +188,9 @@ export function createAudioPlayer(environment: PlaybackEnvironment) {
       }
       // One-shots belong to a start edge. Opening a table, repeating a
       // snapshot, finishing a sound, or unmuting never replays an old effect.
-      if (!state.loop && ((first && !preview) || (triggers.has(id) && triggers.get(id) === track.startedAt))) continue;
+      if (!state.loop && !started(track)) continue;
       const next: Voice = {
-        element: environment.element(), controller: new AbortController(), status: "loading", track, gain: state.volume,
+        element: environment.element(), controller: new AbortController(), status: "loading", track, gain: state.volume, captioned: false,
       };
       voices.set(id, next);
       void start(next, state);
@@ -190,7 +205,11 @@ export function createAudioPlayer(environment: PlaybackEnvironment) {
     resume() {
       for (const voice of voices.values()) {
         if (voice.status === "blocked") play(voice);
-        else if (voice.status === "unavailable") retire(voice, false);
+        else if (voice.status === "unavailable") {
+          // Retry only the current private preview. Late table one-shots must stay consumed.
+          if (frame?.preview?.includes(voice.track)) triggers.delete(voice.track.id);
+          retire(voice, false);
+        }
       }
       if (frame) sync(frame.tracks, frame.preferences, frame.preview);
     },

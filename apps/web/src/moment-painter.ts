@@ -1,6 +1,6 @@
 import { momentAreaOutline, momentImpactMs, type MapMoment, type MomentArea, type MomentLook, type MomentMark, type VisionPoint } from "@open-tabletop/core";
 import { momentColors } from "./moment-colors.js";
-import { strikeDelay } from "./moment-timing.js";
+import { fallDelayMs, strikeDelay } from "./moment-timing.js";
 import { circle, clamp, ease, light, lightning, seeded, tau, type Brush } from "./spell-painter.js";
 
 export { momentColors };
@@ -11,7 +11,7 @@ const areaMs = 1250, markMs = 720, fallMs = 1100, restMs = 2400;
 export function momentDurationMs(moment: MapMoment): number {
   const strikes = moment.kind === "bolt" ? strikeDelay(moment.marks.length - 1) : 0;
   const tail = moment.kind === "burst" ? areaMs : moment.kind === "arrive" ? 1300 : moment.kind === "glow" ? 1100 : moment.kind === "rest" ? restMs : markMs;
-  return momentImpactMs(moment) + Math.max(0, strikes) + Math.max(tail, moment.marks.some(({ down }) => down) ? 220 + fallMs : 0);
+  return momentImpactMs(moment) + Math.max(0, strikes) + Math.max(tail, moment.marks.some(({ down }) => down) ? fallDelayMs + fallMs : 0);
 }
 
 type Random = () => number;
@@ -374,7 +374,7 @@ export function paintMoment(ctx: Brush, moment: MapMoment, seed: number, ms: num
       rise(ctx, look, shades, mark, (ms - 200) / 1000, random);
     } else if (mark.result === "heal" || mark.result === "touch") rise(ctx, look, shades, mark, ms / 1100, random);
     else if (struck) impact(ctx, look, shades, mark.at, mark.size, age, mark.result === "critical", random);
-    if (mark.down) fall(ctx, mark, (ms - start - lands - 220) / fallMs, random);
+    if (mark.down) fall(ctx, mark, (ms - start - lands - fallDelayMs) / fallMs, random);
   }
   ctx.restore();
 }

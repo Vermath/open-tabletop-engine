@@ -174,7 +174,7 @@ function classifyMcpRouteSurface(method: string, path: string): { tools?: string
   if (path.includes("/assets/storage")) return { tools: ["read_asset"] };
   if (path.includes("/assets/") || path.includes("/campaigns/{campaignId}/assets")) {
     if (path.endsWith("/blob") || path.endsWith("/delivery-url") || path.endsWith("/delivery-urls")) return { tools: ["read_asset"] };
-    return method === "GET" ? { tools: ["read_asset"] } : { tools: ["create_proposal", "generate_map_asset", "generate_token_asset", "modify_asset_image"] };
+    return method === "GET" ? { tools: ["read_asset"] } : { tools: ["create_proposal", "generate_audio_asset", "generate_map_asset", "generate_token_asset", "modify_asset_image"] };
   }
   if (path === "/api/v1/scenes/{sceneId}/edits" || path === "/api/v1/scenes/{sceneId}/undo") return { excluded: "scene_edit_undo" };
   if (path.endsWith("/path-measurement")) return { excluded: "interactive_tactical_adjudication" };
@@ -240,6 +240,7 @@ function classifyMcpRouteSurface(method: string, path: string): { tools?: string
   if (path.includes("/ai/policy") || path.includes("/ai/privacy/")) return { excluded: "ai_campaign_governance" };
   if (path.endsWith("/ai/sign-in") || path.endsWith("/ai/models")) return { excluded: "ai_provider_account" };
   if (path.includes("/ai/generate-map-asset")) return { tools: ["generate_map_asset"] };
+  if (path.includes("/ai/generate-audio-asset")) return { tools: ["generate_audio_asset"] };
   if (path.includes("/ai/generate-token-asset")) return { tools: ["generate_token_asset"] };
   if (path === "/api/v1/campaigns/{campaignId}/plugins/manage") return { excluded: "plugin_install_config_or_execution" };
   if (path === "/api/v1/plugins" || path.includes("/campaigns/{campaignId}/plugins")) return method === "GET" ? { tools: ["read_plugins"] } : { excluded: "plugin_install_config_or_execution" };
@@ -12487,6 +12488,7 @@ describe("api", () => {
       { method: "POST", url: "/api/v1/campaigns/camp_demo/ai/session-recap", headers: { "idempotency-key": "auth-matrix-ai-session-recap" }, payload: { sessionId: "cses_auth_matrix", transcript: "blocked", expectedUpdatedAt: store.state.campaigns.find((campaign) => campaign.id === "camp_demo")!.updatedAt } },
       { method: "POST", url: "/api/v1/campaigns/camp_demo/ai/encounter-design", headers: { "idempotency-key": "auth-matrix-ai-encounter-design" }, payload: { prompt: "blocked", expectedUpdatedAt: store.state.campaigns.find((campaign) => campaign.id === "camp_demo")!.updatedAt } },
       { method: "POST", url: "/api/v1/campaigns/camp_demo/ai/generate-map-asset", headers: { "idempotency-key": "auth-matrix-ai-map-asset" }, payload: { prompt: "blocked", expectedUpdatedAt: store.state.campaigns.find((campaign) => campaign.id === "camp_demo")!.updatedAt } },
+      { method: "POST", url: "/api/v1/campaigns/camp_demo/ai/generate-audio-asset", headers: { "idempotency-key": "auth-matrix-ai-audio-asset" }, payload: { prompt: "blocked", expectedUpdatedAt: store.state.campaigns.find((campaign) => campaign.id === "camp_demo")!.updatedAt } },
       { method: "POST", url: "/api/v1/campaigns/camp_demo/ai/generate-token-asset", headers: { "idempotency-key": "auth-matrix-ai-token-asset" }, payload: { prompt: "blocked", expectedUpdatedAt: store.state.campaigns.find((campaign) => campaign.id === "camp_demo")!.updatedAt } },
       { method: "GET", url: "/api/v1/campaigns/camp_demo/ai/tool-calls" },
       { method: "POST", url: "/api/v1/campaigns/camp_demo/ai/tool-calls/aitc_auth_matrix/retry", headers: { "idempotency-key": "auth-matrix-ai-tool-retry" }, payload: { expectedUpdatedAt: "2026-05-01T00:00:00.000Z" } },
@@ -13329,6 +13331,7 @@ describe("api", () => {
       ["POST /api/v1/campaigns/{campaignId}/archive-import-operations/{operationId}/rollback", 409],
       ["POST /api/v1/campaigns/{campaignId}/ai/generate-map-asset", 502],
       ["POST /api/v1/campaigns/{campaignId}/ai/generate-token-asset", 502],
+      ["POST /api/v1/campaigns/{campaignId}/ai/generate-audio-asset", 502],
       ["POST /api/v1/plugins/install", 400],
       ["POST /api/v1/plugins/registry/sync", 400],
       ["POST /api/v1/systems/install", 422],
@@ -13365,7 +13368,7 @@ describe("api", () => {
       const campaignMutation = /^\/api\/v1\/campaigns\/([^/]+)(?:\/(?:archive|restore))?$/.exec(pathname);
       const campaignOwnershipOrCopy = /^\/api\/v1\/campaigns\/([^/]+)\/(?:ownership-transfer|duplicate)$/.exec(pathname);
       const campaignPdfAiImport = /^\/api\/v1\/campaigns\/([^/]+)\/content-imports\/pdf\/ai$/.exec(pathname);
-      const campaignAiMutation = /^\/api\/v1\/campaigns\/([^/]+)\/ai\/(?:threads|memory(?:\/extract)?|session-recap|encounter-design|generate-map-asset|generate-token-asset)$/.exec(pathname);
+      const campaignAiMutation = /^\/api\/v1\/campaigns\/([^/]+)\/ai\/(?:threads|memory(?:\/extract)?|session-recap|encounter-design|generate-map-asset|generate-token-asset|generate-audio-asset)$/.exec(pathname);
       const campaignPluginInstall = /^\/api\/v1\/campaigns\/([^/]+)\/plugins\/[^/]+\/install$/.exec(pathname);
       const actorTransfer = /^\/api\/v1\/campaigns\/[^/]+\/actors\/([^/]+)\/transfers$/.exec(pathname);
       const sceneMutation = /^\/api\/v1\/scenes\/([^/]+)(?:\/(?:tokens|undo|levels|fog(?:\/[^/]+)?|annotations(?:\/[^/]+)?|walls(?:\/[^/]+)?|lights(?:\/[^/]+)?|difficult-terrain(?:\/[^/]+)?|cover-overrides(?:\/[^/]+)?|delegations(?:\/[^/]+)?))?$/.exec(pathname);
@@ -20898,7 +20901,7 @@ registerCommand("/state", (input) => {
     const gmContext = provider.requests[1]!.context;
     expect(gmContext.publicSummary).toContain("Session Hook");
     expect(gmContext.gmSecrets.some((secret) => secret.includes("founder's oath"))).toBe(true);
-    expect(provider.requests[1]!.tools.map((tool) => tool.name)).toEqual(["create_proposal", "list_proposals", "get_proposal", "revise_proposal", "apply_approved_proposal", "read_account", "read_workspace", "read_campaign", "read_world", "read_handout", "search_campaign", "read_campaign_session", "read_ai_activity", "read_dice_macro", "draft_dice_macro", "read_fog_preset", "draft_fog_preset", "read_systems", "read_plugins", "read_content_imports", "send_chat_message", "target_token", "draft_ai_edit_layer_apply", "simulate_encounter", "draft_encounter", "draft_journal_entry", "draft_scene", "draft_token_update", "place_tokens", "draft_actor_token_roster", "generate_map_asset", "generate_token_asset", "modify_asset_image", "draft_actor_update", "create_memory", "search_memory", "read_chat", "read_roll", "read_journal", "read_board_state", "capture_board_view", "look_at_scene", "read_scene", "read_token", "read_asset", "read_combat", "read_encounter", "read_actor", "roll_dice", "use_actor_action", "run_combat", "read_compendium"]);
+    expect(provider.requests[1]!.tools.map((tool) => tool.name)).toEqual(["create_proposal", "list_proposals", "get_proposal", "revise_proposal", "apply_approved_proposal", "read_account", "read_workspace", "read_campaign", "read_world", "read_handout", "search_campaign", "read_campaign_session", "read_ai_activity", "read_dice_macro", "draft_dice_macro", "read_fog_preset", "draft_fog_preset", "read_systems", "read_plugins", "read_content_imports", "send_chat_message", "target_token", "draft_ai_edit_layer_apply", "simulate_encounter", "draft_encounter", "draft_journal_entry", "draft_scene", "draft_token_update", "place_tokens", "draft_actor_token_roster", "generate_audio_asset", "generate_map_asset", "generate_token_asset", "modify_asset_image", "draft_actor_update", "create_memory", "search_memory", "read_chat", "read_roll", "read_journal", "read_board_state", "capture_board_view", "look_at_scene", "read_scene", "read_token", "read_asset", "read_combat", "read_encounter", "read_actor", "roll_dice", "use_actor_action", "run_combat", "read_compendium"]);
     expect(store.state.chat.find((message) => message.body === "Captured response 2")?.visibility).toBe("gm_only");
 
     const playerChat = await app.inject({
@@ -24381,15 +24384,24 @@ registerCommand("/state", (input) => {
           })
         ],
         toolCatalog: expect.objectContaining({
-          toolCount: 52,
+          toolCount: 53,
           permissionSafeToolCount: 30,
-          proposalGatedToolCount: 22,
+          proposalGatedToolCount: 23,
           failClosedToolCount: 0,
           actionRequired: false,
           actionReasons: [],
           remediation: "All provider-visible AI tools are either proposal-gated or explicitly permission-safe.",
           permissionSafeAllowlist: ["apply_approved_proposal", "capture_board_view", "get_proposal", "list_proposals", "look_at_scene", "read_account", "read_actor", "read_ai_activity", "read_asset", "read_board_state", "read_campaign", "read_campaign_session", "read_chat", "read_combat", "read_compendium", "read_content_imports", "read_dice_macro", "read_encounter", "read_fog_preset", "read_handout", "read_journal", "read_plugins", "read_roll", "read_scene", "read_systems", "read_token", "read_workspace", "read_world", "search_campaign", "search_memory"],
           tools: expect.arrayContaining([
+            expect.objectContaining({
+              name: "generate_audio_asset",
+              requiredPermissions: ["ai.use", "ai.proposeChanges", "scene.create"],
+              permissionSafe: false,
+              proposalGated: true,
+              failClosed: false,
+              parameterSchemaType: "object",
+              rejectsAdditionalProperties: true
+            }),
             expect.objectContaining({
               name: "draft_scene",
               requiredPermissions: ["ai.proposeChanges", "scene.create"],
@@ -26486,7 +26498,7 @@ registerCommand("/state", (input) => {
       payload: { prompt: "Read the compendium, remember a key, draft an encounter, and roll dice.", expectedUpdatedAt: gmStore.state.campaigns.find((campaign) => campaign.id === "camp_demo")!.updatedAt }
     });
     expect(gmThread.statusCode).toBe(200);
-    expect(gmProvider.requests[0]!.tools.map((tool) => tool.name)).toEqual(["create_proposal", "list_proposals", "get_proposal", "revise_proposal", "apply_approved_proposal", "read_account", "read_workspace", "read_campaign", "read_world", "read_handout", "search_campaign", "read_campaign_session", "read_ai_activity", "read_dice_macro", "draft_dice_macro", "read_fog_preset", "draft_fog_preset", "read_systems", "read_plugins", "read_content_imports", "send_chat_message", "target_token", "draft_ai_edit_layer_apply", "simulate_encounter", "draft_encounter", "draft_journal_entry", "draft_scene", "draft_token_update", "place_tokens", "draft_actor_token_roster", "generate_map_asset", "generate_token_asset", "modify_asset_image", "draft_actor_update", "create_memory", "search_memory", "read_chat", "read_roll", "read_journal", "read_board_state", "capture_board_view", "look_at_scene", "read_scene", "read_token", "read_asset", "read_combat", "read_encounter", "read_actor", "roll_dice", "use_actor_action", "run_combat", "read_compendium"]);
+    expect(gmProvider.requests[0]!.tools.map((tool) => tool.name)).toEqual(["create_proposal", "list_proposals", "get_proposal", "revise_proposal", "apply_approved_proposal", "read_account", "read_workspace", "read_campaign", "read_world", "read_handout", "search_campaign", "read_campaign_session", "read_ai_activity", "read_dice_macro", "draft_dice_macro", "read_fog_preset", "draft_fog_preset", "read_systems", "read_plugins", "read_content_imports", "send_chat_message", "target_token", "draft_ai_edit_layer_apply", "simulate_encounter", "draft_encounter", "draft_journal_entry", "draft_scene", "draft_token_update", "place_tokens", "draft_actor_token_roster", "generate_audio_asset", "generate_map_asset", "generate_token_asset", "modify_asset_image", "draft_actor_update", "create_memory", "search_memory", "read_chat", "read_roll", "read_journal", "read_board_state", "capture_board_view", "look_at_scene", "read_scene", "read_token", "read_asset", "read_combat", "read_encounter", "read_actor", "roll_dice", "use_actor_action", "run_combat", "read_compendium"]);
     expect(gmProvider.requests[0]!.tools.find((tool) => tool.name === "draft_encounter")?.parameters?.required).toEqual(["name", "summary"]);
     expect(gmProvider.requests[0]!.tools.find((tool) => tool.name === "draft_token_update")?.requiredPermissions).toEqual(["ai.proposeChanges", "token.update"]);
     expect(gmProvider.requests[0]!.tools.find((tool) => tool.name === "generate_map_asset")?.requiredPermissions).toEqual(["ai.proposeChanges", "scene.update"]);
@@ -27158,7 +27170,7 @@ registerCommand("/state", (input) => {
       const gmTools = provider.requests[0]!.tools;
       const assistantTools = provider.requests[1]!.tools;
       const playerTools = provider.requests[2]!.tools;
-      expect(gmTools.map((tool) => tool.name)).toEqual(["create_proposal", "list_proposals", "get_proposal", "revise_proposal", "apply_approved_proposal", "read_account", "read_workspace", "read_campaign", "read_world", "read_handout", "search_campaign", "read_campaign_session", "read_ai_activity", "read_dice_macro", "draft_dice_macro", "read_fog_preset", "draft_fog_preset", "read_systems", "read_plugins", "read_content_imports", "send_chat_message", "target_token", "draft_ai_edit_layer_apply", "simulate_encounter", "draft_encounter", "draft_journal_entry", "draft_scene", "draft_token_update", "place_tokens", "draft_actor_token_roster", "generate_map_asset", "generate_token_asset", "modify_asset_image", "draft_actor_update", "create_memory", "search_memory", "read_chat", "read_roll", "read_journal", "read_board_state", "capture_board_view", "look_at_scene", "read_scene", "read_token", "read_asset", "read_combat", "read_encounter", "read_actor", "roll_dice", "use_actor_action", "run_combat", "read_compendium"]);
+      expect(gmTools.map((tool) => tool.name)).toEqual(["create_proposal", "list_proposals", "get_proposal", "revise_proposal", "apply_approved_proposal", "read_account", "read_workspace", "read_campaign", "read_world", "read_handout", "search_campaign", "read_campaign_session", "read_ai_activity", "read_dice_macro", "draft_dice_macro", "read_fog_preset", "draft_fog_preset", "read_systems", "read_plugins", "read_content_imports", "send_chat_message", "target_token", "draft_ai_edit_layer_apply", "simulate_encounter", "draft_encounter", "draft_journal_entry", "draft_scene", "draft_token_update", "place_tokens", "draft_actor_token_roster", "generate_audio_asset", "generate_map_asset", "generate_token_asset", "modify_asset_image", "draft_actor_update", "create_memory", "search_memory", "read_chat", "read_roll", "read_journal", "read_board_state", "capture_board_view", "look_at_scene", "read_scene", "read_token", "read_asset", "read_combat", "read_encounter", "read_actor", "roll_dice", "use_actor_action", "run_combat", "read_compendium"]);
 
       for (const tool of gmTools) {
         expect(tool.requiredPermissions.length, `${tool.name} should declare required permissions`).toBeGreaterThan(0);
@@ -27171,7 +27183,7 @@ registerCommand("/state", (input) => {
         if (!advertisedTool.permissionSafe) expect(advertisedTool.requiredPermissions).toContain("ai.proposeChanges");
       }
 
-      expect(assistantTools.map((tool) => tool.name)).toEqual(["create_proposal", "list_proposals", "get_proposal", "revise_proposal", "read_account", "read_workspace", "read_campaign", "read_world", "read_handout", "search_campaign", "read_ai_activity", "read_dice_macro", "read_systems", "send_chat_message", "target_token", "draft_ai_edit_layer_apply", "draft_journal_entry", "draft_scene", "draft_token_update", "place_tokens", "draft_actor_token_roster", "generate_map_asset", "generate_token_asset", "modify_asset_image", "draft_actor_update", "create_memory", "search_memory", "read_chat", "read_roll", "read_journal", "read_board_state", "capture_board_view", "look_at_scene", "read_scene", "read_token", "read_asset", "read_combat", "read_encounter", "read_actor", "roll_dice", "use_actor_action", "run_combat", "read_compendium"]);
+      expect(assistantTools.map((tool) => tool.name)).toEqual(["create_proposal", "list_proposals", "get_proposal", "revise_proposal", "read_account", "read_workspace", "read_campaign", "read_world", "read_handout", "search_campaign", "read_ai_activity", "read_dice_macro", "read_systems", "send_chat_message", "target_token", "draft_ai_edit_layer_apply", "draft_journal_entry", "draft_scene", "draft_token_update", "place_tokens", "draft_actor_token_roster", "generate_audio_asset", "generate_map_asset", "generate_token_asset", "modify_asset_image", "draft_actor_update", "create_memory", "search_memory", "read_chat", "read_roll", "read_journal", "read_board_state", "capture_board_view", "look_at_scene", "read_scene", "read_token", "read_asset", "read_combat", "read_encounter", "read_actor", "roll_dice", "use_actor_action", "run_combat", "read_compendium"]);
       expect(assistantTools.map((tool) => tool.name)).not.toContain("draft_encounter");
       for (const tool of assistantTools) {
         expect(tool.requiredPermissions.every((permission) => permissionsForRole("assistant_gm").includes(permission))).toBe(true);

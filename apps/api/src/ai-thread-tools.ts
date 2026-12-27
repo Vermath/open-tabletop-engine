@@ -2,6 +2,7 @@ import type { AiBoardCaptureResult, AiToolContext, AiToolDefinition } from "@ope
 import {
   aiMemoryFactStatus, createTimestamped, type JournalEntry, type ProposalChange, type Scene, type Token,
 } from "@open-tabletop/core";
+import { audioAssetTool } from "./ai-audio.js";
 import { draftActorTokenRosterChanges } from "./ai-actor-roster.js";
 import { draftWholeEncounter, simulateEncounter, lookAtScene, paintDraftedCreature } from "./ai-encounter-tools.js";
 import {
@@ -483,6 +484,7 @@ export function createAiThreadTools(): AiToolDefinition[] {
         return { proposalId, title: proposalTitle, changeCount: draft.changes.length, sceneId: draft.sceneId, actorCount: draft.actorCount, reusedActorCount: draft.reusedActorCount, tokenCount: draft.tokenCount, itemCount: draft.itemCount, sourceAssetId: stringFromRecord(request, "sourceAssetId"), ...(draft.missingArt.length ? { missingArt: draft.missingArt, artProblem: draft.artProblem } : {}), ...(draft.movedToClearGround.length ? { movedToClearGround: draft.movedToClearGround } : {}) };
       },
     },
+    audioAssetTool(),
     {
       name: "generate_map_asset",
       description: "Generate a map image asset and draft a proposal that stores it and applies it to the target scene background when a scene is available. Use asset-library-only output only when the user explicitly asks for a detached/library asset.",

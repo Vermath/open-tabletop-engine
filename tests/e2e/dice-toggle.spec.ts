@@ -1,4 +1,4 @@
-import { expectEmberTable } from "./table-seats.js";
+import { expectEmberTable, prepareTableSeat } from "./table-seats.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
@@ -100,7 +100,12 @@ test("3D dice preloads the physics stage when enabled", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Sign In" })).toBeVisible();
   await expect(canvas).toHaveCount(0);
   await page.setViewportSize({ width: 1400, height: 866 });
-  await page.getByRole("button", { name: "Explore demo" }).click();
+  const explore = page.getByRole("button", { name: "Explore demo" });
+  if (process.env.OTTE_TEST_BUILT_WEB === "true") {
+    // Only a development build exposes the demo shortcut on the login screen.
+    await expect(explore).toHaveCount(0);
+    await loginSeededDemo(page);
+  } else await explore.click();
   await expectEmberTable(page);
   await openInspectorPanel(page, "Chat");
   await ensure3dDiceEnabled(page);
@@ -273,9 +278,13 @@ test("the dice stage bounds callouts to the board and only displays rolls visibl
   }
 });
 
-test("mute works before profile persistence and text-only dice still play a cue", async ({ page }) => {
+// Keep the installed WebKit worker from bypassing the simulated profile failure.
+const profileFailureTest = test.extend({ serviceWorkers: "block" });
+profileFailureTest("mute works before profile persistence and text-only dice still play a cue", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.addInitScript(() => {
+    // With data saver active, this roll uses the original synthesized cue.
+    Object.defineProperty(navigator, "connection", { value: { saveData: true }, configurable: true });
     const OriginalAudioContext = window.AudioContext;
     let contexts = 0;
     let notes = 0;
@@ -339,6 +348,59 @@ test("mute works before profile persistence and text-only dice still play a cue"
   await expect.poll(countContexts).toBe(1);
   expect(await page.evaluate(() => Reflect.get(window, "interfaceAudioNotes"))).toBe(3);
   await expect(page.locator(".dice-cast-label").filter({ hasText: "1d6+83" })).toHaveCount(0);
+});
+
+test("the table decodes a single effects file after a gesture and falls back when files are paused", async ({ page }) => {
+  const loads: string[] = [];
+  page.on("request", request => {
+    if (/table-effects[^/]*\.mp3/.test(request.url()) && request.resourceType() === "fetch") loads.push(request.url());
+  });
+  await page.addInitScript(() => {
+    // Browser automation can activate a page before any keyboard or pointer input.
+    const activation = { hasBeenActive: false };
+    Object.defineProperty(navigator, "userActivation", { value: activation, configurable: true });
+    window.addEventListener("pointerup", () => { activation.hasBeenActive = true; }, { once: true, capture: true });
+    const events = { notes: 0, samples: 0, ready: false };
+    Object.assign(window, { otteSounds: events });
+    const decode = OfflineAudioContext.prototype.decodeAudioData;
+    OfflineAudioContext.prototype.decodeAudioData = async function (...args) {
+      const result = await decode.apply(this, args);
+      if (result.duration > 16 && result.duration < 17) events.ready = true;
+      return result;
+    };
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      if (this.buffer && this.buffer.duration > 16 && this.buffer.duration < 17) events.samples++;
+      start.apply(this, args);
+    };
+    const oscillator = AudioContext.prototype.createOscillator;
+    AudioContext.prototype.createOscillator = function () {
+      events.notes++;
+      return oscillator.call(this);
+    };
+  });
+  const observed = () => page.evaluate(() => Reflect.get(window, "otteSounds") as { ready: boolean; notes: number; samples: number });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await prepareTableSeat(page, "gm");
+  await page.goto("/");
+  await expectEmberTable(page);
+  expect(loads).toEqual([]);
+  await page.getByRole("button", { name: "Live Table", exact: true }).click();
+  const unmute = page.getByRole("button", { name: "Unmute interface sounds", exact: true });
+  if (await unmute.isVisible()) await unmute.click();
+  await expect.poll(observed).toMatchObject({ ready: true });
+  expect(loads).toHaveLength(1);
+  expect(new URL(loads[0]!).origin).toBe(new URL(page.url()).origin);
+  const before = await observed();
+  await rollFromPage(page, "1d6+86", "public");
+  await expect.poll(observed).toMatchObject({ samples: before.samples + 1, notes: before.notes });
+  await page.getByRole("button", { name: "Soundboard", exact: true }).click();
+  const panel = page.getByRole("complementary", { name: "Soundboard" });
+  await panel.locator(".audio-device summary").click();
+  await panel.getByLabel("Play audio files").uncheck();
+  await rollFromPage(page, "1d6+87", "public");
+  await expect.poll(observed).toMatchObject({ samples: before.samples + 1, notes: before.notes + 3 });
+  expect(loads).toHaveLength(1);
 });
 
 test("a saved profile replaces an unsaved rail sound override", async ({ page }) => {

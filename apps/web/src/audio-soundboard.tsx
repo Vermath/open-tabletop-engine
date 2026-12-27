@@ -1,8 +1,9 @@
-import type { AudioTrack, Scene } from "@open-tabletop/core";
+import type { AudioTrack, MapAsset, Scene } from "@open-tabletop/core";
 import { tableSoundFromUrl, type AudioCueCommand } from "@open-tabletop/api-contracts/audio-cue";
 import { AudioLines, ChevronDown, Grip, Hand, Music, Pause, Play, Plus, Square, Trash2, Upload, Volume2, VolumeX, X } from "lucide-react";
 import { lazy, useLayoutEffect, useRef, useState } from "react";
 import { audioCommand, kindNames, playTrackCommand } from "./audio-cues.js";
+import { t } from "./i18n.js";
 import { linkedSite } from "./audio-player.js";
 import { describeMix, mapLayerUrl, useAudibleMap } from "./map-audio.js";
 import { DeferredPanel } from "./deferred-panels.js";
@@ -11,13 +12,16 @@ import { RetryableActionNotice, useRetryableAction } from "./retryable-action.js
 import { devicePreferenceKeyForSeat, localDraftKeyForSeat } from "./table-seat.js";
 import { createDeviceDraft, keepSavedDraft, useDraftEditor } from "./use-device-draft.js";
 import { audioTrackNameFromFile, type Playback } from "./audio-workspace.js";
+import { hasHeroVoices, heroVoices, voicePreview, type HeroVoice } from "./hero-voices.js";
+import mira from "../../api/demo-art/mira.webp?url";
+import valen from "../../api/demo-art/valen.webp?url";
 import type { useSoundboard } from "./use-soundboard.js";
 import "./audio-soundboard.css";
 
 const CueDesk = lazy(() => import("./audio-cue-desk.js"));
 type Soundboard = ReturnType<typeof useSoundboard>;
-type Controls = Playback & Soundboard["controls"];
-type Panel = Controls & { closing?: boolean; scenes: Scene[]; canManage: boolean; canActivate: boolean };
+type Controls = Playback & Soundboard["controls"] & { assets?: MapAsset[] };
+type Panel = Controls & { closing?: boolean; scenes: Scene[]; canManage: boolean; canActivate: boolean; privateVoices?: boolean };
 
 function initialSoundboardPanelSize() {
   return {
@@ -51,13 +55,13 @@ function ListeningControls(props: Panel & { busy: boolean; stopAll(): void }) {
       </button>
       <input type="range" min={0} max={1} step={0.05} value={props.masterVolume} aria-label="Master volume" onInput={(event) => props.onMasterVolumeChange(Number(event.currentTarget.value))} />
       <span>{props.muted ? "Muted" : Math.round(props.masterVolume * 100) + "%"}</span>
-      {props.canManage && <button className="ghost-button small" type="button" disabled={props.busy || !playing.length}
+      {props.canManage && !props.privateVoices && <button className="ghost-button small" type="button" disabled={props.busy || !playing.length}
         title="Stop all audio for everyone at the table" onClick={props.stopAll}><Square size={13} /> Stop all</button>}
     </div>
     <details className="audio-device" key={String(settingsNeeded)} open={settingsNeeded || undefined}>
       <summary><ChevronDown size={14} /> Listening on this device{settingsNeeded ? " · files paused" : ""}</summary>
       <label><input type="checkbox" checked={props.files} onChange={(event) => props.onFiles(event.target.checked)} /> Play audio files</label>
-      <p>Turn off files to save data. Built-in sounds are generated here.</p>
+      <p>{t("Turn off files to save data. Interface effects switch to synthesized sounds.")}</p>
       {(nearby || props.mapSounds === false) && <label><input type="checkbox" checked={props.mapSounds !== false}
         onChange={(event) => props.onMapSounds(event.target.checked)} /> Hear nearby map sounds</label>}
       {(sites.length > 0 || props.linked) && <>
@@ -109,6 +113,21 @@ function TrackLibrary(props: Controls & { busy: boolean; run(label: string, task
   const [url, setUrl] = useState("");
   const [deleting, setDeleting] = useState<string>();
   const tracks = props.tracks.filter((track) => !tableSoundFromUrl(track.url));
+  const [libraryId, setLibraryId] = useState("");
+  const existing = new Set(tracks.map((track) => track.url));
+  const library = (props.assets ?? []).filter((asset) =>
+    asset.mimeType.startsWith("audio/") && asset.url === `/api/v1/assets/${asset.id}/blob`
+    && (!asset.lifecycle || asset.lifecycle.status === "active") && !existing.has(asset.url)
+    && (!asset.lifecycle?.expiresAt || Date.parse(asset.lifecycle.expiresAt) > Date.now())
+  ).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const selected = library.find((asset) => asset.id === libraryId) ?? library[0];
+
+  async function addFromLibrary() {
+    if (!selected || props.busy || refreshNeeded) return;
+    const trackKind = selected.tags?.includes("sfx") ? "sfx" : selected.tags?.includes("ambient") ? "ambient" : kind;
+    const saved = await props.onCreateTrack({ name: selected.name.slice(0, 120), url: selected.url, kind: trackKind, loop: trackKind !== "sfx" });
+    if (saved) setRefreshNeeded(saved === "refresh-needed");
+  }
 
   function clearDraft() {
     if (cleanup) device.reset(emptyTrack);
@@ -154,6 +173,13 @@ function TrackLibrary(props: Controls & { busy: boolean; run(label: string, task
         </li>;
       })}
     </ul>
+    {selected && <div className="audio-soundboard-add-row audio-from-library">
+      <select aria-label={t("Library sound")} disabled={props.busy || refreshNeeded} value={selected.id} onChange={(event) => setLibraryId(event.target.value)}>
+        {library.map((sound) => <option key={sound.id} value={sound.id}>{sound.name}</option>)}
+      </select>
+      <button type="button" className="ghost-button small" disabled={props.busy || refreshNeeded}
+        onClick={() => props.run(t("Add from library"), addFromLibrary)}><Plus size={14} /> {t("Add from library")}</button>
+    </div>}
     <form className="audio-soundboard-add" onSubmit={(event) => { event.preventDefault(); props.run("Add audio track", submit); }}>
       <div className="audio-soundboard-add-row">
         <input value={name} disabled={props.busy} maxLength={120} placeholder="Track name" aria-label="Track name" onChange={(event) => setDraft({ name: event.target.value, kind })} />
@@ -189,8 +215,56 @@ function TrackLibrary(props: Controls & { busy: boolean; run(label: string, task
   </div>;
 }
 
+function HeroVoices(props: Panel & { busy: boolean; run(label: string, task: () => Promise<void>): void; play(command: AudioCueCommand): void }) {
+  const [voice, setVoice] = useState<HeroVoice>(heroVoices[0]);
+  const [refreshNeeded, setRefreshNeeded] = useState(false);
+  const selected = props.tracks.find(track => track.url === voice.url && track.kind === "sfx");
+  const quiet = props.muted || !props.masterVolume || !props.files;
+  function preview() {
+    const track = voicePreview(voice);
+    props.onAudition(track.name, playTrackCommand([], track).layers, [track]);
+  }
+  async function add() {
+    const { name, kind, loop, url } = voicePreview(voice);
+    const saved = await props.onCreateTrack({ name, kind, loop, url });
+    if (saved) setRefreshNeeded(saved === "refresh-needed");
+  }
+  const body = <div className="audio-hero-picker">
+    <div className="audio-hero-speakers">
+      {[heroVoices[0], heroVoices[4]].map(first =>
+        <button type="button" key={first.id} aria-pressed={voice.speaker === first.speaker} onClick={() => setVoice(first)}>
+          <img alt="" src={first === heroVoices[0] ? valen : mira} loading="lazy" /> {first.speaker}
+        </button>)}
+    </div>
+    <div className="audio-hero-lines" lang="en">
+      {heroVoices.filter(line => line.speaker === voice.speaker).map(line =>
+        <button key={line.id} aria-pressed={line === voice} type="button" onClick={() => setVoice(line)}>{line.text}</button>)}
+    </div>
+    <small>{quiet ? !props.files ? t("Enable audio files to listen on this device.") : t("Audio muted on this device")
+      : props.privateVoices ? t("AI voices in English · Only you can hear them.") : t("AI voices in English · Adding a line saves it without playing it.")}</small>
+    <div className="audio-row">
+      <button type="button" className="ghost-button small" disabled={quiet || props.busy} onClick={preview}>
+        <Volume2 size={14} /> {props.privateVoices ? t("Play voice") : t("Preview privately")}
+      </button>
+      {!props.privateVoices && (selected
+        ? <button type="button" className="primary-button small" disabled={props.busy} onClick={() => props.play(playTrackCommand(props.tracks, selected))}>
+          <Play size={14} /> {t("Play for table")}
+        </button>
+        : <button type="button" className="ghost-button small" disabled={props.busy || refreshNeeded} onClick={() => props.run(t("Add to tracks"), add)}>
+          <Plus size={14} /> {t("Add to tracks")}
+        </button>)}
+    </div>
+    {refreshNeeded && <small role="alert">{t("Track added. Reload the table to refresh the list before adding another.")}</small>}
+  </div>;
+  if (props.privateVoices) return <div className="audio-heroes">{body}</div>;
+  return <details className="audio-heroes">
+    <summary><ChevronDown size={14} /> {t("Hero voices")} <small>{t("The Ember Vault")}</small></summary>
+    {body}
+  </details>;
+}
+
 export function AudioSoundboard(props: Panel) {
-  const title = props.canManage ? "Soundboard" : "Table audio";
+  const title = props.privateVoices ? t("Hero voices") : props.canManage ? "Soundboard" : "Table audio";
   const action = useRetryableAction(props.keyScope);
   const busy = action.operation?.kind === "pending";
   const panel = useMovablePanel(initialSoundboardPanelPosition, initialSoundboardPanelSize, { minWidth: 320, minHeight: 330 });
@@ -220,7 +294,7 @@ export function AudioSoundboard(props: Panel) {
   }
   return (
     <aside className="audio-soundboard movable-panel audio-desk" data-interface-exit={props.closing || undefined}
-      data-listener={!props.canManage || undefined} inert={props.closing} aria-label={title} style={panel.style} {...panel.panelProps}>
+      data-listener={!props.canManage || props.privateVoices || undefined} inert={props.closing} aria-label={title} style={panel.style} {...panel.panelProps}>
       <header className="audio-soundboard-header floating-panel-header" title="Drag panel" {...panel.dragHandleProps}>
         <Hand className="floating-panel-drag-icon" size={14} aria-hidden="true" />
         <div className="section-title"><Music size={16} /> {title}</div>
@@ -229,7 +303,9 @@ export function AudioSoundboard(props: Panel) {
       <div className="audio-desk-body">
         <ListeningControls {...props} busy={busy} stopAll={() => play(audioCommand(props.tracks, { mode: "mix", layers: [] }))} />
         <RetryableActionNotice operation={action.operation} onDismiss={action.clearAction} />
-        {props.canManage && <DeferredPanel label="sound cues">
+        {(props.privateVoices || props.canManage && hasHeroVoices(props.mapEditor?.scene)) &&
+          <HeroVoices {...props} busy={busy} run={action.runAction} play={play} />}
+        {props.canManage && !props.privateVoices && <DeferredPanel label="sound cues">
           <CueDesk key={devicePreferenceKeyForSeat("soundboard", props.deskSeat)} deviceSeat={props.deskSeat}
             tracks={props.tracks} scenes={props.scenes} canActivate={props.canActivate} storageKey={props.keyScope + ":desk"}
             mapEditor={props.mapEditor} run={action.runAction} endPreview={props.onEndAudition} toggle={props.onToggleTrack}
@@ -239,7 +315,7 @@ export function AudioSoundboard(props: Panel) {
           </CueDesk>
         </DeferredPanel>}
       </div>
-      {props.canManage && <button className="floating-panel-resize-handle" type="button" aria-label="Resize soundboard panel" title="Resize panel" {...panel.resizeHandleProps}>
+      {props.canManage && !props.privateVoices && <button className="floating-panel-resize-handle" type="button" aria-label="Resize soundboard panel" title="Resize panel" {...panel.resizeHandleProps}>
         <Grip size={13} aria-hidden="true" />
       </button>}
     </aside>

@@ -1,4 +1,4 @@
-import type { AiProvider, AiProviderEvent, AiProviderRequest, AiReasoningEffort } from "@open-tabletop/ai-core";
+import type { AiProvider, AiProviderEvent, AiProviderModel, AiProviderRequest, AiReasoningEffort } from "@open-tabletop/ai-core";
 import type { AiThread, Campaign } from "@open-tabletop/core";
 import { CodexAppServerProvider, CodexAppServerWebSocketTransport, LoopbackCodexTransport } from "@open-tabletop/codex-app-server-provider";
 import type { FastifyReply } from "fastify";
@@ -36,14 +36,18 @@ export interface ImageAssetGenerator {
   generate(input: ImageAssetGenerationInput): Promise<GeneratedImageAsset>;
 }
 
+export function configuredCodexTransport(): CodexAppServerWebSocketTransport {
+  const providerTimeoutMs = aiProviderTimeoutMs();
+  return new CodexAppServerWebSocketTransport({ url: trimmedEnvValue(process.env.OTTE_CODEX_APP_SERVER_URL), cwd: trimmedEnvValue(process.env.OTTE_CODEX_APP_SERVER_CWD), model: trimmedEnvValue(process.env.OTTE_CODEX_MODEL), modelProvider: trimmedEnvValue(process.env.OTTE_CODEX_MODEL_PROVIDER), reasoningEffort: agentReasoningEffort(), loginType: codexAppServerLoginType(), requestTimeoutMs: providerTimeoutMs, turnTimeoutMs: providerTimeoutMs === 0 ? 0 : Math.max(providerTimeoutMs, 180_000), autoStart: codexAppServerAutoStartEnabled(), codexCommand: trimmedEnvValue(process.env.OTTE_CODEX_APP_SERVER_COMMAND) });
+}
+
 export function createConfiguredAiProvider(): AiProvider {
   const configuredProvider = configuredAiProviderName();
   if (configuredProvider === "codex-loopback") {
     return new CodexAppServerProvider({ transport: new LoopbackCodexTransport(), approvalMode: "proposal", reasoningEffort: agentReasoningEffort() });
   }
   if (configuredProvider === "codex-app-server") {
-    const providerTimeoutMs = aiProviderTimeoutMs();
-    return new CodexAppServerProvider({ transport: new CodexAppServerWebSocketTransport({ url: trimmedEnvValue(process.env.OTTE_CODEX_APP_SERVER_URL), cwd: trimmedEnvValue(process.env.OTTE_CODEX_APP_SERVER_CWD), model: trimmedEnvValue(process.env.OTTE_CODEX_MODEL), modelProvider: trimmedEnvValue(process.env.OTTE_CODEX_MODEL_PROVIDER), reasoningEffort: agentReasoningEffort(), loginType: codexAppServerLoginType(), requestTimeoutMs: providerTimeoutMs, turnTimeoutMs: providerTimeoutMs === 0 ? 0 : Math.max(providerTimeoutMs, 180_000), autoStart: codexAppServerAutoStartEnabled(), codexCommand: trimmedEnvValue(process.env.OTTE_CODEX_APP_SERVER_COMMAND) }), approvalMode: "proposal", reasoningEffort: agentReasoningEffort() });
+    return new CodexAppServerProvider({ transport: configuredCodexTransport(), approvalMode: "proposal", reasoningEffort: agentReasoningEffort() });
   }
   if (configuredProvider === "openai" || configuredProvider === "openai-responses") {
     return new UnavailableAiProvider("Direct OpenAI API-key providers are disabled. Start `codex app-server --listen ws://127.0.0.1:4500`, authenticate Codex, and set OTTE_AI_PROVIDER=codex-app-server.");
@@ -192,6 +196,25 @@ function aiProviderTimeoutMs(): number {
 /** The model the operator fixed for this server. Without one, the provider picks its own latest default. */
 export function serverAiModel(): string | undefined {
   return trimmedEnvValue(process.env.OTTE_AGENT_MODEL) ?? trimmedEnvValue(process.env.OTTE_CODEX_MODEL);
+}
+
+/** Share a short-lived model list across the host's panels. Resolve each campaign's choice on every read. */
+export function createAiModelChoices(provider: AiProvider) {
+  let recent: { at: number; models: Promise<AiProviderModel[]> } | undefined;
+  return async (campaign: Pick<Campaign, "aiModel">) => {
+    if (!recent || Date.now() - recent.at >= 60_000) {
+      const request = { at: Date.now(), models: provider.listModels?.() ?? Promise.resolve([]) };
+      recent = request;
+      request.models.catch(() => { if (recent === request) recent = undefined; });
+    }
+    const models = await recent.models;
+    const selected = models.find((model) => model.id === campaign.aiModel)?.id;
+    return {
+      models,
+      selectedModel: campaign.aiModel ?? null,
+      activeModel: selected ?? serverAiModel() ?? models.find((model) => model.isDefault)?.id ?? null,
+    };
+  };
 }
 
 /** A campaign's pick may have been retired since, so the provider checks it. An operator's setting goes through as written. */

@@ -190,6 +190,7 @@ The engine retains up to 1,000 eligible idempotency responses across the server.
 - `GET /api/v1/campaigns/{campaignId}/ai/usage`
 - `GET|POST /api/v1/campaigns/{campaignId}/ai/evaluations`
 - `POST /api/v1/campaigns/{campaignId}/ai/encounter-design` also requires `actor.create` and `token.create`, because a draft includes [monsters and tokens](../ai/overview.md#encounter-drafts)
+- [`POST /api/v1/campaigns/{campaignId}/ai/generate-audio-asset`](#ai-audio-generation)
 - `POST /api/v1/campaigns/{campaignId}/ai/generate-map-asset`
 - `POST /api/v1/campaigns/{campaignId}/ai/generate-token-asset`
 - `POST /api/v1/campaigns/{campaignId}/ai/session-recap`
@@ -1031,6 +1032,26 @@ Send `POST /api/v1/campaigns/{campaignId}/audio/cue` with an `Idempotency-Key` a
 - Audio changes require `scene.update`. Omit `scene` for audio alone. Within `scene`, `activate: true` also requires `scene.activate`. Otherwise target the live scene. Use `expectedActiveSceneId: null` when none is live. Omit `weather` to keep it, send `null` to clear it or provide a supported kind and integer intensity from 1 through 100.
 
 The result contains `playing` (a count), `activated` and `weatherChanged`. Standard audio and scene events update listeners. The [soundboard guide](../dogfood/soundboard.md) covers private previews, linked media and device preferences.
+
+### AI audio generation
+
+`POST /api/v1/campaigns/{campaignId}/ai/generate-audio-asset` requires `ai.use`, `ai.proposeChanges` and `scene.create`. Include an `Idempotency-Key` header for the logical operation and the campaign's current `expectedUpdatedAt`. A replay with the same key and body returns the saved result. The server checks installation and campaign AI policy before generation and again on commit.
+
+```json
+{
+  "prompt": "A bright bronze alarm bell struck once with a long decay",
+  "name": "Watch bell",
+  "kind": "sfx",
+  "durationSeconds": 3,
+  "renderer": "synth",
+  "approvalMode": "manual",
+  "expectedUpdatedAt": "2026-06-10T12:00:00.000Z"
+}
+```
+
+Provide a `prompt` of 1–1000 characters. The optional `name` can have up to 120 characters. A one-shot `sfx` defaults to 3 seconds and an `ambient` loop defaults to 12 seconds. Enter 0.5–30 seconds in tenths. The default `synth` option uses the configured Codex model to design a sound for the local renderer. `GET /api/v1/campaigns/{campaignId}/ai/models` returns `audio.codexSound` to indicate whether the host configured the optional `codex-sound` renderer. See [AI Studio sound setup](../ai/overview.md#sound-effects-and-ambience).
+
+Success returns `proposalId`, `proposalStatus`, `assetId`, `title`, `changeCount` and `provider`. An authorized reviewer can request a short-lived preview through `POST /api/v1/assets/{assetId}/delivery-url`. With `approvalMode: "auto"` and `ai.applyChanges` permission, success saves the sound directly to the campaign library. Otherwise the proposal stays pending for review. Neither flow creates an audio track or starts playback. Adding a saved sound to the soundboard requires `scene.update`, just like any other track.
 
 ### Map ambience
 

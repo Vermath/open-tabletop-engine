@@ -56,6 +56,7 @@ type AiPanelProps = Omit<AiStudioCreateProps, "ready" | "memory" | "autoApprove"
 export function AiPanel(props: AiPanelProps) {
   const readiness = useAiStudioReadiness(props.campaignId);
   const providerActionAvailable = (capabilityAvailable: boolean) => aiStudioProviderActionAvailable(capabilityAvailable, readiness);
+  const [codexSound, setCodexSound] = useState(false);
   const [activeView, setActiveView] = useState<AiPanelView>("create");
   const [reviewFilter, setReviewFilter] = useState<ReviewFilter>("waiting");
   const showSaving = props.savingResult && (reviewFilter === "waiting" || reviewFilter === "all");
@@ -129,7 +130,7 @@ export function AiPanel(props: AiPanelProps) {
         </nav>
         {ready && props.campaignId && (
           <div className="ai-studio-controls">
-            <AiModelPicker campaignId={props.campaignId} campaignUpdatedAt={props.campaignUpdatedAt} canChange={props.canManagePolicy} onChanged={props.onModelChanged} />
+            <AiModelPicker onCodexSound={setCodexSound} campaignId={props.campaignId} campaignUpdatedAt={props.campaignUpdatedAt} canChange={props.canManagePolicy} onChanged={props.onModelChanged} />
             <label className="ai-studio-control ai-auto-approve">
               <input type="checkbox" role="switch" checked={props.canApply && props.approvalMode === "auto"} disabled={!props.canApply} onChange={(event) => props.setApprovalMode(event.target.checked ? "auto" : "manual")} />
               <span>{t("Auto-approve")}<small>{props.canApply ? t("Results go straight to the table, also from AI Agent") : t("You need permission to apply AI changes.")}</small></span>
@@ -138,7 +139,7 @@ export function AiPanel(props: AiPanelProps) {
         )}
       </div>
 
-      {activeView === "create" && <AiStudioCreate {...props} autoApprove={props.approvalMode === "auto"} ready={ready}
+      {activeView === "create" && <AiStudioCreate {...props} codexSound={codexSound} autoApprove={props.approvalMode === "auto"} ready={ready}
         approveAndApply={(proposal) => checkDecision(decide(proposal, "apply"))}
         rejectProposal={(proposal) => checkDecision(decide(proposal, "reject"))}
         memory={availableMemory} approveMemory={(fact) => checkDecision(decideMemory(fact, "approve"))} />}
@@ -167,6 +168,7 @@ export function AiPanel(props: AiPanelProps) {
               orderedProposals.map((proposal) => (
                 <AiProposalReviewCard
                   canApply={props.canApply}
+                  playback={props.playback}
                   key={proposal.id}
                   proposal={proposal}
                   records={props.records}
@@ -250,7 +252,7 @@ export function AiPanel(props: AiPanelProps) {
   );
 }
 
-function AiProposalReviewCard(props: { proposal: Proposal; records: ProposalRecordCollections; sceneId?: string; openScene(id: string): void; canApply: boolean; canRevert: boolean; onDecide: AiPanelProps["decideResult"]; error?: string; onRevert(proposal: Proposal): Promise<void> }) {
+function AiProposalReviewCard(props: { proposal: Proposal; playback: AiPanelProps["playback"]; records: ProposalRecordCollections; sceneId?: string; openScene(id: string): void; canApply: boolean; canRevert: boolean; onDecide: AiPanelProps["decideResult"]; error?: string; onRevert(proposal: Proposal): Promise<void> }) {
   const generatedAssets = proposalAssetPreviews(props.proposal);
   const queueAction = proposalQueueAction(props.proposal);
   const { sceneId } = props;
@@ -267,7 +269,7 @@ function AiProposalReviewCard(props: { proposal: Proposal; records: ProposalReco
       {generatedAssets.length > 0 && (
         <div className="ai-proposal-asset-strip" aria-label={`${props.proposal.title} generated asset previews`}>
           {generatedAssets.map((asset) => (
-            <ProposalAssetPreview asset={asset} key={asset.id} />
+            <ProposalAssetPreview asset={asset} key={asset.id} playback={props.playback} deferSound />
           ))}
         </div>
       )}
@@ -511,7 +513,7 @@ function ProposalChangePreview(props: { change: ProposalChange; index: number; r
           </div>
         ))}
       </dl>
-      {generatedAsset && <ProposalAssetPreview asset={generatedAsset} />}
+      {generatedAsset && generatedAsset.mimeType !== "audio/wav" && <ProposalAssetPreview asset={generatedAsset} />}
       {props.change.action !== "create" && (
         <ProposalExistingComparison change={props.change} existing={existing} entries={entries} index={props.index} />
       )}

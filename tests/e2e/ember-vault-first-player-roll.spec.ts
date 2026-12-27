@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { createFirstOwner } from "./first-owner.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
+import { prepareTableSeat } from "./table-seats.js";
 
 const budgetMs = 5 * 60_000;
 
@@ -9,9 +10,15 @@ async function openOwnerWorkspace(gm: Page) {
   await gm.goto("/");
   const firstRun = gm.getByRole("heading", { name: "Welcome to your new table", exact: true });
   const demoGm = gm.getByRole("button", { name: "Explore demo", exact: true });
-  await expect(firstRun.or(demoGm)).toBeVisible();
+  const builtWeb = process.env.OTTE_TEST_BUILT_WEB === "true";
+  const seededEntry = builtWeb ? gm.getByRole("button", { name: "Try Blank Canvas", exact: true }) : demoGm;
+  await expect(firstRun.or(seededEntry)).toBeVisible();
   if (await firstRun.isVisible()) {
     await createFirstOwner(gm, { campaign: "Owner workspace", email: "first-roll-owner@example.test", password: "first roll owner password", name: "First Roll GM" });
+  } else if (builtWeb) {
+    // The built web app omits the development-only seeded demo button.
+    await prepareTableSeat(gm, "gm");
+    await gm.reload();
   } else {
     await demoGm.click();
   }

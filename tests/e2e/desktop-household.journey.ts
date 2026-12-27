@@ -78,7 +78,7 @@ test("five players on one relay address reload their private drafts and hear eac
       const address = new URL(await panel.locator(".desktop-host-url").innerText());
       expect(address.origin).toBe(origin);
       await Promise.all(players.map(async (page, i) => {
-        const url = new URL(address);
+        const url = new URL(address.href + "/join");
         url.searchParams.set("invite", invitations[i]!);
         await joinDesktopTable(page, url, campaign, emails[i]!, "Scout " + i);
         await selectInspectorPanel(page, "Chat");

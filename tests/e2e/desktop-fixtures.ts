@@ -18,13 +18,14 @@ export function desktopTestEnv() {
   return env;
 }
 
-export function launchDesktop(profile: string, options: { localRelay?: string; backupRetention?: number } = {}) {
+export function launchDesktop(profile: string, options: { localRelay?: string; backupRetention?: number; cloudflared?: string; scale?: number } = {}) {
   const env = desktopTestEnv();
   if (options.localRelay) env.OTTE_RELAY_URL = options.localRelay;
+  if (options.cloudflared) env.OTTE_CLOUDFLARED_PATH = options.cloudflared;
   if (options.backupRetention) env.OTTE_SQLITE_BACKUP_RETENTION_COUNT = String(options.backupRetention);
   return _electron.launch({
     executablePath: desktop("electron"),
-    args: ["--user-data-dir=" + profile, resolve("apps/desktop/dist/main.js")],
+    args: ["--user-data-dir=" + profile, ...(options.scale ? ["--force-device-scale-factor=" + options.scale] : []), resolve("apps/desktop/dist/main.js")],
     env,
   });
 }

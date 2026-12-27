@@ -64,7 +64,7 @@ const sessions: RelayTunnelSession[] = [];
 
 function session(options: Partial<ConstructorParameters<typeof RelayTunnelSession>[0]> = {}) {
   const created = new RelayTunnelSession({
-    relayBaseUrl: relay.origin, localWebBaseUrl: "http://127.0.0.1:9", inviteToken: "oti_example",
+    relayBaseUrl: relay.origin, localWebBaseUrl: "http://127.0.0.1:9",
     addressStore: relayAddressStore(root, relay.origin), ...options,
   });
   sessions.push(created);
@@ -87,13 +87,14 @@ afterEach(async () => {
 describe("a lasting table address", () => {
   it("reconnects to the same link after the relay drops the host", async () => {
     const current = session();
-    const { inviteUrl } = await current.start();
+    const { publicUrl } = await current.start();
+    expect(publicUrl).toMatch(/\/t\/tbl_[\w-]+$/);
     relay.connections[0]!.socket.terminate();
     await state(current, "reconnecting");
     // Players keep the address they already have while the host is away.
-    expect(current.status().inviteUrl).toBe(inviteUrl);
+    expect(current.status().publicUrl).toBe(publicUrl);
     await state(current, "connected");
-    expect(current.status()).toMatchObject({ inviteUrl });
+    expect(current.status()).toMatchObject({ publicUrl });
     expect(current.status().addressChanged).toBeUndefined();
     expect(relay.tables.size).toBe(1);
     expect(relay.connections).toHaveLength(2);

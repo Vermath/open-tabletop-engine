@@ -23,6 +23,199 @@ async function studioServer(page: Page) {
   return server;
 }
 
+test("Studio turns a sound design into a private, playable soundboard effect", async ({ page }) => {
+  await signedInStudio(page);
+  const name = "Sound stage " + randomUUID().slice(0, 8);
+  const campaign = await temporaryCampaign(page, name, "dnd-5e-srd");
+  try {
+    await page.goto(campaign.live);
+    await expectCurrentCampaign(page, name);
+    const button = (label: string) => page.getByRole("button", { name: label, exact: true });
+    await button("AI Studio").click();
+    const stage = page.getByRole("region", { name: "AI Studio workspace" });
+    await stage.getByRole("switch", { name: /^Auto-approve/ }).check();
+    await stage.getByRole("button", { name: /^Sound\b/ }).click();
+    await stage.getByLabel("Sound name").fill("Bronze alarm bell");
+    await stage.getByLabel("Sound description").fill("A small bronze alarm bell rings once, then slowly fades.");
+    await expect(stage.getByLabel("Duration (seconds)")).toHaveValue("3");
+    const response = page.waitForResponse((result) => result.request().method() === "POST" && result.url().endsWith("/ai/generate-audio-asset"));
+    await button("Generate Sound").click();
+    expect(await (await response).json()).toMatchObject({ proposalStatus: "applied", provider: "synth" });
+    const card = stage.getByRole("article", { name: "Bronze alarm bell" });
+    await expect(card.getByText("Saved to your library")).toBeVisible();
+    await expect(card.getByRole("button", { name: /approve|apply/i })).toHaveCount(0);
+    const audio = card.getByLabel("Preview Bronze alarm bell");
+    await expect(audio).toBeVisible();
+    const duration = await audio.evaluate(async (element: HTMLAudioElement) => {
+      if (!element.paused) throw new Error("Unexpected auto-play");
+      await element.play();
+      element.pause();
+      return element.duration;
+    });
+    expect(duration).toBeCloseTo(3, 1);
+    await button("Live Table").click();
+    await button("Soundboard").click();
+    await button("Tracks").click();
+    await expect(button("Play Bronze alarm bell")).toHaveCount(0);
+    await expect(page.getByLabel("Library sound").locator("option:checked")).toHaveText("Bronze alarm bell");
+    const added = page.waitForResponse((reply) => reply.request().method() === "POST" && reply.url().endsWith("/audio"));
+    await button("Add from library").click();
+    expect(await (await added).json()).toMatchObject({ name: "Bronze alarm bell", kind: "sfx", loop: false, playing: false });
+    await expect(button("Play Bronze alarm bell")).toBeVisible();
+    await expect(page.getByLabel("Library sound")).toHaveCount(0);
+    const cue = page.waitForResponse((reply) => reply.request().method() === "POST" && reply.url().endsWith("/audio/cue"));
+    await button("Play Bronze alarm bell").click();
+    expect((await cue).ok()).toBe(true);
+  } finally {
+    await campaign.remove();
+  }
+});
+
+test("a manual sound stays private until the GM listens and saves it", async ({ page }) => {
+  await signedInStudio(page);
+  const name = "Ambient stage " + randomUUID().slice(0, 8);
+  const campaign = await temporaryCampaign(page, name, "dnd-5e-srd");
+  try {
+    await page.goto(campaign.live);
+    await expectCurrentCampaign(page, name);
+    const button = (label: string) => page.getByRole("button", { name: label, exact: true });
+    await button("AI Studio").click();
+    const stage = page.getByRole("region", { name: "AI Studio workspace" });
+    await stage.getByRole("switch", { name: /^Auto-approve/ }).uncheck();
+    await stage.getByRole("button", { name: /^Sound\b/ }).click();
+    await stage.getByText("Ambient loop", { exact: true }).click();
+    await expect(stage.getByLabel("Duration (seconds)")).toHaveValue("12");
+    await stage.getByLabel("Sound name").fill("Watchtower");
+    await stage.getByLabel("Sound description").fill("A distant watchtower bell rings once every twelve seconds.");
+    await button("Generate Sound").click();
+    const card = stage.getByRole("article", { name: "Watchtower" });
+    await expect(card.getByText("Ready to review")).toBeVisible();
+    await expect(card.getByLabel("Preview Watchtower")).toBeVisible();
+    await stage.getByRole("button", { name: /^Results\b/ }).click();
+    await expect(stage.getByLabel("Preview Watchtower")).toHaveCount(0);
+    await button("Load audio preview").click();
+    const preview = stage.getByLabel("Preview Watchtower");
+    await expect(preview).toBeVisible();
+    await expect.poll(() => preview.evaluate((node: HTMLAudioElement) => node.duration)).toBe(12);
+    await button("Create").click();
+    await button("Save to library").click();
+    await expect(card.getByText("Saved to your library")).toBeVisible();
+    await button("Live Table").click();
+    await button("Soundboard").click();
+    await button("Tracks").click();
+    const added = page.waitForResponse((reply) => reply.request().method() === "POST" && reply.url().endsWith("/audio"));
+    await button("Add from library").click();
+    expect(await (await added).json()).toMatchObject({ name: "Watchtower", kind: "ambient", loop: true, playing: false });
+  } finally {
+    await campaign.remove();
+  }
+});
+
+test("Studio audio previews respect file permission, mute and the device volume across tabs", async ({ page }) => {
+  test.setTimeout(75_000);
+  await signedInStudio(page);
+  const name = "Listening " + randomUUID().slice(0, 8);
+  const campaign = await temporaryCampaign(page, name, "dnd-5e-srd");
+  const peer = await page.context().newPage();
+  try {
+    await page.goto(campaign.live);
+    await expectCurrentCampaign(page, name);
+    await peer.goto(campaign.live);
+    await expectCurrentCampaign(peer, name);
+    await peer.getByRole("button", { name: "Soundboard", exact: true }).click();
+    const settings = peer.getByRole("complementary", { name: "Soundboard" });
+    await settings.locator(".audio-device summary").click();
+    const files = settings.getByLabel("Play audio files");
+    await files.uncheck();
+
+    const paths: string[] = [];
+    page.on("request", request => paths.push(new URL(request.url()).pathname));
+    await page.getByRole("button", { name: "AI Studio", exact: true }).click();
+    const stage = page.getByRole("region", { name: "AI Studio workspace" });
+    await stage.getByRole("switch", { name: /^Auto-approve/ }).uncheck();
+    await stage.getByRole("button", { name: /^Sound\b/ }).click();
+    await stage.getByLabel("Sound name").fill("Wind chime");
+    await stage.getByLabel("Sound description").fill("A soft metallic chime.");
+    const response = page.waitForResponse(reply => reply.request().method() === "POST" && reply.url().endsWith("/ai/generate-audio-asset"));
+    await stage.getByRole("button", { name: "Generate Sound" }).click();
+    const { assetId } = await (await response).json() as { assetId: string };
+    const deliveries = () => paths.filter(path => path.includes("/assets/" + assetId + "/"));
+    const audio = stage.getByLabel("Preview Wind chime");
+    // WebKit reports native volume rounded to the output device's precision.
+    const volume = () => audio.evaluate((node: HTMLAudioElement) => node.volume);
+    await expect(stage.getByText(/Enable audio files/)).toBeVisible();
+    await expect(stage.getByRole("button", { name: "Save to library" })).toBeEnabled();
+    await settings.getByRole("button", { name: "Mute", exact: true }).click();
+    await files.check();
+    await expect(stage.getByText("Audio muted on this device")).toBeVisible();
+    await expect(audio).toHaveCount(0);
+    expect(deliveries()).toEqual([]);
+
+    await settings.getByRole("button", { name: "Unmute", exact: true }).click();
+    await expect.poll(volume).toBeCloseTo(.8, 4);
+    const changes = await audio.evaluateHandle((node: HTMLAudioElement) => {
+      let count = 0;
+      node.addEventListener("volumechange", () => { count++; });
+      node.volume = 1;
+      return () => count;
+    });
+    await expect.poll(volume).toBeCloseTo(.8, 4);
+    const preview = await audio.evaluateHandle(async (node: HTMLAudioElement) => {
+      const revoked: string[] = [];
+      const release = URL.revokeObjectURL;
+      URL.revokeObjectURL = src => { revoked.push(src); release(src); };
+      node.loop = true;
+      await node.play();
+      return { node, revoked };
+    });
+    const master = settings.getByLabel("Master volume");
+    for (let step = 0; step < 3; step++) await master.press("ArrowLeft");
+    await expect.poll(volume).toBeCloseTo(.65, 4);
+    await expect(audio).toHaveJSProperty("paused", false);
+    // Allow native controls to coalesce events, but never keep clamping a rounded volume in a loop.
+    expect(await changes.evaluate(read => read())).toBeLessThan(16);
+    expect(deliveries().filter(path => path.endsWith("/blob"))).toHaveLength(1);
+    await files.uncheck();
+    await expect(audio).toHaveCount(0);
+    await expect.poll(() => preview.evaluate(({ node, revoked }) => node.paused && revoked.includes(node.src))).toBe(true);
+    await stage.getByRole("button", { name: /^Results\b/ }).click();
+    await expect(stage.getByText(/Enable audio files/)).toBeVisible();
+    await expect(stage.getByRole("button", { name: "Load audio preview" })).toHaveCount(0);
+    await files.check();
+    await stage.getByRole("button", { name: "Load audio preview" }).click();
+    await expect.poll(volume).toBeCloseTo(.65, 4);
+    await master.press("Home");
+    await expect(stage.getByText("Audio muted on this device")).toBeVisible();
+    await expect(audio).toHaveCount(0);
+  } finally {
+    await peer.close();
+    await campaign.remove();
+  }
+});
+
+test("the demo GM can preview an automatic bell and undo it without a second review", async ({ page }) => {
+  await signedInStudio(page);
+  await tableSeat(page, "gm");
+  await page.getByRole("button", { name: "AI Studio", exact: true }).click();
+  const stage = page.getByRole("region", { name: "AI Studio workspace" });
+  await stage.getByRole("switch", { name: /^Auto-approve/ }).check();
+  await stage.getByRole("button", { name: /^Sound\b/ }).click();
+  await stage.getByLabel("Sound name").fill("Bronze alarm bell");
+  await stage.getByLabel("Sound description").fill("A small bronze alarm bell rings once, then slowly fades.");
+  await stage.getByRole("button", { name: "Generate Sound" }).click();
+  const card = stage.getByRole("article", { name: "Bronze alarm bell" });
+  await expect(card.getByText("Saved to your library")).toBeVisible();
+  const preview = card.getByLabel("Preview Bronze alarm bell");
+  await expect(preview).toBeVisible();
+  await preview.evaluate(async (element: HTMLAudioElement) => {
+    await element.play();
+    element.pause();
+  });
+  await card.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(card.getByText("Undone", { exact: true })).toBeVisible();
+  await expect(preview).toHaveCount(0);
+});
+
 test("Create keeps the action and its outcome visible without covering keyboard focus", async ({ page }, info) => {
   await page.setViewportSize({ width: 1180, height: 757 });
   await signedInStudio(page);

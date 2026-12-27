@@ -36,8 +36,18 @@ export function desktopDataPaths(userDataRoot: string): DesktopDataPaths {
   };
 }
 
+/** The desktop can use a signed-in local listener. Never redirect a bad setting to another server. */
+function desktopCodexUrl(env: NodeJS.ProcessEnv): string | undefined {
+  if (env.OTTE_AI_PROVIDER?.trim().toLowerCase() !== "codex-app-server") return;
+  const address = env.OTTE_CODEX_APP_SERVER_URL?.trim() || "ws://127.0.0.1:4500";
+  const match = /^ws:\/\/(127\.0\.0\.1|localhost|\[::1\]):([1-9]\d{0,4})\/?$/i.exec(address);
+  if (!match || Number(match[2]) > 65535) return;
+  return `ws://${match[1] === "[::1]" ? "[::1]" : "127.0.0.1"}:${match[2]}`;
+}
+
 export function desktopRuntimeEnv(paths: DesktopDataPaths, baseEnv: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const { PORT: _port, HOST: _host, OTTE_SQLITE_PATH: _sqlite, OTTE_UPLOAD_DIR: _uploads, OTTE_PLUGIN_DIR: _plugins, ...rest } = baseEnv;
+  const codexUrl = desktopCodexUrl(baseEnv);
   return {
     ...rest,
     HOST: "127.0.0.1",
@@ -46,7 +56,11 @@ export function desktopRuntimeEnv(paths: DesktopDataPaths, baseEnv: NodeJS.Proce
     OTTE_UPLOAD_DIR: paths.uploadDir,
     OTTE_PLUGIN_DIR: paths.pluginDir,
     OTTE_ASSET_STORAGE: "local",
-    OTTE_AI_PROVIDER: "disabled",
+    OTTE_AI_PROVIDER: codexUrl ? "codex-app-server" : "disabled",
+    OTTE_AI_IMAGE_PROVIDER: codexUrl ? baseEnv.OTTE_AI_IMAGE_PROVIDER : "disabled",
+    OTTE_CODEX_APP_SERVER_URL: codexUrl,
+    // Never launch a process from the working directory with the host's private environment.
+    OTTE_CODEX_APP_SERVER_AUTOSTART: "false",
     OTTE_DEMO_SEED: "false",
     OTTE_SQLITE_BACKUP_RUN_ON_START: baseEnv.OTTE_SQLITE_BACKUP_RUN_ON_START ?? "true"
   };

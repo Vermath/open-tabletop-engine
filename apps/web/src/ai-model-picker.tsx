@@ -8,10 +8,11 @@ interface AiModelChoices {
   /** What this campaign picked. Nothing means it follows OpenAI's recommendation. */
   selectedModel: string | null;
   activeModel: string | null;
+  audio?: { codexSound: boolean };
 }
 
 /** Says which model answers, and lets a campaign editor pick another. */
-export function AiModelPicker(props: { campaignId: string; campaignUpdatedAt?: string; canChange: boolean; onChanged(): void }) {
+export function AiModelPicker(props: { campaignId: string; campaignUpdatedAt?: string; canChange: boolean; onChanged(): void; onCodexSound?(available: boolean): void }) {
   const [choices, setChoices] = useState<AiModelChoices>();
   const [failure, setFailure] = useState<string>();
   const [saving, setSaving] = useState(false);
@@ -26,6 +27,9 @@ export function AiModelPicker(props: { campaignId: string; campaignUpdatedAt?: s
     });
     return () => controller.abort();
   }, [path]);
+
+  const { onCodexSound } = props;
+  useEffect(() => onCodexSound?.(choices?.audio?.codexSound === true), [choices?.audio?.codexSound, onCodexSound]);
 
   const pick = async (model: string) => {
     setSaving(true);

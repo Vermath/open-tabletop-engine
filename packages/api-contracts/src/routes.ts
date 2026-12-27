@@ -391,6 +391,8 @@ export const routes = {
     `/api/v1/campaigns/${pathPart(campaignId)}/ai/encounter-design`,
   aiGenerateMapAsset: (campaignId: string) =>
     `/api/v1/campaigns/${pathPart(campaignId)}/ai/generate-map-asset`,
+  aiGenerateAudioAsset: (campaignId: string) =>
+    `/api/v1/campaigns/${pathPart(campaignId)}/ai/generate-audio-asset`,
   aiGenerateTokenAsset: (campaignId: string) =>
     `/api/v1/campaigns/${pathPart(campaignId)}/ai/generate-token-asset`,
   mcp: "/api/v1/mcp",

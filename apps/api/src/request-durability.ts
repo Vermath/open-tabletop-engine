@@ -324,7 +324,7 @@ type SharedMutationRevisionDescriptor = { methods: ReadonlySet<string>; pattern:
 const sharedMutationRevisionDescriptors: readonly SharedMutationRevisionDescriptor[] = [
   { methods: new Set(["POST"]), pattern: /^\/api\/v1\/campaigns\/([^/]+)\/(?:worlds|scenes|actors|items|handouts|encounters|combats(?:\/start)?)$/, collection: "campaigns", resourceType: "campaign" },
   { methods: new Set(["POST"]), pattern: /^\/api\/v1\/campaigns\/([^/]+)\/proposals$/, collection: "campaigns", resourceType: "campaign" },
-  { methods: new Set(["POST"]), pattern: /^\/api\/v1\/campaigns\/([^/]+)\/ai\/(?:threads|memory(?:\/extract)?|session-recap|encounter-design|generate-map-asset|generate-token-asset)$/, collection: "campaigns", resourceType: "campaign" },
+  { methods: new Set(["POST"]), pattern: /^\/api\/v1\/campaigns\/([^/]+)\/ai\/(?:threads|memory(?:\/extract)?|session-recap|encounter-design|generate-map-asset|generate-token-asset|generate-audio-asset)$/, collection: "campaigns", resourceType: "campaign" },
   { methods: new Set(["POST"]), pattern: /^\/api\/v1\/campaigns\/([^/]+)\/content-imports\/pdf\/ai$/, collection: "campaigns", resourceType: "campaign", expectedFrom: "query" },
   { methods: new Set(["POST"]), pattern: /^\/api\/v1\/scenes\/([^/]+)\/tokens(?:\/art)?$/, collection: "scenes", resourceType: "scene" },
   { methods: new Set(["POST"]), pattern: /^\/api\/v1\/scenes\/([^/]+)\/compendium-monster-placements(?:\/[^/]+\/history)?$/, collection: "scenes", resourceType: "scene" },
@@ -415,7 +415,7 @@ function sharedMutationCallerMayMutate(store: StateStore, userId: string, pathna
     if (/\/ai\/memory(?:\/extract)?$/.test(pathname)) return campaignPermission(record.id, "ai.proposeChanges");
     if (/\/ai\/session-recap$/.test(pathname)) return campaignPermission(record.id, "ai.proposeChanges") && campaignPermission(record.id, "journal.create");
     if (/\/ai\/encounter-design$/.test(pathname)) return campaignPermission(record.id, "ai.proposeChanges") && campaignPermission(record.id, "combat.manage") && campaignPermission(record.id, "scene.create") && campaignPermission(record.id, "actor.create") && campaignPermission(record.id, "token.create");
-    if (/\/ai\/generate-(?:map|token)-asset$/.test(pathname)) return campaignPermission(record.id, "ai.proposeChanges");
+    if (/\/ai\/generate-(?:map|token|audio)-asset$/.test(pathname)) return campaignPermission(record.id, "ai.proposeChanges");
     if (/\/content-imports\/pdf\/ai$/.test(pathname)) return campaignPermission(record.id, "campaign.update") && campaignPermission(record.id, "ai.proposeChanges");
     if (/\/worlds$/.test(pathname)) return campaignPermission(record.id, "world.create");
     if (/\/scenes$/.test(pathname)) return campaignPermission(record.id, "scene.create");
@@ -592,7 +592,7 @@ function requestUsesPhasedAiMutation(request: FastifyRequest): boolean {
   return [
     /^\/api\/v1\/admin\/ai\/sign-in$/,
     /^\/api\/v1\/campaigns\/[^/]+\/content-imports\/pdf\/ai$/,
-    /^\/api\/v1\/campaigns\/[^/]+\/ai\/(?:threads|memory\/extract|session-recap|encounter-design|generate-map-asset|generate-token-asset)$/,
+    /^\/api\/v1\/campaigns\/[^/]+\/ai\/(?:threads|memory\/extract|session-recap|encounter-design|generate-map-asset|generate-token-asset|generate-audio-asset)$/,
   ].some((pattern) => pattern.test(path));
 }
 

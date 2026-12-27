@@ -1,4 +1,4 @@
-import { expectEmberTable } from "./table-seats.js";
+import { expectEmberTable, prepareTableSeat } from "./table-seats.js";
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 
@@ -6,6 +6,7 @@ const apiPort = Number(process.env.OTTE_E2E_API_PORT ?? 4100);
 const webPort = Number(process.env.OTTE_E2E_WEB_PORT ?? 5174);
 const apiBaseUrl = `http://127.0.0.1:${apiPort}`;
 const webBaseUrl = `http://127.0.0.1:${webPort}`;
+const builtWeb = process.env.OTTE_TEST_BUILT_WEB === "true";
 const apiControlBaseUrl = `http://127.0.0.1:${process.env.OTTE_E2E_API_CONTROL_PORT ?? apiPort + 1000}`;
 const campaignId = "camp_demo";
 const providerDelayMarker = "[e2e-provider-delay]";
@@ -50,8 +51,11 @@ interface CampaignSummary {
 }
 
 async function loginAsDemoGm(page: Page): Promise<void> {
+  // Only Vite exposes the seeded demo button. The static client uses the same
+  // two separate GM sessions through the disposable fixture's login API.
+  if (builtWeb) await prepareTableSeat(page, "gm");
   await page.goto(webBaseUrl);
-  await page.getByRole("button", { name: "Explore demo", exact: true }).click();
+  if (!builtWeb) await page.getByRole("button", { name: "Explore demo", exact: true }).click();
   await expectEmberTable(page);
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
 }
@@ -78,7 +82,7 @@ async function browserApi<T>(
       body: (text ? JSON.parse(text) : undefined) as T,
     };
   }, {
-    url: `${apiBaseUrl}${path}`,
+    url: `${builtWeb ? webBaseUrl : apiBaseUrl}${path}`,
     method,
     requestBody: body,
     idempotencyKey: `e2e-ai-concurrency:${randomUUID()}`,

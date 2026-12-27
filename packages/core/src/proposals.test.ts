@@ -800,6 +800,27 @@ describe("proposal domain semantics", () => {
     },
   );
 
+  it("keeps a generated sound until its soundboard track is removed", () => {
+    const state = seedState();
+    const campaignId = state.campaigns[0]!.id;
+    const asset = createTimestamped("asset", {
+      id: "asset_generated_sound", campaignId, name: "Watch bell",
+      url: "/api/v1/assets/asset_generated_sound/blob", mimeType: "audio/wav", sizeBytes: 1024,
+    }) satisfies MapAsset;
+    const proposal = approvedProposal(campaignId, [{ entity: "asset", action: "create", data: { ...asset } }]);
+    state.proposals.push(proposal);
+    const applied = applyProposal(state, proposal, "usr_demo_gm");
+    const saved = applied.proposals.find((item) => item.id === proposal.id)!;
+    const track = createTimestamped("aud", {
+      campaignId, createdBy: "usr_demo_gm", name: asset.name, url: asset.url,
+      kind: "sfx" as const, loop: false, playing: false, volume: .8,
+    });
+    applied.audioTracks = [...applied.audioTracks, track];
+    expect(() => revertProposal(applied, saved, "usr_demo_gm")).toThrow(`dependent record audioTrack:${track.id}`);
+    applied.audioTracks = applied.audioTracks.filter((item) => item.id !== track.id);
+    expect(revertProposal(applied, saved, "usr_demo_gm").assets.some((item) => item.id === asset.id)).toBe(false);
+  });
+
   it.each(actorCombatReferenceCases)(
     "refuses to delete a proposal-created actor referenced by $name",
     ({ reference }) => {

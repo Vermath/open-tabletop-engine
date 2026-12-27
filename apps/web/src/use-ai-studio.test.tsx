@@ -63,6 +63,7 @@ function table(options: { auto?: boolean } = {}) {
 const contracts = {
   "encounter-design": openApiSpec.components.schemas.AiEncounterDesignRequest,
   "generate-map-asset": openApiSpec.components.schemas.AiGenerateMapAssetRequest,
+  "generate-audio-asset": openApiSpec.components.schemas.AiGenerateAudioAssetRequest,
   "generate-token-asset": openApiSpec.components.schemas.AiGenerateTokenAssetRequest,
 };
 afterEach(() => {
@@ -79,6 +80,29 @@ afterEach(() => {
 });
 
 describe("AI Studio jobs", () => {
+  it.each([false, true])("submits the sound design once and respects auto approval %s", async (auto) => {
+    const studio = table({ auto });
+    studio.post.mockResolvedValueOnce({ proposalId: "prop_1", proposalStatus: auto ? "applied" : "pending" });
+    const input = { prompt: "Light rain", name: "Storm", kind: "ambient" as const, renderer: "synth" as const, durationSeconds: 8 };
+    await studio.render().generateSound(input);
+    expect(studio.sent()).toEqual([["generate-audio-asset", { ...input, approvalMode: auto ? "auto" : "manual", expectedUpdatedAt: "first" }]]);
+    expect(studio.render().runs[0]).toMatchObject({ title: "Storm", task: "sound", status: "done", proposalIds: ["prop_1"] });
+    expect(studio.approveAndApply).not.toHaveBeenCalled();
+    expect(studio.announce).toHaveBeenLastCalledWith(auto ? "Sound saved. Add it from Soundboard → Tracks." : "The sound is ready to review");
+  });
+
+  it("does not generate another sound if the result refresh fails", async () => {
+    const studio = table();
+    studio.post.mockResolvedValueOnce({ proposalId: "prop_1", proposalStatus: "pending" });
+    studio.reload.mockRejectedValueOnce(new Error("Offline"));
+    await studio.render().generateSound({ prompt: "Metal strike", kind: "sfx", renderer: "codex-sound", durationSeconds: 2 });
+    expect(studio.render().runs[0]).toMatchObject({ status: "failed", soundRenderer: "codex-sound" });
+    studio.render().retry(studio.render().runs[0]!.id);
+    await vi.waitFor(() => expect(studio.render().runs[0]!.status).toBe("done"));
+    expect(studio.post).toHaveBeenCalledOnce();
+    expect(studio.reload).toHaveBeenCalledTimes(2);
+  });
+
   it("shows each step, then the finished encounter with its map in the same draft", async () => {
     const studio = table();
     let finishMap!: (value: unknown) => void;
@@ -345,12 +369,50 @@ describe("AI Studio jobs", () => {
 
 describe("AI Studio results", () => {
   const show = (studio: Partial<AiStudio>, props: Partial<AiStudioCreateProps> = {}) => renderToStaticMarkup(<AiStudioCreate
-    studio={{ runs: [], draft: { task: "encounter", encounter: "A bridge", difficulty: "standard", withParty: true, withMap: true, withArt: true, map: "", token: "", memory: "" }, ...studio } as AiStudio}
-    ready autoApprove={false} tokens={[]} tokensWithoutArt={[]} selectToken={() => {}} party={[]} can={{ encounter: true, map: true, token: true, recap: true, memory: true }}
+    studio={{ runs: [], draft: { task: "encounter", encounter: "A bridge", difficulty: "standard", withParty: true, withMap: true, withArt: true, map: "", token: "", sound: "", soundName: "", soundKind: "sfx", soundSeconds: "3", soundRenderer: "synth", memory: "" }, ...studio } as AiStudio}
+    ready autoApprove={false} tokens={[]} tokensWithoutArt={[]} selectToken={() => {}} party={[]} can={{ encounter: true, map: true, token: true, sound: true, recap: true, memory: true }}
+    playback={{ files: true, muted: false, masterVolume: .8 }}
     proposals={[]} memory={[]} canApply canRevert approveAndApply={() => {}} rejectProposal={() => {}} revertProposal={async () => {}} approveMemory={() => {}} openScene={() => {}} {...props} />);
   const run = { id: "run", autoApprove: false, task: "encounter" as const, title: "Bridge toll", startedAt: 0, finishedAt: 61_000, status: "done" as const, steps: [{ id: "map", label: "Painting the map", state: "done" as const }], proposalIds: ["prop_1"], memoryIds: [],
     encounter: { name: "Bridge toll", summary: "A troll wants gold.", sceneId: "scn_new", sceneName: "Old bridge", monsters: [{ name: "Troll", count: 2 }], objectives: [], difficulty: "hard" } };
-  const button = (html: string, name: string) => new RegExp(`<button[^>]*?( disabled="")?[^>]*>(?:<svg.*?</svg>)? ?${name}</button>`).exec(html);
+  const button = (html: string, name: string) => new RegExp(`<button[^>]*?( disabled="")?[^>]*>(?:<svg(?:(?!</svg>).)*</svg>)? ?${name}</button>`).exec(html);
+
+  it("only offers a configured Sound tool and disables an unavailable selection", () => {
+    const sound = { ...table().render().draft, task: "sound" as const, sound: "A bell" };
+    expect(show({ draft: sound })).not.toContain("Codex Sound tool");
+    expect(show({ draft: sound }, { codexSound: true })).toContain("Codex Sound tool");
+    expect(button(show({ draft: { ...sound, soundRenderer: "codex-sound" } }), "Generate Sound")![0]).toContain("disabled");
+    expect(button(show({ draft: { ...sound, soundSeconds: "31" } }), "Generate Sound")![0]).toContain("disabled");
+    expect(button(show({ draft: sound }), "Generate Sound")![0]).not.toContain("disabled");
+  });
+
+  it.each([["failed", "Try again"], ["waiting", "Continue"]] as const)("checks today's permissions and the original sound source for a %s job", (status, label) => {
+    const sound = { ...run, task: "sound" as const, status, soundRenderer: "codex-sound" as const, encounter: undefined, proposalIds: [] };
+    const retry = (props: Partial<AiStudioCreateProps>) => button(show({ runs: [sound] }, { codexSound: true, ...props }), label)![0];
+    expect(retry({})).not.toContain("disabled");
+    expect(retry({ ready: false })).toContain("disabled");
+    expect(retry({ can: { encounter: true, map: true, token: true, sound: false, recap: true, memory: true } })).toContain("disabled");
+    expect(retry({ codexSound: false })).toContain("disabled");
+    expect(button(show({ runs: [{ ...sound, soundRenderer: "synth" }] }), label)![0]).not.toContain("disabled");
+    expect(button(show({ runs: [{ ...sound, id: "other", status: "running" }, sound] }, { codexSound: true }), label)![0]).toContain("disabled");
+  });
+
+  it("keeps manual approval available with disabled files, muted playback or zero volume", () => {
+    const result = proposal();
+    result.changesJson = [{ entity: "asset", action: "create", data: {
+      id: "asset_bell", campaignId, name: "Bell", mimeType: "audio/wav", sizeBytes: 28900, url: "/api/v1/assets/asset_bell/blob"
+    } }] as Proposal["changesJson"];
+    const runs = [{ ...run, task: "sound" as const, encounter: undefined }];
+    const active = { files: true, muted: false, masterVolume: .8 };
+    for (const update of [{ files: false }, { muted: true }, { masterVolume: 0 }]) {
+      const html = show({ runs }, { proposals: [result], playback: { ...active, ...update } });
+      expect(html).toContain(update.files === false ? "Enable audio files" : "Audio muted on this device");
+      expect(html).not.toMatch(/<audio|Preparing preview|Load audio preview/);
+      expect(button(html, "Save to library")![0]).not.toContain("disabled");
+      expect(button(html, "Discard")![0]).not.toContain("disabled");
+    }
+    expect(show({ runs }, { proposals: [result] })).toContain("Preparing preview");
+  });
 
   it("offers the next decision beside the result", () => {
     const review = show({ runs: [run] }, { proposals: [proposal()] });
@@ -373,7 +435,7 @@ describe("AI Studio results", () => {
   it("only starts work that is set up, allowed and not already running", () => {
     expect(button(show({}), "Draft Encounter")![1]).toBeUndefined();
     expect(button(show({}, { ready: false }), "Draft Encounter")![0]).toContain("disabled");
-    expect(button(show({}, { can: { encounter: false, map: true, token: true, recap: true, memory: true } }), "Draft Encounter")![0]).toContain("disabled");
+    expect(button(show({}, { can: { encounter: false, map: true, token: true, sound: true, recap: true, memory: true } }), "Draft Encounter")![0]).toContain("disabled");
     expect(button(show({ runs: [{ ...run, status: "running" }] }), "Working…")![0]).toContain("disabled");
   });
 

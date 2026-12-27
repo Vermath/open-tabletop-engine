@@ -184,6 +184,7 @@ function aiAgentToolProgressLabel(toolName: string): string {
     look_at_scene: "Looking over the map",
     place_tokens: "Moving tokens to safe ground",
     run_combat: "Running the fight",
+    generate_audio_asset: "Generating sound",
     generate_map_asset: "Generating map art",
     generate_token_asset: "Generating token art",
     modify_asset_image: "Editing image asset",

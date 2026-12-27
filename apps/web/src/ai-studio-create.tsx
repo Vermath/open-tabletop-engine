@@ -1,5 +1,5 @@
 import type { Actor, Token } from "@open-tabletop/core";
-import { Image as ImageIcon, Map as MapIcon, NotebookPen, ScrollText, Sparkles, Swords } from "lucide-react";
+import { AudioLines, Image as ImageIcon, Map as MapIcon, NotebookPen, ScrollText, Sparkles, Swords } from "lucide-react";
 import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import { AiStudioRuns, type AiStudioRunActions } from "./ai-studio-runs.js";
 import { t } from "./i18n.js";
@@ -8,6 +8,7 @@ import type { AiEncounterDifficulty, AiStudio, AiStudioTask } from "./use-ai-stu
 export interface AiStudioCreateProps extends AiStudioRunActions {
   studio: AiStudio;
   autoApprove: boolean;
+  codexSound?: boolean;
   /** False until AI is set up, on, and allowed for this campaign. */
   ready: boolean;
   scene?: { id: string; name: string };
@@ -49,6 +50,7 @@ export function AiStudioCreate(props: AiStudioCreateProps) {
     { id: "encounter", label: t("Encounter"), detail: t("A scene, a map and painted enemies, ready to run"), icon: <Swords size={18} /> },
     { id: "map", label: t("Battle map"), detail: scene ? t("Paint a map for {0}", scene.name) : t("Open a scene first"), icon: <MapIcon size={18} /> },
     { id: "token", label: t("Token art"), detail: t("Portraits for the tokens on this scene"), icon: <ImageIcon size={18} /> },
+    { id: "sound", label: t("Sound"), detail: t("Effects and looping ambience"), icon: <AudioLines size={18} /> },
     { id: "recap", label: t("Session recap"), detail: t("Write up what happened"), icon: <ScrollText size={18} /> },
     { id: "memory", label: t("Campaign memory"), detail: t("Save facts AI should remember"), icon: <NotebookPen size={18} /> },
   ];
@@ -58,9 +60,13 @@ export function AiStudioCreate(props: AiStudioCreateProps) {
   const automatic = props.autoApprove && props.canApply;
   const outcome = !props.canApply ? t("Someone who may apply AI changes has to approve this.")
     : !automatic ? t("You check the result before anything changes.")
+    : draft.task === "sound" ? t("Saved automatically. Add the sound to Tracks when you’re ready.")
     : draft.task === "memory" ? t("Facts are saved automatically. You can manage them in Memory.")
     : draft.task === "encounter" || draft.task === "recap" ? t("Changes apply automatically. You can manage saved facts separately in Memory.")
     : props.canRevert ? t("The result goes straight onto your table. You can undo it.") : t("The result goes straight onto your table.");
+  const soundUnavailable = (renderer: typeof draft.soundRenderer | undefined) =>
+    blocked("sound") || (renderer === "codex-sound" && !props.codexSound);
+  const soundDisabled = soundUnavailable(draft.soundRenderer) || !draft.sound.trim() || !(Number(draft.soundSeconds) >= 0.5 && Number(draft.soundSeconds) <= 30);
   const selectedToken = props.selectedToken;
   const tokenArt = (tokens: Token[]) => void studio.paintTokens({ prompt: draft.token.trim(), sceneName: scene?.name, tokens });
 
@@ -121,6 +127,45 @@ export function AiStudioCreate(props: AiStudioCreateProps) {
             </Submit>
           </form>
         )}
+        {draft.task === "sound" && (
+          <form className="ai-task-form" aria-label={t("Sound")} onSubmit={(event) => {
+            event.preventDefault();
+            if (!soundDisabled) void studio.generateSound({
+              prompt: draft.sound.trim(), name: draft.soundName.trim() || undefined,
+              kind: draft.soundKind, renderer: draft.soundRenderer, durationSeconds: Number(draft.soundSeconds),
+            });
+          }}>
+            <h2>{t("What should the party hear?")}</h2>
+            <fieldset className="ai-choice">
+              <legend>{t("Sound type")}</legend>
+              <label><input type="radio" name="ai-sound" checked={draft.soundKind === "sfx"} onChange={() => editDraft({ soundKind: "sfx", soundSeconds: "3" })} />{t("Sound effect")}</label>
+              <label><input type="radio" name="ai-sound" checked={draft.soundKind === "ambient"} onChange={() => editDraft({ soundKind: "ambient", soundSeconds: "12" })} />{t("Ambient loop")}</label>
+            </fieldset>
+            <textarea aria-label={t("Sound description")} rows={3} maxLength={1000} required value={draft.sound}
+              placeholder={draft.soundKind === "ambient" ? t("Wind through pine trees with a stream in the distance") : t("A small bronze alarm bell rings once, then slowly fades")}
+              onChange={(event) => editDraft({ sound: event.target.value })} />
+            <div className="ai-sound-fields">
+              <label className="ai-field">{t("Sound name")}
+                <input type="text" maxLength={120} value={draft.soundName} placeholder={t("Optional")} onChange={(event) => editDraft({ soundName: event.target.value })} />
+              </label>
+              <label className="ai-field">{t("Duration (seconds)")}
+                <input type="number" min="0.5" max="30" step="0.1" required value={draft.soundSeconds} onChange={(event) => editDraft({ soundSeconds: event.target.value })} />
+              </label>
+            </div>
+            {(props.codexSound || draft.soundRenderer === "codex-sound") && (
+              <label className="ai-field">{t("Sound source")}
+                <select value={draft.soundRenderer} onChange={(event) => editDraft({ soundRenderer: event.target.value === "codex-sound" ? "codex-sound" : "synth" })}>
+                  <option value="synth">{t("AI design · local WAV")}</option>
+                  <option value="codex-sound" disabled={!props.codexSound}>{t("Codex Sound tool")}</option>
+                </select>
+              </label>
+            )}
+            <p className="ai-form-note">{draft.soundRenderer === "synth"
+              ? t("Your selected model designs the sound. The host renders a WAV you can preview privately.")
+              : t("Your description goes to the host’s configured Codex Sound tool. Usage limits may apply.")}</p>
+            <Submit text={label("sound", t("Generate Sound"))} disabled={soundDisabled} note={outcome} />
+          </form>
+        )}
         {draft.task === "recap" && (
           <form className="ai-task-form" aria-label={t("Session recap")} onSubmit={(event) => { event.preventDefault(); void studio.recapSession(draft.recapTarget?.id); }}>
             <h2>{draft.recapTarget ? t("Recap {0}", draft.recapTarget.title) : t("Write up the last session")}</h2>
@@ -136,7 +181,7 @@ export function AiStudioCreate(props: AiStudioCreateProps) {
             <Submit text={label("memory", t("Extract Memory"))} disabled={blocked("memory")} note={outcome} />
           </form>
         )}
-        <AiStudioRuns {...props} />
+        <AiStudioRuns {...props} soundUnavailable={soundUnavailable} />
       </div>
     </div>
   );

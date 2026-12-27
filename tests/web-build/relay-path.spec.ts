@@ -1,6 +1,7 @@
 import { createServer, request as upstreamRequest, type IncomingMessage } from "node:http";
 import type { Socket } from "node:net";
 import { expect, test } from "@playwright/test";
+import { observePlayback, playback } from "../e2e/audio-fixture.js";
 import { isRelayAppShell, mountedAppShell, mountedRequestHeaders, mountedResponseHeaders, verifiedRelayMount } from "../../apps/desktop/src/relay-mount.js";
 
 const publications = ["tbl_synthetic_public_table_A", "tbl_synthetic_public_table_B"] as const;
@@ -91,6 +92,7 @@ test("published desktop links keep login, navigation, media and realtime on thei
   try {
     const [first, second] = publications.map((slug) => tables.origin + "/t/" + slug);
     const page = await context.newPage();
+    await observePlayback(page);
     const outside: string[] = [];
     page.on("request", (request) => {
       const url = new URL(request.url());
@@ -118,6 +120,15 @@ test("published desktop links keep login, navigation, media and realtime on thei
     await expect(page.locator(".scene-board")).toBeVisible();
     await page.getByRole("button", { name: "Copy scene link" }).click();
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(first + "/#/c/camp_demo/live/scn_vault_entry");
+    const panel = page.getByRole("complementary", { name: "Soundboard" });
+    await page.getByRole("button", { name: "Soundboard", exact: true }).click();
+    await panel.locator(".audio-heroes summary").click();
+    const line = page.waitForResponse(first + "/assets/ember-vault/valen-tripwire.mp3");
+    await panel.getByRole("button", { name: "Preview privately" }).click();
+    const recording = await line;
+    expect(recording.ok()).toBe(true);
+    expect(recording.headers()["content-type"]).toBe("audio/mpeg");
+    await expect.poll(async () => (await playback(page)).effects).toBe(1);
     await page.goto(second + "/");
     await expect(page.getByRole("heading", { name: "Sign In" })).toBeVisible();
     expect(await page.evaluate(() => localStorage.getItem("otte:sessionTransport"))).toBeNull();

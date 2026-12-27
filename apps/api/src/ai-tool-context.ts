@@ -12,12 +12,13 @@ import {
   dnd5eSrdCommitInputMessage, dnd5eSrdResolutionWithConcentrationCleanups, systemRollTargetActorIds,
 } from "./actor-action-resolution.js";
 import { calculationOverrideContextForActor, systemActionOptions, systemQuickRollsForStore } from "./actor-runtime.js";
+import { type AudioToolContext, generateAudioAsset } from "./ai-audio.js";
 import { aiModelForCampaign, type ImageAssetGenerator, rasterMimeTypeForGeneratedImage } from "./ai-providers.js";
 import { normalizeActionLookup, resolveSystemActionRoll } from "./ai-tool-outputs.js";
 import { missingPermissionToolOutput, toolError, type ToolErrorOutput } from "./ai-tool-results.js";
 import { deepFreeze } from "./app-values.js";
 import { checksumForBuffer } from "./archive-operations.js";
-import { assetQuotaExceeded, defaultAssetLifecycle } from "./asset-operations.js";
+import { type AssetSecurityScanOptions, assetQuotaExceeded, defaultAssetLifecycle } from "./asset-operations.js";
 import { adoptAiGeneratedAssets, normalizeGeneratedAssetName, registerAiGeneratedAssetForRollback } from "./asset-records.js";
 import type { AssetStorage } from "./asset-storage.js";
 import { actorItems, canReadActorPrivateData, canUpdateActorForUser } from "./campaign-record-access.js";
@@ -43,7 +44,7 @@ import { appendServerAuditLog } from "./server-audit.js";
 import type { StateStore } from "./store.js";
 import { systemActionFormula, systemQuickRolls, useSystemAction } from "./system-catalog.js";
 
-type OpenTabletopAiToolContext = AiToolContext & {
+type OpenTabletopAiToolContext = AiToolContext & AudioToolContext & {
   sourceImageDataUrlForAsset?(asset: MapAsset): Promise<string | undefined>;
   assetBytes?(asset: MapAsset): Promise<Buffer | undefined>;
   readMap?(scene: Scene, asset: MapAsset): Promise<MapReading | undefined>;
@@ -53,6 +54,7 @@ type OpenTabletopAiToolContext = AiToolContext & {
 export interface AiToolRuntime {
   imageAssetGenerator: ImageAssetGenerator;
   assetStorage: AssetStorage;
+  assetScannerTransport?: AssetSecurityScanOptions["externalTransport"];
   maxAssetBytes: number;
   requestBoardCapture?: (input: BoardCaptureRequest) => Promise<AiBoardCaptureResult>;
   broadcast?: (event: EngineEvent) => void;
@@ -141,6 +143,14 @@ export function createAiToolContext(
     const created = await runMutation(() => {
       const currentPermissions = refreshMutationPermissions(context);
       if (!currentPermissions.includes("ai.proposeChanges")) throw new Error("Missing permission: ai.proposeChanges");
+      // Another upload or policy change may have arrived while the sound was rendering.
+      for (const change of changes) {
+        if (change.entity !== "asset" || change.action !== "create" || change.data.mimeType !== "audio/wav") continue;
+        signal?.throwIfAborted();
+        if (!currentPermissions.includes("ai.use")) throw new Error("Missing permission: ai.use");
+        const quota = assetQuotaExceeded(store, campaignId, Number(change.data.sizeBytes));
+        if (quota) throw new Error(quota.message);
+      }
       const normalizedChanges = normalizeProposalChanges(changes, campaignId, userId, store.state);
       const missingPermission = missingProposalChangePermission(normalizedChanges, currentPermissions);
       if (missingPermission) throw new Error(`Missing permission: ${missingPermission}`);
@@ -271,6 +281,7 @@ export function createAiToolContext(
         return memory.id;
       });
     },
+    generateAudioAsset: (input) => generateAudioAsset(store, runtime, context, input),
     generateImageAsset: async ({ kind, prompt, name, folder, tags, size, quality, outputFormat, sourceImageUrl, sourceImageMimeType }) => {
       const sourcePrompt = prompt.trim();
       if (!sourcePrompt) return { error: "invalid_tool_input", message: "Prompt is required." };

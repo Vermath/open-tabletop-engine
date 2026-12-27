@@ -59,6 +59,8 @@ pnpm docs:site:check
 ## Client UX
 
 - [Try the Ember Vault with two seats](docs/dogfood/ember-vault-tour.md) walks a GM and player through a private clue, an inline roll, a hidden card and a watch alarm.
+- [Give Mira and Valen a voice](docs/dogfood/soundboard.md#give-the-ember-vault-heroes-a-voice). Listen privately or play a line for the table. The soundboard also controls the effects you hear when a spell lands or a die rolls.
+- [Create a sound effect or ambient loop](docs/ai/overview.md#sound-effects-and-ambience) in **AI Studio → Create → Sound**. Try a bronze alarm bell with a long, ringing tail. Save it to the campaign library and add it to a scene cue.
 - [What stays on this device](docs/api/device-storage.md) explains private notes, autosaved drafts, offline play, shared records and backups.
 - Two crafted themes: Midnight (default) and Ember, toggled from the rail and persisted per browser.
 - Command palette: press `Ctrl+K` (or `Cmd+K`) to jump to scenes, switch workspaces or campaigns, toggle the AI Agent, and roll dice formulas such as `2d6+3` directly from the search box.
@@ -113,9 +115,13 @@ OpenTabletop can be packaged as an Electron desktop app for Windows and macOS. T
 
 Desktop defaults are local-first: `OTTE_ASSET_STORAGE=local`, `OTTE_AI_PROVIDER=disabled`, `OTTE_DEMO_SEED=false`, and `NODE_ENV=production`.
 
+To use a ChatGPT subscription for AI Studio or the Agent, [connect a local Codex session](docs/deployment/desktop-hosting.md#use-a-local-codex-subscription). The desktop host requires explicit opt-in.
+
 Remote friends can join through the managed relay without opening ports or paying for full campaign hosting. The host keeps an outbound WebSocket tunnel open to the relay, and players use invite links such as `https://share.open-tabletop.org/t/{slug}/join?invite=oti_...`. The relay intentionally stores table metadata only, not campaign state or asset bytes.
 
-Desktop sharing is exposed in the web client only when `window.otteDesktop` exists. The panel can show local server status, start or stop internet sharing, copy the invite link, open the data folder, and export diagnostics.
+For a temporary public address, open **Desktop host → Share via → Cloudflare Tunnel**. Install the connector once and choose **Share** when you’re ready. Each new tunnel has a different address, so players should export their private notes before you stop sharing. [Compare sharing options and invite a player](docs/deployment/desktop-hosting.md#share-a-game-from-the-desktop).
+
+The **Desktop host** panel appears only in the desktop app. It also shows local server status and lets you open the data folder or export diagnostics.
 
 ## Desktop Releases
 
