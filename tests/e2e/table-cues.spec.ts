@@ -2,20 +2,19 @@ import { randomUUID } from "node:crypto";
 import { expect, type Page } from "@playwright/test";
 import type { Scene, Token } from "../../packages/core/src/types.js";
 import { openTable, placeSceneToken, test } from "./active-scene-fixture.js";
+import { observeInterfaceAudio } from "./interface-audio.js";
 import { tableApi } from "./table-seats.js";
 
-/** Remember each mark the map drew and each sound that started. */
+/** Remember each mark even if the animation ends between checks. */
 async function record(page: Page) {
   await page.addInitScript(() => {
-    const seen = { marks: [] as string[], sounds: 0 };
+    const seen = { marks: [] as string[] };
     Object.assign(window, { otteCues: seen });
-    const start = OscillatorNode.prototype.start;
-    OscillatorNode.prototype.start = function (when) { seen.sounds++; start.call(this, when); };
     new MutationObserver((rows) => {
       for (const { target } of rows) if (target instanceof HTMLElement && target.dataset.cast) seen.marks.push(target.dataset.cast);
     }).observe(document, { subtree: true, attributes: true, attributeFilter: ["data-cast"] });
   });
-  return () => page.evaluate(() => (window as unknown as { otteCues: { marks: string[]; sounds: number } }).otteCues);
+  return () => page.evaluate(() => (window as unknown as { otteCues: { marks: string[] } }).otteCues);
 }
 
 test("steps, doors and conditions show on the map and make a sound", async ({ page, activeTestScene }, info) => {
@@ -32,6 +31,7 @@ test("steps, doors and conditions show on the map and make a sound", async ({ pa
   await change(url, { walls: [door] });
   const scout = await placeSceneToken(page.request, activeTestScene.id, { name: "Scout", x: 200, y: 250, disposition: "friendly" });
   const cues = await record(page);
+  const audio = await observeInterfaceAudio(page);
   const map = await openTable(page, activeTestScene.name);
   const piece = map.locator(`button[data-token-id="${scout.id}"]`);
   await expect(piece).toBeVisible();
@@ -45,22 +45,33 @@ test("steps, doors and conditions show on the map and make a sound", async ({ pa
   };
 
   await piece.focus();
-  const quiet = (await cues()).sounds;
+  await expect.poll(audio).toMatchObject({ ready: true });
+  const quiet = await audio();
   await piece.press("ArrowRight");
   await expect.poll(async () => (await cues()).marks).toContain("steps");
-  await expect.poll(async () => (await cues()).sounds).toBeGreaterThan(quiet);
+  await expect.poll(audio).toMatchObject({ samples: quiet.samples + 2 });
   await shot("steps");
 
   await change(url, { walls: [{ ...door, open: true }] });
   await expect.poll(async () => (await cues()).marks).toContain("open");
+  await expect.poll(audio).toMatchObject({ samples: quiet.samples + 3 });
   await shot("door");
 
+  const beforeCondition = await audio();
   await change(tableApi + "/tokens/" + scout.id, { conditions: [{ id: "poisoned", label: "Poisoned" }] });
   await expect.poll(async () => (await cues()).marks).toContain("afflict");
+  await expect.poll(audio).toMatchObject({ notes: beforeCondition.notes + 2 });
   await shot("condition");
 
+  // A failed download must still give the next step its synthesized cues.
+  await page.route(/table-effects[^/]*\.mp3/, route =>
+    route.request().resourceType() === "fetch" ? route.abort() : route.continue());
   await page.reload();
   await expect(piece).toBeVisible();
   await page.waitForTimeout(800);
   expect((await cues()).marks).toEqual([]);
+  const fallback = await audio();
+  await piece.press("ArrowLeft");
+  await expect.poll(async () => (await cues()).marks).toContain("steps");
+  await expect.poll(audio).toEqual({ ready: false, samples: 0, notes: fallback.notes + 2 });
 });

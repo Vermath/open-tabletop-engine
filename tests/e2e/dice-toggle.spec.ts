@@ -1,5 +1,6 @@
 import { expectEmberTable, prepareTableSeat } from "./table-seats.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
+import { observeInterfaceAudio } from "./interface-audio.js";
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import type { User } from "../../packages/core/src/types.js";
@@ -360,26 +361,8 @@ test("the table decodes a single effects file after a gesture and falls back whe
     const activation = { hasBeenActive: false };
     Object.defineProperty(navigator, "userActivation", { value: activation, configurable: true });
     window.addEventListener("pointerup", () => { activation.hasBeenActive = true; }, { once: true, capture: true });
-    const events = { notes: 0, samples: 0, ready: false };
-    Object.assign(window, { otteSounds: events });
-    const decode = OfflineAudioContext.prototype.decodeAudioData;
-    OfflineAudioContext.prototype.decodeAudioData = async function (...args) {
-      const result = await decode.apply(this, args);
-      if (result.duration > 16 && result.duration < 17) events.ready = true;
-      return result;
-    };
-    const start = AudioBufferSourceNode.prototype.start;
-    AudioBufferSourceNode.prototype.start = function (...args) {
-      if (this.buffer && this.buffer.duration > 16 && this.buffer.duration < 17) events.samples++;
-      start.apply(this, args);
-    };
-    const oscillator = AudioContext.prototype.createOscillator;
-    AudioContext.prototype.createOscillator = function () {
-      events.notes++;
-      return oscillator.call(this);
-    };
   });
-  const observed = () => page.evaluate(() => Reflect.get(window, "otteSounds") as { ready: boolean; notes: number; samples: number });
+  const observed = await observeInterfaceAudio(page);
   await page.emulateMedia({ reducedMotion: "reduce" });
   await prepareTableSeat(page, "gm");
   await page.goto("/");
