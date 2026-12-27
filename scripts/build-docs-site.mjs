@@ -15,6 +15,8 @@ import { releaseEvidenceGates } from "./v1-release-gates.mjs";
 
 const root = process.cwd();
 const outputDir = join(root, "dist", "docs-site");
+const repository =
+  process.env.GITHUB_REPOSITORY || "Vermath/open-tabletop-engine";
 // Only these public example files can be downloaded from the adventure guide.
 // Other campaign exports can contain private table data.
 const adventureFiles = new Set([
@@ -184,6 +186,26 @@ function htmlOutputPath(relativePath) {
   return join(outputDir, normalized);
 }
 
+// Reports cite both checked-in source files and machine-local captures.
+// Neither belongs in the downloadable Pages assets.
+function reportReference(source, href) {
+  if (!href || /^(?:[a-z][\w+.-]*:|[/#?\\])/i.test(href)) return;
+  const [path, hash] = href.split("#");
+  const file = join(dirname(source), path).replaceAll("\\", "/");
+  if (file.startsWith("output/")) return { file, local: true };
+  if (
+    /^(?:apps|artifacts|packages|tests|docs\/verification)\/.+\.(?:ts|json|png)$/.test(
+      file,
+    )
+  ) {
+    const encoded = file.split("/").map(encodeURIComponent).join("/");
+    return {
+      file,
+      url: `https://github.com/${repository}/blob/main/${encoded}${hash ? "#" + hash : ""}`,
+    };
+  }
+}
+
 function findBrokenMarkdownLinks(file) {
   const markdown = readFileSync(file, "utf8").replace(/```[\s\S]*?```/g, "");
   const sourceRelative = relative(root, file).replaceAll("\\", "/");
@@ -191,6 +213,18 @@ function findBrokenMarkdownLinks(file) {
   for (const match of markdown.matchAll(/\[([^\]]+)\]\(([^)]+)\)/g)) {
     const href = match[2].trim();
     if (!href || /^[a-z]+:/i.test(href)) continue;
+    const reference = reportReference(sourceRelative, href);
+    if (reference) {
+      if (
+        !reference.local &&
+        !lstatSync(join(root, reference.file), {
+          throwIfNoEntry: false,
+        })?.isFile()
+      ) {
+        broken.push(`${sourceRelative} -> ${href}`);
+      }
+      continue;
+    }
     const [path, hash] = href.split("#");
     if (path && !path.endsWith(".md")) continue;
     const target = path ? join(dirname(file), path) : file;
@@ -496,6 +530,12 @@ function inline(value, relativePath) {
       code ? `<code>${code}</code>` : `<strong>${strong}</strong>`,
     )
     .replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_match, text, href) => {
+      const reference = reportReference(relativePath, href.trim());
+      if (reference?.local) {
+        return `${text} <small>(local file <code>${escapeHtml(reference.file)}</code>)</small>`;
+      }
+      if (reference?.url)
+        return `<a href="${escapeAttribute(reference.url)}">${text}</a>`;
       if (
         relativePath.replaceAll("\\", "/") === "docs/demo/low-water.md" &&
         adventureFiles.has(href)

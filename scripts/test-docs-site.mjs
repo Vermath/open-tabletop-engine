@@ -31,6 +31,7 @@ runCopiesOnlyLinkedAdventureDownloads();
 runFailsWhenRequiredReleasePageLeaksLocalPath();
 runFailsWhenPublicDocsLinkIsBroken();
 runChecksHeadingLinks();
+runChecksReportReferences();
 runFailsWhenPublicDocsLinkTargetsExcludedSource();
 runNeutralizesUnsafeLinkProtocols();
 runFailsWhenReleaseGateCommandsAreMissing();
@@ -196,6 +197,70 @@ function runFailsWhenPublicDocsLinkIsBroken() {
     assert(
       result.stderr.includes("docs/site/index.md -> ../missing-page.md"),
       "docs check should name the broken source and target",
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+function runChecksReportReferences() {
+  const root = fixtureRoot();
+  try {
+    writeRequiredDocs(root);
+    const directory = join(root, "docs", "verification");
+    const report = join(directory, "proof.md");
+    const source = join(root, "tests", "example.ts");
+    mkdirSync(dirname(source), { recursive: true });
+    mkdirSync(join(root, "output"));
+    writeFileSync(source, "example");
+    writeFileSync(join(directory, "summary.json"), "{}");
+    writeFileSync(join(root, "output", "private.json"), "private data");
+    writeFileSync(
+      report,
+      [
+        "# Report",
+        "[Source](../../tests/example.ts#L2)",
+        "[Summary](summary.json)",
+        "[Trace](../../output/private.json)",
+        "[Other](https://example.org/output/external.json)",
+      ].join("\n"),
+    );
+    const res = runBuilder(root);
+    assert(res.status === 0, res.stderr);
+    const site = join(root, "dist", "docs-site");
+    const html = readFileSync(
+      join(site, "docs", "verification", "proof.html"),
+      "utf8",
+    );
+    assert(html.includes('/blob/main/tests/example.ts#L2"'), "source link");
+    assert(
+      html.includes('/blob/main/docs/verification/summary.json"'),
+      "evidence link",
+    );
+    assert(
+      html.includes('href="https://example.org/output/external.json"'),
+      "external link",
+    );
+    assert(
+      html.includes("local file <code>output/private.json</code>"),
+      "local evidence label",
+    );
+    assert(
+      !html.includes("private data") && !html.includes('href="../../output/'),
+      "local contents stay private",
+    );
+    for (const file of [
+      "tests/example.ts",
+      "docs/verification/summary.json",
+      "output/private.json",
+    ]) {
+      assert(!existsSync(join(site, file)), "unexpected copy of " + file);
+    }
+    writeFileSync(report, "[Broken](missing.json)");
+    const broken = runBuilder(root);
+    assert(
+      broken.status === 1 && broken.stderr.includes("proof.md -> missing.json"),
+      "missing report file",
     );
   } finally {
     rmSync(root, { recursive: true, force: true });
