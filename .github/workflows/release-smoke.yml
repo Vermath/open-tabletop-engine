@@ -121,12 +121,6 @@ jobs:
         if: matrix.stage == 'desktop'
         run: xvfb-run -a -s "-screen 0 1536x1080x24" pnpm e2e:desktop
 
-      # Temporary live verification for the requested draft. Remove before review.
-      - name: Check a disposable Cloudflare game from Chromium
-        if: matrix.stage == 'desktop' && github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'codex/astra-sound-desktop-hosting'
-        timeout-minutes: 8
-        run: xvfb-run -a -s "-screen 0 1536x1080x24" node --import tsx tests/e2e/live-cloudflare.ts
-
       - name: Package the desktop app
         if: matrix.stage == 'desktop'
         run: pnpm --filter @open-tabletop/desktop dist --linux dir --publish never
