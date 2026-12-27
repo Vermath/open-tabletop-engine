@@ -31,6 +31,7 @@ async function loginSeededDemo(page: Page, email = "gm@example.test", sync = fal
     localStorage.setItem("otte:sessionTransport", "cookie");
   }, { apiBaseUrl, email, sync });
   await page.goto("/");
+  await expectEmberTable(page);
 }
 
 function isProfilePreferenceUpdate(response: { request(): { method(): string }; url(): string }) {
@@ -54,7 +55,6 @@ test("demo GM can turn 3D dice off for text-only rolling", async ({ page }) => {
     localStorage.setItem("otte:dice3d", "on");
   });
   await loginSeededDemo(page);
-  await expectEmberTable(page);
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
 
   await openInspectorPanel(page, "Chat");
@@ -86,7 +86,6 @@ test("3D dice preloads the physics stage when enabled", async ({ page }) => {
     localStorage.setItem("otte:dice3d", "on");
   });
   await loginSeededDemo(page);
-  await expectEmberTable(page);
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
 
   await openInspectorPanel(page, "Chat");
@@ -136,7 +135,6 @@ test("the layered dice cast reveals one result without progress or fallback toas
     } as typeof getContext;
   });
   await loginSeededDemo(page);
-  await expectEmberTable(page);
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
 
   await openInspectorPanel(page, "Chat");
@@ -208,6 +206,7 @@ test("leaving a campaign during a cast releases its concealed chat result", asyn
       if (!response.ok) throw new Error(await response.text());
     }, { apiBaseUrl, campaignName });
     await page.reload();
+    await expectEmberTable(page);
     await openInspectorPanel(page, "Chat");
     await ensure3dDiceEnabled(page);
     await page.getByRole("textbox", { name: "Dice formula" }).fill("1d4+61");
