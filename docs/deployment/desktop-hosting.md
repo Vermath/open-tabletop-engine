@@ -77,6 +77,8 @@ In **AI Studio**, choose an Astra version listed under **AI model** or keep the 
 
 To check the connection, request a short effect such as a bronze bell, then preview it privately. A cached model list and a positive login status can outlast a session. If OpenAI rejects the session, sign in again with `codex login` on the host, restart the listener and try the effect again.
 
+From a source checkout, run `pnpm e2e:codex:live` with the listener running. This opt-in check verifies ChatGPT authentication on the generation connection and makes one real request using the first available Astra model or the account default. Set `OTTE_CODEX_MODEL` to test a specific listed model. The check sends a fixed bell description, checks the resulting two-second WAV in memory and leaves campaigns untouched. It uses the host's subscription allowance and refuses API-key sessions.
+
 Desktop never starts Codex automatically. It accepts only `ws://127.0.0.1:PORT`, `ws://localhost:PORT` (mapped to IPv4 loopback) or `ws://[::1]:PORT`. The default is port 4500 on IPv4. Invalid or remote addresses leave AI off. Never share the Codex listener through a tunnel. To return to local play without AI, quit the app, stop the listener with **Ctrl+C**, then reopen OpenTabletop normally from the desktop.
 
 ### Share a game from the desktop

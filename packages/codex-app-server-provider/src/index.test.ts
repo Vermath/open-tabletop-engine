@@ -870,12 +870,25 @@ describe("CodexAppServerWebSocketTransport", () => {
     }).rejects.toThrow(/Failed to start Codex app-server.*ENOENT/);
   });
 
+  it.each([{ account: null }, { account: { type: "apiKey" } }, { authMode: "chatgpt" }])(
+    "rejects an unconfirmed subscription before opening a thread (%j)", async (account) => {
+      let socket: FakeCodexSocket;
+      const transport = new CodexAppServerWebSocketTransport({
+        url: "ws://codex.test", requireChatGpt: true, requestTimeoutMs: 1000,
+        webSocketFactory: () => socket = new FakeCodexSocket({ account })
+      });
+      await expect(transport.request("turn/start", { ...baseRequest, providerLoginAllowed: true })).rejects.toThrow("Sign in to Codex with ChatGPT");
+      expect(socket!.sent.map(r => r.method)).toEqual(["initialize", "initialized", "account/read"]);
+    }
+  );
+
   it("isolates the subscription model's sound design from campaign, plugin and shell tools", async () => {
     let socket: FakeCodexSocket;
     const provider = new CodexAppServerProvider({
       transport: new CodexAppServerWebSocketTransport({
         url: "ws://codex.test", requestTimeoutMs: 1000, turnTimeoutMs: 1000,
-        webSocketFactory: () => socket = new FakeCodexSocket()
+        requireChatGpt: true,
+        webSocketFactory: () => socket = new FakeCodexSocket({ account: { account: { type: "chatgpt" } } })
       })
     });
     const request = { ...baseRequest, model: "gpt-6.3-astra", surface: "audio_design", tools: [], messages: [{ role: "user" as const, content: "Bronze bell" }] };

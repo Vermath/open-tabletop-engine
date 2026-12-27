@@ -20,6 +20,8 @@ export interface CodexAppServerProviderOptions {
 
 export interface CodexAppServerWebSocketTransportOptions {
   url?: string;
+  /** Refuse generation unless this connection confirms ChatGPT authentication. */
+  requireChatGpt?: boolean;
   cwd?: string;
   model?: string;
   modelProvider?: string;
@@ -599,6 +601,11 @@ export class CodexAppServerWebSocketTransport implements JsonRpcTransport {
   }
 
   private async ensureSignedIn(rpc: CodexAccountRpc, loginAllowed: boolean): Promise<void> {
+    if (this.options.requireChatGpt) {
+      const { account } = await rpc.request<{ account?: { type?: string } | null }>("account/read", {});
+      if (account?.type !== "chatgpt") throw new Error("Sign in to Codex with ChatGPT before running the subscription check.");
+      return;
+    }
     if (await codexAccountSignedIn(rpc)) return;
     const type = this.options.loginType ?? "chatgpt";
     // Only callers allowed to bind the server's Codex account get a login link or device code.
