@@ -583,7 +583,11 @@ export class CodexAppServerWebSocketTransport implements JsonRpcTransport {
       void turnCompleted.catch(() => undefined);
       await rpc.request("turn/start", {
         threadId: thread.thread.id,
-        input: codexTurnInput(input),
+        // Sound design uses a self-contained text prompt. Keep even the campaign
+        // identifier and any board attachments out of this separate request.
+        input: designingSound
+          ? [{ type: "text", text: input.messages.map(messageText).join("\n"), text_elements: [] }]
+          : codexTurnInput(input),
         model,
         effort: input.reasoningEffort ?? this.options.reasoningEffort ?? null,
         approvalPolicy: "never",

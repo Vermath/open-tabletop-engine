@@ -891,13 +891,17 @@ describe("CodexAppServerWebSocketTransport", () => {
         webSocketFactory: () => socket = new FakeCodexSocket({ account: { account: { type: "chatgpt" } } })
       })
     });
-    const request = { ...baseRequest, model: "gpt-6.3-astra", surface: "audio_design", tools: [], messages: [{ role: "user" as const, content: "Bronze bell" }] };
+    const request = {
+      ...baseRequest, model: "gpt-6.3-astra", surface: "audio_design", tools: [],
+      messages: [{ role: "user" as const, content: "Bronze bell", parts: [{ type: "image_url" as const, imageUrl: "https://example.invalid/board.png" }] }]
+    };
     for await (const _event of provider.stream(request)) { /* capture the request */ }
     expect(socket!.sent.find((message) => message.method === "thread/start")?.params).toMatchObject({
       baseInstructions: expect.stringContaining("synthesizer"), developerInstructions: expect.stringContaining("only JSON"),
       model: "gpt-6.3-astra", ephemeral: true, isolatedDynamicTools: true, environments: [], dynamicTools: []
     });
     expect(socket!.sent.find((message) => message.method === "turn/start")?.params).toMatchObject({
+      input: [{ type: "text", text: "Bronze bell", text_elements: [] }],
       model: "gpt-6.3-astra", sandboxPolicy: { type: "readOnly", networkAccess: false }
     });
   });
