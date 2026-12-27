@@ -9,6 +9,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { publicMedia } from "./docs-media.mjs";
 import { releaseEvidenceGates } from "./v1-release-gates.mjs";
 
 const repoRoot = process.cwd();
@@ -25,6 +26,7 @@ const finalEvidenceText = finalEvidenceTerms
   .replace(/, ([^,]+)$/, ", and $1");
 
 runPassesWithRequiredDocsAndExcludedInternalLogs();
+runCopiesOnlyPublicMedia();
 runCopiesOnlyLinkedAdventureDownloads();
 runFailsWhenRequiredReleasePageLeaksLocalPath();
 runFailsWhenPublicDocsLinkIsBroken();
@@ -45,10 +47,7 @@ function runPassesWithRequiredDocsAndExcludedInternalLogs() {
 
   try {
     const result = runBuilder(root);
-    assert(
-      result.status === 0,
-      "docs check should pass with required docs and excluded internal logs",
-    );
+    assert(result.status === 0, result.stderr);
     assert(
       !existsSync(
         join(
@@ -71,6 +70,35 @@ function runPassesWithRequiredDocsAndExcludedInternalLogs() {
     assert(
       !manifest.sources.includes("docs/verification/mvp-progress.md"),
       "excluded internal log should not appear in manifest",
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+function runCopiesOnlyPublicMedia() {
+  const root = fixtureRoot();
+  try {
+    writeRequiredDocs(root);
+    const media = join(root, "docs", "media");
+    const built = join(root, "dist", "docs-site", "docs", "media");
+    writeFileSync(join(media, "Clips", "session.mp3"), "private recording");
+    writeFileSync(join(media, "Press", "notes.md"), "private draft");
+    const result = runBuilder(root);
+    assert(result.status === 0, result.stderr);
+    for (const file of publicMedia) {
+      assert(
+        readFileSync(join(built, file), "utf8") === file,
+        `missing or changed media: ${file}`,
+      );
+    }
+    assert(!existsSync(join(built, "Clips", "session.mp3")), "private clip");
+    assert(!existsSync(join(built, "Press", "notes.html")), "private draft");
+    rmSync(join(media, "Start.html"));
+    const missing = runBuilder(root);
+    assert(
+      missing.status !== 0 && missing.stderr.includes("Start.html"),
+      "a missing gallery should block publication",
     );
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -325,6 +353,11 @@ function fixtureRoot() {
 }
 
 function writeRequiredDocs(root) {
+  for (const file of publicMedia) {
+    const path = join(root, "docs", "media", file);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, file);
+  }
   writeFileSync(
     join(root, "README.md"),
     "# README\n\nSee [release notes](docs/release/v1.0.md).\n",
@@ -371,10 +404,12 @@ function writeRequiredDocs(root) {
 }
 
 function runBuilder(root) {
-  return spawnSync(process.execPath, [builder, "--check"], {
+  const result = spawnSync(process.execPath, [builder, "--check"], {
     cwd: root,
     encoding: "utf8",
   });
+  if (result.error) throw result.error;
+  return result;
 }
 
 function fixtureReleaseCommit() {

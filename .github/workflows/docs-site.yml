@@ -7,6 +7,7 @@ on:
       - "CHANGELOG.md"
       - "docs/**"
       - "scripts/build-docs-site.mjs"
+      - "scripts/docs-media.mjs"
       - ".github/workflows/docs-site.yml"
   push:
     branches:
@@ -16,6 +17,7 @@ on:
       - "CHANGELOG.md"
       - "docs/**"
       - "scripts/build-docs-site.mjs"
+      - "scripts/docs-media.mjs"
       - ".github/workflows/docs-site.yml"
   workflow_dispatch:
 
