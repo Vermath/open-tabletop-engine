@@ -6,6 +6,7 @@ import { readOfflineSheet } from "./offline-sheet.js";
 import { tableMount } from "./table-path.js";
 import "./workspace-states.css";
 import { t } from "./i18n.js";
+import { Wordmark } from "./wordmark.js";
 
 export function EmptyState({ icon, text, action }: {
   icon: ReactNode;
@@ -41,13 +42,11 @@ export function WorkspaceLoading({ status, onRetry }: { status: string; onRetry?
   );
 
   return (
-    <main className="shell workspace-loading" aria-busy="true" aria-labelledby="snapshot-loading-title">
-      <aside className="rail" aria-hidden="true"><div className="brand">{t("OpenTabletop")}</div><span /><span /><span /></aside>
-      <section className="workspace">
-        <header className="topbar"><h1 id="snapshot-loading-title">{t("Loading campaign")}</h1></header>
-        <p className="workspace-loading-status" role="status">{status}</p>
-        <div className="workspace-loading-table" aria-hidden="true"><div className="workspace-loading-map" /><div className="workspace-loading-inspector"><span /><span /><span /></div></div>
-      </section>
+    <main className="workspace-loading" aria-busy="true" aria-labelledby="snapshot-loading-title">
+      <header aria-hidden="true"><Wordmark /></header>
+      <h1 id="snapshot-loading-title">{t("Loading campaign")}</h1>
+      <p className="workspace-loading-status" role="status">{status}</p>
+      <div className="workspace-loading-table" aria-hidden="true"><div className="workspace-loading-map" /><div className="workspace-loading-inspector"><span /><span /><span /></div></div>
     </main>
   );
 }

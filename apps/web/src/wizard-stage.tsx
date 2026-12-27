@@ -23,7 +23,10 @@ function WizardHost({ mood, says, quiet }: Line & { quiet: boolean }) {
   const [voiceOn, setVoiceOn] = useDevicePreference(devicePreferenceKey("wizard-voice", "device", "anyone"), !quiet, isBoolean);
   const { count, talking, mouthOpen, again } = useWizardSpeech(says, voiceOn);
   return <div className="wizard-host">
-    <button className="wizard-poke" type="button" aria-label={t("Hear Thistlewick again")} onClick={again}><WizardFigure mood={mood} talking={talking} mouthOpen={mouthOpen} /></button>
+    <button className="wizard-poke" type="button" aria-label={t("Hear Thistlewick again")} onClick={again}>
+      <WizardFigure mood={mood} talking={talking} mouthOpen={mouthOpen} />
+      <span className="wizard-name" aria-hidden="true">Thistlewick</span>
+    </button>
     <div className="wizard-speech">
       <p><span className="sr-only">{says}</span><span aria-hidden="true">{says.slice(0, count)}<span className="wizard-unsaid">{says.slice(count)}</span></span></p>
       <button type="button" aria-pressed={voiceOn} aria-label={t("Wizard voice")} title={voiceOn ? t("Mute the wizard") : t("Unmute the wizard")} onClick={() => setVoiceOn(!voiceOn)}>

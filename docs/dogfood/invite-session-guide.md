@@ -19,9 +19,9 @@ As campaign GM, you can replace a lost link without workspace admin access. In *
 
 ### Desktop hosts
 
-In the desktop app, create the campaign invitation first. Under **Desktop Host**, select **Share**, wait for **Connected**, then use **Copy** for the public table link. The desktop sharing link can include the invitation that was selected when sharing started. Keep the desktop app running and internet sharing active while remote players are using the table.
+In the desktop app, create the campaign invitation first. Choose **Host** in the main navigation, select **Share**, wait for **Connected**, then use **Copy**. The desktop link includes the invitation currently selected for this campaign. Keep the desktop app running and internet sharing active while remote players are using the table.
 
-For additional players, create a new invitation for each person. If the copied desktop link contains an earlier person's invite, share the public table address and the new **Invite token** separately. The player can use **Join a game** on the sign-in screen. Do not send a local desktop address to a remote player. If sharing reports an error, resolve it with the host before expecting the invite to open. See [Desktop Hosting](../deployment/desktop-hosting.md) for host setup.
+For additional players, create a new invitation for each person. Choose **Copy link** in **Manage → People** for the player you just invited. To share an address without a token, choose **Show table address** under **Host**. The player can use **Join a game** on the sign-in screen. Do not send a local desktop address to a remote player. If sharing reports an error, resolve it with the host before expecting the invite to open. See [Desktop Hosting](../deployment/desktop-hosting.md) for host setup.
 
 ## Player: accept your invitation
 

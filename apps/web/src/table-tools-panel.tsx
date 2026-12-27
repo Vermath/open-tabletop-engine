@@ -4,7 +4,6 @@ import { lazy, Suspense, useEffect, useId, useLayoutEffect, useReducer, useRef, 
 import { createPortal } from "react-dom";
 import type { CampaignMemberInfo, Snapshot } from "./api.js";
 import { partyRestStatus, partyRestTable } from "./party-rest-state.js";
-import { campaignSearchAnchorId } from "./campaign-search-navigation.js";
 import { watchTableVisibility } from "./page-visibility.js";
 import { TableCatchUpPanel } from "./table-catch-up-panel.js";
 import type { CatchUpContext, CatchUpItem } from "./table-catch-up.js";
@@ -152,14 +151,7 @@ export function TableToolsPanel({ tools, currentUserId, members, canManage, rule
       review.context.selectInspectorTab("journal");
       return;
     }
-    review.context.selectInspectorTab("chat");
-    const anchor = campaignSearchAnchorId(item.kind, item.id);
-    window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
-      if (!launcher.current?.isConnected) return;
-      const target = document.getElementById(anchor);
-      target?.focus({ preventScroll: true });
-      target?.scrollIntoView({ block: "center" });
-    }));
+    review.context.openChatItem(item.kind, item.id);
   }
 
   const contents = {

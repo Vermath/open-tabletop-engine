@@ -10,6 +10,21 @@ import { expectCurrentCampaign } from "./table-seats.js";
 const desktop = createRequire(new URL("../../apps/desktop/package.json", import.meta.url));
 const relay = createRequire(new URL("../../apps/relay/package.json", import.meta.url));
 
+export async function openDesktopHost(page: Page) {
+  const launcher = page.getByRole("button", { name: "Desktop host", exact: true });
+  await expect(launcher).toBeInViewport();
+  await launcher.click();
+  const dialog = page.getByRole("dialog", { name: "Desktop hosting", exact: true });
+  await expect(dialog).toBeVisible();
+  return dialog.getByRole("region", { name: "Desktop host" });
+}
+
+export async function closeDesktopHost(page: Page) {
+  await page.getByRole("button", { name: "Close desktop host" }).click();
+  await expect(page.getByRole("dialog", { name: "Desktop hosting", exact: true })).toBeHidden();
+  await expect(page.getByRole("button", { name: "Desktop host", exact: true })).toBeFocused();
+}
+
 export function desktopTestEnv() {
   const env: Record<string, string> = {};
   for (const [name, value] of Object.entries(process.env)) {

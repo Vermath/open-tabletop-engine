@@ -43,4 +43,55 @@ describe("phone token names", () => {
     }
     expect(phoneNameOffset(name, token, frame, [frame])).toEqual({ x: 0, y: 0 });
   });
+
+  it("moves a landscape name out from behind initiative and around neighbouring pieces", () => {
+    const map = box(196, 63, 373, 196);
+    const selected = box(320, 126, 330, 136);
+    const plate = { left: 279, top: 98, width: 92, height: 23 };
+    const initiative = box(8, 58, 370, 111);
+    const others = [box(278, 119, 287, 129), box(277, 170, 286, 179), box(297, 169, 307, 179)];
+    const offset = phoneNameOffset(plate, selected, map, [initiative], others);
+    const x = plate.left + offset.x, y = plate.top + offset.y;
+    expect(y).toBeGreaterThan(initiative.bottom);
+    expect(x).toBeGreaterThan(map.left);
+    expect(x + plate.width).toBeLessThan(map.right);
+    expect(y + plate.height).toBeLessThan(map.bottom);
+    for (const other of [selected, ...others]) {
+      expect(x >= other.right || y >= other.bottom || x + plate.width <= other.left || y + plate.height <= other.top).toBe(true);
+    }
+  });
+
+  it("keeps the name on a tiny fitted map even when no position avoids every piece", () => {
+    const map = box(234, 116, 335, 191);
+    const selected = box(303, 150, 311, 158);
+    const plate = { left: 261, top: 121, width: 92, height: 23 };
+    const others = [box(278, 121, 287, 130), box(279, 145, 287, 154), box(280, 175, 288, 183), box(292, 174, 300, 182)];
+    const offset = phoneNameOffset(plate, selected, map, [], others);
+    const x = plate.left + offset.x, y = plate.top + offset.y;
+    expect(x).toBeGreaterThan(map.left);
+    expect(x + plate.width).toBeLessThan(map.right);
+    expect(y).toBeGreaterThan(map.top);
+    expect(y + plate.height).toBeLessThanOrEqual(selected.top);
+    expect(others.filter(b => b.top < y + plate.height && b.bottom > y)).toHaveLength(1);
+  });
+
+  it("uses an exact fit between adjacent pieces if there is no room for extra padding", () => {
+    const map = box(0, 0, 95, 100);
+    const plate = { left: 2, top: 6, width: 91, height: 20 };
+    const selected = box(42, 45, 52, 55);
+    const offset = phoneNameOffset(plate, selected, map, [box(0, 0, 95, 43)],
+      [box(0, 55, 16, 65), box(75, 85, 95, 100)]);
+    expect(plate.top + offset.y).toBe(65);
+    expect(plate.left + offset.x).toBe(2);
+  });
+
+  it("finds an exact horizontal gap regardless of the order pieces are drawn", () => {
+    const map = box(0, 0, 160, 28);
+    const plate = { left: 16, top: -22, width: 80, height: 24 };
+    const selected = box(18, 9, 30, 19);
+    const others = [box(117, 7, 135, 25), box(30, 6, 37, 18)];
+    for (const order of [others, [...others].reverse()]) {
+      expect(phoneNameOffset(plate, selected, map, [], order)).toEqual({ x: 21, y: 24 });
+    }
+  });
 });

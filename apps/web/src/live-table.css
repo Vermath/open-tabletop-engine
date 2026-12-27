@@ -9,7 +9,11 @@
 .toolbar .tool-more-panel .ghost-button { min-height: 44px; border-color: transparent; background: transparent; font-size: var(--type-body); }
 .toolbar .tool-more-panel .ghost-button > svg { flex: none; color: var(--accent-strong); }
 .toolbar .tool-more-panel .ghost-button:enabled:hover { background: var(--surface-3); }
-.toolbar .tool-more-panel .ghost-button.active { background: var(--accent-soft); color: var(--accent-strong); }
+.toolbar .tool-more-panel .ghost-button:is(.active, [aria-pressed="true"]) { background: var(--accent-soft); color: var(--accent-strong); }
+@media (forced-colors: active) {
+  /* Keep the active tool distinct from the focus outline in Live, Prep and More. */
+  .shell .workspace .toolbar button:is(.active, [aria-pressed="true"]) { border-block-end: 3px solid Highlight; }
+}
 @media (min-width: 901px) and (pointer: fine) { .toolbar .tool-more-panel .ghost-button { min-height: 36px; } }
 @media (max-width: 900px) { .toolbar .tool-more-panel { width: min(304px, calc(100vw - 32px)); gap: 0; padding: 6px; border-radius: var(--radius-l); } }
 
@@ -49,9 +53,9 @@
 :is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) > .live-table-actions ~ .workspace-view-actions { margin-inline-start: 0; }
 :is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) > .live-table-actions { order: 1; }
 :is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) > .workspace-view-actions { order: 3; }
-:is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) :is(.live-table-actions, .workspace-view-actions) .ghost-button:not(.active, [aria-pressed="true"]),
+:is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) :is(.live-table-actions :is(.signal-launcher, .party-roll-control > .ghost-button, .table-tools-launcher), .workspace-view-actions > .ghost-button):not(.active, [aria-pressed="true"]),
 :is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) > .quick-create-toggle { border-color: transparent; background: transparent; color: var(--muted); }
-:is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) :is(.live-table-actions, .workspace-view-actions) .ghost-button:is(:hover, :focus-visible, [aria-expanded="true"]:not(.inspector-toggle, .banner-toggle)),
+:is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) :is(.live-table-actions :is(.signal-launcher, .party-roll-control > .ghost-button, .table-tools-launcher), .workspace-view-actions > .ghost-button):is(:hover, :focus-visible, [aria-expanded="true"]:not(.inspector-toggle, .banner-toggle)),
 :is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) > .quick-create-toggle:hover { background: var(--surface-2); color: var(--paper); }
 :is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) .inspector-toggle { position: relative; }
 :is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) .inspector-toggle-label { display: none; }
@@ -65,7 +69,7 @@
 @media (max-width: 900px) {
   :is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) > .scene-tabs { flex: 1 0 100%; order: 4; min-width: 0; }
   .rail-live + .workspace > .topbar:not([data-minimized]) > .scene-tabs:not(:has(.scene-tab-wrap ~ .scene-tab-wrap)) { display: none; }
-  :is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) :is(.live-table-actions .ghost-button:not(.primary-button), .workspace-view-actions > :is(.inspector-toggle, .banner-toggle)),
+  :is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) :is(.live-table-actions :is(.signal-launcher, .party-roll-control > .ghost-button, .table-tools-launcher), .workspace-view-actions > :is(.inspector-toggle, .banner-toggle)),
   :is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) > .quick-create-toggle { flex: none; justify-content: center; min-width: 40px; width: 40px; min-height: 44px; padding: 0; }
   :is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) > .quick-create-toggle > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   :is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) .inspector-toggle .inspector-unread-badge { position: absolute; inset: auto 2px -6px; }
@@ -78,7 +82,7 @@
   :is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) > .quick-create-toggle.quick-create-toggle { display: none; }
 }
 @media (min-width: 641px) and (max-width: 900px) {
-  :is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) :is(.live-table-actions .ghost-button:not(.primary-button), .workspace-view-actions > :is(.inspector-toggle, .banner-toggle)),
+  :is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) :is(.live-table-actions :is(.signal-launcher, .party-roll-control > .ghost-button, .table-tools-launcher), .workspace-view-actions > :is(.inspector-toggle, .banner-toggle)),
   :is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) > .quick-create-toggle { min-width: 44px; width: 44px; }
 }
 /* A phone on its side has width to spare and no height. */
@@ -110,7 +114,6 @@
     background: radial-gradient(ellipse at 50% 42%, color-mix(in srgb, var(--accent) 7%, var(--surface-1)), var(--surface-0) 68%);
   }
   .table-area:has(> .toolbar[data-tools-hidden]) > .map-play-surface > .scene-viewport { padding-left: 14px; }
-  .table-area:has(.personal-hotbar) { --bar-height: 70px; }
 
   /* One column of tools. */
   .table-area > .toolbar { top: 14px; left: 14px; width: 44px; padding: 4px; gap: 4px; border-radius: var(--radius-l); }
@@ -125,11 +128,13 @@
   .toolbar > .map-tools-toggle { order: 1; min-height: 18px; }
   .toolbar[data-tools-hidden] { width: 44px; }
 
-  /* Board tools wait behind one button. Moving the selected piece does not. */
+  /* The board is the first grid row. Keep floating actions inside that
+     rectangle as the initiative, hotbar and combat panels mount. */
+  .map-play-surface > .scene-canvas-tools { grid-area: 1 / 1 / 2 / 2; }
   .map-play-surface > .scene-canvas-tools:not(:has(> .foreground-placement-bar), [data-board-actions="open"]) {
     display: flex;
     left: 14px;
-    bottom: calc(var(--bar-height, 0px) + 14px);
+    bottom: 14px;
     max-width: calc(100% - 19rem);
   }
   .map-play-surface > .scene-canvas-tools[data-board-actions="closed"] > .ghost-button:is(.movement-launch, .review-doors) {
@@ -146,10 +151,10 @@
   .scene-canvas-tools[data-board-actions="closed"] > .board-actions-toggle > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .map-play-surface > .scene-canvas-tools[data-board-actions="open"]:not(:has(> .foreground-placement-bar)) {
     left: 14px;
-    bottom: calc(var(--bar-height, 0px) + 14px);
+    bottom: 14px;
     grid-template-columns: minmax(0, 1fr);
     width: 216px;
-    max-height: calc(100% - var(--bar-height, 0px) - 28px);
+    max-height: calc(100% - 28px);
     padding: 6px;
     gap: 1px;
     border-radius: var(--radius-l);
@@ -174,7 +179,7 @@
     top: auto;
     right: 14px;
     width: max-content;
-    bottom: calc(var(--bar-height, 0px) + 14px);
+    bottom: calc(var(--map-bottom, 0px) + 14px);
     max-width: calc(100% - 28px);
     padding: 3px;
     gap: 0;
@@ -228,10 +233,6 @@
   :is(.workspace-live, .workspace-prep) .map-play-surface > .scene-viewport { padding-left: 82px; }
   .map-layer-dock[data-collapsed="true"] :is(.map-zoom-control .tool, .map-atmosphere-button, .workspace-focus-toggle, .map-layer-dock-toggle) { width: 44px; min-width: 44px; height: 44px; min-height: 44px; }
 }
-/* On a short screen the tools need the whole left edge. */
-@media (min-width: 901px) and (max-height: 760px), (min-width: 901px) and (max-height: 860px) and (any-pointer: coarse) {
-  .map-play-surface > .scene-canvas-tools.scene-canvas-tools:not(:has(> .foreground-placement-bar)) { left: 72px; }
-}
 /* A long scene name never outgrows the strip it scrolls in. */
 .topbar > .scene-tabs > .scene-tab-wrap { max-width: 100%; }
 /* The connection dot always shows, and its words wrap before they spill. */
@@ -240,4 +241,157 @@
 /* Fingers need a taller target than a mouse does. */
 @media (min-width: 901px) and (pointer: coarse) {
   .map-play-surface > .scene-canvas-tools[data-board-actions]:not(:has(> .foreground-placement-bar)) > :is(.board-actions-toggle, .ghost-button) { min-height: 44px; }
+}
+
+/* The heading is also the accessible route to the full names on narrow
+   screens. The details popover uses the top layer so it can never be cropped. */
+.table-heading-button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  min-height: 30px;
+  max-width: 100%;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  text-align: start;
+}
+.table-heading-button > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.table-heading-button svg { flex: none; color: var(--muted); }
+.table-heading-button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.table-heading-button:hover, .table-heading-button:hover svg { color: var(--accent-strong); }
+.table-heading-details:popover-open {
+  display: grid;
+  gap: var(--space-2);
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(350px, calc(100vw - 32px));
+  height: fit-content;
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  padding: var(--space-5);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-l);
+  background: var(--surface-1);
+  box-shadow: var(--shadow-3);
+  color: var(--muted);
+  text-align: left;
+  font: 500 var(--type-body)/1.4 var(--font-sans);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.table-heading-details::backdrop { background: color-mix(in srgb, var(--color-black) 38%, transparent); }
+.table-heading-details strong { color: var(--paper); font: 670 var(--type-display)/1.12 var(--font-display); }
+.table-heading-details button { min-height: 44px; }
+.workspace-heading .session-pulse > b { font: inherit; }
+.workspace-heading .session-pulse > small { display: none; }
+.shell .rail-live + .workspace > .topbar:not([data-minimized]) > .workspace-heading { min-width: 0; }
+.shell .rail-live + .workspace > .topbar:not([data-minimized]) .workspace-heading .session-pulse {
+  min-width: 0;
+  white-space: normal;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.rail-live + .workspace .workspace-heading .scene-visibility-badge.live { color: var(--color-success); }
+@media (min-width: 901px) {
+  .shell .rail-live + .workspace > .topbar:not([data-minimized]) .workspace-heading .session-pulse[data-connection-state] {
+    min-inline-size: min(13em, 16vw);
+  }
+  .shell .rail-live + .workspace > .topbar:not([data-minimized]) .workspace-heading h1 {
+    font-size: var(--type-display);
+    flex: 0 1 auto;
+  }
+}
+@media (max-width: 1150px), (max-height: 540px) {
+  .shell .rail-live + .workspace > .topbar:not([data-minimized]) > .workspace-heading {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto auto;
+    align-content: center;
+    gap: 0 5px;
+    flex: 1 1 80px;
+  }
+  .shell .rail-live + .workspace > .topbar:not([data-minimized]) .workspace-heading h1 {
+    grid-area: 1 / 1;
+    max-width: 100%;
+    font-size: var(--type-heading);
+  }
+  .shell .rail-live + .workspace > .topbar:not([data-minimized]) .workspace-heading .session-pulse[data-connection-state],
+  .shell .rail-live + .workspace > .topbar:not([data-minimized]) .workspace-heading .session-pulse {
+    grid-area: 2 / 1;
+    min-inline-size: 0;
+    gap: 5px;
+  }
+  .shell .rail-live + .workspace > .topbar:not([data-minimized]) .workspace-heading .scene-visibility-badge {
+    grid-area: 1 / 2 / span 2;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+  }
+  .rail-live + .workspace .workspace-heading .scene-visibility-badge.live > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .shell .rail-live + .workspace > .topbar:not([data-minimized]) { min-height: 56px; padding: 5px 8px; gap: 4px; }
+  .table-heading-button { min-height: 27px; }
+}
+@media (max-width: 670px), (max-height: 540px) {
+  .rail-live + .workspace .workspace-heading .session-pulse[data-connection-state="connected"] > b { display: none; }
+  .rail-live + .workspace .workspace-heading .session-pulse[data-connection-state="connected"] > small { display: inline; font: inherit; }
+  .rail-live + .workspace .workspace-heading .session-pulse:not([data-connection-state]) { max-height: 2.6em; overflow: hidden; }
+}
+@media (max-width: 480px) {
+  .shell .rail-live + .workspace > .topbar:not([data-minimized]) { gap: 2px; }
+  .rail-live + .workspace .workspace-heading .scene-visibility-badge.live { display: none; }
+  /* Keep the title legible when the full set of GM actions is present.
+     Let view controls wrap together at the end of the next line. */
+  .shell .rail-live + .workspace > .topbar:not([data-minimized]) > .workspace-heading { flex-basis: 104px; column-gap: 0; }
+  .shell .rail-live + .workspace > .topbar:not([data-minimized]) > .live-table-actions ~ .workspace-view-actions { margin-inline-start: auto; }
+}
+@media (pointer: coarse) and (min-width: 1100px) {
+  .shell .topbar .live-table-actions :is(.signal-launcher, .party-roll-control > .ghost-button, .table-tools-launcher),
+  .shell .topbar > .workspace-view-actions > button,
+  .shell .topbar > .quick-create-toggle { min-height: 44px; min-width: 44px; }
+}
+@media (pointer: coarse) and (max-width: 1099px), (max-width: 900px) {
+  .shell .rail-live + .workspace > .topbar:not([data-minimized]) :is(.live-table-actions :is(.signal-launcher, .party-roll-control > .ghost-button, .table-tools-launcher), .workspace-view-actions > :is(.inspector-toggle, .banner-toggle)),
+  .shell .rail-live + .workspace > .topbar:not([data-minimized]) > .quick-create-toggle {
+    min-width: 44px;
+    min-height: 44px;
+    width: 44px;
+    padding: 0;
+    justify-content: center;
+  }
+  .shell .rail-live + .workspace > .topbar:not([data-minimized]) > .quick-create-toggle > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+
+/* Give touch targets their own space, including on wide tablets with a
+   pointer. In a two-line title, the connection readout is part of the
+   same details target and stays below the baseline of the title. */
+@media (any-pointer: coarse) {
+  .shell .topbar .scene-tabs :is(.workspace-link, .scene-tab, .scene-tab-add),
+  .shell .rail-prep + .workspace > .topbar:not([data-minimized]) .workspace-view-actions > button,
+  .shell :is(.rail-live, .rail-prep) + .workspace > .topbar:not([data-minimized]) > .quick-create-toggle,
+  .workspace-prep .scene-workspace > .toolbar > .map-tools-toggle {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .shell .rail-live + .workspace > .topbar:not([data-minimized]) .workspace-heading h1 {
+    overflow: visible;
+  }
+  .table-heading-button { position: relative; }
+  .table-heading-button::after {
+    content: "";
+    position: absolute;
+    inset: -4px 0 auto;
+    height: max(44px, 100%);
+  }
 }

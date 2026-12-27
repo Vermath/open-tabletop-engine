@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import { browserUuid } from "./browser-uuid.js";
 import { tableSoundFromUrl, tableSounds, tableSoundUrl, type AudioCueCommand, type AudioCueLayer } from "@open-tabletop/api-contracts/audio-cue";
 import { sceneWeatherKinds, type AudioTrack, type Scene, type SceneWeather } from "@open-tabletop/core";
@@ -287,9 +288,9 @@ export default function AudioCueDesk(props: Props) {
   }
 
   return <>
-    <div className="audio-tabs" role="group" aria-label="Soundboard tools">
-      {(["Cues", "Tracks", "Playlists"] as const).map((label) => <button type="button" key={label} disabled={props.busy} aria-pressed={tab === label} onClick={() => setTab(label)}>{label}</button>)}
-      {props.mapEditor && <button type="button" disabled={props.busy} aria-pressed={tab === "Map"} onClick={() => setTab("Map")}>Map</button>}
+    <div className="audio-tabs" role="group" aria-label={t("Soundboard tools")}>
+      {(["Cues", "Tracks", "Playlists"] as const).map((label) => <button type="button" key={label} disabled={props.busy} aria-pressed={tab === label} onClick={() => setTab(label)}>{t(label)}</button>)}
+      {props.mapEditor && <button type="button" disabled={props.busy} aria-pressed={tab === "Map"} onClick={() => setTab("Map")}>{t("Map")}</button>}
     </div>
     {warning && <p role="alert">{warning}</p>}
     {temporary && <p role="alert">Browser storage is unavailable. Changes will be lost when you close this panel.</p>}
@@ -304,13 +305,13 @@ export default function AudioCueDesk(props: Props) {
         remove={() => saveDesk({ ...desk, cues: desk.cues.filter((cue) => cue.id !== editing.id) }, cueEditor, "removed")} /> : <>
         <div className="audio-row audio-tools">
           {cueEditor.resume ? <ResumeDraft kind="cue" editor={cueEditor} /> :
-            <button type="button" className="ghost-button small" disabled={atLimit} onClick={addCue}><Plus size={14} /> New cue</button>}
-          <label title="Also update the live scene’s weather when playing a starter cue"><input type="checkbox" checked={weather} onChange={(event) => setWeather(event.target.checked)} /> Match weather</label>
+            <button type="button" className="ghost-button small" disabled={atLimit} onClick={addCue}><Plus size={14} /> {t("New cue")}</button>}
+          <label title={t("Also update the live scene’s weather when playing a starter cue")}><input type="checkbox" checked={weather} onChange={(event) => setWeather(event.target.checked)} /> {t("Match weather")}</label>
         </div>
-        {desk.cues.length > 0 && <><h3>On this device</h3>{desk.cues.map((cue) => card(cue))}</>}
-        <h3>Quick cues</h3>
+        {desk.cues.length > 0 && <><h3>{t("On this device")}</h3>{desk.cues.map((cue) => card(cue))}</>}
+        <h3>{t("Quick cues")}</h3>
         {starterCues.map((cue) => card(weather ? cue : { ...cue, weather: undefined }, true))}
-        <small className="audio-help"><Play size={12} /> Replace the table mix · <Headphones size={13} /> Preview privately for 12s</small>
+        <small className="audio-help"><Play size={12} /> {t("Replace the table mix")} · <Headphones size={13} /> {t("Preview privately for 12s")}</small>
       </>}
     </div>
     <div className="audio-library" hidden={tab !== "Playlists"} key={ordering ? "playlist-editor" : "playlists"}>

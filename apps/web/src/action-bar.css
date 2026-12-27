@@ -130,3 +130,22 @@
   .map-play-surface > .personal-hotbar[data-ready][data-mobile-mode="slots"]:has(> select) { grid-template-columns: 44px auto minmax(0, 1fr) 44px; }
 }
 @media (prefers-reduced-motion: reduce) { .ready-action, .action-bar-health > i { transition: none; } }
+
+/* Give the first available action the same emphasis as the active piece. */
+.map-play-surface:not(:has(> .combat-dock)) .ready-actions > .ready-action:first-child:has(> button:first-child:enabled) {
+  --look: var(--accent-ink);
+  border-color: transparent;
+  color: var(--accent-ink);
+  background: var(--accent);
+}
+.map-play-surface:not(:has(> .combat-dock)) .ready-actions > .ready-action:first-child:has(> button:first-child:enabled) :is(button, em) { color: inherit; }
+.map-play-surface:not(:has(> .combat-dock)) .ready-actions > .ready-action:first-child:has(> button:first-child:enabled) > .ready-action-damage {
+  border-left-color: color-mix(in srgb, var(--accent-ink) 22%, transparent);
+}
+.map-play-surface:not(:has(> .combat-dock)) .ready-actions > .ready-action:first-child:has(> button:first-child:enabled) button:focus-visible {
+  outline: 2px solid var(--accent-ink);
+}
+.action-bar-actor .actor-portrait { border-color: var(--accent); }
+@media (forced-colors: active) {
+  .ready-action { border: 1px solid ButtonText; }
+}

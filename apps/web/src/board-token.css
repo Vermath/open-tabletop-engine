@@ -37,7 +37,7 @@
     left: calc(100% + 13px);
     transform: none;
     width: max-content;
-    max-width: min(160px, 36vw);
+    max-width: min(160px, 36vw, var(--phone-name-width, 160px));
   }
 }
 .scene-board .token:not(.has-image) .token-visual {
@@ -111,6 +111,14 @@
 .scene-board .token[data-invisible] :is(.token-image, .token-label) { opacity: .42; }
 .scene-board .token:is([data-affliction="petrified"], [data-affliction="unconscious"], [data-affliction="dead"]) :is(.token-image, .token-label) {
   filter: grayscale(0.9) brightness(0.65);
+}
+/* On very small pieces keep the full corner handles outside the body.
+   Otherwise a handle can take the centre tap of the next selected token. */
+@container board-piece (width < 8px) {
+  .scene-board .token-resize-corner:is(.handle-nw, .handle-ne) { top: -13px; }
+  .scene-board .token-resize-corner:is(.handle-sw, .handle-se) { bottom: -13px; }
+  .scene-board .token-resize-corner:is(.handle-nw, .handle-sw) { left: -13px; }
+  .scene-board .token-resize-corner:is(.handle-ne, .handle-se) { right: -13px; }
 }
 /* At overview scale keep the count legible and leave neighbouring tokens clickable. */
 @container board-piece (width < 38px) {

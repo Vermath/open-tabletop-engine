@@ -48,7 +48,7 @@ function fixture() {
     const records = useActorRecords(state);
     actions = useCombatSession({
       ...state, requests, records, refresh, activeCombat: combat, hasPermission: () => true,
-      selectSingleToken: vi.fn(), reportError: vi.fn(), setLastDndRulesUndo: vi.fn()
+      selectSingleToken: vi.fn(), reportError: vi.fn(), reportReviewResult: vi.fn(), setQuietStatus: vi.fn(), setLastDndRulesUndo: vi.fn()
     });
     return null;
   }

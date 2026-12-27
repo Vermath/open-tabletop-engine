@@ -18,6 +18,7 @@ export interface CatchUpNavigation {
   connected: boolean;
   concealedRollIds: ReadonlySet<string>;
   selectInspectorTab(tab: "chat" | "combat" | "journal" | "handouts"): void;
+  openChatItem(kind: "chat" | "roll", id: string): void;
   selectScene(id: string, worldId?: string): boolean;
   selectJournal(id: string): void;
   selectHandout(id: string): void;

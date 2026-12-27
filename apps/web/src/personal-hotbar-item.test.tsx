@@ -62,6 +62,7 @@ it("uses one contextual Actions label when the selected character supplies an un
     onDiceRoll={noop} onOpenActor={noop} onSelectToken={noop} onDraftChat={noop} onError={noop} />);
   expect(html).toContain('aria-label="Actions for The Warden"');
   expect(html).toContain('aria-expanded="false"');
-  expect(html).toContain("Actions</button>");
+  const toggle = html.match(/<button\b[^>]*class="hotbar-switch"[^>]*>(.*?)<\/button>/s);
+  expect(toggle?.[1]?.replace(/<[^>]*>/g, "")).toBe("Actions");
   expect(html).not.toContain("Act with");
 });

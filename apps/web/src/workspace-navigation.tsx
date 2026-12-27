@@ -1,7 +1,7 @@
 import { shortLandscape, useMedia } from "./use-media.js";
 import type { Campaign, MapAsset, Scene } from "@open-tabletop/core";
 import { BookOpen, Boxes, Brain, ChevronDown, ChevronUp, Copy, Eye, FileText, Globe2, Map as MapIcon, MessageSquare, PanelRightClose, PanelRightOpen, PencilLine, Plus, ScrollText, Search, Shield, Swords, Timer, Trash2, Upload, Users } from "lucide-react";
-import { Fragment, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { MapThumbnail } from "./animated-map.js";
 import { useBoardDisclosure } from "./board-actions.js";
 import { isMapBackground } from "./map-media.js";
@@ -191,7 +191,7 @@ function SceneTabs({
       })}
       {canQuickCreateScene && showTrailingSceneCreateButton && (
         <button className="icon-button scene-tab-add" type="button" aria-label={t("Add draft scene after newest scene")} title={t("Add draft scene after newest scene")} onClick={() => onCreateScene()}>
-          <Plus size={16} />
+          <Plus size={16} /><span className="scene-add-label" aria-hidden="true">{t("Scene")}</span>
         </button>
       )}
       {visibleScenes.length === 0 && accessibleSceneCount === 0 && canQuickCreateScene && (
@@ -352,6 +352,8 @@ export function WorkspaceInspectorTabs({ inspectorTabs, tab, chatUnreadCount, on
 }
 
 interface WorkspaceHeadingProps {
+  live?: boolean;
+  singleScene?: Pick<Scene, "campaignId" | "id">;
   campaignName?: string;
   workspaceEyebrow: string;
   heading: string;
@@ -367,29 +369,50 @@ interface WorkspaceHeadingProps {
 }
 
 export function WorkspaceHeading({
-  campaignName, workspaceEyebrow, heading, realtimeUiState,
+  live, singleScene, campaignName, workspaceEyebrow, heading, realtimeUiState,
   sessionPulseStatus, onlineParticipantLabel, onlineCount, sceneActive, localDemo, onViewAsPlayer, onWorkOnCopy, copyDisabled
 }: WorkspaceHeadingProps) {
   const sharedTitle = campaignName === heading;
+  const detailsId = useId();
+  const details = useRef<HTMLDivElement>(null);
   const campaign = <span aria-label={t("Current campaign")}>{campaignName ?? t("No campaign selected")}</span>;
   return (
     <div className="workspace-heading">
       <div className="eyebrow" title={sharedTitle ? workspaceEyebrow : [campaignName, workspaceEyebrow].filter(Boolean).join(" · ")}>
-        {!sharedTitle && <>{campaign}<span aria-hidden="true"> · </span></>}{workspaceEyebrow}
+        {!sharedTitle && <>{campaign}{workspaceEyebrow && <span aria-hidden="true"> · </span>}</>}{workspaceEyebrow}
       </div>
-      <h1 title={heading} aria-label={sharedTitle ? heading : undefined}>{sharedTitle ? campaign : heading}</h1>
+      <h1 title={heading} aria-label={live || sharedTitle ? heading : undefined}>
+        {live ? <button type="button" className="table-heading-button" popoverTarget={detailsId}
+          aria-label={t("Table details for {0}", heading)}>
+          <span>{sharedTitle ? campaign : heading}</span><ChevronDown size={14} aria-hidden="true" />
+        </button> : sharedTitle ? campaign : heading}
+      </h1>
+      {live && <div className="table-heading-details" ref={details} id={detailsId} popover="auto">
+        <small>{campaignName}</small>
+        <strong>{heading}</strong>
+        <span>{workspaceEyebrow}</span>
+        {!localDemo && <span>{t("{0} · {1} online", sessionPulseStatus, formatNumber(onlineCount))}</span>}
+        {!localDemo && sceneActive !== undefined && <span>{sceneActive ? t("Live to players") : t("Draft preview")}</span>}
+        {singleScene && <WorkspaceLinkButton key={singleScene.id} campaignId={singleScene.campaignId}
+          kind="scene" id={singleScene.id} label={t("Copy scene link")} showLabel />}
+        {!localDemo && sceneActive && onViewAsPlayer && <button type="button" className="ghost-button" onClick={() => {
+          details.current?.hidePopover();
+          onViewAsPlayer();
+        }}><Eye size={16} aria-hidden="true" /> {t("View as player")}</button>}
+      </div>}
       {localDemo ? <div className="session-pulse" role="status">{t("Local demo · Only in this tab")}</div> :
       <div className="session-pulse" data-connection-state={realtimeUiState} role="status" aria-live="polite" aria-atomic="true" aria-label={t("Session connection: {0}; {1}", sessionPulseStatus, onlineParticipantLabel)}>
         <span aria-hidden="true" />
-        {t("{0} · {1} online", sessionPulseStatus, formatNumber(onlineCount))}
+        <b>{t("{0} · {1} online", sessionPulseStatus, formatNumber(onlineCount))}</b>
+        {live && realtimeUiState === "connected" && <small aria-hidden="true">{t("{0} online", formatNumber(onlineCount))}</small>}
       </div>}
       {!localDemo && sceneActive !== undefined && (sceneActive ? <>
         {onViewAsPlayer ? (
           <button className="scene-visibility-badge live" type="button" aria-haspopup="dialog"
             aria-label={t("Live to players · View as player")} title={t("View as player")} onClick={onViewAsPlayer}>
-            <Eye size={15} aria-hidden="true" /> {t("Live to players")}
+            <Eye size={15} aria-hidden="true" /> <span>{t("Live to players")}</span>
           </button>
-        ) : <div className="scene-visibility-badge live" role="status"><Eye size={13} aria-hidden="true" /> {t("Live to players")}</div>}
+        ) : <div className="scene-visibility-badge live" role="status"><Eye size={13} aria-hidden="true" /> <span>{t("Live to players")}</span></div>}
         {onWorkOnCopy && <button type="button" className="ghost-button small work-on-copy" onClick={onWorkOnCopy} disabled={copyDisabled}
           title={t("Create a draft and leave the live scene unchanged")}>
           <Copy size={14} aria-hidden="true" /> {t("Work on a copy")}

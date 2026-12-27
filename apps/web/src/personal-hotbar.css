@@ -121,11 +121,16 @@
 }
 @media (max-width: 900px) {
   /* Share a single row. Keep the map tools' More menu anchored on the right. */
-  .table-area:has(.personal-hotbar) { padding-inline: 8px; padding-bottom: 8px; }
+  .table-area:has(.personal-hotbar) {
+    /* The widest caption is “Acciones”. The adjacent tools share its inset. */
+    --hotbar-switch-width: max(64px, calc(5 * var(--type-small)));
+    padding-inline: 8px;
+    padding-bottom: 8px;
+  }
   .table-area:has(.personal-hotbar[data-mobile-mode="slots"]) > .toolbar { visibility: hidden; }
   .table-area:has(.personal-hotbar) > .toolbar {
     container: live-map-tools / inline-size;
-    left: 68px;
+    left: calc(var(--hotbar-switch-width) + 24px);
     flex-wrap: nowrap;
     justify-content: safe center;
   }
@@ -133,7 +138,7 @@
   .table-area:has(.personal-hotbar) > .toolbar > .tool-more > summary { min-height: 44px; }
   .table-area:has(.personal-hotbar) > .toolbar:not(:has(.tool-more)) .tool-mobile-secondary { display: inline-flex; }
   .map-play-surface > .personal-hotbar {
-    grid-template-columns: 44px auto minmax(0, 1fr) 44px;
+    grid-template-columns: max-content auto minmax(0, 1fr) 44px;
     height: 56px;
     margin-top: 4px;
     padding: 5px;
@@ -141,7 +146,7 @@
     border: 1px solid var(--glass-border);
     border-radius: var(--radius-m);
   }
-  .personal-hotbar[data-mobile-mode="map"] { justify-self: start; grid-template-columns: 44px; }
+  .personal-hotbar[data-mobile-mode="map"] { justify-self: start; grid-template-columns: var(--hotbar-switch-width); }
   .personal-hotbar[data-mobile-mode="map"] > :not(.hotbar-switch) { display: none; }
   .personal-hotbar .hotbar-switch {
     display: inline-flex;
@@ -150,16 +155,17 @@
     align-items: center;
     gap: 2px;
     padding: 0;
-    width: 44px;
+    min-width: 44px;
     border: 1px solid var(--line-strong);
     border-radius: var(--radius-s);
     color: var(--accent-strong);
     background: var(--accent-soft);
     font-size: var(--type-label);
+    line-height: 1.1;
   }
-  .personal-hotbar[data-player][data-ready][data-mobile-mode="map"] { grid-template-columns: 64px; }
-  .personal-hotbar[data-player][data-ready][data-mobile-mode="map"] .hotbar-switch { width: 64px; font-size: var(--type-small); }
-  .table-area:has(.personal-hotbar[data-player][data-ready]) > .toolbar { left: 88px; }
+  .personal-hotbar[data-mobile-mode="map"] .hotbar-switch { width: 100%; font-size: var(--type-small); }
+  .map-play-surface > .personal-hotbar[data-ready][data-mobile-mode="slots"] { grid-template-columns: max-content minmax(0, 1fr) 44px; }
+  .map-play-surface > .personal-hotbar[data-ready][data-mobile-mode="slots"]:has(> select) { grid-template-columns: max-content auto minmax(0, 1fr) 44px; }
   .personal-hotbar .hotbar-slots { padding: 0; scrollbar-width: none; }
   .personal-hotbar .hotbar-slots > button:focus-visible { outline-offset: -3px; }
 }
@@ -167,6 +173,11 @@
   .toolbar:has(.tool-more) .toolbar-group > .tool-mobile-secondary { display: none; }
   .toolbar .tool-more-mobile-only { display: contents; }
   .table-area .toolbar > .tool-more > summary { flex-direction: column; gap: 0; width: 44px; padding-inline: 0; }
+}
+/* Reuse the compact map menu when six 44px tools cannot fit beside the switch. */
+@container live-map-tools (width < 264px) {
+  .toolbar:has(.tool-more) .toolbar-group > .tool-short-secondary { display: none; }
+  .toolbar .tool-more-short { display: contents; }
 }
 /* Preserve the tablet's stacked portrait layout. Let the map and inspector
    share a row in landscape without squeezing the tools below phone width. */
@@ -183,18 +194,16 @@
     grid-template-rows: minmax(0, 1fr);
   }
 }
-@media (max-width: 372px), (min-width: 641px) and (max-width: 725px) and (orientation: landscape) {
-  /* Keep all six GM tools at 44px even on a 320px screen. */
+@media (max-width: 414px), (min-width: 641px) and (max-width: 810px) and (orientation: landscape) {
   .table-area:has(.personal-hotbar) { padding-inline: 3px; }
   .table-area:has(.personal-hotbar) > .toolbar {
-    left: 50px;
+    left: calc(var(--hotbar-switch-width) + 6px);
     right: 3px;
     padding-inline: 0;
     gap: 0;
     justify-content: space-evenly;
   }
   .map-play-surface > .personal-hotbar { padding-inline: 0; }
-  .table-area:has(.personal-hotbar[data-player][data-ready]) > .toolbar { left: 70px; }
 }
 /* An empty page alongside pinned pages also has a selector. Give the rolls
    their own row on the narrowest tables so the page and actor stay reachable. */

@@ -1,5 +1,6 @@
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { t } from "./i18n.js";
 
 export interface FloatingPanelPosition {
   x: number;
@@ -44,10 +45,30 @@ export function clampFloatingPanel(value: number, max: number): number {
   return Math.max(8, Math.min(Math.max(8, max), Math.round(value)));
 }
 
-function clampFloatingPanelSize(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(Math.max(min, max), Math.round(value)));
+export function clampFloatingPanelSize(value: number, min: number, max: number): number {
+  return Math.max(0, Math.min(max, Math.max(min, Math.round(value))));
 }
 
+/** Keep the desktop preference intact. CSS fits it into the *visible* area,
+ * which can be smaller than 100dvh while the software keyboard is up. */
+export function observePanelViewport(panel: HTMLElement | null) {
+  if (!panel || panel.offsetParent) return;
+  const viewport = window.visualViewport;
+  if (!viewport) return;
+  const fit = () => {
+    panel.style.setProperty("--panel-view-width", `${viewport.width}px`);
+    panel.style.setProperty("--panel-view-height", `${viewport.height}px`);
+    panel.style.setProperty("--panel-view-left", `${viewport.offsetLeft}px`);
+    panel.style.setProperty("--panel-view-top", `${viewport.offsetTop}px`);
+  };
+  fit();
+  viewport.addEventListener("resize", fit);
+  viewport.addEventListener("scroll", fit);
+  return () => {
+    viewport.removeEventListener("resize", fit);
+    viewport.removeEventListener("scroll", fit);
+  };
+}
 
 const floatingPanelInteractiveSelector = "button,input,select,textarea,a,label,[role='button']";
 
@@ -55,6 +76,7 @@ export function useMovablePanel(initialPosition: FloatingPanelPosition | (() => 
   const [position, setPosition] = useState<FloatingPanelPosition>(() => (typeof initialPosition === "function" ? initialPosition() : initialPosition));
   const [size, setSize] = useState<FloatingPanelSize>(() => (typeof initialSize === "function" ? initialSize() : initialSize));
   const [collapsed, setCollapsed] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const dragRef = useRef<FloatingPanelDrag | null>(null);
   const resizeRef = useRef<FloatingPanelResize | null>(null);
   const minWidth = resizeOptions.minWidth ?? 280;
@@ -173,10 +195,10 @@ export function useMovablePanel(initialPosition: FloatingPanelPosition | (() => 
     const containerRect = container.getBoundingClientRect();
     const maxWidth = containerRect.right - panelRect.left - 8;
     const maxHeight = containerRect.bottom - panelRect.top - 8;
-    setSize((current) => ({
-      width: clampFloatingPanelSize(current.width + deltaWidth, minWidth, maxWidth),
-      height: clampFloatingPanelSize(current.height + deltaHeight, minHeight, maxHeight)
-    }));
+    setSize({
+      width: clampFloatingPanelSize(panelRect.width + deltaWidth, minWidth, maxWidth),
+      height: clampFloatingPanelSize(panelRect.height + deltaHeight, minHeight, maxHeight)
+    });
     event.preventDefault();
     event.stopPropagation();
   };
@@ -190,20 +212,31 @@ export function useMovablePanel(initialPosition: FloatingPanelPosition | (() => 
     event.stopPropagation();
   };
 
+  const reset = () => {
+    endCurrentDrag();
+    endCurrentResize();
+    setPosition(typeof initialPosition === "function" ? initialPosition() : initialPosition);
+    setSize(typeof initialSize === "function" ? initialSize() : initialSize);
+    setCollapsed(false);
+    setExpanded(false);
+  };
+
   return {
     style,
-    collapsed, setCollapsed,
+    collapsed, setCollapsed, expanded, setExpanded,
     panelProps: {
+      ref: observePanelViewport,
+      "data-floating-panel-expanded": expanded && !collapsed ? "true" : undefined,
       "data-floating-panel-collapsed": collapsed ? "true" : undefined
     },
     dragHandleProps: {
       onDoubleClick: toggleCollapsed,
       onPointerDown(event: ReactPointerEvent<HTMLElement>) {
-        if (event.button !== 0) return;
+        if (event.button !== 0 || (expanded && !collapsed)) return;
         const target = event.target instanceof Element ? event.target : null;
         if (target?.closest(floatingPanelInteractiveSelector)) return;
         const panel = event.currentTarget.closest<HTMLElement>(".movable-panel");
-        if (!panel) return;
+        if (!panel || getComputedStyle(panel).getPropertyValue("--panel-docked").trim() === "1") return;
         const container = panel.offsetParent instanceof HTMLElement ? panel.offsetParent : document.documentElement;
         const panelRect = panel.getBoundingClientRect();
         const containerRect = container.getBoundingClientRect();
@@ -214,8 +247,8 @@ export function useMovablePanel(initialPosition: FloatingPanelPosition | (() => 
           startClientY: event.clientY,
           startX: panelRect.left - containerRect.left,
           startY: panelRect.top - containerRect.top,
-          maxX: containerRect.width - 48,
-          maxY: containerRect.height - 48
+          maxX: containerRect.width - panelRect.width - 8,
+          maxY: containerRect.height - panelRect.height - 8
         };
         event.currentTarget.setPointerCapture(event.pointerId);
         event.preventDefault();
@@ -233,9 +266,16 @@ export function useMovablePanel(initialPosition: FloatingPanelPosition | (() => 
       onPointerCancel: endDrag
     },
     resizeHandleProps: {
+      "aria-keyshortcuts": "ArrowLeft ArrowRight ArrowUp ArrowDown Home",
+      "aria-description": t("Use arrow keys to resize. Press Home to reset size and position."),
+      onDoubleClick: reset,
       onKeyDown(event: ReactKeyboardEvent<HTMLElement>) {
         const step = event.shiftKey ? 48 : 16;
-        if (event.key === "ArrowRight") resizeByKeyboard(event, step, 0);
+        if (event.key === "Home") {
+          event.preventDefault();
+          event.stopPropagation();
+          reset();
+        } else if (event.key === "ArrowRight") resizeByKeyboard(event, step, 0);
         else if (event.key === "ArrowLeft") resizeByKeyboard(event, -step, 0);
         else if (event.key === "ArrowDown") resizeByKeyboard(event, 0, step);
         else if (event.key === "ArrowUp") resizeByKeyboard(event, 0, -step);

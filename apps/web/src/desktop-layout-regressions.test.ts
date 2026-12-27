@@ -10,6 +10,7 @@ import { workspaceInspectorTabs } from "./workspace-ui-constants.js";
 import { readUiSource } from "./source-text.js";
 
 const appSource = readUiSource(resolve(__dirname, "App.tsx"), "utf8").replace(/\r\n/g, "\n");
+const agentSource = readUiSource(resolve(__dirname, "ai-agent-panel.tsx"), "utf8").replace(/\r\n/g, "\n");
 const accessSource = readUiSource(resolve(__dirname, "workspace-access.ts"), "utf8").replace(/\r\n/g, "\n");
 const sceneToolsSource = readUiSource(resolve(__dirname, "use-scene-tools.tsx"), "utf8").replace(/\r\n/g, "\n");
 const characterCreationSource = readUiSource(resolve(__dirname, "use-character-creation.tsx"), "utf8").replace(/\r\n/g, "\n");
@@ -36,14 +37,15 @@ const aiAgentEventUtilsSource = readUiSource(resolve(__dirname, "ai-agent-event-
 const countOccurrences = (source: string, needle: string) => source.split(needle).length - 1;
 
 describe("desktop layout regressions", () => {
-  it("keeps the Electron-only host panel in the responsive Tools menu at the minimum desktop width", () => {
+  it("keeps the Electron-only host launcher outside the collapsible Tools menu", () => {
     const rail = appSource.slice(appSource.indexOf("<RailTools "), appSource.indexOf("</RailTools>"));
     expect(appSource).not.toContain('from "./desktop-host.js"');
-    expect(rail).toMatch(/window\.otteDesktop && <DeferredPanel[^>]*>\s*<LazyDesktopHost desktop=\{window\.otteDesktop\} inviteToken=\{inviteToken\}/);
+    expect(rail).not.toContain("<LazyDesktopHost ");
+    expect(appSource).toMatch(/window\.otteDesktop && <DeferredPanel[^>]*>\s*<LazyDesktopHost desktop=\{window\.otteDesktop\} inviteToken=\{inviteToken\}/);
     const hostStyles = readUiSource(resolve(__dirname, "desktop-host.css"), "utf8");
     const railStyles = readUiSource(resolve(__dirname, "rail-tools.css"), "utf8");
-    expect(stylesSource + hostStyles + railStyles).not.toMatch(/\.desktop-host-panel\s*\{[^}]*display:\s*none/);
-    expect(railStyles).toMatch(/@media \(max-width: 1040px\)[\s\S]*?\.rail-tool-items\[data-open="true"\]\s*\{\s*display: grid;/);
+    expect(stylesSource + hostStyles + railStyles).not.toMatch(/\.desktop-host-(?:launcher|panel)\s*\{[^}]*display:\s*none/);
+    expect(hostStyles).toMatch(/\.desktop-host-sheet\s*\{[^}]*width: min\(520px,/);
     expect(hostStyles).toMatch(/\.desktop-host-panel\s*\{[^}]*overflow-wrap: anywhere/);
   });
 
@@ -84,14 +86,14 @@ describe("desktop layout regressions", () => {
     expect(stylesSource).toContain(".rail-manage .ai-agent-toggle {\n  display: inline-flex;");
     expect(appSource).toContain('...(canUseAiStudioWorkspace ? [{ id: "ai" as const, label: "AI Studio"');
     expect(appSource).not.toContain("AI Studio is deprecated.");
-    expect(appSource).toContain("const agentPanel = useMovablePanel(initialAiAgentPanelPosition, initialAiAgentPanelSize, { minWidth: 340, minHeight: 420 });");
-    expect(appSource).toContain('<aside className="ai-agent-popout movable-panel" aria-label="AI Agent" style={agentPanel.style} {...agentPanel.panelProps}>');
-    expect(appSource).toContain('<header className="ai-agent-header floating-panel-header" title="Drag panel" {...agentPanel.dragHandleProps}>');
-    expect(appSource).toContain('<Hand className="floating-panel-drag-icon" size={14} aria-hidden="true" />');
-    expect(appSource).toContain('className="ai-agent-title-block"');
-    expect(appSource).toContain('className="ai-agent-status-pill"');
-    expect(appSource).toContain('className="ai-agent-body"');
-    expect(appSource).toContain('className="ai-agent-utility-bar ai-agent-controls"');
+    expect(agentSource).toContain("const agentPanel = useMovablePanel(initialAiAgentPanelPosition, initialAiAgentPanelSize, { minWidth: 340, minHeight: 420 });");
+    expect(agentSource).toContain('<aside className="ai-agent-popout movable-panel" aria-label="AI Agent" style={agentPanel.style} {...agentPanel.panelProps}>');
+    expect(agentSource).toContain('<header className="ai-agent-header floating-panel-header" title="Drag panel" {...agentPanel.dragHandleProps}>');
+    expect(agentSource).toContain('<Hand className="floating-panel-drag-icon" size={14} aria-hidden="true" />');
+    expect(agentSource).toContain('className="ai-agent-title-block"');
+    expect(agentSource).toContain('className="ai-agent-status-pill"');
+    expect(agentSource).toContain('className="ai-agent-body"');
+    expect(agentSource).toContain('className="ai-agent-utility-bar ai-agent-controls"');
     expect(appSource).toContain("const [aiAgentReferenceAssetId, setAiAgentReferenceAssetId] = useState<string | undefined>(undefined);");
     expect(appSource).toContain("const selectedAiAgentReferenceAsset = aiAgentReferenceAssetId ? snapshot.assets.find((asset) => asset.id === aiAgentReferenceAssetId && isUsableImageAsset(asset)) : undefined;");
     expect(appSource).toContain("const selectedAssetId = attachedReferenceAssetId ?? aiAgentSelectedAssetId;");
@@ -101,11 +103,11 @@ describe("desktop layout regressions", () => {
     expect(appSource).toContain('referenceUploadStatus={aiAgentReferenceUploadStatus}');
     expect(appSource).toContain('onUploadReference={uploadAiAgentReferenceAsset}');
     expect(appSource).toContain('onClearReference={clearAiAgentReferenceAsset}');
-    expect(appSource).toContain('onDrop={handleReferenceDrop}');
-    expect(appSource).toContain('aria-label="Attach image reference"');
-    expect(appSource).toContain('aria-label="Clear attached image reference"');
-    expect(appSource).toContain('className="ai-agent-composer-attachment"');
-    expect(appSource).toContain('className="ai-agent-feed"');
+    expect(agentSource).toContain('onDrop={handleReferenceDrop}');
+    expect(agentSource).toContain('aria-label="Attach image reference"');
+    expect(agentSource).toContain('aria-label="Clear attached image reference"');
+    expect(agentSource).toContain('className="ai-agent-composer-attachment"');
+    expect(agentSource).toContain('className="ai-agent-feed"');
     expect(stylesSource).toContain(".ai-agent-popout.movable-panel {\n  top: var(--floating-panel-y, 20px);");
     expect(stylesSource).toContain(".ai-agent-body {");
     expect(stylesSource).toContain(".ai-agent-utility-bar {");
@@ -122,7 +124,7 @@ describe("desktop layout regressions", () => {
   });
 
   it("defaults AI proposals to manual review while preserving explicit auto-apply and Ctrl+Enter", () => {
-    expect(appSource).toContain('type AiAgentApprovalMode = "manual" | "auto";');
+    expect(agentSource).toContain('type AiAgentApprovalMode = "manual" | "auto";');
     expect(appSource).toContain('function aiAgentApprovalModeStorageKey(campaignId: string, userId: string | null): string');
     expect(appSource).toContain('function initialAiAgentApprovalMode(campaignId: string, userId: string | null): AiAgentApprovalMode');
     expect(appSource).toContain('return localStorage.getItem(aiAgentApprovalModeStorageKey(campaignId, userId)) === "auto" ? "auto" : "manual";');
@@ -131,7 +133,7 @@ describe("desktop layout regressions", () => {
     expect(appSource).toContain('const aiAgentApprovalMode = hasPermission("ai.applyChanges") ? storedAiAgentApprovalMode : "manual";');
     expect(appSource).toContain('approvalMode={aiAgentApprovalMode}');
     expect(appSource).toContain('onApprovalModeChange={setAiAgentApprovalMode}');
-    const approvalSelect = appSource.match(/<select\s+aria-label="AI Agent approval mode"[\s\S]*?<\/select>/)?.[0];
+    const approvalSelect = agentSource.match(/<select\s+aria-label="AI Agent approval mode"[\s\S]*?<\/select>/)?.[0];
     expect(approvalSelect).toContain('value={props.canApply ? props.approvalMode : "manual"}');
     expect(approvalSelect).toContain("disabled={!props.canApply}");
     expect(appSource).toContain("submitAiAgentTurn({ prompt, requestMessages, selectedAssetId, approvalMode: aiAgentApprovalMode })");
@@ -139,12 +141,12 @@ describe("desktop layout regressions", () => {
     expect(appSource).toContain('event.type === "proposal.applied"');
     expect(appSource).toContain("autoApplyAiAgentProposals(pendingProposalIds, refreshedSnapshot, { campaignId: requestCampaignId, userId: requestUserId, sourceId: result.thread.id })");
     expect(appSource).toContain('proposal.createdByType === "ai" && proposal.sourceId === request.sourceId');
-    expect(appSource).toContain('if (event.key === "Enter" && (event.ctrlKey || event.metaKey))');
-    expect(appSource).toContain('onKeyDown={handleAiAgentPromptKeyDown}');
+    expect(agentSource).toContain('if (event.key === "Enter" && (event.ctrlKey || event.metaKey))');
+    expect(agentSource).toContain('onKeyDown={handleAiAgentPromptKeyDown}');
     expect(appSource).toContain('aiAgentPendingAuthRequestRef.current = { prompt, requestMessages, selectedAssetId: requestSelectedAssetId, approvalMode };');
     expect(appSource).toContain("aiSignIn.open(codexAuth, () => void retryAiAgentPendingAuthRequest()");
-    expect(appSource).toContain("Review proposed changes");
-    expect(appSource).toContain("proposal.changesJson.slice(0, 8)");
+    expect(agentSource).toContain("Review proposed changes");
+    expect(agentSource).toContain("proposal.changesJson.slice(0, 8)");
     expect(stylesSource).toContain(".ai-agent-controls {");
   });
 
@@ -176,11 +178,14 @@ describe("desktop layout regressions", () => {
     expect(appSource).toContain("canRollDice={hasPermission(\"dice.roll\")}");
     expect(chatRailSource).toContain('className="dice-box chat-dice-box"');
     expect(chatRailSource).toContain('aria-label="Dice formula"');
+    expect(chatRailSource).toContain('className="dice-formula"');
     expect(chatRailSource).toContain('aria-label="Roll dice"');
     expect(chatRailSource).toContain('aria-label="Saved dice formula"');
-    expect(stylesSource).toContain(".chat-rail {\n  display: grid;\n  grid-template-rows: auto auto minmax(0, 1fr) auto;");
+    expect(stylesSource).toContain(".chat-rail {\n  display: grid;\n  grid-template-rows: auto auto minmax(72px, 1fr) auto;");
     expect(stylesSource).toContain(".chat-dice-box {\n  grid-area: auto;\n  margin: 10px 10px 0;");
-    expect(stylesSource).toContain(".dice-box input[aria-label=\"Dice formula\"] {\n  grid-area: formula;\n  min-height: 32px;");
+    // Translated accessible names cannot be CSS layout hooks.
+    expect(stylesSource).not.toMatch(/\.dice-box (?:input|select|button)\[aria-label=/);
+    expect(stylesSource).toMatch(/\.dice-box input\.dice-formula \{[^}]*grid-area: formula;[^}]*min-height: 32px;/);
     expect(stylesSource).toContain(".chat-dice-box {\n    grid-template-columns: auto minmax(0, 1fr) 44px;\n    grid-template-areas:\n      \"dice-icon formula roll\"\n      \"visibility saved save\";");
     expect(stylesSource).toContain(".chat-dice-box {\n    grid-template-areas:\n      \"formula formula roll\"\n      \"visibility saved save\";\n    grid-template-columns: minmax(88px, 0.8fr) minmax(0, 1fr) 40px;");
     expect(stylesSource).toContain(".chat-dice-box > svg {\n    display: none;");
@@ -406,7 +411,7 @@ describe("desktop layout regressions", () => {
     expect(sceneToolsSource).toContain('aria-label="Close fog and vision panel"');
     expect(sceneToolsSource).toContain('aria-label="Resize fog and vision panel"');
     expect(sceneToolsSource).toContain('aria-label="Resize annotation panel"');
-    expect(appSource).toContain('aria-label="Resize AI Agent panel"');
+    expect(agentSource).toContain('aria-label="Resize AI Agent panel"');
     expect(movablePanelSource).toContain("if (event) updateDragPosition(drag, event.clientX, event.clientY);");
     expect(appSource).toContain("setFogBrushMode(null);");
     expect(sceneToolsSource).toContain("setToolReport(\"\");\n    setToolReportTitle(\"Fog and vision\");");
@@ -437,17 +442,17 @@ describe("desktop layout regressions", () => {
     expect(appSource).toContain('progress: options.authRetry ? "Retrying agent turn..." : "Starting agent turn..."');
     expect(appSource).toContain("function clearPendingAiAgentAssistantMessage()");
     expect(appSource).toContain("messages.filter((message) => message.id !== pendingAssistantId)");
-    expect(appSource).toContain("const feedRef = useRef<HTMLElement | null>(null);");
-    expect(appSource).toContain('const hasStreamingAssistant = props.messages.some((message) => message.role === "assistant" && message.streaming);');
-    expect(appSource).toContain('ref={feedRef}');
-    expect(appSource).toContain("props.busy && !hasStreamingAssistant");
+    expect(agentSource).toContain("const feedRef = useRef<HTMLElement | null>(null);");
+    expect(agentSource).toContain('const hasStreamingAssistant = props.messages.some((message) => message.role === "assistant" && message.streaming);');
+    expect(agentSource).toContain('ref={feedRef}');
+    expect(agentSource).toContain("props.busy && !hasStreamingAssistant");
     expect(appSource).toContain("aiAgentToolProgressText(event)");
     expect(aiAgentEventUtilsSource).toContain("function aiAgentToolProgressLabel(toolName: string): string");
     expect(aiAgentEventUtilsSource).toContain('"Creating missing actors and tokens"');
     expect(aiAgentEventUtilsSource).toContain('"Placing tokens"');
     expect(appSource).toContain("appendReasoningDelta(base.reasoning, summaryIndex, payload.delta)");
     expect(appSource).toContain("upsertAiAgentMessage(mergedMessages, assistantMessage)");
-    expect(appSource).toContain("Reasoning summary");
+    expect(agentSource).toContain("Reasoning summary");
     expect(stylesSource).toContain(".ai-agent-progress {");
     expect(stylesSource).toContain(".ai-agent-reasoning.live {\n  display: grid;");
   });
@@ -531,7 +536,7 @@ describe("desktop layout regressions", () => {
     expect(appSource).toContain("persistAiAgentMessages(aiAgentHistoryKey, []);");
     expect(appSource).toContain("if (isAiAgentClearCommand(prompt)) {");
     expect(appSource).toContain("onNewChat={startNewAiAgentChat}");
-    expect(appSource).toContain('aria-label="Start new AI Agent chat"');
+    expect(agentSource).toContain('aria-label="Start new AI Agent chat"');
     expect(stylesSource).toContain(".ai-agent-new-chat-button {");
   });
 
@@ -590,9 +595,15 @@ describe("desktop layout regressions", () => {
     expect(appSource).toContain("<Toolbar key={`${workspaceMode}-${tab}`}");
     expect(toolbarSource).toContain("void Promise.resolve(action()).catch(props.onActionError);");
     expect(countOccurrences(toolbarSource, "runToolAction(")).toBeGreaterThan(8);
-    expect(countOccurrences(toolbarSource, "<button className=\"tool\" title=\"Reveal fog\"")).toBe(1);
-    expect(toolbarSource).not.toContain("<Eye size={15} /> Reveal fog");
-    expect(toolbarSource).not.toContain("<MapPin size={15} /> Ping");
+    // Short maps transfer three tools to More. They must never be shown in
+    // both places. The browser tests exercise their visible action targets.
+    const compact = toolbarSource.slice(toolbarSource.indexOf('className="tool-more-short"'),
+      toolbarSource.indexOf('className="tool-more-mobile-only"'));
+    for (const label of ["Add token", "Reveal fog", "Ping"]) {
+      expect(countOccurrences(toolbarSource, `aria-label="${label}"`)).toBe(1);
+      expect(countOccurrences(compact, `/> ${label}`)).toBe(1);
+    }
+    expect(readUiSource(resolve(__dirname, "map-controls-layout.css"), "utf8")).toContain(".tool-more-short { display: none; }");
     expect(toolbarSource).toContain('className="tool-more-mobile-only"');
     expect(toolbarSource).toContain("<Circle size={15} /> Measure circle");
     expect(toolbarSource).toContain("<Triangle size={15} /> Measure cone");
@@ -668,7 +679,9 @@ describe("desktop layout regressions", () => {
   it("lets the floating AI agent dismiss with Escape before it blocks navigation", () => {
     expect(appSource).toContain('if (!aiAgentOpen) return;\n    const closeOnEscape = (event: KeyboardEvent) => {');
     expect(appSource).toContain('event.stopImmediatePropagation();\n      closeAiAgent();');
-    expect(appSource).toContain('window.requestAnimationFrame(() => aiAgentToggleRef.current?.focus());');
+    expect(appSource).toContain('const trigger = aiAgentToggleRef.current;');
+    expect(appSource).toContain('trigger?.getClientRects().length ? trigger : document.querySelector<HTMLElement>(".rail-tools-toggle")');
+    expect(appSource).toContain('?.focus({ preventScroll: true });');
     expect(appSource).toContain('document.addEventListener("keydown", closeOnEscape);');
     expect(appSource).toContain('return () => document.removeEventListener("keydown", closeOnEscape);');
   });

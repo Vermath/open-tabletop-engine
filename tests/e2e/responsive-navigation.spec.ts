@@ -1,4 +1,4 @@
-import { expectEmberTable, tableSeat } from "./table-seats.js";
+import { expectEmberTable, prepareTableSeat, tableSeat } from "./table-seats.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { randomUUID } from "node:crypto";
 import { expect, test, type Locator, type Page } from "@playwright/test";
@@ -93,6 +93,33 @@ for (const viewport of [
   });
 }
 
+test("Spanish adventure navigation fits at 130% text on either side of the tablet breakpoints", async ({ page }) => {
+  await page.setViewportSize({ width: 641, height: 360 });
+  await page.addInitScript(() => { localStorage.setItem("otte.locale", "es"); });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Jugar la aventura", exact: true }).click();
+  const tools = page.locator(".rail-tools-toggle");
+  await expect(tools).toHaveAccessibleName("Herramientas");
+  await expect(tools).toBeVisible();
+  await page.evaluate(async () => {
+    document.documentElement.dataset.textSize = "largest";
+    await document.fonts.ready;
+  });
+  const controls = page.locator(".workspace-mode-switcher button:visible, .rail-tools-toggle, .rail > .rail-utility, .rail > .demo-mode-banner button");
+  for (const width of [320, 620, 621, 641, 768, 844, 900, 901, 1040]) {
+    await page.setViewportSize({ width, height: width < 520 ? 568 : 360 });
+    await afterLayout(page);
+    await expect(controls).toHaveCount(7);
+    if (width > 620) await expect(tools.locator("span")).toBeVisible();
+    await expectUnclippedLabels(controls);
+    expect(await controls.evaluateAll(buttons => buttons.every(button => {
+      const rect = button.getBoundingClientRect();
+      return rect.width >= 44 && rect.height >= 44 &&
+        button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+    })), `Each control is reachable at ${width}px`).toBe(true);
+  }
+});
+
 test("desktop board actions and the camera dock stay separately clickable beside the inspector", async ({ page }, info) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto("/");
@@ -181,6 +208,23 @@ test("desktop Prep content keeps measured inspector tabs in one row", async ({ p
       mismatchedWidths: measurements.filter((difference) => difference > 1),
     };
   })).toEqual({ fits: true, rows: 1, mismatchedWidths: [] });
+
+  // A hidden inspector must not reserve a column or row in the scene preview.
+  const scene = page.locator("#scene-workspace");
+  await page.getByRole("button", { name: "Enter map focus mode" }).press("Enter");
+  await expect(tabs).toBeHidden();
+  for (const viewport of [{ width: 1280, height: 900 }, { width: 820, height: 1180 }]) {
+    await page.setViewportSize(viewport);
+    await expect.poll(() => scene.evaluate(node => {
+      const grid = node.parentElement!.getBoundingClientRect();
+      const box = node.getBoundingClientRect();
+      return Math.abs(grid.width - box.width) <= 1 && Math.abs(grid.height - box.height) <= 1;
+    })).toBe(true);
+  }
+  await page.getByRole("button", { name: "Exit map focus mode" }).press("Escape");
+  await expect(tabs).toBeVisible();
+  await expect(scene).toBeVisible();
+  await expect(page.locator(".table-grid")).toHaveAttribute("data-scene-preview", "true");
 });
 
 test("chat replies and edits open directly from the message", async ({ page }) => {
@@ -591,5 +635,73 @@ test("a hidden chat inspector reports new messages and clears unread only when r
     await manage.locator(".manage-category-button", { hasText: "Account" }).click();
     await preference.selectOption(originalPreference);
     await savePreferences();
+  }
+});
+
+test("large Spanish dialog actions retain their labels and touch targets independently of the compact launcher", async ({ page }) => {
+  await prepareTableSeat(page, "gm");
+  await page.addInitScript(() => localStorage.setItem("otte.locale", "es"));
+  await page.goto("/#/c/camp_demo/live");
+  const rolls = page.getByRole("button", { name: "Tiradas del grupo", exact: true });
+  await expect(rolls).toBeVisible({ timeout: 20_000 });
+  await afterLayout(page);
+  // Routine status belongs in the live region, clear of the map tools.
+  expect(await page.locator(".toast").filter({ hasText: "Sincronizado" }).count()).toBe(0);
+  await page.evaluate(() => { document.documentElement.dataset.textSize = "largest"; });
+  async function check(command: Locator) {
+    for (const [width, height] of [[320, 568], [390, 844], [820, 1180], [844, 390]] as const) {
+      await page.setViewportSize({ width, height });
+      await afterLayout(page);
+      await command.scrollIntoViewIfNeeded();
+      await expect(command).toBeInViewport({ ratio: 1 });
+      await expectUnclippedLabels(command);
+      await expect.poll(() => command.evaluate(button => {
+        const box = button.getBoundingClientRect();
+        const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+        const dialog = button.closest("dialog")!;
+        return button.contains(hit) && box.height >= 44 && dialog.scrollWidth <= dialog.clientWidth + 1;
+      }), { message: "Reachable action at " + width }).toBe(true);
+    }
+  }
+  await rolls.click();
+  const party = page.getByRole("dialog", { name: "Tiradas del grupo" });
+  const selectAll = party.getByRole("button", { name: "Elegir todos" });
+  await check(selectAll);
+  await selectAll.click();
+  const clear = party.getByRole("button", { name: "Quitar la selección" });
+  await check(clear);
+  await clear.click();
+  await party.getByRole("button", { name: "Cerrar las tiradas del grupo" }).click();
+  await page.getByRole("button", { name: "Reacciones y efectos", exact: true }).click();
+  await check(page.getByRole("button", { name: "Destacar un lugar" }));
+});
+
+test.describe("tablet chat", () => {
+  test.use({ hasTouch: true, viewport: { width: 1024, height: 768 } });
+
+  for (const locale of ["en", "es"]) {
+    test("expanded dice controls fit beside the map and leave room for messages in " + locale, async ({ page }) => {
+      await prepareTableSeat(page, "gm");
+      await page.addInitScript(language => localStorage.setItem("otte.locale", language), locale);
+      await page.goto("/#/c/camp_demo/live");
+      await page.getByRole("tab", { name: /^Chat\b/ }).click({ timeout: 20_000 });
+      const show = page.getByRole("button", { name: locale === "es" ? "Mostrar dados" : "Show dice", exact: true });
+      if (await show.isVisible()) await show.click();
+      const tray = page.getByRole("form", { name: locale === "es" ? "Tirador de dados" : "Dice roller" });
+      await expect(tray).toBeVisible();
+      const stream = page.getByRole("region", { name: locale === "es" ? "Mensajes del chat" : "Chat messages" });
+      for (const size of ["system", "largest"]) {
+        await page.evaluate(value => { document.documentElement.dataset.textSize = value; }, size);
+        for (const width of [901, 1024, 1040, 1041]) {
+          await page.setViewportSize({ width, height: 768 });
+          await afterLayout(page);
+          await expect.poll(() => tray.evaluate(node => node.scrollWidth - node.clientWidth),
+            { message: "Dice tray at " + width + " with " + size + " text" }).toBeLessThanOrEqual(1);
+          await expect.poll(() => stream.evaluate(node => node.clientHeight)).toBeGreaterThanOrEqual(72);
+        }
+      }
+      const save = tray.getByRole("button", { name: locale === "es" ? "Guardar la fórmula" : "Save dice formula" });
+      await expect(save).toBeInViewport({ ratio: 1 });
+    });
   }
 });

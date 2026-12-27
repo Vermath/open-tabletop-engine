@@ -191,6 +191,9 @@ test("a new GM can replay a lost Ember Vault creation response and open the play
   const adventure = await panel.getByLabel("Starting adventure").boundingBox();
   expect(adventure!.x).toBeGreaterThan(campaign!.x + campaign!.width);
   await expect(panel.getByRole("button", { name: "Next: Scene & map" })).toBeInViewport({ ratio: 1 });
+  const importer = panel.getByRole("region", { name: "Archive import wizard" });
+  await expect(importer.getByRole("button", { name: "Choose a file" })).toBeInViewport({ ratio: 1 });
+  await expect.poll(() => panel.locator(".manage-category-content").evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
   if (process.env.OTTE_E2E_EVIDENCE) await page.screenshot({ path: info.outputPath("campaign-setup-first.png") });
   await panel.getByRole("button", { name: "Next: Scene & map" }).click();
   await expect(panel.getByText(/Vault Entry includes a calibrated map/)).toBeVisible();

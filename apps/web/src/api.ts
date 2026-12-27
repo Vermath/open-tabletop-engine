@@ -799,6 +799,7 @@ export interface Snapshot {
   rollableTables?: RollableTable[];
   cardDecks?: CardDeck[];
   audioTracks: AudioTrack[];
+  audioTracksAsOf?: string;
   encounters: Encounter[];
   characterPlans?: import("@open-tabletop/api-contracts").CharacterPlan[];
   partyRollRequests?: PartyRollRequest[];
@@ -3786,6 +3787,7 @@ export async function loadSnapshot(campaignId?: string, sceneId?: string, onCamp
     rollableTables: campaignSnapshot.rollableTables ?? [],
     cardDecks: campaignSnapshot.cardDecks ?? [],
     audioTracks: displayAudioTracks,
+    ...(bundled.audioTracks !== undefined ? { audioTracksAsOf: campaignSnapshot.generatedAt } : {}),
     encounters: campaignSnapshot.encounters,
     characterPlans: campaignSnapshot.characterPlans ?? [],
     partyRollRequests: campaignSnapshot.partyRollRequests ?? [],

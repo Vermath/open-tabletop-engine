@@ -1,0 +1,523 @@
+/* The combat and pinned action rows belong to the grid, never to the board.
+   Scene buttons use grid line 2. The view controls are siblings of the grid
+   so they use its measured lower edge, including fractional text scaling. */
+.workspace-live .table-area:not(:has(.vault-guide)) .map-play-surface > .scene-canvas-tools {
+  grid-area: 1 / 1 / 2 / 2;
+}
+.workspace-live .table-area:not(:has(.vault-guide)) .map-play-surface > .scene-canvas-tools.board-actions {
+  bottom: 10px;
+}
+.workspace-live .table-area:not(:has(.vault-guide)) .map-play-surface > .scene-canvas-tools[data-board-actions="open"] {
+  max-height: calc(100% - 16px);
+}
+.workspace-live .table-area > .map-layer-dock:not([data-collapsed]) {
+  max-height: min(var(--map-height, 100%) - 14px, var(--layer-dock-limit, 100%));
+  overscroll-behavior: contain;
+}
+/* Keep every digit inside Reset so the percent sign can't activate Zoom in. */
+.map-layer-dock .map-zoom-control > .map-zoom-reset:not(:has(.map-fit-label)) {
+  min-width: max-content;
+}
+.map-layer-dock[data-collapsed] .map-zoom-reset > svg { display: none; }
+@media (min-width: 901px) {
+  .workspace-live .table-area:not(:has(.vault-guide)) > .map-layer-dock[data-collapsed] {
+    top: auto;
+    right: 12px;
+    bottom: calc(var(--map-bottom, 0px) + 10px);
+  }
+  .workspace-live .table-area:not(:has(.vault-guide)) > .map-play-surface > .scene-viewport {
+    padding-bottom: 62px;
+  }
+  .workspace-live .table-area:not(:has(.vault-guide)) .map-play-surface > .board-actions:not([data-board-actions="open"]) {
+    left: 12px;
+    max-width: calc(100% - var(--view-tools-width, 280px) - 32px);
+  }
+  .workspace-live .table-area > .toolbar {
+    top: calc(var(--map-top, 0px) + 12px);
+    left: 12px;
+  }
+  .workspace-live .table-area > .toolbar > .map-tools-toggle { min-height: 26px; }
+  .workspace-live .table-area > .toolbar .tool-more-panel {
+    max-height: calc(var(--map-height, 100dvh) - 28px);
+    overscroll-behavior: contain;
+    scroll-padding: 6px;
+  }
+
+  /* A short board can occur on a large monitor when the GM opens a large
+     runner or dock. Keep the common tools in the same order as on phones. */
+  .workspace-live .table-area[data-short-map]:not(:has(.vault-guide)) > .toolbar {
+    display: flex;
+    align-items: center;
+    flex-wrap: nowrap;
+    gap: 1px;
+    inset: auto auto calc(var(--map-bottom, 0px) + 5px) 6px;
+    width: max-content;
+    max-width: calc(100% - 68px);
+    padding: 2px;
+  }
+  .workspace-live .table-area[data-short-map] > .toolbar:not([data-tools-hidden]) > .toolbar-group { display: contents; }
+  .workspace-live .table-area[data-short-map] > .toolbar:has(.tool-more) .tool-mobile-secondary { display: none; }
+  .workspace-live .table-area[data-short-map] .tool-more-docked { display: inline-flex; }
+  .workspace-live .table-area[data-short-map] > .toolbar > .map-tools-toggle { width: 34px; min-height: 34px; }
+  .workspace-live .table-area[data-short-map] > .toolbar .tool-more-panel {
+    inset: auto auto calc(100% + 5px) 0;
+    max-height: calc(var(--map-height, 100dvh) - 64px);
+  }
+  .workspace-live .table-area[data-short-map] > .toolbar .tool[data-tooltip]::after { display: none; }
+  .workspace-live .table-area[data-short-map]:not(:has(.vault-guide)) > .map-play-surface > .scene-viewport {
+    padding: 8px 8px 60px;
+    scrollbar-gutter: auto;
+  }
+  .workspace-live .table-area[data-short-map] .map-play-surface:has(> .initiative-strip) > .scene-viewport.scene-viewport { padding-top: 60px; }
+  .workspace-live .table-area[data-short-map]:not(:has(.vault-guide)) .map-play-surface > .scene-canvas-tools.board-actions {
+    top: auto;
+    bottom: 6px;
+    right: 6px;
+    left: auto;
+  }
+  .workspace-live .table-area[data-short-map]:not(:has(.vault-guide)) .map-play-surface > .board-actions:not([data-board-actions="open"]) {
+    display: flex;
+    max-width: calc(100% - var(--tool-width, 330px) - 22px);
+    flex-wrap: nowrap;
+  }
+  .workspace-live .table-area[data-short-map] .board-actions:not([data-board-actions="open"]) > .ghost-button:is(.movement-launch, .review-doors, .token-finder-launch) {
+    width: 44px;
+    min-width: 44px;
+    padding: 0;
+  }
+  .workspace-live .table-area[data-short-map] .board-actions:not([data-board-actions="open"]) > .ghost-button > span {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  /* The player's one or two direct actions share the same safe corner as
+     the GM's folded board menu. Keep the return route clear of both. */
+  .workspace-live .table-area[data-short-map] .map-play-surface > .back-to-hero {
+    bottom: 56px;
+    right: 6px;
+  }
+  .workspace-live .table-area[data-short-map]:not(:has(.vault-guide)) > .map-layer-dock[data-collapsed] {
+    inset: calc(var(--map-top, 0px) + 5px) 6px auto auto;
+    padding: 1px;
+  }
+  .workspace-live .table-area[data-short-map] .map-play-surface > .initiative-strip {
+    max-width: calc(100% - var(--view-tools-width, 220px) - var(--map-banner-start, 0px) - 22px);
+    top: calc(5px + var(--map-banner-top, 0px));
+    left: calc(6px + var(--map-banner-start, 0px));
+    right: auto;
+    padding: 2px;
+    gap: 2px;
+  }
+  /* In Prep, zoom always shares the upper row with the turn order. */
+  .workspace-prep .map-play-surface { --order-gap: 88px; }
+  @container prep-board (width < 440px) or (height < 548px) {
+    .workspace-prep .map-play-surface { --order-start: 8px; --order-gap: 24px; }
+  }
+  .workspace-prep .table-area:has(> .map-layer-dock[data-collapsed]) .map-play-surface > .initiative-strip {
+    left: var(--order-start, 72px);
+    right: calc(var(--view-tools-width, 0px) + 16px);
+    max-width: calc(100% - var(--view-tools-width, 0px) - var(--order-gap));
+  }
+  :is(.workspace-live .table-area[data-short-map], .workspace-prep .table-area[data-compact-order]) .initiative-strip-next {
+    width: 44px;
+    padding: 0;
+  }
+  :is(.workspace-live .table-area[data-short-map], .workspace-prep .table-area[data-compact-order]) .initiative-strip-next > span { display: none; }
+  .workspace-live .table-area[data-short-map] .initiative-strip-round { min-width: 44px; padding: 0 6px; }
+  .workspace-live .table-area[data-short-map] .initiative-strip-round > svg { display: none; }
+}
+/* Fit the art between the corner controls when there is room. Use the
+   original frame and scene aspect, so Fit is continuous as a split moves.
+   Zoom can still scroll every edge clear of those controls. */
+@media (min-width: 901px) and (min-height: 521px) {
+  .workspace-live .table-area:not(:has(.vault-guide, .combat-dock, .initiative-strip, .foreground-placement-bar)) > .map-play-surface > .scene-viewport {
+    --fit-depth: calc(var(--map-height, 100vh) - var(--map-clear-width, 0px) / var(--scene-aspect, 1));
+    --fit-bottom: clamp(14px, var(--fit-depth) - 14px, 62px);
+    --fit-top: clamp(14px, var(--fit-depth) - 62px, var(--map-upper-controls, 0px));
+    padding-block: var(--fit-top) var(--fit-bottom);
+  }
+  .workspace-live .table-area[data-short-map]:not(:has(.vault-guide, .combat-dock, .initiative-strip, .foreground-placement-bar)) > .map-play-surface > .scene-viewport {
+    --fit-bottom: 60px;
+    --fit-top: clamp(8px, var(--fit-depth) - 60px, var(--map-upper-controls, 0px));
+    padding-block: var(--fit-top) var(--fit-bottom);
+  }
+  .workspace-live .scene-viewport[data-zoomed-in] > .scene-board {
+    margin-top: max(0px, var(--map-upper-controls, 0px) - var(--fit-top, 100vh));
+    margin-bottom: calc(62px - var(--fit-bottom, 62px));
+  }
+}
+@media (min-width: 901px) and (any-pointer: coarse) {
+  .workspace-live .table-area > .toolbar > .map-tools-toggle,
+  .workspace-live .table-area[data-short-map] > .toolbar > .map-tools-toggle {
+    min-height: 44px;
+    width: 44px;
+  }
+  .workspace-live .initiative-strip :is(.initiative-strip-round, .initiative-strip-next, .initiative-strip-entry) { min-height: 44px; }
+}
+@media (max-width: 900px) {
+  :is(.workspace-live, .workspace-prep) .table-area .map-play-surface > .initiative-strip.initiative-strip {
+    max-width: min(var(--order-limit, 100%), 100% - var(--view-tools-width, 102px) - var(--map-banner-start, 0px) - var(--order-gap, 8px));
+    left: calc(var(--map-banner-start, 0px) + var(--order-start, 0px));
+    top: calc(var(--map-banner-top, 0px) - 5px);
+    right: auto;
+  }
+  /* Prep is flush to the edges. Allow for the dock's outer inset too. */
+  .workspace-prep .table-area { --order-gap: 16px; --turn-space: 172px; }
+  /* A tall Prep canvas has a 72px vertical tool strip. */
+  @container prep-board (height >= 548px) and (width >= 440px) {
+    .workspace-prep .map-play-surface { --order-start: 72px; --order-gap: 88px; }
+    .workspace-prep .map-layer-dock { --turn-space: 296px; }
+  }
+  .workspace-live .table-area:has(.personal-hotbar) .map-play-surface > .scene-viewport { padding-inline: 6px; }
+  .workspace-live .table-area:not(:has(.personal-hotbar, .combat-dock, .vault-guide)) .map-play-surface > .scene-canvas-tools.board-actions { bottom: 68px; }
+}
+
+/* Zoom and selection share the corner. Reserve room for the round,
+   the current portrait and Next even with just one token selected. */
+.workspace-prep .table-area:has(.initiative-strip) > .map-layer-dock[data-collapsed] {
+  min-width: min-content;
+  max-width: var(--prep-tools, max(154px, calc(100% - var(--turn-space, 336px))));
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+@media (max-width: 900px) {
+  .table-area > .map-layer-dock[data-collapsed]:has(> .map-selection-status) {
+    max-width: calc(100% - 172px);
+    flex-wrap: wrap;
+  }
+  .table-area > .map-layer-dock[data-collapsed] > .map-selection-status {
+    order: 2;
+    width: auto;
+    max-width: 100%;
+    padding: 0 0 0 10px;
+    gap: 4px;
+  }
+  .map-layer-dock[data-collapsed] > .map-selection-status > span { white-space: normal; overflow-wrap: anywhere; }
+  .map-layer-dock[data-collapsed] > .map-selection-status > button { flex: none; min-width: 44px; min-height: 44px; }
+}
+@media (max-width: 480px), (max-width: 740px) and (max-height: 520px) {
+  /* A mouse still has weather and zoom steps in this row. Let their
+     intrinsic width prevent the controls from escaping under initiative. */
+  .table-area > .map-layer-dock[data-collapsed]:has(> .map-selection-status) { min-width: min-content; max-width: 154px; }
+}
+
+@container prep-board (height < 300px) {
+  .workspace-prep .scene-board .token.selected .token-nameplate {
+    padding: 0 5px;
+    line-height: 1.15;
+  }
+}
+/* The centre of a short Prep pane is the only place the full map can fit.
+   Bound both corners, and use the measured dock width for the camera. */
+@container prep-board (width >= 480px) and (height < 300px) {
+  .workspace-prep .map-play-surface { --order-limit: 180px; }
+  .workspace-prep .table-area:has(.initiative-strip) > .map-layer-dock[data-collapsed] {
+    --prep-tools: 184px;
+    max-width: var(--prep-tools);
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .workspace-prep .table-area:has(> .map-layer-dock[data-collapsed]) .map-play-surface:has(> .initiative-strip) > .scene-viewport.scene-viewport {
+    padding: 6px max(192px, var(--view-tools-width) + var(--dock-inset, 8px)) 6px calc(var(--order-limit) + var(--order-inset, 4px));
+    scrollbar-gutter: auto;
+  }
+  @media (min-width: 641px) and (pointer: fine) {
+    .workspace-prep .table-area:has(.initiative-strip) > .map-layer-dock[data-collapsed] { --prep-tools: 242px; }
+  }
+  @media (min-width: 901px) {
+    .workspace-prep .map-play-surface {
+      --order-limit: 186px;
+      --order-inset: 12px;
+      --dock-inset: 12px;
+    }
+    .workspace-prep .table-area:has(> .map-layer-dock[data-collapsed]) .map-play-surface > .initiative-strip {
+      inset: 6px auto auto 8px;
+      max-width: var(--order-limit);
+    }
+    .workspace-prep .table-area:has(.initiative-strip) > .map-layer-dock[data-collapsed] {
+      --prep-tools: clamp(218px, 100cqw - 336px, 260px);
+    }
+    .workspace-prep .map-layer-dock[data-collapsed] > .map-selection-status { order: 2; }
+    /* As on phones, movement stays in Board when its shortcut would cover the turn order. */
+    .workspace-prep .map-play-surface:has(> .initiative-strip) > .scene-canvas-tools[data-board-actions="closed"] > .movement-launch { display: none; }
+  }
+}
+
+/* With very little height give the map the centre and place controls in
+   the corners. Keep the upper and lower pieces clear of the turn order. */
+@media (max-height: 520px) {
+  .workspace-live .table-area:not(:has(.vault-guide)) > .map-play-surface > .scene-viewport {
+    padding: 4px;
+  }
+  .workspace-live .table-area:not(:has(.vault-guide)) > .map-play-surface:has(> .initiative-strip) > .scene-viewport.scene-viewport {
+    padding-block: 54px 6px;
+  }
+  .workspace-live .table-area:has(.combat-dock) .combat-dock {
+    gap: 4px;
+    padding-block: 4px;
+    max-height: min(126px, 36dvh);
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    /* A pending review adds another row, including on the GM's waiting dock.
+       Scroll inside the dock so the toolbar cannot cover initiative. */
+    @media (max-width: 900px) {
+      max-height: clamp(66px, 100dvh - 258px, 126px);
+      grid-auto-rows: max-content;
+    }
+  }
+  .workspace-live .table-area:has(.combat-dock:not([data-turn])) .personal-hotbar:not([data-pinned]) {
+    min-height: 50px;
+    padding-block: 2px;
+  }
+}
+@media (max-width: 1040px) and (max-height: 520px) {
+  .shell .session-strip > .live-session-banner { min-height: 42px; padding: 3px 8px; }
+  .shell .session-strip .live-session-banner > div span { display: none; }
+  .shell .session-strip .live-session-banner strong { -webkit-line-clamp: 1; }
+  /* Phones in landscape have a dedicated full-height session column. */
+  @media (width < 540px) or (width > 900px) {
+    .shell .session-strip .session-runner { max-height: max(54px, 16dvh); padding-block: 4px; }
+  }
+}
+
+.table-area[data-compact-order] .initiative-strip-entry.current { padding-inline: 4px; }
+.table-area[data-compact-order] .initiative-strip-entry .initiative-strip-name { display: none; }
+
+/* When there is room the floating banner and initiative share the top
+   row. On narrower maps the turn order sits below the measured buttons. */
+.workspace:has(> .topbar[data-minimized]) .workspace-live .table-area .map-play-surface:has(> .initiative-strip) > .scene-viewport.scene-viewport {
+  padding-top: calc(60px + var(--map-banner-top, 0px));
+}
+@media (min-width: 901px) {
+  .workspace:has(> .topbar[data-minimized]) .workspace-live .table-area:not([data-short-map]) .map-play-surface:has(> .initiative-strip) > .scene-viewport.scene-viewport {
+    padding-top: 126px;
+  }
+}
+@media (max-width: 1040px) {
+  .shell[data-table-focus] .workspace-live .table-area[data-short-map]:not(:has(.vault-guide)) > .toolbar,
+  .shell[data-table-focus] .workspace-live .table-area[data-short-map] .map-play-surface > .scene-canvas-tools.board-actions {
+    display: none;
+  }
+}
+
+.tool-more-short { display: none; }
+@media (min-width: 901px) and (max-height: 540px) {
+  .workspace-live .table-area[data-short-map] > .toolbar:has(.tool-more) .toolbar-group .tool-short-secondary { display: none; }
+  .workspace-live .table-area[data-short-map] > .toolbar .tool-more-short { display: contents; }
+  .workspace-live .table-area[data-short-map] > .toolbar:has(.tool-more[open]) { backdrop-filter: none; }
+  .workspace-live .table-area[data-short-map] > .toolbar .tool-more-panel {
+    position: fixed;
+    inset: max(6px, env(safe-area-inset-top)) auto auto 8px;
+    max-height: calc(100dvh - var(--nav-height, 0px) - 16px);
+  }
+}
+.workspace-live .toolbar :is(summary, button):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -3px;
+}
+
+.map-active-area { display: none; }
+@media (max-width: 640px), (max-height: 540px) {
+  .workspace-live .map-play-surface:not(:has(.vault-guide, .initiative-strip, .movement-plan)) > .map-active-area {
+    grid-area: 1 / 1 / 2 / 2;
+    display: inline-flex;
+    align-items: center;
+    position: absolute;
+    z-index: 4;
+    top: 2px;
+    left: 4px;
+    max-width: min(44%, 156px);
+    padding: 0 12px;
+    min-height: 44px;
+    min-width: 44px;
+    gap: 6px;
+    font-size: var(--type-small);
+    border-color: var(--glass-border);
+    background: var(--glass);
+    box-shadow: var(--shadow-1);
+  }
+  .map-active-area svg { flex: none; color: var(--accent); }
+  .map-active-area > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .shell[data-table-focus] .workspace-live .map-play-surface > .map-active-area,
+  .workspace:has(> .topbar[data-minimized]) .workspace-live .map-play-surface > .map-active-area,
+  .workspace-live .table-area:has(.map-layer-dock:not([data-collapsed])) .map-play-surface > .map-active-area { display: none; }
+}
+@media (min-width: 901px) and (max-height: 540px) {
+  .workspace-live .table-area:not([data-short-map]) .map-active-area {
+    left: calc(var(--tool-width, 48px) + 24px);
+    top: 12px;
+  }
+}
+@media (max-width: 1040px) and (pointer: coarse), (max-width: 640px) {
+  .workspace-live .map-layer-dock[data-collapsed] .map-zoom-control[data-zoomed] .map-zoom-reset {
+    min-width: 44px;
+    width: auto;
+    min-height: 44px;
+    padding: 0 8px;
+  }
+  .map-zoom-reset > .map-zoom-value.sr-only { min-width: 0; }
+  .workspace-live .map-layer-dock[data-collapsed] .map-zoom-reset .map-fit-label {
+    display: block;
+    font-size: var(--type-small);
+    font-weight: 680;
+    color: var(--accent-strong);
+  }
+}
+
+/* The whole numeric label or translated Fit button must remain a target
+   without displacing the current portrait on the smallest phones. */
+@media (max-width: 380px) {
+  .workspace .table-area:has(.initiative-strip) > .map-layer-dock[data-collapsed] .map-zoom-control[data-zoomed] {
+    padding-inline: 0;
+  }
+  .workspace .table-area:has(.initiative-strip) > .map-layer-dock[data-collapsed] .map-zoom-reset {
+    flex: none;
+    width: max-content;
+    min-width: 44px;
+    padding-inline: 2px;
+  }
+}
+
+/* A split combat view needs space for both pinned rows and the scene.
+   A player can still expand the inspector, and a turn-order tap on a
+   phone gives the map the entire workspace. */
+@media (max-width: 640px) {
+  .shell .table-grid.workspace-live[data-inspector-open="true"]:not([data-short-phone]):not([data-phone-panel]):has(.combat-dock) {
+    grid-template-rows: minmax(0, 1fr) minmax(0, min(42%, 304px));
+  }
+  .workspace-live .table-area:has(.personal-hotbar) { padding-top: 0; }
+  .workspace-live .personal-hotbar[data-ready][data-mobile-mode="map"] {
+    padding: 5px 0;
+    background: transparent;
+    border-color: transparent;
+  }
+  .workspace-live .map-play-surface:not(:has(> .combat-dock)) .personal-hotbar[data-ready][data-mobile-mode="map"] .hotbar-switch {
+    background: var(--accent-strong);
+    color: var(--accent-ink);
+    border: 0;
+    font-weight: 700;
+  }
+  .workspace-live .map-play-surface:not(:has(> .combat-dock)) .personal-hotbar[data-ready][data-mobile-mode="map"] .hotbar-switch svg { color: inherit; }
+}
+
+
+/* Preserve the space between the top and bottom tools. At low heights,
+   scroll the extra actions just as in the minimized banner. */
+@media (max-height: 520px) and (max-width: 640px) {
+  .shell .rail-live + .workspace:has(.combat-dock) > .topbar:not([data-minimized]) {
+    & > .scene-tabs { flex: 1 1 44px; order: 0; }
+    & > .workspace-heading { flex-basis: clamp(84px, 100% - 338px, 150px); }
+    @media (width < 420px) and (height >= 480px) {
+      & > .workspace-heading { flex-basis: calc(100% - 192px); }
+      & > .scene-tabs { flex-basis: 60%; order: 2; }
+    }
+    @media (width < 420px) and (height < 480px) {
+      & > .workspace-heading { flex-basis: 96px; }
+      & > .scene-tabs { flex-basis: 52px; }
+      & > .live-table-actions {
+        flex: 1 1 54px;
+        min-width: 44px;
+        flex-wrap: nowrap;
+        justify-content: flex-start;
+        overflow-x: auto;
+        overscroll-behavior-x: contain;
+        scrollbar-width: none;
+      }
+      & > .live-table-actions > * { flex: none; }
+    }
+  }
+}
+@media (max-height: 520px) {
+  .workspace-live .table-area:has(.combat-dock) .token.selected .token-nameplate { line-height: 1.1; padding: 0 4px; }
+}
+@media (width < 420px) and (max-height: 520px) {
+  /* With the turn above the toolbar, keep Board beside the drawing tools. */
+  .workspace-live .table-area:has(.combat-dock[data-turn], .combat-dock ~ .personal-hotbar[data-mobile-mode="map"]):not(:has(.personal-hotbar[data-pinned], .vault-guide)) {
+    & > .toolbar { right: 64px; }
+    /* Players can have two direct buttons in place of the Board menu. */
+    &:has(.board-actions:not([data-board-actions]) > .token-finder-launch ~ .movement-launch) > .toolbar { right: 108px; }
+    & .map-play-surface > .scene-canvas-tools.board-actions:not([data-board-actions="open"]) {
+      grid-area: 1 / 1 / -1 / 2;
+      inset: auto 6px 10px auto;
+    }
+    @media (max-height: 480px) {
+      & .map-play-surface > .combat-dock[data-turn] { margin-bottom: 52px; }
+      & > .toolbar { bottom: 4px; padding: 1px; }
+      & .map-play-surface > .scene-canvas-tools.board-actions:not([data-board-actions="open"]) { bottom: 4px; }
+    }
+  }
+  @media (max-height: 480px) {
+    .workspace-live .table-area:has(.combat-dock) .combat-dock[data-turn] {
+      gap: 2px;
+      margin-top: 0;
+      padding-block: 1px;
+    }
+    .workspace-live .table-area:has(.combat-dock):not(:has(.vault-guide)) > .map-play-surface:has(> .initiative-strip) > .scene-viewport.scene-viewport { padding-block: 48px 0; }
+  }
+}
+
+/* A short landscape screen can otherwise spend all but a few pixels on
+   the turn, hotbar and tools. Keep the turn in one row. Tuck the tools
+   into opposite corners, clear of the centre of the board. */
+@media (min-width: 420px) and (max-width: 900px) and (max-height: 520px) {
+  .workspace-live .table-area:has(.combat-dock) { padding-top: 6px; padding-bottom: 4px; }
+  .workspace-live .table-area:has(.combat-dock) .initiative-strip { max-width: calc(100% - var(--view-tools-width, 150px) - 18px); }
+  .workspace-live .table-area:has(.combat-dock) .initiative-strip-entry.current { padding-inline: 4px; }
+  .workspace-live .table-area:has(.combat-dock) .initiative-strip-entry .initiative-strip-name { display: none; }
+  .workspace-live .table-area:has(.combat-dock) .board-actions:not([data-board-actions="open"]) {
+    inset: auto 4px 4px auto;
+    max-width: calc(100% - var(--tool-width, 220px) - 84px);
+  }
+  .workspace-live .table-area:has(.combat-dock) .combat-dock { margin: 0; }
+  .workspace-live .table-area:has(.combat-dock) .combat-dock[data-turn] {
+    grid-template-columns: minmax(0, max(270px, 60%)) minmax(0, 1fr);
+    align-items: center;
+    padding-inline: 5px;
+  }
+  .workspace-live .table-area:has(.combat-dock) .combat-dock-note { grid-column: 1 / -1; }
+  .workspace-live .table-area:has(.combat-dock) .combat-dock-act { max-width: 100%; }
+  .workspace-live .table-area:has(.combat-dock):not(:has(.personal-hotbar[data-pinned])) > .toolbar {
+    left: 8px;
+    right: auto;
+    bottom: calc(var(--map-bottom, 0px) + 4px);
+    padding: 2px;
+    gap: 1px;
+    container-type: normal;
+    width: max-content;
+    max-width: 38%;
+  }
+  .workspace-live .table-area:has(.combat-dock:not([data-turn])):has(.personal-hotbar[data-ready]:not([data-pinned])) > .toolbar {
+    left: calc(var(--hotbar-switch-width, 64px) + 14px);
+  }
+  .workspace-live .table-area:has(.combat-dock) .personal-hotbar:not([data-pinned])[data-mobile-mode="map"] {
+    position: absolute;
+    grid-area: 1 / 1 / 2 / 2;
+    z-index: 4;
+    bottom: 4px;
+    left: 0;
+    padding: 2px;
+    height: 50px;
+  }
+  .workspace-live .table-area:has(.combat-dock) > .toolbar:has(.tool-more) .toolbar-group > :is(.tool-short-secondary, .tool-mobile-secondary) { display: none; }
+  .workspace-live .table-area:has(.combat-dock) > .toolbar .tool-more-short,
+  .workspace-live .table-area:has(.combat-dock) > .toolbar .tool-more-mobile-only { display: contents; }
+  .workspace-live .table-area:has(.combat-dock) > .toolbar .tool-more-docked { display: inline-flex; }
+  .workspace-live .table-area:has(.combat-dock) > .toolbar:has(.tool-more[open]) {
+    backdrop-filter: none;
+    container-type: normal;
+    overflow: visible;
+  }
+  .workspace-live .table-area:has(.combat-dock) > .toolbar .tool-more-panel {
+    position: fixed;
+    inset: 6px auto auto 8px;
+    max-height: calc(100dvh - 72px);
+    overscroll-behavior: contain;
+  }
+  /* Keep the tools clear of the centre of a fitted board at large text sizes. */
+  @media (max-width: 540px) {
+    .workspace-live .table-area:has(.combat-dock):has(.personal-hotbar:not([data-pinned])) { --hotbar-switch-width: 44px; }
+    .workspace-live .table-area:has(.combat-dock) .personal-hotbar:not([data-pinned])[data-mobile-mode="map"] .hotbar-switch > span { display: none; }
+  }
+}

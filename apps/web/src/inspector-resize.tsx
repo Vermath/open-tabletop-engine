@@ -1,3 +1,4 @@
+import { HorizontalSplitter } from "./horizontal-splitter.js";
 import { useCallback, useState, type CSSProperties } from "react";
 import { t } from "./i18n.js";
 import { PanelResizeHandle } from "./panel-resize-handle.js";
@@ -54,4 +55,30 @@ export function InspectorResizeHandle(props: { inspectorId: string; onResize(wid
   return <PanelResizeHandle panelId={props.inspectorId} side="right" className="inspector-resize-handle" min={inspectorMinWidth} max={inspectorMaxWidth}
     label={t("Resize inspector")} title={t("Drag to resize the inspector. Double-click to reset.")}
     resize={(width, layoutWidth) => props.onResize(clampInspectorWidth(width, layoutWidth))} reset={() => props.onResize(undefined)} />;
+}
+
+const prepStorageKey = "otte:prepInspectorHeight";
+const prepMinimum = 26;
+const prepMaximum = 58;
+const prepDefault = 36;
+
+/** The map keeps enough room for its toolbars when the inspector grows. */
+export function prepInspectorShare(percent: number) {
+  return Number.isFinite(percent) ? Math.min(prepMaximum, Math.max(prepMinimum, Math.round(percent))) : prepDefault;
+}
+
+export function PrepInspectorSplitter() {
+  const [share, setShare] = useState(() => {
+    try { return prepInspectorShare(Number(localStorage.getItem(prepStorageKey) ?? prepDefault)); }
+    catch { return prepDefault; }
+  });
+  return <HorizontalSplitter className="prep-inspector-splitter" gridVariable="--prep-inspector-share" panelId="workspace-inspector"
+    label={t("Resize inspector")} title={t("Drag to resize the inspector. Double-click to reset.")}
+    min={prepMinimum} max={prepMaximum} initial={prepDefault} share={share} description={t("{0}% of workspace", share)}
+    resize={value => {
+      const next = prepInspectorShare(value);
+      if (next === share) return;
+      setShare(next);
+      try { localStorage.setItem(prepStorageKey, String(next)); } catch { /* Session-only sizing. */ }
+    }} />;
 }

@@ -1,6 +1,6 @@
 import type { Actor, DiceRoll, Item } from "@open-tabletop/core";
 import type { CharacterPlanCommand } from "@open-tabletop/api-contracts/character-plans";
-import { ClipboardList } from "lucide-react";
+import { ClipboardList, Clock3, MessageSquare } from "lucide-react";
 import { abilityRollFormula, validScoreRoll, type CharacterScoreRoll } from "@open-tabletop/api-contracts/character-scores";
 import { useState, type RefObject } from "react";
 import type { CollectionCreation } from "./creation-receipt.js";
@@ -12,7 +12,7 @@ import type { CharacterImportOutcome } from "./character-import-dialog.js";
 import type { CharacterImportDraft } from "@open-tabletop/api-contracts";
 import type { CharacterArtContext } from "./character-art.js";
 import { DeferredPanel, LazyCharacterArtDialog, LazyCharacterCreatorDialog, LazyCharacterImportDialog } from "./deferred-panels.js";
-import { errorMessage } from "./sheet-format.js";
+import { errorMessage, formatNumber } from "./sheet-format.js";
 import type { ActorRecords } from "./use-actor-records.js";
 import type { RefreshWorkspace, WorkspaceRequests, WorkspaceSelection } from "./use-workspace-requests.js";
 import { t } from "./i18n.js";
@@ -61,13 +61,18 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
   const planLauncher = planKey && (!gm || plans.length)
     ? { gm, open: () => void openCharacterCreator(true) } : undefined;
   const waiting = plans.filter((row) => row.status === "sent").length;
-  const planLabel = gm ? "Review character plans" : !plans.length ? "Plan a character"
-    : waiting ? "Plan sent · Open your character plan" : "Feedback · Open your character plan";
+  const planLabel = gm ? t("Review character plans") : !plans.length ? t("Plan a character")
+    : waiting ? t("Plan sent · Open your character plan") : t("Feedback · Open your character plan");
+  const planDescription = gm ? t("{0} awaiting review", formatNumber(waiting)) : !plans.length ? undefined
+    : waiting ? t("Waiting for GM review.") : t("Your GM requested changes.");
+  const planBadge = gm ? waiting > 0 && (waiting > 9 ? "9+" : formatNumber(waiting))
+    : plans.length > 0 && (waiting ? <Clock3 size={12} /> : <MessageSquare size={12} />);
   const planButton = planLauncher && <button className="ghost-button small" type="button"
-    aria-label={planLabel} aria-description={gm ? `${waiting} awaiting review` : undefined}
-    title={planLabel} onClick={planLauncher.open}>
+    aria-label={planLabel} aria-description={planDescription}
+    title={gm ? `${planLabel} · ${planDescription}` : planLabel} onClick={planLauncher.open}>
     <ClipboardList size={14} aria-hidden="true" />
-    {gm ? (waiting ? t("Plans · {0}", waiting) : t("Plans")) : plans.length ? (waiting ? t("Plan sent") : t("Feedback")) : t("Plan")}
+    <span>{gm ? (waiting ? t("Plans · {0}", formatNumber(waiting)) : t("Plans")) : plans.length ? (waiting ? t("Plan sent") : t("Feedback")) : t("Plan")}</span>
+    {planBadge && <span className="plan-badge" aria-hidden="true">{planBadge}</span>}
   </button>;
 
   function currentActor(result?: ActorResult) {

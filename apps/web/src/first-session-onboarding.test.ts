@@ -31,9 +31,11 @@ describe("first-session onboarding", () => {
     expect(appSource).toContain("Create a scene to open the tabletop.");
     expect(appSource).toContain('aria-label="Create scene from empty board"');
     expect(appSource).toContain("createScene().catch");
-    expect(appSource).toContain("No party actors yet.");
-    expect(appSource).toContain('aria-label="Open character creator from party rail"');
-    expect(journalPanelSource).toContain("Recap is ready after play.");
+    const roster = readUiSource(resolve(__dirname, "table-roster.tsx"), "utf8");
+    expect(roster).toContain("No party actors yet.");
+    expect(roster).toContain('aria-label="Open character creator from party rail"');
+    expect(journalPanelSource).toContain("Use the journal for notes, clues and session recaps.");
+    expect(journalPanelSource).toContain("Journal records shared with you will appear here.");
     expect(stylesSource).toContain("First-session onboarding empty-state CTAs");
   });
 

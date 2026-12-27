@@ -2,11 +2,11 @@
 .setup-wizard {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(230px, 330px) minmax(0, 480px);
+  grid-template-columns: minmax(240px, 360px) minmax(0, 500px);
   justify-content: center;
   align-content: safe center;
   align-items: center;
-  gap: clamp(20px, 5vw, 72px);
+  gap: clamp(24px, 7vw, 116px);
   box-sizing: border-box;
   block-size: 100%;
   overflow: auto;
@@ -15,7 +15,7 @@
   font-size: var(--type-control);
   line-height: 1.45;
   background:
-    radial-gradient(ellipse at 26% 46%, color-mix(in srgb, var(--wizard-violet) 34%, transparent), transparent 46%),
+    radial-gradient(ellipse at 26% 46%, color-mix(in srgb, var(--wizard-violet) 30%, transparent), transparent 46%),
     radial-gradient(ellipse at 78% 8%, var(--accent-soft), transparent 50%),
     linear-gradient(150deg, var(--surface-0), var(--surface-1));
 }
@@ -33,6 +33,7 @@ dialog.setup-wizard-dialog {
 .setup-wizard .setup-wizard-close { inline-size: 44px; min-block-size: 44px; padding: 0; }
 
 .wizard-host { display: grid; justify-items: center; gap: var(--space-4); min-inline-size: 0; }
+.wizard-name { display: none; }
 .wizard-speech {
   position: relative;
   order: -1;
@@ -41,9 +42,9 @@ dialog.setup-wizard-dialog {
   align-items: start;
   gap: var(--space-2);
   padding: var(--space-4) var(--space-3) var(--space-4) var(--space-5);
-  border: 1px solid var(--accent-border);
-  border-radius: var(--radius-l);
-  background: var(--surface-2);
+  border: 1px solid var(--glass-border);
+  border-radius: 22px;
+  background: var(--surface-1);
   box-shadow: var(--shadow-1);
   font: 500 var(--type-title)/1.45 var(--font-display);
   text-wrap: pretty;
@@ -56,11 +57,12 @@ dialog.setup-wizard-dialog {
   inline-size: 16px;
   block-size: 16px;
   rotate: 45deg;
-  border: solid var(--accent-border);
+  border: solid var(--glass-border);
   border-width: 0 1px 1px 0;
-  background: var(--surface-2);
+  background: var(--surface-1);
 }
-.wizard-speech p { margin: 0; }
+.wizard-speech p { margin: 0; overflow-wrap: anywhere; }
+.wizard-speech .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .wizard-unsaid { visibility: hidden; }
 .setup-wizard .wizard-speech button { inline-size: 44px; margin: -10px -4px -10px 0; padding: 0; border-color: transparent; color: var(--muted); }
 .setup-wizard .wizard-poke { display: block; inline-size: min(100%, 320px); padding: 0; border: 0; border-radius: var(--radius-l); cursor: pointer; }
@@ -71,20 +73,17 @@ dialog.setup-wizard-dialog {
   display: grid;
   gap: var(--space-4);
   min-inline-size: 0;
-  padding: clamp(20px, 2.4vw, 32px);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-l);
-  background: var(--surface-1);
-  box-shadow: var(--shadow-2);
+  padding-block: var(--space-5);
   overflow-wrap: anywhere;
 }
-.wizard-card h1 { margin: 0; font: 600 var(--type-display)/1.1 var(--font-display); }
+.wizard-card h1 { margin: 0; font: 675 var(--type-impact)/1.12 var(--font-sans); letter-spacing: -.032em; text-wrap: balance; }
 .wizard-card h1:focus { outline: none; }
-.wizard-card p { margin: 0; color: var(--muted); font-size: var(--type-control); }
+.wizard-card p { margin: 0; color: var(--muted); font-size: var(--type-action); }
 .wizard-card p strong { color: var(--paper); }
 .wizard-card form, .wizard-card fieldset { display: grid; gap: var(--space-3); min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .wizard-card fieldset > legend { margin-block-end: var(--space-2); padding: 0; color: var(--muted); font-size: var(--type-body); }
-.wizard-field { display: grid; gap: 6px; color: var(--muted); font-size: var(--type-body); }
+.wizard-field, .wizard-card .language-picker { display: grid; gap: 6px; color: var(--paper); font-size: var(--type-body); font-weight: 580; }
+.wizard-card .language-picker small { color: var(--muted); font-weight: 440; }
 .setup-wizard :where(input:not([type="radio"]), select, button, a.primary-button) {
   box-sizing: border-box;
   inline-size: 100%;
@@ -92,9 +91,10 @@ dialog.setup-wizard-dialog {
   min-block-size: 44px;
   padding: 8px 12px;
   border: 1px solid var(--line);
-  border-radius: var(--radius-s);
+  border-radius: 12px;
   color: var(--paper);
-  background: var(--surface-0);
+  background: var(--surface-2);
+  font-weight: 440;
   font-size: var(--type-title);
 }
 .setup-wizard :where(button, a.primary-button) { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); background: transparent; font-size: var(--type-control); font-weight: 600; text-decoration: none; }
@@ -106,7 +106,8 @@ dialog.setup-wizard-dialog {
 .wizard-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .wizard-actions > * { flex: 1 1 130px; }
 .wizard-actions > .primary-button { flex-grow: 2; }
-.wizard-status { min-block-size: 1.45em; font-size: var(--type-body); }
+.wizard-status { font-size: var(--type-body); }
+.wizard-status:empty { position: absolute; }
 .wizard-status[role="alert"] { color: var(--red); }
 .wizard-password { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2); }
 .setup-wizard .wizard-password button { inline-size: 48px; padding: 0; }
@@ -114,8 +115,8 @@ dialog.setup-wizard-dialog {
 
 .wizard-steps { display: flex; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
 .wizard-steps li { flex: 1; block-size: 5px; border-radius: 99px; background: var(--surface-3); }
-.wizard-steps li[data-state="done"] { background: var(--accent); }
-.wizard-steps li[data-state="now"] { background: var(--accent-strong); box-shadow: 0 0 12px var(--accent-border); }
+.wizard-steps li[data-state="done"] { background: var(--accent-border); }
+.wizard-steps li[data-state="now"] { background: var(--accent); }
 
 .wizard-choice {
   display: grid;
@@ -124,8 +125,8 @@ dialog.setup-wizard-dialog {
   gap: 2px var(--space-3);
   padding: var(--space-3) var(--space-4);
   border: 1px solid var(--line);
-  border-radius: var(--radius-m);
-  background: var(--surface-0);
+  border-radius: var(--radius-l);
+  background: var(--surface-1);
   cursor: pointer;
 }
 .wizard-choice:hover { border-color: var(--line-strong); }
@@ -200,16 +201,56 @@ dialog.setup-wizard-dialog {
 @keyframes wizard-step { from { opacity: 0; transform: translateY(8px); } }
 
 @media (max-width: 760px) {
-  .setup-wizard { grid-template-columns: minmax(0, 480px); align-content: start; gap: var(--space-4); padding: max(16px, env(safe-area-inset-top)) 16px 24px; }
-  .wizard-host { grid-template-columns: 104px minmax(0, 1fr); align-items: center; gap: var(--space-4); }
-  .setup-wizard-dialog .wizard-host { padding-inline-end: 48px; }
-  .wizard-speech { order: 0; padding: var(--space-3) var(--space-4); font-size: var(--type-control); }
-  .wizard-speech::after { inset-block: calc(50% - 7px) auto; inset-inline-start: -8px; inline-size: 14px; block-size: 14px; border-width: 0 0 1px 1px; }
+  /* Keep the guide, narration and dismissal in a short row. The form gets
+     the full width, then the spoken aside can grow below the actions. */
+  .setup-wizard {
+    grid-template-columns: minmax(0, 428px) 44px;
+    align-content: start;
+    gap: 16px 8px;
+    padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+      max(24px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  }
+  .setup-wizard-dialog .setup-wizard { grid-template-columns: minmax(0, 376px) 44px 44px; }
+  .wizard-host, .wizard-speech { display: contents; }
+  .setup-wizard .wizard-poke { display: flex; grid-area: 1 / 1; justify-content: start; inline-size: auto; justify-self: start; }
+  .wizard-poke .wizard-figure { inline-size: 52px; flex: none; }
+  .wizard-poke .wizard-name { display: block; font: 650 var(--type-heading)/1.1 var(--font-display); letter-spacing: -.025em; }
+  .setup-wizard .wizard-speech button { grid-area: 1 / 2; margin: 0; }
+  .setup-wizard .setup-wizard-close { grid-area: 1 / 3; position: static; }
+  .wizard-speech::after { display: none; }
+  .wizard-speech p {
+    grid-area: 3 / 1 / 4 / -1;
+    border-top: 1px solid var(--line);
+    padding-top: 14px;
+    font-size: var(--type-title);
+    color: var(--muted);
+    line-height: 1.35;
+  }
+  .wizard-card { grid-area: 2 / 1 / 3 / -1; padding: 0; }
+  .wizard-card h1 { font-size: var(--type-display); }
+  .wizard-card p { font-size: var(--type-control); }
+  .wizard-actions > * { flex-basis: 110px; }
+  .wizard-choice[data-map] { grid-template-columns: auto minmax(0, 1fr) 52px; }
+  .wizard-choice small { grid-column: 2 / -1; }
+  .wizard-choice img { grid-row: 1; width: 52px; height: 33px; }
+}
+@media (max-width: 380px), (max-width: 760px) and (max-height: 620px) {
+  .setup-wizard .wizard-card, .wizard-card > .wizard-step { gap: 12px; }
+  .wizard-card fieldset, .wizard-card form { gap: 9px; }
+  .wizard-choice, .wizard-note { padding: 9px 11px; }
+  .wizard-choice { column-gap: 9px; }
+  .wizard-poke .wizard-figure { inline-size: 44px; }
+  .wizard-poke .wizard-name { font-size: var(--type-title); }
+}
+@media (forced-colors: active) {
+  .wizard-steps li { border: 1px solid CanvasText; }
+  .wizard-steps li[data-state="now"] { background: Highlight; forced-color-adjust: none; }
+  .wizard-choice:has(:checked) { border: 2px solid Highlight; }
 }
 /* Short and wide, like a phone on its side or a foldable: the wizard gives up height first. */
 @media (max-height: 640px) and (min-width: 761px) {
   .setup-wizard { grid-template-columns: minmax(180px, 230px) minmax(0, 520px); gap: var(--space-6); padding: 16px 64px 16px 24px; }
-  .setup-wizard .wizard-poke { inline-size: min(100%, 190px); }
+  .setup-wizard .wizard-poke { inline-size: min(100%, clamp(104px, 40dvh, 190px)); }
   .wizard-speech { padding: var(--space-3) var(--space-4); font-size: var(--type-control); }
   .wizard-card { gap: var(--space-3); padding: var(--space-4) var(--space-5); }
 }

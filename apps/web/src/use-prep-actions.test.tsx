@@ -6,7 +6,7 @@ import { createBlankCanvasDemoAsset, createBlankCanvasDemoSnapshot } from "./bla
 import { useJournalActions } from "./use-journal-actions.js";
 import { useSoundboard } from "./use-soundboard.js";
 import { createVisionReconciliation } from "./vision-reconciliation.js";
-import { useWorkspaceRequests, type RefreshWorkspace } from "./use-workspace-requests.js";
+import { useWorkspaceRequests, type RefreshWorkspace, type SnapshotUpdates } from "./use-workspace-requests.js";
 
 const createdAt = "2026-07-17T12:00:00.000Z";
 const updatedAt = "2026-07-17T12:01:00.000Z";
@@ -19,6 +19,9 @@ function prepWorkspace() {
     data: {}, permissions: {}, createdAt, updatedAt
   }));
   const snapshotRef = { current: snapshot };
+  const setSnapshot: SnapshotUpdates["setSnapshot"] = update => {
+    snapshotRef.current = typeof update === "function" ? update(snapshotRef.current) : update;
+  };
   const userId = snapshot.members[0]!.userId;
   const realtimeSelectionRef = { current: { campaignId, sceneId, userId } };
   const sceneSwitch = { current: undefined as { sceneId: string } | undefined };
@@ -33,14 +36,12 @@ function prepWorkspace() {
     journal = useJournalActions({
       snapshot, snapshotRef, handouts: [], requests, invalidateInFlightRefreshes, setStatus,
       onRefreshSharedState: async () => { await refresh(); },
-      setSnapshot: (update) => {
-        snapshotRef.current = typeof update === "function" ? update(snapshotRef.current) : update;
-      }
+      setSnapshot
     });
     soundboard = useSoundboard({
       seat: { store: createVisionReconciliation(), userId, sceneId }, canManage: true, mapScene: snapshot.scenes[0],
       followLive: true, sceneSwitch, sceneDraftDirty,
-      campaignId, snapshotRef, realtimeSelectionRef, requests, refresh, setStatus
+      campaignId, snapshotRef, setSnapshot, realtimeSelectionRef, requests, refresh, setStatus
     });
     return null;
   }
@@ -276,24 +277,120 @@ describe("soundboard actions", () => {
 
   it.each(["link", "upload"])("retires a saved %s once before a failed track list refresh", async source => {
     vi.stubGlobal("window", { crypto: globalThis.crypto });
-    const { controls, refresh, setStatus } = prepWorkspace();
+    const { controls, refresh, setStatus, campaignId, snapshotRef, realtimeSelectionRef } = prepWorkspace();
     const asset = createBlankCanvasDemoAsset({ id: "music", name: "Theme", url: "/theme.mp3", mimeType: "audio/mpeg", sizeBytes: 4 });
     vi.spyOn(api, "apiUploadAsset").mockResolvedValue({ asset });
-    const post = vi.spyOn(api, "apiPost").mockResolvedValue({ id: "theme" });
+    const options = { name: "Theme", kind: "music", loop: true } as const;
+    const track: AudioTrack = {
+      ...options, id: "theme", campaignId, createdBy: realtimeSelectionRef.current.userId,
+      url: asset.url, playing: false, volume: .5, createdAt, updatedAt
+    };
+    const post = vi.spyOn(api, "apiPost").mockResolvedValue(track);
     const steps: string[] = [];
     const accepted = () => { steps.push("accepted"); };
     refresh.mockImplementationOnce(async () => {
       steps.push("refresh");
       throw new Error("Read failed");
     });
-    const options = { name: "Theme", kind: "music", loop: true } as const;
     const result = source === "link"
       ? await controls.onCreateTrack({ ...options, url: asset.url }, accepted)
       : await controls.onUploadTrack(new File(["song"], "theme.mp3"), options, accepted);
     expect(steps).toEqual(["accepted", "refresh"]);
     expect(result).toBe("refresh-needed");
+    expect(snapshotRef.current.audioTracks).toEqual([track]);
     expect(post).toHaveBeenCalledOnce();
     expect(setStatus).toHaveBeenCalledWith(expect.stringContaining("Theme"));
+  });
+
+  function libraryWorkspace() {
+    const work = prepWorkspace();
+    const sound = (id: string) => {
+      const input = { name: id, url: `/api/v1/assets/${id}/blob`, kind: "sfx", loop: false } as const;
+      work.snapshotRef.current.assets.push(createBlankCanvasDemoAsset({ ...input, id, mimeType: "audio/wav", sizeBytes: 64 }));
+      const track: AudioTrack = {
+        ...input, id: "track-" + id, campaignId: work.campaignId, createdBy: work.realtimeSelectionRef.current.userId,
+        playing: false, volume: .5, createdAt, updatedAt
+      };
+      return { input, track };
+    };
+    return { ...work, bell: sound("bell"), rain: sound("rain") };
+  }
+
+  it("shares an in-flight library add across remounted cards and a different pending sound", async () => {
+    const { controls, bell, rain, refresh, snapshotRef } = libraryWorkspace();
+    let release!: () => void;
+    const delay = new Promise<void>(resolve => { release = resolve; });
+    const post = vi.spyOn(api, "apiPost").mockReturnValueOnce(delay.then(() => bell.track)).mockReturnValueOnce(delay.then(() => rain.track));
+    const first = controls.onCreateTrack(bell.input);
+    const second = controls.onCreateTrack(rain.input);
+    const remounted = controls.onCreateTrack(bell.input);
+    release();
+    expect(await Promise.all([first, second, remounted])).toEqual(["added", "added", "added"]);
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(snapshotRef.current.audioTracks).toEqual([bell.track, rain.track]);
+  });
+
+  it("reuses an unconfirmed library key after another sound without merging an explicit link", async () => {
+    const { controls, bell, rain } = libraryWorkspace();
+    const post = vi.spyOn(api, "apiPost").mockRejectedValueOnce(new Error("Connection lost"))
+      .mockResolvedValueOnce(rain.track).mockResolvedValue(bell.track);
+    await expect(controls.onCreateTrack(bell.input)).rejects.toThrow("Connection lost");
+    await controls.onCreateTrack(rain.input);
+    const retry = controls.onCreateTrack(bell.input);
+    const accepted = vi.fn();
+    await Promise.all([retry, controls.onCreateTrack(bell.input, accepted)]);
+    const keys = post.mock.calls.map(([, , options]) => options?.idempotencyKey);
+    expect(keys).toHaveLength(4);
+    expect(keys[2]).toBe(keys[0]);
+    expect(new Set(keys).size).toBe(3);
+    expect(accepted).toHaveBeenCalledOnce();
+  });
+
+  it("does not share a pending sound across a replaced seat or a switch to another user", async () => {
+    const { controls, bell, snapshotRef, realtimeSelectionRef } = libraryWorkspace();
+    const post = vi.spyOn(api, "apiPost").mockResolvedValue(bell.track);
+    const first = controls.onCreateTrack(bell.input);
+    snapshotRef.current.members[0]!.id = "replacement-seat";
+    const replacement = controls.onCreateTrack(bell.input);
+    realtimeSelectionRef.current.userId = "other";
+    await expect(controls.onCreateTrack(bell.input)).rejects.toThrow("active table changed");
+    await Promise.all([first, replacement]);
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(post.mock.calls[0]![2]?.idempotencyKey).not.toBe(post.mock.calls[1]![2]?.idempotencyKey);
+    expect(snapshotRef.current.audioTracks).toEqual([]);
+  });
+
+  it.each([
+    { asOf: updatedAt, added: false },
+    { asOf: createdAt, added: true },
+    { asOf: "2026-07-17T11:59:59.999Z", added: true }
+  ])("merges a delayed receipt only if the missing track could be newer than the list at $asOf", async ({ asOf, added }) => {
+    const { controls, snapshotRef, refresh, bell } = libraryWorkspace();
+    vi.spyOn(api, "apiPost").mockResolvedValue(bell.track);
+    refresh.mockRejectedValueOnce(new Error("Offline"));
+    const saving = controls.onCreateTrack(bell.input);
+    snapshotRef.current = { ...snapshotRef.current, audioTracks: [], audioTracksAsOf: asOf };
+    expect(await saving).toBe("refresh-needed");
+    expect(snapshotRef.current.audioTracks).toEqual(added ? [bell.track] : []);
+  });
+
+  it.each(["revoked access", "another user", "a newer broadcast", "an unexpected playing receipt"])("keeps the receiving track list after %s", async reason => {
+    const { controls, campaignId, snapshotRef, realtimeSelectionRef, refresh } = prepWorkspace();
+    const input = { name: "Bell", url: "/api/v1/assets/bell/blob", kind: "sfx", loop: false } as const;
+    const track: AudioTrack = {
+      ...input, id: "bell", campaignId, createdBy: realtimeSelectionRef.current.userId,
+      playing: reason === "an unexpected playing receipt", volume: .5, createdAt, updatedAt: createdAt
+    };
+    vi.spyOn(api, "apiPost").mockResolvedValue(track);
+    refresh.mockRejectedValueOnce(new Error("Offline"));
+    const saving = controls.onCreateTrack(input);
+    if (reason === "revoked access") snapshotRef.current.members[0]!.permissions = ["campaign.read"];
+    if (reason === "another user") snapshotRef.current.session!.user.id = "other";
+    if (reason === "a newer broadcast") snapshotRef.current.audioTracks = [{ ...track, playing: true, updatedAt }];
+    const before = snapshotRef.current;
+    await saving;
+    expect(snapshotRef.current).toBe(before);
   });
 
   it("toggles against the current revision even when playback changed remotely", async () => {

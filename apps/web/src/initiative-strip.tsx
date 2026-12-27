@@ -22,8 +22,10 @@ export function initiativeStripEntries(combat: Combat, currentCombatantId?: stri
 }
 
 export function initiativeStripEntryLabel(entry: InitiativeStripEntry): string {
-  const suffix = entry.state === "current" ? ", taking their turn" : entry.state === "next" ? ", up next" : entry.state === "defeated" ? ", defeated" : "";
-  return `${entry.combatant.name}, initiative ${formatNumber(entry.combatant.initiative)}${suffix}`;
+  const key = entry.state === "current" ? "{0}, initiative {1}, taking their turn"
+    : entry.state === "next" ? "{0}, initiative {1}, up next"
+    : entry.state === "defeated" ? "{0}, initiative {1}, defeated" : "{0}, initiative {1}";
+  return t(key, entry.combatant.name, formatNumber(entry.combatant.initiative));
 }
 
 /**
@@ -48,8 +50,32 @@ export function InitiativeStrip(props: {
   const entries = initiativeStripEntries(props.combat, props.currentCombatantId, props.nextCombatantId);
 
   useEffect(() => {
-    currentRef.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-  }, [props.currentCombatantId, props.combat.round]);
+    const current = currentRef.current;
+    const list = current?.closest("ol");
+    if (!current || !list) return;
+    const reveal = (target: Element) => {
+      const row = list.getBoundingClientRect();
+      const item = target.getBoundingClientRect();
+      if (item.left < row.left || item.right > row.right) {
+        target.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+      }
+    };
+    // Keep keyboard focus in view even if another seat advances the turn.
+    const follow = () => reveal(list.querySelector(":focus-visible") ?? current);
+    const leave = (event: FocusEvent) => {
+      if (!(event.relatedTarget instanceof Node && list.contains(event.relatedTarget))) reveal(current);
+    };
+    follow();
+    if (typeof ResizeObserver === "undefined") return;
+    const resize = new ResizeObserver(follow);
+    resize.observe(list);
+    resize.observe(current);
+    list.addEventListener("focusout", leave);
+    return () => {
+      resize.disconnect();
+      list.removeEventListener("focusout", leave);
+    };
+  }, [props.currentCombatantId, props.combat.round, props.combat.turnIndex]);
 
   if (entries.length === 0) return null;
 
@@ -60,7 +86,7 @@ export function InitiativeStrip(props: {
   }
 
   return (
-    <section className="initiative-strip" aria-label="Turn order on the map">
+    <section className="initiative-strip" aria-label={t("Turn order on the map")}>
       <button className="initiative-strip-round" type="button" title={t("Open the combat tracker")} onClick={props.onOpenTracker}>
         <Swords size={14} aria-hidden="true" />
         <span>{t("Round {0}", formatNumber(props.combat.round))}</span>
@@ -86,7 +112,7 @@ export function InitiativeStrip(props: {
         })}
       </ol>
       {props.canAdvance && (
-        <button className="primary-button initiative-strip-next" type="button" onClick={advance} disabled={advancing} aria-label={t("Next turn")}>
+        <button className="ghost-button initiative-strip-next" type="button" onClick={advance} disabled={advancing} aria-label={t("Next turn")}>
           <span>{t("Next turn")}</span> <ChevronRight size={16} aria-hidden="true" />
         </button>
       )}

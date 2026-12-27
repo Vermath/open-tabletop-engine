@@ -239,3 +239,27 @@ test("compact board actions dismiss, retain editor work through rotation and kee
   await reachable(toggle);
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
 });
+
+test("direct player actions stay separate from the short map toolbar through rotation", async ({ page, request, activeTestScene }) => {
+  const url = api + "/scenes/" + activeTestScene.id;
+  const hero = await addToken(request, url, "Pathfinder", { ownerUserIds: ["usr_demo_player"] });
+  await addToken(request, url, "Warden", {});
+  const board = await openTable(page, activeTestScene.name, true);
+  const finder = page.getByRole("button", { name: "Find token", exact: true });
+  const planner = page.getByRole("button", { name: "Plan move", exact: true });
+  await finder.tap();
+  const picker = page.getByRole("dialog", { name: "Find token", exact: true });
+  await picker.locator(".token-finder-focus").filter({ hasText: hero.name }).tap();
+  await expect(board.locator(`[data-token-id="${hero.id}"]`)).toHaveAttribute("aria-pressed", "true");
+  for (const [width, height] of [[901, 390], [915, 412], [932, 430], [1040, 412], [1041, 412], [1280, 480]] as const) {
+    await page.setViewportSize({ width, height });
+    await reachable(finder);
+    await reachable(planner);
+    await reachable(page.getByRole("button", { name: "Ruler", exact: true }));
+  }
+  await finder.tap();
+  await expect(picker).toBeVisible();
+  await page.keyboard.press("Escape");
+  await planner.tap();
+  await expect(page.getByRole("dialog", { name: "Plan move for Pathfinder" })).toBeVisible();
+});

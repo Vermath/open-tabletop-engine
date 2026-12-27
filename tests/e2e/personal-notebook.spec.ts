@@ -146,7 +146,24 @@ test("a player autosaves unfinished writing, follows a clue and chooses what sta
       await player.screenshot({ path: info.outputPath("personal-notes-phone.png"), animations: "disabled" });
     }
     await button("Journal · " + title).click();
-    await expect(player.getByRole("article", { name: "Journal entry " + title })).toHaveAttribute("data-current", "true");
+    const article = player.getByRole("article", { name: "Journal entry " + title });
+    await expect(article).toHaveAttribute("data-current", "true");
+    await expect(article).toBeFocused();
+    // Changing the filter must leave focus in the field, even if a selected
+    // result reappears. A second explicit notebook visit must reveal it.
+    const search = player.getByRole("textbox", { name: "Search journal", exact: true });
+    await search.fill(marker);
+    await expect(article).toBeHidden();
+    await search.fill(title);
+    await expect(article).toBeVisible();
+    await expect(search).toBeFocused();
+    await search.fill(marker);
+    await expect(article).toBeHidden();
+    await notebookButton(player).click();
+    await button("Journal · " + title).click();
+    await expect(search).toHaveValue("");
+    await expect(article).toBeFocused();
+    await expect(article).toBeInViewport();
     await notebookButton(player).click();
     await list.getByRole("checkbox", { name: "To do", exact: true }).check();
     await expect(list.getByRole("checkbox", { name: "Done" })).toBeChecked();

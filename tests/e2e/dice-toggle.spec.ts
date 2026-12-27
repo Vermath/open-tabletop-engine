@@ -31,6 +31,7 @@ async function loginSeededDemo(page: Page, email = "gm@example.test", sync = fal
     localStorage.setItem("otte:sessionTransport", "cookie");
   }, { apiBaseUrl, email, sync });
   await page.goto("/");
+  await expectEmberTable(page);
 }
 
 function isProfilePreferenceUpdate(response: { request(): { method(): string }; url(): string }) {
@@ -39,9 +40,10 @@ function isProfilePreferenceUpdate(response: { request(): { method(): string }; 
 
 async function ensure3dDiceEnabled(page: Page) {
   const textOnlyToggle = page.getByRole("button", { name: "Use text-only dice" });
-  if (await textOnlyToggle.isVisible()) return textOnlyToggle;
-
   const enable3dToggle = page.getByRole("button", { name: "Enable 3D dice" });
+  // The Chat tab can be selected before its dice tray has mounted.
+  await expect(textOnlyToggle.or(enable3dToggle)).toBeVisible();
+  if (await textOnlyToggle.isVisible()) return textOnlyToggle;
   await expect(enable3dToggle).toBeVisible();
   await enable3dToggle.click();
   await expect(textOnlyToggle).toHaveAttribute("aria-pressed", "true");
@@ -53,7 +55,6 @@ test("demo GM can turn 3D dice off for text-only rolling", async ({ page }) => {
     localStorage.setItem("otte:dice3d", "on");
   });
   await loginSeededDemo(page);
-  await expectEmberTable(page);
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
 
   await openInspectorPanel(page, "Chat");
@@ -85,7 +86,6 @@ test("3D dice preloads the physics stage when enabled", async ({ page }) => {
     localStorage.setItem("otte:dice3d", "on");
   });
   await loginSeededDemo(page);
-  await expectEmberTable(page);
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
 
   await openInspectorPanel(page, "Chat");
@@ -135,7 +135,6 @@ test("the layered dice cast reveals one result without progress or fallback toas
     } as typeof getContext;
   });
   await loginSeededDemo(page);
-  await expectEmberTable(page);
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
 
   await openInspectorPanel(page, "Chat");
@@ -207,6 +206,7 @@ test("leaving a campaign during a cast releases its concealed chat result", asyn
       if (!response.ok) throw new Error(await response.text());
     }, { apiBaseUrl, campaignName });
     await page.reload();
+    await expectEmberTable(page);
     await openInspectorPanel(page, "Chat");
     await ensure3dDiceEnabled(page);
     await page.getByRole("textbox", { name: "Dice formula" }).fill("1d4+61");
@@ -410,8 +410,31 @@ test("a saved profile replaces an unsaved rail sound override", async ({ page })
   } finally {
     await page.unroute("**/api/v1/auth/profile");
   }
+  const notice = page.locator(".global-action-failure[role=alert]");
+  await expect(notice).toContainText("Action failed");
   await page.getByRole("button", { name: "Manage", exact: true }).click();
   const manage = page.getByRole("region", { name: "Manage workspace panel" });
+  await expect(manage).toBeVisible();
+  // Desktop shortcuts move into Tools on a narrow display. Both the tray
+  // and the original failure must remain reachable without changing the mute.
+  const desktop = page.viewportSize()!;
+  await page.setViewportSize({ width: 375, height: 450 });
+  const tools = page.getByRole("button", { name: "Tools", exact: true });
+  await expect(mute).toBeHidden();
+  await tools.press("Enter");
+  await mute.click({ trial: true });
+  await mute.press("Escape");
+  await expect(tools).toBeFocused();
+  await expect(mute).toBeHidden();
+  await expect(notice).toBeInViewport({ ratio: 1 });
+  const retry = notice.getByRole("button", { name: "Retry" });
+  await retry.click({ trial: true });
+  await retry.press("Tab");
+  await expect(notice.getByRole("button", { name: "Dismiss" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(notice).toHaveCount(0);
+  await page.setViewportSize(desktop);
+  await expect(mute).toBeVisible();
   await manage.locator(".manage-category-button", { hasText: "Account" }).click();
   await expect(manage.getByRole("checkbox", { name: "Play interface sounds" })).not.toBeChecked();
   const saved = page.waitForResponse(isProfilePreferenceUpdate);

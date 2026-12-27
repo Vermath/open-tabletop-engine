@@ -1,3 +1,5 @@
+import { LibraryHeader, visibilityLabel } from "./library-header.js";
+import { t } from "./i18n.js";
 import { searchKey } from "./player-text.js";
 import { WorkspaceLinkButton } from "./workspace-link.js";
 import { DeleteAction, useDeleteConfirmation } from "./delete-confirmation.js";
@@ -10,7 +12,7 @@ import { writePinDrag } from "./scene-pin-drag.js";
 import { EmptyState } from "./workspace-states.js";
 import type { PageClipResult } from "@open-tabletop/api-contracts";
 import type { Actor, MapAsset, Visibility } from "@open-tabletop/core";
-import { BookOpen, Check, Eye, FileText, Link2, Plus, Save, Scissors, Search, Trash2, Users } from "lucide-react";
+import { BookOpen, Check, Eye, FileText, Link2, Plus, Save, Scissors, Trash2, Users } from "lucide-react";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, apiDelete, apiPatch, apiPost, getSessionTransportEpoch, type Snapshot } from "./api.js";
 import { campaignSearchAnchorId } from "./campaign-search-navigation.js";
@@ -78,13 +80,6 @@ export function deleteLibraryHandout(handoutId: string, expectedUpdatedAt: strin
 
 function toggleId(values: string[], id: string, checked: boolean): string[] {
   return checked ? [...new Set([...values, id])] : values.filter((value) => value !== id);
-}
-
-function visibilityLabel(visibility: Visibility): string {
-  if (visibility === "gm_only") return "GM only";
-  if (visibility === "specific_players") return "Selected players";
-  if (visibility === "specific_characters") return "Character owners";
-  return "Everyone";
 }
 
 export function storedHandoutDraft(value: unknown): HandoutDraft | undefined {
@@ -234,22 +229,15 @@ export function HandoutLibraryPanel(props: {
 
   return (
     <section className="panel-stack lore-panel handout-library-panel" aria-label="Handout Library">
-      <div className="lore-page-intro">
-        <div className="lore-panel-heading">
-          <div>
-            <div className="section-title">Handout Library</div>
-            <h2>Clues, lore &amp; player handouts</h2>
-          </div>
-          <div className="admin-actions">
-            <button className="ghost-button" type="button" aria-haspopup="dialog" disabled={busy} onClick={() => setClipping(true)}>
-              <Scissors size={15} aria-hidden="true" /> Clip a page
-            </button>
-            {props.canCreate && <button className="primary-button" type="button" aria-label="Create handout" title="Create handout" onClick={() => { setCreating(true); setSelectedId(""); }}><Plus size={15} aria-hidden="true" /> Create handout</button>}
-          </div>
-        </div>
-        <p className="account-summary">{props.canUpdate ? "Keep campaign documents together and choose who can read each one."
-          : "Opening a handout from the list marks this edition as read for the GM."}</p>
-      </div>
+      <LibraryHeader title={t("Player handouts")} query={query} onQuery={setQuery}
+        searchLabel={t("Search handouts")} placeholder={t("Search title, text, or tags")}>
+        <button className="ghost-button" type="button" aria-haspopup="dialog" disabled={busy} onClick={() => setClipping(true)}>
+          <Scissors size={16} aria-hidden="true" /> {t("Clip a page")}
+        </button>
+        {props.canCreate && <button className="primary-button" type="button" aria-label={t("Create handout")} title={t("Create handout")}
+          onClick={() => { setCreating(true); setSelectedId(""); }}><Plus size={16} aria-hidden="true" /> {t("Create handout")}</button>}
+      </LibraryHeader>
+      {!props.canUpdate && <p className="account-summary">{t("Opening a handout from the list marks this edition as read for the GM.")}</p>}
 
       {clipping && <Suspense fallback={<span role="status">Opening page editor…</span>}>
         <PageClipDialog key={getSessionTransportEpoch()} campaignId={props.campaignId} campaignUpdatedAt={props.campaignUpdatedAt}
@@ -265,14 +253,9 @@ export function HandoutLibraryPanel(props: {
         </div>
       )}
 
-      <div className="handout-workspace">
+      <div className="handout-workspace" data-empty={props.handouts.length === 0 || undefined}>
         <div className="handout-navigation">
-          <div className="lore-filter-grid">
-            <label className="lore-search-field span-full">
-              <Search size={14} aria-hidden="true" />
-              <span className="sr-only">Search handouts</span>
-              <input dir="auto" aria-label="Search handouts" value={query} placeholder="Search title, text, or tags" onChange={(event) => setQuery(event.target.value)} />
-            </label>
+          {props.handouts.length > 0 && <div className="lore-filter-grid">
             <label>
               <span>World</span>
               <select aria-label="Filter handouts by world" value={worldFilter} onChange={(event) => setWorldFilter(event.target.value)}>
@@ -289,7 +272,7 @@ export function HandoutLibraryPanel(props: {
                 <option value="read">Read</option>
               </select>
             </label>
-          </div>
+          </div>}
 
           <div className="lore-list-heading">
             <span>Library</span>
@@ -298,7 +281,7 @@ export function HandoutLibraryPanel(props: {
           <div className="handout-list" role="list" aria-label="Handouts">
             {filtered.length === 0 ? (
               <EmptyState icon={<BookOpen size={17} />} text={props.handouts.length > 0 ? "No handouts match these filters." : props.canCreate ? "Create a handout for a clue, a letter, or campaign lore." : "Handouts shared with you will appear here."}
-                action={props.handouts.length > 0 ? { label: "Clear filters", run: () => { setQuery(""); setWorldFilter(""); setReadFilter("all"); } } : props.canCreate ? { label: "Create first handout", run: () => { setCreating(true); setSelectedId(""); } } : undefined} />
+                action={props.handouts.length > 0 ? { label: "Clear filters", run: () => { setQuery(""); setWorldFilter(""); setReadFilter("all"); } } : undefined} />
             ) : filtered.map((item) => {
               const unread = !item.readByUserIds.includes(props.currentUserId);
               return (
@@ -521,10 +504,10 @@ export function HandoutEditor(props: {
         <label>
           <span>Audience</span>
           <select aria-label="Handout visibility" value={draft.visibility} disabled={!props.canManage || locked} onChange={(event) => updateDraft((current) => ({ ...current, visibility: event.target.value as Visibility }))}>
-            <option value="public">Everyone</option>
-            <option value="gm_only">GM only</option>
-            <option value="specific_players">Selected players</option>
-            <option value="specific_characters">Character owners</option>
+            <option value="public">{visibilityLabel("public")}</option>
+            <option value="gm_only">{visibilityLabel("gm_only")}</option>
+            <option value="specific_players">{visibilityLabel("specific_players")}</option>
+            <option value="specific_characters">{visibilityLabel("specific_characters")}</option>
           </select>
         </label>
       </div>

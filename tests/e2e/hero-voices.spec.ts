@@ -39,7 +39,15 @@ test("a solo adventurer chooses a line without writing or broadcasting", async (
   expect(requests.files).toEqual([]);
   await button(panel, "Play voice").click();
   await expect(caption).toHaveText("Valen Ash Stay behind me.");
-  await expect(caption).toHaveCSS("position", "fixed");
+  await expect(page.getByRole("status").filter({ hasText: "Valen Ash Stay behind me." })).toHaveCount(1);
+  const placement = await panel.evaluate(root => {
+    const header = root.querySelector("header")!.getBoundingClientRect();
+    const line = root.querySelector(".audio-caption")!.getBoundingClientRect();
+    const body = root.querySelector(".audio-desk-body")!.getBoundingClientRect();
+    return line.top >= header.bottom && line.bottom <= body.top &&
+      line.left >= header.left && line.right <= header.right && line.height > 0 && body.height > 0;
+  });
+  expect(placement).toBe(true);
   await expect.poll(async () => (await playback(page)).effects).toBe(1);
   expect(new Set(requests.files)).toEqual(new Set(["/assets/ember-vault/valen-guard.mp3"]));
   await capture(page, info, "voices-private");
@@ -74,7 +82,17 @@ routedTest("a cold private preview waits for playback and finishes with the whol
     release();
   }
   await expect.poll(async () => (await playback(page)).effects).toBe(1);
-  await expect(page.locator(".audio-caption")).toHaveText("Mira Vale What? I barely touched it!");
+  const line = "Mira Vale What? I barely touched it!";
+  await expect(panel.locator(".audio-caption")).toHaveText(line);
+  // A minimized desk still plays the line. Keep its caption on the map.
+  const header = panel.locator(".audio-soundboard-header");
+  await header.dblclick();
+  await expect(panel.locator(".audio-caption")).toHaveCount(0);
+  await expect(page.locator(".audio-caption")).toHaveText(line);
+  await expect(page.locator(".audio-caption")).toBeInViewport();
+  await header.dblclick();
+  await expect(panel.locator(".audio-caption")).toHaveText(line);
+  await expect(page.getByRole("status").filter({ hasText: line })).toHaveCount(1);
   await expect(button(panel, "End preview")).toHaveCount(0, { timeout: 7_000 });
 });
 

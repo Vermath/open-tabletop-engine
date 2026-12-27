@@ -145,6 +145,7 @@ export interface AiStudioContext {
   reload(campaignId: string): Promise<unknown>;
   approveAndApply(proposal: Proposal): Promise<unknown>;
   announce(message: string): void;
+  setQuietStatus(message: string): void;
 }
 
 const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error);
@@ -153,6 +154,7 @@ const messageOf = (error: unknown) => error instanceof Error ? error.message : S
 export function useAiStudio(context: AiStudioContext) {
   const [runs, setRuns] = useState<AiStudioRun[]>([]);
   const [draft, setDraft] = useState(emptyDraft);
+  const soundProgress = useRef<HTMLSpanElement>(null);
   const latest = useRef(context);
   latest.current = context;
   const locks = useRef(new Set<AiStudioTask>());
@@ -199,7 +201,13 @@ export function useAiStudio(context: AiStudioContext) {
       const done = await job.work(tools);
       if (!isCurrent(request)) return;
       settle(id, "done");
-      latest.current.announce(done);
+      // Only one sound can be in progress. Its visible status already announces
+      // completion. Keep the toast for anyone who left the card to work elsewhere.
+      const progress = job.task === "sound" ? soundProgress.current : null;
+      const box = progress?.getBoundingClientRect();
+      const inline = box && progress?.contains(progress.ownerDocument.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+      if (inline) latest.current.setQuietStatus(done);
+      else latest.current.announce(done);
     } catch (error) {
       if (!isCurrent(request)) return;
       if (latest.current.aiSignIn.handle(error, () => void start(job, id))) {
@@ -378,7 +386,7 @@ export function useAiStudio(context: AiStudioContext) {
         const result = await make(request);
         addResults(result);
         await latest.current.reload(request.campaignId);
-        return finished(result, t("Sound saved. Add it from Soundboard → Tracks."), t("The sound is ready to review"));
+        return finished(result, t("Saved to your library"), t("The sound is ready to review"));
       },
     });
   }
@@ -464,7 +472,7 @@ export function useAiStudio(context: AiStudioContext) {
 
   const editDraft = (patch: Partial<AiStudioDraft>) => setDraft((current) => ({ ...current, ...patch }));
 
-  return { runs, draft, editDraft, stop, retry, dismiss, reset, draftEncounter, paintMap, paintTokens, generateSound, recapSession, extractMemory };
+  return { runs, soundProgress, draft, editDraft, stop, retry, dismiss, reset, draftEncounter, paintMap, paintTokens, generateSound, recapSession, extractMemory };
 }
 
 export type AiStudio = ReturnType<typeof useAiStudio>;

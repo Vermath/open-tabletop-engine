@@ -15,7 +15,7 @@ function browser() {
   vi.stubGlobal("localStorage", localStorage);
   vi.stubGlobal("window", { localStorage, matchMedia: () => ({ matches: false }), dispatchEvent: vi.fn() });
   vi.stubGlobal("navigator", { hardwareConcurrency: 8 });
-  vi.stubGlobal("document", { documentElement: { dataset: {} }, hidden: false });
+  vi.stubGlobal("document", { documentElement: { dataset: {} }, hidden: false, querySelector: () => null });
   return data;
 }
 

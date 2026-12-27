@@ -1,9 +1,11 @@
 import { RefreshCw } from "lucide-react";
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState, type ComponentProps } from "react";
+import { t } from "./i18n.js";
 import type { CampaignMemberInfo } from "./api.js";
 import { watchNotebookSession } from "./notebook-session.js";
 import { canUseNotebook } from "./offline-notebook.js";
 import { DeferredPanelErrorBoundary, type DeferredPanelBoundaryProps } from "./deferred-panel-boundary.js";
+import { useInitialFocusRequest } from "./use-focus-after-render.js";
 
 /**
  * Explicit importers make direct-navigation coverage possible without eagerly
@@ -20,6 +22,8 @@ export const deferredPanelImporters = {
   campaignPeople: () => import("./campaign-people-panels.js"),
   sceneDelegation: () => import("./scene-delegation-panel.js"),
   setupWizard: () => import("./setup-wizard.js"),
+  agent: () => import("./ai-agent-panel.js"),
+  gridCalibration: () => import("./grid-calibration.js"),
   combatDock: () => import("./combat-dock.js"),
   combatSetup: () => import("./combat-setup-dialog.js"),
   encounters: () => import("./encounter-builder.js"),
@@ -71,6 +75,27 @@ export const deferredPanelImporters = {
 /** Backward-compatible name for direct-navigation tests and consumers. */
 export const nonAiPanelImporters = deferredPanelImporters;
 
+/** Fetch offline-capable controls while online, even when their tab is closed.
+ * These imports only load code. They do not read, write or sync player data. */
+export function usePreparePanel(enabled: boolean, load: () => Promise<unknown>) {
+  useEffect(() => {
+    if (!enabled) return;
+    let disposed = false;
+    function prepare() {
+      void load().catch(() => {
+        if (!disposed) window.addEventListener("online", prepare, { once: true });
+      });
+    }
+    prepare();
+    return () => {
+      disposed = true;
+      window.removeEventListener("online", prepare);
+    };
+  }, [enabled, load]);
+}
+
+const prepareNotebook = () => Promise.all([deferredPanelImporters.journal(), deferredPanelImporters.notebook()]);
+
 /** Load just the code while the host is reachable. Opening a journal or
  * downloading a draft in this tab must still work after sharing stops.
  * Don't inspect device writing or opt anyone into an offline shortcut. */
@@ -83,20 +108,7 @@ export function useNotebookAccess(seat: CampaignMemberInfo | undefined, userId: 
     if (!userId || endedEpoch === epoch) return;
     return watchNotebookSession(userId, writing, () => setEndedEpoch(epoch));
   }, [userId, writing, epoch, endedEpoch]);
-  useEffect(() => {
-    if (!enabled) return;
-    let disposed = false;
-    function prepare() {
-      void Promise.all([deferredPanelImporters.journal(), deferredPanelImporters.notebook()]).catch(() => {
-        if (!disposed) window.addEventListener("online", prepare, { once: true });
-      });
-    }
-    prepare();
-    return () => {
-      disposed = true;
-      window.removeEventListener("online", prepare);
-    };
-  }, [enabled]);
+  usePreparePanel(enabled, prepareNotebook);
   // A password change or sign-out ends the whole session, including any
   // temporary writing left at a different table. Never read the entries here.
   return { session: enabled ? writing : undefined, needsRefresh: eligible && !enabled, temporaryNotebook: writing.size > 0 };
@@ -160,9 +172,25 @@ export const LazyCampaignSearchPanel = lazy(async () => ({ default: (await defer
 export const LazyPlayerPreviewPanel = lazy(async () => ({ default: (await deferredPanelImporters.preview()).PlayerPreviewPanel }));
 export const LazySdkPanel = lazy(async () => ({ default: (await deferredPanelImporters.sdk()).SdkPanel }));
 
-export function DeferredPanel({ label, children, compact }: DeferredPanelBoundaryProps & { compact?: boolean }) {
+// The local demo can continue without a network. Only warm these tools there.
+export const prepareLocalTools = () => Promise.all([deferredPanelImporters.agent(), deferredPanelImporters.gridCalibration()]);
+
+// React.lazy caches rejected imports. Keep its identity for one open panel
+// so reopening after a connection failure retries without reloading the table.
+export function LazyAiAgentPanel(props: Omit<ComponentProps<typeof import("./ai-agent-panel.js").default>, "initialFocus">) {
+  const [Panel] = useState(() => lazy(deferredPanelImporters.agent));
+  const initialFocus = useInitialFocusRequest();
+  return <DeferredPanel label={t("AI Agent")} onDismiss={props.onClose}><Panel {...props} initialFocus={initialFocus} /></DeferredPanel>;
+}
+
+export function LazyGridCalibrationPanel(props: ComponentProps<typeof import("./grid-calibration.js").GridCalibrationPanel>) {
+  const [Panel] = useState(() => lazy(async () => ({ default: (await deferredPanelImporters.gridCalibration()).GridCalibrationPanel })));
+  return <DeferredPanel label={t("Calibrate grid")} onDismiss={props.onClose}><Panel {...props} /></DeferredPanel>;
+}
+
+export function DeferredPanel({ label, children, compact, onDismiss }: DeferredPanelBoundaryProps & { compact?: boolean }) {
   return (
-    <DeferredPanelErrorBoundary label={label}>
+    <DeferredPanelErrorBoundary label={label} onDismiss={onDismiss}>
       <Suspense fallback={
         <div className="deferred-panel-fallback" role="status" aria-live="polite">
           <RefreshCw className="spin" size={16} aria-hidden="true" /> <span className={compact ? "sr-only" : undefined}>Loading {label}...</span>

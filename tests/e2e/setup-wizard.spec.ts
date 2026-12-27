@@ -63,6 +63,10 @@ test("Thistlewick turns on AI from its banner, survives a reload and invites a p
     await openai.getByRole("button", { name: "Continue" }).click();
 
     const party = wizard(page, "Gather your party");
+    await page.setViewportSize({ width: 320, height: 568 });
+    await expect(party.getByRole("button", { name: "Invite players later" })).toBeInViewport({ ratio: 0.99 });
+    await expect(party.getByRole("button", { name: "Close setup" })).toBeInViewport({ ratio: 0.99 });
+    expect(await party.locator(".wizard-speech p").evaluate(element => element.clientWidth)).toBeGreaterThan(250);
     await party.getByRole("button", { name: "Make an invite link" }).click();
     await expect(party.getByRole("textbox", { name: "Invite link 1" })).toHaveValue(/\/join\?invite=/);
     await party.getByRole("button", { name: "Continue" }).click();
@@ -70,8 +74,10 @@ test("Thistlewick turns on AI from its banner, survives a reload and invites a p
     const done = wizard(page, "Your table is ready");
     await expect(done).toContainText("AI is on");
     await expect(done).toContainText("1 invite link made");
+    await expect(done.getByRole("button", { name: "Open the table" })).toBeInViewport({ ratio: 0.99 });
     await done.getByRole("button", { name: "Open the table" }).click();
     await expect(done).toHaveCount(0);
+    await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole("button", { name: "AI Studio", exact: true }).click();
     await expect(page.getByRole("button", { name: "Draft Encounter", exact: true })).toBeVisible();
     await expect(banner).toHaveCount(0);

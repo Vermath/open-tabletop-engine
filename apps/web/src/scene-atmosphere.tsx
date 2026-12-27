@@ -87,7 +87,12 @@ function WeatherDialog({ current, daylight, dynamic, canSetDaylight, asset, name
     element?.showModal();
     return () => {
       element?.close();
-      if (launcher?.isConnected) launcher.focus({ preventScroll: true });
+      if (!launcher?.isConnected) return;
+      // A palette command or a narrower viewport can leave the weather
+      // button inside the folded Layers panel. Return to its visible opener.
+      const target = launcher.getClientRects().length ? launcher
+        : launcher.closest(".map-layer-dock")?.querySelector<HTMLButtonElement>(".map-layer-dock-toggle");
+      target?.focus({ preventScroll: true });
     };
   }, [launcher]);
 

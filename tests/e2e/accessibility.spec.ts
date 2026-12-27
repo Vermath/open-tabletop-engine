@@ -524,6 +524,27 @@ test("desktop map focus mode moves and restores keyboard focus", async ({ page }
   await expect(exit).toBeFocused();
 });
 
+test("map focus on a short phone returns to the full-screen sheet and its keyboard target", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await tableSeat(page, "player");
+  await page.getByRole("button", { name: "Sheet · full screen", exact: true }).press("Enter");
+  const actors = page.getByRole("tablist", { name: "Inspector panels" }).getByRole("tab", { name: "Actors" });
+  const scene = page.locator("#scene-workspace");
+  const exit = page.getByRole("button", { name: "Exit map focus mode" });
+  await expect(scene).toBeHidden();
+  await actors.press("f");
+  await expect(exit).toBeFocused();
+  await expect(scene).toBeVisible();
+  await exit.press("Escape");
+  await expect(actors).toBeFocused();
+  await expect(scene).toBeHidden();
+
+  // A taller screen allows splitting, but focus mode must preserve the player's choice.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole("button", { name: "Split view with Sheet" })).toBeVisible();
+  await expect(scene).toBeHidden();
+});
+
 test("actor sheet targeting controls expose screen-reader structure", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await openEmberTable(page);

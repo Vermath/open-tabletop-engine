@@ -96,16 +96,17 @@ describe("AI Agent availability", () => {
   });
 
   it("wires the floating panel labels, submit paths, and inputs to effective readiness without blocking proposal review", () => {
-    const appSource = readUiSource(resolve(__dirname, "App.tsx"), "utf8");
-    expect(appSource).toContain("useAiStudioReadiness(props.localDemo ? undefined : props.campaignId)");
-    expect(appSource).toContain("<strong>{readinessPresentation.headerStatus}</strong>");
-    expect(appSource).toContain('<span className="ai-agent-status-pill">{readinessPresentation.pillLabel}</span>');
-    expect(appSource).toContain('aria-label="AI Agent availability"');
-    expect(appSource).toContain("if (!readinessPresentation.composerDisabled) props.onSend();");
-    expect(appSource).toContain("disabled={readinessPresentation.composerDisabled}");
-    expect(appSource).toContain("disabled={readinessPresentation.composerDisabled || !props.prompt.trim()}");
-    expect(appSource).toContain("const promptRef = useInitialControlFocus<HTMLTextAreaElement>(!readinessPresentation.composerDisabled);");
-    expect(appSource).toContain("<textarea ref={promptRef}");
-    expect(appSource).toContain('disabled={!props.canApply} onClick={() => props.onApply(proposal)}');
+    const agentSource = readUiSource(resolve(__dirname, "ai-agent-panel.tsx"), "utf8");
+    expect(agentSource).toContain("useAiStudioReadiness(props.localDemo ? undefined : props.campaignId)");
+    expect(agentSource).toContain("<strong>{readinessPresentation.headerStatus}</strong>");
+    expect(agentSource).toContain('<span className="ai-agent-status-pill">{readinessPresentation.pillLabel}</span>');
+    expect(agentSource).toContain('aria-label="AI Agent availability"');
+    expect(agentSource).toContain("if (readinessPresentation.composerDisabled || !props.prompt.trim()) return;");
+    expect(agentSource.match(/\bsendPrompt\(\);/g)).toHaveLength(2);
+    expect(agentSource).toContain("disabled={readinessPresentation.composerDisabled}");
+    expect(agentSource).toContain("disabled={readinessPresentation.composerDisabled || !props.prompt.trim()}");
+    expect(agentSource).toContain("const promptRef = useInitialControlFocus<HTMLTextAreaElement>(!readinessPresentation.composerDisabled, props.initialFocus);");
+    expect(agentSource).toContain("<textarea ref={promptRef}");
+    expect(agentSource).toContain('disabled={!props.canApply} onClick={() => props.onApply(proposal)}');
   });
 });

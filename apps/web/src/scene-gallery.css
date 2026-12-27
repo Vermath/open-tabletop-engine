@@ -3,15 +3,20 @@
 .manage-scene-layout { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 20px; }
 .scene-gallery-panel { display: grid; gap: 14px; min-width: 0; }
 .scene-gallery-bar { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; }
-.scene-gallery-bar > input[type="search"] { flex: 1 1 180px; min-width: 0; min-height: 40px; padding: 0 16px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-0); }
-.scene-gallery-bar > select { flex: 0 1 auto; width: auto; min-height: 40px; border-radius: 999px; padding-inline: 14px 28px; }
-.scene-gallery-bar > .ghost-button { min-height: 40px; }
+.scene-gallery-bar > input[type="search"] { flex: 1 1 180px; min-width: 0; min-height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--surface-0); }
+.scene-gallery-bar > select { flex: 0 1 auto; width: auto; min-width: 0; max-width: 100%; min-height: 44px; border-radius: var(--radius-m); padding-inline: 14px 28px; }
+.scene-gallery-bar > .ghost-button { min-height: 44px; }
 .scene-gallery-bar > .create-drawer { flex: none; padding: 0; border: 0; background: none; box-shadow: none; }
-.scene-gallery-bar > .create-drawer > summary { margin: 0; min-height: 40px; padding: 0 16px; border-radius: var(--radius-s); background: var(--accent); color: var(--accent-ink); font-size: var(--type-body); font-weight: 600; justify-content: center; }
+.scene-gallery-bar > .create-drawer > summary { margin: 0; min-height: 44px; padding: 0 16px; border-radius: var(--radius-m); background: var(--accent); color: var(--accent-ink); font-size: var(--type-body); font-weight: 600; justify-content: center; }
 .scene-gallery-bar > .create-drawer > summary::after { content: none; }
 .scene-gallery-bar > .create-drawer[open] { flex: 1 0 100%; order: 1; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--surface-1); }
 .scene-gallery-bar > .create-drawer[open] > summary { width: max-content; background: transparent; color: var(--accent-strong); padding: 0; font-family: var(--font-display); font-size: var(--type-title); }
 
+@container scenes (width < 520px) {
+  .scene-gallery-bar > input[type="search"] { flex-basis: 100%; }
+  .scene-gallery-bar > :is(select, .ghost-button, .create-drawer:not([open])) { flex: 1 1 auto; }
+  .scene-gallery-bar > .create-drawer:not([open]) > summary { padding-inline: 8px; }
+}
 .scene-gallery-picks { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 36px; color: var(--muted); font-size: var(--type-small); }
 .scene-gallery-picks > .link-button { min-height: 32px; padding: 0 6px; border: 0; background: transparent; color: var(--accent-strong); font-weight: 600; }
 .scene-gallery-picks > .link-button:hover { text-decoration: underline; }
@@ -65,7 +70,7 @@
 
 @container scenes (min-width: 860px) {
   .manage-scene-layout:has(> .manage-scene-side > *) { grid-template-columns: minmax(0, 1fr) 380px; }
-  .manage-scene-side { position: sticky; top: 0; max-height: calc(100svh - 120px); overflow-y: auto; scrollbar-width: thin; }
+  .manage-scene-side { position: sticky; top: 0; max-height: 100cqh; overflow-y: auto; scrollbar-width: thin; }
 }
 
 /* On a narrow page the settings come after the gallery, so choosing a map goes there. */

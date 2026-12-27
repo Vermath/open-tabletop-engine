@@ -54,3 +54,27 @@ test("an open player search hides a deleted whisper before the replacement resul
     await campaign.remove();
   }
 });
+
+test("opening Chat from search lands on the requested message instead of the newest one", async ({ page, browser }) => {
+  test.setTimeout(60_000);
+  const query = "Compass" + randomUUID().slice(0, 8);
+  const campaign = await temporaryChat(page, "Old harbor " + query);
+  const player = await browser.newPage({ serviceWorkers: "block", viewport: { width: 1280, height: 720 } });
+  try {
+    await campaign.invitePlayer(player);
+    const first = await campaign.post(query + " points inland.");
+    for (let i = 0; i < 8; i++) await campaign.post("The scouts head north. " + i);
+    await campaign.openPanel(player, "Search");
+    const search = player.getByRole("region", { name: "Campaign Search" });
+    await search.getByRole("combobox", { name: "Campaign search record type" }).selectOption("chat");
+    await search.getByRole("textbox", { name: "Search this campaign" }).fill(query);
+    await search.getByRole("button").filter({ hasText: first.body }).click();
+    await expect(player.getByRole("tab", { name: "Chat", exact: true })).toHaveAttribute("aria-selected", "true");
+    const row = player.locator('[id="campaign-search-chat-' + encodeURIComponent(first.id) + '"]');
+    await expect(row).toBeFocused();
+    await expect(row).toBeInViewport({ ratio: .95 });
+  } finally {
+    await player.close();
+    await campaign.remove();
+  }
+});

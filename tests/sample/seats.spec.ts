@@ -54,7 +54,7 @@ test("two fresh profiles share only the disposable sample game", async ({ page: 
     } else await expect(page.locator(".map-zoom-value")).toHaveText("100%");
     await shot(page, playerView ? "player" : "gm");
     if (playerView) {
-      await page.getByRole("button", { name: /^Reset battle map zoom/ }).click();
+      await page.getByRole("button", { name: /^Fit · Reset battle map zoom from / }).click();
       await expect(page.locator(".map-zoom-value")).toHaveText("100%");
       await expect.poll(() => page.evaluate(() => Object.keys(localStorage).filter((id) => id.startsWith("otte:preference:camera:"))
         .map((id) => JSON.parse(localStorage.getItem(id)!).zoom))).toEqual([1]);

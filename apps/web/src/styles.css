@@ -302,16 +302,6 @@ a[href]:focus-visible,
   letter-spacing: 0;
 }
 
-.global-action-failure {
-  position: fixed;
-  z-index: 30;
-  top: 16px;
-  right: 16px;
-  width: min(420px, calc(100vw - 32px));
-  border-color: color-mix(in srgb, var(--red) 65%, transparent);
-  box-shadow: 0 16px 40px color-mix(in srgb, var(--color-black) 42%, transparent);
-}
-
 /* Keep updates out of the scrolling grid. Adding a row above the board
    shifts its camera on every move, including when the server replies. */
 .scene-action-failure {
@@ -916,7 +906,7 @@ a[href]:focus-visible,
 }
 
 .scene-map-hitbox:focus-visible {
-  outline: 3px solid var(--focus);
+  outline: 3px solid var(--ring);
   outline-offset: -6px;
 }
 
@@ -1100,7 +1090,7 @@ a[href]:focus-visible,
 }
 
 .annotation-drag-handle:focus-visible {
-  outline: 3px solid var(--focus);
+  outline: 3px solid var(--ring);
   outline-offset: 3px;
 }
 
@@ -3971,8 +3961,9 @@ input {
   overflow: auto;
 }
 
-.dice-box input[aria-label="Dice formula"] {
+.dice-box input.dice-formula {
   grid-area: formula;
+  font-family: var(--font-mono);
   min-height: 32px;
   padding: 0 9px;
   border: 1px solid var(--line);
@@ -4045,7 +4036,7 @@ input {
 
 .chat-rail {
   display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  grid-template-rows: auto auto minmax(72px, 1fr) auto;
   grid-template-columns: minmax(0, 1fr);
   min-height: 0;
   height: 100%;
@@ -5434,27 +5425,23 @@ body {
   grid-area: dice-icon;
 }
 
-.dice-box input[aria-label="Dice formula"] {
-  grid-area: formula;
-}
-
-.dice-box button[aria-label="Roll dice"] {
+.dice-box button.dice-roll {
   grid-area: roll;
   background: var(--accent-strong);
   color: var(--accent-ink);
   border-color: transparent;
 }
 
-.dice-box select[aria-label="Dice roll visibility"] {
+.dice-box select.dice-visibility {
   grid-area: visibility;
 }
 
-.dice-box select[aria-label="Saved dice formula"] {
+.dice-box select.dice-saved {
   grid-area: saved;
   width: 100%;
 }
 
-.dice-box button[aria-label="Save dice formula"] {
+.dice-box button.dice-save {
   grid-area: save;
 }
 
@@ -5566,7 +5553,8 @@ body {
   }
 
   .dice-box {
-    grid-template-columns: auto minmax(100px, 1fr) 44px minmax(130px, 180px) 44px;
+    /* A landscape tablet can still have a narrow side inspector. */
+    grid-template-columns: auto minmax(0, 1fr) 44px clamp(94px, 32%, 180px) 44px;
   }
 
   .rail-play + .workspace .quick-create-form {
@@ -6277,8 +6265,8 @@ body {
     margin: 8px 8px 0;
   }
 
-  .chat-dice-box select[aria-label="Dice roll visibility"],
-  .chat-dice-box select[aria-label="Saved dice formula"] {
+  .chat-dice-box select.dice-visibility,
+  .chat-dice-box select.dice-saved {
     width: 100%;
     min-width: 0;
   }
@@ -8043,10 +8031,6 @@ a:focus-visible {
   color: var(--paper);
 }
 
-.dice-box input[aria-label="Dice formula"] {
-  font-family: var(--font-mono);
-}
-
 .dice-tray {
   display: grid;
   grid-column: 1 / -1;
@@ -9580,7 +9564,7 @@ a:focus-visible {
   bottom: calc(100% + 5px);
   left: 50%;
   z-index: 6;
-  max-width: 160px;
+  max-width: min(160px, var(--phone-name-width, 160px));
   padding: 2px 8px;
   overflow: hidden;
   border: 1px solid var(--line);
@@ -9699,13 +9683,13 @@ a:focus-visible {
 
 .combatant-list {
   display: grid;
-  gap: 6px;
+  gap: 2px;
 }
 
 .combatant-row {
-  border: 1px solid var(--line);
+  min-width: 0;
+  border: 1px solid transparent;
   border-radius: var(--radius-m);
-  background: var(--surface-1);
 }
 
 .combatant-row.current {
@@ -9932,6 +9916,8 @@ a:focus-visible {
   /* Sits above the map dock (zoom, focus, layers) instead of on top of it. */
   bottom: 78px;
   left: 50%;
+  width: max-content;
+  max-width: calc(100vw - 32px);
   z-index: 95;
   display: grid;
   gap: 8px;
@@ -10767,7 +10753,7 @@ a:focus-visible {
 }
 
 .encounter-saved-card:focus-visible {
-  outline: 2px solid var(--focus);
+  outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
 
@@ -11580,7 +11566,7 @@ a:focus-visible {
 .markdown-document h2,
 .markdown-document h3,
 .markdown-document h4 {
-  color: var(--gold);
+  color: var(--accent);
 }
 
 .markdown-document ul,
@@ -12497,7 +12483,7 @@ a:focus-visible {
 
 .combat-setup-roll-option:has(:checked) {
   color: var(--paper);
-  border-color: var(--accent-muted);
+  border-color: var(--accent-border);
   background: var(--accent-soft);
 }
 
@@ -12531,7 +12517,7 @@ a:focus-visible {
 }
 
 .combat-setup-participant.selected {
-  border-color: var(--accent-muted);
+  border-color: var(--accent-border);
   background: var(--accent-soft);
 }
 
@@ -12933,7 +12919,7 @@ a:focus-visible {
 }
 
 @media (max-width: 1040px) {
-  .rail-play .demo-mode-banner {
+  .rail > .demo-mode-banner {
     display: flex;
     flex: 0 0 48px;
     align-items: center;
@@ -12946,7 +12932,7 @@ a:focus-visible {
     background: transparent;
   }
 
-  .rail-play .demo-mode-banner > span {
+  .rail > .demo-mode-banner > span {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -12958,7 +12944,7 @@ a:focus-visible {
     border: 0;
   }
 
-  .rail-play .demo-mode-banner .ghost-button {
+  .rail > .demo-mode-banner .ghost-button {
     width: 48px;
     min-width: 48px;
     min-height: 44px;
@@ -14230,10 +14216,10 @@ button, input, select, textarea, summary {
 
 .shell { background: var(--surface-0); }
 
-.shell :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]), select, textarea) {
+.shell :is(input:where(:not([type="checkbox"], [type="radio"], [type="range"], [type="color"])), select, textarea) {
   color: var(--paper);
   background-color: var(--surface-0);
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   border-radius: var(--radius-s);
   font-size: var(--type-body);
 }

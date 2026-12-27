@@ -28,9 +28,8 @@
   border: 0;
   background: none;
   overflow: visible;
-  flex-wrap: wrap;
-  /* Stay clear of the map controls in the other corner. */
-  padding-right: 108px;
+  flex-flow: row nowrap;
+  max-width: var(--banner-room, calc(100% - 108px));
 }
 .shell .topbar[data-minimized] > :not(.workspace-view-actions, .live-table-actions) { display: none; }
 .shell .topbar[data-minimized] > :is(.workspace-view-actions, .live-table-actions) {
@@ -41,9 +40,24 @@
   margin-top: 8px;
 }
 .shell .topbar[data-minimized] > .workspace-view-actions { order: -1; }
+.shell .topbar[data-minimized] > .live-table-actions {
+  flex: 0 1 auto;
+  min-width: 0;
+  justify-content: flex-start;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.shell .topbar[data-minimized] .live-table-actions > *,
+.shell .topbar[data-minimized] .party-roll-control > .primary-button {
+  flex: none;
+  white-space: nowrap;
+}
+.shell .topbar[data-minimized] .live-table-actions :focus-visible { outline-offset: -3px; }
 .shell .rail + .workspace > .topbar[data-minimized] { padding-left: 8px; }
 .shell .topbar[data-minimized] .workspace-view-actions > .banner-toggle { order: -1; }
-.shell .topbar[data-minimized] :is(.ghost-button, .icon-button) {
+.shell .topbar[data-minimized] > .workspace-view-actions > button,
+.shell .topbar[data-minimized] > .live-table-actions :is(.signal-launcher, .table-tools-launcher, .party-roll-control > .ghost-button) {
   flex: none;
   border-color: var(--glass-border);
   background: var(--glass);
@@ -60,7 +74,7 @@
 }
 @media (pointer: coarse) {
   .banner-toggle { width: 44px; min-height: 44px; }
-  .shell .topbar[data-minimized] .inspector-toggle { width: 44px; min-height: 44px; }
+  .shell .topbar[data-minimized] > .workspace-view-actions > :is(.inspector-toggle, .banner-toggle) { width: 44px; min-height: 44px; }
 }
 
 @media (max-width: 1040px) {
@@ -118,9 +132,9 @@
   .shell[data-table-focus="true"] .table-area:has(.vault-guide) { --guide-height: 0px; }
 }
 
-/* Pinching zooms the board, so on touch screens the zoom buttons and weather
-   wait inside Layers, except while aligning a grid. Once zoomed, the way back to the whole map stays out. */
-@media (max-width: 1040px) and (pointer: coarse) {
+/* Keep the zoom steps and weather inside Layers on touch and in narrow
+   windows. Leave Fit out when zoomed and all controls out when aligning a grid. */
+@media (max-width: 1040px) and (pointer: coarse), (max-width: 640px) {
   .table-area:not(:has(> .grid-calibration-panel)) > .map-layer-dock[data-collapsed] > .map-motion-controls > :not(.map-zoom-control),
   .table-area:not(:has(> .grid-calibration-panel)) > .map-layer-dock[data-collapsed] .map-zoom-control:not([data-zoomed]),
   .table-area:not(:has(> .grid-calibration-panel)) > .map-layer-dock[data-collapsed] .map-zoom-control > .map-zoom-step { display: none; }
@@ -162,7 +176,7 @@
   .workspace .topbar > .workspace-view-actions:has(> .banner-toggle) { max-width: none; }
   .workspace .topbar > .workspace-view-actions:has(> .banner-toggle) > .ghost-button { flex: none; width: 44px; min-height: 44px; padding: 0; justify-content: center; }
   .workspace-view-actions:has(> .banner-toggle) .inspector-toggle-label { display: none; }
-  .map-layer-dock[data-collapsed] > .map-layer-dock-toggle { width: 44px; padding: 0; justify-content: center; }
+  .map-layer-dock[data-collapsed] > .map-layer-dock-toggle { min-width: 44px; padding: 0; justify-content: center; }
   .map-layer-dock[data-collapsed] > .map-layer-dock-toggle > :is(span, svg:last-child) { display: none; }
 }
 

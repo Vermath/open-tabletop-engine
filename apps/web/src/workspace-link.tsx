@@ -10,9 +10,10 @@ interface WorkspaceLinkProps {
   kind: "scene" | "actor" | "journal" | "handout";
   id: string;
   label: string;
+  showLabel?: boolean;
 }
 
-export function WorkspaceLinkButton({ campaignId, kind, id, label }: WorkspaceLinkProps) {
+export function WorkspaceLinkButton({ campaignId, kind, id, label, showLabel }: WorkspaceLinkProps) {
   const [copied, setCopied] = useState(false);
   const [fallback, setFallback] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
@@ -42,10 +43,11 @@ export function WorkspaceLinkButton({ campaignId, kind, id, label }: WorkspaceLi
   }
 
   return <>
-    <button type="button" className="icon-button workspace-link" aria-label={label}
+    <button type="button" className={showLabel ? "ghost-button" : "icon-button workspace-link"} aria-label={label}
       title={copied ? "Link copied" : label + ". Only people who already have access can open it."}
       onClick={() => void copy()}>
       {copied ? <Check size={15} aria-hidden="true" /> : <Link size={15} aria-hidden="true" />}
+      {showLabel && label}
       <span className="sr-only" aria-live="polite">{copied ? "Link copied" : ""}</span>
     </button>
     {fallback && <dialog ref={dialog} className="workspace-link-dialog" aria-label={label} onClose={() => setFallback("")}>

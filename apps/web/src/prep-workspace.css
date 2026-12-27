@@ -1,0 +1,396 @@
+/* The scene and its inspector form a single split view. A scene preview in
+   a library uses the same layout. Either pane can still occupy the whole grid. */
+.prep-inspector-splitter { display: none; }
+.table-grid.workspace-prep > :is(.scene-workspace, .inspector) { min-height: 0; min-width: 0; }
+@media (max-width: 1040px) and (orientation: portrait), (max-width: 640px) {
+  .shell .table-grid.workspace-prep:has(> .prep-inspector-splitter) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) 18px var(--prep-inspector-share, 36%);
+  }
+  .table-grid.workspace-prep:has(> .prep-inspector-splitter) > .scene-workspace { grid-area: 1 / 1; }
+  .table-grid.workspace-prep:has(> .prep-inspector-splitter) > .inspector {
+    grid-area: 3 / 1;
+    width: 100%;
+    max-width: none;
+    border: 0;
+  }
+  .prep-inspector-splitter {
+    display: grid;
+    grid-area: 2 / 1;
+    place-items: center;
+    border-top: 1px solid var(--line);
+    background: var(--surface-1);
+    touch-action: none;
+    cursor: row-resize;
+  }
+  .prep-inspector-splitter::after { content: ""; width: 56px; height: 4px; border-radius: 4px; background: var(--line-strong); }
+  .prep-inspector-splitter:is(:hover,:focus-visible,:active)::after { background: var(--accent-strong); }
+  .prep-inspector-splitter:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+}
+@media (min-width: 641px) and (max-width: 900px) and (orientation: landscape) {
+  .shell .table-grid.workspace-prep:has(> .prep-inspector-splitter) {
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 43%);
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .table-grid.workspace-prep:has(> .prep-inspector-splitter) > .inspector { grid-area: 1 / 2; }
+}
+
+/* One fixed-height row below the map. Keep Board next to its canvas in the
+   DOM so Escape, outside clicks and keyboard focus behave as in Live Table. */
+.workspace-prep > .scene-workspace {
+  --prep-strip: 56px;
+  --prep-board: 92px;
+  container: prep-board / size;
+  grid-template-rows: minmax(0, 1fr) var(--prep-strip);
+  gap: 0;
+  padding: 0;
+}
+.workspace-prep > .scene-workspace > .workspace-scene-tools {
+  grid-area: 2 / 1 / 3 / -1;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px;
+  overflow: visible;
+  padding: 0 8px;
+  border-top: 1px solid var(--line);
+  background: var(--surface-1);
+}
+.workspace-prep > .scene-workspace:has(.scene-canvas-tools[data-board-actions]):not(:has(.foreground-placement-bar)) > .workspace-scene-tools {
+  padding-inline-start: var(--prep-board);
+}
+.workspace-prep .map-play-surface > .scene-canvas-tools[data-board-actions="closed"]:not(:has(.foreground-placement-bar)) {
+  left: 8px;
+  bottom: 8px;
+  z-index: 7;
+  overflow: visible;
+  max-width: calc(100% - 16px);
+}
+.workspace-prep .scene-canvas-tools[data-board-actions="closed"]:not(:has(.foreground-placement-bar)) > .board-actions-toggle {
+  position: absolute;
+  inset: auto auto calc(-1 * var(--prep-strip) - 2px) 0;
+  flex-direction: row;
+  gap: 7px;
+  width: calc(var(--prep-board) - 16px);
+  height: 44px;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  color: var(--paper);
+  font-size: var(--type-small);
+  font-weight: 560;
+}
+.workspace-prep .scene-canvas-tools[data-board-actions="closed"] > .board-actions-toggle > span {
+  position: static;
+  width: auto;
+  height: auto;
+  clip-path: none;
+}
+.workspace-prep .map-play-surface > .scene-canvas-tools[data-board-actions="open"]:not(:has(.foreground-placement-bar)) {
+  bottom: 6px;
+  left: 8px;
+  z-index: 15;
+  max-width: calc(100% - 16px);
+  max-height: calc(100% - 12px);
+}
+.workspace-prep .map-play-surface > .scene-canvas-tools[data-board-actions="open"] > .board-actions-toggle { order: -1; }
+.prep-action-strip, .workspace-prep .workspace-scene-tools .prep-primary-actions {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 0;
+  min-width: 0;
+}
+.workspace-prep .workspace-scene-tools .prep-primary-actions {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: none;
+  scroll-padding-inline: 4px;
+}
+.prep-action-track { flex: none; display: flex; align-items: center; gap: 4px; padding: 3px; }
+.prep-action-strip > .icon-button { flex: none; width: 34px; min-height: 44px; border: 0; background: transparent; }
+.workspace-prep .prep-action-track .ghost-button, .workspace-prep .scene-management-disclosure > summary {
+  min-height: 44px;
+  padding: 4px 10px;
+  gap: 8px;
+  border-color: transparent;
+  border-radius: var(--radius-m);
+  background: transparent;
+  color: var(--paper);
+  white-space: nowrap;
+  font-size: var(--type-body);
+  font-weight: 500;
+}
+.workspace-prep .prep-action-track .ghost-button:disabled { color: var(--muted); }
+.workspace-prep .prep-action-track .ghost-button:is(:hover:enabled,.active),
+.workspace-prep .scene-management-disclosure[open] > summary,
+.workspace-prep .scene-management-disclosure > summary:hover,
+.workspace-prep .scene-canvas-tools[data-board-actions="closed"] > .board-actions-toggle:hover { background: var(--surface-3); }
+.workspace-prep .workspace-scene-tools > .scene-management-disclosure { flex: none; }
+.workspace-prep .scene-management-disclosure > summary { color: var(--muted); }
+.workspace-prep .scene-management-disclosure > summary > svg:last-child { transform: rotate(180deg); }
+.workspace-prep .scene-management-disclosure[open] > summary > svg:last-child { transform: none; }
+.workspace-prep .scene-management-disclosure:not([open]) .prep-scene-options { display: none; }
+.workspace-prep .prep-scene-options {
+  position: absolute;
+  inset: auto 8px calc(var(--prep-strip) + 6px);
+  z-index: 18;
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  max-height: calc(100% - var(--prep-strip) - 12px);
+  padding: 12px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l);
+  background: var(--surface-1);
+  box-shadow: var(--shadow-2);
+}
+.workspace-prep .prep-scene-options > button { flex: none; }
+.workspace-prep .prep-scene-options .workspace-scene-filter-panel {
+  flex: 1;
+  grid-area: auto;
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  min-width: 0;
+  max-height: none;
+  overflow: visible;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.workspace-prep .prep-scene-options .workspace-scene-filter-panel > :is(input,select) { width: 100%; min-width: 0; }
+.workspace-prep .prep-scene-options .workspace-scene-filter-panel .button-row { display: flex; flex-wrap: wrap; }
+.prep-label-short { display: none; }
+@container prep-board (width < 1180px) {
+  .prep-label-short { display: inline; }
+  .prep-label-full { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .workspace-prep .prep-action-track .ghost-button { padding-inline: 8px; gap: 6px; }
+}
+@container prep-board (width < 780px) {
+  .workspace-prep .prep-action-track .ghost-button {
+    flex-direction: column;
+    justify-content: center;
+    gap: 3px;
+    min-width: 48px;
+    font-size: var(--type-label);
+    scroll-snap-align: start;
+  }
+  .workspace-prep .workspace-scene-tools .prep-primary-actions { scroll-snap-type: x mandatory; }
+}
+@container prep-board (width < 760px) {
+  .workspace-prep .scene-management-disclosure > summary > span:not(:first-of-type) { display: none; }
+  .workspace-prep .scene-management-disclosure > summary { padding-inline: 6px; font-size: var(--type-small); }
+}
+@container prep-board (width < 580px) {
+  .workspace-prep .prep-scene-options { flex-direction: column; align-items: stretch; }
+  /* Size whole actions against the outer strip. The available width is
+     independent of whether the scroll arrows are currently mounted. */
+  .workspace-prep .prep-action-strip {
+    container: prep-strip / inline-size;
+    flex-basis: 0;
+    --arrow: 36px;
+  }
+  .workspace-prep .prep-action-strip > .icon-button { width: var(--arrow); padding-inline: 0; }
+  .workspace-prep .prep-action-track { --slots: 1; }
+  .workspace-prep .prep-action-track .ghost-button {
+    width: calc((100cqw - 2 * var(--arrow) - 6px - (var(--slots) - 1) * 4px) / var(--slots));
+    padding-inline: 2px;
+  }
+  .workspace-prep .prep-label-short { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .workspace-prep .scene-management-disclosure > summary span:first-of-type { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+  .workspace-prep .scene-management-disclosure > summary { gap: 2px; min-width: 44px; }
+}
+@container prep-strip (width >= 234px) { .workspace-prep .prep-action-track { --slots: 2; } }
+@container prep-strip (width >= 314px) { .workspace-prep .prep-action-track { --slots: 3; } }
+@container prep-strip (width >= 394px) { .workspace-prep .prep-action-track { --slots: 4; } }
+@container prep-board (width < 400px) {
+  .workspace-prep .prep-scene-options .workspace-scene-filter-panel .button-row > * { flex: 1 1 auto; }
+}
+
+/* The rail changes direction according to the actual map height (including
+   inspector resizing and rotation). Short maps put secondary tools in More. */
+.workspace-prep .scene-workspace > .toolbar {
+  --tool-size: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex-flow: column nowrap;
+  inset: 10px auto auto 10px;
+  width: auto;
+  max-width: calc(100% - 16px);
+  height: auto;
+  gap: 3px;
+  padding: 4px;
+  border-radius: var(--radius-l);
+  overflow: visible;
+}
+.workspace-prep .scene-workspace .toolbar:not([data-tools-hidden]) > .toolbar-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-bottom: 4px;
+}
+.workspace-prep .toolbar :is(.tool-group-label,.tool-more-label) { display: none; }
+.workspace-prep .scene-workspace .toolbar .tool {
+  flex: none;
+  width: var(--tool-size);
+  min-width: var(--tool-size);
+  height: var(--tool-size);
+  min-height: var(--tool-size);
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+.workspace-prep .scene-workspace .toolbar .tool:enabled:hover { background: var(--surface-3); color: var(--paper); }
+.workspace-prep .scene-workspace .toolbar .tool.active { background: var(--surface-3); color: var(--paper); }
+.workspace-prep .scene-workspace .toolbar:has(.tool-more[open]) { z-index: 17; }
+.workspace-prep .scene-workspace .toolbar .tool-more-panel {
+  inset: 0 auto auto calc(100% + 6px);
+  max-width: calc(100cqw - 92px);
+  max-height: calc(100cqh - var(--prep-strip) - 24px);
+}
+.workspace-prep .scene-workspace > .map-layer-dock[data-collapsed="true"] {
+  inset: 8px 8px auto auto;
+  align-self: start;
+  max-width: calc(100% - 16px);
+}
+.workspace-prep .scene-workspace > .map-layer-dock:not([data-collapsed]) {
+  max-height: calc(100% - var(--prep-strip) - 20px);
+}
+.workspace-prep .scene-workspace > .table-tool-panel { max-height: calc(100% - var(--prep-strip) - 20px); }
+@media (pointer: fine) and (min-width: 1041px) {
+  .workspace-prep .scene-workspace > .toolbar { --tool-size: 36px; }
+}
+@container prep-board (height >= 548px) and (width >= 440px) {
+  .workspace-prep .toolbar-group > .tool-mobile-secondary { display: inline-flex; }
+  .workspace-prep .toolbar .tool-more-docked { display: none; }
+  .workspace-prep .scene-workspace > .map-play-surface > .scene-viewport { padding: 10px 10px 10px 74px; }
+}
+@container prep-board (height < 548px) or (width < 440px) {
+  .workspace-prep .scene-workspace > .toolbar {
+    inset: auto auto calc(8px + var(--prep-strip)) 8px;
+    flex-direction: row;
+    gap: 2px;
+  }
+  .workspace-prep .scene-workspace .toolbar:not([data-tools-hidden]) > .toolbar-group { display: contents; }
+  .workspace-prep .toolbar .tool-more-docked { display: inline-flex; }
+  .workspace-prep .toolbar .toolbar-group > .tool-mobile-secondary { display: none; }
+  .workspace-prep .toolbar > .map-tools-toggle { width: 28px; flex: none; }
+  .workspace-prep .scene-workspace .toolbar .tool-more-panel {
+    inset: auto auto calc(100% + 4px) -4px;
+    max-width: calc(100cqw - 16px);
+    max-height: calc(100cqh - var(--prep-strip) - 76px);
+  }
+  .workspace-prep .scene-workspace > .map-play-surface > .scene-viewport { padding: 6px; }
+  .workspace-prep .map-play-surface > .scene-canvas-tools[data-board-actions="closed"]:not(:has(.foreground-placement-bar)) { bottom: 66px; }
+  .workspace-prep .scene-canvas-tools[data-board-actions="closed"]:not(:has(.foreground-placement-bar)) > .board-actions-toggle {
+    bottom: calc(-1 * var(--prep-strip) - 60px);
+  }
+}
+
+/* On compact screens map focus takes the entire frame, as it does in Live. */
+@media (max-width: 1040px) {
+  .shell[data-table-focus] .workspace-prep > .scene-workspace { --prep-strip: 0px; }
+  .shell[data-table-focus] .workspace-prep > .scene-workspace > .workspace-scene-tools { display: none; }
+  .shell[data-table-focus] .workspace-prep .map-play-surface > .scene-viewport { padding: 0; }
+}
+
+/* Keep live/draft status next to the scene name without consuming a third
+   header row on a portrait phone. Connection text may wrap in translation. */
+@media (max-width: 619px) {
+  .rail-prep + .workspace > .topbar:not([data-minimized]) > .workspace-heading:has(.work-on-copy) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .rail-prep + .workspace > .topbar:not([data-minimized]) .workspace-heading:has(.work-on-copy) .session-pulse {
+    white-space: normal;
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+  }
+}
+/* A second tab row can leave less than one button's height for the
+   canvas on short phones. Keep the scene picker beside the heading. */
+@media (min-width: 480px) and (max-width: 619px) and (max-height: 520px) {
+  .shell > .rail-prep + .workspace > .topbar:not([data-minimized]) { padding-block: 3px; }
+  .rail-prep + .workspace > .topbar:not([data-minimized]) > .scene-tabs { flex: 1 1 72px; order: 0; }
+  .rail-prep + .workspace > .topbar:not([data-minimized]) .workspace-heading:has(.work-on-copy) {
+    flex: 0 0 min(62%, 324px);
+    margin-inline-end: 6px;
+    grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+  }
+}
+@media (min-width: 560px) and (max-width: 900px) {
+  .rail-prep + .workspace > .topbar:not([data-minimized]) .workspace-heading h1 { flex: 1 1 100px; }
+}
+@media (max-width: 640px) {
+  .workspace-prep .table-area:has(> .grid-calibration-panel[data-floating-panel-collapsed]) > .map-layer-dock[data-collapsed="true"] {
+    bottom: calc(var(--prep-strip) + 8px);
+  }
+}
+
+/* Distinguish adding a scene from adding a token when the strip has room. */
+.scene-tab-add > .scene-add-label { display: none; }
+@media (min-width: 360px) and (max-width: 900px) and (min-height: 641px), (min-width: 1120px) {
+  .rail-prep + .workspace .scene-tab-add:has(.scene-add-label) {
+    display: inline-flex;
+    gap: 5px;
+    width: auto;
+    padding-inline: 10px;
+    font-size: var(--type-small);
+  }
+  .rail-prep + .workspace .scene-tab-add > .scene-add-label { display: inline; }
+}
+@media (min-width: 620px) and (max-width: 900px) and (min-height: 641px) {
+  .rail-prep + .workspace > .topbar:not([data-minimized]) > .quick-create-toggle { width: auto; padding-inline: 10px; }
+  .rail-prep + .workspace > .topbar:not([data-minimized]) > .quick-create-toggle > span {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+  }
+}
+@media (min-width: 901px) and (max-width: 1119px) {
+  .shell > .rail-prep + .workspace > .topbar:not([data-minimized]) { gap: 6px; padding-inline: 10px; }
+  .rail-prep + .workspace > .topbar:not([data-minimized]) > .workspace-heading { gap: 6px; }
+  .rail-prep + .workspace > .topbar:not([data-minimized]) .workspace-heading .session-pulse[data-connection-state] { min-inline-size: 0; }
+}
+
+/* Keep the view switch beside the scene picker when height is limited. */
+@media (min-width: 901px) and (max-height: 520px) {
+  .shell > .rail-prep + .workspace > .topbar:not([data-minimized]) { flex-wrap: nowrap; }
+  .rail-prep + .workspace > .topbar:not([data-minimized]) > .workspace-heading h1 { max-width: 14vw; }
+}
+
+/* Keep the central map clear in short landscape windows. The menu opens
+   beside its trigger, as the space above can be shorter than one control. */
+@container prep-board (height < 300px) {
+  .workspace-prep .scene-workspace > .toolbar:has(.tool-more) .toolbar-group .tool-short-secondary { display: none; }
+  .workspace-prep .scene-workspace > .toolbar .tool-more-short { display: contents; }
+  .workspace-prep .scene-workspace .toolbar .tool-more-panel {
+    inset: auto auto 0 calc(100% + 6px);
+    max-height: calc(100cqh - var(--prep-strip) - 16px);
+    max-width: calc(100cqw - 200px);
+  }
+}
+@container prep-board (height < 300px) and (width < 470px) {
+  .workspace-prep .scene-workspace .toolbar .tool-more-panel { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* One or two direct actions (for instance Place map pin in Blank Canvas)
+   stay outside the drawing tools even when there is no Board menu. */
+.workspace-prep .map-play-surface > .scene-canvas-tools:not([data-board-actions], .action-map-pick):not(:has(.foreground-placement-bar)) {
+  inset: auto auto 8px 8px;
+}
+@container prep-board (height < 548px) or (width < 440px) {
+  .workspace-prep .map-play-surface > .scene-canvas-tools:not([data-board-actions], .action-map-pick):not(:has(.foreground-placement-bar)) { bottom: 66px; }
+}
+@container prep-board (height >= 548px) and (height < 600px) and (width >= 440px) {
+  .workspace-prep .map-play-surface > .scene-canvas-tools:not([data-board-actions], .action-map-pick):not(:has(.foreground-placement-bar)) { left: 74px; }
+}

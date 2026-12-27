@@ -2,6 +2,9 @@ import type { CampaignSearchMatchKind, CampaignSearchResult, CampaignSearchResul
 import { Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { apiGet } from "./api.js";
+import { t } from "./i18n.js";
+import { visibilityLabel } from "./library-header.js";
+import { rulesSystemLabel, type RulesSystemNames } from "./rules-system-label.js";
 import { tableStorageKey } from "./table-path.js";
 import { errorMessage, formatDateTime, formatNumber } from "./sheet-format.js";
 import type { WorldAtlasWorld } from "./world-atlas-panel.js";
@@ -96,6 +99,7 @@ type SearchPage = ReturnType<typeof appendCampaignSearchPage> & {
 export function CampaignSearchPanel(props: {
   campaignId: string;
   worlds: WorldAtlasWorld[];
+  systems?: RulesSystemNames;
   onOpenResult(result: CampaignSearchResult): void;
   request?: typeof searchCampaignRecords;
   revision?: number | string;
@@ -235,8 +239,8 @@ export function CampaignSearchPanel(props: {
                   <span className="campaign-search-result-snippet">{result.snippet || "No preview available"}</span>
                   <small>
                     {result.worldId && worldNames.get(result.worldId) ? `${worldNames.get(result.worldId)} · ` : ""}
-                    {result.target.systemId ? `${result.target.systemId} · ` : ""}
-                    {result.visibility ? `${result.visibility.replaceAll("_", " ")} · ` : ""}
+                    {result.target.systemId ? `${rulesSystemLabel(result.target.systemId, props.systems)} · ` : ""}
+                    {result.visibility ? `${result.visibility === "whisper" ? t("Whisper") : visibilityLabel(result.visibility)} · ` : ""}
                     {formatDateTime(result.updatedAt)}
                   </small>
                 </button>

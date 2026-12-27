@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clampInspectorWidth, inspectorMaxWidth, inspectorMinWidth, parseStoredInspectorWidth } from "./inspector-resize.js";
+import { prepInspectorShare, clampInspectorWidth, inspectorMaxWidth, inspectorMinWidth, parseStoredInspectorWidth } from "./inspector-resize.js";
 
 describe("inspector width", () => {
   it("stays within its limits", () => {
@@ -20,4 +20,11 @@ describe("inspector width", () => {
     expect(parseStoredInspectorWidth("9000")).toBeUndefined();
     expect(parseStoredInspectorWidth("480.4")).toBe(480);
   });
+});
+
+it("bounds the lower pane when a saved tablet split is missing or a drag leaves the grid", () => {
+  expect(prepInspectorShare(NaN)).toBe(36);
+  expect(prepInspectorShare(38.2)).toBe(38);
+  expect(prepInspectorShare(120)).toBe(58);
+  expect(prepInspectorShare(-4)).toBe(26);
 });

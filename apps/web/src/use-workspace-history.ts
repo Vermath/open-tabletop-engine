@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { Snapshot } from "./api.js";
 import type { InspectorTab } from "./workspace-navigation.js";
 import { isWorkspaceAddress, parseWorkspaceHash, resolveWorkspaceRoute, workspaceHash, type WorkspaceRoute } from "./workspace-route.js";
@@ -33,6 +33,9 @@ interface Destination {
   phase?: "campaign" | "scene";
 }
 
+/** Each explicit visit can reveal a filtered record, even at the same URL. */
+export interface JournalVisit { id: string }
+
 function destination(): Destination | undefined {
   if (!isWorkspaceAddress(window.location) || !window.location.hash) return;
   return { route: parseWorkspaceHash(window.location.hash) };
@@ -55,13 +58,14 @@ function writeAddress(hash: string, index: number, replace: boolean) {
 export function useWorkspaceHistory(options: WorkspaceHistoryOptions) {
   const { snapshot, campaignId, currentUserId, workspace, sceneId, tab, sceneSwitchTarget } = options;
   const [pending, setPending] = useState(destination);
-  const [journalId, selectJournal] = useState("");
+  const [requestedJournal, setRequestedJournal] = useState<JournalVisit>();
+  const selectJournal = useCallback((id: string) => setRequestedJournal(id ? { id } : undefined), []);
   const [handoutId, selectHandout] = useState("");
   const committed = useRef<{ hash: string; userId: string; index: number } | undefined>(undefined);
   const replace = useRef(true);
   const seen = useRef(window.location.hash);
-  const selectedJournalId = tab === "journal" && snapshot.journals.some((entry) =>
-    entry.campaignId === campaignId && entry.id === journalId) ? journalId : "";
+  const journalVisit = requestedJournal && tab === "journal" && snapshot.journals.some((entry) =>
+    entry.campaignId === campaignId && entry.id === requestedJournal.id) ? requestedJournal : undefined;
   const selectedHandoutId = tab === "handouts" && options.handouts.some((entry) =>
     entry.campaignId === campaignId && entry.id === handoutId) ? handoutId : "";
 
@@ -149,7 +153,7 @@ export function useWorkspaceHistory(options: WorkspaceHistoryOptions) {
       return;
     }
 
-    if (journalId && !selectedJournalId) selectJournal("");
+    if (requestedJournal && !journalVisit) selectJournal("");
     if (handoutId && !selectedHandoutId) selectHandout("");
     if (sceneSwitchTarget) return;
     const route: WorkspaceRoute = { campaignId, workspace, sceneId };
@@ -157,8 +161,8 @@ export function useWorkspaceHistory(options: WorkspaceHistoryOptions) {
       if (!isInspectorTabAllowed(workspace, tab)) return; // The shell will choose its fallback tab.
       if (tab === "actors") {
         if (options.actorId) route.target = { kind: "actor", id: options.actorId };
-      } else if (selectedJournalId) {
-        route.target = { kind: "journal", id: selectedJournalId };
+      } else if (journalVisit) {
+        route.target = { kind: "journal", id: journalVisit.id };
       } else if (selectedHandoutId) {
         route.target = { kind: "handout", id: selectedHandoutId };
       } else {
@@ -175,5 +179,5 @@ export function useWorkspaceHistory(options: WorkspaceHistoryOptions) {
     replace.current = false;
   });
 
-  return { selectedJournalId, selectJournal, selectedHandoutId, selectHandout };
+  return { journalVisit, selectJournal, selectedHandoutId, selectHandout };
 }

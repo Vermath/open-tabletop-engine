@@ -1,5 +1,5 @@
 import type { ChatMessage, DiceRoll } from "@open-tabletop/core";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { apiChatExport, apiDelete, apiPatch, getSessionTransportEpoch, type CampaignMemberInfo, type Snapshot } from "./api.js";
 import { blankCanvasPost } from "./blank-canvas-demo.js";
 import { submitCardDeckMutation } from "./card-deck-actions.js";
@@ -67,6 +67,9 @@ export function useTableChat(options: TableChatOptions) {
   const draftKey = tableDraftKey("chat", seat);
   const [draft, setDraft, device] = useDeviceDraft<ChatDraft>(draftKey, empty,
     (value): value is ChatDraft => validChatDraft(value, campaignId, currentUserId), plainDraft);
+  // Only an explicit handoff gets focus. The request follows this exact in-memory
+  // draft until lazy chat mounts, never a later edit, restored copy or other seat.
+  const [draftFocus] = useState(() => new WeakMap<ChatDraft, (input: HTMLTextAreaElement) => void>());
   const sameSeat = (value: typeof draft) => value.campaignId === campaignId && value.currentUserId === currentUserId;
   const { command, replyId, speakAs, whisperTo } = sameSeat(draft) ? draft : empty;
   const speakerOptions = useMemo(() => chatSpeakers(seat, options.actors), [seat, options.actors]);
@@ -329,6 +332,7 @@ export function useTableChat(options: TableChatOptions) {
 
   const rail = {
     command, replyTarget, replyAudience, commandAudience, inlinePreview, savedDiceFormulas, recentDiceCount, tableLinks,
+    onDraftReady: draftFocus.get(draft),
     speakerOptions, speaker, onSpeakAs: (actor) => updateComposer({ speakAs: actor }),
     whisperTo, onWhisperTo: draftKey && seat?.active ? chooseWhisper : undefined,
     chatDraftStatus: device.status, tableControlsKey: tableControlsKey(seat),
@@ -389,14 +393,16 @@ export function useTableChat(options: TableChatOptions) {
       return false;
     }
     const prefix = mode === "gm" ? "/gm " + body : "/me ";
-    setDraft((value) => sameSeat(value) && (value.command || value.replyId || value.speakAs || value.whisperTo) ? value : { ...empty, command: prefix, memoryOnly: true });
-    window.requestAnimationFrame(() => {
-      if (!workspaceRequestIsCurrent(campaignId, currentUserId)) return;
-      const box = document.querySelector<HTMLTextAreaElement>(".chat-composer-row textarea:not([inert] *)");
-      if (box?.value !== prefix) return;
+    const next = { ...empty, command: prefix, memoryOnly: true };
+    const launcher = document.activeElement;
+    draftFocus.set(next, (box) => {
+      if (!draftFocus.delete(next) || !workspaceRequestIsCurrent(campaignId, currentUserId)) return;
+      if (box.value !== prefix || box.closest("[inert], [hidden]")) return;
+      if (document.activeElement !== launcher && document.activeElement !== document.body) return;
       box.focus();
       box.setSelectionRange(prefix.length, prefix.length);
     });
+    setDraft((value) => sameSeat(value) && (value.command || value.replyId || value.speakAs || value.whisperTo) ? value : next);
     return true;
   }
 

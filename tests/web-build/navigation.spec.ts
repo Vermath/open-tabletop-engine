@@ -67,18 +67,21 @@ test("the workspace stays reachable across phone, tablet and desktop rotations",
     const layout = await manage.evaluate(panel => {
       const bounds = panel.getBoundingClientRect();
       const sections = panel.querySelector("nav")!;
+      const nav = panel.closest(".rail")!.getBoundingClientRect();
       const content = panel.querySelector(".manage-category-content")!;
       const area = content.getBoundingClientRect();
       return {
         inset: bounds.left,
-        coversWindow: bounds.right === innerWidth && bounds.top === 0 && bounds.bottom === innerHeight,
+        coversWorkspace: bounds.right === innerWidth && (innerWidth > 1040
+          ? bounds.top === nav.bottom && bounds.bottom === innerHeight
+          : bounds.top === 0 && bounds.bottom === nav.top),
         opaque: getComputedStyle(panel).backgroundColor.startsWith("rgb("),
         fits: sections.scrollWidth <= sections.clientWidth + 1 && content.scrollWidth <= content.clientWidth + 1,
         usable: area.width >= bounds.width - 200 && area.height >= innerHeight * .45,
       };
     });
     expect(layout, "Manage workspace at " + width).toEqual({
-      inset: width > 1040 ? 204 : 0, coversWindow: true, opaque: true, fits: true, usable: true,
+      inset: 0, coversWorkspace: true, opaque: true, fits: true, usable: true,
     });
     await capture(page, info, "vault-manage-" + width);
   }

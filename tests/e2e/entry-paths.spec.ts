@@ -5,6 +5,73 @@ import { expectCurrentCampaign, tableApi, temporaryCampaign, watchForSentText } 
 
 const account = () => ({ email: "entry-" + randomUUID() + "@example.test", password: randomUUID() });
 
+test("keyboard navigation keeps the welcome actions and password controls in view", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 780 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Start a campaign" }).focus();
+  await page.keyboard.press("Tab");
+  const canvas = page.getByRole("button", { name: "Try Blank Canvas" });
+  await expect(canvas).toBeFocused();
+  await expect(canvas).toBeInViewport({ ratio: .99 });
+
+  await page.setViewportSize({ width: 768, height: 600 });
+  await page.locator(".auth-shell").evaluate(shell => shell.scrollTo(0, 0));
+  await page.getByLabel("Login email").focus();
+  await page.keyboard.press("Tab");
+  await expect(page.getByLabel("Login password")).toBeInViewport({ ratio: .99 });
+  await page.keyboard.press("Tab");
+  const reveal = page.getByRole("button", { name: "Show password" });
+  await expect(reveal).toBeFocused();
+  await expect(reveal).toBeInViewport({ ratio: .99 });
+});
+
+test("password recovery starts at the email step and returns focus to help", async ({ page }) => {
+  await page.goto("/");
+  const password = page.getByLabel("Login password");
+  const help = page.getByRole("button", { name: "Forgot password?" });
+  const reset = page.getByRole("heading", { name: "Reset Password" });
+  for (const [width, height] of [[320, 568], [568, 320], [844, 390], [915, 412]] as const) {
+    await page.setViewportSize({ width, height });
+    await page.getByLabel("Login email").press("Tab");
+    await expect(password).toBeFocused();
+    await password.fill("temporary local entry");
+    await page.getByRole("button", { name: "Show password" }).click();
+    await expect(password).toHaveAttribute("type", "text");
+    await page.locator(".entry-shell").evaluate(shell => shell.scrollTo(0, shell.scrollHeight));
+    if (width === 568 || width === 915) await help.press("Enter");
+    else await help.click();
+    await expect(reset).toBeFocused();
+    await expect(reset).toBeInViewport({ ratio: .99 });
+    await expect(page.getByLabel("Reset email")).toBeInViewport({ ratio: .99 });
+    await expect(page.getByRole("button", { name: "Send", exact: true })).toBeInViewport({ ratio: .99 });
+    expect(await page.locator(".auth-shell").evaluate(shell => shell.scrollTop)).toBe(0);
+    await page.getByRole("button", { name: "Back to sign in" }).click();
+    await expect(help).toBeFocused();
+    await expect(help).toBeInViewport({ ratio: .99 });
+    await expect(password).toHaveValue("");
+    await expect(password).toHaveAttribute("type", "password");
+  }
+});
+
+test("welcome keeps translated titles clear of artwork and the whole choice reachable", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.addInitScript(() => { localStorage.setItem("otte.locale", "es"); });
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "La Bóveda de Ascuas" })).toBeVisible();
+  await page.evaluate(async () => {
+    document.documentElement.dataset.textSize = "largest";
+    await document.fonts.ready;
+  });
+  await expect(page.getByRole("button", { name: "Jugar la aventura" })).toBeInViewport({ ratio: .99 });
+  const layout = await page.locator(".entry-shell").evaluate(shell => ({
+    overflow: shell.scrollWidth - shell.clientWidth,
+    clearance: shell.querySelector("#vault-title")!.getBoundingClientRect().top -
+      shell.querySelector(".vault-cover-art")!.getBoundingClientRect().bottom
+  }));
+  expect(layout.overflow).toBe(0);
+  expect(layout.clearance).toBeGreaterThan(0);
+});
+
 async function register(page: Page, credentials: ReturnType<typeof account>) {
   await page.getByRole("button", { name: "New account", exact: true }).click();
   await page.getByLabel("Register email").fill(credentials.email);
@@ -523,6 +590,9 @@ async function playVault(page: Page, ending: "sealed" | "recovered") {
   if (recover) {
     await guide.getByRole("button", { name: "Move Valen" }).click();
     await roll(/Mira · Disarm/, false);
+    await expect(live).toContainText("Mira rolled 4 · Miss");
+    // Check immediately. Waiting for a stale 23 to fade would hide this regression.
+    expect(await page.locator(".dice-cast-label strong").filter({ hasText: "23" }).count()).toBe(0);
     await expect(live).toContainText("Misses 1/2");
     await expect(live).toContainText("Ember key recovered");
     await expect(live).toContainText("The ward cracks with a bang.");
@@ -642,4 +712,26 @@ test("a sealed vault can start a fresh group game without silently overwriting a
   await expect(setup.getByRole("checkbox", { name: "Create starter invite" })).not.toBeChecked();
   expect(await saved()).toBeUndefined();
   expect(writes.filter(path => path.includes("/campaigns") || path.includes("/invites"))).toEqual([]);
+});
+
+test("map focus gives a solo player a visible way back to the same choice", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Play the adventure" }).click();
+  const guide = page.getByRole("region", { name: "Ember key adventure" });
+  const exit = page.getByRole("button", { name: "Exit map focus mode" });
+  await expect(guide).toBeVisible({ timeout: 15_000 });
+  await guide.getByRole("button", { name: /^Valen ·/ }).click();
+  const move = guide.getByRole("button", { name: "Move Valen" });
+  await expect(move).toBeVisible();
+  for (const [width, height] of [[390, 844], [820, 1180], [1280, 720]] as const) {
+    await page.setViewportSize({ width, height });
+    await page.keyboard.press("f");
+    await expect(guide).toBeHidden();
+    await expect(exit).toBeFocused();
+    await expect(exit).toBeInViewport({ ratio: 1 });
+    await exit.click();
+    await expect(guide).toBeFocused();
+    await expect(move).toBeVisible();
+  }
 });

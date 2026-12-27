@@ -1,4 +1,5 @@
-
+import { Heart } from "lucide-react";
+import { t } from "./i18n.js";
 
 export type HitPointEditDecision =
   | { kind: "commit"; value: number }
@@ -21,24 +22,27 @@ export function HpBar(props: { current?: number; max?: number; canEdit: boolean;
   const tone = max === 0 ? "unknown" : ratio <= 0.25 ? "danger" : ratio <= 0.5 ? "warning" : "healthy";
   return (
     <div className="hp-bar">
-      <div className="hp-bar-track" role={max ? "meter" : "img"} aria-label={max ? "Hit points" : "Hit points unknown"}
+      <div className="hp-bar-track" role={max ? "meter" : "img"} aria-label={max ? t("Hit points") : t("Hit points unknown")}
         aria-valuemin={max ? 0 : undefined} aria-valuemax={max || undefined} aria-valuenow={max ? Math.min(current, max) : undefined}
-        aria-valuetext={max ? `${props.current ?? "?"} of ${props.max}` : undefined}>
+        aria-valuetext={max ? t("{0} of {1}", String(props.current ?? "?"), String(props.max)) : undefined}>
         <div className={`hp-bar-fill ${tone}`} style={{ width: `${max > 0 ? Math.round(ratio * 100) : 0}%` }} />
-        <span className="hp-bar-value">HP {props.current ?? "?"} / {props.max ?? "?"}</span>
+        <span className="hp-bar-value">
+          <span><Heart size={15} fill="currentColor" aria-hidden="true" /> {t("Hit points")}</span>{" "}
+          <strong>{props.current ?? "?"} / {props.max ?? "?"}</strong>
+        </span>
       </div>
       {props.canEdit && (
-        <div className={props.damageRequiresReview ? "hp-bar-steppers hp-bar-reviewed" : "hp-bar-steppers"} role="group" aria-label="Adjust hit points">
+        <div className={props.damageRequiresReview ? "hp-bar-steppers hp-bar-reviewed" : "hp-bar-steppers"} role="group" aria-label={t("Adjust hit points")}>
           {props.damageRequiresReview ? (
-            <button className="hp-step hp-step-damage" type="button" aria-label="Open reviewed typed damage" title="Review damage with resistances, temporary HP, and death saves included" onClick={props.onReviewDamage}>Review damage</button>
+            <button className="hp-step hp-step-damage" type="button" aria-label={t("Open reviewed typed damage")} title={t("Review damage with resistances, temporary HP, and death saves included")} onClick={props.onReviewDamage}>{t("Review damage")}</button>
           ) : (
             <>
-              <button className="hp-step hp-step-damage" type="button" aria-label="Take 5 damage" onClick={() => props.onAdjust(-5)}>-5</button>
-              <button className="hp-step hp-step-damage" type="button" aria-label="Take 1 damage" onClick={() => props.onAdjust(-1)}>-1</button>
+              <button className="hp-step hp-step-damage" type="button" aria-label={t("Take 5 damage")} onClick={() => props.onAdjust(-5)}>-5</button>
+              <button className="hp-step hp-step-damage" type="button" aria-label={t("Take 1 damage")} onClick={() => props.onAdjust(-1)}>-1</button>
             </>
           )}
-          <button className="hp-step hp-step-heal" type="button" aria-label="Heal 1" onClick={() => props.onAdjust(1)}>+1</button>
-          <button className="hp-step hp-step-heal" type="button" aria-label="Heal 5" onClick={() => props.onAdjust(5)}>+5</button>
+          <button className="hp-step hp-step-heal" type="button" aria-label={t("Heal 1")} onClick={() => props.onAdjust(1)}>+1</button>
+          <button className="hp-step hp-step-heal" type="button" aria-label={t("Heal 5")} onClick={() => props.onAdjust(5)}>+5</button>
         </div>
       )}
     </div>

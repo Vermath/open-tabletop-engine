@@ -37,6 +37,7 @@ function table(options: { auto?: boolean } = {}) {
   const open = new Set<WorkspaceBoundRequest>();
   const handle = vi.fn<(error: unknown, resume: () => void) => boolean>(() => false);
   const announce = vi.fn();
+  const setQuietStatus = vi.fn();
   const approveAndApply = vi.fn(async (item: Proposal) => { item.status = "applied"; });
   const reload = vi.fn(async () => {
     snapshotRef.current.campaigns[0]!.updatedAt = "second";
@@ -47,7 +48,7 @@ function table(options: { auto?: boolean } = {}) {
     hooks.live = true;
     try {
       return useAiStudio({
-        autoApprove: options.auto ?? false, snapshotRef, aiSignIn: { handle }, announce, approveAndApply, reload,
+        autoApprove: options.auto ?? false, snapshotRef, aiSignIn: { handle }, announce, setQuietStatus, approveAndApply, reload,
         begin: () => { const item = { campaignId, userId: "gm", campaignUpdatedAt: "first", controller: new AbortController() }; open.add(item); return item; },
         finish: (item) => { open.delete(item); }, isCurrent: (item) => !item.controller.signal.aborted,
       });
@@ -56,7 +57,7 @@ function table(options: { auto?: boolean } = {}) {
   const post = vi.spyOn(api, "apiPost");
   const sent = () => post.mock.calls.map(([path, body]) => [path.split("/ai/")[1], body] as [string, Record<string, unknown>]);
   render();
-  return { render, post, sent, handle, announce, approveAndApply, reload, open, snapshotRef };
+  return { render, post, sent, handle, announce, setQuietStatus, approveAndApply, reload, open, snapshotRef };
 }
 
 /** The server turns away a request that misses a field it needs, or has one it doesn't know. */
@@ -88,7 +89,23 @@ describe("AI Studio jobs", () => {
     expect(studio.sent()).toEqual([["generate-audio-asset", { ...input, approvalMode: auto ? "auto" : "manual", expectedUpdatedAt: "first" }]]);
     expect(studio.render().runs[0]).toMatchObject({ title: "Storm", task: "sound", status: "done", proposalIds: ["prop_1"] });
     expect(studio.approveAndApply).not.toHaveBeenCalled();
-    expect(studio.announce).toHaveBeenLastCalledWith(auto ? "Sound saved. Add it from Soundboard → Tracks." : "The sound is ready to review");
+    expect(studio.announce).toHaveBeenLastCalledWith(auto ? "Saved to your library" : "The sound is ready to review");
+  });
+
+  it.each([false, true])("uses a single confirmation when the sound result is in view (%s)", async visible => {
+    const studio = table({ auto: true });
+    studio.post.mockResolvedValueOnce({ proposalId: "prop_1", proposalStatus: "applied" });
+    const view = studio.render();
+    const badge = {
+      getBoundingClientRect: () => ({ x: 20, y: 120, width: 60, height: 30 }),
+      ownerDocument: { elementFromPoint: () => visible ? badge : null },
+      contains: (element: unknown) => element === badge
+    };
+    view.soundProgress.current = badge as unknown as HTMLSpanElement;
+    await view.generateSound({ prompt: "Bell", kind: "sfx", renderer: "synth", durationSeconds: 3 });
+    expect(studio.setQuietStatus).toHaveBeenCalledTimes(visible ? 1 : 0);
+    expect(studio.announce).toHaveBeenCalledTimes(visible ? 0 : 1);
+    expect(visible ? studio.setQuietStatus : studio.announce).toHaveBeenCalledWith("Saved to your library");
   });
 
   it("does not generate another sound if the result refresh fails", async () => {
@@ -412,6 +429,36 @@ describe("AI Studio results", () => {
       expect(button(html, "Discard")![0]).not.toContain("disabled");
     }
     expect(show({ runs }, { proposals: [result] })).toContain("Preparing preview");
+  });
+
+  it("only offers a track for an applied, active library asset in the current campaign", () => {
+    const asset = {
+      id: "asset_bell", campaignId, name: "Bell", mimeType: "audio/wav", sizeBytes: 28900,
+      url: "/api/v1/assets/asset_bell/blob", createdAt: "now", updatedAt: "now"
+    };
+    const result = proposal("applied");
+    result.changesJson = [{ entity: "asset", action: "create", data: { ...asset } }];
+    const runs = [{ ...run, task: "sound" as const, encounter: undefined }];
+    const add = vi.fn();
+    const library = { assets: [asset], tracks: [], add };
+    const card = (audioLibrary?: AiStudioCreateProps["audioLibrary"], item = result) =>
+      show({ runs }, { proposals: [item], audioLibrary });
+    expect(button(card(library), "Add to Tracks")).toBeTruthy();
+    // Returning to Create mounts a fresh card without the previous request's local state.
+    const reopened = card({ ...library, tracks: [{
+      id: "bell", campaignId, name: "Bell", url: asset.url, createdBy: "gm", kind: "sfx",
+      playing: false, loop: false, volume: .5, createdAt: "now", updatedAt: "now"
+    }] });
+    expect(button(reopened, "Add to Tracks")).toBeNull();
+    expect(reopened).toContain("Added to Tracks");
+    expect(button(card(), "Add to Tracks")).toBeNull();
+    expect(button(card(library, { ...result, status: "pending" }), "Add to Tracks")).toBeNull();
+    expect(button(card(library, { ...result, status: "reverted" }), "Add to Tracks")).toBeNull();
+    for (const update of [{ campaignId: "other" }, { lifecycle: { status: "archived" as const } },
+      { lifecycle: { status: "active" as const, expiresAt: "2000-01-01" } }, { url: "https://invalid.test/bell.wav" }]) {
+      expect(button(card({ ...library, assets: [{ ...asset, ...update }] }), "Add to Tracks")).toBeNull();
+    }
+    expect(add).not.toHaveBeenCalled();
   });
 
   it("offers the next decision beside the result", () => {

@@ -70,6 +70,123 @@ async function expectReadablePhoneName(page: Page) {
   })).toBe(true);
 }
 
+test("the mobile action switch fits both captions and leaves room for the map tools at largest text", async ({ openTextTable }) => {
+  test.slow();
+  for (const seat of ["gm", "player"] as const) {
+    const page = await openTextTable(seat, { width: 390, height: 844 });
+    await page.keyboard.press("Control+k");
+    const search = page.getByRole("combobox", { name: "Command palette search" });
+    await search.fill("font size");
+    await search.press("Enter");
+    await textSize(page).selectOption("largest");
+    await closeAccount(page);
+    const toggle = page.locator(".personal-hotbar .hotbar-switch");
+    for (const [actions, map] of [["Actions", "Map"], ["Acciones", "Mapa"]] as const) {
+      if (actions === "Acciones") {
+        await page.evaluate(() => localStorage.setItem("otte.locale", "es"));
+        await page.reload();
+      }
+      await expect(page.locator("html")).toHaveAttribute("data-text-size", "largest");
+      await expect(toggle).toHaveText(actions);
+      await page.evaluate(() => document.fonts.ready);
+      for (const width of [390, 320]) {
+        await page.setViewportSize({ width, height: 844 });
+        for (const caption of [actions, map]) {
+          await expect(toggle).toHaveText(caption);
+          await expect.poll(() => toggle.evaluate(button => {
+            const box = button.getBoundingClientRect();
+            const range = document.createRange();
+            range.selectNodeContents(button.lastChild!);
+            const text = range.getBoundingClientRect();
+            const tools = button.closest(".table-area")!.querySelector(".toolbar")!;
+            return box.width >= 44 && box.height >= 44 && text.width > 0 && range.getClientRects().length === 1
+              && text.left >= box.left - 1 && text.right <= box.right + 1 && text.bottom <= box.bottom + 1
+              && (button.getAttribute("aria-expanded") === "true" || (tools.getBoundingClientRect().left >= box.right
+                && tools.scrollWidth <= tools.clientWidth + 1));
+          }), { message: seat + " " + caption + " at " + width }).toBe(true);
+          await toggle.click();
+        }
+      }
+    }
+  }
+});
+
+test("both edges of the zoom percentage reset the map at largest text", async ({ openTextTable }) => {
+  const page = await openTextTable("gm", { width: 1440, height: 900 });
+  await page.keyboard.press("Control+k");
+  const search = page.getByRole("combobox", { name: "Command palette search" });
+  await search.fill("font size");
+  await search.press("Enter");
+  await textSize(page).selectOption("largest");
+  await closeAccount(page);
+  await expectScale(page, 1.3);
+  const reset = page.getByRole("button", { name: /^Reset battle map zoom from / });
+  const value = reset.locator(".map-zoom-value");
+  for (const edge of ["right", "left"] as const) {
+    await page.getByRole("button", { name: "Zoom battle map in", exact: true }).click();
+    await expect(value).toHaveText("125%");
+    // Measure the text itself, which can extend past the button into a zoom step.
+    const point = await value.evaluate(async (label, edge) => {
+      await document.fonts.ready;
+      const range = document.createRange();
+      range.selectNodeContents(label);
+      const box = range.getBoundingClientRect();
+      const x = edge === "right" ? box.right - 1 : box.left + 1;
+      const y = box.top + box.height / 2;
+      return { x, y, onReset: label.closest("button")!.contains(document.elementFromPoint(x, y)) };
+    }, edge);
+    expect(point.onReset, edge + " edge of 125%").toBe(true);
+    await page.mouse.click(point.x, point.y);
+    await expect(value).toHaveText("100%");
+  }
+});
+
+test("the selected map tool is visible in More and in forced colors", async ({ openTextTable }) => {
+  const page = await openTextTable("gm", { width: 320, height: 844 });
+  const more = page.locator(".toolbar .tool-more > summary");
+  const ping = page.locator(".tool-more-panel").getByRole("button", { name: "Ping", exact: true });
+  await more.press("Enter");
+  await expect(ping).toHaveAttribute("aria-pressed", "false");
+  const idle = await ping.evaluate(button => getComputedStyle(button).backgroundColor);
+  await ping.press("Enter");
+  await more.press("Enter");
+  await expect(ping).toHaveAttribute("aria-pressed", "true");
+  await expect(ping).not.toHaveCSS("background-color", idle);
+  await page.emulateMedia({ forcedColors: "active" });
+  await expect(ping).toHaveCSS("border-block-end-width", "3px");
+});
+
+test("every ability score stays on one line clear of its roll group at every table text size", async ({ openTextTable }) => {
+  test.slow();
+  const page = await openTextTable("gm", { width: 390, height: 844 });
+  for (const size of ["system", "compact", "larger", "largest"]) {
+    if (size !== "system") {
+      await page.keyboard.press("Control+k");
+      const palette = page.getByRole("combobox", { name: "Command palette search" });
+      await palette.fill("font size");
+      await palette.press("Enter");
+      await textSize(page).selectOption(size);
+      await closeAccount(page);
+    }
+    for (const width of [320, 343, 345, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      const scores = page.locator(".actor-core-statistics .ability-score");
+      await expect(scores).toHaveCount(6);
+      await expect.poll(() => scores.evaluateAll(elements => elements.flatMap(element => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const box = element.getBoundingClientRect();
+        const text = range.getBoundingClientRect();
+        const controls = element.closest(".ability-row")?.querySelector(".ability-roll-actions")?.getBoundingClientRect();
+        const overlaps = !controls || (text.right > controls.left && text.left < controls.right &&
+          text.top < controls.bottom && text.bottom > controls.top);
+        return !text.width || range.getClientRects().length !== 1 || text.left < box.left - 1 || text.right > box.right + 1 || overlaps
+          ? [element.textContent] : [];
+      })), { message: size + " at " + width }).toEqual([]);
+    }
+  }
+});
+
 test("a GM can resize text by keyboard without changing the browser default or board coordinates", async ({ openTextTable }, info) => {
   test.setTimeout(75_000);
   const page = await openTextTable("gm", { width: 1366, height: 810 });
@@ -184,10 +301,16 @@ test("a player keeps larger type local with sync enabled and can reach the contr
     await expectReadablePhoneName(page);
   }
   await page.setViewportSize({ width: 740, height: 320 });
+  const showScene = page.getByRole("button", { name: "Show scene", exact: true });
+  if (await showScene.isVisible()) await showScene.click();
+  await expectReadablePhoneName(page);
+  await page.setViewportSize({ width: 1280, height: 720 });
   await expect(page.locator(".scene-board .token.primary-selected .token-nameplate")).toHaveCSS("translate", "none");
   await page.setViewportSize({ width: 320, height: 740 });
   await expectReadablePhoneName(page);
   expect(await boardCoordinates(page)).toEqual(tokenPositions);
+  const showInspector = page.getByRole("button", { name: "Show inspector", exact: true });
+  if (await showInspector.isVisible()) await showInspector.click();
   const tabs = page.getByRole("tablist", { name: "Inspector panels" });
   await tabs.getByRole("tab", { name: "Actors", exact: true }).press("End");
   await expect(tabs.getByRole("tab", { name: "Combat", exact: true })).toBeFocused();

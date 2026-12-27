@@ -59,7 +59,7 @@ function fixture(): CatchUpContext {
       { userId, actorId: "npc", actorName: "Secret former" }, { userId, actorId: "hero", actorName: "Secret unavailable", unavailable: true },
       { userId, actorId: "hero", actorName: "Secret done", result: { formula: "1d20", total: 8, id: "done" } },
     ] }],
-    selectJournal: vi.fn(), selectHandout: vi.fn(), selectScene: vi.fn(), selectInspectorTab: vi.fn(), openRequest: vi.fn(),
+    selectJournal: vi.fn(), selectHandout: vi.fn(), selectScene: vi.fn(), selectInspectorTab: vi.fn(), openChatItem: vi.fn(), openRequest: vi.fn(),
   };
 }
 function project(context: CatchUpContext) {

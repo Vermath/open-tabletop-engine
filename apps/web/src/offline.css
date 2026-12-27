@@ -17,9 +17,20 @@ header {
   box-shadow: 1rem 0 var(--surface-1), -1rem 0 var(--surface-1);
   border-block-end: 1px solid var(--line);
 }
-header div { flex: 1; }
-header span, footer span, dt, p { color: var(--muted); font-size: var(--type-control); }
-header span { display: block; color: var(--teal); }
+main > header { flex-wrap: wrap; z-index: 2; }
+main > header > div { flex: 1; }
+main > header .wordmark { font-size: var(--type-title); }
+main > header > a { display: inline-flex; align-items: center; justify-content: center; }
+@media (max-width: 420px) {
+  main > header { gap: .4rem; }
+  main > header > a { padding-inline: 8px; font-size: var(--type-control); }
+}
+@media (max-height: 480px), (max-width: 480px) {
+  main > header { position: static; }
+  html { scroll-padding-top: 0; }
+}
+header [role="status"], footer span, dt, p { color: var(--muted); font-size: var(--type-control); }
+header [role="status"] { display: block; color: var(--teal); }
 footer { flex-wrap: wrap; padding-block: 1rem; }
 section { padding-block: 1rem; border-bottom: 1px solid var(--line); }
 h1, h2, p, dl, dd, ol { margin: 0; }
@@ -34,7 +45,7 @@ button, input, a {
   border-radius: var(--radius-m);
   border: 1px solid var(--line-strong);
 }
-input { min-width: 0; width: 100%; color: var(--paper); background: var(--surface-2); }
+input { min-width: 0; width: 100%; border-color: var(--control-line); color: var(--paper); background: var(--surface-2); }
 form button, li button { flex: none; }
 button, a { background: var(--surface-1); color: var(--accent-strong); text-decoration: none; font-weight: 650; cursor: pointer; }
 a, button[type="submit"]:enabled { background: var(--accent-strong); color: var(--accent-ink); }
@@ -64,7 +75,7 @@ li { padding-block: 0.4rem; border-top: 1px solid var(--line); }
   padding: 0.6rem;
   background: var(--surface-1);
   border-radius: var(--radius-m);
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--control-line);
 }
 .personal-notebook .icon-button { display: inline-grid; place-items: center; padding: 0; min-width: 44px; }
 .personal-notebook header { position: static; box-shadow: none; }

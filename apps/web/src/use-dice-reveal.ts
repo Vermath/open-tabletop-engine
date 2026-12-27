@@ -12,6 +12,8 @@ type Options = {
   ready: boolean;
   enabled: boolean;
   reducedMotion: boolean;
+  /** The guided solo challenge already has one persistent result in its story. */
+  latestOnly?: boolean;
   canReadGmRolls: boolean;
   isCurrent(): boolean;
   playCue(highlight: DiceCastPlan["highlight"]): void;
@@ -25,7 +27,7 @@ type Options = {
  * was filtered out, or fell outside the two-roll animation window.
  */
 export function useDiceReveal(options: Options) {
-  const { identity, rolls, ready, enabled, reducedMotion, canReadGmRolls, isCurrent, playCue, setStatus, setQuietStatus } = options;
+  const { identity, rolls, ready, enabled, reducedMotion, latestOnly, canReadGmRolls, isCurrent, playCue, setStatus, setQuietStatus } = options;
   const [activeDiceCasts, setCasts] = useState<DiceCastPlan[]>([]);
   const [concealedRollIds, setHidden] = useState<Set<string>>(() => new Set());
   const seen = useRef<Set<string> | null>(null);
@@ -96,7 +98,7 @@ export function useDiceReveal(options: Options) {
   useLayoutEffect(() => {
     // A removed whisper can revoke a roll while the renderer is warming
     // up, tumbling the dice, or still showing the settled faces.
-    const visible = (id: string) => ready && rolls.some(roll => roll.id === id);
+    const visible = (id: string) => ready && (latestOnly ? rolls.at(-1)?.id === id : rolls.some(roll => roll.id === id));
     clearRevokedPhysicsDice(visible);
     let revoked = false;
     for (const id of pending.current) {
@@ -112,14 +114,15 @@ export function useDiceReveal(options: Options) {
     const known = seen.current ?? new Set<string>();
     for (const roll of rolls) known.add(roll.id);
     seen.current = known;
-    const casts = enabled ? fresh.slice(-2).map((roll) => diceCastPlan(roll)).filter((cast) => cast.dice.length) : [];
+    const recent = latestOnly ? fresh.filter(roll => visible(roll.id)) : fresh.slice(-2);
+    const casts = enabled ? recent.map((roll) => diceCastPlan(roll)).filter((cast) => cast.dice.length) : [];
     const still = staticRoll();
     const generation = epoch.current;
     const current = (cast: DiceCastPlan) => generation === epoch.current && isCurrent() &&
       (!cast.settleMs || pending.current.has(cast.rollId));
     function show(plan: DiceCastPlan) {
       if (!current(plan)) return;
-      setCasts((items) => [...items.slice(-1), plan]);
+      setCasts((items) => latestOnly ? [plan] : [...items.slice(-1), plan]);
       schedule(() => setCasts((items) => items.filter((item) => item.rollId !== plan.rollId)), plan.ttlMs);
       if (!plan.settleMs) return;
       schedule(() => {
@@ -134,11 +137,12 @@ export function useDiceReveal(options: Options) {
     function queueReveal(plan: DiceCastPlan) {
       if (current(plan)) schedule(() => show(plan), 0);
     }
-    if (fresh.length && !casts.length) playCue(rollHighlight(fresh.at(-1)!.terms));
+    if (recent.length && !casts.length) playCue(rollHighlight(recent.at(-1)!.terms));
     for (const cast of casts) {
       if (still) {
         playCue(cast.highlight);
-        show({ ...cast, dice: [], settleMs: 0 });
+        // The guide displays the total, hero and consequence immediately.
+        if (!latestOnly) show({ ...cast, dice: [], settleMs: 0 });
         continue;
       }
       pending.current.add(cast.rollId);
@@ -151,7 +155,7 @@ export function useDiceReveal(options: Options) {
     }
     const last = status.current;
     if (last && known.has(last.id) && !pending.current.has(last.id)) releaseStatus(last.id);
-  }, [enabled, ready, rolls, identity]);
+  }, [enabled, ready, rolls, identity, latestOnly]);
 
   return { activeDiceCasts, concealedRollIds, setRollStatusAfterDiceReveal };
 }

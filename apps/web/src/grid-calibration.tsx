@@ -1,8 +1,8 @@
 import { isProjectedGrid, sceneGridTypes, type MapAsset, type Scene } from "@open-tabletop/core";
 import { Check, ChevronDown, ChevronUp, Grid2X2, RotateCcw, X } from "lucide-react";
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import {
-  alignmentSource, changeMeasure, createGridAlignment, editCoordinate, gridRecommendation,
+  changeMeasure, editCoordinate, gridRecommendation,
   type GridAlignment, type GridApproval, type Measure,
 } from "./grid-alignment.js";
 import { canTraceImage } from "./map-trace/frame.js";
@@ -13,12 +13,6 @@ import { formatNumber } from "./sheet-format.js";
 import "./grid-alignment.css";
 
 export { gridCalibrationResult } from "./grid-alignment.js";
-
-export function useGridAlignment(scene?: Scene) {
-  // An unrelated token update must not reset the GM's measurement.
-  const source = scene && alignmentSource(scene);
-  return useMemo(() => scene && createGridAlignment(scene), [source]);
-}
 
 const methods = [
   ["line", "Span", "Two intersections or cell centers on the same axis"],

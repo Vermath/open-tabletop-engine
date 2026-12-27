@@ -160,8 +160,16 @@ test("phone weather controls fit, preserve keyboard focus and work on a blank bo
   await page.setViewportSize({ width: 390, height: 844 });
   const board = await openGmMap(page, activeTestScene.name);
   const button = weatherButton(page);
-  await expect(button).toBeInViewport();
-  await button.click();
+  await expect(button).toBeHidden();
+  await page.getByRole("button", { name: "Expand layer panel" }).press("Enter");
+  await expect(button).toBeInViewport({ ratio: 1 });
+  // Weather precedes the zoom controls and the Layers toggle in tab order.
+  for (let step = 0; step < 5; step++) {
+    if (await button.evaluate(node => node.matches(":focus"))) break;
+    await page.keyboard.press("Shift+Tab");
+  }
+  await expect(button).toBeFocused();
+  await page.keyboard.press("Enter");
   const editor = page.getByRole("dialog", { name: weatherName });
   await editor.getByRole("button", { name: "Snow" }).click();
   expect(await editor.evaluate((dialog) => dialog.scrollWidth <= dialog.clientWidth)).toBe(true);
@@ -174,8 +182,38 @@ test("phone weather controls fit, preserve keyboard focus and work on a blank bo
   await editor.getByRole("button", { name: "Apply weather" }).click();
   const mist = board.locator('canvas[data-weather="mist"]');
   await expect(mist).toHaveAttribute("data-map-motion", "paused");
+  await expect(button).toBeFocused();
   await button.click();
   await editor.getByRole("button", { name: "Resume map motion for me" }).click();
   await page.keyboard.press("Escape");
   await expect(mist).toHaveAttribute("data-map-motion", "playing");
+});
+
+test.describe("weather on a touch tablet", () => {
+  test.use({ hasTouch: true, viewport: { width: 820, height: 1180 } });
+
+  test("weather opens by touch and returns focus to folded Layers after a palette command", async ({ page, activeTestScene }) => {
+    await openGmMap(page, activeTestScene.name);
+    const layers = page.getByRole("button", { name: "Expand layer panel" });
+    const button = weatherButton(page);
+    const editor = page.getByRole("dialog", { name: weatherName });
+    await expect(button).toBeHidden();
+    await layers.tap();
+    await expect(button).toBeInViewport({ ratio: 1 });
+    await button.tap();
+    await editor.getByRole("button", { name: "Close scene weather" }).tap();
+    await expect(button).toBeFocused();
+    await page.getByRole("button", { name: "Collapse layer panel" }).tap();
+    await expect(button).toBeHidden();
+    await page.keyboard.press("Control+k");
+    const search = page.getByRole("combobox", { name: "Command palette search" });
+    await search.fill("weather");
+    const list = page.getByRole("listbox", { name: "Command results" });
+    await expect(list.getByRole("option").first()).toContainText(weatherName);
+    await search.press("Enter");
+    await expect(editor).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(editor).toBeHidden();
+    await expect(layers).toBeFocused();
+  });
 });

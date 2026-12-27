@@ -1142,6 +1142,9 @@ test("legacy raw session migrates across reload, logout clears access, and serve
   expect(await page.evaluate(() => localStorage.getItem("otte:sessionToken"))).toBeNull();
   expect(await page.evaluate(async (baseUrl) => (await fetch(`${baseUrl}/api/v1/auth/session`, { credentials: "include" })).status, apiBaseUrl)).toBe(200);
 
+  const agent = await openAiAgent(page);
+  await agent.getByLabel("AI Agent prompt").fill("Private encounter plans");
+  await agent.getByRole("button", { name: "Close AI Agent" }).click();
   const accountPanel = await openManageCategory(page, "Account");
   const logoutResponse = page.waitForResponse((response) =>
     response.request().method() === "POST" && new URL(response.url()).pathname === "/api/v1/auth/logout"
@@ -1155,6 +1158,9 @@ test("legacy raw session migrates across reload, logout clears access, and serve
   await page.getByRole("button", { name: "Explore demo" }).click();
   await expectEmberTable(page);
   await expect(page.getByLabel("Current campaign", { exact: true })).toBeVisible();
+  const reopened = await openAiAgent(page);
+  await expect(reopened.getByLabel("AI Agent prompt")).toHaveValue("");
+  await reopened.getByRole("button", { name: "Close AI Agent" }).click();
   const currentSessionId = await page.evaluate(async (baseUrl) => {
     const response = await fetch(`${baseUrl}/api/v1/auth/session`, { credentials: "include" });
     if (!response.ok) throw new Error(await response.text());
@@ -1875,7 +1881,7 @@ test("GM can organize prep across the World Atlas, Handout Library, and Session 
 
     await openInspectorPanel(page, "Handouts");
     const handoutLibrary = page.getByRole("region", { name: "Handout Library" });
-    await expect(handoutLibrary.getByRole("heading", { name: "Clues, lore & player handouts" })).toBeVisible();
+    await expect(handoutLibrary.getByRole("heading", { name: "Player handouts", exact: true })).toBeVisible();
     await handoutLibrary.getByRole("button", { name: "Create handout" }).click();
     const handoutForm = handoutLibrary.getByRole("form", { name: "Create handout" });
     await handoutForm.getByRole("textbox", { name: "Handout title" }).fill(handoutTitle);
@@ -1906,7 +1912,7 @@ test("GM can organize prep across the World Atlas, Handout Library, and Session 
 
     await openInspectorPanel(page, "Sessions");
     const sessionDesk = page.getByRole("region", { name: "Session Desk" });
-    await expect(sessionDesk.getByRole("heading", { name: "Your campaign sessions" })).toBeVisible();
+    await expect(sessionDesk.getByRole("heading", { name: "Session plans" })).toBeVisible();
     await sessionDesk.getByRole("button", { name: "Plan session" }).click();
     const sessionForm = sessionDesk.getByRole("form", { name: "Plan campaign session" });
     await sessionForm.getByRole("textbox", { name: "Session title" }).fill(sessionTitle);
@@ -3214,7 +3220,7 @@ test("GM can draft and apply an AI proposal from the browser", async ({ page }) 
   await openInspectorPanel(page, "Journal");
   const recapJournal = page.getByRole("article", { name: `Journal entry ${gmRecapChange!.data.title!}` });
   await expect(recapJournal).toBeVisible({ timeout: 15_000 });
-  await expect(recapJournal.locator(".operator-heading")).toContainText("gm_only");
+  await expect(recapJournal.locator(".operator-heading")).toContainText("GM only");
   await expect(recapJournal).toContainText("ember vault clue");
 });
 

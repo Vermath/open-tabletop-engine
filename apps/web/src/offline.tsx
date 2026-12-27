@@ -10,6 +10,8 @@ import { forgetOfflineNotebook, offlineNotebookOwner, readOfflineNotebook } from
 import { canQueueFromSheet, clearOfflineSheet, readOfflineSheet, type OfflineSheet } from "./offline-sheet.js";
 import { useFocusAfterRender } from "./use-focus-after-render.js";
 import { openOutbox, outboxLimit, type OutboundAction, type PendingPost } from "./table-outbox-store.js";
+import { Wordmark } from "./wordmark.js";
+import { restoreUiTheme } from "./ui-theme.js";
 import { readOfflineTextSize, useTextSize } from "./text-size-state.js";
 
 function OfflineApp() {
@@ -30,6 +32,7 @@ function OfflineApp() {
     setCard(readOfflineSheet());
     setOnline(navigator.onLine);
     setSize(readOfflineTextSize());
+    restoreUiTheme();
     const key = readOfflineNotebook();
     setNotebook(key);
     setEditing(active => {
@@ -50,8 +53,7 @@ function OfflineApp() {
     <>
     <main>
       <header>
-        <img alt="" width={34} height={34} src="/favicon.svg" />
-        <div><strong>OpenTabletop</strong><span role="status">{online ? "Local copy" : "Offline"}{card && !card.outboxPaused && queued > 0 && <> · <a className="count" href="#pending">{queued} queued</a></>}</span></div>
+        <div><Wordmark /><span role="status">{online ? "Local copy" : "Offline"}{card && !card.outboxPaused && queued > 0 && <> · <a className="count" href="#pending">{queued} queued</a></>}</span></div>
         <a ref={returnLink} href="/">{online ? "Return to table" : "Try again"}</a>
       </header>
       {notebook && <section className="offline-notes" aria-label="Offline notebook">
@@ -183,4 +185,5 @@ function Character({ card, onCount }: { card: OfflineSheet; onCount(n: number): 
   );
 }
 
+restoreUiTheme();
 createRoot(document.getElementById("offline-root")!).render(<OfflineApp />);

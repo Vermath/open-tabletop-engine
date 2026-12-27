@@ -16,6 +16,7 @@ import { TableSkipLink } from "./table-skip-link.js";
 import { verifyDiceRoll, type DiceRollVerification, type Snapshot } from "./api.js";
 import { ActionMenu } from "./action-menu.js";
 import { memoWithEventProps } from "./memo-with-event-props.js";
+import type { ChatDestination } from "./use-chat-navigation.js";
 import { campaignSearchAnchorId } from "./campaign-search-navigation.js";
 import { addDieToFormula, adjustDiceModifier, diceQuickPresets, diceTraySides, rollHighlight, rollTermHighlight } from "./dice-insights.js";
 import { errorMessage, formatDateTime, formatNumber, formatRollTermDetail, formatRollTermName, rollTermTotal, safeProbabilityRange, titleCaseLabel } from "./sheet-format.js";
@@ -41,6 +42,8 @@ import { t } from "./i18n.js";
 const ChatWhisperDialog = lazy(() => import("./chat-whisper-dialog.js"));
 
 export type ChatRailProps = ChatVoiceProps & {
+  destination?: ChatDestination;
+  visible?: boolean;
   localDemo?: boolean;
   outbox?: TableOutbox;
   docked?: boolean;
@@ -58,6 +61,7 @@ export type ChatRailProps = ChatVoiceProps & {
   onTableMutation?(action: TableMutation, onApplied?: () => void): Promise<void>;
   campaignId: string;
   command: string;
+  onDraftReady?(input: HTMLTextAreaElement): void;
   chatDraftStatus?: DeviceDraftStatus;
   commandAudience?: ChatAudience;
   whisperTo?: readonly string[];
@@ -126,17 +130,17 @@ function CampaignChatRail(props: ChatRailProps) {
   const compact = useMedia(shortLandscape);
   const phone = useMedia("(max-width: 640px)");
   const [shortPane, setShortPane] = useState(false);
-  // The same phone can show chat by itself or beneath a map. Measure the whole
-  // pane, not the message list, so collapsing the tray cannot cause a resize loop.
+  // A landscape inspector may be much shorter than the browser. Measuring
+  // the entire pane avoids a feedback loop when the tray changes height.
   useEffect(() => {
     const pane = streamRef.current?.parentElement;
-    if (!phone || props.docked || !pane || typeof ResizeObserver === "undefined") return;
+    if (props.docked || !pane || typeof ResizeObserver === "undefined") return;
     const measure = () => setShortPane(pane.clientHeight < 490);
     const observer = new ResizeObserver(measure);
     observer.observe(pane);
     measure();
     return () => observer.disconnect();
-  }, [phone, props.docked]);
+  }, [props.docked]);
   const [tablesOpen, setTablesOpen] = useState(false);
   const canDrawTables = Boolean(props.canRollDice && props.canWrite);
   const tables = props.tables?.filter((table) => table.campaignId === props.campaignId && (props.canManageTables || table.visibility === "public"));
@@ -145,7 +149,7 @@ function CampaignChatRail(props: ChatRailProps) {
   // A second full-height tray would leave no space to read the draw. Keep
   // the seat's manual dice preference when they collapse the table tools.
   const tablesExpanded = Boolean(tablesOpen && tables && props.onTableMutation && (props.canManageTables || (canDrawTables && tables.length)));
-  const shortRail = compact || (phone && shortPane);
+  const shortRail = compact || shortPane;
   const replying = Boolean(props.replyTarget || props.replyAudience);
   const controls = props.tableControlsKey;
   const trayKey = !props.docked && controls ? controls + ":tray:" + (shortRail ? "short" : phone ? "phone" : "wide") : undefined;
@@ -157,7 +161,8 @@ function CampaignChatRail(props: ChatRailProps) {
   const [revealDice, setRevealDice] = useState(false);
   // Opening odds or making room for a phone reply never rewrites a layout preference.
   useEffect(() => setRevealDice(false), [composing, trayKey, trayReset]);
-  const trayHidden = tablesExpanded || (!revealDice && (composing || (diceHidden ?? shortRail)));
+  const readingRolls = props.localDemo && shortRail;
+  const trayHidden = tablesExpanded || (!revealDice && (composing || readingRolls || (diceHidden ?? shortRail)));
   const [diceActionStatus, setDiceActionStatus] = useState("");
   const [followingLatest, setFollowingLatest] = useState(true);
   const [unseenMessageCount, setUnseenMessageCount] = useState(0);
@@ -182,7 +187,8 @@ function CampaignChatRail(props: ChatRailProps) {
     if (!previousTail || (currentTail && currentTail.createdAt >= previousTail.createdAt)) previousMessagesRef.current = props.messages;
     if (!stream) return;
     if (followingLatest) {
-      stream.scrollTo({ top: stream.scrollHeight });
+      // A closed inspector keeps its mounted stream but has no scroll box.
+      if (props.visible !== false) stream.scrollTo({ top: stream.scrollHeight });
       return;
     }
     if (previousMessages === props.messages) return;
@@ -191,7 +197,35 @@ function CampaignChatRail(props: ChatRailProps) {
     const added = props.messages.filter((message, index) => !previousIds.has(message.id)
       && (!previousTail || (previousTailIndex >= 0 ? index > previousTailIndex : message.createdAt > previousTail.createdAt))).length;
     if (added > 0) setUnseenMessageCount((count) => count + added);
-  }, [followingLatest, props.messages, trayHidden, tablesExpanded, props.concealedRollIds.size, replying, Boolean(props.inlinePreview)]);
+  }, [followingLatest, props.visible, props.messages, trayHidden, tablesExpanded, props.concealedRollIds.size, replying, Boolean(props.inlinePreview)]);
+
+  // Resolve after the initial jump to the tail and after the launching dialog
+  // releases focus. A later navigation or seat switch cancels the handoff.
+  useLayoutEffect(() => {
+    const destination = props.destination;
+    if (!destination) return;
+    if (destination.kind === "latestRoll") {
+      // A deliberate “See rolls” should work again after browsing older rolls
+      // or opening the tray. Keep the composer and saved dice preference intact.
+      setRevealDice(false);
+      setFollowingLatest(true);
+      setUnseenMessageCount(0);
+    }
+    const frame = requestAnimationFrame(() => {
+      const stream = streamRef.current;
+      if (!stream || stream.closest("[inert], [hidden]")) return;
+      const row = destination.kind === "latestRoll"
+        ? Array.from(stream.querySelectorAll<HTMLElement>(".chat-roll-summary")).at(-1)
+        : stream.querySelector<HTMLElement>("#" + CSS.escape(destination.id));
+      if (row) {
+        row.focus({ preventScroll: true });
+        row.scrollIntoView({ block: destination.kind === "latestRoll" ? "nearest" : "center" });
+        setFollowingLatest(chatStreamIsNearBottom(stream));
+      }
+      destination.done(Boolean(row));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [props.destination]);
 
   const jumpToLatest = () => {
     const stream = streamRef.current;
@@ -245,8 +279,8 @@ function CampaignChatRail(props: ChatRailProps) {
             onClick={macros.open}><Dices size={14} aria-hidden="true" /> {t("Macros")}</button>}
           {!props.docked && <button className="ghost-button small" type="button" aria-expanded={!trayHidden} onClick={() => {
             setTablesOpen(false);
-            setRevealDice(trayHidden && composing);
-            if (!composing) setDiceHidden(!trayHidden);
+            setRevealDice(trayHidden && Boolean(composing || readingRolls));
+            if (!composing && !readingRolls) setDiceHidden(!trayHidden);
           }}>
             <Dices size={14} aria-hidden="true" />{trayHidden ? t("Show dice") : t("Hide dice")}
           </button>}
@@ -286,18 +320,18 @@ function CampaignChatRail(props: ChatRailProps) {
         }}
       >
         <Sigma size={16} aria-hidden="true" />
-        <input aria-label={t("Dice formula")} value={props.diceFormula} placeholder="1d20+5" onChange={(event) => props.setDiceFormula(event.target.value)} />
-        <button className="icon-button" type="submit" title={t("Roll dice")} aria-label={t("Roll dice")} disabled={!props.canRollDice || !props.diceFormula.trim()}>
+        <input className="dice-formula" aria-label={t("Dice formula")} value={props.diceFormula} placeholder="1d20+5" onChange={(event) => props.setDiceFormula(event.target.value)} />
+        <button className="icon-button dice-roll" type="submit" title={t("Roll dice")} aria-label={t("Roll dice")} disabled={!props.canRollDice || !props.diceFormula.trim()}>
           <Dices size={17} aria-hidden="true" />
         </button>
-        <select aria-label={t("Dice roll visibility")} value={props.diceVisibility} onChange={(event) => props.setDiceVisibility(event.target.value as DiceRoll["visibility"])}>
+        <select className="dice-visibility" aria-label={t("Dice roll visibility")} value={props.diceVisibility} onChange={(event) => props.setDiceVisibility(event.target.value as DiceRoll["visibility"])}>
           <option value="public">{t("Public")}</option>
           <option value="gm_only">{t("GM only")}</option>
         </select>
-        <button className="icon-button" type="button" title={t("Save dice formula")} aria-label={t("Save dice formula")} disabled={!props.diceFormula.trim()} onClick={() => void runDiceAction("Saving formula...", props.onSaveDiceFormula)}>
+        <button className="icon-button dice-save" type="button" title={t("Save dice formula")} aria-label={t("Save dice formula")} disabled={!props.diceFormula.trim()} onClick={() => void runDiceAction("Saving formula...", props.onSaveDiceFormula)}>
           <Plus size={15} />
         </button>
-        <select aria-label={t("Saved dice formula")} value="" onChange={(event) => {
+        <select className="dice-saved" aria-label={t("Saved dice formula")} value="" onChange={(event) => {
           const value = event.target.value;
           const entry = macros?.entries.find((item) => macroKey(item) === value);
           if (entry) macros?.review(entry);
@@ -348,12 +382,13 @@ function CampaignChatRail(props: ChatRailProps) {
         {diceActionStatus && <p className="chat-action-status chat-dice-status" role="alert">{diceActionStatus}</p>}
       </form>
       <div key={"stream:" + props.currentUserId} className="chat-rail-stream" aria-label={t("Chat messages")} role="region" tabIndex={0} ref={streamRef} onScroll={(event) => {
+        if (props.visible === false) return;
         const follows = chatStreamIsNearBottom(event.currentTarget);
         setFollowingLatest(follows);
         if (follows) setUnseenMessageCount(0);
       }}>
         {props.messages.length === 0 ? (
-          <EmptyState icon={<MessageSquare size={17} />} text="No messages yet." action={props.canWrite ? { label: "Write a message", run: () => streamRef.current?.closest(".chat-rail")?.querySelector<HTMLElement>('[aria-label="Chat message"]')?.focus() } : undefined} />
+          <EmptyState icon={<MessageSquare size={17} />} text="No messages yet." action={props.canWrite ? { label: "Write a message", run: () => document.getElementById(messageInputId)?.focus() } : undefined} />
         ) : (
           props.messages.map((message) => (
             <ChatMessageItem key={message.id} campaignId={props.campaignId} message={message} memberNames={memberNames}
@@ -375,7 +410,7 @@ function CampaignChatRail(props: ChatRailProps) {
         </button>
       )}
       <ChatComposer command={props.command} setCommand={props.setCommand} replyTarget={props.replyTarget && visibleMessage(props.replyTarget) ? props.replyTarget : undefined}
-        key={props.tableControlsKey ?? props.currentUserId} inputId={messageInputId} whisper={whisper}
+        key={props.tableControlsKey ?? props.currentUserId} inputId={messageInputId} whisper={whisper} onDraftReady={props.onDraftReady}
         speaker={props.speaker} speakerOptions={props.speakerOptions} onSpeakAs={props.canWrite ? props.onSpeakAs : undefined}
         pickingSpeaker={pickingSpeaker} pickSpeaker={(open) => setPickerUserId(open ? props.currentUserId : undefined)}
         chatDraftStatus={props.chatDraftStatus} commandAudience={props.commandAudience}
@@ -611,7 +646,7 @@ export function diceVerificationReasonLabel(reason: DiceRollVerification["reason
 }
 
 
-type ComposerProps = Pick<ChatRailProps, "command" | "chatDraftStatus" | "commandAudience" | "setCommand" | "replyTarget" | "replyAudience" | "inlinePreview" | "currentUserId" | "onSubmitCommand" | "onClearReply"> & ChatVoiceProps & {
+type ComposerProps = Pick<ChatRailProps, "command" | "onDraftReady" | "chatDraftStatus" | "commandAudience" | "setCommand" | "replyTarget" | "replyAudience" | "inlinePreview" | "currentUserId" | "onSubmitCommand" | "onClearReply"> & ChatVoiceProps & {
   pickingSpeaker?: boolean;
   pickSpeaker?(open: boolean): void;
   whisper?: WhisperSettings;
@@ -630,6 +665,9 @@ export function ChatComposer(props: ComposerProps) {
   const commandHint = useId();
   const lengthHint = useId();
   const messageInput = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    if (messageInput.current) props.onDraftReady?.(messageInput.current);
+  }, [props.onDraftReady]);
   const { speaker, speakerOptions, onSpeakAs } = props;
   const canChoose = Boolean(onSpeakAs && speakerOptions?.length);
   const picking = Boolean(canChoose && props.pickingSpeaker);

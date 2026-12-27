@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium, expect } from "@playwright/test";
-import { createOwner, joinDesktopTable, launchDesktop, sendChat } from "./desktop-fixtures.js";
+import { createOwner, joinDesktopTable, launchDesktop, openDesktopHost, closeDesktopHost, sendChat } from "./desktop-fixtures.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { expectCurrentCampaign } from "./table-seats.js";
 
@@ -24,7 +24,7 @@ async function check() {
     await createOwner(host, campaign, "host@example.test", randomUUID());
     await expectCurrentCampaign(host, campaign);
     await host.getByRole("button", { name: "Live Table", exact: true }).click();
-    const panel = host.getByRole("region", { name: "Desktop host" });
+    const panel = await openDesktopHost(host);
     await panel.getByRole("combobox", { name: "Share via" }).selectOption("cloudflare");
     start("installing the verified connector");
     await panel.getByRole("button", { name: /^Install cloudflared/ }).click();
@@ -33,14 +33,15 @@ async function check() {
 
     start("requesting a temporary HTTPS address");
     await share.click();
-    const link = panel.locator(".desktop-host-url");
+    const show = panel.getByRole("button", { name: "Show table address" });
     const alert = panel.getByRole("alert");
-    await link.or(alert).first().waitFor({ timeout: 60_000 });
+    await show.or(alert).first().waitFor({ timeout: 60_000 });
     if (await alert.isVisible()) {
       if ((await alert.innerText()).includes("7844")) start("establishing the edge connection on port 7844");
       throw new Error();
     }
-    const base = await link.innerText();
+    await show.click();
+    const base = await panel.locator(".desktop-host-url").innerText();
     if (!/^https:\/\/[a-z0-9-]+\.trycloudflare\.com\/t\/tbl_[\w-]+$/.test(base)) throw new Error();
 
     start("checking the published route and the unshared root");
@@ -60,6 +61,7 @@ async function check() {
     expect((await request.get(new URL(base).origin, { timeout: 8000, maxRedirects: 0 })).status()).toBe(404);
 
     start("creating a one-time player invite");
+    await closeDesktopHost(host);
     await host.getByRole("button", { name: "Manage", exact: true }).click();
     const people = host.getByRole("region", { name: "Manage workspace panel" });
     await people.getByRole("button", { name: /^People\b/ }).click();
@@ -93,6 +95,7 @@ async function check() {
     expect(frames).toBeGreaterThan(0);
 
     start("stopping the tunnel and checking the old route");
+    await openDesktopHost(host);
     await panel.getByRole("button", { name: "Stop", exact: true }).click();
     await expect(share).toBeEnabled();
     await expect(panel.getByRole("button", { name: "Copy", exact: true })).toBeDisabled();

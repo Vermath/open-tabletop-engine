@@ -1,3 +1,4 @@
+import { HorizontalSplitter } from "./horizontal-splitter.js";
 import { useMedia } from "./use-media.js";
 import { BookOpen, Maximize2, MessageSquare, Minimize2 } from "lucide-react";
 import { useEffect, useState, type CSSProperties } from "react";
@@ -49,24 +50,9 @@ export function useLiveLayout(live: boolean, tab: InspectorTab) {
 }
 
 export function ChatSplitter({ share, resize }: { share: number; resize: (percent: number) => void }) {
-  return <div className="chat-splitter" role="separator" aria-orientation="horizontal" tabIndex={0}
-    aria-controls="table-chat-dock" aria-label="Resize pinned chat" title="Drag or use arrow keys to resize chat. Double-click to reset."
-    aria-valuemin={minShare} aria-valuemax={maxShare} aria-valuenow={share} aria-valuetext={share + "% of inspector"}
-    onKeyDown={(event) => {
-      const value = event.key === "ArrowUp" ? share + 4 : event.key === "ArrowDown" ? share - 4 :
-        event.key === "Home" ? minShare : event.key === "End" ? maxShare : event.key === "Enter" ? initialShare : undefined;
-      if (value === undefined) return;
-      event.preventDefault();
-      resize(value);
-    }}
-    onDoubleClick={() => resize(initialShare)}
-    onPointerDown={(event) => { if (event.button === 0) event.currentTarget.setPointerCapture(event.pointerId); }}
-    onPointerMove={(event) => {
-      if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
-      const box = event.currentTarget.parentElement?.getBoundingClientRect();
-      if (box?.height) resize(100 * (box.bottom - event.clientY) / box.height);
-    }}
-  />;
+  return <HorizontalSplitter className="chat-splitter" panelId="table-chat-dock"
+    label={t("Resize pinned chat")} title={t("Drag or use arrow keys to resize chat. Double-click to reset.")}
+    min={minShare} max={maxShare} initial={initialShare} share={share} resize={resize} description={t("{0}% of inspector", share)} />;
 }
 
 /** Put the size control beside the active panel. Keep the other destination
@@ -88,13 +74,13 @@ export function PhonePanels({ current, choose, short }: {
     if (!short && current === destination) return null;
     const name = destination === "actors" ? t("Sheet") : t("Chat");
     const label = t("{0} · full screen", name);
-    const Icon = short ? (destination === "actors" ? BookOpen : MessageSquare) : Maximize2;
+    const Icon = destination === "actors" ? BookOpen : MessageSquare;
     return <button type="button" key={destination} className="ghost-button phone-panel-link" aria-controls="workspace-inspector"
       aria-label={label} title={label} aria-pressed={short ? current === destination : undefined} onClick={() => {
         choose(destination);
         if (!short) requestAnimationFrame(() => document.getElementById("inspector-tab-" + destination)?.focus({ preventScroll: true }));
       }}>
-      <Icon size={15} aria-hidden="true" />{name}
+      <Icon size={15} aria-hidden="true" /><span>{name}</span>
     </button>;
   })}</>;
 }

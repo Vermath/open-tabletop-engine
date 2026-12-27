@@ -1,18 +1,11 @@
-/* One shared desktop edge for the sidebar and the Manage workspace.
-   Tablets use the whole viewport. Only phones stack the category list. */
-@media (min-width: 1041px) {
-  .shell { --sidebar-width: 220px; grid-template-columns: var(--sidebar-width) minmax(0, 1fr); }
-}
-@media (min-width: 1041px) and (max-width: 1180px) {
-  .shell { --sidebar-width: 204px; }
-}
+/* Manage starts at the same edge as the content under the main navigation. */
 .rail-admin[hidden] { display: none; }
 .rail-admin {
   position: fixed;
-  inset: 0 0 0 var(--sidebar-width, 0);
+  inset: var(--mast-height, 0px) 0 0;
   z-index: 35;
   display: grid;
-  grid-template-columns: max(184px, 12.5em) minmax(0, 1fr);
+  grid-template-columns: clamp(184px, 16vw, 232px) minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
   background: var(--surface-0);
   overflow: hidden;
@@ -24,14 +17,14 @@
   align-items: center;
   gap: 12px;
   min-width: 0;
-  padding: 16px 22px;
+  padding: 14px clamp(14px, 2vw, 32px);
   background: var(--surface-1);
   border-bottom: 1px solid var(--line);
 }
 .manage-drawer-heading > div { min-width: 0; }
 .manage-drawer-heading strong {
   display: block;
-  font-size: var(--type-title);
+  font: 600 var(--type-heading)/1.2 var(--font-display);
   line-height: 1.15;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -43,15 +36,16 @@
   display: grid;
   align-content: start;
   gap: 4px;
-  padding: 12px 10px;
+  padding: 12px 8px;
   background: var(--surface-1);
   border-right: 1px solid var(--line);
 }
 .manage-category-button {
   display: flex;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 2px 6px;
   align-items: center;
-  min-height: 40px;
+  min-height: 44px;
   min-width: 0;
   padding: 6px 9px;
   font-size: var(--type-body);
@@ -65,28 +59,97 @@
 .manage-category-button.active {
   color: var(--paper);
   background: var(--accent-soft);
-  box-shadow: inset 3px 0 var(--accent);
+  box-shadow: inset 2px 0 var(--accent);
 }
 .manage-category-button svg { flex: none; }
-.manage-category-button strong { overflow-wrap: anywhere; }
+/* Let a lengthy status drop below the label before breaking a word. */
+.manage-category-button > span { max-width: calc(100% - 22px); }
+.manage-category-button strong { overflow-wrap: anywhere; font-weight: 550; }
 .manage-category-button small { display: none; }
 .manage-category-button em {
   margin-left: auto;
   flex: none;
-  padding: 2px 6px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  padding: 2px 5px;
   color: var(--paper);
   font-size: var(--type-small);
   font-style: normal;
   border: 1px solid var(--line);
   border-radius: 999px;
 }
-.manage-category-content { padding: 22px 26px 32px; }
+.manage-category-content {
+  container: settings / size;
+  padding: 24px clamp(16px, 2.4vw, 44px) 36px;
+  scroll-padding-block: 18px;
+}
+.manage-category-content > :is(.manage-card-grid, .manage-admin-panel, .manage-scene-grid) {
+  max-width: 1260px;
+  margin-inline: auto;
+}
+.manage-category-content > .manage-people-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 350px), 1fr)); }
+.manage-people-grid > .account-box { max-width: none; }
+.manage-category-content > .manage-card-grid > .account-box {
+  gap: 12px;
+  padding: clamp(14px, 1.6vw, 24px);
+  border-radius: var(--radius-l);
+}
+.manage-category-content .operator-heading { align-items: center; }
+/* The local text size and account settings share a reading width. */
+.manage-category-content > .text-size-preference,
+.manage-category-content > .text-size-preference + .manage-card-grid {
+  width: 100%;
+  max-width: 710px;
+  margin-inline: auto;
+  grid-template-columns: minmax(0, 1fr);
+}
+.text-size-preference + .manage-card-grid > .account-box { width: 100%; max-width: none; }
+.manage-card-grid .profile-preferences label:not(.inline-check) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  color: var(--paper);
+  font-size: var(--type-body);
+}
+.profile-preferences label:not(.inline-check) > span { flex: 1 1 14rem; }
+.profile-preferences label:not(.inline-check) > :is(input,select) { flex: 1 1 16rem; width: 100%; }
+.manage-card-grid .profile-preferences > .inline-check { gap: 10px; min-height: 44px; font-size: var(--type-body); cursor: pointer; }
+@media (forced-colors: none) {
+  .profile-preferences > .inline-check input[type="checkbox"] {
+    appearance: none;
+    width: 42px;
+    min-height: 24px;
+    height: 24px;
+    padding: 2px;
+    margin: 0;
+    border: 1px solid var(--line-strong);
+    border-radius: 999px;
+    background: var(--surface-3);
+    color: var(--paper);
+    cursor: pointer;
+  }
+  .profile-preferences > .inline-check input::before {
+    display: block;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: currentColor;
+    content: "";
+  }
+  .profile-preferences > .inline-check input[type="checkbox"]:checked { background: var(--green); color: var(--ink); }
+  .profile-preferences > .inline-check input:checked::before { transform: translateX(18px); }
+  .profile-preferences > .inline-check input:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
+}
+.manage-card-grid .profile-preferences > .account-summary { line-height: 1.45; text-wrap: pretty; }
+.manage-card-grid .profile-preferences > .operator-heading { padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.manage-card-grid .profile-preferences > .primary-button { justify-self: end; min-height: 42px; }
+
 .account-box.text-size-preference {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2) var(--space-4);
-  max-width: 858px;
   margin-bottom: var(--space-4);
   padding: var(--space-3) var(--space-4);
   background: var(--surface-1);
@@ -98,7 +161,7 @@
 .profile-preferences .operator-heading > div { flex: 1; }
 .profile-preferences .operator-heading h2 { margin: var(--space-1) 0 0; text-wrap: balance; }
 @media (max-width: 1040px) {
-  .rail-manage > :not(.rail-admin) { display: none; }
+  .rail-admin { inset: 0 0 var(--nav-height, 60px); }
   .manage-drawer-heading { padding: 10px 14px; }
   .manage-drawer-close, .manage-category-button { min-height: 44px; }
   .manage-category-content { padding: 16px 16px calc(16px + env(safe-area-inset-bottom, 0px)); }
@@ -113,6 +176,9 @@
     border-bottom: 1px solid var(--line);
   }
   .manage-category-button { padding: 5px 7px; gap: 6px; }
+  .manage-category-content { padding: 12px; }
+  .text-size-preference select { max-width: none; }
+  .manage-card-grid .profile-preferences > .primary-button { justify-self: stretch; }
 }
 @media (max-width: 360px) {
   .manage-category-button em { display: none; }
@@ -136,6 +202,8 @@
 /* With no active campaign there is no checklist beside the form. Use the
    available width so the adventure and campaign fields can sit side by side. */
 .manage-campaign-grid:not(:has(> .first-session-setup)) { grid-template-columns: minmax(0, 1fr); }
+.manage-campaign-grid:has(> .first-campaign-import) { grid-template-rows: auto; }
+.manage-campaign-grid:has(> .first-campaign-import) > .campaign-create { grid-row: auto; }
 .manage-campaign-grid .first-campaign-import { grid-column: 1 / -1; grid-row: 1; }
 .first-campaign-import .archive-import-wizard { padding: 14px; }
 .first-campaign-import :is(.account-summary, .import-status) { margin: 0; }
@@ -145,4 +213,24 @@
   .first-campaign-import .archive-import-wizard > * { grid-column: 1 / -1; }
   .first-campaign-import .archive-import-wizard :is(.section-title, .account-summary) { grid-column: 1; }
   .first-campaign-import .archive-import-wizard > button { grid-column: 2; grid-row: 1 / 3; align-self: center; }
+}
+/* On laptops keep the first step and its Next button in view while
+   offering an existing archive alongside the new campaign. */
+@container settings (min-width: 920px) {
+  .manage-campaign-grid:has(> .first-campaign-import) {
+    grid-template-columns: minmax(0, 1fr) min(26%, 304px);
+  }
+  .manage-campaign-grid > .first-campaign-import {
+    grid-column: 2;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .manage-campaign-grid .first-campaign-import .archive-import-wizard {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .manage-campaign-grid .first-campaign-import .archive-import-wizard > .primary-button {
+    grid-area: auto;
+    justify-self: stretch;
+  }
 }

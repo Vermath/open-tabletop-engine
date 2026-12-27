@@ -27,3 +27,6 @@
   .party-roll-grid:has(label + label select) { grid-template-columns: 1fr; }
   .party-roll-dialog :is(button, select, label.inline-check) { min-height: 2.5rem; }
 }
+@media (pointer: coarse), (max-width: 900px) {
+  .party-roll-dialog .party-roll-actions > button { min-height: 44px; min-width: 44px; max-width: 100%; white-space: normal; }
+}

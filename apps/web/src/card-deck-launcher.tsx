@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import { usePaletteTarget } from "./palette-launch.js";
 import type { CardDeck } from "@open-tabletop/core";
 import { ArrowLeftRight, Spade } from "lucide-react";
@@ -26,13 +27,13 @@ export function CardDeckLauncher(props: CardDeckPanelProps) {
   const count = props.canPlay ? props.decks.reduce((sum, deck) => sum + deck.hand.length, 0) : 0;
   const trade = props.canPlay && props.decks.some((deck) => deck.trades?.some(tradeNeedsAnswer));
   return <>
-    <button className="card-deck-launcher" aria-label="Card decks" aria-haspopup="dialog" type="button" onClick={() => setOpen(true)}>
-      <Spade size={14} fill="currentColor" aria-hidden="true" /> Card decks
+    <button className="card-deck-launcher" aria-label={t("Card decks")} aria-haspopup="dialog" type="button" onClick={() => setOpen(true)}>
+      <Spade size={14} fill="currentColor" aria-hidden="true" /> {t("Card decks")}
       {count > 0 && <strong aria-hidden="true">{count}</strong>}
       {trade && <ArrowLeftRight size={15} aria-hidden="true" />}
     </button>
-    <span className="sr-only" role="status">{count ? `${count} cards in your hands` : ""}{trade && ". A trade needs your choice."}</span>
-    {open && <Suspense fallback={<span role="status">Opening decks…</span>}>
+    <span className="sr-only" role="status">{count === 1 ? t("1 card in your hand.") : count ? t("{0} cards in your hands.", count) : ""} {trade && t("A trade needs your choice.")}</span>
+    {open && <Suspense fallback={<span role="status">{t("Opening decks…")}</span>}>
       <CardDeckDialog {...props} close={() => setOpen(false)} />
     </Suspense>}
   </>;

@@ -19,6 +19,16 @@ function Trial({ rolls, canHost = true }: { rolls: number[]; canHost?: boolean }
 }
 
 describe("the Ember Vault guide", () => {
+  it("introduces the target, risk and both heroes' checks before the first roll", () => {
+    const html = renderToStaticMarkup(<Trial rolls={[]} />);
+    expect(html).toContain("Step 1 of 3");
+    expect(html).toContain("Roll a total of 12 or more");
+    expect(html).toContain('aria-label="Valen · Force the gate · Roll 1d20 + 3"');
+    expect(html).toContain('aria-label="Mira · Pick the lock · Roll 1d20 + 3"');
+    expect(html).toContain("Two misses seal the vault");
+    expect(html).toContain("This adventure resets when you leave or refresh the page.");
+  });
+
   it.each([
     { rolls: [4], cost: "The lock gives with a clang." },
     { rolls: [16, 4], cost: "You slip past, but the sentry hears you." }

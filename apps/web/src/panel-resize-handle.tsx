@@ -8,6 +8,8 @@ interface PanelResizeHandleProps {
   side: "left" | "right";
   className: string;
   min: number;
+  /** Optional fully folded position, with no intermediate widths. */
+  collapsedWidth?: number;
   max: number;
   label: string;
   title: string;
@@ -17,7 +19,7 @@ interface PanelResizeHandleProps {
 }
 
 /** Sits on a side panel's inner edge. Drag it, use the arrow keys, or double-click for the built-in width. */
-export function PanelResizeHandle({ panelId, side, className, min, max, label, title, resize, reset }: PanelResizeHandleProps) {
+export function PanelResizeHandle({ panelId, side, className, min, collapsedWidth, max, label, title, resize, reset }: PanelResizeHandleProps) {
   const handle = useRef<HTMLDivElement>(null);
   const drag = useRef<number | undefined>(undefined);
   const [width, setWidth] = useState(0);
@@ -54,8 +56,10 @@ export function PanelResizeHandle({ panelId, side, className, min, max, label, t
 
   function key(event: KeyboardEvent<HTMLDivElement>) {
     const [grow, shrink] = side === "right" ? ["ArrowLeft", "ArrowRight"] : ["ArrowRight", "ArrowLeft"];
-    const next = event.key === grow ? width + keyboardStep : event.key === shrink ? width - keyboardStep
-      : event.key === "Home" ? max : event.key === "End" ? min : undefined;
+    const wider = Math.max(min, width + keyboardStep);
+    const narrower = width <= min && collapsedWidth !== undefined ? collapsedWidth : Math.max(min, width - keyboardStep);
+    const next = event.key === grow ? wider : event.key === shrink ? narrower
+      : event.key === "Home" ? max : event.key === "End" ? collapsedWidth ?? min : undefined;
     if (next === undefined && event.key !== "Enter") return;
     event.preventDefault();
     const box = layout();
@@ -65,6 +69,6 @@ export function PanelResizeHandle({ panelId, side, className, min, max, label, t
 
   const edge = Math.max(0, width - 4);
   return <div ref={handle} className={className} role="separator" aria-orientation="vertical" aria-label={label} title={title} aria-controls={panelId}
-    aria-valuemin={min} aria-valuemax={max} aria-valuenow={width || undefined} tabIndex={0} style={side === "right" ? { right: edge } : { left: edge }}
+    aria-valuemin={collapsedWidth ?? min} aria-valuemax={max} aria-valuenow={width || undefined} tabIndex={0} style={side === "right" ? { right: edge } : { left: edge }}
     onPointerDown={start} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onDoubleClick={reset} onKeyDown={key} />;
 }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-export type ToastTone = "info" | "error";
+export type ToastTone = "info" | "success" | "error";
 
 export interface ToastAction {
   id?: string;
@@ -71,8 +71,9 @@ export function useStatusToasts(options: { status: string; setStatus(text: strin
     setToasts((current) => current.filter((toast) => toast.action?.id !== actionId));
   }, []);
 
-  const dismissActionableToasts = useCallback(() => {
-    setToasts((current) => current.filter((toast) => !toast.action));
+  const dismissReviewAndActionToasts = useCallback(() => {
+    // A GM review can name a private action, even without an Undo button.
+    setToasts((current) => current.filter((toast) => !toast.action && toast.tone !== "success"));
   }, []);
 
   const pushToast = useCallback((text: string, tone: ToastTone, durationMs: number = tone === "error" ? errorToastMs : infoToastMs, action?: ToastAction) => {
@@ -108,5 +109,5 @@ export function useStatusToasts(options: { status: string; setStatus(text: strin
     if (tone) pushToast(text, tone);
   }, [pushToast, ready, status, suppressedStatus]);
 
-  return { toasts, pushToast, dismissToast, dismissToastAction, dismissActionableToasts, setQuietStatus, reportError };
+  return { toasts, pushToast, dismissToast, dismissToastAction, dismissReviewAndActionToasts, setQuietStatus, reportError };
 }

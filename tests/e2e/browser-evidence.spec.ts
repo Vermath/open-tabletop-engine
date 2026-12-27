@@ -163,7 +163,7 @@ async function prepareEncounterParty(dialog: Locator, characterName: string) {
   const placeOnScene = characterRow.getByRole("button", { name: "Place on scene" });
   if (await placeOnScene.isVisible()) await placeOnScene.click();
   await expect(characterRow).toContainText("On scene");
-  await expect(party.locator(".encounter-party-readiness")).toContainText("All 1 selected character is on the scene.");
+  await expect(party.locator(".encounter-party-readiness")).toContainText("The selected character is on the scene.");
 }
 
 async function createSavedEncounterThroughBuilder(page: Page, input: { characterName: string; encounterName: string }) {

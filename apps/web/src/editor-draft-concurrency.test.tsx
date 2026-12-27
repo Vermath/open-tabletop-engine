@@ -126,7 +126,10 @@ const field = (root: ReactNode, label: string) => find(root, (node) => node.prop
 const button = (root: ReactNode, label: string) => find(root, (node) => node.type === "button" && text(node as ReactNode).trim() === label);
 const call = (element: ElementNode, name: string, event?: unknown) => (element.props[name] as (value?: unknown) => unknown)(event);
 const change = (root: ReactNode, label: string, value: string) => call(field(root, label), "onChange", { target: { value } });
-const submit = (root: ReactNode) => call(find(root, (node) => node.type === "form"), "onSubmit", { preventDefault() {} });
+const submit = (root: ReactNode, label?: string) => call(
+  find(root, (node) => node.type === "form" && (!label || node.props["aria-label"] === label)),
+  "onSubmit", { preventDefault() {} },
+);
 
 function render(renderEditor: () => ReactNode): ReactNode {
   for (let attempt = 0; attempt < 20; attempt += 1) {
@@ -1260,13 +1263,13 @@ describe("world editor revision safety", () => {
     expect(field(view, "World description").props.value).toBe("Local atlas note");
     expect(button(view, "Save world").props.disabled).toBe(true);
     expect(text(view)).toContain("Other GM atlas note");
-    submit(view);
+    submit(view, "Edit world Silver coast");
     expect(hooks.apiPatch).not.toHaveBeenCalled();
     call(button(view, "Discard draft and load latest"), "onClick");
     view = render(() => WorldAtlasPanel(props));
     expect(field(view, "World description").props.value).toBe("Other GM atlas note");
     hooks.apiPatch.mockResolvedValue(props.worlds[0]);
-    submit(view);
+    submit(view, "Edit world Silver coast");
     await Promise.resolve();
     expect(hooks.apiPatch).toHaveBeenCalledWith("/api/v1/worlds/world-1", {
       name: "Silver coast", description: "Other GM atlas note", expectedUpdatedAt: newRevision
@@ -1535,7 +1538,7 @@ describe("editor refreshes while a save response is pending", () => {
     change(render(() => WorldAtlasPanel(props)), "World description", "Saved atlas description from pending request");
     let resolveResponse!: (saved: WorldAtlasWorld) => void;
     hooks.apiPatch.mockReturnValue(new Promise<WorldAtlasWorld>((resolve) => { resolveResponse = resolve; }));
-    submit(render(() => WorldAtlasPanel(props)));
+    submit(render(() => WorldAtlasPanel(props)), "Edit world " + original.name);
     expect(hooks.apiPatch).toHaveBeenCalledTimes(1);
 
     props = { ...props, worlds: [newest, otherNewest] };

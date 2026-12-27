@@ -1,0 +1,234 @@
+/* Logical sizes also cover the inspector when the map preview is open. */
+:is(.journal-panel,.session-desk-panel,.handout-library-panel,.standalone-compendium,.world-atlas-panel) {
+  container: library / inline-size;
+  align-content: start;
+  min-width: 0;
+}
+.library-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  padding-block: 4px 18px;
+  border-bottom: 1px solid var(--line);
+}
+.library-header h2 {
+  margin: 0 auto 0 0;
+  font: 600 var(--type-display)/1.12 var(--font-display);
+  letter-spacing: -.015em;
+  text-wrap: balance;
+}
+.library-search {
+  position: relative;
+  flex: 1 1 220px;
+  max-width: 380px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+.library-search > svg {
+  position: absolute;
+  left: 13px;
+  color: var(--muted);
+  pointer-events: none;
+}
+.library-search > input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding-inline: 38px 44px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--surface-0);
+  color: var(--paper);
+  font-size: var(--type-body);
+}
+.library-search > input::-webkit-search-cancel-button { display: none; }
+.library-search > .icon-button {
+  position: absolute;
+  right: 2px;
+  min-height: 40px;
+  width: 40px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+.library-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+.library-actions:empty { display: none; }
+.library-actions > :is(button,select) { min-height: 44px; min-width: 0; max-width: 100%; font-size: var(--type-body); }
+.library-actions > select { flex: 1 1 auto; width: auto; }
+.library-actions > .icon-button { width: 44px; }
+.library-actions > button { padding-inline: 12px; white-space: normal; }
+@container library (width < 850px) {
+  .library-header { gap: 10px; }
+  .library-header h2 { font-size: var(--type-heading); }
+  .library-search { order: 2; flex-basis: 100%; max-width: none; }
+}
+@container library (width < 540px) {
+  .library-actions { justify-content: start; }
+  .library-actions > button:not(.icon-button) { padding-inline: 9px; }
+  .library-header h2 { width: 100%; }
+}
+@container library (width < 335px) {
+  .library-actions { width: 100%; }
+  .library-actions > .primary-button { flex: 1 1 auto; }
+}
+@container library (width < 24em) {
+  .compendium-head .library-actions { display: grid; width: 100%; grid-template-columns: minmax(0, 1fr) 44px; }
+  .compendium-head .library-actions > select { width: 100%; }
+  .compendium-head .library-actions > select:has(+ .primary-button) { grid-column: 1 / -1; }
+  .compendium-head .library-search input:placeholder-shown { padding-inline-end: 10px; text-overflow: ellipsis; }
+}
+
+:is(.journal-list,.session-navigation,.handout-list,.compendium-results,.atlas-search) .table-empty-state {
+  justify-items: center;
+  text-align: center;
+  gap: 14px;
+  padding: 28px 16px;
+  border: 0;
+  background: transparent;
+}
+:is(.journal-list,.session-navigation,.handout-list,.compendium-results,.atlas-search) .table-empty-state p {
+  max-width: 36ch;
+  color: var(--muted);
+  font-size: var(--type-body);
+  line-height: 1.5;
+}
+:is(.journal-list,.session-navigation,.handout-list,.compendium-results,.atlas-search) .table-empty-icon {
+  width: 48px;
+  height: 48px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface-2);
+}
+.table-grid[data-content-workspace] .handout-workspace:has(> .handout-navigation:only-child .table-empty-state) { grid-template-columns: minmax(0, 1fr); }
+.handout-navigation:only-child:has(.table-empty-state) > .lore-list-heading { display: none; }
+.handout-navigation .lore-filter-grid select,
+:is(.handout-library-panel, .session-desk-panel) .lore-editor :is(input:not([type="checkbox"],[type="radio"]), select) {
+  min-height: 44px;
+  min-width: 0;
+  font-size: var(--type-body);
+}
+.handout-navigation .lore-filter-grid select { padding-inline: 10px 26px; }
+.handout-navigation:only-child:has(.table-empty-state) .lore-filter-grid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  max-width: 580px;
+}
+.journal-panel .journal-recap, .journal-panel .journal-entry-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.journal-recap label { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.journal-recap label span { flex: none; color: var(--muted); font-size: var(--type-small); }
+.journal-panel :is(.journal-recap select, .journal-entry fieldset :is(input,select)) {
+  min-width: 0;
+  min-height: 40px;
+  padding-inline: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--surface-0);
+}
+.journal-panel .journal-entry[hidden], .journal-panel .journal-create[hidden] { display: none; }
+.journal-panel .journal-entry {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+  padding: clamp(14px, 2cqw, 22px);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l);
+  background: var(--surface-1);
+  overflow-wrap: anywhere;
+}
+.journal-panel .journal-entry[data-current] { border-color: var(--accent-border); }
+.journal-entry .operator-heading strong { text-transform: capitalize; color: var(--muted); }
+.journal-entry > h3 { font: 600 var(--type-heading)/1.18 var(--font-display); }
+.journal-entry > p:not(.muted-copy) { max-width: 72ch; line-height: 1.55; }
+.journal-entry > .muted-copy { color: var(--muted); font-size: var(--type-small); }
+.journal-panel .journal-entry-actions button { width: auto; flex: none; min-height: 40px; }
+.journal-panel .journal-entry > fieldset.operator-section {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  padding: 10px 0 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+}
+.journal-entry fieldset.operator-section > legend { padding-right: 12px; color: var(--muted); }
+.journal-entry fieldset.operator-section > label { display: grid; gap: 5px; min-width: 0; }
+.journal-entry fieldset.operator-section > label:nth-of-type(2) { flex: 1 1 16rem; }
+.journal-entry fieldset.operator-section > .button-row { display: flex; flex-wrap: wrap; }
+.journal-entry fieldset.operator-section .primary-button { min-height: 40px; background: var(--surface-2); border: 1px solid var(--line); color: var(--paper); }
+.journal-entry fieldset.operator-section .primary-button:hover { background: var(--surface-3); }
+@container library (width < 560px) {
+  .journal-entry fieldset.operator-section > label { flex: 1 1 100%; }
+  .journal-panel .journal-entry[data-depth]:not([data-depth="0"]) { margin-inline-start: 10px; }
+  .journal-panel .journal-recap > label { flex: 1 1 100%; }
+  .journal-panel .journal-recap select { flex: 1; min-height: 44px; }
+  .journal-panel .journal-recap button { flex: 1 1 100%; min-width: 0; min-height: 44px; padding-block: 7px; white-space: normal; }
+  .journal-panel .journal-entry-actions button { min-height: 44px; }
+}
+
+.world-atlas-panel > .atlas-create-world {
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-l);
+  background: none;
+}
+.world-atlas-panel > .atlas-create-world > summary {
+  width: fit-content;
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: var(--radius-m);
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+.world-atlas-panel > .atlas-create-world[open] > summary { background: var(--surface-2); color: var(--paper); }
+.world-atlas-panel > .atlas-create-world[open] > summary svg { transform: rotate(45deg); }
+.world-atlas-panel > .atlas-create-world > .account-summary { margin: 12px 0; line-height: 1.5; }
+.world-atlas-panel > .atlas-create-world > form,
+.world-atlas-panel > .lore-editor {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: clamp(14px, 2cqw, 20px);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l);
+  background: var(--surface-1);
+}
+.world-atlas-panel > .atlas-create-world label { display: grid; gap: 6px; min-width: 0; color: var(--muted); }
+.world-atlas-panel > :is(.atlas-create-world, .lore-editor) :is(input,textarea),
+.world-atlas-panel .atlas-scene-row select { width: 100%; min-width: 0; min-height: 44px; font-size: var(--type-body); }
+.world-atlas-panel > .atlas-create-world .primary-button { min-height: 44px; justify-self: start; }
+.world-atlas-panel .atlas-filter { min-height: 44px; border-radius: var(--radius-m); }
+@container library (width > 720px) {
+  .world-atlas-panel > .atlas-create-world > form { grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); align-items: start; }
+  .world-atlas-panel > .atlas-create-world > form > :not(label) { grid-column: 1 / -1; }
+}
+
+/* When drafting the first item, give the form the empty list's space. */
+:is(.handout-workspace, .session-workspace)[data-empty] > :is(.handout-navigation, .session-navigation):not(:only-child) { display: none; }
+:is(.handout-workspace, .session-workspace)[data-empty] > :is(.handout-content, .session-content) {
+  grid-column: 1 / -1;
+  justify-self: center;
+  width: 100%;
+  max-width: 760px;
+}
+.journal-panel :is(.journal-create, .journal-edit-form) :is(input:not([type="checkbox"]), select, button) {
+  min-height: 44px;
+  font-size: var(--type-body);
+}
+.journal-panel :is(.journal-create, .journal-edit-form) label { min-width: 0; }
+.journal-panel :is(.journal-create, .journal-edit-form) textarea { font-size: var(--type-body); line-height: 1.5; }

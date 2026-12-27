@@ -1,0 +1,61 @@
+/* Name the current turn once. Keep the ordered portraits and pending
+   decisions ahead of optional roster, monster and reward settings. */
+.inspector-panel-content > .combat-panel { gap: 12px; }
+.combat-panel > .combat-hero {
+  display: flex;
+  flex-flow: row wrap;
+  gap: 6px 10px;
+  align-items: center;
+  justify-content: flex-start;
+  padding-bottom: 0;
+  border: none;
+}
+.combat-panel > .combat-hero svg { color: var(--accent); flex: none; }
+.combat-panel > .combat-hero h2 {
+  font: 650 var(--type-heading)/1.1 var(--font-display);
+  letter-spacing: -.02em;
+}
+.combat-panel > .combat-hero .panel-subtitle {
+  margin: 0 0 0 auto;
+  font-size: var(--type-small);
+  overflow-wrap: anywhere;
+}
+.combat-panel > .panel-status-line {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+  gap: 6px;
+  margin-top: -4px;
+}
+.combat-panel .combatant-row.current .combatant-name small { color: var(--accent-strong); }
+.combat-panel .combatant-row .party-avatar { width: 38px; height: 38px; }
+.combat-panel .combatant-row .combatant-initiative {
+  font-weight: 650;
+  font-size: var(--type-title);
+  min-width: 3.2em;
+}
+.combat-panel .combatant-row .combatant-initiative:enabled:not(:hover, :focus) {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+.combat-panel .combatant-row button.combatant-expand:not(:hover, :focus-visible) { border-color: transparent; background: transparent; }
+@media (max-width: 900px), (any-pointer: coarse) {
+  .combat-panel .combatant-row-main > :is(.combatant-focus, .combatant-initiative, .combatant-expand) { min-height: 44px; }
+  .combat-panel .combatant-expand { width: 44px; }
+}
+@media (max-width: 420px), (max-height: 540px) {
+  .inspector-panel-content > .combat-panel { gap: 8px; padding: 12px 10px; }
+  .combat-panel > .panel-status-line { padding-bottom: 6px; margin-top: 0; }
+  .combat-panel .combatant-row-main { padding: 3px 0; gap: 3px; }
+}
+@media (forced-colors: active) {
+  .combat-panel .combatant-row.current { outline: 2px solid Highlight; outline-offset: -2px; }
+}
+
+
+.workspace-live:has(.combat-dock) .combat-panel .combat-next-turn:not(:hover, :focus-visible) {
+  background: var(--surface-3);
+  color: var(--paper);
+  box-shadow: none;
+  border-color: var(--line);
+}

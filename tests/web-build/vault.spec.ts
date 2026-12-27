@@ -123,7 +123,8 @@ for (const viewport of [{ width: 1366, height: 810 }, { width: 1024, height: 768
   });
 }
 
-test("compact landscape keeps the sentry miss and both ward actions in view", async ({ page }) => {
+test("compact landscape keeps the sentry miss and both ward actions in view, then See rolls reveals either ending", async ({ page }) => {
+  test.setTimeout(90_000);
   await page.setViewportSize({ width: 568, height: 320 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
@@ -158,6 +159,44 @@ test("compact landscape keeps the sentry miss and both ward actions in view", as
     await expect(page.locator(".vault-objective span")).toBeInViewport({ ratio: .98 });
   }
   await roll(/Mira · Disarm/, true);
-  await nativeRandom.dispose();
   await expect(live).toContainText("Ember key recovered");
+
+  async function checkRollLog() {
+    const seeRolls = guide.getByRole("button", { name: "See rolls" });
+    const stream = page.getByRole("region", { name: "Chat messages" });
+    const latest = stream.locator(".chat-roll-summary").last();
+    const composer = page.getByRole("textbox", { name: "Chat message", exact: true });
+    const showDice = page.getByRole("button", { name: "Show dice", exact: true });
+    for (const viewport of [{ width: 915, height: 412 }, { width: 901, height: 390 }, { width: 932, height: 430 }, { width: 1024, height: 540 }]) {
+      await page.setViewportSize(viewport);
+      await seeRolls.click();
+      await expect(showDice).toBeVisible();
+      await expect(latest).toBeEnabled();
+      await expect(latest).toBeInViewport({ ratio: .95 });
+      await latest.click();
+      await expect(latest).toHaveAttribute("aria-expanded", "true");
+      await composer.fill("Keep this draft");
+      await showDice.click();
+      await page.getByRole("button", { name: "Hide dice", exact: true }).click();
+      await showDice.click();
+      await stream.evaluate(element => { element.scrollTop = 0; });
+      await expect(latest).not.toBeInViewport({ ratio: .95 });
+      await seeRolls.click();
+      await expect(showDice).toBeVisible();
+      await expect(latest).toBeInViewport({ ratio: .95 });
+      await expect(composer).toHaveValue("Keep this draft");
+      await latest.click();
+      await expect(latest).toHaveAttribute("aria-expanded", "false");
+    }
+  }
+
+  await checkRollLog();
+  await guide.getByRole("button", { name: "Play again" }).click();
+  await guide.getByRole("button", { name: "Reset demo" }).click();
+  await roll(/Mira · Pick/, false);
+  await guide.getByRole("button", { name: "Move Mira" }).click();
+  await roll(/Valen · Distract/, false);
+  await nativeRandom.dispose();
+  await expect(live).toContainText("The vault sealed");
+  await checkRollLog();
 });

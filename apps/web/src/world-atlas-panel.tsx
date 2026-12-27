@@ -1,6 +1,6 @@
 import { sceneWorldId, worldFilterMatchesScene, type WorldAtlasFilter, type LoreCollectionLoadState } from "./world-scene-filter.js";
 import type { Scene, World, WorldCreationReceipt, WorldRecord, WorldRelation } from "@open-tabletop/core";
-import { Globe2, MapPin, Plus, Save, Search } from "lucide-react";
+import { MapPin, Plus, Save, Search } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { DeleteAction, useDeleteConfirmation } from "./delete-confirmation.js";
 import { apiDelete, apiPatch, apiPost } from "./api.js";
@@ -8,6 +8,9 @@ import { formatNumber } from "./sheet-format.js";
 import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
 import { loreMutationFeedback } from "./lore-mutation-feedback.js";
 import { sameWorldWorkspace, useWorldDraft, validWorldFields, type WorldWorkspace } from "./world-device-draft.js";
+import { EmptyState } from "./workspace-states.js";
+import { LibraryHeader } from "./library-header.js";
+import { t } from "./i18n.js";
 import { WorldGraphPanel } from "./world-graph-panel.js";
 
 export type WorldAtlasWorld = World;
@@ -191,16 +194,8 @@ export function WorldAtlasPanel(props: WorldWorkspace & {
 
   return (
     <section className="panel-stack lore-panel world-atlas-panel" aria-label="World Atlas">
-      <div className="lore-page-intro">
-        <div className="lore-panel-heading">
-          <div>
-            <div className="section-title">World Atlas</div>
-            <h2>Your worlds &amp; scenes</h2>
-          </div>
-          <Globe2 size={20} aria-hidden="true" />
-        </div>
-        <p className="account-summary">Group scenes by world, then build out the people, places, and connections in your campaign.</p>
-      </div>
+      <LibraryHeader title={t("Your worlds & scenes")} query={query} onQuery={setQuery}
+        searchLabel={t("Search worlds")} placeholder={t("Search the atlas")} />
 
       {props.loadState === "loading" && <div className="lore-load-state" role="status">Loading worlds…</div>}
       {props.loadState === "error" && (
@@ -210,13 +205,30 @@ export function WorldAtlasPanel(props: WorldWorkspace & {
         </div>
       )}
 
-      <div className="atlas-search">
-        <label className="lore-search-field">
-          <Search size={14} aria-hidden="true" />
-          <span className="sr-only">Search worlds</span>
-          <input aria-label="Search worlds" value={query} placeholder="Search the atlas" onChange={(event) => setQuery(event.target.value)} />
-        </label>
+      {props.canCreate && (
+        <details className="lore-create-drawer atlas-create-world" open={!props.worlds.length || creating.touched}>
+          <summary><Plus size={14} aria-hidden="true" /> {t("Add a world")}</summary>
+          <p className="account-summary">{props.worlds.length === 0 ? "Create your first world to organize its scenes and campaign lore." : "Add another setting, region, or plane to your campaign."}</p>
+          <form onSubmit={(event) => { event.preventDefault(); void createWorld(); }}>
+            {creating.notice}
+            <label>
+              <span>Name</span>
+              <input aria-label="New world name" value={creating.fields.name} maxLength={160} disabled={busy || creating.creation.pending} required placeholder="The Ashen Coast" onChange={(event) => creating.update({ name: event.target.value })} />
+            </label>
+            <label>
+              <span>Description</span>
+              <textarea aria-label="New world description" value={creating.fields.description} maxLength={20000} disabled={busy || creating.creation.pending} rows={3} placeholder="A short atlas note" onChange={(event) => creating.update({ description: event.target.value })} />
+            </label>
+            <p className="account-summary">Everyone with atlas access will see this world.</p>
+            <button className="primary-button" type="submit" disabled={busy || !creating.fields.name.trim()}>
+              <Plus size={14} /> {creating.creation.pending ? "Retry world save" : "Create world"}
+            </button>
+            {creating.discard}
+          </form>
+        </details>
+      )}
 
+      <div className="atlas-search">
         <div className="atlas-filter-strip" role="group" aria-label="Filter prep scenes by world">
           <button className={props.selectedWorldId === "all" ? "atlas-filter active" : "atlas-filter"} type="button" aria-pressed={props.selectedWorldId === "all"} onClick={() => props.onSelectWorld("all")}>
             All <span>{formatNumber(props.scenes.length)}</span>
@@ -231,12 +243,8 @@ export function WorldAtlasPanel(props: WorldWorkspace & {
           ))}
         </div>
         {query.trim() && filteredWorlds.length === 0 && (
-          <div className="empty-state compact lore-empty-state">
-            <Search size={24} aria-hidden="true" />
-            <strong>No worlds match this search</strong>
-            <p>Try another name or description to find a world.</p>
-            <button className="ghost-button small" type="button" onClick={() => setQuery("")}>Clear search</button>
-          </div>
+          <EmptyState icon={<Search size={22} />} text="No worlds match this search"
+            action={{ label: "Clear search", run: () => setQuery("") }} />
         )}
       </div>
 
@@ -265,29 +273,6 @@ export function WorldAtlasPanel(props: WorldWorkspace & {
             {props.canDelete && !editing.stale && <DeleteAction confirmation={deletion} keep="Keep world" busy={busy} onConfirm={deleteWorld} />}
           </div>
         </form>
-      )}
-
-      {props.canCreate && (
-        <details className="lore-create-drawer atlas-create-world" open={!props.worlds.length || creating.touched}>
-          <summary><Plus size={14} aria-hidden="true" /> Add a world</summary>
-          <p className="account-summary">{props.worlds.length === 0 ? "Create your first world to organize its scenes and campaign lore." : "Add another setting, region, or plane to your campaign."}</p>
-          <form onSubmit={(event) => { event.preventDefault(); void createWorld(); }}>
-            {creating.notice}
-            <label>
-              <span>Name</span>
-              <input aria-label="New world name" value={creating.fields.name} maxLength={160} disabled={busy || creating.creation.pending} required placeholder="The Ashen Coast" onChange={(event) => creating.update({ name: event.target.value })} />
-            </label>
-            <label>
-              <span>Description</span>
-              <textarea aria-label="New world description" value={creating.fields.description} maxLength={20000} disabled={busy || creating.creation.pending} rows={3} placeholder="A short atlas note" onChange={(event) => creating.update({ description: event.target.value })} />
-            </label>
-            <p className="account-summary">Everyone with atlas access will see this world.</p>
-            <button className="primary-button" type="submit" disabled={busy || !creating.fields.name.trim()}>
-              <Plus size={14} /> {creating.creation.pending ? "Retry world save" : "Create world"}
-            </button>
-            {creating.discard}
-          </form>
-        </details>
       )}
 
       <section className="atlas-scene-list" aria-label="World scenes">

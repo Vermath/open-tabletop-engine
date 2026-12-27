@@ -137,12 +137,13 @@ describe("offline sheet lifecycle", () => {
     const replacement = { ...seat, id: "replacement" };
     refresh([replacement]);
     let html = "";
-    vi.stubGlobal("document", { getElementById: () => ({}) });
+    vi.stubGlobal("document", { documentElement: { dataset: {} }, querySelector: () => null, getElementById: () => ({}) });
     vi.stubGlobal("navigator", { onLine: false });
     vi.doMock("react-dom/client", () => ({
       createRoot: () => ({ render(element: ReactNode) { html = renderToStaticMarkup(element); } }),
     }));
     try { await import("./offline.js"); } finally { vi.doUnmock("react-dom/client"); }
+    expect(document.documentElement.dataset.theme).toBe("midnight");
     expect(html).toContain("Outbox paused");
     expect(html).toContain("Cass");
     expect(html).toContain("1d20+2");

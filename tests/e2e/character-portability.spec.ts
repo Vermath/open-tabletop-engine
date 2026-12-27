@@ -11,7 +11,7 @@ async function capture(page: Page, info: TestInfo, name: string) {
 }
 
 async function openImport(page: Page) {
-  await page.getByRole("region", { name: "Party", exact: true }).getByRole("button", { name: "Import character", exact: true }).click();
+  await page.locator("#workspace-sidebar").getByRole("button", { name: "Import character", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Import a character" });
   await expect(dialog).toBeVisible();
   return dialog;

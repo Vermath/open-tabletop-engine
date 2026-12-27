@@ -1,4 +1,5 @@
 import type { MonsterPilotStyle } from "@open-tabletop/api-contracts";
+import "./combat-panel.css";
 import { MonsterPilotChoice } from "./monster-pilot-choice.js";
 import { usePaletteTarget } from "./palette-launch.js";
 import { pendingActionReceipt } from "./action-receipt.js";
@@ -89,24 +90,20 @@ export function CombatPanel(props: RewardControls & { campaignId: string; curren
   }
 
   return (
-    <div className="panel-stack">
+    <div className="panel-stack combat-panel">
       <header className="panel-hero combat-hero">
-        <div>
-          <div className="section-title">{t("Combat")}</div>
-          <h2>{props.combat ? t("Round {0}", formatNumber(props.combat.round)) : t("No Active Combat")}</h2>
-          {activeCombatant && <p className="panel-subtitle">{t("{0} is up", activeCombatant.name)}</p>}
-        </div>
+        <Swords size={18} aria-hidden="true" />
+        <h2>{props.combat ? t("Round {0}", formatNumber(props.combat.round)) : t("No Active Combat")}</h2>
+        {activeCombatant && <p className="panel-subtitle">{t("{0} is up", activeCombatant.name)}</p>}
       </header>
       <RetryableActionNotice operation={action.operation} onRetry={action.retryAction ? () => void action.retryAction?.() : undefined} onDismiss={action.clearAction} />
       {props.combat ? (
         <>
           <p className="panel-status-line" aria-label={t("Combat summary")}>
-            <span>{t("{0} combatants", formatNumber(combatants.length))}</span>
+            <span>{t(combatants.length === 1 ? "{0} combatant" : "{0} combatants", formatNumber(combatants.length))}</span>
             <span>{t("{0} defeated", formatNumber(defeatedCount))}</span>
             {readyCount > 0 && <span>{t("{0} ready", formatNumber(readyCount))}</span>}
           </p>
-          {props.onPilot && props.canManageEffects && props.dndSeat && <MonsterPilotChoice value={props.combat.monsterPilot?.style} disabled={pendingControls.has("pilot")}
-            onChange={(style) => runPendingControl("pilot", "Change who plays the monsters", () => props.onPilot!(props.combat!, Boolean(style), style))} />}
           {props.canManage && activeCombatant && <MonsterRecharge combat={props.combat} actor={combatantActor(activeCombatant)} />}
           {pendingActions.length > 0 && (
             <section ref={reviewPanel} tabIndex={-1} className="admin-list" aria-label={t("Pending combat actions")}>
@@ -173,13 +170,6 @@ export function CombatPanel(props: RewardControls & { campaignId: string; curren
           {props.canManage && <EnvironmentReminder combat={props.combat} />}
           <LegendaryTracker panel={props} combat={props.combat}
             key={JSON.stringify([props.campaignId, props.currentUserId, props.combat.id, props.combat.round, activeCombatant?.id])} />
-          <CombatRosterControls
-            combat={props.combat}
-            tokens={rosterCandidates}
-            canManage={props.canManageRoster}
-            disabledReason={props.rosterDisabledReason}
-            onAdd={props.onAddCombatant}
-          />
           <div className="combatant-list" role="list" aria-label={t("Initiative order")}>
             {combatants.map((combatant, index) => {
               const isTurn = combatant.id === activeCombatant?.id;
@@ -190,12 +180,14 @@ export function CombatPanel(props: RewardControls & { campaignId: string; curren
               const hp = actorHealth(actor);
               const hpRatio = hp?.ratio;
               const hpTone = hpRatio === undefined ? "" : hpRatio <= 0.25 ? "danger" : hpRatio <= 0.5 ? "warning" : "healthy";
-              const stateLabel = combatant.defeated ? "Defeated" : combatant.surprised ? (isTurn ? "Surprised turn" : "Surprised") : isTurn ? "Taking turn" : combatant.readiness === "ready" ? "Ready action" : combatant.readiness === "delayed" ? "Delayed" : hp ? `${formatNumber(hp.current)}/${formatNumber(hp.max)} HP` : "Waiting";
+              const stateLabel = combatant.defeated ? t("Defeated") : combatant.surprised ? (isTurn ? t("Surprised turn") : t("Surprised"))
+                : isTurn ? t("Taking turn") : combatant.readiness === "ready" ? t("Ready action") : combatant.readiness === "delayed" ? t("Delayed")
+                : hp ? t("{0}/{1} HP", formatNumber(hp.current), formatNumber(hp.max)) : t("Waiting");
               const readinessPending = pendingControls.has(`combatant:${combatant.id}:readiness`);
               const defeatedPending = pendingControls.has(`combatant:${combatant.id}:defeated`);
               const resourcePending = pendingControls.has(`combatant:${combatant.id}:resource`);
               return (
-                <div className={`combatant-row ${isTurn ? "current" : ""} ${combatant.defeated ? "defeated" : ""}`} role="listitem" key={combatant.id}>
+                <div className={`combatant-row ${isTurn ? "current" : ""} ${combatant.defeated ? "defeated" : ""}`} role="listitem" aria-current={isTurn ? "step" : undefined} key={combatant.id}>
                   <div className="combatant-row-main">
                     <span className="combatant-order" aria-hidden="true">{isTurn ? <ChevronRight size={14} /> : formatNumber(index + 1)}</span>
                     <button className="combatant-focus" type="button" title={t("Select this token on the board")} onClick={() => props.onFocusCombatant(combatant)}>
@@ -324,6 +316,15 @@ export function CombatPanel(props: RewardControls & { campaignId: string; curren
               </button>
             </div>
           )}
+          <CombatRosterControls
+            combat={props.combat}
+            tokens={rosterCandidates}
+            canManage={props.canManageRoster}
+            disabledReason={props.rosterDisabledReason}
+            onAdd={props.onAddCombatant}
+          />
+          {props.onPilot && props.canManageEffects && props.dndSeat && <MonsterPilotChoice value={props.combat.monsterPilot?.style} disabled={pendingControls.has("pilot")}
+            onChange={(style) => runPendingControl("pilot", "Change who plays the monsters", () => props.onPilot!(props.combat!, Boolean(style), style))} />}
           {props.canAwardRewards && (
             <div className="combat-reward-controls" aria-label={t("Combat rewards")}>
               <EncounterRewards key={props.combat.id} combat={props.combat} controls={props} />
@@ -354,7 +355,7 @@ export function CombatPanel(props: RewardControls & { campaignId: string; curren
                   {reward.loot.length > 0 && <p>{reward.loot.join(", ")}</p>}
                   {reward.note && <p>{reward.note}</p>}
                   <div className="admin-meta">
-                    <span>{formatNumber(reward.recipientActorIds.length)} recipient{reward.recipientActorIds.length === 1 ? "" : "s"}</span>
+                    <span>{t(reward.recipientActorIds.length === 1 ? "{0} recipient" : "{0} recipients", formatNumber(reward.recipientActorIds.length))}</span>
                     <span>{formatDateTime(reward.createdAt)}</span>
                     {(reward.unallocatedXp > 0 || reward.unallocatedGp > 0) && <span>{combatRewardRemainderLabel(reward)}</span>}
                   </div>

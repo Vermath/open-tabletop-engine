@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import { Check, ChevronRight, Lightbulb, TriangleAlert } from "lucide-react";
 import { adminReason, type AdminReason } from "./admin-reasons.js";
 
@@ -67,9 +68,17 @@ export function AdminHealth({ checks, onOpen }: { checks: readonly AdminCheck[];
 
 export function AdminAreaTabs({ area, checks, onSelect }: { area: AdminArea; checks: readonly AdminCheck[]; onSelect(area: AdminArea): void }) {
   const attention = new Set(adminFindings(checks).filter((item) => !item.optional).map((item) => item.area));
-  return <nav className="admin-areas" aria-label="Server areas">
+  return <nav className="admin-areas" aria-label={t("Server areas")}>
+    <label className="admin-area-picker">
+      {t("Server area")}
+      <select value={area} onChange={event => onSelect(event.target.value as AdminArea)}>
+        {adminAreas.map(({ id, label }) => <option key={id} value={id}>
+          {t(label)}{id !== "health" && attention.has(id) ? " · " + t("Needs attention") : ""}
+        </option>)}
+      </select>
+    </label>
     {adminAreas.map(({ id, label }) => <button key={id} type="button" aria-current={area === id ? "page" : undefined} onClick={() => onSelect(id)}>
-      {label}{id !== "health" && attention.has(id) && <i title="Needs attention"><span className="sr-only">, needs attention</span></i>}
+      {t(label)}{id !== "health" && attention.has(id) && <i title={t("Needs attention")}><span className="sr-only">{t(", needs attention")}</span></i>}
     </button>)}
   </nav>;
 }

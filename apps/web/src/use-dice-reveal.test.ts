@@ -25,10 +25,10 @@ vi.mock("react", async () => {
 });
 
 const playCue = vi.fn(), cast = vi.fn();
-function render(rolls: DiceRoll[]) {
+function render(rolls: DiceRoll[], latestOnly = false, reducedMotion = false) {
   hooks.index = 0;
   return useDiceReveal({
-    identity: "seat", rolls, ready: true, enabled: true, reducedMotion: false, canReadGmRolls: false,
+    identity: "seat", rolls, latestOnly, ready: true, enabled: true, reducedMotion, canReadGmRolls: false,
     isCurrent: () => true, playCue, setStatus: vi.fn(), setQuietStatus: vi.fn()
   });
 }
@@ -57,6 +57,43 @@ afterEach(() => {
   vi.clearAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();
+});
+
+it.each(["warming", "visible"] as const)("replaces the previous %s solo result on the next challenge", async phase => {
+  const first = whisper("gate");
+  const history = [first, whisper("sentry")];
+  render([first], true);
+  if (phase === "visible") {
+    await vi.advanceTimersByTimeAsync(0);
+    expect(render([first], true).activeDiceCasts.map(item => item.rollId)).toEqual(["gate"]);
+  }
+  render(history, true);
+  expect(render(history, true).activeDiceCasts).toEqual([]);
+  await vi.advanceTimersByTimeAsync(0);
+  const view = render(history, true);
+  expect(view.activeDiceCasts.map(item => item.rollId)).toEqual(["sentry"]);
+  expect([...view.concealedRollIds]).toEqual(["sentry"]);
+  await vi.runAllTimersAsync();
+  expect(playCue).toHaveBeenCalledTimes(1);
+});
+
+it("keeps a single reduced-motion result in the guide and ordinary static rolls on the board", () => {
+  const history = [whisper("gate")];
+  render(history, true, true);
+  expect(render(history, true, true).activeDiceCasts).toEqual([]);
+  const chat = [...history, whisper("chat")];
+  render(chat, false, true);
+  expect(render(chat, false, true).activeDiceCasts).toMatchObject([{ rollId: "chat", settleMs: 0 }]);
+  expect(playCue).toHaveBeenCalledTimes(2);
+});
+
+it("preserves overlapping dice for a shared table", async () => {
+  const history = [whisper("one"), whisper("two")];
+  render(history);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(render(history).activeDiceCasts.map(item => item.rollId)).toEqual(["one", "two"]);
+  await vi.runAllTimersAsync();
+  expect(playCue).toHaveBeenCalledTimes(2);
 });
 
 it("cancels a revoked whisper during renderer warmup and preserves the other roll", async () => {

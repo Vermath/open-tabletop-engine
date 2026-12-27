@@ -39,6 +39,7 @@ function schedule(queue: (() => void)[], effect: () => void, deps?: unknown[]) {
 
 import { ChatRail, type ChatRailProps } from "./chat-rail.js";
 import { interfaceMotionReduced } from "./interface-presence.js";
+import { shortLandscape } from "./use-media.js";
 
 vi.mock("./interface-presence.js", async () => ({
   ...await vi.importActual<typeof import("./interface-presence.js")>("./interface-presence.js"),
@@ -73,7 +74,7 @@ function harness(initialMessages = messages(0)) {
     diceFormula: "1d20", setDiceFormula: noop, diceVisibility: "public", setDiceVisibility: noop,
     savedDiceFormulas: [], onRollDice: asyncNoop, onSaveDiceFormula: asyncNoop,
     onSubmitCommand: asyncNoop, onClearReply: noop, onReplyToMessage: noop, onEditMessage: asyncNoop,
-    onDeleteMessage: asyncNoop, onModerateMessage: asyncNoop, canModerate: false, canRollDice: true,
+    onDeleteMessage: asyncNoop, onModerateMessage: asyncNoop, canModerate: false, canRollDice: true, canWrite: true,
     dice3dEnabled: false, onToggleDice3d: noop, notificationPreference: "all", connectionState: "connected"
   };
   const stream = { clientHeight: 400, scrollHeight: 4000, scrollTop: 3600, scrollTo: vi.fn() };
@@ -113,18 +114,83 @@ function harness(initialMessages = messages(0)) {
   };
   render();
   stream.scrollTo.mockClear();
-  return { render, readOlder, unread, jumpToLatest, stream };
+  return { render, readOlder, unread, jumpToLatest, stream, props };
 }
 
 beforeEach(() => { hooks.values = []; hooks.cursor = 0; hooks.effects = []; hooks.changed = false; });
 
 describe("chat scrolling across message window updates", () => {
+  it("uses the composer ID for the empty-state shortcut, independently of the translated label", () => {
+    const chat = harness([]);
+    const elements = nodes(chat.render());
+    const action = elements.find(node => node.props.text === "No messages yet.")?.props.action as { run(): void };
+    const input = elements.find(node => node.props.inputId)?.props.inputId;
+    const focus = vi.fn();
+    vi.stubGlobal("document", { getElementById: (id: string) => id && id === input ? { focus } : null });
+    try {
+      action.run();
+      expect(focus).toHaveBeenCalledOnce();
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it("follows the appended tail before paint when a full 200-message window shifts without growing", () => {
     const chat = harness();
     chat.render(messages(1), () => expect(chat.stream.scrollTo).toHaveBeenCalledWith({ top: 4000 }));
     expect(chat.stream.scrollTo).toHaveBeenCalledOnce();
     expect(chat.stream.scrollTo).toHaveBeenCalledWith({ top: 4000 });
     expect(chat.unread()).toBe("");
+  });
+
+  it("waits for a visible inspector before following messages received while hidden", () => {
+    const chat = harness();
+    chat.props.visible = false;
+    chat.render(messages(1));
+    expect(chat.stream.scrollTo).not.toHaveBeenCalled();
+    chat.props.visible = true;
+    chat.render(undefined, () => expect(chat.stream.scrollTo).toHaveBeenCalledWith({ top: 4000 }));
+    expect(chat.unread()).toBe("");
+  });
+
+  it("preserves a history reader's position and unread count across a hidden inspector", () => {
+    const chat = harness();
+    chat.readOlder();
+    chat.props.visible = false;
+    chat.render(messages(1));
+    chat.props.visible = true;
+    chat.render();
+    expect(chat.stream.scrollTo).not.toHaveBeenCalled();
+    expect(chat.stream.scrollTop).toBe(100);
+    expect(chat.unread()).toBe("1 new message - jump to latest");
+  });
+
+  it("returns to the latest roll on repeated explicit requests without resetting the reader on other renders", () => {
+    let frame: FrameRequestCallback | undefined;
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => { frame = callback; return 1; });
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === shortLandscape, addEventListener() {} }));
+    try {
+      const chat = harness();
+      chat.props.localDemo = true;
+      const latest = { focus: vi.fn(), scrollIntoView: vi.fn() };
+      Object.assign(chat.stream, { closest: () => null, querySelectorAll: () => [{}, latest] });
+      const button = (label: string) => nodes(chat.render()).find(node => node.type === "button" && text(node as ReactNode) === label);
+      for (const offset of [1, 2]) {
+        (button("Show dice")!.props.onClick as () => void)();
+        chat.readOlder();
+        chat.render(messages(offset));
+        expect(button("Hide dice")).toBeDefined();
+        expect(chat.unread()).toBe("1 new message - jump to latest");
+        const done = vi.fn();
+        chat.props.destination = { kind: "latestRoll", done };
+        chat.render();
+        expect(button("Show dice")).toBeDefined();
+        expect(chat.unread()).toBe("");
+        frame!(0);
+        expect(latest.scrollIntoView).toHaveBeenCalledTimes(offset);
+        expect(done).toHaveBeenCalledWith(true);
+        delete chat.props.destination;
+        chat.render();
+      }
+    } finally { vi.unstubAllGlobals(); }
   });
 
   it("keeps the reader in older chat and counts each append in successive fixed-size windows", () => {

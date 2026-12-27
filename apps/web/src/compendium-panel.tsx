@@ -1,4 +1,6 @@
-import { ChevronLeft, RefreshCw, Search, X } from "lucide-react";
+import { LibraryHeader } from "./library-header.js";
+import { EmptyState } from "./workspace-states.js";
+import { ChevronLeft, RefreshCw, Search } from "lucide-react";
 import { COMPENDIUM_CATALOG_WINDOW_SIZE, compendiumCatalogWindow } from "./compendium-catalog-window.js";
 import {
   compendiumEntryLine, compendiumFacets, compendiumShelf, compendiumShelfLabel, compendiumShelves, findCompendiumEntries, type StatBlocks,
@@ -335,21 +337,16 @@ export function CompendiumPanel({
 
   return (
     <div className="compendium-frame"><section className="standalone-compendium" aria-labelledby={`${searchId}-heading`} data-open={openEntry ? "true" : undefined}>
-      <header className="compendium-head">
-        <h3 id={`${searchId}-heading`}>{t("Compendium")}</h3>
-        <div className="compendium-search">
-          <Search size={18} aria-hidden="true" />
-          <input type="search" aria-label={t("Search")} value={search} placeholder={systemId === "dnd-5e-srd" ? t("Search monsters, spells and items") : t("Search the compendium")}
-            onChange={(event) => { const value = event.target.value; narrow(() => setSearch(value)); }} />
-          {search && <button type="button" className="icon-button" aria-label={t("Clear search")} onClick={() => narrow(() => setSearch(""))}><X size={16} aria-hidden="true" /></button>}
-        </div>
+      <LibraryHeader className="compendium-head" titleId={searchId + "-heading"} title={t("Compendium")}
+        searchType="search" searchLabel={t("Search")} query={search} onQuery={value => narrow(() => setSearch(value))}
+        placeholder={systemId === "dnd-5e-srd" ? t("Search monsters, spells and items") : t("Search the compendium")}>
         {systems.length > 1 && <select aria-label={t("System")} value={systemId} disabled={Boolean(pendingEntryId)}
           onChange={(event) => { const next = event.target.value; narrow(() => { setSystemId(next); setActorId(""); setShelf(""); setChosen({}); }); }}>
           {systems.map((system) => <option key={system.id} value={system.id}>{system.name}</option>)}
         </select>}
-        {onAddRulebook && <button className="ghost-button small" type="button" onClick={onAddRulebook}>{t("Add a rulebook")}</button>}
+        {onAddRulebook && <button className="primary-button" type="button" onClick={onAddRulebook}>{t("Add a rulebook")}</button>}
         <button className="icon-button" type="button" aria-label={t("Refresh")} title={t("Refresh")} disabled={loadState === "loading"} onClick={() => setReloadVersion((version) => version + 1)}><RefreshCw size={16} aria-hidden="true" /></button>
-      </header>
+      </LibraryHeader>
       <div className="compendium-shelves" role="group" aria-label={t("Browse by kind")}>
         {["", ...shelves.map((item) => item.shelf)].map((item) => (
           <button type="button" key={item} aria-pressed={shelf === item} onClick={() => narrow(() => { setShelf(item); setChosen({}); setByRank(false); })}>
@@ -377,10 +374,8 @@ export function CompendiumPanel({
       {catalog && <div className="compendium-pages">
         <div className="compendium-results">
           <p className="compendium-count" role="status">{results.length === 1 ? t("1 result") : t("{0} results", String(results.length))}</p>
-          {results.length === 0 && <div className="empty-state compact">
-            <p>{t("Nothing matches that.")}</p>
-            <button type="button" className="ghost-button" onClick={() => narrow(() => { setSearch(""); setShelf(""); setChosen({}); })}>{t("Clear search and filters")}</button>
-          </div>}
+          {results.length === 0 && <EmptyState icon={<Search size={22} />} text={t("Nothing matches that.")}
+            action={{ label: t("Clear search and filters"), run: () => narrow(() => { setSearch(""); setShelf(""); setChosen({}); }) }} />}
           <ul className="compendium-rows" ref={listRef} aria-label={t("Compendium results")} onKeyDown={moveThroughList} data-catalog-window-size={COMPENDIUM_CATALOG_WINDOW_SIZE}>
             {visible.items.map((item) => <li key={item.id} className="compendium-row" data-current={item.id === entry?.id || undefined}>
               <button type="button" className="compendium-row-open" data-entry={item.id} aria-current={item.id === openEntryId || undefined}

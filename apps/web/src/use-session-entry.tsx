@@ -1,4 +1,4 @@
-import { Check, ChevronLeft, ChevronRight, KeyRound, LockKeyhole, Mail, Map as MapIcon, Send, Shield, UserPlus, Users } from "lucide-react";
+import { ArrowRight, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, Eye, EyeOff, Globe2, KeyRound, LayoutGrid, LockKeyhole, Send, Shield, UserPlus, Users } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { acceptInviteSession, ApiError, bootstrapOwnerSession, confirmPasswordResetSession, consumeSsoRedirect, getSessionToken, loadBootstrapStatus, loadOidcConfig, loginSession, loginPasswordSession, registerSession, requestPasswordReset, startOidcLogin } from "./api.js";
 import { seededDemoLoginErrorMessage, seededDemoUnavailableMessage } from "./seeded-demo-access.js";
@@ -13,12 +13,37 @@ import { useAppendMutations } from "./use-append-mutations.js";
 import { defaultCampaignSetupDraft } from "./campaign-setup-state.js";
 import { t } from "./i18n.js";
 import { LanguagePicker } from "./language-picker.js";
+import { Wordmark } from "./wordmark.js";
 import { DeferredPanelErrorBoundary } from "./deferred-panel-boundary.js";
 import type { FirstOwner } from "./first-run-wizard.js";
 import { WorkspaceLoading } from "./workspace-states.js";
 
 const FirstRunWizard = lazy(() => import("./first-run-wizard.js"));
 const inviteAttemptScope = "campaign-invite:accept";
+
+function EntryHeader() {
+  return <header className="entry-header">
+    <Wordmark />
+    <div className="entry-language">
+      <Globe2 size={17} aria-hidden="true" />
+      <LanguagePicker />
+      <ChevronDown size={15} aria-hidden="true" />
+    </div>
+  </header>;
+}
+
+function LoginPassword(props: { value: string; disabled: boolean; onChange(value: string): void }) {
+  const [visible, setVisible] = useState(false);
+  return <div className="entry-secret">
+    <input id="login-password" aria-label={t("Login password")} disabled={props.disabled}
+      type={visible ? "text" : "password"} autoComplete="current-password" required
+      value={props.value} onChange={event => props.onChange(event.target.value)} />
+    <button type="button" aria-label={visible ? t("Hide password") : t("Show password")}
+      disabled={props.disabled} onClick={() => setVisible(!visible)}>
+      {visible ? <EyeOff size={18} /> : <Eye size={18} />}
+    </button>
+  </div>;
+}
 
 export function apiOfflineStatus(detail?: unknown): string {
   if (import.meta.env.PROD) {
@@ -63,6 +88,8 @@ export function useSessionEntry() {
   const [hostSetup, setHostSetup] = useState<HostSetup>();
   const entryTitle = useRef<HTMLHeadingElement>(null);
   const focusEntry = useRef(false);
+  const forgotButton = useRef<HTMLButtonElement>(null);
+  const returnToForgot = useRef(false);
   const [joinEmail, setJoinEmail] = useState("");
   const [joinName, setJoinName] = useState("");
   const [joinPassword, setJoinPassword] = useState("");
@@ -155,7 +182,10 @@ export function useSessionEntry() {
   useEffect(() => () => { inviteAcceptAbortRef.current?.abort(); }, []);
 
   useLayoutEffect(() => {
-    if (focusEntry.current && entryTitle.current) {
+    if (returnToForgot.current && forgotButton.current) {
+      returnToForgot.current = false;
+      forgotButton.current.focus();
+    } else if (focusEntry.current && entryTitle.current) {
       focusEntry.current = false;
       entryTitle.current.focus();
     }
@@ -418,7 +448,7 @@ export function useSessionEntry() {
   }
 
   function chooseEntry(mode: "login" | "register" | "join", setup?: HostSetup) {
-    focusEntry.current = (mode === "join") !== joinFormOpen || setup !== hostSetup;
+    focusEntry.current = true;
     cancelAccountAttempt();
     abortInviteAttempt();
     clearInviteSecrets();
@@ -514,41 +544,45 @@ export function useSessionEntry() {
         void startDemoSession(seat).catch(error => setAuthStatus(seededDemoLoginErrorMessage(error)));
       }
       return <main className="auth-shell entry-shell">
-        <VaultInvitation onPlay={() => startLocalDemo("vault")} />
-        <section className="reset-panel auth-panel" aria-labelledby="sample-title">
-          <div className="reset-heading">
-            <div className="reset-mark" aria-hidden="true"><Users size={22} /></div>
-            <div>
-              <div className="eyebrow">{t("Shared demo")}</div>
-              <h1 id="sample-title">{t("Choose a seat")}</h1>
+        <EntryHeader />
+        <div className="entry-split">
+          <VaultInvitation onPlay={() => startLocalDemo("vault")} />
+          <section className="reset-panel auth-panel" aria-labelledby="sample-title">
+            <div className="reset-heading">
+              <div className="reset-mark" aria-hidden="true"><Users size={22} /></div>
+              <div>
+                <div className="eyebrow">{t("Shared demo")}</div>
+                <h1 id="sample-title">{t("Choose a seat")}</h1>
+              </div>
             </div>
-          </div>
-          <div className="account-summary">
-            <strong>{t("Explore the Ember Vault together.")}</strong>
-            <span>{t("Run the encounter as the GM or play as Valen. Open another browser profile to see both sides at once.")}</span>
-          </div>
-          <button type="button" className="primary-button wide" disabled={busy} onClick={() => enter("gm")}>
-            {t("Run as GM")} <ChevronRight size={17} aria-hidden="true" />
-          </button>
-          <button type="button" className="ghost-button wide" disabled={busy} onClick={() => enter("player")}>
-            {t("Join as player")}
-          </button>
-          <div className="account-summary">
-            <span>{t("Use fictional details. This game resets when the server restarts. Export your personal notes before then to keep them.")}</span>
-          </div>
-          {authStatus && <div className="status reset-status" role="status">{authStatus}</div>}
-        </section>
+            <div className="account-summary">
+              <strong>{t("Explore the Ember Vault together.")}</strong>
+              <span>{t("Run the encounter as the GM or play as Valen. Open another browser profile to see both sides at once.")}</span>
+            </div>
+            <button type="button" className="primary-button wide" disabled={busy} onClick={() => enter("gm")}>
+              {t("Run as GM")} <ChevronRight size={17} aria-hidden="true" />
+            </button>
+            <button type="button" className="ghost-button wide" disabled={busy} onClick={() => enter("player")}>
+              {t("Join as player")}
+            </button>
+            <div className="account-summary">
+              <span>{t("Use fictional details. This game resets when the server restarts. Export your personal notes before then to keep them.")}</span>
+            </div>
+            {authStatus && <div className="status reset-status" role="status">{authStatus}</div>}
+          </section>
+        </div>
       </main>;
     }
     if (resetMode) {
       return (
-        <main className="auth-shell">
+        <main key="reset" className="auth-shell">
+          <EntryHeader />
           <section className="reset-panel" aria-labelledby="reset-title">
             <div className="reset-heading">
               <div className="reset-mark" aria-hidden="true"><LockKeyhole size={22} /></div>
               <div>
                 <div className="eyebrow">{t("Account")}</div>
-                <h1 id="reset-title">{t("Reset Password")}</h1>
+                <h1 id="reset-title" ref={entryTitle} tabIndex={-1}>{t("Reset Password")}</h1>
               </div>
             </div>
             <form
@@ -595,6 +629,7 @@ export function useSessionEntry() {
               type="button"
               onClick={() => {
                 cancelAccountAttempt();
+                returnToForgot.current = authRequired;
                 leaveReset();
               }}
             >
@@ -612,177 +647,168 @@ export function useSessionEntry() {
     );
 
     if (authRequired || resumeLaunch) {
+      const welcome = !hostSetup && !joinFormOpen;
+      const login = authMode === "login" || !publicRegistration;
       const heading = joinFormOpen ? t("Accept Invite")
         : hostSetup === "ember-vault" ? t("Run The Ember Vault with friends")
         : hostSetup ? t("Start a campaign")
-        : authMode === "login" || !publicRegistration ? t("Sign In") : t("Register");
+        : login ? t("Sign In") : t("Register");
+      const recovery = <button ref={forgotButton} className="entry-link" type="button" onClick={() => {
+        cancelAccountAttempt();
+        setLoginPassword("");
+        setLoginMfaCode("");
+        setRegisterPassword("");
+        focusEntry.current = true;
+        setResetMode(true);
+        setResetStatus(t("Ready"));
+      }}>{t("Forgot password?")}</button>;
       return (
-        <main className={hostSetup ? "auth-shell" : "auth-shell entry-shell"}>
-          {!hostSetup && <VaultInvitation onPlay={joinFormOpen ? undefined : () => startLocalDemo("vault")} />}
-          <section className="reset-panel auth-panel" aria-labelledby="auth-title">
-            <div className="reset-heading">
-              <div className="reset-mark" aria-hidden="true"><KeyRound size={22} /></div>
-              <div>
-                <div className="eyebrow">{t("Account")}</div>
+        <main key={welcome ? "welcome" : joinFormOpen ? "join" : "host"} className={welcome ? "auth-shell entry-shell" : "auth-shell"}>
+          <EntryHeader />
+          <div className="entry-split">
+            {welcome && <VaultInvitation onPlay={() => startLocalDemo("vault")} />}
+            <section className="reset-panel auth-panel" aria-labelledby="auth-title">
+              <div className="entry-heading">
+                {joinFormOpen && <div className="eyebrow">{t("Join your party.")}</div>}
                 <h1 id="auth-title" ref={entryTitle} tabIndex={-1}>{heading}</h1>
+                {!joinFormOpen && publicRegistration && (
+                  <div className="entry-switch" role="group" aria-label={t("Account mode")}>
+                    {login && <span>{t("New here?")}</span>}
+                    <button className="entry-link" type="button" onClick={() => chooseEntry(login ? "register" : "login", hostSetup)}>
+                      {login ? <UserPlus size={16} aria-hidden="true" /> : <KeyRound size={16} aria-hidden="true" />}
+                      {login ? t("New account") : t("Existing account")}
+                    </button>
+                  </div>
+                )}
               </div>
-            </div>
-            {!joinFormOpen && !hostSetup && (
-              <div className="entry-paths">
-                <button className="ghost-button" type="button" onClick={() => chooseEntry("join")}>
-                  <Users size={16} aria-hidden="true" /> {t("Join a game")}
+              {hostSetup && canHost && (
+                <div className="account-summary" role="status">
+                  <span>{publicRegistration ? t("Sign in or create an account to open campaign setup.") : t("Sign in as a host to open campaign setup.")}</span>
+                  {hostSetup === "ember-vault" && <span>{t("Your group starts fresh. Solo rolls and changes stay local.")}</span>}
+                  <button className="ghost-button" type="button" onClick={() => chooseEntry("login")}>
+                    <ChevronLeft size={16} aria-hidden="true" /> {t("Cancel setup")}
+                  </button>
+                </div>
+              )}
+              {joinFormOpen && (
+                <form
+                  className="reset-form invite-accept-form"
+                  aria-busy={isAcceptingInvite}
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    acceptInvite().catch((error) => setAuthStatus(error instanceof Error ? error.message : String(error)));
+                  }}
+                >
+                  {renderInviteFields()}
+                  <button className="primary-button wide" type="submit" disabled={cannotJoin}>
+                    <UserPlus size={16} /> {isAcceptingInvite ? t("Accepting Invite...") : t("Accept Invite")}
+                  </button>
+                  {resumeLaunch ? (
+                    <button className="ghost-button wide" type="button" disabled={isAcceptingInvite} onClick={() => {
+                      cancelInviteAcceptance();
+                      setLaunch(resumeLaunch);
+                    }}>
+                      <ChevronLeft size={16} /> {t("Return to my table")}
+                    </button>
+                  ) : (
+                    <button className="ghost-button wide" type="button" onClick={() => chooseEntry("login")}>
+                      <ChevronLeft size={16} /> {t("Use sign in instead")}
+                    </button>
+                  )}
+                </form>
+              )}
+              {!joinFormOpen && (
+                <>
+                  {login ? (
+                    <form
+                      className="reset-form"
+                      aria-busy={accountBusy}
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        void submitAccount("login");
+                      }}
+                    >
+                      <label>
+                        <span>{t("Email")}</span>
+                        <input aria-label={t("Login email")} disabled={accountBusy} type="email" autoComplete="email" required value={loginEmail} placeholder={t("player@example.com")} onChange={(event) => {
+                          setLoginEmail(event.target.value);
+                          setLoginMfaCode("");
+                          if (/mfa/i.test(authStatus)) setAuthStatus("");
+                        }} />
+                      </label>
+                      <div className="entry-password">
+                        <label htmlFor="login-password">{t("Password")}</label>
+                        <LoginPassword value={loginPassword} disabled={accountBusy} onChange={setLoginPassword} />
+                        <div role="group" aria-label={t("Account help")}>
+                          {recovery}
+                        </div>
+                      </div>
+                      {(Boolean(loginMfaCode) || /mfa/i.test(authStatus)) && (
+                        <label>
+                          <span>{t("MFA or Recovery Code")}</span>
+                          <input aria-label={t("Login MFA code or recovery code")} disabled={accountBusy} autoComplete="one-time-code" value={loginMfaCode} placeholder={t("6-digit code or recovery code")} onChange={(event) => setLoginMfaCode(event.target.value)} />
+                        </label>
+                      )}
+                      <button className="primary-button wide" type="submit" disabled={accountBusy || !loginEmail.trim() || !loginPassword}>
+                        {t("Login")} <ArrowRight size={17} aria-hidden="true" />
+                      </button>
+                    </form>
+                  ) : (
+                    <form
+                      className="reset-form"
+                      aria-busy={accountBusy}
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        void submitAccount("register");
+                      }}
+                    >
+                      <label>
+                        <span>{t("Email")}</span>
+                        <input aria-label={t("Register email")} disabled={accountBusy} type="email" autoComplete="email" required value={registerEmail} placeholder={t("player@example.com")} onChange={(event) => setRegisterEmail(event.target.value)} />
+                      </label>
+                      <label>
+                        <span>{t("Name")}</span>
+                        <input aria-label={t("Register display name")} disabled={accountBusy} autoComplete="name" required value={registerName} placeholder={t("Display name")} onChange={(event) => setRegisterName(event.target.value)} />
+                      </label>
+                      <label>
+                        <span>{t("Password")}</span>
+                        <small id="register-password-hint">{t("Use at least 8 characters.")}</small>
+                        <input aria-label={t("Register password")} disabled={accountBusy} aria-describedby="register-password-hint" type="password" autoComplete="new-password" minLength={8} required value={registerPassword} onChange={(event) => setRegisterPassword(event.target.value)} />
+                      </label>
+                      <button className="primary-button wide" type="submit" disabled={accountBusy || !registerEmail.trim() || !registerName.trim() || registerPassword.length < 8}>
+                        <UserPlus size={16} /> {t("Register")}
+                      </button>
+                    </form>
+                  )}
+                  {!login && recovery}
+                  {ssoEnabled && (
+                    <button className="ghost-button wide" type="button" onClick={() => startSso().catch((error) => setAuthStatus(error instanceof Error ? error.message : String(error)))}>
+                      <Shield size={16} /> {t("SSO")}
+                    </button>
+                  )}
+                </>
+              )}
+              {authStatus && <div className="status reset-status" role="status">{authStatus}</div>}
+              {welcome && <nav className="entry-paths" aria-label={t("Explore without setup")}>
+                <button type="button" onClick={() => chooseEntry("join")}>
+                  <Users size={19} aria-hidden="true" /> {t("Join a game")} <ChevronRight size={16} aria-hidden="true" />
                 </button>
                 {canHost && (
-                  <button className="ghost-button" type="button" onClick={() => chooseEntry("login", "campaign")}>
-                    <MapIcon size={16} aria-hidden="true" /> {t("Start a campaign")}
+                  <button type="button" onClick={() => chooseEntry("login", "campaign")}>
+                    <BookOpen size={19} aria-hidden="true" /> {t("Start a campaign")} <ChevronRight size={16} aria-hidden="true" />
                   </button>
                 )}
-              </div>
-            )}
-            {hostSetup && canHost && (
-              <div className="account-summary" role="status">
-                <span>{publicRegistration ? t("Sign in or create an account to open campaign setup.") : t("Sign in as a host to open campaign setup.")}</span>
-                {hostSetup === "ember-vault" && <span>{t("Your group starts fresh. Solo rolls and changes stay local.")}</span>}
-                <button className="ghost-button" type="button" onClick={() => chooseEntry("login")}>
-                  <ChevronLeft size={16} aria-hidden="true" /> {t("Cancel setup")}
+                <button type="button" onClick={() => startLocalDemo("blank")}>
+                  <LayoutGrid size={19} aria-hidden="true" /> {t("Try Blank Canvas")} <ChevronRight size={16} aria-hidden="true" />
                 </button>
-              </div>
-            )}
-            {joinFormOpen && (
-              <form
-                className="reset-form invite-accept-form"
-                aria-busy={isAcceptingInvite}
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  acceptInvite().catch((error) => setAuthStatus(error instanceof Error ? error.message : String(error)));
-                }}
-              >
-                {renderInviteFields()}
-                <button className="primary-button wide" type="submit" disabled={cannotJoin}>
-                  <UserPlus size={16} /> {isAcceptingInvite ? t("Accepting Invite...") : t("Accept Invite")}
-                </button>
-                {resumeLaunch ? (
-                  <button className="ghost-button wide" type="button" disabled={isAcceptingInvite} onClick={() => {
-                    cancelInviteAcceptance();
-                    setLaunch(resumeLaunch);
-                  }}>
-                    <ChevronLeft size={16} /> {t("Return to my table")}
-                  </button>
-                ) : (
-                  <button className="ghost-button wide" type="button" onClick={() => chooseEntry("login")}>
-                    <ChevronLeft size={16} /> {t("Use sign in instead")}
-                  </button>
-                )}
-              </form>
-            )}
-            {!joinFormOpen && (
-              <>
-            {publicRegistration && (
-              <div className="auth-mode-tabs" role="group" aria-label={t("Account mode")}>
-                <button className={authMode === "login" ? "tab active" : "tab"} type="button" aria-pressed={authMode === "login"} onClick={() => { if (authMode !== "login") chooseEntry("login", hostSetup); }}>
-                  {t("Existing account")}
-                </button>
-                <button className={authMode === "register" ? "tab active" : "tab"} type="button" aria-pressed={authMode === "register"} onClick={() => { if (authMode !== "register") chooseEntry("register", hostSetup); }}>
-                  {t("New account")}
-                </button>
-              </div>
-            )}
-            {authMode === "login" || !publicRegistration ? (
-              <form
-                className="reset-form"
-                aria-busy={accountBusy}
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  void submitAccount("login");
-                }}
-              >
-                <label>
-                  <span>{t("Email")}</span>
-                  <input aria-label={t("Login email")} disabled={accountBusy} type="email" autoComplete="email" required value={loginEmail} placeholder={t("player@example.com")} onChange={(event) => {
-                    setLoginEmail(event.target.value);
-                    setLoginMfaCode("");
-                    if (/mfa/i.test(authStatus)) setAuthStatus("");
-                  }} />
-                </label>
-                <label>
-                  <span>{t("Password")}</span>
-                  <input aria-label={t("Login password")} disabled={accountBusy} type="password" autoComplete="current-password" required value={loginPassword} onChange={(event) => setLoginPassword(event.target.value)} />
-                </label>
-                {(Boolean(loginMfaCode) || /mfa/i.test(authStatus)) && (
-                  <label>
-                    <span>{t("MFA or Recovery Code")}</span>
-                    <input aria-label={t("Login MFA code or recovery code")} disabled={accountBusy} autoComplete="one-time-code" value={loginMfaCode} placeholder={t("6-digit code or recovery code")} onChange={(event) => setLoginMfaCode(event.target.value)} />
-                  </label>
-                )}
-                <button className="primary-button wide" type="submit" disabled={accountBusy || !loginEmail.trim() || !loginPassword}>
-                  <KeyRound size={16} /> {t("Login")}
-                </button>
-              </form>
-            ) : (
-              <form
-                className="reset-form"
-                aria-busy={accountBusy}
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  void submitAccount("register");
-                }}
-              >
-                <label>
-                  <span>{t("Email")}</span>
-                  <input aria-label={t("Register email")} disabled={accountBusy} type="email" autoComplete="email" required value={registerEmail} placeholder={t("player@example.com")} onChange={(event) => setRegisterEmail(event.target.value)} />
-                </label>
-                <label>
-                  <span>{t("Name")}</span>
-                  <input aria-label={t("Register display name")} disabled={accountBusy} autoComplete="name" required value={registerName} placeholder={t("Display name")} onChange={(event) => setRegisterName(event.target.value)} />
-                </label>
-                <label>
-                  <span>{t("Password")}</span>
-                  <small id="register-password-hint">{t("Use at least 8 characters.")}</small>
-                  <input aria-label={t("Register password")} disabled={accountBusy} aria-describedby="register-password-hint" type="password" autoComplete="new-password" minLength={8} required value={registerPassword} onChange={(event) => setRegisterPassword(event.target.value)} />
-                </label>
-                <button className="primary-button wide" type="submit" disabled={accountBusy || !registerEmail.trim() || !registerName.trim() || registerPassword.length < 8}>
-                  <UserPlus size={16} /> {t("Register")}
-                </button>
-              </form>
-            )}
-            <LanguagePicker />
-            <div className="auth-actions">
-              {!hostSetup && <>
-                <div className="auth-actions-heading">{t("Explore without setup")}</div>
                 {import.meta.env.DEV && (
-                  <button className="ghost-button wide" type="button" hidden={authStatus === seededDemoUnavailableMessage} onClick={() => startDemoSession().catch((error) => setAuthStatus(seededDemoLoginErrorMessage(error)))}>
-                    <Users size={16} /> {t("Explore demo")}
+                  <button type="button" hidden={authStatus === seededDemoUnavailableMessage} onClick={() => startDemoSession().catch((error) => setAuthStatus(seededDemoLoginErrorMessage(error)))}>
+                    <Users size={19} aria-hidden="true" /> {t("Explore demo")} <ChevronRight size={16} aria-hidden="true" />
                   </button>
                 )}
-                <button className="ghost-button wide" type="button" onClick={() => startLocalDemo("blank")}>
-                  <MapIcon size={16} /> {t("Try Blank Canvas")}
-                </button>
-              </>}
-              <div className="auth-actions-heading">{t("Account help")}</div>
-              {ssoEnabled && (
-                <button className="ghost-button wide" type="button" onClick={() => startSso().catch((error) => setAuthStatus(error instanceof Error ? error.message : String(error)))}>
-                  <Shield size={16} /> {t("SSO")}
-                </button>
-              )}
-              <button
-                className="ghost-button wide"
-                type="button"
-                onClick={() => {
-                  cancelAccountAttempt();
-                  setLoginPassword("");
-                  setLoginMfaCode("");
-                  setRegisterPassword("");
-                  setResetMode(true);
-                  setResetStatus(t("Ready"));
-                }}
-              >
-                <Mail size={16} /> {t("Forgot password?")}
-              </button>
-            </div>
-              </>
-            )}
-            {authStatus && <div className="status reset-status" role="status">{authStatus}</div>}
-          </section>
+              </nav>}
+            </section>
+          </div>
         </main>
       );
     }

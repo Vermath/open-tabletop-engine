@@ -7,7 +7,7 @@ import { t } from "./i18n.js";
 export type PreviewPlayback = Pick<ListeningPreferences, "files" | "muted" | "masterVolume">;
 
 /** Private previews never start playback on the shared table. */
-export function ProposalAssetPreview(props: { asset: MapAsset; deferSound?: boolean; playback?: PreviewPlayback }) {
+export function ProposalAssetPreview(props: { asset: MapAsset; deferSound?: boolean; playback?: PreviewPlayback; onDuration?(seconds: number): void; caption?: string }) {
   const { asset, playback } = props;
   const notice = asset.mimeType !== "audio/wav" ? undefined
     : !playback?.files ? t("Enable audio files to listen on this device.")
@@ -15,12 +15,12 @@ export function ProposalAssetPreview(props: { asset: MapAsset; deferSound?: bool
   // Unmount the entire preview on revocation, including in-flight delivery requests.
   return <figure className="proposal-asset-preview">
     {notice ? <small role="status">{notice}</small>
-      : <AssetMedia key={asset.id} asset={asset} deferSound={props.deferSound} volume={playback?.masterVolume ?? 0} />}
-    <figcaption>{asset.name}</figcaption>
+      : <AssetMedia key={asset.id} asset={asset} deferSound={props.deferSound} volume={playback?.masterVolume ?? 0} onDuration={props.onDuration} />}
+    <figcaption>{props.caption ?? asset.name}</figcaption>
   </figure>;
 }
 
-function AssetMedia(props: { asset: MapAsset; deferSound?: boolean; volume: number }) {
+function AssetMedia(props: { asset: MapAsset; deferSound?: boolean; volume: number; onDuration?(seconds: number): void }) {
   const [deliveryUrl, setDeliveryUrl] = useState<string | undefined>(() => (props.asset.url.startsWith("/api/v1/assets/") ? undefined : assetBlobUrl(props.asset)));
   const [previewFailed, setPreviewFailed] = useState(false);
   const [refresh, setRefresh] = useState(0);
@@ -91,6 +91,10 @@ function AssetMedia(props: { asset: MapAsset; deferSound?: boolean; volume: numb
   const onError = () => { setPreviewFailed(true); setDeliveryUrl(undefined); };
   if (deliveryUrl && isSound) return (
     <audio ref={player} controls preload="metadata" aria-label={t("Preview {0}", props.asset.name)} src={deliveryUrl}
+      onLoadedMetadata={({ currentTarget }) => {
+        const seconds = Math.round(currentTarget.duration * 10) / 10;
+        if (Number.isFinite(seconds) && seconds > 0) props.onDuration?.(seconds);
+      }}
       onVolumeChange={({ currentTarget }) => {
         // WebKit can report the device's rounded value and emit another event on every assignment.
         if (currentTarget.volume - props.volume > 0.0001) currentTarget.volume = props.volume;

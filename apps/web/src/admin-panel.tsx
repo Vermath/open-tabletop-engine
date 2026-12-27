@@ -176,7 +176,7 @@ export function AdminPanel(props: { admin?: AdminSnapshot; campaigns: Campaign[]
 
   function openArea(next: AdminArea) {
     setArea(next);
-    panelRef.current?.closest(".manage-panel, .manage-workspace, main")?.scrollTo?.({ top: 0 });
+    panelRef.current?.closest(".manage-category-content, .manage-panel, .manage-workspace, main")?.scrollTo?.({ top: 0 });
   }
 
   async function submitOrganizationMember() {
