@@ -15,7 +15,7 @@ describe("personal map views", () => {
     expect(camera.read()).toEqual({ at: view.at, zoom: view.zoom });
     Object.assign(viewport, box(30, 60, 800, 400));
     expect(camera.show(view)).toBe(true);
-    expect(move).toHaveBeenCalledExactlyOnceWith(2.5, { clientX: 430, clientY: 260, u: 1 / 3, v: .25 });
+    expect(move).toHaveBeenCalledExactlyOnceWith(2.5, { center: true, u: 1 / 3, v: .25 });
     expect(camera.show({ ...view, at: { x: 1, y: 801 } })).toBe(false);
     Object.assign(viewport, box(0, 0, 0, 0));
     expect(camera.show(view)).toBe(false);

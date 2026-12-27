@@ -4,6 +4,7 @@ import { tableStorageKey } from "./table-path.js";
 
 type CameraScene = Pick<Scene, "id" | "width" | "height" | "backgroundAssetId">;
 export type MapView = Pick<MapSpotlight, "at" | "zoom">;
+export type CameraAnchor = Pick<ZoomAnchor, "u" | "v"> & { center: true };
 export interface Bookmark extends MapView { name: string }
 export const viewLimit = 6;
 export const viewNameLimit = 40;
@@ -39,32 +40,32 @@ export function cameraLink(apiBase: string, campaignId: string, userId: string) 
   };
 }
 
+export function viewportCenter(viewport: HTMLElement) {
+  const rect = viewport.getBoundingClientRect();
+  return { clientX: rect.left + viewport.clientWidth / 2, clientY: rect.top + viewport.clientHeight / 2 };
+}
+
 export function boardCamera(
   { id, width, height, backgroundAssetId }: CameraScene,
   viewport: HTMLElement,
   board: HTMLElement,
   zoom: () => number,
-  requestZoom: (level: number, anchor: ZoomAnchor) => void,
+  requestZoom: (level: number, anchor: CameraAnchor) => void,
 ): Camera {
   const scene = { id, width, height, backgroundAssetId };
-  function center() {
-    if (!viewport.clientWidth || !viewport.clientHeight) return;
-    const rect = viewport.getBoundingClientRect();
-    return { clientX: rect.left + viewport.clientWidth / 2, clientY: rect.top + viewport.clientHeight / 2 };
-  }
   return {
     scene,
     read(offset) {
-      const mid = center();
+      if (!viewport.clientWidth || !viewport.clientHeight) return;
+      const mid = viewportCenter(viewport);
       const rect = board.getBoundingClientRect();
-      if (!mid || !rect.width || !rect.height) return;
+      if (!rect.width || !rect.height) return;
       const { u, v } = zoomAnchorAt(rect, mid.clientX + (offset?.x ?? 0), mid.clientY + (offset?.y ?? 0));
       return { at: { x: u * width, y: v * height }, zoom: zoom() };
     },
     show({ at, zoom }) {
-      const mid = center();
-      if (!mid || !width || !height || !Number.isFinite(zoom) || !castFitsScene({ kind: "spotlight", sceneId: id, at, zoom }, scene)) return false;
-      requestZoom(zoom, { ...mid, u: at.x / width, v: at.y / height });
+      if (!viewport.clientWidth || !viewport.clientHeight || !width || !height || !Number.isFinite(zoom) || !castFitsScene({ kind: "spotlight", sceneId: id, at, zoom }, scene)) return false;
+      requestZoom(zoom, { center: true, u: at.x / width, v: at.y / height });
       return true;
     },
   };

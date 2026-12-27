@@ -40,6 +40,19 @@ test("a player resumes a private zoom and pan after a reload without changing th
   await expect(map).toBeVisible();
   await expect(percentage).toBeVisible();
   await expect.poll(() => centre(map)).toEqual({ x: expect.closeTo(expected.x, 2), y: expect.closeTo(expected.y, 2) });
+  // A late toolbar can move the viewport between the initial fit and the
+  // restored zoom. Reproduce the 13px shift without depending on load speed.
+  await page.addInitScript(() => {
+    document.addEventListener("DOMContentLoaded", () => {
+      const style = document.createElement("style");
+      style.textContent = '.scene-viewport:has(.scene-board[style*="--map-zoom: 1;"]) { top: -13px; }';
+      document.head.append(style);
+    }, { once: true });
+  });
+  await page.reload();
+  await expectEmberTable(page);
+  await expect(percentage).toBeVisible();
+  await expect.poll(() => centre(map)).toEqual({ x: expect.closeTo(expected.x, 2), y: expect.closeTo(expected.y, 2) });
   await percentage.click();
   await expect.poll(async () => (await read())[0]?.zoom).toBe(1);
   expect(changes).toEqual([]);
