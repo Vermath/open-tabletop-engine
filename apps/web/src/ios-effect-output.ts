@@ -9,7 +9,7 @@ export function iosEffectOutput(audio: AudioContext, route: (target: AudioNode) 
     const element = new Audio();
     stream = audio.createMediaStreamDestination();
     const sink = stream;
-    const track = sink.stream.getAudioTracks()[0];
+    const [track] = sink.stream.getAudioTracks();
     if (!track) throw new Error("No effects output");
     element.setAttribute("playsinline", "");
     element.srcObject = sink.stream;
@@ -39,7 +39,7 @@ export function iosEffectOutput(audio: AudioContext, route: (target: AudioNode) 
     element.onpause = () => { if (element.paused && playing) direct(); };
     element.onerror = track.onended = direct;
 
-    function start(gesture: boolean) {
+    const start = (gesture: boolean) => {
       if (closed || track.readyState === "ended" || (gesture && activated)) return;
       clearTimeout(timer);
       // Let other media reclaim the output between bursts of effects.
@@ -59,7 +59,7 @@ export function iosEffectOutput(audio: AudioContext, route: (target: AudioNode) 
       } catch {
         direct();
       }
-    }
+    };
 
     return {
       start,
