@@ -388,8 +388,18 @@ test("zoom and group selection keep the current turn and minimized banner usable
     const button = (name: string) => gm.getByRole("button", { name, exact: true });
     const strip = gm.getByRole("region", { name: "Turn order on the map" });
     await expect(strip).toBeVisible({ timeout: 20_000 });
-    await gm.locator(`.scene-board [data-token-id="${table.heroToken.id}"]`).click();
-    await gm.locator(`.scene-board [data-token-id="${table.ogreToken.id}"]`).click({ modifiers: ["Shift"] });
+    const expectTurnControls = async () => {
+      await expect.poll(() => strip.getByRole("list").evaluate(list => list.clientWidth)).toBeGreaterThanOrEqual(44);
+      await strip.getByRole("button", { name: /^Round / }).tap({ trial: true });
+      await strip.getByRole("button", { name: /^Rook,/ }).tap({ trial: true });
+      await button("Next turn").tap({ trial: true });
+      await button("Clear token selection").tap({ trial: true });
+      await gm.locator(".map-zoom-reset").tap({ trial: true });
+    };
+    const rook = gm.locator(`.scene-board [data-token-id="${table.heroToken.id}"]`);
+    const grub = gm.locator(`.scene-board [data-token-id="${table.ogreToken.id}"]`);
+    await rook.click();
+    await grub.click({ modifiers: ["Shift"] });
     await button("Zoom battle map in").tap();
     const hide = button("Hide inspector");
     if (await hide.isVisible()) await hide.tap();
@@ -399,12 +409,7 @@ test("zoom and group selection keep the current turn and minimized banner usable
       await gm.setViewportSize({ width, height });
       const show = button("Show scene");
       if (await show.isVisible()) await show.tap();
-      await expect.poll(() => strip.getByRole("list").evaluate(list => list.clientWidth)).toBeGreaterThanOrEqual(44);
-      await strip.getByRole("button", { name: /^Round / }).tap({ trial: true });
-      await strip.getByRole("button", { name: /^Rook,/ }).tap({ trial: true });
-      await button("Next turn").tap({ trial: true });
-      await button("Clear token selection").tap({ trial: true });
-      await gm.locator(".map-zoom-reset").tap({ trial: true });
+      await expectTurnControls();
       await button("Table tools").tap({ trial: true });
       await button("Show banner").tap({ trial: true });
     }
@@ -422,13 +427,54 @@ test("zoom and group selection keep the current turn and minimized banner usable
     await button("Show banner").tap();
     await button("Zoom battle map in").tap();
     await button("Prep").tap();
+    await expect(gm.locator(".workspace-prep")).toBeVisible();
+    await rook.click();
+    await grub.click({ modifiers: ["Shift"] });
+    await expect(gm.locator(".scene-board .token.selected")).toHaveCount(2);
     await gm.setViewportSize({ width: 320, height: 568 });
     await expect(strip.or(button("Show scene")).first()).toBeVisible();
     if (await button("Show scene").isVisible()) await button("Show scene").tap();
     await button("Next turn").tap({ trial: true });
     await gm.locator(".map-zoom-control[data-zoomed] .map-zoom-reset").tap({ trial: true });
-    await gm.setViewportSize({ width: 480, height: 320 });
+    // The turn portrait and Next must remain distinct tap targets even when
+    // zoom, group actions and the inspector share the same short pane.
+    for (const width of [901, 568, 480]) {
+      await gm.setViewportSize({ width, height: 320 });
+      await expectTurnControls();
+    }
     await gm.locator(".toolbar").getByRole("button", { name: "Ruler", exact: true }).tap({ trial: true });
+    await expect(strip).toBeVisible();
+    await expect(gm.locator("html")).toHaveAttribute("data-text-size", "largest");
+    await expect(gm.locator(".map-zoom-value")).toHaveText("125%");
+    await expect.poll(() => gm.locator(".scene-board").evaluate(board => {
+      const map = board.getBoundingClientRect();
+      const view = board.closest(".scene-viewport")!.getBoundingClientRect();
+      const labels = Array.from(board.querySelectorAll(".token.selected .token-nameplate"));
+      const obstacles = [...labels, ...document.querySelectorAll(
+        ".initiative-strip, .map-layer-dock, .toolbar, .scene-canvas-tools, .map-selection-status",
+      )];
+      return labels.filter(label => {
+        const box = label.getBoundingClientRect();
+        const style = getComputedStyle(label);
+        return box.width > 0 && box.height > 0 && style.visibility === "visible" && Number(style.opacity) > 0.9
+          && box.left >= Math.max(map.left, view.left) - 1 && box.right <= Math.min(map.right, view.right) + 1
+          && box.top >= Math.max(map.top, view.top) - 1 && box.bottom <= Math.min(map.bottom, view.bottom) + 1
+          && !obstacles.some(other => {
+            const rect = other.getBoundingClientRect();
+            return other !== label && Math.min(rect.right, box.right) - Math.max(rect.left, box.left) > 0.75
+              && Math.min(rect.bottom, box.bottom) - Math.max(rect.top, box.top) > 0.75;
+          });
+      }).map(label => label.textContent).sort();
+    })).toEqual(["Grub", "Rook"]);
+
+    // Removing the secondary piece keeps Grub active but must release Rook's group placement.
+    await rook.press("Shift+Enter");
+    await expect(rook).toHaveAttribute("aria-pressed", "false");
+    await expect(grub).toHaveAttribute("aria-pressed", "true");
+    await expect.poll(() => rook.locator(".token-nameplate").evaluate(label => {
+      const { style } = label as HTMLElement;
+      return [style.translate, style.getPropertyValue("--phone-name-width")];
+    })).toEqual(["", ""]);
     await gm.setViewportSize({ width: 820, height: 1180 });
     await gm.locator(".toolbar").getByRole("button", { name: "Select", exact: true }).tap({ trial: true });
     await gm.locator(".map-zoom-control[data-zoomed] .map-zoom-reset").tap();

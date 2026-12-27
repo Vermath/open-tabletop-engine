@@ -109,16 +109,18 @@
   .initiative-strip-order { gap: 2px; padding-inline: 1px; }
   .initiative-strip-round { font-size: var(--type-label); padding-inline: 5px; }
 }
-/* Fit, group selection and the floating banner can also squeeze a wider
-   phone. Use the space left for initiative, even in landscape. */
-@media (max-width: 900px) {
-  .table-area[data-icon-round] .initiative-strip-round > svg { display: block; }
-  .table-area[data-icon-round] .initiative-strip-round { justify-content: center; padding-inline: 4px; }
-  .table-area[data-icon-round] .initiative-strip-round > span {
-    position: absolute;
-    clip-path: inset(50%);
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-  }
+/* Use the room available to the turn order, including a narrow Prep pane. */
+.table-area[data-icon-round] .initiative-strip-round > svg { display: block; }
+.table-area[data-icon-round] .initiative-strip-round {
+  min-width: 44px;
+  min-height: 44px;
+  justify-content: center;
+  padding-inline: 4px;
+}
+.table-area[data-icon-round] .initiative-strip-round > span {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
 }

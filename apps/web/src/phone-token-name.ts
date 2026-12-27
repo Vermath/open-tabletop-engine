@@ -112,46 +112,71 @@ function watchActiveName(name: HTMLSpanElement, grouped: boolean) {
   const phone = matchMedia("(max-width: 640px) and (orientation: portrait), (max-width: 1040px) and (max-height: 520px) and (orientation: landscape)");
   const track = () => {
     if (!grouped && !phone.matches) return;
-    let offset = rest;
+    let offsets = new Map<HTMLElement, typeof rest>();
     let pending = 0;
     let controls: Element[] = [];
     let pieces: HTMLElement[] | undefined;
     let nearby: HTMLElement[] | undefined;
     const measure = () => {
       pending = 0;
-      const rect = name.getBoundingClientRect();
       const map = board.getBoundingClientRect();
       const view = viewport.getBoundingClientRect();
       const frame = {
         left: Math.max(map.left, view.left), top: Math.max(map.top, view.top),
         right: Math.min(map.right, view.right), bottom: Math.min(map.bottom, view.bottom),
       };
-      const obstacles = [...controls, ...token.querySelectorAll(badges)];
-      pieces ??= Array.from(board.querySelectorAll<HTMLElement>(":scope > .token:not(.layer-map)")).filter(node => node !== token);
-      nearby ??= neighbours(board, token, pieces);
-      // A grouped selection keeps neighbouring names visible. Keep the
-      // active name clear of those labels as well as the pieces themselves.
-      for (const piece of nearby) {
-        if (!piece.classList.contains("selected")) continue;
-        const label = piece.querySelector(".token-nameplate");
-        if (label) obstacles.push(label);
-      }
       const sx = scale(map.width, board.offsetWidth), sy = scale(map.height, board.offsetHeight);
-      // Remove the previous translation from the read so scrolling back
-      // restores the original anchor without a forced write before layout.
-      const anchor = { left: rect.left - offset.x * sx, top: rect.top - offset.y * sy, width: rect.width, height: rect.height };
-      const next = phoneNameOffset(anchor, token.getBoundingClientRect(), frame,
-        obstacles.map(node => node.getBoundingClientRect()), nearby.map(node => node.getBoundingClientRect()));
-      offset = { x: next.x / sx, y: next.y / sy };
       const maxWidth = Math.floor((frame.right - frame.left - 4) / sx);
       const width = maxWidth > 0 ? `${maxWidth}px` : "";
-      if (name.style.getPropertyValue("--phone-name-width") !== width) name.style.setProperty("--phone-name-width", width);
-      const translate = offset.x || offset.y ? `${offset.x}px ${offset.y}px` : "";
-      if (name.style.translate !== translate) name.style.translate = translate;
+      pieces ??= Array.from(board.querySelectorAll<HTMLElement>(":scope > .token:not(.layer-map)")).filter(node => node !== token);
+      nearby ??= neighbours(board, token, pieces);
+      const obstacles: Bounds[] = controls.map(node => node.getBoundingClientRect());
+      const boxes = nearby.map(node => node.getBoundingClientRect());
+      const group: [HTMLElement, Bounds][] = [];
+      const reserveBadges = (piece: HTMLElement) => {
+        for (const badge of piece.querySelectorAll(badges)) obstacles.push(badge.getBoundingClientRect());
+      };
+      reserveBadges(token);
+      if (grouped) nearby.forEach((node, index) => {
+        if (!node.classList.contains("selected")) return;
+        reserveBadges(node);
+        const label = node.querySelector<HTMLElement>(".token-nameplate");
+        if (label) group.push([label, boxes[index]!]);
+      });
+      const next = new Map<HTMLElement, typeof rest>();
+      // One observer handles the group. Give the active piece first choice,
+      // then reserve its label before placing neighbouring names.
+      const place = (label: HTMLElement, bounds: Bounds) => {
+        const rect = label.getBoundingClientRect();
+        const prior = offsets.get(label) ?? rest;
+        const left = rect.left - prior.x * sx, top = rect.top - prior.y * sy;
+        const shift = phoneNameOffset({ left, top, width: rect.width, height: rect.height }, bounds, frame, obstacles, boxes);
+        next.set(label, { x: shift.x / sx, y: shift.y / sy });
+        const x = left + shift.x, y = top + shift.y;
+        obstacles.push(bounds, { left: x, top: y, right: x + rect.width, bottom: y + rect.height });
+      };
+      place(name, token.getBoundingClientRect());
+      for (const [label, bounds] of group) place(label, bounds);
+
+      // Finish every layout read before updating any label. A deselected
+      // piece must lose its offset even when the active piece stays selected.
+      for (const label of offsets.keys()) if (!next.has(label)) release(label);
+      for (const [label, offset] of next) {
+        if (!offsets.has(label)) resize.observe(label);
+        if (label.style.getPropertyValue("--phone-name-width") !== width) label.style.setProperty("--phone-name-width", width);
+        const translate = offset.x || offset.y ? `${offset.x}px ${offset.y}px` : "";
+        if (label.style.translate !== translate) label.style.translate = translate;
+      }
+      offsets = next;
     };
     const schedule = () => { if (!pending) pending = requestAnimationFrame(measure); };
     const resize = new ResizeObserver(schedule);
-    for (const node of [board, viewport, name, token]) resize.observe(node);
+    const release = (label: HTMLElement) => {
+      resize.unobserve(label);
+      label.style.translate = "";
+      label.style.removeProperty("--phone-name-width");
+    };
+    for (const node of [board, viewport, token]) resize.observe(node);
     // The initiative strip, board actions and toolbar can mount after selection.
     const connect = () => {
       for (const control of controls) resize.unobserve(control);
@@ -185,8 +210,7 @@ function watchActiveName(name: HTMLSpanElement, grouped: boolean) {
       viewport.removeEventListener("scroll", schedule);
       board.removeEventListener("transitionend", schedule);
       cancelAnimationFrame(pending);
-      name.style.translate = "";
-      name.style.removeProperty("--phone-name-width");
+      for (const label of offsets.keys()) release(label);
     };
   };
   // Adjacent selected labels can overlap even on wide tables.

@@ -49,7 +49,9 @@ export function observeMapFrame(area: HTMLElement | null) {
     // Leave at least the round, current portrait and Next button. Keep
     // the rest of the order scrollable without clipping the active name.
     const beside = occupied && view.width - right - occupied >= orderWidth;
-    const orderRoom = view.width - (layers?.offsetWidth ?? 0) - (beside ? occupied : 0);
+    // Prep can reserve the centre of a short viewport for the scene.
+    const limit = low ? parseFloat(getComputedStyle(viewport).getPropertyValue("--order-limit")) : 0;
+    const orderRoom = Math.min(limit || Infinity, view.width - (layers?.offsetWidth ?? 0) - (beside ? occupied : 0));
     area.toggleAttribute("data-compact-order", orderRoom < 380);
     area.toggleAttribute("data-icon-round", orderRoom < 216);
     px("--map-banner-start", beside ? occupied : 0);

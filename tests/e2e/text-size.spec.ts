@@ -111,6 +111,36 @@ test("the mobile action switch fits both captions and leaves room for the map to
   }
 });
 
+test("both edges of the zoom percentage reset the map at largest text", async ({ openTextTable }) => {
+  const page = await openTextTable("gm", { width: 1440, height: 900 });
+  await page.keyboard.press("Control+k");
+  const search = page.getByRole("combobox", { name: "Command palette search" });
+  await search.fill("font size");
+  await search.press("Enter");
+  await textSize(page).selectOption("largest");
+  await closeAccount(page);
+  await expectScale(page, 1.3);
+  const reset = page.getByRole("button", { name: /^Reset battle map zoom from / });
+  const value = reset.locator(".map-zoom-value");
+  for (const edge of ["right", "left"] as const) {
+    await page.getByRole("button", { name: "Zoom battle map in", exact: true }).click();
+    await expect(value).toHaveText("125%");
+    // Measure the text itself, which can extend past the button into a zoom step.
+    const point = await value.evaluate(async (label, edge) => {
+      await document.fonts.ready;
+      const range = document.createRange();
+      range.selectNodeContents(label);
+      const box = range.getBoundingClientRect();
+      const x = edge === "right" ? box.right - 1 : box.left + 1;
+      const y = box.top + box.height / 2;
+      return { x, y, onReset: label.closest("button")!.contains(document.elementFromPoint(x, y)) };
+    }, edge);
+    expect(point.onReset, edge + " edge of 125%").toBe(true);
+    await page.mouse.click(point.x, point.y);
+    await expect(value).toHaveText("100%");
+  }
+});
+
 test("the selected map tool is visible in More and in forced colors", async ({ openTextTable }) => {
   const page = await openTextTable("gm", { width: 320, height: 844 });
   const more = page.locator(".toolbar .tool-more > summary");
