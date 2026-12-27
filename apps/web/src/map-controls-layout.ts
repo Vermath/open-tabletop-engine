@@ -31,7 +31,8 @@ export function observeMapFrame(area: HTMLElement | null) {
       layers.getBoundingClientRect().top < view.top + 55 ? layers.offsetWidth + 16 : 0;
     // If a second row would consume much of the scene, scroll the extra
     // banner commands and reserve space for three 44px turn controls.
-    const low = view.height < 300 && !!surface?.querySelector(":scope > .initiative-strip");
+    const turnOrder = surface?.querySelector(":scope > .initiative-strip");
+    const low = view.height < 300 && !!turnOrder;
     const orderWidth = low ? 148 : 184;
     const available = floating ? Math.max(0, Math.floor(view.right - floating.getBoundingClientRect().left - right)) : 0;
     const shared = available - orderWidth - 6;
@@ -49,11 +50,16 @@ export function observeMapFrame(area: HTMLElement | null) {
     // Leave at least the round, current portrait and Next button. Keep
     // the rest of the order scrollable without clipping the active name.
     const beside = occupied && view.width - right - occupied >= orderWidth;
-    // Prep can reserve the centre of a short viewport for the scene.
-    const limit = low ? parseFloat(getComputedStyle(viewport).getPropertyValue("--order-limit")) : 0;
-    const orderRoom = Math.min(limit || Infinity, view.width - (layers?.offsetWidth ?? 0) - (beside ? occupied : 0));
+    // Prep also reserves a gutter for the tool strip. Use the same
+    // bounds as the layout, including its cap on short boards.
+    const layout = turnOrder ? getComputedStyle(viewport) : undefined;
+    const limit = parseFloat(layout?.getPropertyValue("--order-limit") || "") || Infinity;
+    const gutter = parseFloat(layout?.getPropertyValue("--order-gap") || "") || 0;
+    const orderRoom = Math.min(limit, view.width - gutter - (layers?.offsetWidth ?? 0) - (beside ? occupied : 0));
     area.toggleAttribute("data-compact-order", orderRoom < 380);
-    area.toggleAttribute("data-icon-round", orderRoom < 216);
+    // The translated round label (including double digits) plus the
+    // portrait, advance button, gaps and focus padding need up to 248px.
+    area.toggleAttribute("data-icon-round", orderRoom < 248);
     px("--map-banner-start", beside ? occupied : 0);
     px("--map-banner-top", beside ? 0 : height);
     if (!toolbar) return;

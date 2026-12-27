@@ -19,7 +19,7 @@
 .combat-dock-note > svg { flex: none; color: var(--arcane); }
 .combat-dock-note > p { flex: 1 1 6rem; margin: 0; line-height: 1.35; overflow-wrap: anywhere; }
 .combat-dock-note > button { min-height: 40px; }
-.combat-dock-who { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.combat-dock-who { container: turn-row / inline-size; display: flex; align-items: center; gap: 8px; min-width: 0; }
 .combat-dock-who .action-bar-actor { max-width: 13rem; }
 .combat-dock-walk {
   flex: none;
@@ -39,8 +39,8 @@
 .combat-dock-walk strong { font-variant-numeric: tabular-nums; }
 .combat-dock-walk small { color: var(--muted); font-size: var(--type-small); }
 .combat-dock-walk[aria-pressed="true"] { border-color: var(--turn-next); background: color-mix(in srgb, var(--turn-next) 16%, var(--surface-2)); }
-.combat-dock-targets { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
-.combat-dock-targets > p { margin: 0; color: var(--muted); }
+.combat-dock-targets { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 44px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+.combat-dock-targets > p { flex: none; margin: 0; color: var(--muted); }
 .combat-dock-targets > button {
   --side: var(--muted);
   flex: none;
@@ -110,7 +110,7 @@
 .combat-dock-act:disabled { opacity: .6; }
 .combat-dock-act[data-risk] { --look: var(--red); }
 .combat-dock-act[data-risk] > small { color: var(--red); white-space: normal; }
-@media (max-width: 479px), (max-width: 900px) and (min-height: 521px) {
+@media (width < 420px), (max-width: 900px) and (height > 520px) {
   .map-play-surface:not(:has(> .personal-hotbar[data-pinned])) > .combat-dock[data-turn] { margin-bottom: 60px; }
 }
 @media (max-width: 900px) {
@@ -126,7 +126,6 @@
   /* Confirm is already on the map. With a panel open, this is the way back to it. */
   .workspace:has(.combat-dock-note[data-review]):not(:has(.table-grid[data-inspector-open="true"])) .live-table-actions > .spell-inbox { display: none; }
   .combat-dock-walk { gap: 4px; padding-inline: 7px; }
-  .combat-dock-who .actor-portrait { width: 34px; height: 34px; }
 }
 
 .combat-dock { padding: 8px; border-top-color: var(--line); background: var(--surface-1); }
@@ -146,13 +145,44 @@
 .combat-dock-targets > button { scroll-snap-align: start; }
 .combat-dock-targets > button[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--side); }
 @media (max-width: 500px) {
-  .combat-dock-who .action-bar-armor, .combat-dock-end > svg { display: none; }
-  .combat-dock .combat-dock-end { padding-inline: 8px; }
   .combat-dock-note:has(.combat-play-turn) { display: grid; grid-template-columns: auto auto; }
   .combat-dock-note:has(.combat-play-turn) > p { grid-column: 1 / -1; }
 }
 @media (min-width: 375px) {
   .combat-dock-note:has(.combat-play-turn) { display: flex; }
+}
+
+/* A short landscape board shares one row with its action list. Size the
+   turn controls to their own column, including translated labels. */
+@container turn-row (width < 570px) {
+  .combat-dock-who .action-bar-actor { gap: 6px; padding: 0; }
+  .combat-dock-who .action-bar-vitals { min-width: 0; }
+  .combat-dock-who .action-bar-vitals > strong,
+  .combat-dock-who .action-bar-armor,
+  .combat-dock-who .combat-dock-end > svg { display: none; }
+  .combat-dock-who .combat-dock-end {
+    flex-shrink: 1;
+    justify-content: center;
+    line-height: 1.1;
+    padding-inline: 8px;
+  }
+}
+@container turn-row (width < 435px) {
+  .combat-dock-who .actor-portrait { width: 34px; height: 34px; font-size: var(--type-small); }
+  .combat-dock-who .combat-dock-walk > svg { display: none; }
+  .combat-dock-who .combat-dock-walk { padding-inline: 4px; }
+  .combat-dock-who .combat-dock-end { font-size: var(--type-small); }
+}
+@container turn-row (width < 360px) {
+  .combat-dock-who .action-bar-actor {
+    flex-direction: column;
+    justify-content: center;
+    width: 44px;
+    gap: 2px;
+  }
+  .combat-dock-who .action-bar-vitals { width: 34px; }
+  .combat-dock-who .action-bar-facts { display: none; }
+  .combat-dock-who .combat-dock-end { padding-inline: 3px; }
 }
 
 /* A tiny target rail still needs unmistakable portraits. When there is

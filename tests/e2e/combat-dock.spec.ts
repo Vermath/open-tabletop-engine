@@ -484,6 +484,131 @@ test("zoom and group selection keep the current turn and minimized banner usable
   }
 });
 
+test("narrow Prep keeps the full turn portrait clear of Next and zoom at largest text", async ({ activeTestScene, page: gm }) => {
+  // This ungrouped dock must still leave a complete target for the current turn.
+  await gm.setViewportSize({ width: 1440, height: 900 });
+  await tableSeat(gm, "gm");
+  await selectTestScene(gm, activeTestScene);
+  const table = await duel(gm, activeTestScene);
+  try {
+    const button = (name: string) => gm.getByRole("button", { name, exact: true });
+    const strip = gm.getByRole("region", { name: "Turn order on the map" });
+    const current = strip.getByRole("button", { name: /^Rook,/ });
+    await expect(strip).toBeVisible({ timeout: 20_000 });
+    await button("Zoom battle map in").click();
+    await button("Prep").click();
+    await expect(gm.locator(".workspace-prep")).toBeVisible();
+    await gm.evaluate(() => { document.documentElement.dataset.textSize = "largest"; });
+    for (const height of [568, 480]) {
+      await gm.setViewportSize({ width: 320, height });
+      await expect(gm.locator(".table-grid")).toHaveAttribute("data-short-phone", "true");
+      const show = button("Show scene");
+      if (await show.isVisible()) await show.click();
+      await expect(current).toBeVisible();
+      await expect(gm.locator(".map-selection-status")).toHaveCount(0);
+      await expect(gm.locator(".map-zoom-value")).toHaveText("125%");
+      await expect(current).toHaveAttribute("aria-current", "step");
+      // Check the visible target before Playwright can scroll the turn order.
+      await expect.poll(() => current.evaluate(entry => {
+        const portrait = entry.getBoundingClientRect();
+        const list = entry.closest("ol")!.getBoundingClientRect();
+        return Math.min(portrait.right, list.right) - Math.max(portrait.left, list.left);
+      })).toBeGreaterThanOrEqual(44);
+      await expect(current.locator(".party-avatar")).toBeInViewport({ ratio: 1 });
+      await expect.poll(() => strip.evaluate(row => {
+        const next = row.querySelector(".initiative-strip-next")!.getBoundingClientRect();
+        const zoom = document.querySelector(".map-zoom-control")!.getBoundingClientRect();
+        const current = row.querySelector('[aria-current="step"]')!.getBoundingClientRect();
+        return current.right <= next.left && (next.right <= zoom.left || next.bottom <= zoom.top || next.top >= zoom.bottom);
+      })).toBe(true);
+      await current.click({ trial: true });
+      await button("Next turn").click({ trial: true });
+      await gm.locator(".map-zoom-reset").click({ trial: true });
+    }
+    await gm.locator(".map-zoom-reset").press("Enter");
+    await expect(gm.locator(".map-zoom-reset")).toBeHidden();
+    await expect(button("Expand layer panel")).toBeFocused();
+  } finally {
+    await table.end();
+  }
+});
+
+test("the second portrait, Spanish turn controls and Fit stay usable as a split board shrinks", async ({ activeTestScene, page: gm }) => {
+  test.slow();
+  await gm.setViewportSize({ width: 1440, height: 900 });
+  await tableSeat(gm, "gm");
+  await selectTestScene(gm, activeTestScene);
+  const table = await duel(gm, activeTestScene);
+  try {
+    await gm.evaluate(() => localStorage.setItem("otte.locale", "es"));
+    await gm.reload();
+    const button = (name: string) => gm.getByRole("button", { name, exact: true });
+    const active = gm.locator('.initiative-strip [aria-current="step"]');
+    await expect(active).toContainText("Rook", { timeout: 20_000 });
+    await button("Acercar el mapa").click();
+    await button("Siguiente turno").click();
+    await expect(active).toContainText("Grub");
+    await gm.evaluate(() => { document.documentElement.dataset.textSize = "largest"; });
+    const resize = async (width: number, height: number) => {
+      await gm.setViewportSize({ width, height });
+      if (height <= 520 || width === 320) {
+        await expect(gm.locator(".table-grid")).toHaveAttribute("data-short-phone", "true");
+        const show = button("Mostrar la escena");
+        if (await show.isVisible()) await show.click();
+      }
+      await expect(active).toBeVisible();
+      // No action on the portrait before this check. It must follow the turn
+      // even if it was visible without scrolling at the previous width.
+      await expect.poll(() => active.evaluate(entry => {
+        const r = entry.getBoundingClientRect();
+        const list = entry.closest("ol")!.getBoundingClientRect();
+        return r.width >= 44 && r.left >= list.left - 1 && r.right <= list.right + 1
+          && entry.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+      }), { message: "Active portrait at " + width }).toBe(true);
+    };
+    await button("Preparar").click();
+    await expect(gm.locator(".workspace-prep")).toBeVisible();
+    await resize(1041, 600);
+    await resize(641, 521);
+    await gm.setViewportSize({ width: 1440, height: 900 });
+    await button("En vivo").click();
+    await expect(gm.locator(".workspace-live")).toBeVisible();
+    await resize(320, 568);
+    const fit = gm.locator(".map-fit-label");
+    await expect(fit).toHaveText("Ajustar");
+    await expect(fit).toBeInViewport({ ratio: 1 });
+    await active.press("Shift+Tab");
+    await expect(gm.locator(".initiative-strip-entry").first()).toBeFocused();
+    await gm.keyboard.press("Shift+Tab");
+    await expect(gm.locator(".initiative-strip-round")).toBeFocused();
+    await expect(active).toBeInViewport({ ratio: 0.99 });
+    const walk = gm.locator(".combat-dock-walk");
+    await walk.click();
+    await expect(walk).toContainText("Corriendo");
+    for (const [width, height] of [[320, 420], [320, 480], [420, 350], [480, 320], [568, 320], [390, 844]] as const) {
+      await resize(width, height);
+      // A translated button can extend over the first attack, or leave the
+      // target inside a zero-width scroller. Check both ends before clicking.
+      await expect.poll(() => gm.locator(".combat-dock-who").evaluate(row => {
+        const board = document.querySelector(".scene-board")!.getBoundingClientRect();
+        const buttons = [...row.querySelectorAll(".action-bar-actor, .combat-dock-walk, .combat-dock-targets > button, .combat-dock-end")];
+        return board.height >= 48 && buttons.length === 4 && buttons.every(button => {
+          const box = button.getBoundingClientRect();
+          const y = box.top + box.height / 2;
+          return box.width >= 44 && box.height >= 44 && [box.left + 4, box.right - 4]
+            .every(x => button.contains(document.elementFromPoint(x, y)));
+        });
+      }), { message: "Spanish turn at " + width }).toBe(true);
+      await expect(gm.locator(".combat-dock-targets > button")).toBeInViewport({ ratio: 1 });
+      await button("Terminar turno").click({ trial: true });
+    }
+    await fit.click();
+    await expect(gm.locator(".map-zoom-value")).toHaveText("100%");
+  } finally {
+    await table.end();
+  }
+});
+
 test("a minimized banner leaves the turn order and focus controls reachable after rotation", async ({ activeTestScene, seat }) => {
   test.slow();
   const gm = await seat("gm");

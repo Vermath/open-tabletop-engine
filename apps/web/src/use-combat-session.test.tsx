@@ -48,6 +48,7 @@ function sessionFixture(starting = false) {
   const showCombatTracker = vi.fn();
   const setLastDndRulesUndo = vi.fn();
   const setStatus = vi.fn();
+  const setQuietStatus = vi.fn();
   let session!: ReturnType<typeof useCombatSession>;
   function Probe() {
     const requests = useWorkspaceRequests(realtimeSelectionRef, snapshotRef, refresh);
@@ -55,12 +56,12 @@ function sessionFixture(starting = false) {
       activeCombat: snapshot.combats[0], selectedScene, snapshotRef, setSnapshot: vi.fn(),
       realtimeSelectionRef, requests, records, refresh, invalidateInFlightRefreshes: vi.fn(),
       hasPermission: () => true, showCombatTracker, selectSingleToken,
-      setLastDndRulesUndo, setStatus, reportError: vi.fn()
+      setLastDndRulesUndo, setStatus, setQuietStatus, reportError: vi.fn()
     });
     return null;
   }
   renderToStaticMarkup(<Probe />);
-  return { session, combat, realtimeSelectionRef, records, selectSingleToken, showCombatTracker, refresh, get, snapshot, setLastDndRulesUndo, setStatus };
+  return { session, combat, realtimeSelectionRef, records, selectSingleToken, showCombatTracker, refresh, get, snapshot, setLastDndRulesUndo, setStatus, setQuietStatus };
 }
 
 afterEach(() => vi.restoreAllMocks());
@@ -364,7 +365,7 @@ describe("combat session commands", () => {
   });
 
   it("retries an unchanged turn once against the conflict revision", async () => {
-    const { session, combat, records, selectSingleToken } = sessionFixture();
+    const { session, combat, records, selectSingleToken, setQuietStatus, setStatus } = sessionFixture();
     const revised = { ...combat, updatedAt: later };
     const conflict = new api.ApiError("Changed", 409, { code: "stale_write", resourceType: "combat", current: revised }, "");
     const advanced = { ...revised, turnIndex: 1 };
@@ -373,7 +374,25 @@ describe("combat session commands", () => {
     expect(patch).toHaveBeenCalledTimes(2);
     expect(patch.mock.calls[1]?.[1]).toEqual({ round: 1, turnIndex: 1, expectedUpdatedAt: later });
     expect(records.applyCombatToSnapshot).toHaveBeenCalledExactlyOnceWith(advanced);
+    expect(setQuietStatus).toHaveBeenCalledExactlyOnceWith("Combat updated");
+    expect(setStatus).not.toHaveBeenCalled();
     expect(selectSingleToken).toHaveBeenCalledExactlyOnceWith("b");
+  });
+
+  it("keeps the turn announcement without adding a second success toast", async () => {
+    const { session, combat, setQuietStatus, setStatus } = sessionFixture();
+    vi.spyOn(api, "apiPost").mockResolvedValue({ ...combat, turnIndex: 1, updatedAt: later });
+    await session.endTurn(combat);
+    expect(setQuietStatus).toHaveBeenCalledExactlyOnceWith("Turn ended");
+    expect(setStatus).not.toHaveBeenCalled();
+  });
+
+  it("still confirms a change to the combat roster", async () => {
+    const { session, combat, setQuietStatus, setStatus } = sessionFixture();
+    vi.spyOn(api, "apiPatch").mockResolvedValue({ ...combat, combatants: combat.combatants.slice(0, 1), updatedAt: later });
+    await session.removeCombatantFromActiveCombat(combat, "two");
+    expect(setQuietStatus).not.toHaveBeenCalled();
+    expect(setStatus).toHaveBeenCalledExactlyOnceWith("Combat roster updated");
   });
 
   it("avoids double advancement if another client moved the turn", async () => {

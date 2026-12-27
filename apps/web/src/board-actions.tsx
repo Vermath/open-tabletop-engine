@@ -1,5 +1,6 @@
 import { Grid2X2, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { t } from "./i18n.js";
 import "./board-actions.css";
 
 /** Board menus and the campaign switcher share pointer, focus and Escape dismissal. */
@@ -61,9 +62,9 @@ export function BoardActions({ children, crowded }: { children: ReactNode; crowd
       const button = event.target.closest("button");
       if (button?.parentElement === event.currentTarget && !button.classList.contains("board-actions-toggle")) close(true);
     }}>
-    {crowded && <button type="button" aria-label="Board actions" title="Board actions" className="tool board-actions-toggle"
+    {crowded && <button type="button" aria-label={t("Board actions")} title={t("Board actions")} className="tool board-actions-toggle"
       aria-expanded={open} onClick={() => setOpen(!open)}>
-      <Icon size={16} aria-hidden="true" /><span>{open ? "Close" : "Board"}</span>
+      <Icon size={16} aria-hidden="true" /><span>{open ? t("Close") : t("Board##map")}</span>
     </button>}
     {children}
   </div>;

@@ -901,7 +901,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
   const picking = Boolean(props.actionPick);
   const planningEnabled = !picking && !calibrationActive && !props.annotationTool && !props.fogBrushMode && !tokenMotion;
   const selectedMovers = planningEnabled && planningSelection(props, props.selectedTokenIds, boardTokenById);
-  const planLabel = selectedMovers && selectedMovers.length > 1 ? "Plan group move" : "Plan move";
+  const planLabel = selectedMovers && selectedMovers.length > 1 ? t("Plan group move") : t("Plan move");
   const plannerRole = planningEnabled && planningSeat(props, plannerToken);
   const eligibleMovers = useMemo(() => plannerRole ? orderedActiveLayerTokens.filter((piece) => planningSeat(props, piece)) : [],
     [plannerRole, orderedActiveLayerTokens, props.actors, props.boardCurrentUserId, vision]);
@@ -1930,7 +1930,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
       {canFind && <TokenFinder key={menuScope + ":" + props.activeTokenLayer} seat={props} tokens={findable}
         selectedId={props.selectedTokenId} pixel={drawingPixel} onChoose={findToken} />}
       {selectedMovers && <button className="ghost-button movement-launch" type="button" aria-label={planLabel}
-        title={selectedMovers.length > 1 ? "Plan routes together for " + selectedMovers.length + " pieces" : "Plan move for " + selectedViewportToken?.name}
+        title={selectedMovers.length > 1 ? t("Plan routes together for {0} pieces", selectedMovers.length) : t("Plan move for {0}", selectedViewportToken?.name)}
         onClick={() => setPlannedIds(selectedMovers)}><Footprints size={16} aria-hidden="true" /><span>{planLabel}</span></button>}
     </BoardActions>}
     {!picking && !frame && canFind && !plannerRole && !props.combatActive && props.zoom <= 1 && selectedViewportToken && findable.includes(selectedViewportToken) &&
@@ -1948,7 +1948,8 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
 export function MapZoomControls(props: { zoom: number; compact?: boolean; onZoomOut(): void; onZoomIn(): void; onReset(): void }) {
   const atMinimum = props.zoom <= battleMapZoomMin;
   const atMaximum = props.zoom >= battleMapZoomMax;
-  const fit = useMedia("(max-width: 1040px) and (pointer: coarse), (max-width: 640px)") && props.compact && props.zoom !== 1;
+  const hideSteps = useMedia("(max-width: 1040px) and (pointer: coarse), (max-width: 640px)");
+  const fit = hideSteps && props.compact && props.zoom !== 1;
   const zoom = formatBattleMapZoom(props.zoom);
   const reset = t("Reset battle map zoom from {0}", zoom);
   return (
@@ -1959,8 +1960,8 @@ export function MapZoomControls(props: { zoom: number; compact?: boolean; onZoom
       <button className="tool map-zoom-reset" type="button" title={t("Reset battle map zoom")} aria-label={fit ? t("Fit") + " · " + reset : reset} onClick={event => {
         // The compact reset button disappears once the board fits.
         // Hand keyboard focus back to the dock before the control goes away.
-        if (fit && event.currentTarget.matches(":focus-visible")) {
-          event.currentTarget.closest(".map-layer-dock")?.querySelector<HTMLButtonElement>(".map-layer-dock-toggle")?.focus({ preventScroll: true });
+        if (hideSteps && event.currentTarget.matches(":focus-visible")) {
+          event.currentTarget.closest(".map-layer-dock[data-collapsed]")?.querySelector<HTMLButtonElement>(".map-layer-dock-toggle")?.focus({ preventScroll: true });
         }
         props.onReset();
       }}>

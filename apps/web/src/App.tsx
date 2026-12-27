@@ -618,7 +618,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     refresh, invalidateInFlightRefreshes, hasPermission, selectSingleToken,
     // The map carries the fight on a phone. Covering it with the tracker would hide both.
     showCombatTracker: () => { if (selectWorkspaceMode("live") && !compactMap) selectInspectorTab("combat"); },
-    setLastDndRulesUndo, setStatus, reportError
+    setLastDndRulesUndo, setStatus, setQuietStatus, reportError
   });
   // A fight on a phone gets the whole screen. The sheet is a tap away.
   const clearedFights = useRef(new Set<string>());

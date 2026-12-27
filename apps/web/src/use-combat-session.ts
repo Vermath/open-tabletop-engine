@@ -13,6 +13,7 @@ import { recordLegendaryActionSpend, type LegendaryChoices } from "./legendary-a
 import { combatTurnAdvanceRetryIsSafe, hasCurrentCombatReview, staleWriteCurrentCombat } from "./combat-conflict.js";
 import { combatRewardAttemptForIntent, combatRewardIntentFingerprint, type CombatRewardAttempt } from "./combat-reward-idempotency.js";
 import { canRollCharacterInitiative, hiddenInitiative, type CombatSetupSubmission } from "./combat-setup.js";
+import { t } from "./i18n.js";
 import { errorMessage, formatNumber } from "./sheet-format.js";
 import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
 import type { CommittedActorActionResponse } from "./actor-action-review.js";
@@ -34,6 +35,7 @@ interface CombatSessionOptions extends SnapshotUpdates {
   selectSingleToken(id: string): void;
   setLastDndRulesUndo(undo: DndRulesMutationUndoDescriptor | undefined): void;
   setStatus(message: string): void;
+  setQuietStatus(message: string): void;
   reportError(error: unknown): void;
 }
 
@@ -54,7 +56,7 @@ export function useCombatSession(options: CombatSessionOptions) {
   const {
     activeCombat, selectedScene, snapshotRef, setSnapshot, realtimeSelectionRef, requests, records,
     refresh, invalidateInFlightRefreshes, hasPermission, showCombatTracker, selectSingleToken,
-    setLastDndRulesUndo, setStatus, reportError
+    setLastDndRulesUndo, setStatus, setQuietStatus, reportError
   } = options;
   const { currentWorkspaceRequestIdentity, workspaceIdentityIsCurrent, runSharedMutation, runWorkspaceBoundAction } = requests;
   const { applyCombatToSnapshot, applyActorToSnapshot, reconcileStaleWriteConflict } = records;
@@ -185,7 +187,10 @@ export function useCombatSession(options: CombatSessionOptions) {
       });
       if (!workspaceIdentityIsCurrent(request)) return;
       applyCombatToSnapshot(updated);
-      setStatus("Combat updated");
+      // The turn banner already announces advancement. Keep its live status
+      // without covering the next set of actions with a second notification.
+      if (patch.combatants) setStatus(t("Combat roster updated"));
+      else setQuietStatus("Combat updated");
       await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
       if (!workspaceIdentityIsCurrent(request)) return;
       selectCombatantToken(updated.combatants[updated.turnIndex] ?? updated.combatants[0]);
@@ -239,7 +244,7 @@ export function useCombatSession(options: CombatSessionOptions) {
       });
       if (!workspaceIdentityIsCurrent(request)) return;
       applyCombatToSnapshot(updated);
-      setStatus("Turn ended");
+      setQuietStatus("Turn ended");
       await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
     } catch (error) {
       reportCombatError(request, error);

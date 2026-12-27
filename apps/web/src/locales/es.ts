@@ -1,6 +1,14 @@
 /** Neutral Spanish. The key is the English source text, so an unlisted string shows in English. */
 export const es: Readonly<Record<string, string>> = {
   // Reactions, camera controls and combat.
+  "Board actions": "Acciones del tablero",
+  "Board##map": "Mapa",
+  "Plan move": "Planificar movimiento",
+  "Plan group move": "Planificar movimiento en grupo",
+  "Plan routes together for {0} pieces": "Planificar las rutas de {0} fichas a la vez",
+  "Combat updated": "Combate actualizado",
+  "Combat roster updated": "Lista de combatientes actualizada",
+  "Turn ended": "Turno finalizado",
   "This combatant isn’t on the current map.": "Este combatiente no está en el mapa actual.",
   "Map views": "Vistas del mapa",
   "Spotlight a place": "Destacar un lugar",

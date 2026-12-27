@@ -50,8 +50,10 @@
   scrollbar-width: none;
 }
 
+.initiative-strip-order > li { max-width: 100%; }
 .initiative-strip-entry {
   position: relative;
+  max-width: 100%;
   display: inline-flex;
   align-items: center;
   gap: 8px;

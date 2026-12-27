@@ -188,15 +188,23 @@ function watchActiveName(name: HTMLSpanElement, grouped: boolean) {
     changes.observe(table, { childList: true });
     if (viewport.parentElement) changes.observe(viewport.parentElement, { childList: true });
     const move = new MutationObserver(records => {
+      let resized = false;
       for (const { target, type, attributeName } of records) {
         if (target === board) {
           if (type === "childList") pieces = undefined;
+          if (attributeName === "style") resized = true;
         } else if (target instanceof Element && target.parentElement === board && target.classList.contains("token")) {
           // A piece can switch layers without leaving the DOM.
           if (attributeName === "class") pieces = undefined;
         } else continue;
         nearby = undefined;
         schedule();
+      }
+      // After rotation, the fitted board can arrive a frame after the viewport.
+      // Position adjacent labels as soon as React commits the new dimensions.
+      if (grouped && resized) {
+        cancelAnimationFrame(pending);
+        measure();
       }
     });
     move.observe(board, { attributes: true, attributeFilter: ["style", "class", "data-phone-name"], childList: true, subtree: true });

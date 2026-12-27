@@ -50,8 +50,32 @@ export function InitiativeStrip(props: {
   const entries = initiativeStripEntries(props.combat, props.currentCombatantId, props.nextCombatantId);
 
   useEffect(() => {
-    currentRef.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-  }, [props.currentCombatantId, props.combat.round]);
+    const current = currentRef.current;
+    const list = current?.closest("ol");
+    if (!current || !list) return;
+    const reveal = (target: Element) => {
+      const row = list.getBoundingClientRect();
+      const item = target.getBoundingClientRect();
+      if (item.left < row.left || item.right > row.right) {
+        target.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+      }
+    };
+    // Keep keyboard focus in view even if another seat advances the turn.
+    const follow = () => reveal(list.querySelector(":focus-visible") ?? current);
+    const leave = (event: FocusEvent) => {
+      if (!(event.relatedTarget instanceof Node && list.contains(event.relatedTarget))) reveal(current);
+    };
+    follow();
+    if (typeof ResizeObserver === "undefined") return;
+    const resize = new ResizeObserver(follow);
+    resize.observe(list);
+    resize.observe(current);
+    list.addEventListener("focusout", leave);
+    return () => {
+      resize.disconnect();
+      list.removeEventListener("focusout", leave);
+    };
+  }, [props.currentCombatantId, props.combat.round, props.combat.turnIndex]);
 
   if (entries.length === 0) return null;
 
