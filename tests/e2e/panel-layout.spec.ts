@@ -227,6 +227,32 @@ test("Studio wraps every page label and keeps keyboard focus above the action at
   await expect(stage.getByRole("button", { name: /^Encounter\b/ })).toBeVisible();
 });
 
+test("Studio keeps the focused sound input above a keyboard that leaves no room for its label", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await signedInStudio(page);
+  await tableSeat(page, "gm");
+  await button(page, "AI Studio").click();
+  const stage = page.getByRole("region", { name: "AI Studio workspace" });
+  await stage.getByRole("button", { name: /^Sound\b/ }).click();
+  await page.evaluate(() => { document.documentElement.dataset.textSize = "largest"; });
+  const name = stage.getByLabel("Sound name");
+  await name.focus();
+  // Model the visual viewport changing while the layout viewport stays put.
+  await page.evaluate(() => {
+    const viewport = window.visualViewport!;
+    Object.defineProperty(viewport, "height", { configurable: true, value: 185 });
+    viewport.dispatchEvent(new Event("resize"));
+  });
+  for (const field of [name, stage.getByLabel("Duration (seconds)")]) {
+    await field.focus();
+    await expect.poll(() => field.evaluate(input => {
+      const box = input.getBoundingClientRect();
+      const pane = input.closest(".ai-studio-stage")!.getBoundingClientRect();
+      return input === document.activeElement && box.top >= pane.top - 1 && box.bottom <= window.visualViewport!.height + 1;
+    })).toBe(true);
+  }
+});
+
 async function expectFieldVisible(stage: Locator, field: Locator) {
   await expect.poll(async () => {
     const input = (await field.boundingBox())!;

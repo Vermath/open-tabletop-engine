@@ -32,12 +32,17 @@ function revealFocusedField(target: Element) {
   const submit = target.closest(".ai-task-form")?.querySelector(".ai-submit");
   const stage = submit?.closest(".ai-studio-stage");
   if (!stage || !submit || submit.contains(target)) return;
-  const field = (target.closest("label") ?? target).getBoundingClientRect();
   const area = stage.getBoundingClientRect();
-  const available = Math.min(area.bottom, submit.getBoundingClientRect().top,
-    window.visualViewport ? window.visualViewport.height + window.visualViewport.offsetTop : area.bottom);
-  const top = field.top - Math.max(area.top, window.visualViewport?.offsetTop ?? 0) - 8;
-  const covered = field.bottom - available + 8;
+  const viewport = window.visualViewport;
+  const start = Math.max(area.top, viewport?.offsetTop ?? 0);
+  const end = Math.min(area.bottom, submit.getBoundingClientRect().top,
+    viewport ? viewport.height + viewport.offsetTop : area.bottom);
+  // A keyboard can leave room for the input but not its wrapped label.
+  const label = target.closest("label")?.getBoundingClientRect();
+  const field = label && label.height + 4 <= end - start ? label : target.getBoundingClientRect();
+  const padding = Math.max(0, Math.min(8, (end - start - field.height) / 2));
+  const top = field.top - start - padding;
+  const covered = field.bottom - end + padding;
   if (top < 0 || covered > 0) stage.scrollTop += Math.min(covered > 0 ? covered : 0, top);
 }
 
