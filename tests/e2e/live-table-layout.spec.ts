@@ -71,12 +71,30 @@ test("the initiative strip keeps turn order on the map while the inspector shows
     await expect(current).toHaveCount(1);
     const before = { name: await current.getAttribute("aria-label"), round: await strip.locator(".initiative-strip-round").innerText() };
 
-    // The strip does not cover the tool palette or the map dock.
-    const stripBox = (await strip.boundingBox())!;
-    const toolbarBox = (await page.locator(".toolbar").first().boundingBox())!;
-    const dockBox = (await page.getByRole("group", { name: "Battle map zoom controls" }).boundingBox())!;
-    expect(stripBox.x).toBeGreaterThanOrEqual(toolbarBox.x + toolbarBox.width);
-    expect(stripBox.y + stripBox.height).toBeLessThan(dockBox.y);
+    // At laptop height the available map space depends on the current action rows.
+    // Force both arrangements as well, allowing the map's resize observer to run.
+    const toolbar = page.getByRole("group", { name: "Map tools", exact: true });
+    const zoom = page.getByRole("group", { name: "Battle map zoom controls" });
+    for (const [width, height, layouts] of [
+      [1280, 720, ["vertical", "horizontal"]],
+      [1280, 540, ["horizontal"]],
+      [1440, 900, ["vertical"]],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await expect(async () => {
+        const [order, tools, dock] = await Promise.all([strip.boundingBox(), toolbar.boundingBox(), zoom.boundingBox()]);
+        if (!order || !tools || !dock) throw new Error("Missing turn order, map tools or zoom controls");
+        if (tools.width > tools.height) {
+          expect(layouts).toContain("horizontal");
+          expect(order.y + order.height).toBeLessThan(tools.y);
+          expect(order.x + order.width).toBeLessThan(dock.x);
+        } else {
+          expect(layouts).toContain("vertical");
+          expect(order.x).toBeGreaterThanOrEqual(tools.x + tools.width);
+          expect(order.y + order.height).toBeLessThan(dock.y);
+        }
+      }).toPass({ timeout: 5_000 });
+    }
 
     const advanced = page.waitForResponse((response) => response.request().method() === "PATCH" && /\/api\/v1\/combats\/[^/]+$/.test(new URL(response.url()).pathname) && response.ok());
     await strip.getByRole("button", { name: "Next turn" }).click();

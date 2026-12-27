@@ -45,6 +45,8 @@ button {
   min-height: 0;
   height: 100%;
   overflow: auto;
+  /* Firefox may leave a partly visible field in place on Tab. Reserve one field and its focus ring. */
+  scroll-padding-block: calc(var(--entry-field-height) + 6px);
   padding: env(safe-area-inset-top) max(var(--entry-gutter), env(safe-area-inset-right))
     max(18px, env(safe-area-inset-bottom)) max(var(--entry-gutter), env(safe-area-inset-left));
   background: radial-gradient(ellipse at 25% 45%, var(--accent-soft), transparent 62%),

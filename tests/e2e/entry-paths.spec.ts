@@ -5,6 +5,26 @@ import { expectCurrentCampaign, tableApi, temporaryCampaign, watchForSentText } 
 
 const account = () => ({ email: "entry-" + randomUUID() + "@example.test", password: randomUUID() });
 
+test("keyboard navigation keeps the welcome actions and password controls in view", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 780 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Start a campaign" }).focus();
+  await page.keyboard.press("Tab");
+  const canvas = page.getByRole("button", { name: "Try Blank Canvas" });
+  await expect(canvas).toBeFocused();
+  await expect(canvas).toBeInViewport({ ratio: .99 });
+
+  await page.setViewportSize({ width: 768, height: 600 });
+  await page.locator(".auth-shell").evaluate(shell => shell.scrollTo(0, 0));
+  await page.getByLabel("Login email").focus();
+  await page.keyboard.press("Tab");
+  await expect(page.getByLabel("Login password")).toBeInViewport({ ratio: .99 });
+  await page.keyboard.press("Tab");
+  const reveal = page.getByRole("button", { name: "Show password" });
+  await expect(reveal).toBeFocused();
+  await expect(reveal).toBeInViewport({ ratio: .99 });
+});
+
 test("password recovery starts at the email step and returns focus to help", async ({ page }) => {
   await page.goto("/");
   const password = page.getByLabel("Login password");

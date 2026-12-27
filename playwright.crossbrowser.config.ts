@@ -36,6 +36,7 @@ export default defineConfig({
       : [
           "**/auth-tabletop.spec.ts",
           "**/browser-evidence.spec.ts",
+          "**/entry-paths.spec.ts",
           "**/map-position.spec.ts",
           "**/table-cues.spec.ts",
         ],
@@ -47,6 +48,7 @@ export default defineConfig({
           /GM can export and safely re-import a campaign archive/,
           /player can accept an invite from a private browser session/,
           /reviewed D&D core state survives API restart and archive round trip/,
+          /keyboard navigation keeps the welcome actions and password controls in view/,
           /map-position\.spec\.ts/,
           /table-cues\.spec\.ts/,
         ],
