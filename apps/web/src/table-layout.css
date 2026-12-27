@@ -77,13 +77,14 @@
   }
   .topbar .scene-tab { max-width: none; }
 }
-@container scene-strip (width < 266px) {
+/* Two 132px cards plus a touch link and their gaps need 320px. Show
+   one complete card below that, keeping its thumbnail for orientation. */
+@container scene-strip (width < 320px) {
   .scene-tab-wrap { flex-basis: max(46px, 100% - var(--scene-link) - 7px); }
 }
 @container scene-card (width < 132px) {
-  .topbar .scene-tab { grid-template-columns: minmax(0, 1fr); padding-inline: 6px; }
-  .topbar .scene-tab-thumb { display: none; }
-  .topbar .scene-tab small { grid-column: 1; }
+  .topbar .scene-tab { grid-template-columns: 18px minmax(0, 1fr); column-gap: 4px; padding-inline: 4px; }
+  .topbar .scene-tab-thumb { width: 18px; }
 }
 
 /* A landscape phone shares the bottom edge between map tools and hotbar

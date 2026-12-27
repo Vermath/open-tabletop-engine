@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { signedInStudio } from "./studio-fixtures.js";
-import { tableSeat } from "./table-seats.js";
+import { sceneTab, tableSeat, temporaryCampaign } from "./table-seats.js";
 
 test.use({ serviceWorkers: "block", reducedMotion: "reduce" });
 
@@ -251,6 +251,70 @@ test("Studio keeps the focused sound input above a keyboard that leaves no room 
       return input === document.activeElement && box.top >= pane.top - 1 && box.bottom <= window.visualViewport!.height + 1;
     })).toBe(true);
   }
+});
+
+test.describe("Studio on a touch phone", () => {
+  test.use({ hasTouch: true, viewport: { width: 320, height: 568 } });
+
+  test("keeps the field visible with scene tabs and late model details, then restores navigation", async ({ page }) => {
+    await signedInStudio(page);
+    let releaseModels!: () => void;
+    const models = new Promise<void>(resolve => { releaseModels = resolve; });
+    await page.route(/\/ai\/models$/, async route => {
+      await models;
+      await route.fulfill({ json: {
+        selectedModel: "quick", activeModel: "quick",
+        models: [{ id: "quick", name: "Quick", isDefault: false, description: "A faster model for short prompts and previews. ".repeat(3) }],
+      } });
+    });
+    const campaign = await temporaryCampaign(page, "Studio keyboard " + crypto.randomUUID().slice(0, 8), "dnd-5e-srd");
+    try {
+      const current = await page.request.get(campaign.url);
+      await expect(current).toBeOK();
+      await expect(await page.request.post(campaign.url + "/scenes", {
+        headers: { "idempotency-key": crypto.randomUUID() },
+        data: { name: "Ferry hall", folder: "ai/encounters", active: false, width: 900, height: 600, gridSize: 50, expectedUpdatedAt: (await current.json()).updatedAt },
+      })).toBeOK();
+      await page.goto(campaign.live);
+      await button(page, "AI Studio").tap();
+      const stage = page.getByRole("region", { name: "AI Studio workspace" });
+      const scene = sceneTab(page, "Ferry hall");
+      await expect(scene).toBeVisible();
+      await stage.getByRole("button", { name: /^Sound\b/ }).tap();
+      await page.evaluate(() => { document.documentElement.dataset.textSize = "largest"; });
+      const name = stage.getByLabel("Sound name");
+      await name.tap();
+      await page.evaluate(() => {
+        const viewport = window.visualViewport!;
+        Object.defineProperty(viewport, "height", { configurable: true, value: 185 });
+        viewport.dispatchEvent(new Event("resize"));
+      });
+      const aboveKeyboard = (field: Locator) => expect.poll(() => field.evaluate(input => {
+        const box = input.getBoundingClientRect();
+        const pane = input.closest(".ai-studio-stage")!.getBoundingClientRect();
+        return input === document.activeElement && box.top >= pane.top - 1 && box.bottom <= window.visualViewport!.height + 1;
+      })).toBe(true);
+      await aboveKeyboard(name);
+      releaseModels();
+      await expect(stage.getByLabel("AI model")).toHaveAttribute("aria-busy", "false");
+      await aboveKeyboard(name);
+      for (const label of ["Sound description", "Duration (seconds)"]) {
+        const field = stage.getByLabel(label);
+        await field.focus();
+        await aboveKeyboard(field);
+      }
+      await page.evaluate(() => {
+        const viewport = window.visualViewport!;
+        Reflect.deleteProperty(viewport, "height");
+        viewport.dispatchEvent(new Event("resize"));
+      });
+      await expect(scene).toBeVisible();
+      await expectFieldVisible(stage, stage.getByLabel("Duration (seconds)"));
+    } finally {
+      releaseModels();
+      await campaign.remove();
+    }
+  });
 });
 
 async function expectFieldVisible(stage: Locator, field: Locator) {

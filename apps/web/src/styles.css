@@ -12211,15 +12211,20 @@ a:focus-visible {
 
 @media (max-width: 900px) {
   .claim-at-table {
+    /* The 44px finder sits inside both the map padding and the board-action inset. */
+    --finder-clearance: calc(2 * var(--space-3) + 44px + var(--space-2));
     --claim-start: 8px;
     inset-block-start: 68px;
     max-height: min(28vh, max(60px, 100% - 136px));
   }
   .claim-at-table button { min-height: 44px; }
-  /* Leave Find token on the left and let expanded Layers use the same space. */
   .claim-at-table:has([aria-expanded="false"]) {
-    inset-inline: auto 8px;
-    max-width: calc(100% - 72px);
+    inset-inline: auto var(--space-2);
+    max-width: calc(100% - var(--finder-clearance) - var(--space-2));
+  }
+  /* On short screens the expanded choices also share a row with the finder. */
+  @media (max-height: 520px) {
+    .claim-at-table { --claim-start: var(--finder-clearance); }
   }
 }
 

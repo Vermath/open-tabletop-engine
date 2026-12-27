@@ -105,7 +105,15 @@
 @media (min-height: 500px) {
   .ai-submit { position: sticky; inset-block-end: 0; z-index: 1; }
 }
-.workspace .ai-studio-stage[data-keyboard] { padding-bottom: var(--studio-keyboard); }
+/* A wrapped heading and scene tabs can fill a phone's entire visible viewport.
+   Keep the title while typing and restore navigation on dismissal. */
+.workspace:has(> .ai-studio-stage[data-keyboard="compact"] .ai-task-form:focus-within) {
+  & > .topbar { row-gap: 0; padding-block: 6px; }
+  & > .topbar :is(.eyebrow, .session-pulse, .scene-tabs),
+  & > .session-strip > * { display: none; }
+}
+/* Keep the extra scroll room inside the content so it can't enlarge the stage. */
+.ai-studio-stage[data-keyboard] .ai-workspace { padding-bottom: var(--studio-keyboard); }
 .ai-studio-stage[data-keyboard] .ai-submit { position: static; }
 .ai-studio-stage[data-keyboard] .ai-task-form textarea {
   --available: max(48px, var(--studio-visible) - 16px);

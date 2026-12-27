@@ -26,7 +26,7 @@ async function seat(page: Page, player = false) {
 
 test("drop a journal article on the board, label it, open it and remove it", async ({ page }) => {
   await seat(page);
-  await page.getByRole("tab", { name: "Journal", exact: true }).click();
+  await selectInspectorPanel(page, "Journal");
   const source = page.getByRole("article", { name: "Journal entry Session Hook" });
   const board = page.getByRole("group", { name: /interactive battle map/ });
   await source.dragTo(board, { targetPosition: { x: 120, y: 100 } });

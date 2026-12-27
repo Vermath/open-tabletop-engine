@@ -387,6 +387,22 @@
   .shell .table-grid.workspace-live[data-inspector-open="true"]:not([data-short-phone]):not([data-phone-panel]):has(.combat-dock) {
     grid-template-rows: minmax(0, 1fr) minmax(0, min(42%, 304px));
   }
+  /* In split combat the inspector is only a fraction of the phone height.
+     Keep chat tools in one scrollable row above the messages and composer.
+     Open disclosures still use the full panel. */
+  .workspace-live:has(.combat-dock):not([data-short-phone], [data-phone-panel])
+    .chat-rail[data-short-rail] > .chat-presence-summary:not(:has(details[open])) {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: thin;
+
+    & > * { flex: none; }
+    & > .chat-collections {
+      display: flex;
+      overflow: visible;
+      & > button, & > .rollable-tables > summary { width: auto; white-space: nowrap; }
+    }
+  }
   .workspace-live .table-area:has(.personal-hotbar) { padding-top: 0; }
   .workspace-live .personal-hotbar[data-ready][data-mobile-mode="map"] {
     padding: 5px 0;
@@ -472,7 +488,9 @@
   }
   .workspace-live .table-area:has(.combat-dock) .combat-dock { margin: 0; }
   .workspace-live .table-area:has(.combat-dock) .combat-dock[data-turn] {
-    grid-template-columns: minmax(0, max(270px, 60%)) minmax(0, 1fr);
+    /* Leave enough space for translated movement and end-turn labels as
+       text grows. The adjacent action list already scrolls horizontally. */
+    grid-template-columns: minmax(0, max(270px, 16.5 * var(--type-small), 60%)) minmax(0, 1fr);
     align-items: center;
     padding-inline: 5px;
   }

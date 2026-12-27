@@ -325,7 +325,9 @@ test.describe("compact table labels", () => {
           });
           expect(overlap, `Table labels at ${width} × ${height} with ${size} text`).toBe(false);
           await expect(draft).toHaveAccessibleName("Draft preview");
-          await expect(page.locator(".scene-tabs .scene-tab.active")).toBeInViewport({ ratio: 1 });
+          const selected = page.locator(".scene-tabs .scene-tab.active");
+          await expect(selected).toBeInViewport({ ratio: 1 });
+          await expect(selected.locator(".scene-tab-thumb")).toBeInViewport({ ratio: 1 });
           await expect(page.locator(".scene-tabs .workspace-link")).toBeInViewport({ ratio: 1 });
         }
       }
