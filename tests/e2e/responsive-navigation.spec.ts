@@ -93,6 +93,33 @@ for (const viewport of [
   });
 }
 
+test("Spanish adventure navigation fits at 130% text on either side of the tablet breakpoints", async ({ page }) => {
+  await page.setViewportSize({ width: 641, height: 360 });
+  await page.addInitScript(() => { localStorage.setItem("otte.locale", "es"); });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Jugar la aventura", exact: true }).click();
+  const tools = page.locator(".rail-tools-toggle");
+  await expect(tools).toHaveAccessibleName("Herramientas");
+  await expect(tools).toBeVisible();
+  await page.evaluate(async () => {
+    document.documentElement.dataset.textSize = "largest";
+    await document.fonts.ready;
+  });
+  const controls = page.locator(".workspace-mode-switcher button:visible, .rail-tools-toggle, .rail > .rail-utility, .rail > .demo-mode-banner button");
+  for (const width of [320, 620, 621, 641, 768, 844, 900, 901, 1040]) {
+    await page.setViewportSize({ width, height: width < 520 ? 568 : 360 });
+    await afterLayout(page);
+    await expect(controls).toHaveCount(7);
+    if (width > 620) await expect(tools.locator("span")).toBeVisible();
+    await expectUnclippedLabels(controls);
+    expect(await controls.evaluateAll(buttons => buttons.every(button => {
+      const rect = button.getBoundingClientRect();
+      return rect.width >= 44 && rect.height >= 44 &&
+        button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+    })), `Each control is reachable at ${width}px`).toBe(true);
+  }
+});
+
 test("desktop board actions and the camera dock stay separately clickable beside the inspector", async ({ page }, info) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto("/");
@@ -617,6 +644,9 @@ test("large Spanish dialog actions retain their labels and touch targets indepen
   await page.goto("/#/c/camp_demo/live");
   const rolls = page.getByRole("button", { name: "Tiradas del grupo", exact: true });
   await expect(rolls).toBeVisible({ timeout: 20_000 });
+  await afterLayout(page);
+  // Routine status belongs in the live region, clear of the map tools.
+  expect(await page.locator(".toast").filter({ hasText: "Sincronizado" }).count()).toBe(0);
   await page.evaluate(() => { document.documentElement.dataset.textSize = "largest"; });
   async function check(command: Locator) {
     for (const [width, height] of [[320, 568], [390, 844], [820, 1180], [844, 390]] as const) {

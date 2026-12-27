@@ -185,6 +185,10 @@ test("a phone fights without leaving the map: walk in, strike, confirm, end the 
     for (const button of await bar.locator("button:visible").all()) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(40);
 
     const attack = bar.locator(".combat-dock-act").filter({ hasText: /Move \d+ ft and attack/ }).first();
+    // The horizontal attack rail must still scroll into view in a short dock.
+    await player.setViewportSize({ width: 410, height: 320 });
+    await attack.tap({ trial: true });
+    await player.setViewportSize(phone.viewport);
     await attack.click();
     const waiting = bar.getByText(/Waiting for the GM to confirm/);
     const miss = await missed(player, waiting);
@@ -195,8 +199,26 @@ test("a phone fights without leaving the map: walk in, strike, confirm, end the 
     const review = dock(gm);
     if (!miss) {
       await expect(review.getByText(/^Rook: /)).toBeVisible();
-      await review.getByRole("button", { name: "Confirm", exact: true }).click();
-      await expect(waiting).toHaveCount(0);
+      await player.setViewportSize({ width: 320, height: 420 });
+      await player.getByRole("button", { name: "Find token", exact: true }).tap({ trial: true });
+      await player.getByRole("button", { name: "Plan move", exact: true }).tap({ trial: true });
+      await player.setViewportSize(phone.viewport);
+      // The approval and waiting rows share one scrollable dock. Neither
+      // should push the map tools under initiative when the GM rotates.
+      await gm.evaluate(() => { document.documentElement.dataset.textSize = "largest"; });
+      for (const width of [520, 480, 410, 420]) {
+        await gm.setViewportSize({ width, height: 320 });
+        await gm.locator(".personal-hotbar .hotbar-switch").tap({ trial: true });
+        await gm.locator(".toolbar .tool-more > summary").tap({ trial: true });
+        await gm.getByRole("button", { name: "Board actions", exact: true }).tap({ trial: true });
+      }
+      await review.getByRole("button", { name: "Play this turn", exact: true }).tap({ trial: true });
+      await review.getByRole("button", { name: "Reject", exact: true }).tap({ trial: true });
+      await review.getByRole("button", { name: "Confirm", exact: true }).tap();
+      await expect(waiting).toHaveCount(0, { timeout: 15_000 });
+      await expect(bar.getByRole("button", { name: "End turn", exact: true })).toBeEnabled();
+      await gm.setViewportSize(phone.viewport);
+      await gm.evaluate(() => { document.documentElement.dataset.textSize = "system"; });
     }
     await expect(attack).toHaveCount(0);
     await expect(bar.getByText("Action used", { exact: true }).first()).toBeVisible();

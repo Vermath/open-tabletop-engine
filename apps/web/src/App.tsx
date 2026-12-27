@@ -854,7 +854,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     reconcileBoardSelection(next.tokens, ownedCharacter, firstLoadToken);
     if (restoring) setOpeningScope(undefined);
     setLoadPhase("ready");
-    if (options.syncStatus !== false) setStatus(t("Synced"));
+    if (options.syncStatus !== false) setQuietStatus(t("Synced"));
     return next;
   }
 
@@ -2979,7 +2979,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   if (sessionEntry) return sessionEntry;
   if (loadPhase === "retry") return <WorkspaceLoading status={status} onRetry={() => {
     setLoadPhase("switching");
-    setStatus(t("Loading campaign"));
+    setQuietStatus(t("Loading campaign"));
     void refresh().catch(() => setStatus(t("Could not reach the campaign. Check your connection and try again.")));
   }} />;
   if (loadPhase === "switching") return <WorkspaceLoading status="Opening the selected table" />;

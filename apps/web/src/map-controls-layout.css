@@ -260,6 +260,12 @@
     max-height: min(126px, 36dvh);
     overflow-y: auto;
     overscroll-behavior-y: contain;
+    /* A pending review adds another row, including on the GM's waiting dock.
+       Scroll inside the dock so the toolbar cannot cover initiative. */
+    @media (max-width: 900px) {
+      max-height: clamp(66px, 100dvh - 258px, 126px);
+      grid-auto-rows: max-content;
+    }
   }
   .workspace-live .table-area:has(.combat-dock:not([data-turn])) .personal-hotbar:not([data-pinned]) {
     min-height: 50px;
@@ -428,8 +434,10 @@
 }
 @media (width < 420px) and (max-height: 520px) {
   /* With the turn above the toolbar, keep Board beside the drawing tools. */
-  .workspace-live .table-area:has(.combat-dock[data-turn]):not(:has(.personal-hotbar[data-pinned], .vault-guide)) {
+  .workspace-live .table-area:has(.combat-dock[data-turn], .combat-dock ~ .personal-hotbar[data-mobile-mode="map"]):not(:has(.personal-hotbar[data-pinned], .vault-guide)) {
     & > .toolbar { right: 64px; }
+    /* Players can have two direct buttons in place of the Board menu. */
+    &:has(.board-actions:not([data-board-actions]) > .token-finder-launch ~ .movement-launch) > .toolbar { right: 108px; }
     & .map-play-surface > .scene-canvas-tools.board-actions:not([data-board-actions="open"]) {
       grid-area: 1 / 1 / -1 / 2;
       inset: auto 6px 10px auto;
@@ -445,7 +453,6 @@
       gap: 2px;
       margin-top: 0;
       padding-block: 1px;
-      max-height: clamp(108px, 100dvh - 290px, 126px);
     }
     .workspace-live .table-area:has(.combat-dock):not(:has(.vault-guide)) > .map-play-surface:has(> .initiative-strip) > .scene-viewport.scene-viewport { padding-block: 48px 0; }
   }
@@ -466,8 +473,6 @@
   .workspace-live .table-area:has(.combat-dock) .combat-dock { margin: 0; }
   .workspace-live .table-area:has(.combat-dock) .combat-dock[data-turn] {
     grid-template-columns: minmax(0, max(270px, 60%)) minmax(0, 1fr);
-    /* Leave the two bands of tools clear even with a review or risk warning. */
-    max-height: clamp(66px, 100dvh - 258px, 126px);
     align-items: center;
     padding-inline: 5px;
   }

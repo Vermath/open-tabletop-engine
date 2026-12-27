@@ -285,7 +285,7 @@ main.shell:has(> .rail) { height: 100dvh; }
   .shell .rail > .campaign-switcher > summary > svg:first-child { width: 20px; height: 20px; }
   .shell .rail > .campaign-switcher[open] > summary { color: var(--accent); background: var(--accent-soft); }
 }
-@media (max-width: 760px), (max-width: 1040px) and (pointer: coarse) {
+@media (max-width: 900px), (max-width: 1040px) and (pointer: coarse) {
   .shell .rail .workspace-mode-switcher .ghost-button,
   .shell .rail > .rail-utility, .shell .rail .rail-tools-toggle {
     flex-direction: column;
@@ -294,6 +294,8 @@ main.shell:has(> .rail) { height: 100dvh; }
     font-size: var(--type-small);
   }
   .shell .rail > .rail-utility, .shell .rail .rail-tools-toggle { flex: 0 0 14%; }
+  /* Let a translated Tools label borrow room from the flexible workspace tabs. */
+  .shell .rail .rail-tools-toggle { min-width: max-content; }
   .shell .rail > .rail-utility .rail-utility-label-full { display: none; }
   .shell .rail > .rail-utility .rail-utility-label-compact { display: inline; }
 }
@@ -310,7 +312,7 @@ main.shell:has(> .rail) { height: 100dvh; }
   .shell .rail > .demo-mode-banner .ghost-button { width: 44px; min-width: 44px; flex: 0 0 44px; padding-inline: 0; }
   .shell .rail > .demo-mode-banner > span { display: none; }
   .shell .rail > .demo-mode-banner .ghost-button { min-height: 44px; font-size: var(--type-label); }
-  .shell .rail > .rail-utility, .shell .rail .rail-tools-toggle { flex: 0 0 13%; }
+  .shell .rail > .rail-utility, .shell .rail .rail-tools-toggle { flex: 0 0 13%; min-width: 44px; }
   .shell .rail .workspace-mode-switcher .ghost-button { flex-basis: 0; }
 }
 
