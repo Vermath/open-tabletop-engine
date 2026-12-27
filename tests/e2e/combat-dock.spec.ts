@@ -416,6 +416,21 @@ test("zoom and group selection keep the current turn and minimized banner usable
     }))).toEqual([true, true]);
     await button("Clear token selection").tap();
     await expect(gm.locator(".map-selection-status")).toHaveCount(0);
+
+    // Prep retains the zoomed map but has different margins and no hotbar.
+    await gm.setViewportSize({ width: 1280, height: 720 });
+    await button("Show banner").tap();
+    await button("Zoom battle map in").tap();
+    await button("Prep").tap();
+    await gm.setViewportSize({ width: 320, height: 568 });
+    await expect(strip.or(button("Show scene")).first()).toBeVisible();
+    if (await button("Show scene").isVisible()) await button("Show scene").tap();
+    await button("Next turn").tap({ trial: true });
+    await gm.locator(".map-zoom-control[data-zoomed] .map-zoom-reset").tap({ trial: true });
+    await gm.setViewportSize({ width: 480, height: 320 });
+    await gm.locator(".toolbar").getByRole("button", { name: "Ruler", exact: true }).tap({ trial: true });
+    await gm.locator(".map-zoom-control[data-zoomed] .map-zoom-reset").tap();
+    await expect(gm.locator(".map-zoom-control")).not.toHaveAttribute("data-zoomed", "true");
   } finally {
     await table.end();
   }

@@ -3721,7 +3721,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
         {showTableWorkspace ? (
         <div className={`table-grid workspace-${workspaceMode}`} data-phone-panel={phonePanel || undefined}
           data-phone-sheet={(splitPhone && !phonePanel && tab === "actors") || undefined} data-short-phone={shortPhone ? "true" : undefined} data-content-workspace={contentWorkspace ? "true" : undefined} data-scene-preview={contentWorkspace && prepScenePreview && inspectorVisible ? "true" : undefined} data-inspector-open={inspectorVisible ? "true" : "false"} {...inspectorWidth.layoutProps}>
-          <section id="scene-workspace" ref={workspaceMode === "live" && (!adventure || adventure.collapsed) ? observeMapFrame : undefined} className={`table-area scene-workspace ${canvasAssetDragging ? "canvas-asset-dragging" : ""}`} hidden={sceneWorkspaceHidden}>
+          <section id="scene-workspace" ref={activeCombat || (workspaceMode === "live" && (!adventure || adventure.collapsed)) ? observeMapFrame : undefined} className={`table-area scene-workspace ${canvasAssetDragging ? "canvas-asset-dragging" : ""}`} hidden={sceneWorkspaceHidden}>
             {showCharacterChoices && (
               <CharacterClaimPanel key={campaignId + currentUserId} campaignId={campaignId} snapshot={snapshot} onChoose={(option, key) => chooseCharacter(option, key, false)} onPlan={!planLauncher?.gm ? planLauncher?.open : undefined} />
             )}

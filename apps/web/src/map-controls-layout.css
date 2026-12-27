@@ -105,11 +105,16 @@
     padding: 2px;
     gap: 2px;
   }
-  .workspace-live .table-area[data-short-map] .initiative-strip-next {
+  /* In Prep, zoom always shares the upper row with the turn order. */
+  .workspace-prep .table-area:has(> .map-layer-dock[data-collapsed]) .map-play-surface > .initiative-strip {
+    right: calc(var(--view-tools-width, 0px) + 16px);
+    max-width: calc(100% - var(--view-tools-width, 0px) - 88px);
+  }
+  :is(.workspace-live .table-area[data-short-map], .workspace-prep .table-area[data-compact-order]) .initiative-strip-next {
     width: 44px;
     padding: 0;
   }
-  .workspace-live .table-area[data-short-map] .initiative-strip-next > span { display: none; }
+  :is(.workspace-live .table-area[data-short-map], .workspace-prep .table-area[data-compact-order]) .initiative-strip-next > span { display: none; }
   .workspace-live .table-area[data-short-map] .initiative-strip-round { min-width: 44px; padding: 0 6px; }
   .workspace-live .table-area[data-short-map] .initiative-strip-round > svg { display: none; }
 }
@@ -142,12 +147,14 @@
   .workspace-live .initiative-strip :is(.initiative-strip-round, .initiative-strip-next, .initiative-strip-entry) { min-height: 44px; }
 }
 @media (max-width: 900px) {
-  .workspace-live .table-area .map-play-surface > .initiative-strip.initiative-strip {
-    max-width: calc(100% - var(--view-tools-width, 102px) - var(--map-banner-start, 0px) - 8px);
+  :is(.workspace-live, .workspace-prep) .table-area .map-play-surface > .initiative-strip.initiative-strip {
+    max-width: calc(100% - var(--view-tools-width, 102px) - var(--map-banner-start, 0px) - var(--order-gap, 8px));
     left: var(--map-banner-start, 0px);
     top: calc(var(--map-banner-top, 0px) - 5px);
     right: auto;
   }
+  /* Prep is flush to the edges. Allow for the dock's outer inset too. */
+  .workspace-prep .table-area { --order-gap: 16px; }
   .workspace-live .table-area:has(.personal-hotbar) .map-play-surface > .scene-viewport { padding-inline: 6px; }
   .workspace-live .table-area:not(:has(.personal-hotbar, .combat-dock, .vault-guide)) .map-play-surface > .scene-canvas-tools.board-actions { bottom: 68px; }
 }
@@ -206,8 +213,8 @@
   }
 }
 
-.workspace-live .table-area[data-compact-order] .initiative-strip-entry.current { padding-inline: 4px; }
-.workspace-live .table-area[data-compact-order] .initiative-strip-entry .initiative-strip-name { display: none; }
+.table-area[data-compact-order] .initiative-strip-entry.current { padding-inline: 4px; }
+.table-area[data-compact-order] .initiative-strip-entry .initiative-strip-name { display: none; }
 
 /* When there is room the floating banner and initiative share the top
    row. On narrower maps the turn order sits below the measured buttons. */
