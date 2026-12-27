@@ -266,7 +266,7 @@ export function PersonalHotbar(props: Props) {
         title={slotsOpen ? t("Return to map tools") : quickActions ? t("Actions for {0}", quickActions.name) : t("Show {0} hotbar", page)}
         aria-label={slotsOpen ? t("Show map tools") : quickActions ? t("Actions for {0}", quickActions.name) : t("Show hotbar slots")} onClick={() => setSlotsOpen(!slotsOpen)}>
         {slotsOpen ? <Map size={16} aria-hidden="true" /> : quickActions ? <Swords size={16} aria-hidden="true" /> : <Columns3 size={16} aria-hidden="true" />}
-        {slotsOpen ? t("Map") : quickActions ? t("Actions") : t("Slots")}
+        <span>{slotsOpen ? t("Map") : quickActions ? t("Actions") : t("Slots")}</span>
       </button>
       {pinned && <select aria-label={t("Hotbar page")} aria-keyshortcuts="Shift+1 Shift+2 Shift+3" value={page} disabled={busy}
         title={t("Shift+1 Play · Shift+2 Combat · Shift+3 Social")} onChange={(event) => changePage(event.target.value as HotbarPage)}>

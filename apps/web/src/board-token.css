@@ -112,6 +112,14 @@
 .scene-board .token:is([data-affliction="petrified"], [data-affliction="unconscious"], [data-affliction="dead"]) :is(.token-image, .token-label) {
   filter: grayscale(0.9) brightness(0.65);
 }
+/* On very small pieces keep the full corner handles outside the body.
+   Otherwise a handle can take the centre tap of the next selected token. */
+@container board-piece (width < 8px) {
+  .scene-board .token-resize-corner:is(.handle-nw, .handle-ne) { top: -13px; }
+  .scene-board .token-resize-corner:is(.handle-sw, .handle-se) { bottom: -13px; }
+  .scene-board .token-resize-corner:is(.handle-nw, .handle-sw) { left: -13px; }
+  .scene-board .token-resize-corner:is(.handle-ne, .handle-se) { right: -13px; }
+}
 /* At overview scale keep the count legible and leave neighbouring tokens clickable. */
 @container board-piece (width < 38px) {
   /* Leave the full drag targets in place while opening the corners around small portraits. */

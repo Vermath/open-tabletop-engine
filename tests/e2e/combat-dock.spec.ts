@@ -378,6 +378,49 @@ test("map tools leave the full turn controls clickable before and after taking o
   }
 });
 
+test("zoom and group selection keep the current turn and minimized banner usable on phones", async ({ activeTestScene, seat }) => {
+  test.slow(); // Establish combat, select on desktop and rotate into a short landscape window.
+  const gm = await seat("gm");
+  await gm.setViewportSize({ width: 1280, height: 720 });
+  await selectTestScene(gm, activeTestScene);
+  const table = await duel(gm, activeTestScene);
+  try {
+    const button = (name: string) => gm.getByRole("button", { name, exact: true });
+    const strip = gm.getByRole("region", { name: "Turn order on the map" });
+    await expect(strip).toBeVisible({ timeout: 20_000 });
+    await gm.locator(`.scene-board [data-token-id="${table.heroToken.id}"]`).click();
+    await gm.locator(`.scene-board [data-token-id="${table.ogreToken.id}"]`).click({ modifiers: ["Shift"] });
+    await button("Zoom battle map in").tap();
+    const hide = button("Hide inspector");
+    if (await hide.isVisible()) await hide.tap();
+    await button("Hide banner").tap();
+    await gm.evaluate(() => { document.documentElement.dataset.textSize = "largest"; });
+    for (const [width, height] of [[320, 568], [390, 844], [481, 740], [480, 320], [568, 320]] as const) {
+      await gm.setViewportSize({ width, height });
+      const show = button("Show scene");
+      if (await show.isVisible()) await show.tap();
+      await expect.poll(() => strip.getByRole("list").evaluate(list => list.clientWidth)).toBeGreaterThanOrEqual(44);
+      await strip.getByRole("button", { name: /^Round / }).tap({ trial: true });
+      await strip.getByRole("button", { name: /^Rook,/ }).tap({ trial: true });
+      await button("Next turn").tap({ trial: true });
+      await button("Clear token selection").tap({ trial: true });
+      await gm.locator(".map-zoom-reset").tap({ trial: true });
+      await button("Table tools").tap({ trial: true });
+      await button("Show banner").tap({ trial: true });
+    }
+    await gm.locator(".map-zoom-reset").tap();
+    await expect.poll(() => gm.locator(".scene-board .token").evaluateAll(nodes => nodes.map(node => {
+      const box = node.getBoundingClientRect();
+      const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      return node.contains(hit) && !hit?.closest(".token-resize-corner");
+    }))).toEqual([true, true]);
+    await button("Clear token selection").tap();
+    await expect(gm.locator(".map-selection-status")).toHaveCount(0);
+  } finally {
+    await table.end();
+  }
+});
+
 test("a minimized banner leaves the turn order and focus controls reachable after rotation", async ({ activeTestScene, seat }) => {
   test.slow();
   const gm = await seat("gm");

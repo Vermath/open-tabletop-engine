@@ -546,7 +546,6 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     aspectRatio: `${props.scene.width} / ${props.scene.height}`,
     width: `${boardDimensions.width}px`,
     height: `${boardDimensions.height}px`,
-    "--scene-aspect": String(props.scene.width / props.scene.height),
     "--map-zoom": String(props.zoom)
   } as CSSProperties;
   const showGridOverlay = !calibrationActive && sceneGridOverlayVisible(props.scene);
@@ -706,7 +705,8 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     const size = { width: viewport.clientWidth, height: viewport.clientHeight };
     if (!size.width || !size.height) return;
     const layout = { left: board.offsetLeft, top: board.offsetTop, width: board.offsetWidth, height: board.offsetHeight };
-    const resized = previous && (previous.viewport.width !== size.width || previous.viewport.height !== size.height);
+    const resized = previous && (previous.viewport.width !== size.width || previous.viewport.height !== size.height ||
+      (previous.zoom === props.zoom && (previous.board.width !== layout.width || previous.board.height !== layout.height)));
     const current = { x: viewport.scrollLeft, y: viewport.scrollTop };
     let scroll = { target: current, applied: current };
     // After zoom has landed, a focus toggle or rotation changes the screen
@@ -1522,6 +1522,8 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     <div
       ref={viewportRef}
       className={`scene-viewport ${mapPanning ? "panning" : ""}`}
+      style={{ "--scene-aspect": String(Math.max(0.1, props.scene.width / Math.max(1, props.scene.height))) } as CSSProperties}
+      data-zoomed-in={props.zoom > 1 || undefined}
       role="region"
       aria-label={t("{0} battle map viewport", props.scene.name)}
       onScroll={(event) => {
@@ -1844,6 +1846,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
             imageUrl={tokenImageAsset ? assetBlobUrl(tokenImageAsset) : undefined}
             selected={selected}
             primarySelected={props.selectedTokenId === token.id}
+            groupPrimary={props.selectedTokenId === token.id && selectedTokenIdSet.size > 1}
             targeted={Boolean(token.targetedByUserIds?.length)}
             auraCount={auras?.length ?? 0}
             auraDescription={auras?.map((aura) => auraLabel(props.scene, aura)).join(". ")}

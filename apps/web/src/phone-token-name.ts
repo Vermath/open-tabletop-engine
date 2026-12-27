@@ -95,6 +95,14 @@ const badges = ".token-conditions, .token-hp, .token-lock, .token-elevation, .to
 /** React callback ref on the primary interactive piece only. Reposition the
  * label, never the piece, camera or condition badges. */
 export function watchPhoneName(name: HTMLSpanElement) {
+  return watchActiveName(name, false);
+}
+
+export function watchGroupName(name: HTMLSpanElement) {
+  return watchActiveName(name, true);
+}
+
+function watchActiveName(name: HTMLSpanElement, grouped: boolean) {
   const token = name.parentElement;
   const board = name.closest<HTMLElement>(".scene-board");
   const viewport = name.closest(".scene-viewport");
@@ -103,7 +111,7 @@ export function watchPhoneName(name: HTMLSpanElement) {
 
   const phone = matchMedia("(max-width: 640px) and (orientation: portrait), (max-width: 1040px) and (max-height: 520px) and (orientation: landscape)");
   const track = () => {
-    if (!phone.matches) return;
+    if (!grouped && !phone.matches) return;
     let offset = rest;
     let pending = 0;
     let controls: Element[] = [];
@@ -121,6 +129,13 @@ export function watchPhoneName(name: HTMLSpanElement) {
       const obstacles = [...controls, ...token.querySelectorAll(badges)];
       pieces ??= Array.from(board.querySelectorAll<HTMLElement>(":scope > .token:not(.layer-map)")).filter(node => node !== token);
       nearby ??= neighbours(board, token, pieces);
+      // A grouped selection keeps neighbouring names visible. Keep the
+      // active name clear of those labels as well as the pieces themselves.
+      for (const piece of nearby) {
+        if (!piece.classList.contains("selected")) continue;
+        const label = piece.querySelector(".token-nameplate");
+        if (label) obstacles.push(label);
+      }
       const sx = scale(map.width, board.offsetWidth), sy = scale(map.height, board.offsetHeight);
       // Remove the previous translation from the read so scrolling back
       // restores the original anchor without a forced write before layout.
@@ -174,6 +189,8 @@ export function watchPhoneName(name: HTMLSpanElement) {
       name.style.removeProperty("--phone-name-width");
     };
   };
+  // Adjacent selected labels can overlap even on wide tables.
+  if (grouped) return track();
   let stop = track();
   const rotate = () => { stop?.(); stop = track(); };
   phone.addEventListener("change", rotate);

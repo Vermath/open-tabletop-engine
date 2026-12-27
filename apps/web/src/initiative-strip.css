@@ -109,10 +109,12 @@
   .initiative-strip-order { gap: 2px; padding-inline: 1px; }
   .initiative-strip-round { font-size: var(--type-label); padding-inline: 5px; }
 }
-@media (max-width: 375px) {
-  .table-area:has(.map-zoom-control[data-zoomed]) .initiative-strip-round > svg { display: block; }
-  .table-area:has(.map-zoom-control[data-zoomed]) .initiative-strip-round { justify-content: center; }
-  .table-area:has(.map-zoom-control[data-zoomed]) .initiative-strip-round > span {
+/* Fit, group selection and the floating banner can also squeeze a wider
+   phone. Use the space left for initiative, even in landscape. */
+@media (max-width: 900px) {
+  .table-area[data-icon-round] .initiative-strip-round > svg { display: block; }
+  .table-area[data-icon-round] .initiative-strip-round { justify-content: center; padding-inline: 4px; }
+  .table-area[data-icon-round] .initiative-strip-round > span {
     position: absolute;
     clip-path: inset(50%);
     width: 1px;

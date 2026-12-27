@@ -110,7 +110,7 @@
 .combat-dock-act:disabled { opacity: .6; }
 .combat-dock-act[data-risk] { --look: var(--red); }
 .combat-dock-act[data-risk] > small { color: var(--red); white-space: normal; }
-@media (max-width: 539px), (max-width: 900px) and (min-height: 521px) {
+@media (max-width: 479px), (max-width: 900px) and (min-height: 521px) {
   .map-play-surface:not(:has(> .personal-hotbar[data-pinned])) > .combat-dock[data-turn] { margin-bottom: 60px; }
 }
 @media (max-width: 900px) {

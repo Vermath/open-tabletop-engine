@@ -181,6 +181,23 @@ test("desktop Prep content keeps measured inspector tabs in one row", async ({ p
       mismatchedWidths: measurements.filter((difference) => difference > 1),
     };
   })).toEqual({ fits: true, rows: 1, mismatchedWidths: [] });
+
+  // A hidden inspector must not reserve a column or row in the scene preview.
+  const scene = page.locator("#scene-workspace");
+  await page.getByRole("button", { name: "Enter map focus mode" }).press("Enter");
+  await expect(tabs).toBeHidden();
+  for (const viewport of [{ width: 1280, height: 900 }, { width: 820, height: 1180 }]) {
+    await page.setViewportSize(viewport);
+    await expect.poll(() => scene.evaluate(node => {
+      const grid = node.parentElement!.getBoundingClientRect();
+      const box = node.getBoundingClientRect();
+      return Math.abs(grid.width - box.width) <= 1 && Math.abs(grid.height - box.height) <= 1;
+    })).toBe(true);
+  }
+  await page.getByRole("button", { name: "Exit map focus mode" }).press("Escape");
+  await expect(tabs).toBeVisible();
+  await expect(scene).toBeVisible();
+  await expect(page.locator(".table-grid")).toHaveAttribute("data-scene-preview", "true");
 });
 
 test("chat replies and edits open directly from the message", async ({ page }) => {

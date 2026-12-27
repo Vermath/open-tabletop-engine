@@ -1503,11 +1503,11 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       else if (action === "help") setShortcutOverlayOpen((open) => !open);
       else if (action === "sidebar") railLayout.toggle();
       else if (action === "inspector") toggleInspector();
+      else if (action === "focus") toggleTableFocusMode();
       else {
         liveLayout.setFullPanel(false);
         if (workspaceMode === "prep" || shortPhone) showScene();
-        if (action === "focus") toggleTableFocusMode();
-        else if (action === "select") selectCanvasTool();
+        if (action === "select") selectCanvasTool();
         else toggleAnnotationTool(action);
       }
       return;
@@ -3590,10 +3590,8 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
         {!tableFocusMode && <div className="status" role="status" aria-live="polite" aria-atomic="true">{t(status)}</div>}
       </aside>
 
-      {tableFocusMode && <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{t(status)}</div>}
-
       <section className="workspace">
-        <header className="topbar" data-minimized={bannerMinimized || undefined}>
+        <header className="topbar" data-minimized={bannerMinimized || (tableFocusMode && smallMap) || undefined}>
           <WorkspaceHeading live={workspaceMode === "live"}
             singleScene={compactMap && showSceneTabs && visibleScenes.length === 1 && visibleScenes[0]?.id === sceneId ? visibleScenes[0] : undefined}
             campaignName={selectedCampaign?.name}
@@ -3722,7 +3720,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
 
         {showTableWorkspace ? (
         <div className={`table-grid workspace-${workspaceMode}`} data-phone-panel={phonePanel || undefined}
-          data-phone-sheet={(splitPhone && !phonePanel && tab === "actors") || undefined} data-short-phone={shortPhone ? "true" : undefined} data-content-workspace={contentWorkspace ? "true" : undefined} data-scene-preview={contentWorkspace && prepScenePreview ? "true" : undefined} data-inspector-open={inspectorVisible ? "true" : "false"} {...inspectorWidth.layoutProps}>
+          data-phone-sheet={(splitPhone && !phonePanel && tab === "actors") || undefined} data-short-phone={shortPhone ? "true" : undefined} data-content-workspace={contentWorkspace ? "true" : undefined} data-scene-preview={contentWorkspace && prepScenePreview && inspectorVisible ? "true" : undefined} data-inspector-open={inspectorVisible ? "true" : "false"} {...inspectorWidth.layoutProps}>
           <section id="scene-workspace" ref={workspaceMode === "live" && (!adventure || adventure.collapsed) ? observeMapFrame : undefined} className={`table-area scene-workspace ${canvasAssetDragging ? "canvas-asset-dragging" : ""}`} hidden={sceneWorkspaceHidden}>
             {showCharacterChoices && (
               <CharacterClaimPanel key={campaignId + currentUserId} campaignId={campaignId} snapshot={snapshot} onChoose={(option, key) => chooseCharacter(option, key, false)} onPlan={!planLauncher?.gm ? planLauncher?.open : undefined} />
@@ -4118,6 +4116,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
         )}
 
       </section>
+      {tableFocusMode && <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{t(status)}</div>}
       {canUseAiAgent && aiAgentOpen && (
         <AiAgentPanel
           campaignId={campaignId}
