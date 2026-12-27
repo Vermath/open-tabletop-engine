@@ -1,11 +1,16 @@
-import { expectEmberTable } from "./table-seats.js";
+import { expectEmberTable, tableSeat } from "./table-seats.js";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 async function openDemoTable(page: Page): Promise<Locator> {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Explore demo" }).click();
-  await expectEmberTable(page);
+  if (process.env.OTTE_TEST_BUILT_WEB === "true") {
+    // The production client has no development-only demo sign-in button.
+    await tableSeat(page, "gm");
+  } else {
+    await page.goto("/");
+    await page.getByRole("button", { name: "Explore demo" }).click();
+    await expectEmberTable(page);
+  }
   const board = page.locator(".scene-board");
   await expect(board).toBeVisible();
   await (await board.elementHandle())!.waitForElementState("stable");
