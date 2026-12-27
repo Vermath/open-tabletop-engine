@@ -72,6 +72,33 @@ test("the phone dock slides by whole actions and leaves Board in place", async (
   await expect(board).toBeInViewport({ ratio: 1 });
 });
 
+test("a narrow Compendium keeps the ruleset and placement controls fully visible after resizing", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await tableSeat(page, "gm");
+  await page.getByRole("button", { name: "Prep", exact: true }).tap();
+  await selectInspectorPanel(page, "Compendium");
+  const header = page.locator(".compendium-head");
+  const system = header.getByRole("combobox", { name: "System", exact: true });
+  await system.selectOption("dnd-5e-srd");
+  const results = page.locator(".compendium-results");
+  const place = results.getByRole("button", { name: "Place Aboleth on map" });
+  await expect(place).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: 320, height: 568 });
+  await expect(place).toBeInViewport({ ratio: 1 });
+  await expect.poll(() => results.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+  await expect(system).toBeInViewport({ ratio: 1 });
+  await expect(header.getByRole("button", { name: "Add a rulebook" })).toBeInViewport({ ratio: 1 });
+  await expect(header.getByRole("button", { name: "Refresh" })).toBeInViewport({ ratio: 1 });
+  expect(await system.evaluate(async (element: HTMLSelectElement) => {
+    await document.fonts.ready;
+    const style = getComputedStyle(element);
+    const text = document.createElement("canvas").getContext("2d")!;
+    text.font = [style.fontWeight, style.fontSize, style.fontFamily].join(" ");
+    const space = element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    return space - text.measureText(element.selectedOptions[0]!.text).width;
+  })).toBeGreaterThanOrEqual(0);
+});
+
 test("libraries share a search and a single creation action, and journal filtering retains a draft", async ({ page }) => {
   test.setTimeout(60_000);
   await page.setViewportSize({ width: 1440, height: 900 });

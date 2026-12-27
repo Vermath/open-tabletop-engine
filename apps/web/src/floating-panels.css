@@ -4,7 +4,8 @@
   --fit-left: calc(var(--panel-view-left, 0px) + max(8px, env(safe-area-inset-left)));
   --fit-top: calc(var(--panel-view-top, 0px) + max(8px, env(safe-area-inset-top)));
   --fit-right: calc(var(--panel-view-left, 0px) + var(--panel-view-width, 100vw) - max(8px, env(safe-area-inset-right)));
-  --fit-bottom: calc(var(--panel-view-top, 0px) + var(--panel-view-height, 100dvh) - max(8px, env(safe-area-inset-bottom)));
+  --panel-safe-bottom: calc(var(--panel-view-top, 0px) + var(--panel-view-height, 100dvh) - max(8px, env(safe-area-inset-bottom)));
+  --fit-bottom: var(--panel-safe-bottom);
   --panel-w: min(var(--floating-panel-width), var(--fit-right) - var(--fit-left));
   --panel-h: min(var(--floating-panel-height), var(--fit-bottom) - var(--fit-top));
   left: clamp(var(--fit-left), var(--floating-panel-x), var(--fit-right) - var(--panel-w));
@@ -185,8 +186,16 @@
   .ai-agent-popout .ai-agent-composer { padding-right: 12px; }
 }
 
+/* The sheet lives inside the workspace, below the navigation bar. Use the
+   nearer edge so an on-screen keyboard and the bar never cost space twice. */
+@media (max-width: 1040px) {
+  .shell:not([data-table-focus="true"]) .movable-panel.actor-sheet-popout {
+    --fit-bottom: min(var(--panel-safe-bottom), 100dvh - var(--nav-height) - 8px);
+  }
+}
+
 @media (max-width: 900px) and (min-height: 540px) {
-  .movable-panel:is(.actor-sheet-popout, .ai-agent-popout, .audio-soundboard) {
+  .movable-panel:is(.ai-agent-popout, .audio-soundboard) {
     --panel-h: calc(var(--fit-bottom) - var(--fit-top) - clamp(0px, var(--panel-view-height, 100dvh) - 470px, 68px));
     top: var(--fit-top);
   }

@@ -309,6 +309,7 @@
   .workspace-live .table-area:has(.combat-dock) .personal-hotbar:not([data-pinned])[data-mobile-mode="map"] {
     position: absolute;
     grid-area: 1 / 1 / 2 / 2;
+    z-index: 4;
     bottom: 4px;
     left: 0;
     padding: 2px;

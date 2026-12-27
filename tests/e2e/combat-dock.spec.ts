@@ -332,11 +332,21 @@ test("map tools leave the full turn controls clickable before and after taking o
     await expect(play).toBeVisible({ timeout: 20_000 });
     const originalZoom = await zoom.textContent();
     for (const phase of ["waiting", "playing"]) {
-      for (const [width, height] of [[390, 844], [900, 600], [901, 600], [915, 412], [1024, 768],
+      for (const [width, height] of [[390, 844], [568, 320], [844, 390], [900, 600], [901, 600], [915, 412], [1024, 768],
         [1280, 720], [1920, 1080], [1440, 900]] as const) {
         await gm.setViewportSize({ width, height });
+        if (width <= 900 && height <= 520) {
+          const scene = gm.getByRole("button", { name: "Show scene", exact: true });
+          if (await scene.isVisible()) await scene.tap();
+        }
         await expect(end).toBeInViewport({ ratio: 1 });
-        if (phase === "waiting") await expect(play).toBeInViewport({ ratio: 1 });
+        if (phase === "waiting") {
+          await expect(play).toBeInViewport({ ratio: 1 });
+          if (width <= 900 && height <= 520) {
+            // On short screens the Actions switch shares the map's grid cell.
+            await gm.locator(".personal-hotbar .hotbar-switch").tap({ trial: true });
+          }
+        }
         await expect.poll(() => turn.evaluate((bar) => {
           const layer = document.querySelector(".map-layer-dock")!.getBoundingClientRect();
           const row = bar.getBoundingClientRect();

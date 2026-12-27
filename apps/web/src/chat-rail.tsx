@@ -320,18 +320,18 @@ function CampaignChatRail(props: ChatRailProps) {
         }}
       >
         <Sigma size={16} aria-hidden="true" />
-        <input aria-label={t("Dice formula")} value={props.diceFormula} placeholder="1d20+5" onChange={(event) => props.setDiceFormula(event.target.value)} />
-        <button className="icon-button" type="submit" title={t("Roll dice")} aria-label={t("Roll dice")} disabled={!props.canRollDice || !props.diceFormula.trim()}>
+        <input className="dice-formula" aria-label={t("Dice formula")} value={props.diceFormula} placeholder="1d20+5" onChange={(event) => props.setDiceFormula(event.target.value)} />
+        <button className="icon-button dice-roll" type="submit" title={t("Roll dice")} aria-label={t("Roll dice")} disabled={!props.canRollDice || !props.diceFormula.trim()}>
           <Dices size={17} aria-hidden="true" />
         </button>
-        <select aria-label={t("Dice roll visibility")} value={props.diceVisibility} onChange={(event) => props.setDiceVisibility(event.target.value as DiceRoll["visibility"])}>
+        <select className="dice-visibility" aria-label={t("Dice roll visibility")} value={props.diceVisibility} onChange={(event) => props.setDiceVisibility(event.target.value as DiceRoll["visibility"])}>
           <option value="public">{t("Public")}</option>
           <option value="gm_only">{t("GM only")}</option>
         </select>
-        <button className="icon-button" type="button" title={t("Save dice formula")} aria-label={t("Save dice formula")} disabled={!props.diceFormula.trim()} onClick={() => void runDiceAction("Saving formula...", props.onSaveDiceFormula)}>
+        <button className="icon-button dice-save" type="button" title={t("Save dice formula")} aria-label={t("Save dice formula")} disabled={!props.diceFormula.trim()} onClick={() => void runDiceAction("Saving formula...", props.onSaveDiceFormula)}>
           <Plus size={15} />
         </button>
-        <select aria-label={t("Saved dice formula")} value="" onChange={(event) => {
+        <select className="dice-saved" aria-label={t("Saved dice formula")} value="" onChange={(event) => {
           const value = event.target.value;
           const entry = macros?.entries.find((item) => macroKey(item) === value);
           if (entry) macros?.review(entry);

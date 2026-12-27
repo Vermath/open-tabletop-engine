@@ -3961,8 +3961,9 @@ input {
   overflow: auto;
 }
 
-.dice-box input[aria-label="Dice formula"] {
+.dice-box input.dice-formula {
   grid-area: formula;
+  font-family: var(--font-mono);
   min-height: 32px;
   padding: 0 9px;
   border: 1px solid var(--line);
@@ -4035,7 +4036,7 @@ input {
 
 .chat-rail {
   display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  grid-template-rows: auto auto minmax(72px, 1fr) auto;
   grid-template-columns: minmax(0, 1fr);
   min-height: 0;
   height: 100%;
@@ -5424,27 +5425,23 @@ body {
   grid-area: dice-icon;
 }
 
-.dice-box input[aria-label="Dice formula"] {
-  grid-area: formula;
-}
-
-.dice-box button[aria-label="Roll dice"] {
+.dice-box button.dice-roll {
   grid-area: roll;
   background: var(--accent-strong);
   color: var(--accent-ink);
   border-color: transparent;
 }
 
-.dice-box select[aria-label="Dice roll visibility"] {
+.dice-box select.dice-visibility {
   grid-area: visibility;
 }
 
-.dice-box select[aria-label="Saved dice formula"] {
+.dice-box select.dice-saved {
   grid-area: saved;
   width: 100%;
 }
 
-.dice-box button[aria-label="Save dice formula"] {
+.dice-box button.dice-save {
   grid-area: save;
 }
 
@@ -5556,7 +5553,8 @@ body {
   }
 
   .dice-box {
-    grid-template-columns: auto minmax(100px, 1fr) 44px minmax(130px, 180px) 44px;
+    /* A landscape tablet can still have a narrow side inspector. */
+    grid-template-columns: auto minmax(0, 1fr) 44px clamp(94px, 32%, 180px) 44px;
   }
 
   .rail-play + .workspace .quick-create-form {
@@ -6267,8 +6265,8 @@ body {
     margin: 8px 8px 0;
   }
 
-  .chat-dice-box select[aria-label="Dice roll visibility"],
-  .chat-dice-box select[aria-label="Saved dice formula"] {
+  .chat-dice-box select.dice-visibility,
+  .chat-dice-box select.dice-saved {
     width: 100%;
     min-width: 0;
   }
@@ -8031,10 +8029,6 @@ a:focus-visible {
   border-color: var(--line);
   background: var(--surface-1);
   color: var(--paper);
-}
-
-.dice-box input[aria-label="Dice formula"] {
-  font-family: var(--font-mono);
 }
 
 .dice-tray {

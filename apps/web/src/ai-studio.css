@@ -103,7 +103,6 @@
 .ai-submit { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding-block: var(--space-3); margin-bottom: calc(-1 * var(--space-3)); border-top: 1px solid var(--line); background: var(--surface-1); }
 /* Pin each action to its own form. Once its result comes into view the action scrolls away. */
 @media (min-height: 500px) {
-  .workspace .ai-studio-stage:has(.ai-submit) { padding-bottom: var(--studio-keyboard, 0px); }
   .ai-submit { position: sticky; inset-block-end: 0; z-index: 1; }
 }
 .workspace .ai-studio-stage[data-keyboard] { padding-bottom: var(--studio-keyboard); }

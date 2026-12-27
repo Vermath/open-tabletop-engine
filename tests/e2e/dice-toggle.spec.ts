@@ -39,9 +39,10 @@ function isProfilePreferenceUpdate(response: { request(): { method(): string }; 
 
 async function ensure3dDiceEnabled(page: Page) {
   const textOnlyToggle = page.getByRole("button", { name: "Use text-only dice" });
-  if (await textOnlyToggle.isVisible()) return textOnlyToggle;
-
   const enable3dToggle = page.getByRole("button", { name: "Enable 3D dice" });
+  // The Chat tab can be selected before its dice tray has mounted.
+  await expect(textOnlyToggle.or(enable3dToggle)).toBeVisible();
+  if (await textOnlyToggle.isVisible()) return textOnlyToggle;
   await expect(enable3dToggle).toBeVisible();
   await enable3dToggle.click();
   await expect(textOnlyToggle).toHaveAttribute("aria-pressed", "true");

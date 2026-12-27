@@ -79,9 +79,12 @@
 @container library (width < 335px) {
   .library-actions { width: 100%; }
   .library-actions > .primary-button { flex: 1 1 auto; }
-  .compendium-head .library-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto 44px; }
+}
+@container library (width < 24em) {
+  .compendium-head .library-actions { display: grid; width: 100%; grid-template-columns: minmax(0, 1fr) 44px; }
   .compendium-head .library-actions > select { width: 100%; }
-  .compendium-head .library-actions > .primary-button { max-width: 124px; }
+  .compendium-head .library-actions > select:has(+ .primary-button) { grid-column: 1 / -1; }
+  .compendium-head .library-search input:placeholder-shown { padding-inline-end: 10px; text-overflow: ellipsis; }
 }
 
 :is(.journal-list,.session-navigation,.handout-list,.compendium-results,.atlas-search) .table-empty-state {

@@ -146,8 +146,19 @@ test("desktop panel preferences survive rotation and a keyboard reset restores t
   await button(page, "Sheet").click();
   const sheet = page.getByRole("dialog", { name: "Valen Ash" });
   await expect(sheet).toBeVisible();
-  await page.setViewportSize(laptop);
-  await expectInFrame(sheet);
+  const sheetPreference = await sheet.boundingBox();
+  for (const view of [laptop, { width: 844, height: 390 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(view);
+    await expectInFrame(sheet);
+    // A sheet can fit the viewport while the bottom navigation covers its controls.
+    await expect.poll(() => sheet.evaluate(node => {
+      const rail = document.querySelector(".shell > .rail")!;
+      return node.getBoundingClientRect().bottom <= rail.getBoundingClientRect().top;
+    })).toBe(true);
+    if (view === laptop) await button(sheet, "Resize character sheet").click({ trial: true });
+  }
+  await page.setViewportSize(desktop);
+  await expect.poll(() => sheet.boundingBox()).toEqual(sheetPreference);
   await button(sheet, "Close full character sheet").click();
 });
 

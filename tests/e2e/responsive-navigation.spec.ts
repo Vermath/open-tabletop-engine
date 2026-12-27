@@ -628,3 +628,33 @@ test("large Spanish dialog actions retain their labels and touch targets indepen
   await page.getByRole("button", { name: "Reacciones y efectos", exact: true }).click();
   await check(page.getByRole("button", { name: "Destacar un lugar" }));
 });
+
+test.describe("tablet chat", () => {
+  test.use({ hasTouch: true, viewport: { width: 1024, height: 768 } });
+
+  for (const locale of ["en", "es"]) {
+    test("expanded dice controls fit beside the map and leave room for messages in " + locale, async ({ page }) => {
+      await prepareTableSeat(page, "gm");
+      await page.addInitScript(language => localStorage.setItem("otte.locale", language), locale);
+      await page.goto("/#/c/camp_demo/live");
+      await page.getByRole("tab", { name: /^Chat\b/ }).click({ timeout: 20_000 });
+      const show = page.getByRole("button", { name: locale === "es" ? "Mostrar dados" : "Show dice", exact: true });
+      if (await show.isVisible()) await show.click();
+      const tray = page.getByRole("form", { name: locale === "es" ? "Tirador de dados" : "Dice roller" });
+      await expect(tray).toBeVisible();
+      const stream = page.getByRole("region", { name: locale === "es" ? "Mensajes del chat" : "Chat messages" });
+      for (const size of ["system", "largest"]) {
+        await page.evaluate(value => { document.documentElement.dataset.textSize = value; }, size);
+        for (const width of [901, 1024, 1040, 1041]) {
+          await page.setViewportSize({ width, height: 768 });
+          await afterLayout(page);
+          await expect.poll(() => tray.evaluate(node => node.scrollWidth - node.clientWidth),
+            { message: "Dice tray at " + width + " with " + size + " text" }).toBeLessThanOrEqual(1);
+          await expect.poll(() => stream.evaluate(node => node.clientHeight)).toBeGreaterThanOrEqual(72);
+        }
+      }
+      const save = tray.getByRole("button", { name: locale === "es" ? "Guardar la fórmula" : "Save dice formula" });
+      await expect(save).toBeInViewport({ ratio: 1 });
+    });
+  }
+});

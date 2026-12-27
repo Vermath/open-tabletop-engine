@@ -443,6 +443,10 @@
   .actor-core-statistics .ability-row { column-gap: 6px; }
   .actor-core-statistics .ability-row > span:first-child { flex: 4 0 min(100%, 7em); }
   .ability-row > :is(.ability-roll-actions, .pending-roll) { flex-basis: min(100%, calc(12.5 * var(--type-small) + 5px)); }
+  /* The floating sheet has narrower rows. Keep the score and name together
+     and let the pair of rolls move below them at larger text sizes. */
+  .actor-sheet-popout .ability-row > span:first-child { flex-basis: min(100%, 8.5em); }
+  .actor-sheet-popout .ability-row > :is(.ability-roll-actions, .pending-roll) { flex-basis: min(100%, 10.5em); }
   .ability-name { gap: 4px; }
   .ability-score { min-width: max(30px, 2.35ch); min-height: max(30px, 1.45em); font-size: var(--type-title); }
   .actor-core-statistics .metric-row .ghost-button { padding-inline: 3px; }
