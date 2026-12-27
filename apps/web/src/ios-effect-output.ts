@@ -45,9 +45,18 @@ export function iosEffectOutput(audio: AudioContext, route: (target: AudioNode) 
       // Let other media reclaim the output between bursts of effects.
       timer = setTimeout(rest, 3000);
       if (playing && !element.paused && !gesture) return;
-      playing = true;
       const id = ++attempt;
       try {
+        // WebKit only pulls a MediaStreamAudioDestinationNode with an input.
+        // Feed a short, silent buffer so play() can settle before the first cue.
+        if (!playing || element.paused) {
+          const input = audio.createBufferSource();
+          input.buffer = audio.createBuffer(1, Math.ceil(audio.sampleRate / 8), audio.sampleRate);
+          input.connect(sink);
+          input.onended = () => input.disconnect();
+          input.start();
+        }
+        playing = true;
         // Keep the speakers connected until playback succeeds. iOS can reject
         // pointerup and accept touchend during the very same gesture.
         void element.play().then(() => {

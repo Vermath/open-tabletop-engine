@@ -12,10 +12,14 @@ function fixture() {
     play: vi.fn(async () => { element.paused = false; }),
   };
   vi.stubGlobal("Audio", class { constructor() { return element; } });
-  const audio = { destination: {}, createMediaStreamDestination: () => sink };
+  const input = { connect: vi.fn(), start: vi.fn() };
+  const audio = {
+    destination: {}, sampleRate: 48000, createMediaStreamDestination: () => sink,
+    createBufferSource: () => input, createBuffer: vi.fn(),
+  };
   const route = vi.fn();
   const output = iosEffectOutput(audio as unknown as AudioContext, route)!;
-  return { element, track, stream, sink, audio, output, route };
+  return { element, track, stream, sink, audio, output, route, input };
 }
 
 describe("iOS effect output", () => {
@@ -26,9 +30,12 @@ describe("iOS effect output", () => {
 
   it("keeps direct sound until media starts, releases idle playback and reuses the same element", async () => {
     vi.useFakeTimers();
-    const { element, track, stream, sink, audio, output, route } = fixture();
+    const { element, track, stream, sink, audio, output, route, input } = fixture();
     output.start(true);
     expect(element.srcObject).toBe(stream);
+    expect(audio.createBuffer).toHaveBeenCalledWith(1, 6000, 48000);
+    expect(input.connect).toHaveBeenCalledWith(sink);
+    expect(input.start).toHaveBeenCalledBefore(element.play);
     expect(element.play).toHaveBeenCalledOnce();
     expect(route).not.toHaveBeenCalled();
     await Promise.resolve();

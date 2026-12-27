@@ -78,7 +78,19 @@ async function iPhoneOutput(page: Page) {
       value: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/135.0.7049.53 Mobile/15E148 Safari/604.1",
       configurable: true,
     });
-    const meter = { prime: 0, media: 0, peak: 0 };
+    const meter = {
+      prime: 0, media: 0, peak: 0, stream: typeof AudioContext.prototype.createMediaStreamDestination === "function",
+      attempts: 0, playing: 0, rejected: "", mediaPeak: 0,
+    };
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function () {
+      const result = play.call(this);
+      if (this.srcObject) {
+        meter.attempts++;
+        void result.then(() => { meter.playing++; }, error => { meter.rejected = String(error?.name); });
+      }
+      return result;
+    };
     Reflect.set(window, "iphoneEffects", meter);
     let trusted: Event | undefined;
     for (const name of ["pointerup", "touchend", "click"]) {
@@ -94,7 +106,8 @@ async function iPhoneOutput(page: Page) {
         const result = Reflect.apply(connect, source, args);
         if (!(source instanceof GainNode) || !(source.context instanceof AudioContext)) return result;
         const target = args[0];
-        if (target !== source.context.destination) {
+        const streamed = target !== source.context.destination;
+        if (streamed) {
           if (!(target instanceof AudioNode) || !("stream" in target)) return result;
           meter.media++;
         }
@@ -105,13 +118,18 @@ async function iPhoneOutput(page: Page) {
         const timer = window.setInterval(() => {
           if (source.context.state === "closed") return window.clearInterval(timer);
           analyser.getFloatTimeDomainData(samples);
-          for (const frame of samples) meter.peak = Math.max(meter.peak, Math.abs(frame));
+          for (const frame of samples) {
+            meter.peak = Math.max(meter.peak, Math.abs(frame));
+            if (streamed) meter.mediaPeak = Math.max(meter.mediaPeak, Math.abs(frame));
+          }
         }, 30);
         return result;
       },
     });
   });
-  return () => page.evaluate(() => Reflect.get(window, "iphoneEffects") as { prime: number; media: number; peak: number });
+  return () => page.evaluate(() => Reflect.get(window, "iphoneEffects") as {
+    prime: number; media: number; peak: number; stream: boolean; attempts: number; playing: number; mediaPeak: number;
+  });
 }
 
 test.describe("touch movement sounds", () => {
@@ -209,7 +227,13 @@ test.describe("touch movement sounds", () => {
     await expect.poll(audio).toEqual({ ready: true, notes: 2, samples: 5, locked: 0 });
     if (output) {
       await expect.poll(async () => (await output()).peak).toBeGreaterThan(.001);
-      console.log("iPhone output in WebKit", await output());
+      const stats = await output();
+      console.log("iPhone output in WebKit", JSON.stringify(stats));
+      if (stats.stream) {
+        expect(stats.attempts).toBeGreaterThan(0);
+        expect(stats.media).toBeGreaterThan(0);
+        expect(stats.mediaPeak).toBeGreaterThan(.0001);
+      }
     }
     expect(writes).toEqual([]);
   });
