@@ -30,6 +30,7 @@ runCopiesOnlyPublicMedia();
 runCopiesOnlyLinkedAdventureDownloads();
 runFailsWhenRequiredReleasePageLeaksLocalPath();
 runFailsWhenPublicDocsLinkIsBroken();
+runChecksHeadingLinks();
 runFailsWhenPublicDocsLinkTargetsExcludedSource();
 runNeutralizesUnsafeLinkProtocols();
 runFailsWhenReleaseGateCommandsAreMissing();
@@ -196,6 +197,85 @@ function runFailsWhenPublicDocsLinkIsBroken() {
       result.stderr.includes("docs/site/index.md -> ../missing-page.md"),
       "docs check should name the broken source and target",
     );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+function runChecksHeadingLinks() {
+  const root = fixtureRoot();
+  try {
+    writeRequiredDocs(root);
+    const notes = join(root, "docs", "notes.md");
+    const content = [
+      "# Notes",
+      "[Return](#sound-effects-and-ambience-1)",
+      "[Release](release/v1.0.md#release-gate)",
+      "[Café](#caf%C3%A9)",
+      "## Sound effects and ambience",
+      "1. Open **AI Studio**.",
+      "2. Select **Sound**.",
+      "- Keep `**` literal in code.",
+      "3. Preview the sound.",
+      "| Choice | Link lifetime |",
+      "| --- | ---: |",
+      "| **Cloudflare Tunnel** | One \\| session |",
+      "| Relay | <reusable> |",
+      "## Sound effects and `ambience`!",
+      "### Café",
+      "```",
+      "# Comment",
+      "a < b",
+      "```",
+    ].join("\n");
+    writeFileSync(notes, content);
+    const result = runBuilder(root);
+    assert(result.status === 0, result.stderr);
+    const html = readFileSync(
+      join(root, "dist", "docs-site", "docs", "notes.html"),
+      "utf8",
+    );
+    assert(html.includes('<h2 id="sound-effects-and-ambience">'), "heading");
+    assert(html.includes('<h2 id="sound-effects-and-ambience-1">'), "repeat");
+    assert(html.includes('href="./release/v1.0.html#release-gate"'), "link");
+    assert(
+      html.includes("<ol>\n        <li>Open <strong>AI Studio</strong>."),
+      "numbered steps",
+    );
+    assert(
+      html.includes("Select <strong>Sound</strong>.</li>\n      </ol>"),
+      "end of steps",
+    );
+    assert(
+      html.includes("<ul>\n        <li>Keep <code>**</code> literal"),
+      "code in bullet",
+    );
+    assert(html.includes('<ol start="3">'), "resumed steps");
+    assert(
+      html.includes('<th scope="col">Link lifetime</th>'),
+      "column header",
+    );
+    assert(
+      html.includes(
+        "<td><strong>Cloudflare Tunnel</strong></td><td>One | session</td>",
+      ),
+      "table row",
+    );
+    assert(html.includes("<td>&lt;reusable&gt;</td>"), "escaped cell");
+    assert(
+      html.includes("<pre><code># Comment\na &lt; b</code></pre>"),
+      "verbatim code",
+    );
+    writeFileSync(
+      notes,
+      content +
+        "\n[Code](#comment) [Missing](release/v1.0.md#missing) [Bad](#%)",
+    );
+    const broken = runBuilder(root);
+    assert(broken.status === 1, "missing sections should block publication");
+    for (const link of ["#comment", "release/v1.0.md#missing", "#%"]) {
+      assert(broken.stderr.includes("docs/notes.md -> " + link), link);
+    }
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
