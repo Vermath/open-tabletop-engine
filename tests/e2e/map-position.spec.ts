@@ -80,11 +80,17 @@ test("switching the active scene in focus mode keeps private positions and retur
   const map = await openTable(page, activeTestScene.name, true);
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   for (let step = 0; step < 8; step++) await button("Zoom battle map in").click();
+  await expect(page.locator(".map-zoom-value")).toHaveText("300%");
   await page.setViewportSize({ width: 390, height: 844 });
   const viewport = page.locator(".scene-viewport");
   await expect.poll(() => viewport.evaluate(view => view.clientWidth)).toBeLessThan(390);
+  // WebKit can expose the phone viewport a frame before ResizeObserver
+  // replaces the desktop board. Pan only after the 300% board fits that width.
+  await expect.poll(() => map.evaluate(board => board.clientWidth / board.closest(".scene-viewport")!.clientWidth)).toBeLessThanOrEqual(3);
   await viewport.evaluate(view => view.scrollTo(view.scrollWidth * .12, view.scrollHeight * .22));
   const back = button("Back to Wayfarer");
+  const hero = map.getByRole("button", { name: /token Wayfarer$/ });
+  await expect(hero).not.toBeInViewport();
   await expect(back).toBeVisible();
   const saved = await centre(map);
   await button("Enter map focus mode").click();
@@ -96,8 +102,9 @@ test("switching the active scene in focus mode keeps private positions and retur
   await activate(activeTestScene.id);
   await expect(page.locator(".map-zoom-value")).toHaveText("300%");
   await expect.poll(() => centre(map)).toEqual({ x: expect.closeTo(saved.x, 2), y: expect.closeTo(saved.y, 2) });
+  await expect(hero).not.toBeInViewport();
   await expect(back).toBeVisible();
   await back.click();
-  await expect(map.getByRole("button", { name: /token Wayfarer$/ })).toBeInViewport({ ratio: .99 });
+  await expect(hero).toBeInViewport({ ratio: .99 });
   await expect(back).toHaveCount(0);
 });

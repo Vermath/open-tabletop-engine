@@ -63,13 +63,28 @@ test("steps, doors and conditions show on the map and make a sound", async ({ pa
   await expect.poll(audio).toMatchObject({ notes: beforeCondition.notes + 2 });
   await shot("condition");
 
-  // A failed download must still give the next step its synthesized cues.
-  await page.route(/table-effects[^/]*\.mp3/, route =>
-    route.request().resourceType() === "fetch" ? route.abort() : route.continue());
   await page.reload();
   await expect(piece).toBeVisible();
   await page.waitForTimeout(800);
   expect((await cues()).marks).toEqual([]);
+});
+
+// The production service worker can satisfy a fetch before Playwright can block it.
+const routedTest = test.extend({ serviceWorkers: "block" });
+routedTest("a failed effects download still plays synthesized footsteps", async ({ page, activeTestScene }) => {
+  let blocked = false;
+  await page.route(/table-effects[^/]*\.mp3/, route => {
+    if (route.request().resourceType() !== "fetch") return route.continue();
+    blocked = true;
+    return route.abort();
+  });
+  const scout = await placeSceneToken(page.request, activeTestScene.id, { name: "Scout", x: 200, y: 250, disposition: "friendly" });
+  const cues = await record(page);
+  const audio = await observeInterfaceAudio(page);
+  const map = await openTable(page, activeTestScene.name);
+  const piece = map.locator(`button[data-token-id="${scout.id}"]`);
+  await expect.poll(() => blocked).toBe(true);
+  await piece.focus();
   const fallback = await audio();
   await piece.press("ArrowLeft");
   await expect.poll(async () => (await cues()).marks).toContain("steps");
