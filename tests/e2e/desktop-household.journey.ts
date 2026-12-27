@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, expect, type Page } from "@playwright/test";
-import { createOwner, invitePlayers, joinDesktopTable, launchDesktop, sendChat, startLocalRelay, watchForNote } from "./desktop-fixtures.js";
+import { createOwner, invitePlayers, joinDesktopTable, launchDesktop, openDesktopHost, closeDesktopHost, sendChat, startLocalRelay, watchForNote } from "./desktop-fixtures.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { expectCurrentCampaign } from "./table-seats.js";
 
@@ -72,10 +72,12 @@ test("five players on one relay address reload their private drafts and hear eac
       const emails = players.map((_, index) => "scout-" + index + "@example.test");
       const invitations = await invitePlayers(host, emails);
       await selectInspectorPanel(host, "Chat");
-      const panel = host.getByRole("region", { name: "Desktop host" });
+      const panel = await openDesktopHost(host);
       await panel.getByRole("button", { name: "Share", exact: true }).click();
       await expect(panel.getByRole("button", { name: "Copy", exact: true })).toBeEnabled();
+      await panel.getByRole("button", { name: "Show table address" }).click();
       const address = new URL(await panel.locator(".desktop-host-url").innerText());
+      await closeDesktopHost(host);
       expect(address.origin).toBe(origin);
       await Promise.all(players.map(async (page, i) => {
         const url = new URL(address.href + "/join");
@@ -99,6 +101,7 @@ test("five players on one relay address reload their private drafts and hear eac
         await selectInspectorPanel(page, "Chat");
       }));
       messages.push(...await chatRound(table, "⚔️ Entrée " + randomUUID()));
+      await openDesktopHost(host);
       await panel.getByRole("button", { name: "Stop", exact: true }).click();
       await expect(panel.getByRole("button", { name: "Share", exact: true })).toBeEnabled();
     } finally {

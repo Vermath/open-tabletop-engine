@@ -2,7 +2,7 @@ import { browserUuid } from "./browser-uuid.js";
 import type { User } from "@open-tabletop/core";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { dice3dStorageKey, initialDice3dEnabled } from "./dice-3d.js";
-import { initialUiTheme, nextUiTheme, uiThemeLabel, uiThemeStorageKey, type UiTheme } from "./ui-theme.js";
+import { applyUiTheme, initialUiTheme, nextUiTheme, uiThemeLabel, uiThemeStorageKey, type UiTheme } from "./ui-theme.js";
 import { applyProfilePreferences, applyProfileUserToSnapshot, mergePreferenceEdits, mostRecentProfileUser, resolvedUserPreferences, updateUserProfile, type ProfileUpdateInput } from "./profile-preferences.js";
 import { usePlayPreferences } from "./play-preferences.js";
 import { KeyedMutationQueue } from "./keyed-mutation-queue.js";
@@ -48,7 +48,7 @@ export function useProfilePreferences({
   });
 
   useEffect(() => {
-    document.documentElement.dataset.theme = uiTheme;
+    applyUiTheme(uiTheme);
     if (!localDemo) rememberPreference(uiThemeStorageKey, uiTheme);
   }, [uiTheme, localDemo]);
 

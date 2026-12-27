@@ -1,3 +1,6 @@
+import { LibraryHeader } from "./library-header.js";
+import { EmptyState } from "./workspace-states.js";
+import { searchKey } from "./player-text.js";
 import { validRunSteps } from "@open-tabletop/api-contracts";
 import { t } from "./i18n.js";
 import { SessionRunner, type RunTools } from "./session-runner.js";
@@ -251,6 +254,9 @@ export function SessionDeskPanel(props: SessionPlanResources & {
     && member.userId === props.currentUserId && member.permissions.includes("campaign.update")) : undefined;
   const planKey = localDraftKeyForSeat("session-plan", seat, selected?.id ?? "new");
   const sessions = campaignSessionSort(props.sessions);
+  const [query, setQuery] = useState("");
+  const term = searchKey(query.trim());
+  const matches = term ? sessions.filter(session => searchKey(session.number + " " + session.title).includes(term)) : sessions;
   const [schedulingId, setSchedulingId] = useState("");
   const [recapId, setRecapId] = useState("");
   const [checking, setChecking] = useState<{ preferredSceneId?: string; unsaved: boolean }>();
@@ -425,35 +431,30 @@ export function SessionDeskPanel(props: SessionPlanResources & {
 
   return (
     <section className="panel-stack lore-panel session-desk-panel" aria-label="Session Desk">
-      <div className="lore-page-intro">
-        <div className="lore-panel-heading">
-          <div>
-            <div className="section-title">Session Desk</div>
-            <h2>Your campaign sessions</h2>
-          </div>
-          {props.canManage && <div className="button-row wrap">
-            {props.tableCheck && !selected && !creating && <button type="button" className="ghost-button" aria-haspopup="dialog"
-              onClick={() => setChecking({ unsaved: false })}><ClipboardCheck size={15} aria-hidden="true" /> Check table</button>}
-            <button className="primary-button" type="button" aria-label="Plan session" title="Plan session" onClick={() => { setCreating(true); setSelectedId(""); }}><Plus size={15} aria-hidden="true" /> Plan session</button>
-          </div>}
-        </div>
-        <p className="account-summary">Prepare an agenda, link scenes and encounters, and keep your session notes together.</p>
-      </div>
+      <LibraryHeader title={t("Session plans")} query={query} onQuery={setQuery}
+        searchLabel={t("Search sessions")} placeholder={t("Search by session title or number")}>
+        {props.canManage && <>
+          {props.tableCheck && !selected && !creating && <button type="button" className="ghost-button" aria-haspopup="dialog"
+            onClick={() => setChecking({ unsaved: false })}><ClipboardCheck size={16} aria-hidden="true" /> {t("Check table")}</button>}
+          <button className="primary-button" type="button" aria-label={t("Plan session")} title={t("Plan session")}
+            onClick={() => { setCreating(true); setSelectedId(""); }}><Plus size={16} aria-hidden="true" /> {t("Plan session")}</button>
+        </>}
+      </LibraryHeader>
       {retryAction && <div className="lore-load-state error" role="alert"><span>The last session action was not confirmed.</span><button className="ghost-button small" type="button" disabled={busy} onClick={() => void retryAction.run()}>{retryAction.label}</button></div>}
-      <div className="session-workspace">
+      <div className="session-workspace" data-empty={sessions.length === 0 || undefined}>
         <div className="session-navigation">
           <div className="lore-list-heading">
             <span>Campaign sessions</span>
-            <strong>{formatNumber(sessions.length)}</strong>
+            <strong>{formatNumber(matches.length)}</strong>
           </div>
           <div className="session-desk-list" role="list" aria-label="Campaign sessions">
-            {sessions.length === 0 ? (
-              <div className="empty-state compact lore-empty-state">
-                <CalendarDays size={26} aria-hidden="true" />
-                <strong>{props.canManage ? "Plan your first session" : "No sessions planned yet"}</strong>
-                <p>{props.canManage ? "Choose Plan session to add an agenda and the scenes you want to run. You can set a date later." : "Sessions will appear here when your game master plans the next gathering."}</p>
+            {matches.length === 0 ? (
+              <div className="lore-empty-state">
+                <EmptyState icon={<CalendarDays size={22} />} text={sessions.length > 0 ? t("No sessions match this search.")
+                  : props.canManage ? t("Plan your first session. You can add a date later.") : t("No sessions planned yet")}
+                  action={sessions.length ? { label: t("Clear filters"), run: () => setQuery("") } : undefined} />
               </div>
-            ) : sessions.map((session) => (
+            ) : matches.map((session) => (
               <div role="listitem" key={session.id}>
                 <button className={selectedId === session.id ? `session-desk-row status-${session.status} active` : `session-desk-row status-${session.status}`} type="button" onClick={() => { setSelectedId(session.id); setCreating(false); }}>
                   <span className="session-number">{session.number}</span>
@@ -502,7 +503,7 @@ export function SessionDeskPanel(props: SessionPlanResources & {
             />
           </div>
         )}
-        {!creating && !selected && sessions.length > 0 && (
+        {!creating && !selected && matches.length > 0 && (
           <div className="session-content empty-state compact lore-empty-state">
             <CalendarDays size={26} aria-hidden="true" />
             <strong>Choose a session to open its plan</strong>

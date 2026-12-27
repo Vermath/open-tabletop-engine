@@ -40,8 +40,8 @@ export function RailTools({ quickActions, children }: { quickActions: ReactNode;
     }
   }}>
     <button ref={trigger} className="ghost-button rail-tools-toggle" type="button"
-      aria-expanded={open} aria-controls={id} onClick={() => setOpen(value => !value)}>
-      <Ellipsis size={17} aria-hidden="true" /> {t("Tools")}
+      aria-label={t("Tools")} aria-expanded={open} aria-controls={id} onClick={() => setOpen(value => !value)}>
+      <Ellipsis size={17} aria-hidden="true" /> <span>{t("Tools")}</span>
     </button>
     <div id={id} className="rail-tool-items" data-open={open} ref={items} onClickCapture={event => {
       // Clicks from a panel portaled to the document also bubble through React.

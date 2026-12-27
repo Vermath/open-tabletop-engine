@@ -60,7 +60,7 @@ type ShortcutModal = "palette" | "help" | "other";
 
 /** Only a dialog's own toggle may run above it. Nested dialogs own all keystrokes. */
 export function activeShortcutModal(): ShortcutModal | undefined {
-  const dialogs = document.querySelectorAll('dialog[open], [aria-modal="true"]:not(dialog)');
+  const dialogs = document.querySelectorAll('dialog[open], [aria-modal="true"]:not(dialog), :is([popover]:popover-open)');
   if (!dialogs.length) return;
   if (dialogs.length === 1) {
     if (dialogs[0]?.classList.contains("command-palette")) return "palette";

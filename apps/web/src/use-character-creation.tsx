@@ -67,7 +67,7 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
     aria-label={planLabel} aria-description={gm ? `${waiting} awaiting review` : undefined}
     title={planLabel} onClick={planLauncher.open}>
     <ClipboardList size={14} aria-hidden="true" />
-    {gm ? (waiting ? t("Plans · {0}", waiting) : t("Plans")) : plans.length ? (waiting ? t("Plan sent") : t("Feedback")) : t("Plan")}
+    <span>{gm ? (waiting ? t("Plans · {0}", waiting) : t("Plans")) : plans.length ? (waiting ? t("Plan sent") : t("Feedback")) : t("Plan")}</span>
   </button>;
 
   function currentActor(result?: ActorResult) {

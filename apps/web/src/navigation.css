@@ -1,0 +1,334 @@
+/* Global navigation has its own row. Only the resizable roster uses the
+   leading column. Menus and dialogs stay mounted across layout changes. */
+main.shell:has(> .rail) { height: 100dvh; }
+.shell > .rail {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+  min-width: 0;
+  gap: var(--space-1);
+  overflow: visible;
+  background: var(--surface-1);
+  border: 0;
+}
+.shell .rail > .status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.shell .rail > .workspace-mode-switcher {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+}
+.shell .rail .workspace-mode-switcher .ghost-button,
+.shell .rail > .rail-utility,
+.shell .rail .rail-tools-toggle {
+  justify-content: center;
+  color: var(--muted);
+  border: 1px solid transparent;
+  background: transparent;
+  box-shadow: none;
+  font-weight: 550;
+  white-space: nowrap;
+}
+.shell .rail .workspace-mode-switcher button[aria-pressed="true"] {
+  color: var(--paper);
+  background: var(--surface-3);
+  box-shadow: var(--shadow-1);
+  font-weight: 650;
+}
+.shell .rail .workspace-mode-switcher button[aria-pressed="true"] svg { color: var(--paper); }
+.shell .rail :is(.workspace-mode-switcher, .rail-quick-actions) button:hover,
+.shell .rail :is(.rail-utility, .rail-tools-toggle):hover { color: var(--paper); background: var(--surface-2); }
+.shell .rail :is(.rail-utility, .ai-agent-toggle, .rail-tools-toggle)[aria-expanded="true"] {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+.shell .rail :is(button, summary, select):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.shell .rail > .campaign-switcher[open] > .campaign-list {
+  position: absolute;
+  z-index: 45;
+  display: grid;
+  gap: 3px;
+  width: min(340px, calc(100vw - 16px));
+  max-height: min(460px, calc(100dvh - 100px));
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-l);
+  background: var(--surface-1);
+  box-shadow: var(--shadow-2);
+}
+.rail > .campaign-switcher[open] .nav-item {
+  min-height: 44px;
+  padding: 8px 10px;
+  justify-content: flex-start;
+  font-size: var(--type-body);
+}
+
+@media (min-width: 1041px) {
+  main.shell:has(> .rail) {
+    --mast-height: 60px;
+    --sidebar-width: 228px;
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: var(--mast-height) minmax(0, 1fr);
+  }
+  main.shell:has(> .rail > .table-roster) { grid-template-columns: var(--sidebar-width) minmax(0, 1fr); }
+  main.shell[data-table-focus="true"] { --mast-height: 0px; }
+  main.shell > .workspace {
+    grid-column: -2 / -1;
+    grid-row: 2;
+    min-width: 0;
+    min-height: 0;
+    height: auto;
+  }
+  .shell > .rail {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    position: relative;
+    height: var(--mast-height);
+    padding: 0 clamp(12px, 1.3vw, 28px);
+    border-bottom: 1px solid var(--line);
+  }
+  .shell > .rail .brand-block, .shell .rail .brand-block .rail-quick-actions { display: contents; }
+  .shell .rail .brand-block > div:first-child { flex: none; padding-right: 15px; }
+  .shell .rail .brand { display: flex; align-items: center; font-size: var(--type-title); }
+  .shell .rail > :is(.campaign-list, .campaign-switcher, .session-switcher) {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: min(22vw, 330px);
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .rail > .campaign-switcher { position: relative; }
+  .rail > .campaign-switcher[open] > .campaign-list { left: 0; top: calc(100% + 8px); }
+  .shell .rail > .campaign-list .nav-item,
+  .shell .rail > .campaign-switcher > summary {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    justify-content: start;
+    min-width: 0;
+    min-height: 36px;
+    margin: 0;
+    padding: 6px 14px;
+    border: 0;
+    border-left: 1px solid var(--line);
+    border-radius: 0;
+    background: transparent;
+    color: var(--paper);
+    font-size: var(--type-body);
+    font-weight: 500;
+    box-shadow: none;
+  }
+  .shell .rail > .campaign-list .nav-item:hover,
+  .shell .rail > .campaign-switcher > summary:hover { background: var(--surface-2); }
+  .shell .rail > .campaign-list .nav-item span,
+  .shell .rail > .campaign-switcher > summary strong {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-weight: 500;
+  }
+  .shell .rail > .campaign-list .nav-item svg, .rail > .campaign-switcher > summary > svg:first-child,
+  .rail > .campaign-switcher > summary small, .rail > .session-switcher > span { display: none; }
+  .shell .rail > .session-switcher { max-width: 130px; }
+  .shell .rail > .session-switcher select { min-width: 0; width: 100%; }
+  .shell .rail > .workspace-mode-switcher {
+    margin-inline: auto;
+    flex: none;
+    padding: 3px;
+    border-radius: calc(var(--radius-m) + 3px);
+    background: var(--surface-0);
+  }
+  .shell .rail .workspace-mode-switcher .ghost-button {
+    width: auto;
+    min-height: 36px;
+    padding: 5px clamp(10px, 1vw, 18px);
+    gap: 8px;
+    font-size: var(--type-body);
+  }
+  .shell .rail .workspace-mode-switcher .phone-panel-link { display: none; }
+  .shell .rail > .demo-mode-banner { flex: none; display: flex; padding: 0; border: 0; background: transparent; }
+  .shell .rail > .demo-mode-banner > span { display: none; }
+  .shell .rail .brand-block .rail-quick-actions > button { order: 1; }
+  .shell .rail > :is(.rail-utility, .desktop-host-launcher),
+  .shell .rail .rail-tool-items > button { order: 2; }
+  .shell .rail .brand-block .rail-quick-actions > button,
+  .shell .rail > .rail-utility,
+  .shell .rail .rail-tool-items > button {
+    flex: none;
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    width: 38px;
+    height: 38px;
+    min-width: 0;
+    min-height: 0;
+    padding: 0;
+    margin: 0;
+    border: 1px solid transparent;
+    color: var(--muted);
+    background: transparent;
+    border-radius: var(--radius-m);
+    box-shadow: none;
+  }
+  .shell .rail .brand-block .rail-quick-actions > button > svg,
+  .shell .rail > .rail-utility > svg,
+  .shell .rail .rail-tool-items > button > svg { width: 18px; height: 18px; color: inherit; }
+  .shell .rail .brand-block .rail-quick-actions > button > :is(span, kbd),
+  .shell .rail > .rail-utility > span,
+  .shell .rail .rail-tool-items > button > span { display: none; }
+  .shell .rail .rail-tool-items > button:hover { background: var(--surface-2); color: var(--paper); }
+}
+@media (min-width: 1041px) and (any-pointer: coarse) {
+  .shell .rail .workspace-mode-switcher .ghost-button { min-height: 44px; }
+  .shell .rail .brand-block .rail-quick-actions > button,
+  .shell .rail > .rail-utility,
+  .shell .rail .rail-tool-items > button { width: 44px; height: 44px; }
+}
+@media (min-width: 1041px) and (max-width: 1210px) {
+  .shell .rail .workspace-mode-switcher .ghost-button { padding-inline: 9px; gap: 5px; }
+  .shell .rail .brand-block > div:first-child { padding-right: 5px; }
+  .shell .rail .brand .wordmark > span { display: none; }
+  .shell .rail .brand .wordmark svg { width: 27px; height: 27px; }
+  .shell .rail > .campaign-list .nav-item, .shell .rail > .campaign-switcher > summary { padding-inline: 8px; }
+}
+
+@media (max-width: 1040px) {
+  main.shell:has(> .rail) {
+    --nav-height: calc(60px + env(safe-area-inset-bottom, 0px));
+    display: flex;
+    flex-direction: column;
+  }
+  .shell > .rail {
+    position: relative;
+    order: 2;
+    z-index: 24;
+    flex: none;
+    gap: 2px;
+    min-height: var(--nav-height);
+    max-height: none;
+    padding: 5px 6px calc(5px + env(safe-area-inset-bottom, 0px));
+    border-top: 1px solid var(--line);
+  }
+  .shell > .rail + .workspace { flex: 1 1 0; min-height: 0; }
+  .shell .rail > :is(.brand-block, .campaign-list, .session-switcher, .rail-session-summary, .table-roster) { display: none; }
+  .shell .rail > .workspace-mode-switcher { order: -1; flex: 1 1 0; }
+  .shell .rail .workspace-mode-switcher .ghost-button { flex: 1 1 0; }
+  .shell .rail .workspace-mode-switcher .ghost-button,
+  .shell .rail > .rail-utility, .shell .rail .rail-tools-toggle {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 3px 4px;
+    gap: 6px;
+    font-size: var(--type-body);
+    line-height: 1.1;
+    border-radius: var(--radius-m);
+  }
+  .shell .rail > .rail-utility, .shell .rail .rail-tools-toggle { display: flex; flex: 0 0 auto; width: auto; padding-inline: 10px; }
+  .shell .rail .workspace-mode-switcher button[aria-pressed="true"] {
+    color: var(--accent-strong);
+    background: var(--accent-soft);
+    box-shadow: inset 0 -2px var(--accent);
+  }
+  .shell .rail .workspace-mode-switcher button[aria-pressed="true"] svg { color: inherit; }
+  .shell .rail > .campaign-switcher { flex: none; width: 44px; height: 44px; }
+  .shell .rail > .campaign-switcher > summary {
+    justify-content: center;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+  }
+  .shell .rail > .campaign-switcher > summary > :is(span, svg:last-child) { display: none; }
+  .shell .rail > .campaign-switcher > summary > svg:first-child { width: 20px; height: 20px; }
+  .shell .rail > .campaign-switcher[open] > summary { color: var(--accent); background: var(--accent-soft); }
+}
+@media (max-width: 760px), (max-width: 1040px) and (pointer: coarse) {
+  .shell .rail .workspace-mode-switcher .ghost-button,
+  .shell .rail > .rail-utility, .shell .rail .rail-tools-toggle {
+    flex-direction: column;
+    padding: 2px 1px;
+    gap: 3px;
+    font-size: var(--type-small);
+  }
+  .shell .rail > .rail-utility, .shell .rail .rail-tools-toggle { flex: 0 0 14%; }
+  .shell .rail > .rail-utility .rail-utility-label-full { display: none; }
+  .shell .rail > .rail-utility .rail-utility-label-compact { display: inline; }
+}
+@media (max-width: 520px) {
+  .shell .rail .workspace-mode-switcher .rail-utility-label-full { display: none; }
+  .shell .rail .workspace-mode-switcher .rail-utility-label-compact { display: inline; }
+  .shell .rail .workspace-mode-switcher .ghost-button,
+  .shell .rail > .rail-utility, .shell .rail .rail-tools-toggle { font-size: var(--type-label); }
+}
+.shell .rail > .demo-mode-banner .ghost-button > svg { display: none; }
+@media (max-width: 480px) {
+  .shell .rail, .shell .rail > .workspace-mode-switcher { gap: 0; }
+  .shell .rail > .demo-mode-banner,
+  .shell .rail > .demo-mode-banner .ghost-button { width: 44px; min-width: 44px; flex: 0 0 44px; padding-inline: 0; }
+  .shell .rail > .demo-mode-banner > span { display: none; }
+  .shell .rail > .demo-mode-banner .ghost-button { min-height: 44px; font-size: var(--type-label); }
+  .shell .rail > .rail-utility, .shell .rail .rail-tools-toggle { flex: 0 0 13%; }
+  .shell .rail .workspace-mode-switcher .ghost-button { flex-basis: 0; }
+}
+
+/* At the smallest widths a seven-item bar has exactly 44px per action.
+   Preserve full accessible names and switch the entire row to icons as a unit. */
+@media (max-width: 620px) {
+  :root:is(:lang(es), [data-text-size="largest"]) .shell .rail { --bar-label: none; --bar-exit: block; }
+}
+@media (max-width: 480px) {
+  :root[data-text-size="larger"] .shell .rail { --bar-label: none; --bar-exit: block; }
+}
+@media (max-width: 370px) {
+  .shell .rail:has(> :is(.campaign-switcher, .demo-mode-banner)) { --bar-label: none; --bar-exit: block; }
+}
+@media (max-width: 620px) {
+  .shell .rail > .workspace-mode-switcher .ghost-button > span:not(.rail-utility-label-full),
+  .shell .rail > .rail-utility .rail-utility-label-compact,
+  .shell .rail .rail-tools-toggle > span,
+  .shell .rail > .demo-mode-banner .ghost-button > span { display: var(--bar-label, inline); }
+  .shell .rail > .workspace-mode-switcher .ghost-button > .rail-utility-label-full { display: none; }
+  .shell .rail > .demo-mode-banner .ghost-button > svg { display: var(--bar-exit, none); }
+  .shell .rail > .workspace-mode-switcher .ghost-button > svg,
+  .shell .rail > .rail-utility > svg, .shell .rail .rail-tools-toggle > svg { width: 18px; height: 18px; }
+}
+
+/* Background colour and inset shadows disappear in Windows contrast themes. */
+@media (forced-colors: active) {
+  .shell .rail .workspace-mode-switcher button[aria-pressed="true"],
+  .shell .phone-panel-link[aria-pressed="true"],
+  .shell .manage-category-button.active,
+  .shell .table-roster .party-row.selected,
+  .shell .ai-task[aria-pressed="true"],
+  .shell .ai-workspace .ai-view-tabs .tab.active,
+  .shell .inspector-tabs [aria-selected="true"] {
+    border-block-end: 3px solid Highlight;
+  }
+  .shell :is(.rail-resize-handle, .inspector-resize-handle, [role="separator"]):focus-visible {
+    outline: 2px solid CanvasText;
+    outline-offset: -2px;
+  }
+}

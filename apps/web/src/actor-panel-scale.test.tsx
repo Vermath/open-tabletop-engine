@@ -253,7 +253,7 @@ describe("ActorPanel campaign-scale actor placement", () => {
     const actor = { ...actors[0]!, data: { hp: { current: 218, max: 310 }, note: "unknown secret" } };
     const token = tokenFixture({ actorId: actor.id, name: "Sentinel on the board" });
     const html = renderToStaticMarkup(<ActorPanel {...props()} actor={actor} token={token} tokens={[token]} sheetAccess={access} canUpdateToken />);
-    expect(html).toContain(`<h2>${actor.name}</h2>`);
+    expect(html).toContain(`<h2 tabindex="-1" data-character-name="${actor.id}">${actor.name}</h2>`);
     expect(html).toContain('aria-label="Token inspector name"');
     expect(html).toContain('aria-label="Private character sheet"');
     expect(html).toContain(access === "choose" ? "Choose a character" : "Ask your GM");
@@ -325,7 +325,7 @@ describe("ActorPanel campaign-scale actor placement", () => {
     const html = renderToStaticMarkup(<ActorPanel {...props()} actor={actor} token={token} tokens={[token]} />);
     const header = html.match(/<header\b[^>]*>[\s\S]*?<\/header>/)?.[0];
 
-    expect(header).toContain(`<h2>${actor.name}</h2>`);
+    expect(header).toContain(`<h2 tabindex="-1" data-character-name="${actor.id}">${actor.name}</h2>`);
     expect(header).toContain(`<span title="Linked token">${token.name}</span>`);
     expect(html).toContain('aria-label="Actor at a glance"');
     expect(html).toContain('aria-label="Actor sheet views"');

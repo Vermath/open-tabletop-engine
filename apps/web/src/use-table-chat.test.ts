@@ -502,7 +502,7 @@ describe("table chat actions", () => {
 
   it("opens a private companion request only in an empty composer and never sends it", () => {
     const t = table();
-    vi.stubGlobal("window", { requestAnimationFrame: vi.fn() });
+    vi.stubGlobal("document", { activeElement: null });
     t.draft("Unfinished scene");
     expect(t.render().beginChatDraft("gm", "Request an owl")).toBe(false);
     expect(t.render().rail.command).toBe("Unfinished scene");
@@ -514,21 +514,49 @@ describe("table chat actions", () => {
 
   it("starts unsent GM and emote drafts without replacing a pending message or reply", () => {
     const t = table();
-    const frame = vi.fn();
-    vi.stubGlobal("window", { requestAnimationFrame: frame });
+    vi.stubGlobal("document", { activeElement: null });
     t.render().beginChatDraft("gm");
     expect(t.render().rail.command).toBe("/gm ");
-    expect(frame).toHaveBeenCalledOnce();
+    expect(t.render().rail.onDraftReady).toBeDefined();
     t.draft("A note for the group");
     t.render().beginChatDraft("gm");
     expect(t.render().rail.command).toBe("A note for the group");
+    expect(t.render().rail.onDraftReady).toBeUndefined();
     t.draft("", t.first);
     t.render().beginChatDraft("emote");
     expect(t.render().rail).toMatchObject({ command: "", replyTarget: t.first });
     t.render().resetComposer();
     t.render().beginChatDraft("emote");
     expect(t.render().rail.command).toBe("/me ");
-    expect(frame).toHaveBeenCalledTimes(2);
+    expect(t.render().rail.onDraftReady).toBeDefined();
+    expect(t.post).not.toHaveBeenCalled();
+  });
+
+  it("focuses a shortcut draft once when chat mounts late, unless the player moved on", () => {
+    const t = table();
+    const page = { activeElement: {}, body: {} };
+    vi.stubGlobal("document", page);
+    const box = { value: "/gm ", closest: () => null, focus: vi.fn(), setSelectionRange: vi.fn() } as unknown as HTMLTextAreaElement;
+    t.render().beginChatDraft("gm");
+    const ready = t.render().rail.onDraftReady!;
+    expect(box.focus).not.toHaveBeenCalled();
+    ready(box);
+    ready(box);
+    expect(box.focus).toHaveBeenCalledOnce();
+    expect(box.setSelectionRange).toHaveBeenCalledWith(4, 4);
+    expect(t.render().rail.onDraftReady).toBeUndefined();
+
+    t.render().resetComposer();
+    t.render().beginChatDraft("gm");
+    page.activeElement = {};
+    t.render().rail.onDraftReady!(box);
+    expect(box.focus).toHaveBeenCalledOnce();
+    t.render().resetComposer();
+    t.render().beginChatDraft("gm");
+    const stale = t.render().rail.onDraftReady!;
+    t.selection.current.userId = "other";
+    stale(box);
+    expect(box.focus).toHaveBeenCalledOnce();
     expect(t.post).not.toHaveBeenCalled();
   });
 

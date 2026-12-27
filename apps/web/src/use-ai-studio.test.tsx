@@ -88,7 +88,7 @@ describe("AI Studio jobs", () => {
     expect(studio.sent()).toEqual([["generate-audio-asset", { ...input, approvalMode: auto ? "auto" : "manual", expectedUpdatedAt: "first" }]]);
     expect(studio.render().runs[0]).toMatchObject({ title: "Storm", task: "sound", status: "done", proposalIds: ["prop_1"] });
     expect(studio.approveAndApply).not.toHaveBeenCalled();
-    expect(studio.announce).toHaveBeenLastCalledWith(auto ? "Sound saved. Add it from Soundboard → Tracks." : "The sound is ready to review");
+    expect(studio.announce).toHaveBeenLastCalledWith(auto ? "Saved to your library" : "The sound is ready to review");
   });
 
   it("does not generate another sound if the result refresh fails", async () => {
@@ -412,6 +412,36 @@ describe("AI Studio results", () => {
       expect(button(html, "Discard")![0]).not.toContain("disabled");
     }
     expect(show({ runs }, { proposals: [result] })).toContain("Preparing preview");
+  });
+
+  it("only offers a track for an applied, active library asset in the current campaign", () => {
+    const asset = {
+      id: "asset_bell", campaignId, name: "Bell", mimeType: "audio/wav", sizeBytes: 28900,
+      url: "/api/v1/assets/asset_bell/blob", createdAt: "now", updatedAt: "now"
+    };
+    const result = proposal("applied");
+    result.changesJson = [{ entity: "asset", action: "create", data: { ...asset } }];
+    const runs = [{ ...run, task: "sound" as const, encounter: undefined }];
+    const add = vi.fn();
+    const library = { assets: [asset], tracks: [], add };
+    const card = (audioLibrary?: AiStudioCreateProps["audioLibrary"], item = result) =>
+      show({ runs }, { proposals: [item], audioLibrary });
+    expect(button(card(library), "Add to Tracks")).toBeTruthy();
+    // Returning to Create mounts a fresh card without the previous request's local state.
+    const reopened = card({ ...library, tracks: [{
+      id: "bell", campaignId, name: "Bell", url: asset.url, createdBy: "gm", kind: "sfx",
+      playing: false, loop: false, volume: .5, createdAt: "now", updatedAt: "now"
+    }] });
+    expect(button(reopened, "Add to Tracks")).toBeNull();
+    expect(reopened).toContain("Added to Tracks");
+    expect(button(card(), "Add to Tracks")).toBeNull();
+    expect(button(card(library, { ...result, status: "pending" }), "Add to Tracks")).toBeNull();
+    expect(button(card(library, { ...result, status: "reverted" }), "Add to Tracks")).toBeNull();
+    for (const update of [{ campaignId: "other" }, { lifecycle: { status: "archived" as const } },
+      { lifecycle: { status: "active" as const, expiresAt: "2000-01-01" } }, { url: "https://invalid.test/bell.wav" }]) {
+      expect(button(card({ ...library, assets: [{ ...asset, ...update }] }), "Add to Tracks")).toBeNull();
+    }
+    expect(add).not.toHaveBeenCalled();
   });
 
   it("offers the next decision beside the result", () => {

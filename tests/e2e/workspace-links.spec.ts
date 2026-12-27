@@ -221,6 +221,7 @@ test("a GM keeps Prep across two owned campaigns and returns to Live as a player
     await expect(agent).toHaveAttribute("aria-expanded", "true");
     const prompt = page.getByLabel("AI Agent prompt", { exact: true });
     await expect(prompt).toBeFocused();
+    await prompt.fill("Notes for the first campaign only");
     // Keep the floating panel loading while the GM opens the campaign list.
     await routeOnce(page, tableRoute(tableApi + "/campaigns/" + second.id + "/ai/policy"), async (route) => {
       await readiness;
@@ -230,6 +231,7 @@ test("a GM keeps Prep across two owned campaigns and returns to Live as a player
     await expect(prep).toHaveAttribute("aria-pressed", "true");
     await expect(agent).toHaveAttribute("aria-expanded", "true");
     await expect(prompt).toBeDisabled();
+    await expect(prompt).toHaveValue("");
     await dismissCampaignList(page, async () => {
       release();
       await expect(prompt).toBeEnabled();

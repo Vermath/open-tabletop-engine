@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import { usePaletteTarget } from "./palette-launch.js";
 import { rollableTableLimits as limits, tableResultKey } from "@open-tabletop/api-contracts/rollable-table-draw";
 import type { RollableTable, RollableTableInput } from "@open-tabletop/core";
@@ -168,7 +169,7 @@ export function RollableTablesPanel({ tables: all, links, expanded, onExpand, ca
   }
 
   return <details open={expanded} className="rollable-tables" onToggle={(event) => onExpand(event.currentTarget.open)}>
-    <summary ref={summary}>Rollable tables</summary>
+    <summary ref={summary}>{t("Rollable tables")}</summary>
     <div className="rollable-table-controls">
       <fieldset disabled={busy || Boolean(drawer)}>
         {Boolean(tables.length) && <div className="rollable-pick">

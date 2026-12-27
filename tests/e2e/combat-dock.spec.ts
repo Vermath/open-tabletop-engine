@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import type { Actor, Combat, Item, Scene, Token } from "../../packages/core/src/types.js";
-import { placeSceneToken, test as base } from "./active-scene-fixture.js";
+import { placeSceneToken, selectTestScene, test as base } from "./active-scene-fixture.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { tableApi, tableSeat } from "./table-seats.js";
 
@@ -69,6 +69,68 @@ async function missed(page: Page, settled: Locator) {
 }
 
 const dock = (page: Page) => page.getByRole("region", { name: "Current turn", exact: true });
+
+test("phone tracker hands keyboard focus to the selected piece and keeps Fit accessible", async ({ activeTestScene, seat }) => {
+  const gm = await seat("gm");
+  await selectTestScene(gm, activeTestScene);
+  const table = await duel(gm, activeTestScene);
+  try {
+    const initiative = gm.getByRole("region", { name: "Turn order on the map" });
+    const inspector = gm.locator("#workspace-inspector");
+    const board = gm.locator(".scene-board");
+    await expect(initiative).toBeVisible({ timeout: 20_000 });
+    await expect(inspector).toBeHidden();
+    await initiative.getByRole("button", { name: /^Round / }).press("Enter");
+    await inspector.locator(".combatant-focus").filter({ hasText: "Grub" }).press("Enter");
+    await expect(inspector).toBeHidden();
+    await expect(board.locator(`[data-token-id="${table.ogreToken.id}"]`)).toBeFocused();
+
+    const reset = gm.locator(".map-zoom-reset");
+    const value = reset.locator(".map-zoom-value");
+    await expect(reset.getByText("Fit", { exact: true })).toBeVisible();
+    await expect(value).toHaveAttribute("aria-live", "polite");
+    await expect(value).not.toHaveCSS("display", "none");
+    const zoom = await value.textContent();
+    await expect(reset).toHaveAccessibleName(`Fit · Reset battle map zoom from ${zoom}`);
+    const layers = gm.locator(".map-layer-dock-toggle");
+    await layers.press("Enter");
+    await expect(reset).toHaveAccessibleName(`Reset battle map zoom from ${zoom}`);
+    await layers.press("Enter");
+    await reset.press("Enter");
+    await expect(value).toHaveText("100%");
+    await expect(layers).toBeFocused();
+
+    const rook = initiative.getByRole("button", { name: /^Rook, initiative / });
+    await rook.press("Enter");
+    await expect(board.locator(`[data-token-id="${table.heroToken.id}"]`)).toHaveAttribute("aria-pressed", "true");
+    await expect(reset).toBeVisible();
+    await expect(rook).toBeFocused();
+  } finally {
+    await table.end();
+  }
+});
+
+test("a phone keeps an explicit Live chat link open when combat starts during Prep", async ({ activeTestScene, seat }) => {
+  const gm = await seat("gm");
+  await selectTestScene(gm, activeTestScene);
+  await gm.getByRole("button", { name: "Prep", exact: true }).tap();
+  const prep = gm.locator(".workspace-prep");
+  await expect(prep).toBeVisible();
+  await expect(gm.locator('.session-pulse[data-connection-state="connected"]')).toHaveCount(1);
+  const table = await duel(gm, activeTestScene);
+  try {
+    // Wait for Prep to receive the fight before following a same-document link.
+    await expect(prep.locator(".initiative-strip")).toContainText("Rook", { timeout: 20_000 });
+    const hash = `#/c/camp_demo/live/${activeTestScene.id}/panel/chat`;
+    await gm.evaluate(target => { location.hash = target; }, hash);
+    const message = gm.getByRole("textbox", { name: "Chat message", exact: true });
+    await message.fill("Hold the gate");
+    await expect(message).toHaveValue("Hold the gate");
+    await expect(gm).toHaveURL(url => url.hash === hash);
+  } finally {
+    await table.end();
+  }
+});
 
 test("an empty Play page leaves Combat pins reachable on your turn", async ({ activeTestScene, seat }) => {
   const gm = await seat("gm");
@@ -254,5 +316,94 @@ test("another game's attack and damage are two presses, since its rules don't li
       const now = await (await gm.request.get(tableApi + "/actors/" + id)).json() as Actor;
       await gm.request.delete(`${tableApi}/actors/${id}`, { headers: { "idempotency-key": randomUUID() }, params: { expectedUpdatedAt: now.updatedAt } });
     }
+  }
+});
+
+test("map tools leave the full turn controls clickable before and after taking over", async ({ activeTestScene, seat }) => {
+  test.slow();
+  const gm = await seat("gm");
+  const table = await duel(gm, activeTestScene);
+  try {
+    await gm.locator(".scene-tab").filter({ hasText: activeTestScene.name }).first().click();
+    const turn = dock(gm);
+    const play = turn.getByRole("button", { name: "Play this turn", exact: true });
+    const end = turn.getByRole("button", { name: "End turn", exact: true });
+    const zoom = gm.locator(".map-zoom-value");
+    await expect(play).toBeVisible({ timeout: 20_000 });
+    const originalZoom = await zoom.textContent();
+    for (const phase of ["waiting", "playing"]) {
+      for (const [width, height] of [[390, 844], [900, 600], [901, 600], [915, 412], [1024, 768],
+        [1280, 720], [1920, 1080], [1440, 900]] as const) {
+        await gm.setViewportSize({ width, height });
+        await expect(end).toBeInViewport({ ratio: 1 });
+        if (phase === "waiting") await expect(play).toBeInViewport({ ratio: 1 });
+        await expect.poll(() => turn.evaluate((bar) => {
+          const layer = document.querySelector(".map-layer-dock")!.getBoundingClientRect();
+          const row = bar.getBoundingClientRect();
+          if (layer.bottom > row.top + 1) return ["layers"];
+          return Array.from(bar.querySelectorAll("button")).flatMap(button => {
+            if (button.disabled || button.closest(".combat-dock-targets, .combat-dock-acts")) return [];
+            const r = button.getBoundingClientRect();
+            if (!r.width || !r.height) return [];
+            const x = r.left + r.width / 2;
+            const y = r.top + r.height / 2;
+            const clear = [[x, y], [r.left + 4, y], [r.right - 4, y], [x, r.top + 4], [x, r.bottom - 4]]
+              .every(([a, b]) => button.contains(document.elementFromPoint(a!, b!)));
+            return clear ? [] : [button.textContent];
+          });
+        }), { message: phase + " at " + width }).toEqual([]);
+      }
+      if (phase === "waiting") {
+        await play.tap();
+        await expect(turn).toHaveAttribute("data-turn", "true");
+      }
+    }
+    await turn.getByRole("button", { name: "Grub, 25 feet away" }).tap();
+    await expect(zoom).toHaveText(originalZoom!);
+    await end.tap();
+    await expect.poll(async () => (await table.fight()).turnIndex).toBe(1);
+    await expect(zoom).toHaveText(originalZoom!);
+  } finally {
+    await table.end();
+  }
+});
+
+test("a minimized banner leaves the turn order and focus controls reachable after rotation", async ({ activeTestScene, seat }) => {
+  test.slow();
+  const gm = await seat("gm");
+  await selectTestScene(gm, activeTestScene);
+  const table = await duel(gm, activeTestScene);
+  try {
+    const strip = gm.getByRole("region", { name: "Turn order on the map" });
+    await expect(strip).toBeVisible({ timeout: 20_000 });
+    const button = (name: string) => gm.getByRole("button", { name, exact: true });
+    await button("Hide banner").tap();
+    for (const [width, height] of [[320, 568], [915, 412], [1024, 540], [1280, 720]] as const) {
+      await gm.setViewportSize({ width, height });
+      await button("Show banner").tap({ trial: true });
+      await button("Expand layer panel").tap({ trial: true });
+      await strip.getByRole("button", { name: /^Round / }).tap({ trial: true });
+      await strip.getByRole("button", { name: /^Rook,/ }).tap({ trial: true });
+      if (width === 915) {
+        await button("Enter map focus mode").tap();
+        await expect(gm.locator("#scene-workspace > .toolbar")).toBeHidden();
+        await expect(gm.locator(".scene-canvas-tools.board-actions")).toBeHidden();
+        await button("Exit map focus mode").tap();
+        await expect(gm.locator("#scene-workspace > .toolbar")).toBeVisible();
+      }
+    }
+    await button("Show banner").tap();
+    await dock(gm).getByRole("button", { name: "Play this turn", exact: true }).tap();
+    await gm.setViewportSize({ width: 360, height: 720 });
+    // Hosts use the inspector tabs. Only player seats have the full-screen shortcuts.
+    const inspect = button("Show inspector");
+    if (await inspect.isVisible()) await inspect.tap();
+    await selectInspectorPanel(gm, "Chat");
+    await expect.poll(() => gm.locator(".scene-board").evaluate(board => board.getBoundingClientRect().height)).toBeGreaterThan(60);
+    await dock(gm).getByRole("button", { name: "End turn", exact: true }).tap({ trial: true });
+    await expect(gm.getByRole("textbox", { name: "Chat message" })).toBeInViewport();
+    await expect(gm.getByRole("region", { name: "Chat messages" })).toBeInViewport();
+  } finally {
+    await table.end();
   }
 });

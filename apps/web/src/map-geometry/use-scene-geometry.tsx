@@ -1,3 +1,5 @@
+import { PrepLabel } from "../prep-actions.js";
+import { t } from "../i18n.js";
 import { canonicalSceneLight, type MapAsset, type Scene, type Token } from "@open-tabletop/core";
 import { BrickWall } from "lucide-react";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
@@ -123,8 +125,8 @@ export function useSceneGeometry(options: Options) {
     open,
     toggle: canEdit ? toggle : undefined,
     controls: open && scene && <>
-      <button type="button" className="ghost-button" aria-haspopup="dialog" disabled={disabled} onClick={open}>
-        <BrickWall size={14} aria-hidden="true" /> Walls &amp; lights
+      <button type="button" className="ghost-button" aria-haspopup="dialog" title={t("Walls & lights")} disabled={disabled} onClick={open}>
+        <BrickWall size={16} aria-hidden="true" /> <PrepLabel short="Walls">Walls &amp; lights</PrepLabel>
       </button>
       <TraceMapControl key={scope + ":" + asset?.id} scene={scene} asset={asset} disabled={disabled} draftKey={draftKey}
         onRefine={(ready, launcher) => setSession({ scope, launcher, ...ready })}

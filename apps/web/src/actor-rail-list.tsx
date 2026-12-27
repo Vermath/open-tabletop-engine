@@ -31,7 +31,7 @@ const ActorRailButton = memo(function ActorRailButton({
 }) {
   const { handleRailItemDragOver, handleRailItemDragLeave, giveDroppedItemToActor, selectActor } = actions;
   const details = [turn && "Current turn", vitals, draggable && "Drag to place on the map"].filter(Boolean).join(" · ");
-  return <button type="button" aria-pressed={selected} aria-description={details || undefined}
+  return <button type="button" aria-label={[actor.name, actorRailSubtitle(actor)].filter(Boolean).join(" ")} aria-pressed={selected} aria-description={details || undefined}
     className={["party-row", selected && "selected", adversary && "adversary", dropTarget && "drop-target"].filter(Boolean).join(" ")}
     title={[actor.name, details].filter(Boolean).join(" · ")} draggable={draggable}
     onDragStart={(event) => {

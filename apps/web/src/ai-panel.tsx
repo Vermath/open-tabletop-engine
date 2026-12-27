@@ -133,7 +133,9 @@ export function AiPanel(props: AiPanelProps) {
             <AiModelPicker onCodexSound={setCodexSound} campaignId={props.campaignId} campaignUpdatedAt={props.campaignUpdatedAt} canChange={props.canManagePolicy} onChanged={props.onModelChanged} />
             <label className="ai-studio-control ai-auto-approve">
               <input type="checkbox" role="switch" checked={props.canApply && props.approvalMode === "auto"} disabled={!props.canApply} onChange={(event) => props.setApprovalMode(event.target.checked ? "auto" : "manual")} />
-              <span>{t("Auto-approve")}<small>{props.canApply ? t("Results go straight to the table, also from AI Agent") : t("You need permission to apply AI changes.")}</small></span>
+              <span>{t("Auto-approve")}<small>{!props.canApply ? t("You need permission to apply AI changes.")
+                : props.approvalMode === "auto" ? t("Results go straight to the table, also from AI Agent")
+                : t("Review results before applying them.")}</small></span>
             </label>
           </div>
         )}

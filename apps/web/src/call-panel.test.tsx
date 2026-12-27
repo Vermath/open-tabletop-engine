@@ -159,7 +159,8 @@ describe("how the call is wired", () => {
     const audio = app.indexOf("open={audioSoundboardOpen}");
     expect(audio).toBeGreaterThan(0);
     expect(mount).toBeGreaterThan(audio);
-    expect(mount).toBeLessThan(app.indexOf('<section className="party-rail" aria-label="Party">'));
+    expect(mount).toBeLessThan(app.indexOf("</RailTools>"));
+    expect(app.indexOf("</RailTools>")).toBeLessThan(app.indexOf("{rosterVisible && <TableRoster "));
     // The line before it closes the Soundboard's own condition, so the control is not inside one.
     expect(app.slice(0, mount).trimEnd().endsWith(")}")).toBe(true);
   });

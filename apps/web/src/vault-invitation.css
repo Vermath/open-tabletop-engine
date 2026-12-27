@@ -1,4 +1,4 @@
-.vault-invitation {
+.vault-invitation, .vault-cover {
   overflow: hidden;
   isolation: isolate;
   position: relative;
@@ -61,6 +61,8 @@
   gap: 12px;
   padding: 0 clamp(24px, 3.2vw, 44px) clamp(24px, 3.2vw, 40px);
 }
+.vault-invite-copy h2, .vault-invite-copy p { margin: 0; text-wrap: balance; }
+.vault-invite-copy p { font-size: var(--type-title); line-height: 1.5; }
 
 .vault-kicker {
   display: flex;
@@ -84,7 +86,7 @@
   .vault-invitation .vault-piece.valen { top: 57%; }
 }
 @media (min-width: 791px) and (max-height: 535px) {
-  .entry-shell .entry-brand:has(.vault-invitation) { align-self: start; gap: 12px; }
+  .entry-shell .vault-invitation { align-self: start; }
   .vault-invitation .vault-stage { max-width: 280px; }
 }
 @media (max-width: 790px), (max-height: 535px) {
@@ -92,12 +94,143 @@
   .vault-invitation .vault-stage { position: absolute; right: 0; width: 64%; height: 100%; max-height: none; z-index: -1; }
   .vault-invitation .vault-stage::after { background: linear-gradient(90deg, var(--surface-0), transparent 92%); }
   .vault-invitation .vault-piece.sentry { width: min(19%, 50px); top: 14%; left: 67%; }
-  .vault-invitation .vault-piece.valen { width: min(22%, 58px); left: 52%; top: 50%; }
+  .vault-invitation .vault-piece.valen { width: min(22%, 58px); left: 60%; top: 50%; }
   .vault-invitation .vault-piece.mira { display: none; }
-  .vault-invite-copy { gap: 7px; padding: 14px 16px; }
+  .vault-invitation .vault-invite-copy { gap: 7px; padding: 14px 29% 14px 16px; overflow-wrap: anywhere; }
+  .vault-invitation .vault-kicker { gap: 8px; letter-spacing: .13em; }
   .vault-invitation .vault-invite-copy h2 { font-size: var(--type-display); text-shadow: 0 2px 6px var(--color-black); }
   .vault-invitation p { display: none; }
-  .vault-invitation small { max-width: 67%; color: var(--paper); text-shadow: 0 1px 2px var(--color-black); }
+  .vault-invitation small { color: var(--paper); text-shadow: 0 1px 2px var(--color-black); }
   .vault-invitation small span { display: block; text-wrap: balance; }
-  .vault-invitation .vault-invite-copy button { min-height: 44px; margin: 0; padding-inline: 12px; font-size: var(--type-body); }
+  .vault-invitation .vault-invite-copy button { min-height: 44px; margin: 0; padding-inline: 8px; font-size: var(--type-body); }
+}
+
+/* The cast and the title occupy separate rows. A translation or larger text
+   adds space below the art, so a name never runs across someone's face. */
+.vault-cover {
+  --cover-color: color-mix(in srgb, var(--surface-1) 74%, var(--surface-0));
+  border-radius: 32px;
+  border: none;
+  background: var(--cover-color);
+  box-shadow: 0 14px 72px color-mix(in srgb, var(--color-black) 25%, transparent);
+}
+.vault-cover::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--paper) 10%, transparent);
+  pointer-events: none;
+  border-radius: inherit;
+}
+.vault-cover-art {
+  position: relative;
+  width: 100%;
+  isolation: isolate;
+  overflow: hidden;
+  aspect-ratio: 1.65;
+  max-height: 44dvh;
+  mask-image: linear-gradient(black 70%, transparent);
+}
+.vault-cover-map {
+  position: absolute;
+  width: 122%;
+  top: -12%;
+  left: -11%;
+  filter: blur(1.5px) brightness(.85);
+}
+.vault-portraits {
+  position: absolute;
+  inset: 0;
+  width: min(100%, 74dvh);
+  margin-inline: auto;
+  background: radial-gradient(ellipse at 53% 45%, var(--accent-border), transparent 54%);
+}
+.vault-portraits img { position: absolute; }
+.vault-portraits .sentry { width: 47%; top: 7%; right: 12%; filter: brightness(.77); opacity: .82; transform: scaleX(-1); }
+.vault-portraits .valen { width: 59%; top: 17%; left: 8%; filter: drop-shadow(0 0 16px var(--accent-ink)); }
+.vault-portraits .mira { width: 48%; top: 39%; right: 9.2%; transform: scaleX(-1); filter: drop-shadow(6px 0 17px var(--accent-ink)); }
+.vault-cover .vault-invite-copy {
+  position: relative;
+  justify-items: center;
+  padding: 0 30px 42px;
+  gap: 0;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.vault-cover .vault-kicker { letter-spacing: .2em; gap: 15px; }
+.vault-cover .vault-kicker::before, .vault-cover .vault-kicker::after {
+  content: "";
+  width: 26px;
+  height: 1px;
+  background: var(--accent-border);
+}
+.vault-cover h2 {
+  margin: 10px 0 12px;
+  font: 650 var(--type-moment)/1.12 var(--font-display);
+  letter-spacing: -.038em;
+}
+.vault-cover p {
+  color: color-mix(in srgb, var(--paper) 42%, var(--muted));
+  max-width: 370px;
+  font-weight: 440;
+}
+.auth-shell .vault-cover .primary-button {
+  width: auto;
+  max-width: 100%;
+  min-height: 54px;
+  margin: 25px auto 14px;
+  padding-inline: 27px;
+  border-radius: 14px;
+  font-size: var(--type-title);
+  gap: 10px;
+  background: linear-gradient(128deg, color-mix(in srgb, var(--accent-strong) 78%, var(--paper)), var(--accent));
+  box-shadow: var(--shadow-1), inset 0 1px var(--glass-border);
+}
+.auth-shell .vault-cover .primary-button:enabled:hover { background: var(--accent-strong); }
+.vault-cover small { font-size: var(--type-small); color: var(--muted); font-weight: 440; text-wrap: balance; }
+
+@media (max-width: 1150px), (max-height: 780px) {
+  .vault-cover { border-radius: 24px; }
+  .vault-cover .vault-invite-copy { padding: 0 20px 25px; }
+  .vault-cover h2 { font-size: var(--type-impact); margin: 6px 0 10px; }
+  .vault-cover p { font-size: var(--type-action); }
+  .auth-shell .vault-cover .primary-button { margin: 18px 0 9px; min-height: 48px; }
+}
+@media (max-width: 790px), (max-height: 590px) {
+  .vault-cover { border-radius: 20px; }
+  .vault-cover-art { aspect-ratio: 2.7; max-height: 35dvh; }
+  .vault-cover-map { top: 0; height: 100%; object-fit: cover; }
+  .vault-portraits { width: min(100%, 91dvh); }
+  .vault-portraits .sentry { width: 44%; top: 0; right: 8%; }
+  .vault-portraits .valen { width: 55%; top: 10%; left: 6%; }
+  .vault-portraits .mira { width: 46%; top: 33%; right: 10.4%; }
+  .vault-cover .vault-invite-copy { padding: 0 8px 15px; }
+  .vault-cover .vault-kicker { font-size: var(--type-label); letter-spacing: .16em; gap: 9px; }
+  .vault-cover .vault-kicker::before, .vault-cover .vault-kicker::after { width: 15px; }
+  .vault-cover h2 { margin: 3px 0 10px; letter-spacing: -.03em; }
+  .vault-cover p { display: none; }
+  .auth-shell .vault-cover .primary-button {
+    margin: 0 auto 7px;
+    min-height: 44px;
+    padding-inline: 20px;
+    font-size: var(--type-action);
+    border-radius: 12px;
+  }
+  .vault-cover small { font-size: var(--type-label); }
+}
+@media (max-width: 375px), (max-height: 535px) {
+  .vault-cover h2 { font-size: var(--type-display); }
+  .vault-cover-art { max-height: clamp(64px, 100dvh - 228px, 158px); }
+}
+@media (max-width: 375px) and (max-height: 580px) {
+  .vault-cover h2 { margin: 2px 0 6px; }
+  .vault-cover .vault-invite-copy { padding-bottom: 10px; }
+  .vault-cover-art { max-height: 16dvh; }
+  .vault-portraits { width: min(100%, 44dvh); }
+}
+@media (forced-colors: active) {
+  .vault-invite-copy { background: Canvas; color: CanvasText; }
+  .vault-invitation, .vault-cover { border: 1px solid CanvasText; }
+  .vault-invitation .vault-stage { display: none; }
+  .vault-invite-copy svg { color: ButtonText; }
 }

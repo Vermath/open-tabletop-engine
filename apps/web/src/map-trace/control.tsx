@@ -1,3 +1,4 @@
+import { PrepLabel } from "../prep-actions.js";
 import { usePaletteTarget } from "../palette-launch.js";
 import type { MapAsset, Scene } from "@open-tabletop/core";
 import { ScanLine } from "lucide-react";
@@ -25,7 +26,7 @@ export function TraceMapControl({ scene, asset, disabled, onSave, draftKey, onRe
     <button type="button" className="ghost-button" aria-haspopup="dialog" ref={launcher} disabled={disabled}
       title={disabled ? "Save or discard scene edits first" : "Find walls, openings and lights on this map"}
       onClick={() => setOpen(true)}>
-      <ScanLine size={14} aria-hidden="true" /> Trace map
+      <ScanLine size={16} aria-hidden="true" /> <PrepLabel short="Trace">Trace map</PrepLabel>
     </button>
     {open && createPortal(<Suspense fallback={<span role="status">Opening map trace…</span>}>
       <TraceDialog scene={scene} asset={asset} launcher={launcher.current} onSave={onSave} onClose={() => setOpen(false)}

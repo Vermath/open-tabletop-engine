@@ -151,3 +151,42 @@ export function useMapCamera({ scene, viewportRef, boardRef, layoutRef, table, s
     last.current = { key, zoom };
   }, [key, zoom]);
 }
+
+/** A first visit to a large illustrated room on a phone starts near the
+ * selected piece. A saved camera (including an explicit Fit) takes priority.
+ * Callers pass only the tokens in the current seat's active projection. */
+export function openingSelectionView(scene: Scene, seat: CampaignMemberInfo | undefined, viewport: Size,
+  fit: Size, visible: readonly Token[], selected?: Token): MapView | undefined {
+  if (!seat?.active || !mapPositionKey(seat, scene) || !seat.permissions.includes("token.read") ||
+      !scene.backgroundAssetId || viewport.width > 640 || viewport.height < 160 || viewport.width < 160 ||
+      viewport.height < viewport.width * .55 || !selected || !visible.includes(selected) ||
+      selected.sceneId !== scene.id || selected.hidden || (selected.layer ?? "player") !== "player") return;
+  const scale = fit.height / scene.height;
+  const size = Math.min(selected.width, selected.height) * scale;
+  if (!(size > 0 && size < 22)) return;
+  const zoom = Math.min(5, Math.max(1, Math.round(Math.min(40, viewport.height / 7) / size * 4) / 4));
+  if (zoom <= 1) return;
+  return { at: { x: selected.x + selected.width / 2, y: selected.y + selected.height / 2 }, zoom };
+}
+
+/** A deliberate tap on turn order can bring a small battlefield close.
+ * Keep the current piece and the chosen combatant together, even when
+ * they stand at opposite ends of the room. Never read hidden locations. */
+export function combatantView(scene: Scene, visible: readonly Token[], id: string, current: ReadonlySet<string>,
+  room: Size, fit: Size): MapView | undefined {
+  const allowed = (token: Token) => token.sceneId === scene.id && !token.hidden && (token.layer ?? "player") === "player";
+  const target = visible.find((token) => token.id === id && allowed(token));
+  if (!target || room.width < 64 || room.height < 64 || (room.width > 640 && room.height > 320)) return;
+  const active = visible.find((token) => current.has(token.id) && allowed(token)) ?? target;
+  const left = Math.min(active.x, target.x);
+  const top = Math.min(active.y, target.y);
+  const right = Math.max(active.x + active.width, target.x + target.width);
+  const bottom = Math.max(active.y + active.height, target.y + target.height);
+  const scale = fit.height / scene.height;
+  if (!(scale > 0)) return;
+  const detail = 44 / Math.max(1, Math.min(active.width, target.width, active.height, target.height));
+  const width = (room.width - 40) / Math.max(1, right - left);
+  const height = (room.height - 40) / Math.max(1, bottom - top);
+  const zoom = Math.max(1, Math.floor(Math.min(detail, width, height) / scale * 4) / 4);
+  return { at: { x: (left + right) / 2, y: (top + bottom) / 2 }, zoom };
+}

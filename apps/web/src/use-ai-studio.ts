@@ -378,7 +378,7 @@ export function useAiStudio(context: AiStudioContext) {
         const result = await make(request);
         addResults(result);
         await latest.current.reload(request.campaignId);
-        return finished(result, t("Sound saved. Add it from Soundboard → Tracks."), t("The sound is ready to review"));
+        return finished(result, t("Saved to your library"), t("The sound is ready to review"));
       },
     });
   }

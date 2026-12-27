@@ -17,7 +17,7 @@ import { isVaultDemoActor, vaultDemoChecks } from "./ember-vault-actors.js";
 import { WorkspaceLinkButton } from "./workspace-link.js";
 import { memoWithEventProps } from "./memo-with-event-props.js";
 import { useStructurallyStable } from "./board-render-stability.js";
-import { ActorEntry, type ActorEntryActions } from "./actor-entry.js";
+import { ActorEntry, PrivateSheetNotice, type ActorEntryActions } from "./actor-entry.js";
 import { CharacterTools, type CharacterChangeActions } from "./character-tools.js";
 import { DetectionTools } from "./detection-tools.js";
 import { ActivePotions } from "./active-potions.js";
@@ -939,6 +939,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
     if (!props.token) return <ActorEntry {...props} />;
     return (
       <div className="panel-stack actor-sidebar-summary actor-token-summary">
+        <ActorEntry {...props} />
         <header className={`panel-hero actor-hero actor-identity actor-tone-${props.token.disposition}`}>
           <div className="actor-identity-copy">
             <div className="section-title">{t("Token")}</div>
@@ -1180,11 +1181,12 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
     : <div className="empty-state compact" role="status">{t("Loading core statistics...")}</div>;
   return (
     <div className="panel-stack actor-sidebar-summary">
+      <ActorEntry {...props} />
       <header className={`panel-hero actor-hero actor-identity actor-tone-${sheetTone}`}>
         <ActorPortrait actor={sheetActor} token={portraitToken} assets={props.assets} onEdit={props.canUpdateActor ? props.onEditArt : undefined} />
         <div className="actor-identity-copy">
+          <h2 tabIndex={-1} data-character-name={sheetActor.id}>{props.actor.name}</h2>
           <div className="section-title">{actorIdentityLabel(sheetActor, adversary)}</div>
-          <h2>{props.actor.name}</h2>
           <div className="admin-meta">
             <span title={t("Rules system")}>{props.systemLabel ?? props.actor.systemId}</span>
             {props.token && props.token.name !== props.actor.name && <span title={t("Linked token")}>{props.token.name}</span>}
@@ -1192,17 +1194,19 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
               : linkedTokens.length === 1 ? t("1 token on this map") : t("{0} tokens on this map", linkedTokens.length)}</span>}
           </div>
         </div>
-        <WorkspaceLinkButton campaignId={props.actor.campaignId} kind="actor" id={props.actor.id} label={adversary ? t("Copy NPC link") : t("Copy character link")} />
-        {standardSheet && <button className="ghost-button actor-sheet-open" type="button" onClick={() => setFullSheetOpen(true)}>
-          <FileText size={16} /> {t("Sheet")}
-        </button>}
+        <div className="actor-quick-tools">
+          {standardSheet && <button className="ghost-button actor-sheet-open" type="button" onClick={() => setFullSheetOpen(true)}>
+            <FileText size={16} /> {t("Sheet")}
+          </button>}
+          <WorkspaceLinkButton campaignId={props.actor.campaignId} kind="actor" id={props.actor.id} label={adversary ? t("Copy NPC link") : t("Copy character link")} />
+        </div>
       </header>
       <RetryableActionNotice
         operation={tokenAction.operation}
         onRetry={tokenAction.retryAction ? () => void tokenAction.retryAction?.() : undefined}
         onDismiss={tokenAction.clearAction}
       />
-      {!readableActor && <ActorEntry {...props} />}
+      {!readableActor && <PrivateSheetNotice sheetAccess={props.sheetAccess} />}
       {!standardSheet && currentSheet?.kind === "declarative-v1" && characterTools}
       {!standardSheet && currentSheet?.kind === "declarative-v1" && <DeclarativeActorSheet key={actorSheetScope} campaignId={props.campaignId} currentUserId={props.currentUserId} actor={props.actor} sheet={currentSheet} canEdit={props.canUpdateActor} canRoll={props.canUseAction} onUpdated={(actor, sheet) => { props.onActorUpdated?.(actor); if (sheet) setRuntimeSheet({ scope: actorSheetScope, sheet }); setSheetRefresh((value) => value + 1); }} onRefresh={() => setSheetRefresh((value) => value + 1)} />}
       {readableActor && !standardSheet && (currentSheet?.kind !== "declarative-v1" || sheetError) && <section className="operator-section" aria-label={t("Character sheet status")}><p role={sheetError ? "alert" : "status"}>{sheetError || (currentSheet ? t("This system did not return a supported character sheet.") : t("Loading character sheet..."))}</p>{sheetError && <button className="ghost-button" type="button" onClick={() => setSheetRefresh((value) => value + 1)}>{t("Retry sheet")}</button>}</section>}

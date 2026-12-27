@@ -181,7 +181,7 @@ test("a phone player keeps a local draft, requests GM review, receives feedback 
       return (await current.json()).actors.find((row: { id: string }) => row.id === actor.id)?.ownerUserId;
     }).toBe("usr_demo_player");
 
-    const own = button(entry(player), "Open " + actor.name);
+    const own = button(entry(player), "My character " + actor.name);
     await expect(player.locator('[aria-label="Private character sheet"]')).toBeVisible();
     await expect(own).toBeVisible({ timeout: 15_000 });
     await own.scrollIntoViewIfNeeded();
@@ -195,8 +195,10 @@ test("a phone player keeps a local draft, requests GM review, receives feedback 
     expect(layout.targetHeight).toBeGreaterThanOrEqual(44);
     expect(layout).toMatchObject({ overflowX: 0, overflowY: 0 });
     await own.press("Enter");
-    await expect(player.locator("#inspector-tab-actors")).toBeFocused();
-    await expect(player.locator(".actor-identity h2")).toHaveText(actor.name);
+    const identity = player.locator(".actor-identity h2");
+    await expect(identity).toHaveText(actor.name);
+    await expect(identity).toBeFocused();
+    await expect(identity).toBeInViewport();
     await expect(player.getByRole("region", { name: "Actor at a glance" })).toBeVisible();
     await expect(entry(player)).toHaveCount(0);
   } finally {
@@ -292,7 +294,7 @@ test("a player checks Party before sending again after a lost plan response and 
     await expectCurrentCampaign(player, table);
     const party = player.getByRole("region", { name: "Party", exact: true });
     await expect(party.getByRole("button").filter({ hasText: name })).toHaveCount(1);
-    await button(party, "Plan a character").click();
+    await button(player.locator("#workspace-sidebar"), "Plan a character").click();
     const recovery = dialog(player, "Recover character draft?");
     await expect(recovery).toContainText("Check Party");
     await capture(player, info, "check-party");

@@ -1,4 +1,5 @@
 import "./character-creator.css";
+import { observePanelViewport } from "./movable-panel.js";
 import { dnd5eAbilities, dnd5eStandardArray } from "@open-tabletop/api-contracts/domain-types";
 import { characterScoreIssue, pointBuyBudget, pointBuyCost, rolledScore, type CharacterScoreRoll } from "@open-tabletop/api-contracts/character-scores";
 import { CreatorCards, CreatorChecks, CreatorGuide, CreatorSection, CreatorSteps } from "./character-creator-parts.js";
@@ -859,6 +860,7 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
   const [hostIssues, setHostIssues] = useState<{ build: string; messages: string[] }>();
   const [previous, setPrevious] = useState(props.previous);
   const bodyRef = useRef<HTMLDivElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const lastStep = useRef(openStep);
   const [classSkillProficiencies, setClassSkillProficiencies] = useState<string[]>(initialInput?.classSkillProficiencies ?? []);
@@ -920,7 +922,18 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
   }
 
   const withdrawn = !!(reviewing && editor?.stale && !creating && !unconfirmed);
-  const dialogRef = useModalAccessibility<HTMLDivElement>(requestClose, { enabled: !unconfirmed && !withdrawn, initialFocusRef: bodyRef });
+  const dialogRef = useModalAccessibility<HTMLDivElement>(requestClose, { enabled: !unconfirmed && !withdrawn, initialFocusRef: headingRef });
+  useLayoutEffect(() => {
+    const area = scrollRef.current;
+    if (!area) return;
+    // A software keyboard can shrink the step after the browser has already
+    // focused the field. Keep it in the scrollable area above the footer.
+    const observer = new ResizeObserver(() => {
+      area.querySelector<HTMLElement>(":is(input, textarea, select):focus")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    });
+    observer.observe(area);
+    return () => observer.disconnect();
+  }, [unconfirmed, withdrawn]);
   useLayoutEffect(() => {
     if (lastStep.current === openStep || !bodyRef.current) return;
     lastStep.current = openStep;
@@ -1439,7 +1452,7 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
   const pointsLeft = scoreMethod === "point-buy" ? pointBuyBudget - pointBuyCost(scoreChoices["point-buy"]) : 0;
 
   return (
-    <div className="modal-backdrop creator-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) requestClose(); }}>
+    <div className="modal-backdrop creator-backdrop" ref={observePanelViewport} role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) requestClose(); }}>
       <div
         ref={dialogRef}
         className="modal-dialog character-creator guided-creator"
@@ -1460,7 +1473,7 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
       >
         <header className="creator-header">
           <div>
-            <h2>{planning ? t("Plan a character") : reviewing ? t("Review character plan") : t("Create a character")}</h2>
+            <h2 ref={headingRef} tabIndex={-1}>{planning ? t("Plan a character") : reviewing ? t("Review character plan") : t("Create a character")}</h2>
             <p>{origins ? t("Level 1 · D&D SRD 5.2.1") : template?.name || t("Choose a class to begin")}</p>
             {reviewing ? <small>{t("Edits stay here until approval.")}</small>
               : (!draftTouched || draftSaveStatus === "idle") && origins && <small>{editor?.original ? t("Edits stay private until you send.") : t("Only this browser keeps your draft.")}</small>}

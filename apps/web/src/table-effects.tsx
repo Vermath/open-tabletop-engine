@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties }
 import { createPortal } from "react-dom";
 import { Flame, Heart, Laugh, Leaf, Lightbulb, Orbit, PartyPopper, Skull, Snowflake, Sparkles, X, Zap, type LucideIcon } from "lucide-react";
 import { mapEffects, tableReactions, type LiveTableSignal, type MapEffect, type TableReaction } from "@open-tabletop/core";
+import { t } from "./i18n.js";
 import { MapViews } from "./map-views.js";
 import type { TableSignals } from "./table-signals.js";
 import { castColors } from "./moment-colors.js";
@@ -49,9 +50,9 @@ function SignalToasts({ table, sceneId }: { table: TableSignals; sceneId?: strin
     {items.map(({ id, displayName, signal }) => {
       if (signal.kind === "sketch" || signal.kind === "spotlight") return null;
       const [Icon, , description, color] = signal.kind === "reaction" ? reactions[signal.reaction]
-        : [...casts[signal.effect], "casts " + casts[signal.effect][1], castColors[signal.effect][1]] as const;
+        : [...casts[signal.effect], t("casts {0}", t(casts[signal.effect][1])), castColors[signal.effect][1]] as const;
       return <div key={id} style={tint(color)}><Icon size={24} aria-hidden="true"/>
-        <span><strong>{displayName}</strong> {description}</span>
+        <span><strong>{displayName}</strong> {signal.kind === "reaction" ? t(description) : description}</span>
       </div>;
     })}
   </div>, document.body);
@@ -70,25 +71,25 @@ export function TableEffects({ table, canSend, canDirect, sceneId, showMap }: Pr
   const { muted, connected, aim } = useSyncExternalStore(table.observe, table.state, table.state);
   const disabled = muted || !connected || !canSend;
   const close = () => dialog.current?.close();
-  const label = aim ? "Cancel effect" : "Reactions and effects";
+  const label = aim ? t("Cancel effect") : t("Reactions and effects");
   return <>
     <button className="ghost-button signal-launcher" type="button" aria-label={label} title={label} aria-haspopup="dialog"
       onClick={() => aim ? table.aim() : dialog.current?.showModal()}>
       {aim ? <X size={18} aria-hidden="true"/> : <Sparkles size={18} aria-hidden="true"/>}
     </button>
-    <dialog ref={dialog} className="signal-picker" aria-label="Reactions and effects">
-      <header><h2>Reactions and effects</h2>
-        <button className="icon-button" type="button" onClick={close} aria-label="Close reactions and effects"><X size={18}/></button></header>
-      <h3>React to the table</h3>
+    <dialog ref={dialog} className="signal-picker" aria-label={t("Reactions and effects")}>
+      <header><h2>{t("Reactions and effects")}</h2>
+        <button className="icon-button" type="button" onClick={close} aria-label={t("Close reactions and effects")}><X size={18}/></button></header>
+      <h3>{t("React to the table")}</h3>
       <div className="signal-choices">
         {tableReactions.map((name) => {
           const [Icon, title, , color] = reactions[name];
           return <button type="button" key={name} disabled={disabled} style={tint(color)}
             onClick={() => { close(); table.send({ kind: "reaction", reaction: name }); }}>
-            <Icon size={24} aria-hidden="true"/>{title}</button>;
+            <Icon size={24} aria-hidden="true"/>{t(title)}</button>;
         })}
       </div>
-      <h3>Cast on the map</h3>
+      <h3>{t("Cast on the map")}</h3>
       <div className="signal-choices signal-casts">
         {mapEffects.map((effect) => {
           const [Icon, title] = casts[effect];
@@ -99,14 +100,14 @@ export function TableEffects({ table, canSend, canDirect, sceneId, showMap }: Pr
               showMap?.();
               table.aim({ sceneId, effect });
             }}>
-            <Icon size={24} aria-hidden="true"/>{title}</button>;
+            <Icon size={24} aria-hidden="true"/>{t(title)}</button>;
         })}
       </div>
-      <p>{!connected ? "Reconnect to use reactions and effects." : !canSend ? "Your role can watch, but can't send reactions or effects."
-        : !sceneId ? "Open a scene to cast an effect." : "Tap for a burst or drag to aim. Only people who can see both points see the cast. Effects never change the game."}</p>
+      <p>{!connected ? t("Reconnect to use reactions and effects.") : !canSend ? t("Your role can watch, but can't send reactions or effects.")
+        : !sceneId ? t("Open a scene to cast an effect.") : t("Tap for a burst or drag to aim. Only people who can see both points see the cast. Effects never change the game.")}</p>
       {sceneId && <MapViews table={table} sceneId={sceneId} canDirect={Boolean(canDirect && canSend)}
         disabled={disabled} close={close} showMap={showMap}/>}
-      <label><input type="checkbox" checked={muted} onChange={(event) => table.mute(event.target.checked)}/> Hide reactions, effects, spotlights and sketches for me</label>
+      <label><input type="checkbox" checked={muted} onChange={(event) => table.mute(event.target.checked)}/> {t("Hide reactions, effects, spotlights and sketches for me")}</label>
     </dialog>
     {typeof document !== "undefined" && <SignalToasts key={sceneId} table={table} sceneId={sceneId}/>}
   </>;

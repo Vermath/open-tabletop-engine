@@ -1,4 +1,4 @@
-import { expectEmberTable, tableSeat } from "./table-seats.js";
+import { expectEmberTable, prepareTableSeat, tableSeat } from "./table-seats.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { randomUUID } from "node:crypto";
 import { expect, test, type Locator, type Page } from "@playwright/test";
@@ -592,4 +592,39 @@ test("a hidden chat inspector reports new messages and clears unread only when r
     await preference.selectOption(originalPreference);
     await savePreferences();
   }
+});
+
+test("large Spanish dialog actions retain their labels and touch targets independently of the compact launcher", async ({ page }) => {
+  await prepareTableSeat(page, "gm");
+  await page.addInitScript(() => localStorage.setItem("otte.locale", "es"));
+  await page.goto("/#/c/camp_demo/live");
+  const rolls = page.getByRole("button", { name: "Tiradas del grupo", exact: true });
+  await expect(rolls).toBeVisible({ timeout: 20_000 });
+  await page.evaluate(() => { document.documentElement.dataset.textSize = "largest"; });
+  async function check(command: Locator) {
+    for (const [width, height] of [[320, 568], [390, 844], [820, 1180], [844, 390]] as const) {
+      await page.setViewportSize({ width, height });
+      await afterLayout(page);
+      await command.scrollIntoViewIfNeeded();
+      await expect(command).toBeInViewport({ ratio: 1 });
+      await expectUnclippedLabels(command);
+      await expect.poll(() => command.evaluate(button => {
+        const box = button.getBoundingClientRect();
+        const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+        const dialog = button.closest("dialog")!;
+        return button.contains(hit) && box.height >= 44 && dialog.scrollWidth <= dialog.clientWidth + 1;
+      }), { message: "Reachable action at " + width }).toBe(true);
+    }
+  }
+  await rolls.click();
+  const party = page.getByRole("dialog", { name: "Tiradas del grupo" });
+  const selectAll = party.getByRole("button", { name: "Elegir todos" });
+  await check(selectAll);
+  await selectAll.click();
+  const clear = party.getByRole("button", { name: "Quitar la selección" });
+  await check(clear);
+  await clear.click();
+  await party.getByRole("button", { name: "Cerrar las tiradas del grupo" }).click();
+  await page.getByRole("button", { name: "Reacciones y efectos", exact: true }).click();
+  await check(page.getByRole("button", { name: "Destacar un lugar" }));
 });

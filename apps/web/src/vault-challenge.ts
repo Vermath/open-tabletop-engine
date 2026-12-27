@@ -6,14 +6,16 @@ const encounters = [
   { title: "Free the ember key", dc: 15, actions: ["Break the ward", "Disarm"] },
 ] as const;
 
+export const vaultStepCount = encounters.length;
+
 export const vaultParty = [
   { name: "Valen", id: "tok_ember_vault_valen", check: "ability-strength" },
   { name: "Mira", id: "tok_ember_vault_mira", check: "ability-dexterity" }
 ] as const;
 export type VaultHero = typeof vaultParty[number];
 export type VaultCheck = { hero: VaultHero; action: string; label: string; dc: number };
-type Receipt = VaultCheck & { total: number; hit: boolean };
-type TrialRoll = Pick<DiceRoll, "label" | "total">;
+type Receipt = VaultCheck & Pick<DiceRoll, "id" | "total"> & { hit: boolean };
+type TrialRoll = Pick<DiceRoll, "id" | "label" | "total">;
 
 /** Recover progress from this trial's own roll log when a player changes tabs
  * or inspects another scene. Ordinary chat rolls never advance the encounter. */
@@ -32,7 +34,7 @@ export function vaultProgress(rolls: readonly TrialRoll[]) {
     while (!next && cursor < rolls.length) {
       const roll = rolls[cursor++]!;
       const choice = choices.find(option => option.label === roll.label);
-      if (choice) next = { ...choice, total: roll.total, hit: roll.total >= choice.dc };
+      if (choice) next = { ...choice, id: roll.id, total: roll.total, hit: roll.total >= choice.dc };
     }
     if (!next) return { receipts, misses, title: encounter.title, door: "door" in encounter ? encounter.door : undefined, choices };
     receipts.push(next);

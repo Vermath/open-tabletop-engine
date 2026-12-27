@@ -78,7 +78,7 @@
 }
 .initiative-strip-entry.next { border-color: var(--turn-next); }
 .initiative-strip-entry.defeated { opacity: 0.45; filter: grayscale(1); }
-.initiative-strip > .initiative-strip-next.initiative-strip-next { flex: 0 0 auto; min-height: 40px; border-radius: 999px; white-space: nowrap; }
+.initiative-strip > .initiative-strip-next.initiative-strip-next { flex: 0 0 auto; min-height: 40px; border-radius: 999px; white-space: nowrap; background: var(--surface-3); color: var(--paper); }
 
 /* Phones: the strip shares the top row with the map's own two buttons. */
 @media (max-width: 900px) {
@@ -94,4 +94,29 @@
 }
 @media (max-width: 640px) {
   .initiative-strip-name { max-width: 5.5rem; }
+}
+
+@media (any-pointer: coarse), (max-width: 900px) {
+  .initiative-strip .initiative-strip-entry { min-width: 44px; justify-content: center; }
+  .initiative-strip .initiative-strip-entry:not(.current) { padding-inline: 4px; }
+  .initiative-strip > .initiative-strip-next.initiative-strip-next { min-height: 44px; }
+}
+/* At phone widths the icons of the dock may gain an extra Fit button.
+   Keep the current portrait whole and let the order scroll behind it. */
+@media (max-width: 480px) {
+  .initiative-strip-entry.current .initiative-strip-name { display: none; }
+  .initiative-strip-entry.current { padding-inline: 4px; border-width: 3px; }
+  .initiative-strip-order { gap: 2px; padding-inline: 1px; }
+  .initiative-strip-round { font-size: var(--type-label); padding-inline: 5px; }
+}
+@media (max-width: 375px) {
+  .table-area:has(.map-zoom-control[data-zoomed]) .initiative-strip-round > svg { display: block; }
+  .table-area:has(.map-zoom-control[data-zoomed]) .initiative-strip-round { justify-content: center; }
+  .table-area:has(.map-zoom-control[data-zoomed]) .initiative-strip-round > span {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
 }

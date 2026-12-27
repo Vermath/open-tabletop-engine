@@ -55,7 +55,7 @@ export function BoardActions({ children, crowded }: { children: ReactNode; crowd
     if (!crowded) setOpen(false);
   }, [crowded]);
   const Icon = open ? X : Grid2X2;
-  return <div ref={ref} className="scene-canvas-tools" data-board-actions={crowded ? open ? "open" : "closed" : undefined}
+  return <div ref={ref} className="scene-canvas-tools board-actions" data-board-actions={crowded ? open ? "open" : "closed" : undefined}
     onClickCapture={(event) => {
       if (!open || !(event.target instanceof Element)) return;
       const button = event.target.closest("button");

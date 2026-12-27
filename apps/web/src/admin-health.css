@@ -1,14 +1,14 @@
+.manage-admin-panel { container: server / inline-size; }
 .admin-areas {
   position: sticky;
   z-index: 3;
   top: 0;
   display: flex;
   gap: 4px;
-  overflow-x: auto;
+  flex-wrap: wrap;
   padding: 4px 0 8px;
   border-bottom: 1px solid var(--line);
   background: var(--surface-0);
-  scrollbar-width: none;
 }
 .admin-areas > button {
   display: inline-flex;
@@ -18,7 +18,7 @@
   min-height: 40px;
   padding: 0 14px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-m);
   background: transparent;
   color: var(--muted);
   font-size: var(--type-control);
@@ -27,6 +27,32 @@
 .admin-areas > button:hover { color: var(--paper); background: var(--surface-2); }
 .admin-areas > button[aria-current] { color: var(--accent-strong); background: var(--accent-soft); }
 .admin-areas i { width: 8px; height: 8px; border-radius: 50%; background: var(--fumble); }
+@media (forced-colors: active) {
+  .admin-areas > button[aria-current="page"] { border-block-end: 3px solid Highlight; }
+  .admin-areas i { border: 2px solid ButtonText; }
+}
+
+.admin-area-picker { display: none; }
+@container server (width < 830px) {
+  .admin-areas > button { display: none; }
+  .admin-area-picker {
+    display: grid;
+    width: 100%;
+    min-width: 0;
+    gap: var(--space-1);
+    color: var(--muted);
+    font-size: var(--type-small);
+    font-weight: 600;
+  }
+  .admin-area-picker select {
+    width: 100%;
+    min-height: 44px;
+    min-width: 0;
+    color: var(--paper);
+    font-size: var(--type-body);
+    text-overflow: ellipsis;
+  }
+}
 
 .admin-area { display: grid; gap: 28px; padding-top: 12px; }
 .admin-area[hidden] { display: none; }

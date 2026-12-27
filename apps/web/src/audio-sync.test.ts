@@ -28,7 +28,7 @@ describe("audio sync", () => {
   });
 
   it("commits range input before a realtime track rerender can restore stale props", () => {
-    const masterVolumeInput = audioWorkspaceSource.split("\n").find((line) => line.includes('aria-label="Master volume"'));
+    const masterVolumeInput = audioWorkspaceSource.split("\n").find((line) => line.includes('value={props.masterVolume}'));
 
     expect(masterVolumeInput).toContain("onInput={(event) => props.onMasterVolumeChange(Number(event.currentTarget.value))}");
     expect(masterVolumeInput).not.toContain("onChange=");

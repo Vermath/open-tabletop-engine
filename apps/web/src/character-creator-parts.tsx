@@ -92,12 +92,36 @@ export function CreatorSteps({ steps, current, disabled, inert, onOpen }: {
   onOpen(id: string): void;
 }) {
   const nav = useRef<HTMLElement>(null);
-  // Phones show the steps in one sideways strip. Keep the open one in view.
+  // Keep the open step in view when switching from the landscape picker to
+  // the horizontal strip or the desktop sidebar.
   useEffect(() => {
-    const step = nav.current?.querySelector<HTMLElement>("[aria-current=step]");
-    if (nav.current && step) nav.current.scrollLeft = step.offsetLeft - (nav.current.clientWidth - step.offsetWidth) / 2;
+    const root = nav.current;
+    const step = root?.querySelector<HTMLElement>("[aria-current=step]");
+    if (!root || !step) return;
+    const reveal = () => {
+      if (!step.offsetWidth) return;
+      root.scrollLeft = step.offsetLeft - (root.clientWidth - step.offsetWidth) / 2;
+      if (step.offsetTop < root.scrollTop) root.scrollTop = step.offsetTop;
+      if (step.offsetTop + step.offsetHeight > root.scrollTop + root.clientHeight) {
+        root.scrollTop = step.offsetTop + step.offsetHeight - root.clientHeight;
+      }
+    };
+    reveal();
+    const observer = new ResizeObserver(reveal);
+    observer.observe(root);
+    return () => observer.disconnect();
   }, [current]);
   return <nav ref={nav} className="creator-steps" aria-label={t("Creator steps")} inert={inert}>
+    <select className="creator-compact-step" aria-label={t("Creator steps")} disabled={disabled} value={current}
+      onChange={(event) => {
+        // Navigation alone is not an edit to the character draft.
+        event.stopPropagation();
+        onOpen(event.target.value);
+      }}>
+      {steps.map((step, index) => <option key={step.id} value={step.id}>
+        {t("Step {0} of {1}", index + 1, steps.length)} · {t(step.id)}{step.left > 0 ? " · " + t("{0} left", step.left) : ""}
+      </option>)}
+    </select>
     {steps.map((step, index) => {
       const active = step.id === current;
       const done = step.visited && !step.left && !active;

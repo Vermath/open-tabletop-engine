@@ -1,0 +1,18 @@
+.wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: .45em;
+  font-family: var(--font-sans);
+  font-weight: 740;
+  letter-spacing: -.035em;
+  color: var(--paper);
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.wordmark > svg {
+  width: 1.3em;
+  height: 1.3em;
+  flex: none;
+  color: var(--accent-strong);
+}

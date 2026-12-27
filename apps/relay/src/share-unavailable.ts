@@ -26,21 +26,21 @@ const styles = `* { box-sizing: border-box; }
 body {
   margin: 0; min-height: 100vh; min-height: 100dvh; padding: 1rem;
   display: grid; place-items: center;
-  background: #111412; color: #f0ece2; font: 1rem/1.55 system-ui, sans-serif;
+  background: #101317; color: #f5f3ee; font: 1rem/1.55 system-ui, sans-serif;
 }
 main {
   width: min(100%, 31rem); padding: clamp(1rem, 5vw, 2rem);
-  background: #191d1a; border: 1px solid #3a403a; border-radius: 1rem;
+  background: #1b1f25; border: 1px solid #343b43; border-radius: 1rem;
   overflow-wrap: anywhere;
 }
-header { display: flex; align-items: center; gap: .5rem; font-weight: 600; }
-svg { color: #e2bb8e; flex: none; }
+header { display: flex; align-items: center; gap: .45rem; font-weight: 740; letter-spacing: -.035em; }
+svg { color: #ffdfa6; flex: none; }
 h1 { margin: 1.5rem 0 .75rem; font: bold clamp(1.6rem, 6vw, 2.125rem)/1.15 Georgia, serif; }
-p { margin: 0; color: #c6cbc3; }
-section { margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid #3a403a; }
-h2 { margin: 0 0 .375rem; font-size: 1rem; color: #e2bb8e; }
-strong { font-weight: 600; color: #f0ece2; }`;
-const styleHash = "sha256-KP1rV9B9XAYJSivqsIjaHOafeCoSNMAp3eN5isa408w=";
+p { margin: 0; color: #b4bbc3; }
+section { margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid #343b43; }
+h2 { margin: 0 0 .375rem; font-size: 1rem; color: #ffdfa6; }
+strong { font-weight: 600; color: #f5f3ee; }`;
+const styleHash = "sha256-QbotQXKleLzKK8yFL1SDMsRImlJM21te7DpTF0YEWug=";
 
 /** Browser navigation only. Never reflect the requested address or any invitation details. */
 export function shareUnavailable(code: keyof typeof messages, status: number, retrySeconds?: number): Response {

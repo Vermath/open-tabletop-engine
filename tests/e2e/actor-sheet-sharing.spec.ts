@@ -15,6 +15,10 @@ test("a token controller can retry a shared read-only sheet and loses it even wi
   const hold = new Promise<void>(resolve => { release = resolve; });
   try {
     await campaign.invitePlayer(player);
+    const ownName = "Ember of the Midnight Watch at Highwater Crossing";
+    await expect(await gm.request.post(campaign.url + "/systems/dnd-5e-srd/characters", {
+      headers: headers(), data: { templateId: "fighter", name: ownName, ownerUserId: "usr_demo_player" },
+    })).toBeOK();
     const created = await gm.request.post(campaign.url + "/systems/dnd-5e-srd/characters", {
       headers: headers(), data: { templateId: "fighter", name: "Bridge keeper", ownerUserId: "usr_demo_gm" },
     });
@@ -44,10 +48,12 @@ test("a token controller can retry a shared read-only sheet and loses it even wi
     await player.getByRole("region", { name: "Party", exact: true }).getByRole("button").filter({ hasText: actor.name }).click();
     const inspector = player.locator("#workspace-inspector");
     const locked = inspector.locator('[aria-label="Private character sheet"]');
+    const shortcut = inspector.getByRole("button", { name: "My character " + ownName, exact: true });
     const retry = inspector.getByRole("button", { name: "Retry sheet" });
     const save = inspector.getByRole("button", { name: /^Roll Strength saving throw/ });
     await expect(inspector.getByRole("heading", { name: actor.name, exact: true })).toBeVisible();
     await expect(locked).toBeVisible();
+    await expect(shortcut).toBeInViewport({ ratio: 1 });
     await expect(retry).toHaveCount(0);
 
     await gm.getByRole("button", { name: "Manage", exact: true }).click();
@@ -82,6 +88,23 @@ test("a token controller can retry a shared read-only sheet and loses it even wi
     await expect(save).not.toContainText("1d4");
     await expect(inspector.getByLabel("Actor sheet target HP")).toBeDisabled();
     await expect(retry).toHaveCount(0);
+
+    // Once the sheet is shared, the player can still return from its bottom.
+    // Tabbing back into the sheet must reveal the control below the shortcut.
+    const pane = inspector.locator("#inspector-panel-actors");
+    await shortcut.focus();
+    await pane.evaluate(node => { node.scrollTop = node.scrollHeight; });
+    await expect.poll(() => pane.evaluate(node => node.scrollTop)).toBeGreaterThan(100);
+    await expect(shortcut).toBeInViewport({ ratio: 1 });
+    await player.keyboard.press("Tab");
+    const openSheet = pane.getByRole("button", { name: "Sheet", exact: true });
+    await expect(openSheet).toBeFocused();
+    await expect(openSheet).toBeInViewport({ ratio: 1 });
+    await expect.poll(() => openSheet.evaluate(node => {
+      const bar = node.closest(".actor-sidebar-summary")!.querySelector(".my-character")!;
+      return node.getBoundingClientRect().top - bar.getBoundingClientRect().bottom;
+    })).toBeGreaterThanOrEqual(4);
+
     const blessed = await update(shared, {
       data: { ...shared.data, conditions: ["blessed"] }, manualOverrideReason: "Bless the bridge keeper on watch",
     });

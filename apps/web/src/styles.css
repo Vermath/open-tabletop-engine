@@ -916,7 +916,7 @@ a[href]:focus-visible,
 }
 
 .scene-map-hitbox:focus-visible {
-  outline: 3px solid var(--focus);
+  outline: 3px solid var(--ring);
   outline-offset: -6px;
 }
 
@@ -1100,7 +1100,7 @@ a[href]:focus-visible,
 }
 
 .annotation-drag-handle:focus-visible {
-  outline: 3px solid var(--focus);
+  outline: 3px solid var(--ring);
   outline-offset: 3px;
 }
 
@@ -9580,7 +9580,7 @@ a:focus-visible {
   bottom: calc(100% + 5px);
   left: 50%;
   z-index: 6;
-  max-width: 160px;
+  max-width: min(160px, var(--phone-name-width, 160px));
   padding: 2px 8px;
   overflow: hidden;
   border: 1px solid var(--line);
@@ -9699,13 +9699,13 @@ a:focus-visible {
 
 .combatant-list {
   display: grid;
-  gap: 6px;
+  gap: 2px;
 }
 
 .combatant-row {
-  border: 1px solid var(--line);
+  min-width: 0;
+  border: 1px solid transparent;
   border-radius: var(--radius-m);
-  background: var(--surface-1);
 }
 
 .combatant-row.current {
@@ -9932,6 +9932,8 @@ a:focus-visible {
   /* Sits above the map dock (zoom, focus, layers) instead of on top of it. */
   bottom: 78px;
   left: 50%;
+  width: max-content;
+  max-width: calc(100vw - 32px);
   z-index: 95;
   display: grid;
   gap: 8px;
@@ -10767,7 +10769,7 @@ a:focus-visible {
 }
 
 .encounter-saved-card:focus-visible {
-  outline: 2px solid var(--focus);
+  outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
 
@@ -11580,7 +11582,7 @@ a:focus-visible {
 .markdown-document h2,
 .markdown-document h3,
 .markdown-document h4 {
-  color: var(--gold);
+  color: var(--accent);
 }
 
 .markdown-document ul,
@@ -12497,7 +12499,7 @@ a:focus-visible {
 
 .combat-setup-roll-option:has(:checked) {
   color: var(--paper);
-  border-color: var(--accent-muted);
+  border-color: var(--accent-border);
   background: var(--accent-soft);
 }
 
@@ -12531,7 +12533,7 @@ a:focus-visible {
 }
 
 .combat-setup-participant.selected {
-  border-color: var(--accent-muted);
+  border-color: var(--accent-border);
   background: var(--accent-soft);
 }
 
@@ -12933,7 +12935,7 @@ a:focus-visible {
 }
 
 @media (max-width: 1040px) {
-  .rail-play .demo-mode-banner {
+  .rail > .demo-mode-banner {
     display: flex;
     flex: 0 0 48px;
     align-items: center;
@@ -12946,7 +12948,7 @@ a:focus-visible {
     background: transparent;
   }
 
-  .rail-play .demo-mode-banner > span {
+  .rail > .demo-mode-banner > span {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -12958,7 +12960,7 @@ a:focus-visible {
     border: 0;
   }
 
-  .rail-play .demo-mode-banner .ghost-button {
+  .rail > .demo-mode-banner .ghost-button {
     width: 48px;
     min-width: 48px;
     min-height: 44px;
@@ -14230,10 +14232,10 @@ button, input, select, textarea, summary {
 
 .shell { background: var(--surface-0); }
 
-.shell :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]), select, textarea) {
+.shell :is(input:where(:not([type="checkbox"], [type="radio"], [type="range"], [type="color"])), select, textarea) {
   color: var(--paper);
   background-color: var(--surface-0);
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   border-radius: var(--radius-s);
   font-size: var(--type-body);
 }

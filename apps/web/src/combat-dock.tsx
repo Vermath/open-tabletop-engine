@@ -87,7 +87,7 @@ export default function CombatDock({ zones, ...rest }: CombatDockProps) {
     </div>}
     {turn?.who === "player" && !mine && <div className="combat-dock-note">
       <p>{t("Waiting for {0}.", turn.token.name)}</p>
-      <button type="button" className="ghost-button" disabled={busy} onClick={() => { setCovering(turn.key); props.onSelectToken(turn.token.id); }}>{t("Play this turn")}</button>
+      <button type="button" className="ghost-button combat-play-turn" disabled={busy} onClick={() => { setCovering(turn.key); props.onSelectToken(turn.token.id); }}>{t("Play this turn")}</button>
       <button type="button" className="ghost-button" disabled={busy} onClick={() => run(() => props.onEndTurn(combat))}>{t("End turn")}</button>
     </div>}
     {mine && <TurnControls key={turn.key} {...props} turn={turn} busy={busy} run={run} waiting={Boolean(pending)} />}

@@ -1,12 +1,20 @@
-import { aiMemoryFactStatus, type AiMemoryFact, type Proposal } from "@open-tabletop/core";
-import { Check, Circle, CircleAlert, CircleStop, LoaderCircle, Map as MapIcon, RotateCcw, X } from "lucide-react";
+import { aiMemoryFactStatus, type AiMemoryFact, type AudioTrack, type MapAsset, type Proposal } from "@open-tabletop/core";
+import { Check, Circle, CircleAlert, CircleStop, LoaderCircle, Map as MapIcon, Plus, RotateCcw, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { isLibrarySound, libraryTrack } from "./audio-library.js";
+import type { useSoundboard } from "./use-soundboard.js";
+import { formatNumber } from "./sheet-format.js";
 import { ProposalAssetPreview, proposalAssetPreviews, type PreviewPlayback } from "./proposal-asset-preview.js";
 import { t } from "./i18n.js";
 import type { AiStudio, AiStudioRun, AiStudioStepState, EncounterTrial } from "./use-ai-studio.js";
 
 export interface AiStudioRunActions {
   playback: PreviewPlayback;
+  audioLibrary?: {
+    assets: MapAsset[];
+    tracks: AudioTrack[];
+    add: ReturnType<typeof useSoundboard>["controls"]["onCreateTrack"];
+  };
   proposals: Proposal[];
   memory: AiMemoryFact[];
   canApply: boolean;
@@ -90,6 +98,8 @@ function RunCard(props: RunProps & { run: AiStudioRun }) {
   const { run, studio } = props;
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string>();
+  const [duration, setDuration] = useState<number>();
+  const [refreshNeeded, setRefreshNeeded] = useState(false);
   const drafts = run.proposalIds.map((id) => props.proposals.find((proposal) => proposal.id === id)).filter((proposal): proposal is Proposal => Boolean(proposal));
   const waiting = drafts.filter((proposal) => proposal.status === "pending" || proposal.status === "approved");
   const applied = drafts.filter((proposal) => proposal.status === "applied");
@@ -97,6 +107,12 @@ function RunCard(props: RunProps & { run: AiStudioRun }) {
   const facts = props.memory.filter((fact) => run.memoryIds.includes(fact.id));
   const previews = drafts.filter((proposal) => proposal.status !== "rejected" && proposal.status !== "reverted").flatMap(proposalAssetPreviews);
   const running = run.status === "running";
+  const finishedSound = run.task === "sound" && run.status === "done";
+  const savedSound = finishedSound && !waiting.length && applied.length && previews.length === 1 && previews[0]?.mimeType === "audio/wav"
+    ? previews[0] : undefined;
+  const sound = savedSound && props.audioLibrary?.assets.find(asset =>
+    asset.id === savedSound.id && asset.campaignId === savedSound.campaignId && asset.url === savedSound.url && isLibrarySound(asset));
+  const inTracks = sound && props.audioLibrary?.tracks.some(track => track.url === sound.url);
   const mapMissing = run.task === "encounter" && Boolean(run.encounter) && run.steps.some((step) => step.id === "map" && step.state !== "done");
   const outcome = running ? t("Working")
     : run.status === "waiting" ? t("Waiting for sign-in")
@@ -117,27 +133,40 @@ function RunCard(props: RunProps & { run: AiStudioRun }) {
   });
   const discardAll = () => act(async () => { for (const proposal of waiting) await props.rejectProposal(proposal); });
   const undoAll = () => act(async () => { for (const proposal of [...applied].reverse()) await props.revertProposal(proposal); });
+  const addTrack = () => act(async () => {
+    if (!sound || !props.audioLibrary || inTracks || refreshNeeded || busy) return;
+    if (!isLibrarySound(sound)) throw new Error(t("This sound is no longer available."));
+    const result = await props.audioLibrary.add(libraryTrack(sound, "sfx"));
+    setRefreshNeeded(result === "refresh-needed");
+  });
   const encounter = run.encounter;
+  const steps = (
+    <ol className="ai-run-steps" role="status" aria-live="polite">
+      {run.steps.map((step) => (
+        <li key={step.id} data-state={step.state}>
+          <StepIcon state={step.state} />
+          <span>{finishedSound && step.state === "done" ? t("Sound created") : step.label}{step.detail && <small>{step.detail}</small>}</span>
+        </li>
+      ))}
+    </ol>
+  );
 
   return (
     <article className="ai-run" data-status={run.status} aria-label={run.title} aria-busy={running}>
       <header>
         <div>
           <h3>{run.title}</h3>
-          <span className="ai-run-outcome" role="status" data-tone={running || run.status === "waiting" ? "busy" : waiting.length ? "review" : applied.length ? "applied" : run.status === "failed" ? "failed" : undefined}>{outcome}</span>
+          <span className="ai-run-outcome" role="status" data-tone={running || run.status === "waiting" ? "busy" : waiting.length ? "review" : applied.length ? "applied" : run.status === "failed" ? "failed" : undefined}>
+            {outcome}{savedSound && duration !== undefined && <span className="ai-sound-duration">
+              {duration === 1 ? t(" · 1 second") : t(" · {0} seconds", formatNumber(duration))}
+            </span>}
+          </span>
         </div>
-        <Elapsed run={run} />
+        {!finishedSound && <Elapsed run={run} />}
         {running ? <button className="ghost-button" type="button" onClick={() => studio.stop(run.id)}><CircleStop size={15} /> {t("Stop##ai")}</button>
           : <button className="icon-button" type="button" aria-label={t("Hide this result")} title={t("Hide this result")} onClick={() => studio.dismiss(run.id)}><X size={15} /></button>}
       </header>
-      <ol className="ai-run-steps" role="status" aria-live="polite">
-        {run.steps.map((step) => (
-          <li key={step.id} data-state={step.state}>
-            <StepIcon state={step.state} />
-            <span>{step.label}{step.detail && <small>{step.detail}</small>}</span>
-          </li>
-        ))}
-      </ol>
+      {!finishedSound && steps}
       {running && <p className="ai-run-hint">{t("This can take a few minutes. You can keep using the table meanwhile.")}</p>}
       {run.error && <RunError message={run.error} />}
       {encounter && (
@@ -152,8 +181,9 @@ function RunCard(props: RunProps & { run: AiStudioRun }) {
           </dl>
         </div>
       )}
-      {previews.length > 0 && <div className="ai-run-images" data-single={previews.length === 1 || undefined}>{previews.map((asset) => <ProposalAssetPreview key={asset.id} asset={asset} playback={props.playback} deferSound={run !== studio.runs[0]} />)}</div>}
-      {run.task === "sound" && applied.length > 0 && <p className="ai-run-text">{t("Open Soundboard → Tracks and choose Add from library to use this sound.")}</p>}
+      {previews.length > 0 && <div className="ai-run-images" data-single={previews.length === 1 || undefined}>{previews.map((asset) =>
+        <ProposalAssetPreview key={asset.id} asset={asset} playback={props.playback} deferSound={run !== studio.runs[0]} onDuration={setDuration}
+          caption={asset.mimeType === "audio/wav" ? (asset.name === run.title ? t("Private preview") : t("Private preview · {0}", asset.name)) : undefined} />)}</div>}
       {run.task !== "encounter" && drafts.filter((proposal) => !proposalAssetPreviews(proposal).length).map((proposal) => <p key={proposal.id} className="ai-run-text">{recapText(proposal)}</p>)}
       {run.task === "memory" && facts.map((fact) => (
         <div className="ai-run-memory" key={fact.id}>
@@ -166,6 +196,9 @@ function RunCard(props: RunProps & { run: AiStudioRun }) {
       {failure && <p className="ai-run-error" role="alert">{failure}</p>}
       {!running && (
         <div className="ai-run-actions">
+          {sound && (inTracks ? <span role="status"><Check size={15} aria-hidden="true" /> {t("Added to Tracks")}</span>
+            : refreshNeeded ? <small role="alert">{t("Track added. Reload the table to refresh the list before adding another.")}</small>
+            : <button className="primary-button" type="button" disabled={busy} onClick={() => void addTrack()}><Plus size={16} /> {t("Add to Tracks")}</button>)}
           {waiting.length > 0 && <>
             <button className="primary-button" type="button" disabled={busy || !props.canApply} onClick={() => void applyAll()}><Check size={16} /> {run.task === "sound" ? t("Save to library") : encounter ? t("Add to table and open") : waiting.length > 1 ? t("Use all {0}", waiting.length) : t("Use this")}</button>
             <button className="ghost-button" type="button" disabled={busy || !props.canApply} onClick={() => void discardAll()}><X size={15} /> {t("Discard")}</button>
@@ -179,6 +212,11 @@ function RunCard(props: RunProps & { run: AiStudioRun }) {
         </div>
       )}
       {waiting.length > 0 && !props.canApply && !running && <p className="ai-run-hint">{t("Someone who may apply AI changes has to approve this.")}</p>}
+      {finishedSound && <details className="ai-sound-details">
+        <summary>{t("Details")}</summary>
+        {steps}
+        <span>{t("Generation time")} <Elapsed run={run} /></span>
+      </details>}
     </article>
   );
 }

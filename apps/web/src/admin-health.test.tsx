@@ -22,6 +22,8 @@ describe("server health", () => {
     expect(html).toMatch(/Working well[\s\S]*AI[\s\S]*All fine/);
     const tabs = renderToStaticMarkup(<AdminAreaTabs area="health" checks={checks} onSelect={() => {}} />);
     expect(tabs.match(/needs attention/g)).toHaveLength(1);
+    expect(tabs).toContain('<option value="storage">Storage &amp; backups · Needs attention</option>');
+    expect(tabs).toContain('<option value="log">Activity log</option>');
   });
 
   it("never calls a server healthy when a check did not load", () => {

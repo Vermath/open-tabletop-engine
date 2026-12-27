@@ -1,6 +1,6 @@
 import type { Actor, Token } from "@open-tabletop/core";
 import { AudioLines, Image as ImageIcon, Map as MapIcon, NotebookPen, ScrollText, Sparkles, Swords } from "lucide-react";
-import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { AiStudioRuns, type AiStudioRunActions } from "./ai-studio-runs.js";
 import { t } from "./i18n.js";
 import type { AiEncounterDifficulty, AiStudio, AiStudioTask } from "./use-ai-studio.js";
@@ -28,24 +28,56 @@ const encounterIdeas = () => [t("Goblins ambush the party at a rope bridge in th
 
 // Browsers can consider a field visible even when the sticky submit bar covers it.
 function revealFocusedField(target: Element) {
-  if (!target.matches(":focus-visible, textarea")) return;
+  if (!target.matches(":focus-visible, textarea, input, select")) return;
   const submit = target.closest(".ai-task-form")?.querySelector(".ai-submit");
   const stage = submit?.closest(".ai-studio-stage");
   if (!stage || !submit || submit.contains(target)) return;
   const field = (target.closest("label") ?? target).getBoundingClientRect();
-  const covered = field.bottom - submit.getBoundingClientRect().top + 8;
-  if (covered > 0) stage.scrollTop += Math.max(0, Math.min(covered, field.top - stage.getBoundingClientRect().top - 8));
+  const area = stage.getBoundingClientRect();
+  const available = Math.min(area.bottom, submit.getBoundingClientRect().top,
+    window.visualViewport ? window.visualViewport.height + window.visualViewport.offsetTop : area.bottom);
+  const top = field.top - Math.max(area.top, window.visualViewport?.offsetTop ?? 0) - 8;
+  const covered = field.bottom - available + 8;
+  if (top < 0 || covered > 0) stage.scrollTop += Math.min(covered > 0 ? covered : 0, top);
 }
 
 export function AiStudioCreate(props: AiStudioCreateProps) {
   const { studio, scene, party } = props;
   const { draft, editDraft } = studio;
   const main = useRef<HTMLDivElement>(null);
+  const [chosen, setChosen] = useState(false);
+  const [editing, setEditing] = useState(false);
   // The model and approval controls can appear after the user starts typing.
   useLayoutEffect(() => {
-    const active = main.current?.querySelector(":focus");
-    if (active) revealFocusedField(active);
-  }, [props.ready]);
+    const root = main.current;
+    if (!root) return;
+    const stage = root.closest<HTMLElement>(".ai-studio-stage");
+    const reveal = () => {
+      if (stage && window.visualViewport) {
+        const area = stage.getBoundingClientRect();
+        const { height, offsetTop } = window.visualViewport;
+        const keyboard = Math.max(0, area.bottom - offsetTop - height);
+        stage.style.setProperty("--studio-keyboard", `${keyboard}px`);
+        stage.style.setProperty("--studio-visible", `${area.bottom - keyboard - Math.max(area.top, offsetTop)}px`);
+        stage.toggleAttribute("data-keyboard", keyboard > 1);
+      }
+      const active = root.querySelector(":focus");
+      if (active) revealFocusedField(active);
+    };
+    reveal();
+    const observer = new ResizeObserver(reveal);
+    if (stage) observer.observe(stage);
+    const submit = root.querySelector(".ai-submit");
+    if (submit) observer.observe(submit);
+    window.visualViewport?.addEventListener("resize", reveal);
+    return () => {
+      observer.disconnect();
+      window.visualViewport?.removeEventListener("resize", reveal);
+      stage?.style.removeProperty("--studio-keyboard");
+      stage?.style.removeProperty("--studio-visible");
+      stage?.removeAttribute("data-keyboard");
+    };
+  }, [props.ready, editing, draft.task]);
   const tasks: Array<{ id: AiStudioTask; label: string; detail: string; icon: ReactNode }> = [
     { id: "encounter", label: t("Encounter"), detail: t("A scene, a map and painted enemies, ready to run"), icon: <Swords size={18} /> },
     { id: "map", label: t("Battle map"), detail: scene ? t("Paint a map for {0}", scene.name) : t("Open a scene first"), icon: <MapIcon size={18} /> },
@@ -72,16 +104,27 @@ export function AiStudioCreate(props: AiStudioCreateProps) {
 
   return (
     <div className="ai-create">
-      <nav className="ai-tasks" aria-label={t("What to create")}>
+      <nav className="ai-tasks" aria-label={t("What to create")} data-chosen={chosen || undefined}>
         {tasks.map((task) => (
-          <button key={task.id} type="button" className="ai-task" aria-pressed={draft.task === task.id} onClick={() => editDraft({ task: task.id })}>
+          <button key={task.id} type="button" className="ai-task" aria-pressed={draft.task === task.id} onClick={() => {
+            setChosen(draft.task !== task.id || !chosen);
+            setEditing(false);
+            editDraft({ task: task.id });
+          }}>
             {task.icon}
             <span><strong>{task.label}</strong><small>{task.detail}</small></span>
             {busy(task.id) && <i className="ai-task-busy" aria-label={t("Working")} />}
           </button>
         ))}
+        <button className="ghost-button ai-change-task" type="button" onClick={(event) => {
+          setChosen(false);
+          event.currentTarget.parentElement?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus();
+        }}>{t("Change task")}</button>
       </nav>
-      <div className="ai-create-main" ref={main} onFocus={(event) => revealFocusedField(event.target)}>
+      <div className="ai-create-main" ref={main} data-editing={editing || undefined} onFocus={(event) => {
+        if (event.target.closest(".ai-task-form") && !event.target.closest(".ai-submit")) setEditing(true);
+        revealFocusedField(event.target);
+      }}>
         {draft.task === "encounter" && (
           <form className="ai-task-form" aria-label={t("Encounter")} onSubmit={(event) => {
             event.preventDefault();

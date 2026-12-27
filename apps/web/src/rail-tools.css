@@ -26,65 +26,9 @@
   font-family: var(--font-mono);
   font-size: var(--type-label);
 }
-@media (min-width: 1041px) {
-  .rail .brand-block {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
-    row-gap: 7px;
-  }
-  .rail .brand-block > .rail-quick-actions { display: contents; }
-  .rail .brand-block .command-palette-trigger { grid-column: 1 / -1; }
-}
-
-/* The bar sizes itself. A campaign picker adds a full row only for members
-   with several campaigns. The workspace gets the remaining height. */
 @media (max-width: 1040px) {
-  .shell .rail-play {
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    align-content: center;
-    gap: 4px 6px;
-    min-height: calc(64px + env(safe-area-inset-bottom, 0px));
-    max-height: none;
-    padding: 6px 8px calc(8px + env(safe-area-inset-bottom, 0px));
-    border-top: 1px solid var(--line);
-    overflow: visible;
-  }
-  .shell .rail-play:has(> .campaign-switcher) { flex-wrap: wrap; }
-  .rail-play + .workspace { flex: 1 1 0; min-height: 0; }
-  .rail-play > :is(.brand-block, .campaign-list, .session-switcher, .rail-session-summary, .party-rail, .status) { display: none; }
-  .rail-play > .workspace-mode-switcher {
-    display: flex;
-    order: -1;
-    flex: 1 1 0;
-    gap: 2px;
-    min-width: 0;
-  }
-  .rail-play > .workspace-mode-switcher .ghost-button { flex: 1 1 0; }
-  /* At larger sizes let Account or Manage borrow room from shorter labels. */
-  :root:is([data-text-size="larger"], [data-text-size="largest"]) .rail-play > .workspace-mode-switcher .ghost-button {
-    flex-basis: max-content;
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-  .rail-play > .workspace-mode-switcher .ghost-button,
-  .rail-play > .rail-utility,
-  .rail-play .rail-tools-toggle {
-    justify-content: center;
-    align-items: center;
-    min-width: 44px;
-    min-height: 44px;
-    padding: 3px;
-    gap: 6px;
-    font-size: var(--type-body);
-    line-height: 1.1;
-    white-space: nowrap;
-  }
-  .rail-play > .rail-utility, .rail-play .rail-tools-toggle { display: flex; flex: none; width: auto; padding-inline: 12px; }
-  .rail-play .rail-tools-toggle[aria-expanded="true"] { background: var(--accent-soft); color: var(--accent-strong); }
-  .rail-play .rail-tool-items { display: none; }
-  .rail-play .rail-tool-items[data-open="true"] {
+  .rail .rail-tool-items { display: none; }
+  .rail .rail-tool-items[data-open="true"] {
     display: grid;
     gap: 4px;
     position: absolute;
@@ -93,77 +37,17 @@
     z-index: 45;
     padding: 8px;
     width: min(248px, calc(100vw - 16px));
-    max-height: calc(100svh - 132px);
+    max-height: calc(100dvh - var(--nav-height) - 16px);
     overflow: auto;
     border: 1px solid var(--line-strong);
     border-radius: var(--radius-m);
     background: var(--surface-1);
     box-shadow: var(--shadow-2);
   }
-  .rail-play .rail-tool-items > .rail-quick-actions { display: flex; justify-content: space-around; }
+  .rail .rail-tool-items > .rail-quick-actions { display: flex; justify-content: space-around; }
   .command-palette-trigger { min-height: 44px; flex: 1; justify-content: center; }
   .command-palette-trigger kbd { display: none; }
-  .rail-play .rail-tool-items .rail-quick-actions .icon-button { width: 44px; height: 44px; }
-  .rail-play .rail-tool-items > button { min-height: 44px; }
-  .rail-play .rail-tool-items > button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
-}
-
-@media (max-width: 640px) {
-  .rail-play > .workspace-mode-switcher .ghost-button,
-  .rail-play > .rail-utility,
-  .rail-play .rail-tools-toggle {
-    flex-direction: column;
-    padding: 3px 1px;
-    gap: 3px;
-    font-size: var(--type-small);
-  }
-  .rail-play > .rail-utility .rail-utility-label-full { display: none; }
-  .rail-play > .rail-utility .rail-utility-label-compact { display: inline; }
-}
-
-@media (max-width: 374px) {
-  .rail-play .workspace-mode-switcher .rail-utility-label-full { display: none; }
-  .rail-play .workspace-mode-switcher .rail-utility-label-compact { display: inline; }
-}
-@media (max-width: 360px) {
-  .rail-play > .workspace-mode-switcher .ghost-button,
-  .rail-play > .rail-utility,
-  .rail-play .rail-tools-toggle { font-size: var(--type-label); }
-}
-
-/* In the solo adventure, Exit and Hero voices both need a place alongside Tools.
-   Keep all four workspace modes together when seven touch targets no longer fit. */
-@media (max-width: 1040px) {
-  .shell[data-vault-guide] .workspace-mode-switcher .ghost-button {
-    flex-basis: auto;
-    white-space: normal;
-  }
-}
-@media (min-width: 641px) and (max-width: 840px) {
-  .shell[data-vault-guide] .workspace-mode-switcher .ghost-button,
-  .shell[data-vault-guide] .rail-play > .rail-utility,
-  .shell[data-vault-guide] .rail-tools-toggle {
-    flex-direction: column;
-    padding-inline: 3px;
-    gap: 3px;
-  }
-}
-@media (max-width: 520px) {
-  .shell[data-vault-guide] > .rail-play { flex-wrap: wrap; }
-  .shell[data-vault-guide] .workspace-mode-switcher { flex-basis: var(--vault-mode-width, 100%); }
-  .shell[data-vault-guide] .rail-play > :is(.demo-mode-banner, .rail-utility),
-  .shell[data-vault-guide] .rail-tools-toggle {
-    flex: var(--vault-action-flex, 1 1 auto);
-    flex-direction: var(--vault-action-direction, row);
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-  .shell[data-vault-guide] .demo-mode-banner .ghost-button { width: 100%; }
-}
-@media (min-width: 360px) and (max-width: 520px) {
-  :root:lang(en):not([data-text-size="larger"], [data-text-size="largest"]) .shell[data-vault-guide] {
-    --vault-mode-width: 0;
-    --vault-action-flex: none;
-    --vault-action-direction: column;
-  }
+  .rail .rail-tool-items .rail-quick-actions .icon-button { width: 44px; height: 44px; }
+  .rail .rail-tool-items > button { min-height: 44px; }
+  .rail .rail-tool-items > button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 }

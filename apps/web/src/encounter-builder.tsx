@@ -8,7 +8,9 @@ import { DeleteAction, useDeleteConfirmation } from "./delete-confirmation.js";
 import { useEncounterDraft } from "./encounter-draft.js";
 import { EncounterFormation } from "./encounter-formation.js";
 import { defaultFormation, planEncounterStaging, type EncounterStagingPlan } from "./encounter-staging.js";
+import { t } from "./i18n.js";
 import { useModalAccessibility } from "./modal-accessibility.js";
+import { rulesSystemLabel, type RulesSystemNames } from "./rules-system-label.js";
 import { errorMessage, formatNumber, titleCaseLabel } from "./sheet-format.js";
 import { isStaleWriteError, sharedMutationIdempotencyKey, staleDraftPreservedMessage } from "./shared-mutation.js";
 
@@ -104,6 +106,15 @@ export function encounterPartyEligibility(
   return { eligibleActors, excludedActors };
 }
 
+export function encounterPartyReadinessLabel(selected: number, missing: number): string {
+  if (!selected) return "";
+  if (missing === 1) return t("1 selected character needs a token before combat review.");
+  if (missing > 1) return t("{0} selected characters need a token before combat review.", formatNumber(missing));
+  return selected === 1
+    ? t("The selected character is on the scene.")
+    : t("All {0} selected characters are on the scene.", formatNumber(selected));
+}
+
 export function savedEncountersForSystem(encounters: Encounter[], systemId: string): Encounter[] {
   return encounters
     .filter((encounter) => encounter.systemId === systemId || encounter.systemId === undefined)
@@ -173,6 +184,7 @@ interface EncounterBuilderProps {
   campaignUpdatedAt: string;
   systemId: string;
   systemName?: string;
+  systems?: RulesSystemNames;
   partyActors: Actor[];
   actors: Actor[];
   sceneTokens: Token[];
@@ -202,7 +214,9 @@ export function EncounterBuilderDialog(props: EncounterBuilderProps) {
 function EncounterEditor(props: EncounterBuilderProps & { draftKey?: string }) {
   const partyEligibility = encounterPartyEligibility(props.partyActors, props.campaignId, props.systemId);
   const eligiblePartyActors = partyEligibility.eligibleActors;
-  const excludedPartyActors = partyEligibility.excludedActors;
+  const systemName = rulesSystemLabel(props.systemId, props.systems, props.systemName);
+  const excludedParty = partyEligibility.excludedActors.map((actor) =>
+    `${actor.name} (${actor.systemId === props.systemId ? systemName : rulesSystemLabel(actor.systemId, props.systems)})`);
   const [threats, setThreats] = useState<EncounterThreatInfo[]>([]);
   const [loadingThreats, setLoadingThreats] = useState(true);
   const [catalogReady, setCatalogReady] = useState(false);
@@ -571,7 +585,7 @@ function EncounterEditor(props: EncounterBuilderProps & { draftKey?: string }) {
         <header className="creator-header">
           <div>
             <h2>Encounter Builder</h2>
-            <p>{props.systemName ?? props.systemId} threat catalog</p>
+            <p>{t("{0} threat catalog", systemName)}</p>
           </div>
           <button className="icon-button" type="button" aria-label={spawning || launching ? "Cancel monster placement and close encounter builder" : "Close encounter builder"} onClick={closeDialog}><X size={16} /></button>
         </header>
@@ -590,7 +604,8 @@ function EncounterEditor(props: EncounterBuilderProps & { draftKey?: string }) {
           </div>
           <div className="encounter-saved-list">
             {availableSavedEncounters.length === 0 ? <EmptyState icon={<Swords size={17} />} text="No saved encounters yet." action={props.canSave ? { label: "Start an encounter", disabled: saving || deleting, run: beginNewEncounter } : undefined} /> : availableSavedEncounters.map((encounter) => {
-              const compositionAvailable = encounter.systemId === props.systemId && encounter.threats !== undefined;
+              const count = encounter.systemId === props.systemId
+                ? encounter.threats?.reduce((total, threat) => total + threat.count, 0) : undefined;
               return (
                 <button
                   id={encounterSearchAnchorId(encounter.id)}
@@ -602,7 +617,8 @@ function EncounterEditor(props: EncounterBuilderProps & { draftKey?: string }) {
                   onClick={() => reopenEncounter(encounter)}
                 >
                   <strong>{encounter.name}</strong>
-                  <span>{compositionAvailable ? `${encounter.threats?.reduce((total, threat) => total + threat.count, 0) ?? 0} threats · ${titleCaseLabel(encounter.difficulty ?? "unrated")}` : "Legacy save · add composition to upgrade"}</span>
+                  <span>{count === undefined ? "Legacy save · add composition to upgrade"
+                    : `${count === 1 ? t("1 threat") : t("{0} threats", formatNumber(count))} · ${titleCaseLabel(encounter.difficulty ?? "unrated")}`}</span>
                 </button>
               );
             })}
@@ -679,7 +695,7 @@ function EncounterEditor(props: EncounterBuilderProps & { draftKey?: string }) {
               </div>
               <div className="encounter-party-roster">
                 {eligiblePartyActors.length === 0 ? (
-                  <p>No {props.systemName ?? props.systemId} character actors are available. Difficulty preview uses the system baseline until you create or import a compatible character.</p>
+                  <p>{t("No {0} character actors are available. Difficulty preview uses the system baseline until you create or import a compatible character.", systemName)}</p>
                 ) : eligiblePartyActors.map((actor) => {
                   const readiness = partyReadiness.find((item) => item.actor.id === actor.id);
                   const selected = partyActorIds.has(actor.id);
@@ -710,16 +726,16 @@ function EncounterEditor(props: EncounterBuilderProps & { draftKey?: string }) {
               </div>
               {selectedPartyIds.length > 0 && (
                 <p className={missingPartyActors.length > 0 ? "encounter-party-readiness needs-placement" : "encounter-party-readiness ready"} role="status">
-                  {missingPartyActors.length > 0
-                    ? `${missingPartyActors.length} selected ${missingPartyActors.length === 1 ? "character needs" : "characters need"} a token before combat review.`
-                    : `All ${selectedPartyIds.length} selected ${selectedPartyIds.length === 1 ? "character is" : "characters are"} on the scene.`}
+                  {encounterPartyReadinessLabel(selectedPartyIds.length, missingPartyActors.length)}
                 </p>
               )}
-              {excludedPartyActors.length > 0 ? (
+              {excludedParty.length > 0 && (
                 <p className="encounter-party-exclusion" role="status">
-                  {excludedPartyActors.map((actor) => `${actor.name} (${actor.systemId})`).join(", ")} {excludedPartyActors.length === 1 ? "is" : "are"} not included. Encounter math only uses character actors created for {props.systemName ?? props.systemId}.
+                  {excludedParty.length === 1
+                    ? t("{0} is not included. Encounter math only uses character actors created for {1}.", excludedParty[0], systemName)
+                    : t("{0} are not included. Encounter math only uses character actors created for {1}.", excludedParty.join(", "), systemName)}
                 </p>
-              ) : null}
+              )}
             </div>
             <div className="encounter-composition-list">
               <div className="section-title">Composition</div>

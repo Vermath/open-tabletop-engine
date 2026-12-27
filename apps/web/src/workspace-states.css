@@ -11,12 +11,22 @@
 .table-empty-state p { margin: 0; line-height: 1.35; }
 .table-empty-icon { display: grid; place-items: center; color: var(--accent-strong); }
 
-.workspace-loading .workspace { display: flex; min-width: 0; flex-direction: column; }
-.workspace-loading .topbar { min-height: 62px; }
-.workspace-loading-status { margin: 0; padding: 0 16px 8px; color: var(--muted); }
+/* Keep this skeleton independent of the main navigation while its styles load. */
+.workspace-loading { display: flex; flex-direction: column; height: 100%; overflow: auto; }
+.workspace-loading header {
+  display: flex;
+  align-items: center;
+  min-height: 60px;
+  background: var(--surface-1);
+  border-bottom: 1px solid var(--line);
+  padding: 0 18px;
+  font-size: var(--type-title);
+}
+.workspace-loading h1 { margin: 18px 18px 5px; font: 650 var(--type-heading)/1.2 var(--font-display); }
+.workspace-loading-status { margin: 0; padding: 0 18px 8px; color: var(--muted); font-size: var(--type-control); }
 .workspace-loading-table { display: grid; flex: 1 1 auto; grid-template-columns: minmax(0, 1fr) clamp(280px, 30%, 430px); gap: 8px; padding: 8px; }
 .workspace-loading-map, .workspace-loading-inspector { background: var(--surface-1); border: 1px solid var(--line); border-radius: var(--radius-m); }
-.workspace-loading .rail > span, .workspace-loading-inspector > span {
+.workspace-loading-inspector > span {
   display: block;
   height: 32px;
   margin: 8px;

@@ -19,7 +19,7 @@
 }
 .roll-damage-dialog h2 {
   margin: 2px 0 0;
-  font-size: var(--type-heading, 1.25rem);
+  font-size: var(--type-heading);
 }
 .roll-damage-dialog header button {
   width: 44px;

@@ -87,3 +87,9 @@
   .map-spotlight-notice:has(button:nth-of-type(3)) > div { flex-basis: 100%; justify-content: center; max-width: none; }
   .map-spotlight-notice button { padding-inline: 8px; font-size: var(--type-small); }
 }
+.signal-picker .map-views > :is(button, details) { max-width: 100%; }
+.signal-picker .map-views :is(button, summary) { min-height: 44px; white-space: normal; overflow-wrap: anywhere; }
+.signal-picker .map-views :is(button, summary) > svg { flex: none; }
+@media (max-width: 500px) {
+  .signal-picker .map-views > * { flex-basis: 100%; }
+}

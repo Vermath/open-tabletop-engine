@@ -4,11 +4,12 @@ import type { JournalEntry } from "@open-tabletop/core";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { currentJournalBacklinks, clearJournalDraftAfterConfirmedSave, JournalEntryEditor, JournalPanel, journalDraftPayload, journalHierarchyRows, journalLinkDisplay, journalRevisionStateKey, journalUpdateIdempotencyKey, journalVisibilityHasTargets, storedJournalDraft, type JournalDraft } from "./journal-panel.js";
+import { currentJournalBacklinks, clearJournalDraftAfterConfirmedSave, JournalEntryEditor, JournalPanel, journalDraftPayload, journalHierarchyRows, journalSearch, journalSummary, journalLinkDisplay, journalRevisionStateKey, journalUpdateIdempotencyKey, journalVisibilityHasTargets, storedJournalDraft, type JournalDraft } from "./journal-panel.js";
 import { localDraftKey, removeLocalDraft, writeLocalDraft } from "./local-draft-storage.js";
 import type { CampaignMemberInfo } from "./api.js";
 import { localDraftKeyForSeat } from "./table-seat.js";
 import { journalWriterAccess } from "./journal-commands.js";
+import { loadLocale } from "./i18n.js";
 
 const draftMember: CampaignMemberInfo = {
   id: "seat-a", campaignId: "campaign-a", userId: "user-a", role: "gm", active: true, user: { id: "user-a", displayName: "GM" },
@@ -21,14 +22,54 @@ describe("journal visibility targeting", () => {
     ...draftMember, role: "player", permissions: ["campaign.read", "journal.read", "journal.create", "journal.update"],
   };
 
-  const render = (member: CampaignMemberInfo, canCreate = true) => renderToStaticMarkup(createElement(JournalPanel, {
+  const render = (member: CampaignMemberInfo, canCreate = true, journals: JournalEntry[] = []) => renderToStaticMarkup(createElement(JournalPanel, {
     campaignId: member.campaignId, currentUserId: member.userId, members: [member],
     notebook: { session: new Map(), scenes: [], openActor() {}, openScene() {} }, onOpenJournal() {},
-    journals: [], actors: [], linkTargets: [], canCreate, canUpdate: true, canDelete: false,
+    journals, actors: [], linkTargets: [], canCreate, canUpdate: true, canDelete: false,
     canReadHistory: member.permissions.includes("journal.readSecret"), canCanonReview: false,
     onCreate: async () => undefined, onUpdate: async () => undefined, onDelete: async () => undefined,
     onGenerateRecap: async () => undefined, onCanonReview: async () => undefined,
   }));
+
+  const entries = (["gm_only", "public", "specific_players", "specific_characters"] as const)
+    .map((visibility, index): JournalEntry => ({
+      id: "entry-" + index, campaignId: writer.campaignId, kind: index === 0 ? "folder" : "entry",
+      parentId: index === 1 ? "entry-0" : undefined,
+      title: "Entry " + index, body: index === 1 ? "Café in town" : "", tags: index === 2 ? ["quest"] : [],
+      visibility, visibleToUserIds: [], visibleToActorIds: [], createdBy: writer.userId, updatedBy: writer.userId,
+      createdAt: writer.createdAt, updatedAt: writer.updatedAt,
+    }));
+
+  it("uses localized record and folder counts, and precise audiences for both GM and player", async () => {
+    try {
+      for (const language of ["en", "es"] as const) {
+        await loadLocale(language);
+        const spanish = language === "es";
+        expect(journalSummary(0, 0)).toEqual(spanish ? { records: "0 registros", folders: "0 carpetas" } : { records: "0 records", folders: "0 folders" });
+        expect(journalSummary(1, 1)).toEqual(spanish ? { records: "1 registro", folders: "1 carpeta" } : { records: "1 record", folders: "1 folder" });
+        expect(journalSummary(3, 2)).toEqual(spanish ? { records: "3 registros", folders: "2 carpetas" } : { records: "3 records", folders: "2 folders" });
+        const gm = render(draftMember, false, entries);
+        const player = render(writer, false, entries.slice(1));
+        expect(gm).toContain(spanish ? "Solo DJ" : "GM only");
+        expect(player).not.toContain(spanish ? "Carpeta · Solo DJ" : "Folder · GM only");
+        for (const view of [player, gm]) {
+          expect(view).toContain(spanish ? "1 público" : "1 public");
+          expect(view).not.toMatch(/gm_only|specific_players|specific_characters/);
+          for (const label of spanish ? ["Todos", "Jugadores seleccionados", "Propietarios de los personajes seleccionados"]
+            : ["Everyone", "Selected players", "Owners of selected characters"]) expect(view).toContain(label);
+        }
+      }
+    } finally { await loadLocale("en"); }
+  });
+
+  it("finds titles, text and tags within the supplied hierarchy without adding an absent parent", () => {
+    const rows = journalHierarchyRows(entries);
+    expect(journalSearch(rows, "  ")).toBeUndefined();
+    expect(journalSearch(rows, "ENTRY 3")).toEqual(new Set(["entry-3"]));
+    expect(journalSearch(rows, "café")).toEqual(new Set(["entry-0", "entry-1"]));
+    expect(journalSearch(rows, "quest")).toEqual(new Set(["entry-2"]));
+    expect(journalSearch(journalHierarchyRows(entries.slice(1)), "town")).toEqual(new Set(["entry-1"]));
+  });
 
   it("keeps the GM audience by default and points a player to My notes before submitting", () => {
     const player = render(writer);

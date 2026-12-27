@@ -18,7 +18,7 @@ export function railSize(width: number): { slim: true } | { slim: false; width: 
 
 /** Desktop only: the stylesheet ignores all of this where the sidebar is a bottom bar. Remembered on this device. */
 export function useRailLayout() {
-  const [slim, setSlimState] = useState(() => initialStoredPanelFlag(slimKey, false));
+  const [slim, setSlimState] = useState(() => initialStoredPanelFlag(slimKey, true));
   const [width, setWidth] = useState<number | undefined>(() => {
     const size = railSize(Number(initialStoredId(widthKey, "")));
     return size.slim ? undefined : size.width;
@@ -56,6 +56,6 @@ export function RailToggle({ layout }: { layout: RailLayout }) {
 }
 
 export function RailResizeHandle({ layout }: { layout: RailLayout }) {
-  return <PanelResizeHandle panelId="workspace-sidebar" side="left" className="rail-resize-handle" min={railMinWidth} max={railMaxWidth}
+  return <PanelResizeHandle panelId="workspace-sidebar" side="left" className="rail-resize-handle" min={railMinWidth} collapsedWidth={64} max={railMaxWidth}
     label={t("Resize sidebar")} title={t("Drag to resize the sidebar. Double-click to reset.")} resize={layout.resize} reset={layout.reset} />;
 }

@@ -3,6 +3,7 @@ import { tableSoundFromUrl, type AudioCueCommand } from "@open-tabletop/api-cont
 import { AudioLines, ChevronDown, Grip, Hand, Music, Pause, Play, Plus, Square, Trash2, Upload, Volume2, VolumeX, X } from "lucide-react";
 import { lazy, useLayoutEffect, useRef, useState } from "react";
 import { audioCommand, kindNames, playTrackCommand } from "./audio-cues.js";
+import { isLibrarySound, libraryTrack } from "./audio-library.js";
 import { t } from "./i18n.js";
 import { linkedSite } from "./audio-player.js";
 import { describeMix, mapLayerUrl, useAudibleMap } from "./map-audio.js";
@@ -12,7 +13,7 @@ import { RetryableActionNotice, useRetryableAction } from "./retryable-action.js
 import { devicePreferenceKeyForSeat, localDraftKeyForSeat } from "./table-seat.js";
 import { createDeviceDraft, keepSavedDraft, useDraftEditor } from "./use-device-draft.js";
 import { audioTrackNameFromFile, type Playback } from "./audio-workspace.js";
-import { hasHeroVoices, heroVoices, voicePreview, type HeroVoice } from "./hero-voices.js";
+import { hasHeroVoices, heroVoice, heroVoices, voicePreview, type HeroVoice } from "./hero-voices.js";
 import mira from "../../api/demo-art/mira.webp?url";
 import valen from "../../api/demo-art/valen.webp?url";
 import type { useSoundboard } from "./use-soundboard.js";
@@ -50,39 +51,42 @@ function ListeningControls(props: Panel & { busy: boolean; stopAll(): void }) {
   const settingsNeeded = props.status === "files" || props.status === "linked";
   return <>
     <div className="audio-soundboard-master">
-      <button className="icon-button" type="button" aria-label={props.muted ? "Unmute" : "Mute"} title={props.muted ? "Unmute on this device" : "Mute on this device"} onClick={props.onToggleMuted}>
+      <button className="icon-button" type="button" aria-label={props.muted ? t("Unmute") : t("Mute")} title={props.muted ? t("Unmute on this device") : t("Mute on this device")} onClick={props.onToggleMuted}>
         {props.muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
       </button>
-      <input type="range" min={0} max={1} step={0.05} value={props.masterVolume} aria-label="Master volume" onInput={(event) => props.onMasterVolumeChange(Number(event.currentTarget.value))} />
-      <span>{props.muted ? "Muted" : Math.round(props.masterVolume * 100) + "%"}</span>
+      <input type="range" min={0} max={1} step={0.05} value={props.masterVolume} aria-label={t("Master volume")} onInput={(event) => props.onMasterVolumeChange(Number(event.currentTarget.value))} />
+      <span>{props.muted ? t("Muted") : Math.round(props.masterVolume * 100) + "%"}</span>
       {props.canManage && !props.privateVoices && <button className="ghost-button small" type="button" disabled={props.busy || !playing.length}
-        title="Stop all audio for everyone at the table" onClick={props.stopAll}><Square size={13} /> Stop all</button>}
+        title={t("Stop all audio for everyone at the table")} onClick={props.stopAll}><Square size={13} /> {t("Stop all")}</button>}
     </div>
     <details className="audio-device" key={String(settingsNeeded)} open={settingsNeeded || undefined}>
-      <summary><ChevronDown size={14} /> Listening on this device{settingsNeeded ? " · files paused" : ""}</summary>
-      <label><input type="checkbox" checked={props.files} onChange={(event) => props.onFiles(event.target.checked)} /> Play audio files</label>
+      <summary><ChevronDown size={14} /> {t("Listening on this device")}{settingsNeeded ? t(" · files paused") : ""}</summary>
+      <label><input type="checkbox" checked={props.files} onChange={(event) => props.onFiles(event.target.checked)} /> {t("Play audio files")}</label>
       <p>{t("Turn off files to save data. Interface effects switch to synthesized sounds.")}</p>
       {(nearby || props.mapSounds === false) && <label><input type="checkbox" checked={props.mapSounds !== false}
-        onChange={(event) => props.onMapSounds(event.target.checked)} /> Hear nearby map sounds</label>}
+        onChange={(event) => props.onMapSounds(event.target.checked)} /> {t("Hear nearby map sounds")}</label>}
       {(sites.length > 0 || props.linked) && <>
-        <label><input type="checkbox" checked={props.linked} onChange={(event) => props.onLinked(event.target.checked)} /> Allow audio from linked sites</label>
-        <p>Linked sites receive your network address.{sites.length > 0 ? " Sources include " + sites.join(", ") + "." : ""}</p>
+        <label><input type="checkbox" checked={props.linked} onChange={(event) => props.onLinked(event.target.checked)} /> {t("Allow audio from linked sites")}</label>
+        <p>{t("Linked sites receive your network address.")}{sites.length > 0 ? t(" Sources include {0}.", sites.join(", ")) : ""}</p>
       </>}
-      <p>Master volume and mute affect this device, including interface sounds.</p>
+      <p>{t("Master volume and mute affect this device, including interface sounds.")}</p>
     </details>
-    {props.sessionOnly && <p role="status">Listening preferences are temporary because browser storage is unavailable.</p>}
+    {props.sessionOnly && <p role="status">{t("Listening preferences are temporary because browser storage is unavailable.")}</p>}
     {(blocked || unavailable) && <div className="audio-warning" role="status">
-      <span>{blocked ? "Your browser paused playback." : "A sound could not load."}</span>
-      <button type="button" className="ghost-button small" onClick={() => props.resumeRef.current?.()}>{blocked ? "Enable table audio" : "Retry audio"}</button>
+      <span>{blocked ? t("Your browser paused playback.") : t("A sound could not load.")}</span>
+      <button type="button" className="ghost-button small" onClick={() => props.resumeRef.current?.()}>{blocked ? t("Enable table audio") : t("Retry audio")}</button>
     </div>}
     {props.auditionName
-      ? <div className="audio-preview" role="status"><span>Private preview · {props.auditionName}</span><button type="button" className="ghost-button small" onClick={props.onEndAudition}>End preview</button></div>
+      ? <div className="audio-preview" role="status">
+        <span>{props.preview?.some(track => heroVoice(track.url)) ? t("Private preview") : t("Private preview · {0}", props.auditionName)}</span>
+        <button type="button" className="ghost-button small" onClick={props.onEndAudition}>{t("End preview")}</button>
+      </div>
       : <div className="audio-now" role="status" data-live={Boolean(playing.length)}>
-        <AudioLines size={16} /><strong>{ongoing ? "Live" : playing.length ? "Last played" : "Quiet"}</strong>
-        <span>{ongoing || playing[0]?.name || "No audio playing"}</span>
+        <AudioLines size={16} /><strong>{ongoing ? t("Live") : playing.length ? t("Last played") : t("Quiet")}</strong>
+        <span>{ongoing || playing[0]?.name || t("No audio playing")}</span>
       </div>}
-    {nearby && !props.auditionName && <p className="audio-nearby" role="status">{props.mapSounds === false ? "Map sounds off on this device"
-      : mix ? "Nearby · " + describeMix(mix.layers) : "No sounds nearby"}</p>}
+    {nearby && !props.auditionName && <p className="audio-nearby" role="status">{props.mapSounds === false ? t("Map sounds off on this device")
+      : mix ? t("Nearby · {0}", describeMix(mix.layers)) : t("No sounds nearby")}</p>}
   </>;
 }
 
@@ -115,17 +119,13 @@ function TrackLibrary(props: Controls & { busy: boolean; run(label: string, task
   const tracks = props.tracks.filter((track) => !tableSoundFromUrl(track.url));
   const [libraryId, setLibraryId] = useState("");
   const existing = new Set(tracks.map((track) => track.url));
-  const library = (props.assets ?? []).filter((asset) =>
-    asset.mimeType.startsWith("audio/") && asset.url === `/api/v1/assets/${asset.id}/blob`
-    && (!asset.lifecycle || asset.lifecycle.status === "active") && !existing.has(asset.url)
-    && (!asset.lifecycle?.expiresAt || Date.parse(asset.lifecycle.expiresAt) > Date.now())
-  ).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const library = (props.assets ?? []).filter((asset) => isLibrarySound(asset) && !existing.has(asset.url))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const selected = library.find((asset) => asset.id === libraryId) ?? library[0];
 
   async function addFromLibrary() {
     if (!selected || props.busy || refreshNeeded) return;
-    const trackKind = selected.tags?.includes("sfx") ? "sfx" : selected.tags?.includes("ambient") ? "ambient" : kind;
-    const saved = await props.onCreateTrack({ name: selected.name.slice(0, 120), url: selected.url, kind: trackKind, loop: trackKind !== "sfx" });
+    const saved = await props.onCreateTrack(libraryTrack(selected, kind));
     if (saved) setRefreshNeeded(saved === "refresh-needed");
   }
 
@@ -264,7 +264,7 @@ function HeroVoices(props: Panel & { busy: boolean; run(label: string, task: () 
 }
 
 export function AudioSoundboard(props: Panel) {
-  const title = props.privateVoices ? t("Hero voices") : props.canManage ? "Soundboard" : "Table audio";
+  const title = props.privateVoices ? t("Hero voices") : props.canManage ? t("Soundboard") : t("Table audio");
   const action = useRetryableAction(props.keyScope);
   const busy = action.operation?.kind === "pending";
   const panel = useMovablePanel(initialSoundboardPanelPosition, initialSoundboardPanelSize, { minWidth: 320, minHeight: 330 });
@@ -295,17 +295,20 @@ export function AudioSoundboard(props: Panel) {
   return (
     <aside className="audio-soundboard movable-panel audio-desk" data-interface-exit={props.closing || undefined}
       data-listener={!props.canManage || props.privateVoices || undefined} inert={props.closing} aria-label={title} style={panel.style} {...panel.panelProps}>
-      <header className="audio-soundboard-header floating-panel-header" title="Drag panel" {...panel.dragHandleProps}>
+      <header className="audio-soundboard-header floating-panel-header" title={t("Drag panel")} {...panel.dragHandleProps}>
         <Hand className="floating-panel-drag-icon" size={14} aria-hidden="true" />
         <div className="section-title"><Music size={16} /> {title}</div>
-        <button ref={closeButton} className="icon-button" type="button" aria-label={"Close " + title.toLowerCase()} title="Close" onClick={close}><X size={16} /></button>
+        <button ref={closeButton} className="icon-button" type="button" aria-label={t("Close {0}", title.toLowerCase())} title={t("Close")} onClick={close}><X size={16} /></button>
       </header>
+      {!panel.collapsed && <div ref={props.setCaptionTarget} className="audio-caption-slot" />}
       <div className="audio-desk-body">
-        <ListeningControls {...props} busy={busy} stopAll={() => play(audioCommand(props.tracks, { mode: "mix", layers: [] }))} />
-        <RetryableActionNotice operation={action.operation} onDismiss={action.clearAction} />
-        {(props.privateVoices || props.canManage && hasHeroVoices(props.mapEditor?.scene)) &&
-          <HeroVoices {...props} busy={busy} run={action.runAction} play={play} />}
-        {props.canManage && !props.privateVoices && <DeferredPanel label="sound cues">
+        <div className="audio-listening">
+          <ListeningControls {...props} busy={busy} stopAll={() => play(audioCommand(props.tracks, { mode: "mix", layers: [] }))} />
+          <RetryableActionNotice operation={action.operation} onDismiss={action.clearAction} />
+          {(props.privateVoices || props.canManage && hasHeroVoices(props.mapEditor?.scene)) &&
+            <HeroVoices {...props} busy={busy} run={action.runAction} play={play} />}
+        </div>
+        {props.canManage && !props.privateVoices && <div className="audio-desk-tools"><DeferredPanel label="sound cues">
           <CueDesk key={devicePreferenceKeyForSeat("soundboard", props.deskSeat)} deviceSeat={props.deskSeat}
             tracks={props.tracks} scenes={props.scenes} canActivate={props.canActivate} storageKey={props.keyScope + ":desk"}
             mapEditor={props.mapEditor} run={action.runAction} endPreview={props.onEndAudition} toggle={props.onToggleTrack}
@@ -313,7 +316,7 @@ export function AudioSoundboard(props: Panel) {
             preview={(name, layers) => props.onAudition(name, layers, props.tracks)}>
             <TrackLibrary {...props} busy={busy} run={action.runAction} play={play} />
           </CueDesk>
-        </DeferredPanel>}
+        </DeferredPanel></div>}
       </div>
       {props.canManage && !props.privateVoices && <button className="floating-panel-resize-handle" type="button" aria-label="Resize soundboard panel" title="Resize panel" {...panel.resizeHandleProps}>
         <Grip size={13} aria-hidden="true" />

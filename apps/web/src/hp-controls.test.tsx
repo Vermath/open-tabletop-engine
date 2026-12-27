@@ -34,7 +34,8 @@ describe("authoritative Hit Point controls", () => {
 
   it("does not expose a meaningless zero-length meter for an unknown health pool", () => {
     const html = renderToStaticMarkup(<HpBar canEdit={false} onAdjust={() => undefined} />);
-    expect(html).toContain("HP ? / ?");
+    expect(html).toContain('role="img" aria-label="Hit points unknown"');
+    expect(html).toContain("<strong>? / ?</strong>");
     expect(html).not.toContain('role="meter"');
   });
 

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { castFitsScene, type MapSpotlight } from "@open-tabletop/core";
 import { parseBookmarks, viewLimit, viewNameLimit, type Bookmark, type MapView } from "./map-camera.js";
+import { t } from "./i18n.js";
 import type { TableSignals } from "./table-signals.js";
 import "./map-views.css";
 
@@ -21,13 +22,13 @@ export function MapViews(props: ViewControls) {
   const { table, sceneId, canDirect, disabled, close, showMap } = props;
   const camera = useSyncExternalStore(table.camera.watch, table.camera.current, table.camera.current);
   const key = camera?.scene.id === sceneId && table.camera.storageKey(camera.scene);
-  return <section className="map-views" aria-label="Map views">
+  return <section className="map-views" aria-label={t("Map views")}>
     {canDirect && <button className="ghost-button" type="button" disabled={disabled || (!camera && !showMap)}
       onClick={() => {
         close();
         showMap?.();
         table.aim({ sceneId, effect: "spotlight" });
-      }}><Focus size={18} aria-hidden="true"/>Spotlight a place</button>}
+      }}><Focus size={18} aria-hidden="true"/>{t("Spotlight a place")}</button>}
     {camera && key && <SavedViews key={key} {...props} camera={camera} storageKey={key}/>}
   </section>;
 }
@@ -61,41 +62,41 @@ function SavedViews({ camera, storageKey, table, sceneId, canDirect, disabled, c
   }
   function save() {
     const view = camera.read();
-    if (!view || table.camera.current() !== camera) return setNotice("Open the map to save a view.");
+    if (!view || table.camera.current() !== camera) return setNotice(t("Open the map to save a view."));
     if (views.length >= viewLimit) return;
     const label = name.trim();
     if (!label || views.some((item) => item.name === label)) {
-      setNotice(!label ? "Name your view first." : "That name is in use. Try another.");
+      setNotice(!label ? t("Name your view first.") : t("That name is in use. Try another."));
       entry.current?.focus();
       return;
     }
-    update([...views, { name: label, ...view }], "Saved " + label + ".");
+    update([...views, { name: label, ...view }], t("Saved {0}.", label));
     setName("");
   }
   return <details className="saved-map-views">
-    <summary><MapPinned size={17} aria-hidden="true"/>Saved views <span>{views.length}/{viewLimit}</span></summary>
-    <p>{local ? "Private to this browser." : "Storage unavailable. Changes last until you leave the map."}
-      {canDirect && " Spotlights share a location with people who can see it. Names stay private."}</p>
+    <summary><MapPinned size={17} aria-hidden="true"/>{t("Saved views")} <span>{views.length}/{viewLimit}</span></summary>
+    <p>{local ? t("Private to this browser.") : t("Storage unavailable. Changes last until you leave the map.")}
+      {canDirect && " " + t("Spotlights share a location with people who can see it. Names stay private.")}</p>
     {views.map((view) => <div className="map-view-row" key={view.name}>
-      <button type="button" className="ghost-button" aria-label={"Go to " + view.name}
+      <button type="button" className="ghost-button" aria-label={t("Go to {0}", view.name)}
         onClick={() => {
           if (table.camera.current() === camera && camera.show(view)) close();
-          else setNotice("Open the map to visit this view.");
+          else setNotice(t("Open the map to visit this view."));
         }}><span>{view.name}</span><small>{Math.round(view.zoom * 100)}%</small></button>
       {canDirect && <button type="button" className="icon-button" disabled={disabled}
-        aria-label={"Spotlight " + view.name} title="Share spotlight"
+        aria-label={t("Spotlight {0}", view.name)} title={t("Share spotlight")}
         onClick={() => {
           if (table.send({ kind: "spotlight", sceneId, at: view.at, zoom: view.zoom })) close();
         }}><Focus size={17} aria-hidden="true"/></button>}
-      <button type="button" className="icon-button" aria-label={"Remove " + view.name} title="Remove saved view"
-        onClick={() => update(views.filter((v) => v !== view), "Removed " + view.name + ".")}>
+      <button type="button" className="icon-button" aria-label={t("Remove {0}", view.name)} title={t("Remove saved view")}
+        onClick={() => update(views.filter((v) => v !== view), t("Removed {0}.", view.name))}>
         <Trash2 size={16} aria-hidden="true"/></button>
     </div>)}
     {views.length < viewLimit && <form onSubmit={(event) => { event.preventDefault(); save(); }}>
-      <input type="text" aria-label="Map view name" maxLength={viewNameLimit} placeholder="Name this view"
+      <input type="text" aria-label={t("Map view name")} maxLength={viewNameLimit} placeholder={t("Name this view")}
         value={name} ref={entry} onChange={(event) => setName(event.target.value)}/>
       <button type="submit" className="ghost-button" disabled={!name.trim()}>
-        <BookmarkPlus size={17} aria-hidden="true"/>Save view</button>
+        <BookmarkPlus size={17} aria-hidden="true"/>{t("Save view")}</button>
     </form>}
     <div className="map-view-feedback" role="status">{notice}</div>
   </details>;
@@ -146,11 +147,11 @@ function Spotlight({ table, camera, still }: { table: TableSignals; camera: Came
     {mark && <span key={mark.id} className="map-spotlight" aria-hidden="true" data-still={still || undefined} style={{
       left: mark.signal.at.x / camera.scene.width * 100 + "%", top: mark.signal.at.y / camera.scene.height * 100 + "%",
     }}/>}
-    {createPortal(<div className="map-spotlight-notice" role="group" aria-label="Map spotlight"
+    {createPortal(<div className="map-spotlight-notice" role="group" aria-label={t("Map spotlight")}
       onFocus={() => setInteracting(true)} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setInteracting(false); }}
       onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); dismiss(); } }}>
       <div aria-live="polite"><Focus size={18} aria-hidden="true"/>
-        <span>{!mark ? "Spotlight ended" : mark.mine ? "You placed a spotlight" : <><strong>{mark.sender}</strong> shared a location</>}</span>
+        <span>{!mark ? t("Spotlight ended") : mark.mine ? t("You placed a spotlight") : <><strong>{mark.sender}</strong> {t("shared a location")}</>}</span>
       </div>
       {canFollow && <button type="button" className="primary-button" onClick={() => {
         const original = home ?? camera.read();
@@ -158,11 +159,11 @@ function Spotlight({ table, camera, still }: { table: TableSignals; camera: Came
         setHome(original);
         setFollowed(mark.id);
         setInteracting(false);
-      }}>Show me</button>}
+      }}>{t("Show me")}</button>}
       {home && <button type="button" className="ghost-button" onClick={() => {
         if (visit(home)) dismiss();
-      }}><RotateCcw size={15} aria-hidden="true"/>Return to my view</button>}
-      <button type="button" className="icon-button" aria-label="Dismiss spotlight" onClick={dismiss}><X size={16}/></button>
+      }}><RotateCcw size={15} aria-hidden="true"/>{t("Return to my view")}</button>}
+      <button type="button" className="icon-button" aria-label={t("Dismiss spotlight")} onClick={dismiss}><X size={16}/></button>
     </div>, document.body)}
   </>;
 }

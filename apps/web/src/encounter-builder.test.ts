@@ -5,8 +5,9 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { CampaignMemberInfo } from "./api.js";
+import { loadLocale } from "./i18n.js";
 import { builderDraftKey } from "./builder-device-draft.js";
-import { ENCOUNTER_CATALOG_WINDOW_SIZE, ThreatStepper, encounterCatalogWindow, encounterPartyEligibility, encounterSearchAnchorId, sameEncounterContent } from "./encounter-builder.js";
+import { ENCOUNTER_CATALOG_WINDOW_SIZE, EncounterBuilderDialog, ThreatStepper, encounterCatalogWindow, encounterPartyEligibility, encounterPartyReadinessLabel, encounterSearchAnchorId, sameEncounterContent } from "./encounter-builder.js";
 import { availableEncounterChoices, validEncounterDraft } from "./encounter-draft.js";
 import { defaultFormation, planEncounterStaging, prepareEncounterCombatants } from "./encounter-staging.js";
 
@@ -147,6 +148,50 @@ describe("encounter builder", () => {
       eligibleActors: [eligible],
       excludedActors: [otherSystem, nonCharacter, otherCampaign]
     });
+  });
+
+  it("distinguishes the selected party from only the characters still missing tokens", async () => {
+    try {
+      expect(encounterPartyReadinessLabel(0, 0)).toBe("");
+      expect(encounterPartyReadinessLabel(1, 0)).toBe("The selected character is on the scene.");
+      expect(encounterPartyReadinessLabel(4, 0)).toBe("All 4 selected characters are on the scene.");
+      expect(encounterPartyReadinessLabel(4, 1)).toContain("1 selected character needs");
+      expect(encounterPartyReadinessLabel(4, 2)).toContain("2 selected characters need");
+      await loadLocale("es");
+      expect(encounterPartyReadinessLabel(1, 0)).toBe("El personaje seleccionado está en la escena.");
+      expect(encounterPartyReadinessLabel(4, 0)).toContain("Los 4 personajes seleccionados están");
+      expect(encounterPartyReadinessLabel(4, 1)).toContain("1 personaje seleccionado necesita");
+      expect(encounterPartyReadinessLabel(4, 2)).toContain("2 personajes seleccionados necesitan");
+    } finally { await loadLocale("en"); }
+  });
+
+  it("names each excluded ruleset and counts saved threats in both languages", async () => {
+    const partyActors = [
+      actor({ id: "alice", name: "Alice", systemId: "generic-fantasy" }),
+      actor({ id: "bob", name: "Bob", systemId: "moon-rules" }),
+    ];
+    const savedEncounters = [0, 1, 3].map((count): Encounter => ({
+      id: "enc-" + count, name: "Watch " + count, campaignId: "camp_demo", systemId: "dnd-5e-srd",
+      createdAt: "today", updatedAt: "today", summary: "", tokenIds: [], threats: count ? [{ id: "guard", count }] : [],
+    }));
+    const render = () => renderToStaticMarkup(createElement(EncounterBuilderDialog, {
+      campaignId: "camp_demo", campaignUpdatedAt: "today", systemId: "dnd-5e-srd",
+      systems: [{ id: "moon-rules", name: "Moonlight II" }], partyActors, actors: partyActors, sceneTokens: [], savedEncounters,
+      canSave: false, canSpawn: false, canLaunch: false, onClose() {}, onEncounterSaved() {}, onEncounterDeleted() {},
+      async onRefreshSharedState() {}, pendingPlacement() { return undefined; }, async onSpawnThreats() {},
+      async onPlacePartyActor() {}, async onLaunchThreats() {}, onStatus() {},
+    }));
+    try {
+      for (const language of ["en", "es"] as const) {
+        await loadLocale(language);
+        const html = render();
+        const labels = language === "en"
+          ? ["Alice (Generic Fantasy)", "0 threats ·", "1 threat ·", "3 threats ·"]
+          : ["Alice (Fantasía genérica)", "0 amenazas ·", "1 amenaza ·", "3 amenazas ·"];
+        for (const label of [...labels, "Bob (Moonlight II)", "D&amp;D 5.5e SRD"]) expect(html).toContain(label);
+        expect(html).not.toMatch(/generic-fantasy|moon-rules|dnd-5e-srd/);
+      }
+    } finally { await loadLocale("en"); }
   });
 
   it("explains why actors from another rules system are omitted", () => {

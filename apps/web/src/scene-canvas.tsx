@@ -12,7 +12,8 @@ import { assetBlobUrl, baseUrl, getSessionTransportEpoch, type CampaignMemberInf
 import { seatStorageScope } from "./table-seat.js";
 import { isMapVideoMimeType, isSceneWeather, snapScenePointToGrid } from "@open-tabletop/core";
 import { MapEffects } from "./map-effects.js";
-import { openingVaultView, playerMapHero, useMapCamera } from "./use-map-camera.js";
+import { combatantView, openingSelectionView, openingVaultView, playerMapHero, useMapCamera } from "./use-map-camera.js";
+import { useMedia } from "./use-media.js";
 import { viewportCenter, type CameraAnchor } from "./map-camera.js";
 import { PartySketches } from "./sketch/marks.js";
 import { drawingUnderPoint, type DrawingStyle } from "./sketch/stroke.js";
@@ -33,7 +34,7 @@ import { SceneWeatherLayer } from "./scene-weather.js";
 import { DaylightTint } from "./scene-daylight.js";
 import { BrickWall, ChevronUp, Circle, Crosshair, Eraser, Eye, Layers, Map as MapIcon, MapPin, Paintbrush, PencilLine, PencilRuler, Pentagon, Plus, Ruler, Shapes, Swords, Triangle, X, ZoomIn, ZoomOut, RefreshCw, Hand, RotateCcw, Boxes, ScrollText } from "lucide-react";
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from "react";
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useImperativeHandle, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { boardRenderCounts } from "./board-render-counts.js";
 import type { BoardTokenFrameChange, UndoBoardMove } from "./board-history.js";
@@ -212,18 +213,16 @@ function mapRoom(viewport: HTMLElement, width = viewport.clientWidth, height = v
 
 export function battleMapBoardDimensions(scene: Pick<Scene, "width" | "height">, viewport: SceneViewportSize, zoom: number): { width: number; height: number } {
   const aspect = Math.max(0.1, scene.width / Math.max(1, scene.height));
-  const availableWidth = Math.max(240, viewport.width - 20);
-  const availableHeight = Math.max(180, viewport.height - 20);
-  let baseWidth = Math.max(240, Math.min(availableWidth, availableHeight * aspect));
-  let baseHeight = baseWidth / aspect;
-  if (baseHeight > availableHeight) {
-    baseHeight = availableHeight;
-    baseWidth = baseHeight * aspect;
-  }
+  // A short map row can be shorter than a single phone toolbar. Fit is
+  // defined by that row, without forcing the board under adjacent controls.
+  const availableWidth = Math.max(1, viewport.width - 20);
+  const availableHeight = Math.max(1, viewport.height - 20);
+  const baseWidth = Math.min(availableWidth, availableHeight * aspect);
+  const baseHeight = baseWidth / aspect;
   const safeZoom = clampBattleMapZoom(zoom);
   return {
-    width: Math.round(baseWidth * safeZoom),
-    height: Math.round(baseHeight * safeZoom)
+    width: Math.max(1, Math.round(baseWidth * safeZoom)),
+    height: Math.max(1, Math.round(baseHeight * safeZoom))
   };
 }
 
@@ -392,7 +391,10 @@ const TokenMoveDistances = memo(function TokenMoveDistances({ scene, orderedToke
   });
 });
 
-export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneLevelProps & TokenLampProps & DoorProps & { actionPick?: ActionMapPick; combatZones?: CombatZone[]; deviceSeat?: CampaignMemberInfo; boardOverlay?: React.ReactNode; boardFrame?: BoardFrame; showGeometry?: boolean; tableSignals?: TableSignals; canShareRuler?: boolean; drawing?: DrawingStyle; onEraseDrawing?(annotation: SceneAnnotation): Promise<void>; combatActive?: boolean; readOnly?: boolean; displayDimensions?: { width: number; height: number }; scene: Scene; zoom: number; backgroundAsset?: MapAsset; selectedAssetId?: string; assets: MapAsset[]; tokens: Token[]; actors: Actor[]; boardCurrentUserId: string; canSeeAllVitals: boolean; currentTurnTokenIds: string[]; nextTurnTokenIds: string[]; vision?: VisionSnapshot; visionPreviewLabel?: string; selectedTokenId: string; selectedTokenIds: string[]; activeTokenLayer: TokenLayer; fogBrushMode: FogMode | null; annotationTool: AnnotationTool; calibration?: GridAlignment; templateShape: SceneTemplateShape; templateBrush?: TemplateBrush; visibleAnnotationLayers: Record<SceneAnnotationLayer, boolean>; canDropToken: boolean; canMoveToken: boolean; canUpdateAnnotations: boolean; canResizeToken: boolean; canUpdateTokenLayer: boolean; onSelect(id: string, options?: TokenSelectionOptions): void; onInspectToken(id: string): void; onSelectMany(ids: string[], options?: TokenSelectionOptions): void; onSelectBackgroundAsset(assetId: string): void; onClearSelection(): void; onMoved(): Promise<void>; onTokenMovePersist(changes: TokenMovePersistenceChange[]): Promise<void | UndoBoardMove>; onTokenResizePersist(token: Token, frame: TokenFrame): Promise<void>; onTokenResizeCommit(changes: BoardTokenFrameChange[]): void; onTokenLayerCycle(token: Token): Promise<void>; onTokenDrop(payload: TokenDropPayload, point: VisionPoint): Promise<void>; onBoardImages?: BoardImages; onFogStroke(mode: FogMode, points: VisionPoint[]): Promise<void>; onAnnotationCreate(kind: SceneAnnotationKind, points: VisionPoint[], radius?: number): Promise<void>; onAnnotationMove(annotation: SceneAnnotation, points: VisionPoint[]): Promise<void>; onTogglePortal(wall: Scene["walls"][number], toggleLock?: boolean | "reveal"): Promise<void>; onSetLightAnimation?(lightId: string, animation: NonNullable<Scene["lights"][number]["animation"]>): void; selectedOverlay: { type: "annotation" | "wall" | "light"; id: string } | null; onSelectOverlay(next: { type: "annotation" | "wall" | "light"; id: string } | null): void; onZoomBy(delta: number): void; onTokenTarget?(tokenId: string, targeted: boolean): void | Promise<void> }) {
+export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneLevelProps & TokenLampProps & DoorProps & {
+  liveMap?: boolean;
+  frameCombatant?: React.Ref<(tokenId: string, fromInspector: boolean) => void>;
+  actionPick?: ActionMapPick; combatZones?: CombatZone[]; deviceSeat?: CampaignMemberInfo; boardOverlay?: React.ReactNode; boardFrame?: BoardFrame; showGeometry?: boolean; tableSignals?: TableSignals; canShareRuler?: boolean; drawing?: DrawingStyle; onEraseDrawing?(annotation: SceneAnnotation): Promise<void>; combatActive?: boolean; readOnly?: boolean; displayDimensions?: { width: number; height: number }; scene: Scene; zoom: number; backgroundAsset?: MapAsset; selectedAssetId?: string; assets: MapAsset[]; tokens: Token[]; actors: Actor[]; boardCurrentUserId: string; canSeeAllVitals: boolean; currentTurnTokenIds: string[]; nextTurnTokenIds: string[]; vision?: VisionSnapshot; visionPreviewLabel?: string; selectedTokenId: string; selectedTokenIds: string[]; activeTokenLayer: TokenLayer; fogBrushMode: FogMode | null; annotationTool: AnnotationTool; calibration?: GridAlignment; templateShape: SceneTemplateShape; templateBrush?: TemplateBrush; visibleAnnotationLayers: Record<SceneAnnotationLayer, boolean>; canDropToken: boolean; canMoveToken: boolean; canUpdateAnnotations: boolean; canResizeToken: boolean; canUpdateTokenLayer: boolean; onSelect(id: string, options?: TokenSelectionOptions): void; onInspectToken(id: string): void; onSelectMany(ids: string[], options?: TokenSelectionOptions): void; onSelectBackgroundAsset(assetId: string): void; onClearSelection(): void; onMoved(): Promise<void>; onTokenMovePersist(changes: TokenMovePersistenceChange[]): Promise<void | UndoBoardMove>; onTokenResizePersist(token: Token, frame: TokenFrame): Promise<void>; onTokenResizeCommit(changes: BoardTokenFrameChange[]): void; onTokenLayerCycle(token: Token): Promise<void>; onTokenDrop(payload: TokenDropPayload, point: VisionPoint): Promise<void>; onBoardImages?: BoardImages; onFogStroke(mode: FogMode, points: VisionPoint[]): Promise<void>; onAnnotationCreate(kind: SceneAnnotationKind, points: VisionPoint[], radius?: number): Promise<void>; onAnnotationMove(annotation: SceneAnnotation, points: VisionPoint[]): Promise<void>; onTogglePortal(wall: Scene["walls"][number], toggleLock?: boolean | "reveal"): Promise<void>; onSetLightAnimation?(lightId: string, animation: NonNullable<Scene["lights"][number]["animation"]>): void; selectedOverlay: { type: "annotation" | "wall" | "light"; id: string } | null; onSelectOverlay(next: { type: "annotation" | "wall" | "light"; id: string } | null): void; onZoomBy(delta: number): void; onTokenTarget?(tokenId: string, targeted: boolean): void | Promise<void> }) {
   boardRenderCounts.scene += 1;
   const [showTokenNames, setShowTokenNames] = useState(false);
   useEffect(() => {
@@ -955,6 +957,26 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
 
   const frame = props.boardFrame;
   const cameraActive = !props.readOnly && !props.visionPreviewLabel;
+  useImperativeHandle(props.frameCombatant, () => (id, fromInspector) => {
+    const viewport = viewportRef.current;
+    if (!cameraActive || frame || !props.liveMap || !props.combatActive || !viewport?.clientHeight || props.selectedTokenId !== id) return;
+    // Only replace focus lost when the tracker closed. On-map initiative
+    // buttons and any newer keyboard destination retain their focus.
+    if (fromInspector && (document.activeElement === document.body || document.activeElement?.closest("#workspace-inspector[hidden]"))) {
+      const target = selectedViewportToken && !selectedViewportToken.hidden && findable.includes(selectedViewportToken) ? tokenButton(id) : null;
+      (target ?? boardRef.current)?.focus({ preventScroll: true });
+    }
+    const room = mapRoom(viewport);
+    const view = combatantView(props.scene, findable, id, currentTurnTokenIdSet, room, battleMapBoardDimensions(props.scene, room, 1));
+    if (!view) return;
+    const rect = viewport.getBoundingClientRect();
+    const style = getComputedStyle(viewport);
+    requestZoom(view.zoom, {
+      u: view.at.x / props.scene.width, v: view.at.y / props.scene.height,
+      clientX: rect.left + viewport.clientWidth / 2,
+      clientY: rect.top + (viewport.clientHeight + parseFloat(style.paddingTop) - parseFloat(style.paddingBottom)) / 2,
+    });
+  });
   const hero = useMemo(() => cameraActive && !frame && vision?.userId === props.boardCurrentUserId
     ? playerMapHero(props.scene, authorSeat, findable, actorById, selectedViewportToken)
     : undefined, [authorSeat, cameraActive, frame, vision, props.boardCurrentUserId, props.scene, findable, actorById, selectedViewportToken]);
@@ -962,23 +984,40 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     scene: props.scene, boardRef, viewportRef, layoutRef: previousBoardLayoutRef, zoom: props.zoom, zoomRequestRef, requestZoom, skipTokenRecentreRef,
     table: cameraActive ? props.tableSignals : undefined,
     seat: cameraActive && !frame ? authorSeat : undefined,
-    opening: (size) => openingVaultView(props.scene, authorSeat, size, battleMapBoardDimensions(props.scene, viewportRef.current ? mapRoom(viewportRef.current, size.width, size.height) : size, 1),
-      props.vision ? findable : tokens, actorById, selectedViewportToken),
+    opening: (size) => {
+      const fit = battleMapBoardDimensions(props.scene, viewportRef.current ? mapRoom(viewportRef.current, size.width, size.height) : size, 1);
+      return openingVaultView(props.scene, authorSeat, size, fit, findable, actorById, selectedViewportToken)
+        ?? (props.liveMap ? openingSelectionView(props.scene, authorSeat, size, fit, findable, selectedViewportToken) : undefined);
+    },
   });
+  const guidedZoom = useRef<{ scope: string; zoom: number } | undefined>(undefined);
   useLayoutEffect(() => {
     const viewport = viewportRef.current;
-    if (!frame || !viewport || props.readOnly) return;
+    const previous = guidedZoom.current;
+    guidedZoom.current = undefined;
+    if (!viewport || props.readOnly) return;
+    if (!frame) {
+      // Leaving a guided close-up shows the whole board. Keep any zoom
+      // the player chose themselves while following the adventure.
+      if (previous?.scope === cameraScope && previous.zoom === zoomRequestRef.current && previous.zoom !== 1) {
+        onZoomByRef.current(1 - previous.zoom);
+      }
+      return;
+    }
     const { left, top } = viewport.getBoundingClientRect();
     const size = { width: viewport.clientWidth, height: viewport.clientHeight };
     const target = frameOnBoard(frame, battleMapBoardDimensions(props.scene, mapRoom(viewport), 1), { left, top, ...size });
-    if (target) requestZoom(target.zoom, target.anchor);
-  }, [frame?.key, frame?.left, frame?.top, frame?.width, frame?.height, viewportSize.width, viewportSize.height, props.scene.id, props.readOnly]);
+    if (target) {
+      requestZoom(target.zoom, target.anchor);
+      guidedZoom.current = { scope: cameraScope, zoom: zoomRequestRef.current };
+    }
+  }, [cameraScope, frame?.key, frame?.left, frame?.top, frame?.width, frame?.height, viewportSize.width, viewportSize.height, props.scene.id, props.readOnly]);
 
   // A vision packet can revoke sight before the campaign snapshot drops a
   // selected token. Its new coordinates must not pull the player's camera.
   const projectionHidesSelection = Boolean(authorSeat?.role === "player" && props.vision && selectedViewportToken && !findable.includes(selectedViewportToken));
   useEffect(() => scheduleTokenRecentre({
-    selectedViewportToken: frame || zoomAnchorRef.current || projectionHidesSelection ? undefined : selectedViewportToken, tokenPointer, skipTokenRecentreRef, boardRef, viewportRef,
+    selectedViewportToken: frame || zoomAnchorRef.current || projectionHidesSelection ? undefined : selectedViewportToken, tokenPointer, skipTokenRecentreRef, zoomAnchorRef, boardRef, viewportRef,
     scene: props.scene, zoom: props.zoom, keyboardMoveFrameRef, renderedTokenFrame, clock: window,
   }), [props.scene.height, props.scene.id, props.scene.width, props.zoom, projectionHidesSelection, selectedViewportToken?.id,
     selectedViewportToken?.x, selectedViewportToken?.y, selectedViewportToken?.width, selectedViewportToken?.height]);
@@ -1890,6 +1929,11 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
         title={selectedMovers.length > 1 ? "Plan routes together for " + selectedMovers.length + " pieces" : "Plan move for " + selectedViewportToken?.name}
         onClick={() => setPlannedIds(selectedMovers)}><Footprints size={16} aria-hidden="true" /><span>{planLabel}</span></button>}
     </BoardActions>}
+    {!picking && !frame && canFind && !plannerRole && !props.combatActive && props.zoom <= 1 && selectedViewportToken && findable.includes(selectedViewportToken) &&
+      <button type="button" className="ghost-button map-active-area" aria-label={t("Zoom to {0}", selectedViewportToken.name)}
+        title={t("Zoom to {0}", selectedViewportToken.name)} onClick={() => findToken(selectedViewportToken, false)}>
+        <ZoomIn size={17} aria-hidden="true" /><span>{selectedViewportToken.name}</span>
+      </button>}
     {hero && canFind && !plannerRole && <BackToHero key={menuScope + ":" + hero.id} viewport={viewportRef} size={viewportSize} hero={hero}
       onReturn={() => findToken(hero, false, true)} />}
     <ForegroundMessages key={props.scene.id + props.boardCurrentUserId} entries={vision?.foreground?.entries} readOnly={Boolean(props.readOnly)} />
@@ -1897,17 +1941,27 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
 }
 
 
-export function MapZoomControls(props: { zoom: number; onZoomOut(): void; onZoomIn(): void; onReset(): void }) {
+export function MapZoomControls(props: { zoom: number; compact?: boolean; onZoomOut(): void; onZoomIn(): void; onReset(): void }) {
   const atMinimum = props.zoom <= battleMapZoomMin;
   const atMaximum = props.zoom >= battleMapZoomMax;
+  const fit = useMedia("(max-width: 1040px) and (pointer: coarse), (max-width: 640px)") && props.compact && props.zoom !== 1;
+  const zoom = formatBattleMapZoom(props.zoom);
+  const reset = t("Reset battle map zoom from {0}", zoom);
   return (
     <div className="map-zoom-control" role="group" data-zoomed={props.zoom !== 1 || undefined} aria-label={t("Battle map zoom controls")}>
       <button className="tool map-zoom-step" type="button" title={t("Zoom battle map out")} aria-label={t("Zoom battle map out")} onClick={props.onZoomOut} disabled={atMinimum}>
         <ZoomOut size={17} />
       </button>
-      <button className="tool map-zoom-reset" type="button" title={t("Reset battle map zoom")} aria-label={t("Reset battle map zoom from {0}", formatBattleMapZoom(props.zoom))} onClick={props.onReset}>
-        <span className="map-zoom-value" aria-live="polite">{formatBattleMapZoom(props.zoom)}</span>
-        <RefreshCw size={16} aria-hidden="true" />
+      <button className="tool map-zoom-reset" type="button" title={t("Reset battle map zoom")} aria-label={fit ? t("Fit") + " · " + reset : reset} onClick={event => {
+        // The compact reset button disappears once the board fits.
+        // Hand keyboard focus back to the dock before the control goes away.
+        if (fit && event.currentTarget.matches(":focus-visible")) {
+          event.currentTarget.closest(".map-layer-dock")?.querySelector<HTMLButtonElement>(".map-layer-dock-toggle")?.focus({ preventScroll: true });
+        }
+        props.onReset();
+      }}>
+        <span className={fit ? "map-zoom-value sr-only" : "map-zoom-value"} aria-live="polite">{zoom}</span>
+        {fit ? <span className="map-fit-label" aria-hidden="true">{t("Fit")}</span> : <RefreshCw size={16} aria-hidden="true" />}
       </button>
       <button className="tool map-zoom-step" type="button" title={t("Zoom battle map in")} aria-label={t("Zoom battle map in")} onClick={props.onZoomIn} disabled={atMaximum}>
         <ZoomIn size={17} />
@@ -1953,7 +2007,7 @@ export function Toolbar(props: { onSelectTool: ToolAction; onCreateToken: ToolAc
           <Hand size={17} />
         </button>
         {props.canCreateToken && (
-          <button className="tool" title={t("Add token")} data-tooltip="Add token" aria-label={t("Add token")} onClick={() => runToolAction(props.onCreateToken)}>
+          <button className="tool tool-short-secondary" title={t("Add token")} data-tooltip="Add token" aria-label={t("Add token")} onClick={() => runToolAction(props.onCreateToken)}>
             <Plus size={17} />
           </button>
         )}
@@ -1963,7 +2017,7 @@ export function Toolbar(props: { onSelectTool: ToolAction; onCreateToken: ToolAc
         <button className={`tool ${props.activeAnnotationTool === "ruler" ? "active" : ""}`} title={t("Ruler (R) · Drag to measure or tap to pin turns")} data-tooltip="Ruler · Tap turns or drag · R" aria-label={t("Ruler")} aria-pressed={props.activeAnnotationTool === "ruler"} onClick={() => props.onToggleAnnotationTool("ruler")} disabled={!props.canAnnotate}>
           <Ruler size={17} />
         </button>
-        <button className={`tool ${props.activeAnnotationTool === "ping" ? "active" : ""}`} title={t("Ping - point everyone here (P)")} data-tooltip="Ping · P" aria-label={t("Ping")} aria-pressed={props.activeAnnotationTool === "ping"} onClick={() => props.onToggleAnnotationTool("ping")} disabled={!props.canAnnotate}>
+        <button className={`tool tool-short-secondary ${props.activeAnnotationTool === "ping" ? "active" : ""}`} title={t("Ping - point everyone here (P)")} data-tooltip="Ping · P" aria-label={t("Ping")} aria-pressed={props.activeAnnotationTool === "ping"} onClick={() => props.onToggleAnnotationTool("ping")} disabled={!props.canAnnotate}>
           <MapPin size={17} />
         </button>
         {props.canSketch && !props.canUpdateScene && (
@@ -1977,7 +2031,7 @@ export function Toolbar(props: { onSelectTool: ToolAction; onCreateToken: ToolAc
         <div className="toolbar-group" role="group" aria-label={t("Create and reveal")}>
           <span className="tool-group-label" aria-hidden="true">{t("Create")}</span>
           {props.canRevealFog && (
-            <button className="tool" title={t("Reveal fog")} data-tooltip="Reveal fog" aria-label={t("Reveal fog")} onClick={() => runToolAction(props.onRevealFog)}>
+            <button className="tool tool-short-secondary" title={t("Reveal fog")} data-tooltip="Reveal fog" aria-label={t("Reveal fog")} onClick={() => runToolAction(props.onRevealFog)}>
               <Eye size={17} />
             </button>
           )}
@@ -2007,6 +2061,18 @@ export function Toolbar(props: { onSelectTool: ToolAction; onCreateToken: ToolAc
             <Boxes size={17} /><span className="tool-more-label">{t("More")}</span>
           </summary>
           <div className="tool-more-panel" aria-label={t("Advanced table tools")}>
+            <div className="tool-more-short">
+              {props.canCreateToken && <button className="ghost-button" type="button" onClick={() => runToolAction(props.onCreateToken, { closeAdvanced: true })}>
+                <Plus size={15} /> {t("Add token")}
+              </button>}
+              <button className="ghost-button" type="button" aria-pressed={props.activeAnnotationTool === "ping"} disabled={!props.canAnnotate}
+                onClick={() => runToolAction(() => props.onToggleAnnotationTool("ping"), { closeAdvanced: true })}>
+                <MapPin size={15} /> {t("Ping")}
+              </button>
+              {props.canRevealFog && <button className="ghost-button" type="button" onClick={() => runToolAction(props.onRevealFog, { closeAdvanced: true })}>
+                <Eye size={15} /> {t("Reveal fog")}
+              </button>}
+            </div>
             <div className="tool-more-mobile-only">
               <div className="tool-more-heading">{t("Measure and mark")}</div>
               <button className={`ghost-button ${props.activeAnnotationTool === "measure-circle" ? "active" : ""}`} type="button" onClick={() => runToolAction(() => props.onToggleAnnotationTool("measure-circle"), { closeAdvanced: true })} disabled={!props.canAnnotate}>

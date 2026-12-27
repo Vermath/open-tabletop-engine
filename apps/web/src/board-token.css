@@ -37,7 +37,7 @@
     left: calc(100% + 13px);
     transform: none;
     width: max-content;
-    max-width: min(160px, 36vw);
+    max-width: min(160px, 36vw, var(--phone-name-width, 160px));
   }
 }
 .scene-board .token:not(.has-image) .token-visual {

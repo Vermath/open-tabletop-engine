@@ -90,6 +90,7 @@ test("a manual sound stays private until the GM listens and saves it", async ({ 
     await button("Generate Sound").click();
     const card = stage.getByRole("article", { name: "Watchtower" });
     await expect(card.getByText("Ready to review")).toBeVisible();
+    await expect(card.getByRole("button", { name: "Add to Tracks" })).toHaveCount(0);
     await expect(card.getByLabel("Preview Watchtower")).toBeVisible();
     await stage.getByRole("button", { name: /^Results\b/ }).click();
     await expect(stage.getByLabel("Preview Watchtower")).toHaveCount(0);
@@ -99,13 +100,22 @@ test("a manual sound stays private until the GM listens and saves it", async ({ 
     await expect.poll(() => preview.evaluate((node: HTMLAudioElement) => node.duration)).toBe(12);
     await button("Create").click();
     await button("Save to library").click();
-    await expect(card.getByText("Saved to your library")).toBeVisible();
+    await expect(card.getByText("Saved to your library · 12 seconds")).toBeVisible();
+    await expect(card.getByText("Making the sound")).toHaveCount(0);
+    await expect(card.getByText("Generation time")).not.toBeVisible();
+    await card.getByText("Details", { exact: true }).click();
+    await expect(card.getByText("Sound created")).toBeVisible();
+    await expect(card.getByText("Generation time")).toBeVisible();
+    const added = page.waitForResponse((reply) => reply.request().method() === "POST" && reply.url().endsWith("/audio"));
+    await button("Add to Tracks").click();
+    expect(await (await added).json()).toMatchObject({ name: "Watchtower", kind: "ambient", loop: true, playing: false });
+    await expect(card.getByText("Added to Tracks")).toBeVisible();
+    await expect(button("Add to Tracks")).toHaveCount(0);
     await button("Live Table").click();
     await button("Soundboard").click();
     await button("Tracks").click();
-    const added = page.waitForResponse((reply) => reply.request().method() === "POST" && reply.url().endsWith("/audio"));
-    await button("Add from library").click();
-    expect(await (await added).json()).toMatchObject({ name: "Watchtower", kind: "ambient", loop: true, playing: false });
+    await expect(button("Play Watchtower")).toBeVisible();
+    await expect(button("Add from library")).toHaveCount(0);
   } finally {
     await campaign.remove();
   }
@@ -224,6 +234,7 @@ test("Create keeps the action and its outcome visible without covering keyboard 
   const stage = page.getByRole("region", { name: "AI Studio workspace" });
   const auto = stage.getByRole("switch", { name: /^Auto-approve/ });
   await auto.uncheck();
+  await expect(auto).toHaveAccessibleName(/Review results before applying them/);
   const button = stage.getByRole("button", { name: "Draft Encounter", exact: true });
   const note = stage.locator(".ai-submit small");
   await expect(button).toHaveAccessibleDescription("You check the result before anything changes.");
@@ -231,6 +242,7 @@ test("Create keeps the action and its outcome visible without covering keyboard 
   await expect(note).toBeInViewport({ ratio: 0.99 });
   if (process.env.OTTE_E2E_EVIDENCE) await page.screenshot({ path: info.outputPath("ai-draft-laptop.png") });
   await auto.check();
+  await expect(auto).toHaveAccessibleName(/Results go straight to the table/);
   await expect(button).toHaveAccessibleDescription(/^Changes apply automatically\./);
   const prompt = stage.getByRole("textbox", { name: "What should happen?" });
   await prompt.fill("A flooded crypt");

@@ -56,7 +56,8 @@ test("a phone player can remove an offline draft and deliver a message and attac
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await tableSeat(page, "player");
-  await page.getByRole("button", { name: "Chat · full screen" }).click();
+  await expect(page.getByRole("button", { name: "Chat · full screen" })).toBeVisible();
+  await expect(page.locator(".session-pulse")).toHaveAttribute("data-connection-state", "connected");
   const text = page.getByRole("textbox", { name: "Chat message" });
   const message = "I loose an arrow " + randomUUID().slice(0, 6);
   const formula = "1d20+17";
@@ -69,6 +70,8 @@ test("a phone player can remove an offline draft and deliver a message and attac
   });
   await page.context().setOffline(true);
   try {
+    // Chat has never been opened. A lost connection must not strand the outbox.
+    await page.getByRole("button", { name: "Chat · full screen" }).click();
     await expect(page.getByRole("button", { name: "Outbox · Offline" })).toBeVisible();
     for (const draft of ["Cancel this", message, "/roll " + formula]) {
       await text.fill(draft);

@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import type { ChatMessage } from "@open-tabletop/core";
 import { History } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
@@ -20,9 +21,9 @@ export function ChatLogLauncher(props: ChatLogProps) {
   const [open, setOpen] = useState(false);
   return <>
     <button className="ghost-button small" type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}>
-      <History size={14} aria-hidden="true" />Chat log
+      <History size={14} aria-hidden="true" />{t("Chat log")}
     </button>
-    {open && <Suspense fallback={<span role="status">Opening chat log…</span>}>
+    {open && <Suspense fallback={<span role="status">{t("Opening chat log…")}</span>}>
       <ChatLogDialog {...props} onClose={() => setOpen(false)} />
     </Suspense>}
   </>;

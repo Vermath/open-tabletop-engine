@@ -1,0 +1,259 @@
+/* The hook stores desktop coordinates. Derive layout from the visible area so
+   a rotation, a software keyboard or a smaller window never loses the draft. */
+.movable-panel:is(.actor-sheet-popout, .ai-agent-popout, .audio-soundboard, .call-panel) {
+  --fit-left: calc(var(--panel-view-left, 0px) + max(8px, env(safe-area-inset-left)));
+  --fit-top: calc(var(--panel-view-top, 0px) + max(8px, env(safe-area-inset-top)));
+  --fit-right: calc(var(--panel-view-left, 0px) + var(--panel-view-width, 100vw) - max(8px, env(safe-area-inset-right)));
+  --fit-bottom: calc(var(--panel-view-top, 0px) + var(--panel-view-height, 100dvh) - max(8px, env(safe-area-inset-bottom)));
+  --panel-w: min(var(--floating-panel-width), var(--fit-right) - var(--fit-left));
+  --panel-h: min(var(--floating-panel-height), var(--fit-bottom) - var(--fit-top));
+  left: clamp(var(--fit-left), var(--floating-panel-x), var(--fit-right) - var(--panel-w));
+  top: clamp(var(--fit-top), var(--floating-panel-y), var(--fit-bottom) - var(--panel-h));
+  right: auto;
+  bottom: auto;
+  width: var(--panel-w);
+  height: var(--panel-h);
+  max-height: var(--panel-h);
+  min-height: 0;
+  min-width: 0;
+  background: var(--surface-1);
+  border-color: var(--line-strong);
+  box-shadow: var(--shadow-2);
+}
+
+.table-tool-panel.movable-panel {
+  left: clamp(8px, var(--floating-panel-x), 100% - var(--floating-panel-width) - 8px);
+  top: clamp(8px, var(--floating-panel-y), 100% - var(--floating-panel-height) - 8px);
+  min-width: 0;
+  min-height: 0;
+}
+
+.movable-panel .floating-panel-resize-handle:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+.movable-panel.ai-agent-popout {
+  padding: 0;
+  gap: 0;
+  backdrop-filter: none;
+}
+
+.movable-panel.ai-agent-popout:not([data-floating-panel-collapsed]) {
+  container: agent / size;
+}
+
+.ai-agent-popout .ai-agent-header {
+  grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+  gap: 6px;
+  padding: 10px 12px;
+  background: var(--surface-2);
+  border-color: var(--line);
+}
+
+.ai-agent-title-block .section-title {
+  font: 650 var(--type-heading)/1.15 var(--font-display);
+  letter-spacing: normal;
+  color: var(--paper);
+  text-transform: none;
+}
+
+.ai-agent-header .ai-agent-title-block strong {
+  color: var(--muted);
+  font-size: var(--type-small);
+  font-weight: 500;
+}
+
+.ai-agent-header .ai-agent-status-pill {
+  color: var(--paper);
+  background: var(--surface-1);
+  border-color: var(--line);
+  font-weight: 500;
+}
+
+.ai-agent-popout .ai-agent-body {
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 0;
+}
+
+.ai-agent-body .ai-agent-controls {
+  align-items: center;
+  padding: 8px 12px;
+  border: none;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+}
+
+.ai-agent-body .ai-agent-controls label {
+  grid-template-columns: auto minmax(0,1fr);
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ai-agent-body .ai-agent-controls select { min-width: 0; }
+.ai-agent-controls .ai-agent-new-chat-button span { font: inherit; color: inherit; }
+.ai-agent-body .ai-agent-feed {
+  padding: 14px;
+  gap: 12px;
+  scrollbar-gutter: auto;
+  grid-template-columns: minmax(0,1fr);
+  overflow-wrap: anywhere;
+  scroll-padding-block: 12px;
+}
+
+.ai-agent-feed:focus-visible { outline-offset: -3px; }
+.ai-agent-feed .ai-agent-message {
+  padding: 0;
+  margin: 0;
+  border: none;
+  background: transparent;
+  font-size: var(--type-body);
+}
+
+.ai-agent-feed .ai-agent-message.user {
+  justify-self: end;
+  max-width: 90%;
+  padding: 9px 12px;
+  background: var(--surface-2);
+}
+
+.ai-agent-feed .ai-agent-message > span { font-weight: 650; }
+.ai-agent-feed .ai-agent-message.assistant > span { color: var(--accent-strong); }
+.ai-agent-feed :is(.ai-agent-auth-callout, .ai-agent-proposals) {
+  max-height: none;
+  overflow: visible;
+}
+
+.ai-agent-feed .ai-agent-proposal-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+  background: var(--surface-2);
+  border-color: var(--line);
+}
+
+.ai-agent-feed .ai-agent-proposal-row > :is(strong, p, details) {
+  grid-column: 1 / -1;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.ai-agent-feed .ai-agent-proposal-row > small { grid-row: 1; grid-column: 2; }
+.ai-agent-feed .ai-agent-proposal-row > span { justify-self: start; }
+.ai-agent-feed .ai-agent-proposal-row > p { margin: 0; }
+.ai-agent-popout .ai-agent-composer {
+  grid-template-columns: minmax(0,1fr) auto;
+  align-items: end;
+  gap: 8px;
+  padding: 12px 28px 12px 12px;
+  border-top-color: var(--line);
+  background: var(--surface-2);
+  min-height: 0;
+  max-height: 42cqh;
+  overflow-y: auto;
+}
+
+.ai-agent-composer :is(.ai-agent-composer-attachment, .ai-agent-composer-status) { grid-column: 1 / -1; }
+.ai-agent-popout .ai-agent-composer textarea {
+  min-width: 0;
+  min-height: 44px;
+  height: calc(2.7em + 20px);
+  max-height: min(128px, 24cqh);
+  resize: vertical;
+  padding: 9px 10px;
+  font-size: var(--type-title);
+  line-height: 1.35;
+  background: var(--surface-1);
+}
+
+.ai-agent-composer .ai-agent-composer-actions { gap: 6px; }
+.ai-agent-composer .ai-agent-attach-button:focus-within { outline: 2px solid var(--ring); }
+.ai-agent-composer-actions :is(button, label) { min-height: 40px; }
+.ai-agent-composer-actions .primary-button { padding-inline: 12px; }
+
+/* The media query docks whole windows. Container queries adapt the controls
+   independently when only the window or the visual viewport gets smaller. */
+@media (max-width: 900px), (max-height: 500px) and (max-width: 1024px) {
+  .movable-panel:is(.actor-sheet-popout, .ai-agent-popout, .audio-soundboard) {
+    --panel-docked: 1;
+    --panel-w: calc(var(--fit-right) - var(--fit-left));
+    --panel-h: calc(var(--fit-bottom) - var(--fit-top));
+  }
+  .movable-panel.audio-soundboard.audio-desk:not([data-listener]) { height: var(--panel-h); }
+  .movable-panel:is(.actor-sheet-popout, .ai-agent-popout, .audio-soundboard) > .floating-panel-resize-handle { display: none; }
+  .movable-panel:is(.actor-sheet-popout, .ai-agent-popout, .audio-soundboard) .floating-panel-header { cursor: default; }
+  .ai-agent-popout .ai-agent-composer { padding-right: 12px; }
+}
+
+@media (max-width: 900px) and (min-height: 540px) {
+  .movable-panel:is(.actor-sheet-popout, .ai-agent-popout, .audio-soundboard) {
+    --panel-h: calc(var(--fit-bottom) - var(--fit-top) - clamp(0px, var(--panel-view-height, 100dvh) - 470px, 68px));
+    top: var(--fit-top);
+  }
+}
+
+.movable-panel.ai-agent-popout[data-floating-panel-expanded] {
+  --panel-w: min(920px, var(--fit-right) - var(--fit-left));
+  --panel-h: calc(var(--fit-bottom) - var(--fit-top));
+  left: calc((var(--fit-left) + var(--fit-right) - var(--panel-w)) / 2);
+}
+
+.ai-agent-popout[data-floating-panel-expanded] .ai-agent-header { cursor: default; }
+.ai-agent-popout[data-floating-panel-expanded] :is(.floating-panel-resize-handle, .ai-agent-controls) { display: none; }
+.ai-agent-popout[data-floating-panel-expanded] .ai-agent-body { grid-template-rows: minmax(0,1fr); }
+.ai-agent-popout[data-floating-panel-expanded] .ai-agent-feed { grid-row: 1; }
+.ai-agent-popout[data-floating-panel-expanded] .ai-reading-approval { display: block; white-space: normal; }
+.ai-agent-popout[data-floating-panel-expanded] .ai-agent-composer { padding-right: 12px; }
+.ai-agent-popout[data-floating-panel-expanded] .ai-agent-feed { padding-inline: clamp(12px, 6cqw, 60px); }
+
+@container agent (width < 470px) {
+  .ai-agent-body .ai-agent-controls label { grid-template-columns: minmax(0,1fr); }
+  .ai-agent-controls label > span { display: none; }
+  .ai-agent-controls .ai-agent-new-chat-button { width: 40px; padding: 0; }
+  .ai-agent-controls .ai-agent-new-chat-button span { display: none; }
+}
+@container agent (width < 380px) {
+  .ai-agent-header .ai-agent-status-pill { display: none; }
+  .ai-agent-popout .ai-agent-header { grid-template-columns: auto minmax(0, 1fr) auto auto; }
+  .ai-agent-popout .ai-agent-composer { grid-template-columns: minmax(0,1fr); }
+}
+@container agent (height < 460px) {
+  .ai-agent-popout .ai-agent-header { padding-block: 4px; }
+  .ai-agent-title-block strong { display: none; }
+  .ai-agent-body .ai-agent-controls { padding-block: 4px; }
+  .ai-agent-body .ai-agent-feed { padding-block: 8px; }
+  .ai-agent-popout .ai-agent-composer { grid-template-columns: minmax(0, 1fr) auto; padding-block: 6px; }
+  .ai-agent-popout .ai-agent-composer textarea { height: 44px; }
+  .ai-agent-popout .ai-agent-composer-actions { align-self: center; }
+}
+@container agent (height < 300px) {
+  .ai-agent-popout .ai-agent-body { overflow: auto; grid-template-rows: minmax(60px, 1fr) auto; }
+  .ai-agent-body .ai-agent-controls { grid-row: 2; }
+  .ai-agent-body .ai-agent-feed { grid-row: 1; min-height: 60px; overscroll-behavior: auto; }
+}
+
+/* Keep the header reachable after minimizing a tall window. */
+.movable-panel[data-floating-panel-collapsed="true"]:is(.actor-sheet-popout, .ai-agent-popout, .audio-soundboard, .call-panel) {
+  --panel-h: min(80px, var(--fit-bottom) - var(--fit-top));
+  height: auto;
+  min-height: 0;
+}
+
+/* Loading a floating tool must not create a row or shrink the map. */
+:is(.shell, .table-area) > :is(.deferred-panel-fallback, .empty-state[role="alert"]) {
+  position: fixed;
+  z-index: 14;
+  top: max(12px, env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right));
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 12px 16px;
+  color: var(--paper);
+  background: var(--surface-2);
+  border-radius: var(--radius-m);
+  box-shadow: var(--shadow-2);
+}

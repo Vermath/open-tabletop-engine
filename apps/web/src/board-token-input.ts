@@ -273,6 +273,7 @@ interface RecentreInput {
   zoom: number;
   keyboardMoveFrameRef: RefObject<KeyboardMoveFrame | undefined>;
   skipTokenRecentreRef: RefObject<boolean>;
+  zoomAnchorRef?: RefObject<unknown>;
   boardRef: RefObject<Pick<HTMLElement, "clientWidth" | "clientHeight" | "offsetLeft" | "offsetTop" | "clientLeft" | "clientTop"> | null>;
   viewportRef: RefObject<Pick<HTMLElement, "clientWidth" | "clientHeight" | "scrollWidth" | "scrollHeight" | "scrollLeft" | "scrollTop" | "scrollTo"> | null>;
   renderedTokenFrame(token: Token): TokenFrame;
@@ -288,7 +289,9 @@ export function scheduleTokenRecentre(input: RecentreInput) {
   skipTokenRecentreRef.current = false;
   if (zoomedAtPointer || !token || tokenPointer.drag || tokenPointer.resize) return;
   const frame = clock.requestAnimationFrame(() => {
-    if (tokenPointer.drag || tokenPointer.resize) return;
+    // A turn-order jump may have already framed both participants while
+    // the selection was waiting for the inspector to finish closing.
+    if (tokenPointer.drag || tokenPointer.resize || input.zoomAnchorRef?.current) return;
     const viewport = viewportRef.current;
     const board = boardRef.current;
     if (!viewport || !board || board.clientWidth <= 0 || board.clientHeight <= 0) return;

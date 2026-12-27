@@ -1,5 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { loadLocale } from "./i18n.js";
+import type { RulesSystemNames } from "./rules-system-label.js";
 import { CampaignSearchPanel, campaignSearchPageSize, type CampaignSearchResult, type searchCampaignRecords } from "./campaign-search-panel.js";
 
 // Capture the first render before effects and the debounced request run.
@@ -28,12 +30,12 @@ function result(id: string): CampaignSearchResult {
     score: 1, matchKind: "title", target: { type: "chat", id, sourceKind: "campaign" } };
 }
 
-function search() {
+function search(systems?: RulesSystemNames) {
   const request = vi.fn<typeof searchCampaignRecords>();
   const onOpenResult = vi.fn();
   function render(revision = 1) {
     hooks.index = 0;
-    const view = CampaignSearchPanel({ campaignId: "campaign", worlds: [], revision, request, onOpenResult });
+    const view = CampaignSearchPanel({ campaignId: "campaign", systems, worlds: [], revision, request, onOpenResult });
     const html = renderToStaticMarkup(view);
     const buttons: (() => void)[] = [];
     let query!: (value: string) => void;
@@ -61,6 +63,32 @@ beforeEach(() => {
   hooks.slots.length = 0;
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
+
+it("shows localized audiences and rules names without changing search destinations", async () => {
+  const { render, request, onOpenResult } = search([{ id: "moon-rules", name: "Moonlight II" }]);
+  const records = (["public", "gm_only", "specific_players", "specific_characters", "whisper"] as const)
+    .map((visibility, i) => ({ ...result("note-" + i), visibility }));
+  const systems = ["generic-fantasy", "dnd-5e-srd", "moon-rules", "archived_rules"];
+  const items = systems.map((systemId, i): CampaignSearchResult => ({
+    ...result("item-" + i), type: "item", target: { type: "item", id: "item-" + i, sourceKind: "campaign", systemId },
+  }));
+  request.mockResolvedValueOnce([...items, ...records]);
+  render();
+  await vi.advanceTimersByTimeAsync(250);
+  try {
+    for (const language of ["en", "es"] as const) {
+      await loadLocale(language);
+      const view = render();
+      const labels = language === "en"
+        ? ["Generic Fantasy", "Everyone", "GM only", "Selected players", "Owners of selected characters", "Whisper"]
+        : ["Fantasía genérica", "Todos", "Solo DJ", "Jugadores seleccionados", "Propietarios de los personajes seleccionados", "Susurro"];
+      for (const label of [...labels, "D&amp;D 5.5e SRD", "Moonlight II", "Archived Rules"]) expect(view.html).toContain(label + " · ");
+      expect(view.html).not.toMatch(/generic-fantasy|dnd-5e-srd|moon-rules|archived_rules|specific players|gm only/);
+      view.buttons[2]!();
+      expect(onOpenResult).toHaveBeenCalledWith(items[2]);
+    }
+  } finally { await loadLocale("en"); }
+});
 
 it("drops stale snippets and clicks immediately while a new revision replaces a paginated search", async () => {
   const { render, request, onOpenResult } = search();

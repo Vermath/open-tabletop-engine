@@ -13,8 +13,7 @@
   box-shadow: var(--shadow-2);
 }
 .audio-unlock button { min-width: 0; }
-/* Keep the live region mounted without adding a row to the table grid
-   while the inspector loads or between voice lines. */
+/* Never add a row to the table grid while the inspector loads or between lines. */
 .audio-caption {
   position: fixed;
   pointer-events: none;
@@ -35,7 +34,33 @@
   font-size: var(--type-title);
 }
 .audio-caption strong { color: var(--accent-strong); margin-right: 5px; }
-.audio-caption[data-desk-open]:not(:empty) { bottom: auto; top: max(12px, env(safe-area-inset-top)); }
+.audio-caption-slot { min-width: 0; flex: none; }
+.audio-caption-slot .audio-caption:not(:empty) {
+  position: static;
+  transform: none;
+  width: 100%;
+  max-width: none;
+  padding: 10px var(--audio-inset);
+  background: var(--accent-soft);
+  border: none;
+  border-bottom: 1px solid var(--accent-border);
+  border-radius: 0;
+  box-shadow: none;
+  font-size: var(--type-body);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.shell[data-vault-guide="expanded"]:not([data-vault-hidden]) > .audio-caption:not(:empty) {
+  --caption-top: 68px;
+  left: calc((100% - var(--vault-panel-width)) / 2);
+  max-width: calc(100% - var(--vault-panel-width) - 16px);
+  bottom: auto;
+  top: max(var(--caption-top), env(safe-area-inset-top));
+  overflow-wrap: anywhere;
+  @media (min-width: 1041px) {
+    --caption-top: calc(var(--mast-height, 60px) + 68px);
+  }
+}
 @media (max-width: 900px) {
   .audio-unlock { width: max-content; max-width: calc(100vw - 16px); }
 }

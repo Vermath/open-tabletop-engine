@@ -1,5 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { apiGet } from "./api.js";
+import { t } from "./i18n.js";
 
 export interface AiStudioReadinessPolicy {
   enabled: boolean;
@@ -95,14 +96,14 @@ export function aiAgentReadinessPresentation(readiness: AiStudioReadiness, busy:
   return {
     headerStatus: busy || readiness.providerBackedActionsAvailable ? operationStatus : readiness.label,
     pillLabel: busy
-      ? "Working"
+      ? t("Working")
       : proposalCount > 0
-        ? `${proposalCount} ${proposalCount === 1 ? "proposal" : "proposals"}`
+        ? proposalCount === 1 ? t("1 proposal") : t("{0} proposals", proposalCount)
         : readiness.providerBackedActionsAvailable
-          ? "Ready"
+          ? t("Ready")
           : readiness.statusClass === "running"
-            ? "Checking"
-            : "Unavailable",
+            ? t("Checking")
+            : t("Unavailable"),
     composerDisabled: busy || !readiness.providerBackedActionsAvailable
   };
 }

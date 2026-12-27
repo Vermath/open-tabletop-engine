@@ -92,7 +92,7 @@ it("offers shared preparation only to a verified GM and checks pending scene edi
       const requests = useWorkspaceRequests(realtimeSelectionRef, snapshotRef, refresh);
       result = useSoundboard({
         seat: { store: createVisionReconciliation(), userId, sceneId: map.id }, mapScene: map,
-        campaignId, snapshotRef, realtimeSelectionRef, requests, refresh, setStatus: vi.fn(),
+        campaignId, snapshotRef, setSnapshot: vi.fn(), realtimeSelectionRef, requests, refresh, setStatus: vi.fn(),
         canManage: true, deviceSeat: seat, sceneDraftDirty, sceneSwitch: { current: undefined },
       }).controls.mapEditor;
       return null;

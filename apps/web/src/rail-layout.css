@@ -1,15 +1,10 @@
 .rail-toggle, .rail-resize-handle { display: none; }
 
 @media (min-width: 1041px) {
-  .shell { position: relative; }
-  .shell > .rail .brand-block { grid-template-columns: minmax(0, 1fr) repeat(3, auto); }
-  .shell > .rail .command-palette-trigger { order: 1; }
-  .rail .rail-toggle { display: inline-grid; place-items: center; min-width: 27px; width: 27px; min-height: 30px; height: 30px; background: transparent; border-color: transparent; }
-
   .shell:not([data-table-focus="true"]) > .rail-resize-handle {
     position: absolute;
     z-index: 8;
-    inset-block: 0;
+    inset-block: var(--mast-height) 0;
     display: block;
     width: 8px;
     cursor: col-resize;
@@ -19,30 +14,81 @@
   .rail-resize-handle:is(:hover, :focus-visible, :active)::after { background: var(--accent); }
   .rail-resize-handle:focus-visible { outline: none; }
 
-  /* Icons and portraits only. Names stay available as tooltips and to screen readers. */
-  .shell[data-rail-slim="true"] { --sidebar-width: 60px !important; }
-  .shell[data-rail-slim="true"] > .rail { padding: 12px 8px; gap: 8px; overflow-x: hidden; scrollbar-width: none; }
-  .shell[data-rail-slim="true"] > .rail .brand-block { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; row-gap: 6px; }
-  .shell[data-rail-slim="true"] > .rail :is(
-    .brand-block > div:first-child, .rail-quick-actions > .icon-button, .command-palette-trigger :is(span, kbd),
-    .demo-mode-banner > span, .campaign-list span, .campaign-switcher > summary > :is(span, svg:last-child), .session-switcher,
-    .rail-utilities-heading, .rail-utility-label-full, .ai-agent-toggle-label, .desktop-host-panel,
-    .operator-heading, .party-label, .party-row > svg:not(.party-turn), .party-empty-state, .empty-state, .status
-  ) { display: none; }
-  .shell[data-rail-slim="true"] > .rail :is(
-    .command-palette-trigger, .campaign-list .nav-item, .campaign-switcher > summary, .workspace-mode-switcher .ghost-button,
-    .rail-utility, .ai-agent-toggle, .rail-tool-items > button
-  ) { display: flex; align-items: center; justify-content: flex-start; width: 44px; min-width: 0; height: 40px; min-height: 40px; margin-inline: auto; padding: 0 0 0 13px; gap: 24px; overflow: hidden; white-space: nowrap; }
-  .shell[data-rail-slim="true"] > .rail :is(.command-palette-trigger, .rail-utility, .ai-agent-toggle, .workspace-mode-switcher .ghost-button, .nav-item) svg { flex: none; }
-  .shell[data-rail-slim="true"] > .rail .command-palette-trigger { grid-column: 1; }
-  .shell[data-rail-slim="true"] > .rail .party-rail { padding: 8px 0 0; border-top: 1px solid var(--line); }
-  .shell[data-rail-slim="true"] > .rail .party-row { position: relative; display: grid; grid-template-columns: auto; place-content: center; width: 44px; margin-inline: auto; padding: 3px; }
-  .shell[data-rail-slim="true"] > .rail .party-turn { position: absolute; right: 0; bottom: 0; color: var(--accent-strong); }
-  .shell[data-rail-slim="true"] > .rail .campaign-switcher[open] > .campaign-list { position: absolute; left: 60px; z-index: 40; width: 240px; padding: 8px; border: 1px solid var(--line-strong); border-radius: var(--radius-m); background: var(--surface-1); box-shadow: var(--shadow-2); }
-  .shell[data-rail-slim="true"] > .rail .campaign-switcher[open] > .campaign-list .nav-item { width: 100%; height: auto; padding: 8px 10px; gap: 8px; white-space: normal; }
-  .shell[data-rail-slim="true"] > .rail .campaign-switcher[open] > .campaign-list span { display: inline; }
-}
+  .shell[data-rail-slim="true"] { --sidebar-width: 64px !important; }
+  .shell > .rail > .table-roster {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    width: var(--sidebar-width);
+    height: calc(100dvh - var(--mast-height));
+    padding: var(--space-2);
+    border-right: 1px solid var(--line);
+    overflow: auto;
+    overscroll-behavior: contain;
+    background: var(--surface-1);
+    scrollbar-width: thin;
+  }
+  .roster-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 3px;
+    padding-bottom: var(--space-2);
+  }
+  .table-roster .roster-actions > button {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    padding: 5px;
+    min-height: 36px;
+    min-width: 36px;
+    color: var(--muted);
+    border-color: transparent;
+    background: transparent;
+  }
+  .table-roster .roster-actions > button:hover { background: var(--surface-2); color: var(--paper); }
+  .table-roster .rail-toggle { margin-inline-end: auto; }
+  .table-roster .operator-heading { flex-wrap: wrap; gap: 4px 6px; padding-inline: 6px; }
+  .table-roster .operator-heading > span { font-size: var(--type-label); color: var(--muted); }
+  .table-roster .party-rail { display: grid; gap: 8px; padding-block: 14px; border-top: 1px solid var(--line); }
+  .table-roster .party-list { display: grid; gap: 4px; }
+  .table-roster .party-row { min-height: 48px; border-radius: var(--radius-m); box-shadow: none; }
+  .table-roster .party-row.selected { border-color: transparent; background: var(--accent-soft); }
+  .table-roster .party-label strong { font-size: var(--type-body); font-weight: 650; }
+  .table-roster .party-row:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 
+  /* The compact roster reserves the same touch target for every portrait.
+     Names remain available via the button's accessible name and tooltip. */
+  [data-rail-slim] .table-roster :is(.operator-heading, .party-label, .party-row > svg:not(.party-turn), .party-empty-state, .empty-state) { display: none; }
+  [data-rail-slim] .table-roster { scrollbar-width: none; }
+  [data-rail-slim] .table-roster .roster-actions { display: grid; justify-items: center; gap: 1px; }
+  [data-rail-slim] .roster-actions > button {
+    display: flex;
+    width: 44px;
+    height: 44px;
+    margin: 0;
+    padding: 0;
+  }
+  [data-rail-slim] .roster-actions > button > span { display: none; }
+  [data-rail-slim] .roster-actions > button > svg { flex: none; width: 18px; height: 18px; }
+  [data-rail-slim] .table-roster .party-rail { padding-block: 9px; }
+  [data-rail-slim] .party-rail:not(:has(.party-row)) { display: none; }
+  [data-rail-slim] .table-roster .party-row {
+    display: grid;
+    place-content: center;
+    position: relative;
+    grid-template-columns: auto;
+    width: 46px;
+    min-height: 46px;
+    padding: 3px;
+    border-radius: 50%;
+  }
+  [data-rail-slim] .table-roster .party-row.selected { border-color: var(--accent); }
+  [data-rail-slim] .party-row .party-turn { position: absolute; right: 0; bottom: 0; color: var(--accent); background: var(--surface-1); border-radius: 4px; }
+}
+@media (max-width: 1040px) {
+  .table-roster { display: none; }
+}
 @media (prefers-reduced-motion: reduce) {
   .rail-resize-handle::after { transition: none; }
 }

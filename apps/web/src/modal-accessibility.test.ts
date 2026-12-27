@@ -46,7 +46,8 @@ describe("modal accessibility", () => {
     expect(actorPanelSource).toContain("initialFocusRef: actorDeleteConfirmRef");
     expect(actorPanelSource).toContain("void props.deleteActor(props.actor!);");
     expect(creatorSource).toContain("useModalAccessibility<HTMLDivElement>(props.onClose, { enabled: recovering })");
-    expect(creatorSource).toContain("useModalAccessibility<HTMLDivElement>(requestClose, { enabled: !unconfirmed && !withdrawn, initialFocusRef: bodyRef })");
+    expect(creatorSource).toContain("useModalAccessibility<HTMLDivElement>(requestClose, { enabled: !unconfirmed && !withdrawn, initialFocusRef: headingRef })");
+    expect(creatorSource).toContain('<h2 ref={headingRef} tabIndex={-1}>');
     expect(creatorSource).toContain("useModalAccessibility<HTMLDivElement>(close, { closeOnEscape: !busy && saved })");
     expect(creatorSource).toContain("useModalAccessibility<HTMLDivElement>(props.onContinue)");
     expect(encounterSource).toContain("useModalAccessibility<HTMLDivElement>(closeDialog)");

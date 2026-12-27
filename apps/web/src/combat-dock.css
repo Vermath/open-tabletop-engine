@@ -47,7 +47,8 @@
   display: flex;
   align-items: center;
   gap: 7px;
-  max-width: 11rem;
+  max-width: min(100%, 11rem);
+  min-width: 44px;
   min-height: 44px;
   padding: 3px 10px 3px 4px;
   border: 1px solid var(--line);
@@ -109,11 +110,13 @@
 .combat-dock-act:disabled { opacity: .6; }
 .combat-dock-act[data-risk] { --look: var(--red); }
 .combat-dock-act[data-risk] > small { color: var(--red); white-space: normal; }
+@media (max-width: 539px), (max-width: 900px) and (min-height: 521px) {
+  .map-play-surface:not(:has(> .personal-hotbar[data-pinned])) > .combat-dock[data-turn] { margin-bottom: 60px; }
+}
 @media (max-width: 900px) {
   .combat-dock { margin-top: 4px; border: 1px solid var(--glass-border); border-radius: var(--radius-m); background: var(--glass); }
   /* The map tools keep their row below. */
   .combat-dock[data-turn] { border: 1px solid var(--accent); }
-  .map-play-surface:not(:has(> .personal-hotbar[data-pinned])) > .combat-dock[data-turn] { margin-bottom: 60px; }
   .table-area:has(.combat-dock[data-turn]):has(.personal-hotbar:not([data-pinned])) > .toolbar { left: 8px; visibility: visible; }
   .combat-dock-who { gap: 6px; }
   .combat-dock-who .action-bar-actor, .combat-dock-note > button { min-height: 44px; }
@@ -124,4 +127,39 @@
   .workspace:has(.combat-dock-note[data-review]):not(:has(.table-grid[data-inspector-open="true"])) .live-table-actions > .spell-inbox { display: none; }
   .combat-dock-walk { gap: 4px; padding-inline: 7px; }
   .combat-dock-who .actor-portrait { width: 34px; height: 34px; }
+}
+
+.combat-dock { padding: 8px; border-top-color: var(--line); background: var(--surface-1); }
+.combat-dock .combat-dock-note .combat-play-turn {
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 660;
+  border-color: transparent;
+}
+.combat-dock .combat-dock-note .combat-play-turn:hover { background: var(--accent-strong); }
+.combat-dock :is(button, .action-bar-actor):focus-visible { outline-offset: -3px; }
+@media (pointer: coarse) {
+  .combat-dock .combat-dock-note > button { min-height: 44px; }
+}
+
+.combat-dock-targets { scroll-snap-type: x proximity; }
+.combat-dock-targets > button { scroll-snap-align: start; }
+.combat-dock-targets > button[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--side); }
+@media (max-width: 500px) {
+  .combat-dock-who .action-bar-armor, .combat-dock-end > svg { display: none; }
+  .combat-dock .combat-dock-end { padding-inline: 8px; }
+  .combat-dock-note:has(.combat-play-turn) { display: grid; grid-template-columns: auto auto; }
+  .combat-dock-note:has(.combat-play-turn) > p { grid-column: 1 / -1; }
+}
+@media (min-width: 375px) {
+  .combat-dock-note:has(.combat-play-turn) { display: flex; }
+}
+
+/* A tiny target rail still needs unmistakable portraits. When there is
+   room for text again, snap to the beginning of the chosen name. */
+.combat-dock-targets { container: turn-targets / inline-size; }
+@container turn-targets (width < 105px) {
+  .combat-dock-targets > button { padding: 3px; width: 44px; justify-content: center; }
+  .combat-dock-targets > button .party-avatar { flex: none; }
+  .combat-dock-targets > button > span:last-child { display: none; }
 }

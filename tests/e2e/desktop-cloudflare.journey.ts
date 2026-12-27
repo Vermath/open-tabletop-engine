@@ -4,7 +4,7 @@ import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { launchDesktop } from "./desktop-fixtures.js";
+import { launchDesktop, openDesktopHost, closeDesktopHost } from "./desktop-fixtures.js";
 import { createFirstOwner } from "./first-owner.js";
 import { expectCurrentCampaign } from "./table-seats.js";
 
@@ -22,13 +22,25 @@ test("the desktop offers a separate Cloudflare install step without downloading 
     await createFirstOwner(page, { ...owner, password: randomUUID() });
     await expectCurrentCampaign(page, campaign);
     await page.getByRole("button", { name: "Live Table", exact: true }).click();
-    const panel = page.getByRole("region", { name: "Desktop host" });
+    const panel = await openDesktopHost(page);
     const method = panel.getByRole("combobox", { name: "Share via" });
     await expect(method).toHaveValue("relay");
     await method.selectOption("cloudflare");
     await expect(panel.getByRole("button", { name: /^Install cloudflared/ })).toBeVisible();
     await expect(panel.getByRole("button", { name: "Share", exact: true })).toHaveCount(0);
     await expect(panel).toContainText("Each session gets a new link");
+    await expect(panel).toContainText("Share makes your sign-in page public");
+    const dialog = page.getByRole("dialog", { name: "Desktop hosting" });
+    for (const [width, height] of [[1024, 720], [1280, 720], [1920, 1080], [1440, 900]] as const) {
+      await (await app.browserWindow(page)).evaluate((window, size) => window.setContentSize(...size), [width, height] as [number, number]);
+      await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(width);
+      await expect(panel.getByRole("button", { name: /^Install cloudflared/ })).toBeInViewport({ ratio: 1 });
+      await expect(method).toHaveValue("cloudflare");
+      expect(await dialog.evaluate(node => node.clientWidth >= 440 && node.scrollWidth === node.clientWidth)).toBe(true);
+      await closeDesktopHost(page);
+      await openDesktopHost(page);
+      await expect(method).toHaveValue("cloudflare");
+    }
     if (evidence) {
       await page.mouse.move(500, 250);
       await panel.evaluate(el => el.scrollIntoView({ block: "center" }));
@@ -37,6 +49,19 @@ test("the desktop offers a separate Cloudflare install step without downloading 
     }
     await method.selectOption("relay");
     await expect(panel.getByRole("button", { name: "Share", exact: true })).toBeEnabled();
+    await closeDesktopHost(page);
+
+    const agentButton = page.getByRole("button", { name: "AI Agent", exact: true });
+    if (!await agentButton.isVisible()) await page.getByRole("button", { name: "Tools", exact: true }).click();
+    await agentButton.click();
+    const agent = page.getByRole("complementary", { name: "AI Agent" });
+    await expect(agent).toBeVisible();
+    await openDesktopHost(page);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(agent).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(agent).toBeHidden();
   } finally {
     await app.close();
     await rm(profile, { recursive: true, force: true });
@@ -88,7 +113,7 @@ const server = require("node:http").createServer((req,res) => {
     await createFirstOwner(page, { ...owner, password: randomUUID() });
     await expectCurrentCampaign(page, campaign);
     await page.getByRole("button", { name: "Live Table", exact: true }).click();
-    const panel = page.getByRole("region", { name: "Desktop host" });
+    const panel = await openDesktopHost(page);
     const method = panel.getByRole("combobox", { name: "Share via" });
     await method.selectOption("cloudflare");
     const share = panel.getByRole("button", { name: "Share", exact: true });
@@ -104,6 +129,12 @@ const server = require("node:http").createServer((req,res) => {
     await expect(copy).toBeFocused();
     await expect(panel).toContainText("This link expires when you stop");
     await expect(panel.getByRole("button", { name: "Replace link" })).toHaveCount(0);
+    await expect(panel).toContainText("Your sign-in page is public");
+    await expect(panel.locator(".desktop-host-url")).toHaveCount(0);
+    await panel.getByRole("button", { name: "Show table address" }).click();
+    await expect(panel.locator(".desktop-host-url")).toContainText("test-emulated-host");
+    await closeDesktopHost(page);
+    await expect(page.getByRole("button", { name: "Desktop host", exact: true })).toHaveAttribute("data-sharing", "true");
     await page.getByRole("button", { name: "Manage", exact: true }).click();
     const people = page.getByRole("region", { name: "Manage workspace panel" });
     await people.getByRole("button", { name: /^People\b/ }).click();
@@ -114,6 +145,8 @@ const server = require("node:http").createServer((req,res) => {
     const invitation = new URL(await field.inputValue());
     await people.getByRole("button", { name: "Close", exact: true }).click();
     await page.getByRole("button", { name: "Live Table", exact: true }).click();
+    await openDesktopHost(page);
+    await expect(panel.locator(".desktop-host-url")).toHaveCount(0);
     await expect(copy).toBeEnabled();
     await expect(copy).toHaveAttribute("title", "Copy invite link");
     await expect(panel).toContainText("Copy includes your latest one-time invitation");

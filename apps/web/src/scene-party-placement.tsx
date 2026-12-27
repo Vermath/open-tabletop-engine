@@ -1,3 +1,4 @@
+import { PrepLabel } from "./prep-actions.js";
 import { browserUuid } from "./browser-uuid.js";
 import { gridMetrics, isProjectedGrid, sceneGridSize, type Actor, type Scene, type Token } from "@open-tabletop/core";
 import { Users } from "lucide-react";
@@ -172,7 +173,7 @@ export function ScenePartyPlacementControl({
       data-missing-party-count={missingCount}
       onClick={() => onPlaceMissingParty(browserUuid())}
     >
-      <Users size={14} aria-hidden="true" /> {label}
+      <Users size={16} aria-hidden="true" /> <PrepLabel short={missingCount ? t("Place {0}", missingCount) : t("Party")}>{label}</PrepLabel>
     </button>
   );
 }

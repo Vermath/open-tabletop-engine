@@ -210,8 +210,13 @@ test("a GM orders uploaded songs, advances by hand and keeps the current ambienc
     await panel.getByLabel("Track name").fill("");
     await panel.getByLabel("Track URL").fill("");
     await panel.getByLabel("Track kind").selectOption("music");
+    const upload = panel.getByLabel("Upload audio file");
     for (const [i, name] of names.entries()) {
-      await panel.getByLabel("Upload audio file").setInputFiles({ name: name + ".wav", mimeType: "audio/wav", buffer: wave(220 + 110 * i) });
+      // A saved track appears on acknowledgement, while the follow-up
+      // refresh still has the upload control disabled. setInputFiles skips
+      // actionability checks, so wait until a user could choose the next file.
+      await expect(upload).toBeEnabled();
+      await upload.setInputFiles({ name: name + ".wav", mimeType: "audio/wav", buffer: wave(220 + 110 * i) });
       await expect(button(panel, "Play " + name)).toBeVisible({ timeout: 12_000 });
     }
     expect(uploads).toHaveLength(0);

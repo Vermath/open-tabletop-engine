@@ -3,21 +3,10 @@
 .compendium-frame { container: compendium / inline-size; }
 .standalone-compendium { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 16px; }
 .standalone-compendium :is(h3, h4, h5, p, ul, dl, dd) { margin: 0; }
-.compendium-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.compendium-head h3 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.compendium-head select { flex: 0 1 auto; width: auto; min-height: 46px; border-radius: 999px; padding-inline: 16px 30px; }
-.compendium-head .icon-button { border-color: transparent; background: transparent; color: var(--muted); }
-
-.compendium-search { position: relative; flex: 1 1 240px; display: flex; align-items: center; }
-.compendium-search > svg { position: absolute; left: 14px; color: var(--muted); pointer-events: none; }
-.compendium-search > input { width: 100%; min-height: 46px; padding: 0 46px 0 42px; border-radius: 999px; background: var(--surface-0); font-size: var(--type-title); }
-.compendium-search > input::-webkit-search-cancel-button { display: none; }
-.compendium-search > .icon-button { position: absolute; right: 6px; border: 0; background: transparent; color: var(--muted); }
-
 .compendium-shelves { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
-.compendium-shelves > button { flex: none; min-height: 36px; padding: 0 14px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--muted); font-size: var(--type-body); font-weight: 600; }
+.compendium-shelves > button { flex: none; min-height: 40px; padding: 0 14px; border: 1px solid var(--line); border-radius: var(--radius-m); background: transparent; color: var(--muted); font-size: var(--type-body); font-weight: 600; }
 .compendium-shelves > button:hover { border-color: var(--line-strong); color: var(--paper); }
-.compendium-shelves > button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
+.compendium-shelves > button[aria-pressed="true"] { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent-strong); }
 .compendium-facets { display: flex; flex-wrap: wrap; gap: 6px; }
 .compendium-facets > select { flex: 0 1 auto; width: auto; min-width: 0; min-height: 36px; border-radius: 999px; padding-inline: 12px 28px; }
 .compendium-facets > select[data-set] { border-color: var(--accent-border); background-color: var(--accent-soft); color: var(--accent-strong); }

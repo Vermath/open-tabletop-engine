@@ -83,7 +83,7 @@ Desktop never starts Codex automatically. It accepts only `ws://127.0.0.1:PORT`,
 
 ### Share a game from the desktop
 
-Open **Live Table → Desktop host** in the left sidebar. On narrower windows, open **Tools → Desktop host**. Both sharing methods show the table address without an invitation code. **Copy** includes your currently selected invitation for this campaign, or just the table address when no invitation is selected.
+Choose **Host** in the main navigation. On narrower windows, use the broadcast tower icon labeled **Desktop host**. Both methods hide the address until you choose **Show table address**, which reveals it without the invitation code. Closing this panel leaves sharing active. Reopen it and choose **Stop** to go offline. **Copy** includes your currently selected invitation for this campaign, or just the table address when no invitation is selected.
 
 | Choice | Best for | Link lifetime |
 | --- | --- | --- |

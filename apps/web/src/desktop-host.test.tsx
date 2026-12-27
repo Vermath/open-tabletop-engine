@@ -2,7 +2,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import type { DesktopPreloadApi, DesktopShareStatus, DesktopStatus } from "./desktop-api.js";
 import { DesktopHostPanel, useDesktopHost } from "./desktop-host.js";
-import { RailTools } from "./rail-tools.js";
 
 const local = "http://127.0.0.1:42000";
 const relayBaseUrl = "https://share.example.test";
@@ -17,16 +16,15 @@ function status(state: DesktopShareStatus["state"], details: Partial<DesktopShar
 }
 
 function panel(state: DesktopStatus, busy = false) {
-  return renderToStaticMarkup(<RailTools quickActions={null}>
-    <DesktopHostPanel status={state} busy={busy} onShare={vi.fn()} onCopy={vi.fn()}
-      onOpenFolder={vi.fn()} onExport={vi.fn()} onRefresh={vi.fn()} />
-  </RailTools>);
+  return renderToStaticMarkup(<DesktopHostPanel status={state} busy={busy} onShare={vi.fn()} onCopy={vi.fn()}
+      onOpenFolder={vi.fn()} onExport={vi.fn()} onRefresh={vi.fn()} />);
 }
 
-it("keeps sharing controls available in Tools, with a reminder linked to Stop only while connected", () => {
+it("hides addresses until revealed and links the export reminder to Stop only while connected", () => {
   const initial = panel(status("stopped"));
-  expect(initial).toMatch(/class="rail-tool-items"[^>]*>\s*<section class="desktop-host-panel" aria-label="Desktop host" data-keep-tools-open/);
-  expect(initial).toContain(local);
+  expect(initial).toContain("Show local address");
+  expect(initial).toContain("Share makes your sign-in page public until you stop.");
+  expect(initial).not.toContain(local);
   expect(initial).toMatch(/ Share<\/button>/);
   expect(initial).toMatch(/<button[^>]*disabled=""[^>]*title="Copy table link"/);
   for (const label of ["Open data folder", "Export logs", "Refresh desktop status"]) {
@@ -39,7 +37,8 @@ it("keeps sharing controls available in Tools, with a reminder linked to Stop on
   expect(error).toMatch(/ Share<\/button>/);
   for (const html of [initial, starting, error]) expect(html).not.toContain("Before stopping");
   const active = panel(status("connected", { publicUrl }));
-  expect(active).toContain(publicUrl);
+  expect(active).not.toContain(publicUrl);
+  expect(active).toContain("Your sign-in page is public");
   expect(active).not.toContain("?invite=");
   expect(active).not.toContain("/private/");
   expect(active).not.toMatch(/<button[^>]*disabled/);
@@ -47,10 +46,11 @@ it("keeps sharing controls available in Tools, with a reminder linked to Stop on
   expect(hint).toBeTruthy();
   expect(active).toContain(`id="${hint}">Before stopping, ask remote players`);
   expect(active).toContain("My notes → Files");
-  expect(panel(status("connected", { publicUrl }))).toContain(publicUrl);
+  expect(active).toContain("Show table address");
   const waiting = panel(status("reconnecting", { publicUrl, lastError: "Relay unavailable" }));
   expect(waiting).toContain("Reconnecting with the same link");
-  expect(waiting).toContain(publicUrl);
+  expect(waiting).not.toContain(publicUrl);
+  expect(waiting).toContain("Show table address");
   expect(waiting).toContain('title="Stop internet sharing"');
   expect(waiting).not.toContain("Before stopping");
   expect(panel(status("connected", { publicUrl, addressChanged: true }))).toContain("Send players this new link");
@@ -115,6 +115,12 @@ it("keeps Cloudflare setup optional, separates installing from sharing and descr
   expect(before).toContain("Install cloudflared");
   expect(before).toContain("Installing won’t start sharing");
   expect(before).not.toContain("Share this table online");
+  const failed = quick({ ...status("error", { provider: "cloudflare", publicUrl, lastError: "Connector unavailable" }), cloudflare: { state: "ready" } });
+  expect(failed).toContain("Connector unavailable");
+  expect(failed).toContain("Share this table online");
+  expect(failed).not.toContain("Show table address");
+  expect(failed).not.toContain(publicUrl);
+  expect(failed).not.toContain("Your sign-in page is public");
   const active = quick({ ...status("connected", { provider: "cloudflare", publicUrl }), cloudflare: { state: "ready" } });
   expect(active).toContain("Cloudflare Quick Tunnel");
   expect(active).toContain("Manage → People");
