@@ -178,11 +178,14 @@ describe("desktop layout regressions", () => {
     expect(appSource).toContain("canRollDice={hasPermission(\"dice.roll\")}");
     expect(chatRailSource).toContain('className="dice-box chat-dice-box"');
     expect(chatRailSource).toContain('aria-label="Dice formula"');
+    expect(chatRailSource).toContain('className="dice-formula"');
     expect(chatRailSource).toContain('aria-label="Roll dice"');
     expect(chatRailSource).toContain('aria-label="Saved dice formula"');
-    expect(stylesSource).toContain(".chat-rail {\n  display: grid;\n  grid-template-rows: auto auto minmax(0, 1fr) auto;");
+    expect(stylesSource).toContain(".chat-rail {\n  display: grid;\n  grid-template-rows: auto auto minmax(72px, 1fr) auto;");
     expect(stylesSource).toContain(".chat-dice-box {\n  grid-area: auto;\n  margin: 10px 10px 0;");
-    expect(stylesSource).toContain(".dice-box input[aria-label=\"Dice formula\"] {\n  grid-area: formula;\n  min-height: 32px;");
+    // Translated accessible names cannot be CSS layout hooks.
+    expect(stylesSource).not.toMatch(/\.dice-box (?:input|select|button)\[aria-label=/);
+    expect(stylesSource).toMatch(/\.dice-box input\.dice-formula \{[^}]*grid-area: formula;[^}]*min-height: 32px;/);
     expect(stylesSource).toContain(".chat-dice-box {\n    grid-template-columns: auto minmax(0, 1fr) 44px;\n    grid-template-areas:\n      \"dice-icon formula roll\"\n      \"visibility saved save\";");
     expect(stylesSource).toContain(".chat-dice-box {\n    grid-template-areas:\n      \"formula formula roll\"\n      \"visibility saved save\";\n    grid-template-columns: minmax(88px, 0.8fr) minmax(0, 1fr) 40px;");
     expect(stylesSource).toContain(".chat-dice-box > svg {\n    display: none;");
