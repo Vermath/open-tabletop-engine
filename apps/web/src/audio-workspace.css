@@ -13,9 +13,13 @@
   box-shadow: var(--shadow-2);
 }
 .audio-unlock button { min-width: 0; }
-.audio-caption:not(:empty) {
+/* Keep the live region mounted without adding a row to the table grid
+   while the inspector loads or between voice lines. */
+.audio-caption {
   position: fixed;
   pointer-events: none;
+}
+.audio-caption:not(:empty) {
   z-index: 79;
   left: 50%;
   bottom: max(86px, env(safe-area-inset-bottom));

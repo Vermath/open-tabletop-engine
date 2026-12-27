@@ -20,6 +20,10 @@ test("a solo adventurer chooses a line without writing or broadcasting", async (
   await button(page, "Play the adventure").click();
   await button(page, "Hero voices").click();
   const panel = page.getByRole("complementary", { name: "Hero voices" });
+  const caption = page.locator(".audio-caption");
+  // An empty grid item used to shrink the map while the inspector loaded.
+  await expect(caption).toBeEmpty();
+  await expect(caption).toHaveCSS("position", "fixed");
   await expect(button(panel, "Stay behind me.")).toBeVisible();
   await expect(button(panel, "Add to tracks")).toHaveCount(0);
   await expect(button(panel, "Play for table")).toHaveCount(0);
@@ -34,7 +38,8 @@ test("a solo adventurer chooses a line without writing or broadcasting", async (
   await files.check();
   expect(requests.files).toEqual([]);
   await button(panel, "Play voice").click();
-  await expect(page.locator(".audio-caption")).toHaveText("Valen Ash Stay behind me.");
+  await expect(caption).toHaveText("Valen Ash Stay behind me.");
+  await expect(caption).toHaveCSS("position", "fixed");
   await expect.poll(async () => (await playback(page)).effects).toBe(1);
   expect(new Set(requests.files)).toEqual(new Set(["/assets/ember-vault/valen-guard.mp3"]));
   await capture(page, info, "voices-private");
