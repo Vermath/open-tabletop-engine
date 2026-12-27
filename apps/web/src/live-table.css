@@ -9,7 +9,11 @@
 .toolbar .tool-more-panel .ghost-button { min-height: 44px; border-color: transparent; background: transparent; font-size: var(--type-body); }
 .toolbar .tool-more-panel .ghost-button > svg { flex: none; color: var(--accent-strong); }
 .toolbar .tool-more-panel .ghost-button:enabled:hover { background: var(--surface-3); }
-.toolbar .tool-more-panel .ghost-button.active { background: var(--accent-soft); color: var(--accent-strong); }
+.toolbar .tool-more-panel .ghost-button:is(.active, [aria-pressed="true"]) { background: var(--accent-soft); color: var(--accent-strong); }
+@media (forced-colors: active) {
+  /* Keep the active tool distinct from the focus outline in Live, Prep and More. */
+  .shell .workspace .toolbar button:is(.active, [aria-pressed="true"]) { border-block-end: 3px solid Highlight; }
+}
 @media (min-width: 901px) and (pointer: fine) { .toolbar .tool-more-panel .ghost-button { min-height: 36px; } }
 @media (max-width: 900px) { .toolbar .tool-more-panel { width: min(304px, calc(100vw - 32px)); gap: 0; padding: 6px; border-radius: var(--radius-l); } }
 
@@ -347,6 +351,10 @@
 @media (max-width: 480px) {
   .shell .rail-live + .workspace > .topbar:not([data-minimized]) { gap: 2px; }
   .rail-live + .workspace .workspace-heading .scene-visibility-badge.live { display: none; }
+  /* Keep the title legible when the full set of GM actions is present.
+     Let view controls wrap together at the end of the next line. */
+  .shell .rail-live + .workspace > .topbar:not([data-minimized]) > .workspace-heading { flex-basis: 104px; column-gap: 0; }
+  .shell .rail-live + .workspace > .topbar:not([data-minimized]) > .live-table-actions ~ .workspace-view-actions { margin-inline-start: auto; }
 }
 @media (pointer: coarse) and (min-width: 1100px) {
   .shell .topbar .live-table-actions :is(.signal-launcher, .party-roll-control > .ghost-button, .table-tools-launcher),

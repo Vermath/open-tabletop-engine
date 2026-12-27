@@ -437,8 +437,13 @@
 /* The disclosure adds 6px of padding and a 1px border above its summary. */
 .actor-core-statistics .pending-skills { min-height: calc(var(--skills-height) + 7px); }
 .actor-core-statistics .passive-row strong { font-size: var(--type-control); }
-@container (max-width: 310px) {
-  .ability-name { gap: 6px; }
+@container (max-width: 23em) {
+  /* Reserve both button bases plus their gap, including while the sheet loads.
+     Give longer names like Constitution most of the remaining space. */
+  .actor-core-statistics .ability-row { column-gap: 6px; }
+  .actor-core-statistics .ability-row > span:first-child { flex: 4 0 min(100%, 7em); }
+  .ability-row > :is(.ability-roll-actions, .pending-roll) { flex-basis: min(100%, calc(12.5 * var(--type-small) + 5px)); }
+  .ability-name { gap: 4px; }
   .ability-score { min-width: max(30px, 2.35ch); min-height: max(30px, 1.45em); font-size: var(--type-title); }
   .actor-core-statistics .metric-row .ghost-button { padding-inline: 3px; }
 }

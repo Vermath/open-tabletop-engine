@@ -27,7 +27,7 @@ export function HpBar(props: { current?: number; max?: number; canEdit: boolean;
         aria-valuetext={max ? t("{0} of {1}", String(props.current ?? "?"), String(props.max)) : undefined}>
         <div className={`hp-bar-fill ${tone}`} style={{ width: `${max > 0 ? Math.round(ratio * 100) : 0}%` }} />
         <span className="hp-bar-value">
-          <span><Heart size={15} fill="currentColor" aria-hidden="true" /> {t("Hit points")}</span>
+          <span><Heart size={15} fill="currentColor" aria-hidden="true" /> {t("Hit points")}</span>{" "}
           <strong>{props.current ?? "?"} / {props.max ?? "?"}</strong>
         </span>
       </div>

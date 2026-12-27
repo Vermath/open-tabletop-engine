@@ -2208,7 +2208,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     aiSignIn, announce: setStatus, begin: beginWorkspaceBoundRequest, finish: finishWorkspaceBoundRequest, isCurrent: workspaceBoundRequestIsCurrent,
     reload: (id: string) => refresh(id, realtimeSelectionRef.current.sceneId, { syncStatus: false }),
   };
-  const aiStudio = useAiStudio({ ...aiWork, autoApprove: aiAgentApprovalMode === "auto", snapshotRef, approveAndApply });
+  const aiStudio = useAiStudio({ ...aiWork, setQuietStatus, autoApprove: aiAgentApprovalMode === "auto", snapshotRef, approveAndApply });
   const aiResults = aiResultsForReview(snapshot, aiStudio.runs, automaticTurn?.threadId, decidingProposalIds);
   const characterArt = { ...aiWork, assets: snapshot.assets, canPaint: hasPermission("ai.proposeChanges") && hasPermission("ai.applyChanges") && hasPermission("token.update") };
 
@@ -2948,7 +2948,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     reload: () => setLoreReloadVersion((version) => version + 1),
     status: setStatus,
   });
-  const { selectedJournalId, selectJournal, selectedHandoutId, selectHandout } = useWorkspaceHistory({
+  const { journalVisit, selectJournal, selectedHandoutId, selectHandout } = useWorkspaceHistory({
     handouts,
     ready: workspaceReady && !sessionEntry && !blankCanvasDemoOpen, signedOut: authRequired && !blankCanvasDemoOpen,
     snapshot, currentUserId, campaignId, workspace: workspaceMode, sceneId: selectedScene?.id ?? "", sceneSwitchTarget,
@@ -3595,6 +3595,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       <section className="workspace">
         <header className="topbar" data-minimized={bannerMinimized || undefined}>
           <WorkspaceHeading live={workspaceMode === "live"}
+            singleScene={compactMap && showSceneTabs && visibleScenes.length === 1 && visibleScenes[0]?.id === sceneId ? visibleScenes[0] : undefined}
             campaignName={selectedCampaign?.name}
             workspaceEyebrow={workspaceEyebrow}
             heading={workspaceHeading}
@@ -4045,7 +4046,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                 recapSource={snapshot}
                 key={`journal:${campaignId}:${currentUserId}`}
                 campaignId={campaignId}
-                activeJournalId={selectedJournalId}
+                journalVisit={journalVisit}
                 onOpenJournal={blankCanvasDemoOpen ? undefined : selectJournal}
                 currentUserId={currentUserId}
                 journals={snapshot.journals}

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 
 type ResolveControl = () => HTMLElement | null | undefined;
 
@@ -16,10 +16,8 @@ export function useFocusAfterRender() {
   return (resolve: ResolveControl) => { pending.current = resolve; };
 }
 
-/** Focus once when a control becomes usable, unless the user has moved on.
- * A floating panel can finish loading after another menu already has focus. */
-export function useInitialControlFocus<T extends HTMLElement>(enabled: boolean) {
-  const control = useRef<T>(null);
+/** Watch from the moment a panel opens, including the wait for its code. */
+export function useInitialFocusRequest() {
   const pending = useRef(true);
   // Let a closing dialog restore its opener before listening for a new choice.
   useEffect(() => {
@@ -32,15 +30,22 @@ export function useInitialControlFocus<T extends HTMLElement>(enabled: boolean) 
     const options = { capture: true, signal: listeners.signal };
     document.addEventListener("focusin", finish, options);
     document.addEventListener("pointerdown", finish, options);
-    const frame = enabled ? window.requestAnimationFrame(() => {
+    return () => listeners.abort();
+  }, []);
+  return pending;
+}
+
+/** Claim initial focus once the field is usable, unless the user moved on. */
+export function useInitialControlFocus<T extends HTMLElement>(enabled: boolean, pending: RefObject<boolean>) {
+  const control = useRef<T>(null);
+  useEffect(() => {
+    if (!enabled || !pending.current) return;
+    const frame = window.requestAnimationFrame(() => {
       if (!pending.current) return;
-      finish();
+      pending.current = false;
       control.current?.focus();
-    }) : undefined;
-    return () => {
-      listeners.abort();
-      if (frame !== undefined) window.cancelAnimationFrame(frame);
-    };
-  }, [enabled]);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [enabled, pending]);
   return control;
 }

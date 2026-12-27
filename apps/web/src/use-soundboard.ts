@@ -7,7 +7,7 @@ import { useRef, useState, type RefObject } from "react";
 import { ApiError, apiDelete, apiPatch, apiPost, apiUploadAsset, type CampaignMemberInfo, type Snapshot } from "./api.js";
 import { useLocalAudio } from "./use-local-audio.js";
 import { audioTrackNameFromFile } from "./audio-workspace.js";
-import { isLibrarySound } from "./audio-library.js";
+import { isLibrarySound, mergeTrackReceipt } from "./audio-library.js";
 import type { AppendMutationAttempt } from "./append-mutation-idempotency.js";
 import { sharedMutationIdempotencyKey } from "./shared-mutation.js";
 import { activeTableSeat, seatStorageScope } from "./table-seat.js";
@@ -130,8 +130,7 @@ export function useSoundboard(options: SoundboardOptions) {
     if (track.campaignId === campaignId && track.createdBy === userId) {
       options.setSnapshot(current => {
         const seat = activeTableSeat(current, campaignId, userId);
-        if (!seat?.permissions.includes("scene.update") || current.audioTracks.some(row => row.id === track.id)) return current;
-        return { ...current, audioTracks: [...current.audioTracks, track] };
+        return seat?.permissions.includes("scene.update") ? mergeTrackReceipt(current, track) : current;
       });
     }
     accepted?.();

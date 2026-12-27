@@ -361,12 +361,26 @@ describe("soundboard actions", () => {
     expect(snapshotRef.current.audioTracks).toEqual([]);
   });
 
-  it.each(["revoked access", "another user", "a newer broadcast"])("keeps the receiving track list after %s", async reason => {
+  it.each([
+    { asOf: updatedAt, added: false },
+    { asOf: createdAt, added: true },
+    { asOf: "2026-07-17T11:59:59.999Z", added: true }
+  ])("merges a delayed receipt only if the missing track could be newer than the list at $asOf", async ({ asOf, added }) => {
+    const { controls, snapshotRef, refresh, bell } = libraryWorkspace();
+    vi.spyOn(api, "apiPost").mockResolvedValue(bell.track);
+    refresh.mockRejectedValueOnce(new Error("Offline"));
+    const saving = controls.onCreateTrack(bell.input);
+    snapshotRef.current = { ...snapshotRef.current, audioTracks: [], audioTracksAsOf: asOf };
+    expect(await saving).toBe("refresh-needed");
+    expect(snapshotRef.current.audioTracks).toEqual(added ? [bell.track] : []);
+  });
+
+  it.each(["revoked access", "another user", "a newer broadcast", "an unexpected playing receipt"])("keeps the receiving track list after %s", async reason => {
     const { controls, campaignId, snapshotRef, realtimeSelectionRef, refresh } = prepWorkspace();
     const input = { name: "Bell", url: "/api/v1/assets/bell/blob", kind: "sfx", loop: false } as const;
     const track: AudioTrack = {
       ...input, id: "bell", campaignId, createdBy: realtimeSelectionRef.current.userId,
-      playing: false, volume: .5, createdAt, updatedAt: createdAt
+      playing: reason === "an unexpected playing receipt", volume: .5, createdAt, updatedAt: createdAt
     };
     vi.spyOn(api, "apiPost").mockResolvedValue(track);
     refresh.mockRejectedValueOnce(new Error("Offline"));

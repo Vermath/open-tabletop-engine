@@ -353,6 +353,7 @@ export function WorkspaceInspectorTabs({ inspectorTabs, tab, chatUnreadCount, on
 
 interface WorkspaceHeadingProps {
   live?: boolean;
+  singleScene?: Pick<Scene, "campaignId" | "id">;
   campaignName?: string;
   workspaceEyebrow: string;
   heading: string;
@@ -368,7 +369,7 @@ interface WorkspaceHeadingProps {
 }
 
 export function WorkspaceHeading({
-  live, campaignName, workspaceEyebrow, heading, realtimeUiState,
+  live, singleScene, campaignName, workspaceEyebrow, heading, realtimeUiState,
   sessionPulseStatus, onlineParticipantLabel, onlineCount, sceneActive, localDemo, onViewAsPlayer, onWorkOnCopy, copyDisabled
 }: WorkspaceHeadingProps) {
   const sharedTitle = campaignName === heading;
@@ -392,6 +393,8 @@ export function WorkspaceHeading({
         <span>{workspaceEyebrow}</span>
         {!localDemo && <span>{t("{0} · {1} online", sessionPulseStatus, formatNumber(onlineCount))}</span>}
         {!localDemo && sceneActive !== undefined && <span>{sceneActive ? t("Live to players") : t("Draft preview")}</span>}
+        {singleScene && <WorkspaceLinkButton key={singleScene.id} campaignId={singleScene.campaignId}
+          kind="scene" id={singleScene.id} label={t("Copy scene link")} showLabel />}
         {!localDemo && sceneActive && onViewAsPlayer && <button type="button" className="ghost-button" onClick={() => {
           details.current?.hidePopover();
           onViewAsPlayer();

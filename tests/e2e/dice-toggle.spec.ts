@@ -410,8 +410,31 @@ test("a saved profile replaces an unsaved rail sound override", async ({ page })
   } finally {
     await page.unroute("**/api/v1/auth/profile");
   }
+  const notice = page.locator(".global-action-failure[role=alert]");
+  await expect(notice).toContainText("Action failed");
   await page.getByRole("button", { name: "Manage", exact: true }).click();
   const manage = page.getByRole("region", { name: "Manage workspace panel" });
+  await expect(manage).toBeVisible();
+  // Desktop shortcuts move into Tools on a narrow display. Both the tray
+  // and the original failure must remain reachable without changing the mute.
+  const desktop = page.viewportSize()!;
+  await page.setViewportSize({ width: 375, height: 450 });
+  const tools = page.getByRole("button", { name: "Tools", exact: true });
+  await expect(mute).toBeHidden();
+  await tools.press("Enter");
+  await mute.click({ trial: true });
+  await mute.press("Escape");
+  await expect(tools).toBeFocused();
+  await expect(mute).toBeHidden();
+  await expect(notice).toBeInViewport({ ratio: 1 });
+  const retry = notice.getByRole("button", { name: "Retry" });
+  await retry.click({ trial: true });
+  await retry.press("Tab");
+  await expect(notice.getByRole("button", { name: "Dismiss" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(notice).toHaveCount(0);
+  await page.setViewportSize(desktop);
+  await expect(mute).toBeVisible();
   await manage.locator(".manage-category-button", { hasText: "Account" }).click();
   await expect(manage.getByRole("checkbox", { name: "Play interface sounds" })).not.toBeChecked();
   const saved = page.waitForResponse(isProfilePreferenceUpdate);

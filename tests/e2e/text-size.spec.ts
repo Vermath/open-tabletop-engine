@@ -111,6 +111,21 @@ test("the mobile action switch fits both captions and leaves room for the map to
   }
 });
 
+test("the selected map tool is visible in More and in forced colors", async ({ openTextTable }) => {
+  const page = await openTextTable("gm", { width: 320, height: 844 });
+  const more = page.locator(".toolbar .tool-more > summary");
+  const ping = page.locator(".tool-more-panel").getByRole("button", { name: "Ping", exact: true });
+  await more.press("Enter");
+  await expect(ping).toHaveAttribute("aria-pressed", "false");
+  const idle = await ping.evaluate(button => getComputedStyle(button).backgroundColor);
+  await ping.press("Enter");
+  await more.press("Enter");
+  await expect(ping).toHaveAttribute("aria-pressed", "true");
+  await expect(ping).not.toHaveCSS("background-color", idle);
+  await page.emulateMedia({ forcedColors: "active" });
+  await expect(ping).toHaveCSS("border-block-end-width", "3px");
+});
+
 test("every ability score stays on one line clear of its roll group at every table text size", async ({ openTextTable }) => {
   test.slow();
   const page = await openTextTable("gm", { width: 390, height: 844 });

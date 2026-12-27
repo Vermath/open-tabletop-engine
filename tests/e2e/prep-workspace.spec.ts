@@ -112,15 +112,20 @@ test("opening a filtered journal from the palette or history shows and focuses t
   const search = page.getByLabel("Search journal", { exact: true });
   await expect(entry).toBeVisible();
   await expect(page).toHaveURL(/\/panel\/journal$/);
-  await search.fill("no-such-journal-record");
-  await expect(entry).toBeHidden();
-  await page.getByRole("button", { name: /Open command palette/ }).click();
-  await page.getByRole("combobox", { name: "Command palette search" }).fill("Session Hook");
-  await page.getByRole("option", { name: /Open journal: Session Hook/ }).click();
-  await expect(page).toHaveURL(/\/journal\/jnl_hook$/);
-  await expect(search).toHaveValue("");
-  await expect(entry).toBeFocused();
-  await expect(entry).toBeInViewport();
+  // The second visit targets the same URL. Reveal and focus it again without
+  // adding a duplicate history entry or stealing focus during filtering.
+  for (let visit = 0; visit < 2; visit++) {
+    await search.fill("no-such-journal-record");
+    await expect(entry).toBeHidden();
+    await expect(search).toBeFocused();
+    await page.getByRole("button", { name: /Open command palette/ }).click();
+    await page.getByRole("combobox", { name: "Command palette search" }).fill("Session Hook");
+    await page.getByRole("option", { name: /Open journal: Session Hook/ }).click();
+    await expect(page).toHaveURL(/\/journal\/jnl_hook$/);
+    await expect(search).toHaveValue("");
+    await expect(entry).toBeFocused();
+    await expect(entry).toBeInViewport();
+  }
 
   await search.fill("Hook");
   await expect(search).toBeFocused();

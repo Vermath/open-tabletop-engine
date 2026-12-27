@@ -202,6 +202,8 @@
 /* With no active campaign there is no checklist beside the form. Use the
    available width so the adventure and campaign fields can sit side by side. */
 .manage-campaign-grid:not(:has(> .first-session-setup)) { grid-template-columns: minmax(0, 1fr); }
+.manage-campaign-grid:has(> .first-campaign-import) { grid-template-rows: auto; }
+.manage-campaign-grid:has(> .first-campaign-import) > .campaign-create { grid-row: auto; }
 .manage-campaign-grid .first-campaign-import { grid-column: 1 / -1; grid-row: 1; }
 .first-campaign-import .archive-import-wizard { padding: 14px; }
 .first-campaign-import :is(.account-summary, .import-status) { margin: 0; }
@@ -211,4 +213,24 @@
   .first-campaign-import .archive-import-wizard > * { grid-column: 1 / -1; }
   .first-campaign-import .archive-import-wizard :is(.section-title, .account-summary) { grid-column: 1; }
   .first-campaign-import .archive-import-wizard > button { grid-column: 2; grid-row: 1 / 3; align-self: center; }
+}
+/* On laptops keep the first step and its Next button in view while
+   offering an existing archive alongside the new campaign. */
+@container settings (min-width: 920px) {
+  .manage-campaign-grid:has(> .first-campaign-import) {
+    grid-template-columns: minmax(0, 1fr) min(26%, 304px);
+  }
+  .manage-campaign-grid > .first-campaign-import {
+    grid-column: 2;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .manage-campaign-grid .first-campaign-import .archive-import-wizard {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .manage-campaign-grid .first-campaign-import .archive-import-wizard > .primary-button {
+    grid-area: auto;
+    justify-self: stretch;
+  }
 }

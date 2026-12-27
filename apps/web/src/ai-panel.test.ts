@@ -105,7 +105,7 @@ describe("AI Agent availability", () => {
     expect(agentSource.match(/\bsendPrompt\(\);/g)).toHaveLength(2);
     expect(agentSource).toContain("disabled={readinessPresentation.composerDisabled}");
     expect(agentSource).toContain("disabled={readinessPresentation.composerDisabled || !props.prompt.trim()}");
-    expect(agentSource).toContain("const promptRef = useInitialControlFocus<HTMLTextAreaElement>(!readinessPresentation.composerDisabled);");
+    expect(agentSource).toContain("const promptRef = useInitialControlFocus<HTMLTextAreaElement>(!readinessPresentation.composerDisabled, props.initialFocus);");
     expect(agentSource).toContain("<textarea ref={promptRef}");
     expect(agentSource).toContain('disabled={!props.canApply} onClick={() => props.onApply(proposal)}');
   });

@@ -11,7 +11,7 @@
   max-height: calc(100% - 16px);
 }
 .workspace-live .table-area > .map-layer-dock:not([data-collapsed]) {
-  max-height: calc(var(--map-height, 100%) - 14px);
+  max-height: min(var(--map-height, 100%) - 14px, var(--layer-dock-limit, 100%));
   overscroll-behavior: contain;
 }
 @media (min-width: 901px) {
@@ -157,7 +157,10 @@
   .shell .session-strip > .live-session-banner { min-height: 42px; padding: 3px 8px; }
   .shell .session-strip .live-session-banner > div span { display: none; }
   .shell .session-strip .live-session-banner strong { -webkit-line-clamp: 1; }
-  .shell .session-strip .session-runner { max-height: max(54px, 16dvh); padding-block: 4px; }
+  /* Phones in landscape have a dedicated full-height session column. */
+  @media (width < 540px) or (width > 900px) {
+    .shell .session-strip .session-runner { max-height: max(54px, 16dvh); padding-block: 4px; }
+  }
 }
 
 .workspace-live .table-area[data-compact-order] .initiative-strip-entry.current { padding-inline: 4px; }

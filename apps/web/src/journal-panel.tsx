@@ -25,6 +25,7 @@ import { apiGet, type CampaignSessionInfo, type Snapshot } from "./api.js";
 import { campaignSearchAnchorId } from "./campaign-search-navigation.js";
 import { WorkspaceLinkButton } from "./workspace-link.js";
 import { workspaceSharePath } from "./workspace-route.js";
+import type { JournalVisit } from "./use-workspace-history.js";
 import { localDraftKey } from "./local-draft-storage.js";
 import { localDraftKeyForSeat } from "./table-seat.js";
 import { JournalCanonReview } from "./journal-canon-review.js";
@@ -141,7 +142,7 @@ interface JournalPanelProps {
   campaignId: string;
   notebook?: NotebookContext;
   notebookNeedsRefresh?: boolean;
-  activeJournalId?: string;
+  journalVisit?: JournalVisit;
   onOpenJournal?(id: string): void;
   currentUserId: string;
   journals: JournalEntry[];
@@ -203,18 +204,11 @@ export function JournalPanel(props: JournalPanelProps) {
   const [createDrawerOpen, setCreateDrawerOpen] = useState(creation.showEditor);
   const editorId = useId();
   const [query, setQuery] = useState("");
-  const [searchTarget, setSearchTarget] = useState(props.activeJournalId);
-  const [notebookVisit, setNotebookVisit] = useState(0);
-  function followNotebookLink(id: string) {
-    // The same record can still be selected while hidden by a search.
-    setQuery("");
-    setNotebookVisit(visit => visit + 1);
-    props.onOpenJournal?.(id);
-  }
+  const [searchTarget, setSearchTarget] = useState(props.journalVisit);
   // Reset before the target card mounts or receives its one focus/scroll effect.
   // Filtering within the current record must keep focus in the search field.
-  if (searchTarget !== props.activeJournalId) {
-    setSearchTarget(props.activeJournalId);
+  if (searchTarget !== props.journalVisit) {
+    setSearchTarget(props.journalVisit);
     setQuery("");
   }
   const rows = useMemo(() => journalHierarchyRows(props.journals), [props.journals]);
@@ -338,7 +332,7 @@ export function JournalPanel(props: JournalPanelProps) {
       {seat && props.notebook && props.onOpenJournal && props.notebook.session === openSession &&
         <DeferredPanel label="personal notebook">
           <PersonalNotebook key={JSON.stringify([seat.id, seat.role, seat.createdAt])} seat={seat} context={props.notebook}
-            actors={props.actors} journals={props.journals} onJournal={followNotebookLink} close={() => setOpenSession(undefined)} />
+            actors={props.actors} journals={props.journals} onJournal={props.onOpenJournal} close={() => setOpenSession(undefined)} />
         </DeferredPanel>}
       {props.canCreate && (
         <div className="button-row wrap journal-recap">
@@ -371,7 +365,7 @@ export function JournalPanel(props: JournalPanelProps) {
             hidden={found && !found.has(journal.id)}
             key={journal.id}
             campaignId={props.campaignId}
-            currentVisit={props.activeJournalId === journal.id ? notebookVisit : undefined}
+            currentVisit={props.journalVisit?.id === journal.id ? props.journalVisit : undefined}
             onOpenJournal={props.onOpenJournal}
             currentUserId={props.currentUserId}
             journal={journal}
@@ -478,7 +472,7 @@ interface JournalEntryCardProps {
   readableEntries: ReadonlyMap<string, JournalEntry>;
   reviewKey?: string;
   campaignId: string;
-  currentVisit?: number;
+  currentVisit?: JournalVisit;
   hidden?: boolean;
   onOpenJournal?(id: string): void;
   currentUserId: string;

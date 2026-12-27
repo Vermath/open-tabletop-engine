@@ -1,6 +1,6 @@
 import type { MapAsset, Proposal } from "@open-tabletop/core";
 import { Bot, Check, Grip, Hand, Image as ImageIcon, KeyRound, Maximize2, Minimize2, Plus, Send, Shield, X } from "lucide-react";
-import type { DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent } from "react";
+import type { DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent, RefObject } from "react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { assetBlobUrl } from "./api.js";
 import { proposalReviewActionLabel, visibleAiAgentProposals } from "./proposal-review.js";
@@ -34,6 +34,7 @@ function initialAiAgentPanelPosition(): FloatingPanelPosition {
 }
 
 export default function AiAgentPanel(props: {
+  initialFocus: RefObject<boolean>;
   campaignId?: string;
   onSetUp?(): void;
   localDemo: boolean;
@@ -69,7 +70,7 @@ export default function AiAgentPanel(props: {
   const agentPanel = useMovablePanel(initialAiAgentPanelPosition, initialAiAgentPanelSize, { minWidth: 340, minHeight: 420 });
   const feedRef = useRef<HTMLElement | null>(null);
   const followLatest = useRef(true);
-  const promptRef = useInitialControlFocus<HTMLTextAreaElement>(!readinessPresentation.composerDisabled);
+  const promptRef = useInitialControlFocus<HTMLTextAreaElement>(!readinessPresentation.composerDisabled, props.initialFocus);
   const [referenceDragActive, setReferenceDragActive] = useState(false);
   const hasStreamingAssistant = props.messages.some((message) => message.role === "assistant" && message.streaming);
   const reading = agentPanel.expanded && !agentPanel.collapsed;

@@ -302,16 +302,6 @@ a[href]:focus-visible,
   letter-spacing: 0;
 }
 
-.global-action-failure {
-  position: fixed;
-  z-index: 30;
-  top: 16px;
-  right: 16px;
-  width: min(420px, calc(100vw - 32px));
-  border-color: color-mix(in srgb, var(--red) 65%, transparent);
-  box-shadow: 0 16px 40px color-mix(in srgb, var(--color-black) 42%, transparent);
-}
-
 /* Keep updates out of the scrolling grid. Adding a row above the board
    shifts its camera on every move, including when the server replies. */
 .scene-action-failure {

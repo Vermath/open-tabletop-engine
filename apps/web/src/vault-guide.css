@@ -341,6 +341,12 @@
   }
   :root[data-text-size="larger"] .map-play-surface { --vault-stack-height: min(60%, 380px); }
   :root[data-text-size="largest"] .map-play-surface { --vault-stack-height: min(66%, 405px); }
+  /* A split window can be both short and too narrow for the side-by-side layout. */
+  @media (max-height: 449px) {
+    .shell[data-vault-guide="expanded"] .map-play-surface {
+      --vault-stack-height: min(72%, calc(100% - 56px));
+    }
+  }
   .vault-guide[data-collapsed="false"] {
     --vault-pad: 16px;
     --vault-portrait-height: 100px;
@@ -448,15 +454,19 @@
   .vault-objective span svg { width: 14px; }
   .vault-guide[data-collapsed="false"] .vault-guide-toggle { left: 6px; bottom: 6px; }
 }
-@container vault-play (height < 12em) {
+@container vault-play (height < 12em) or ((height < 275px) and (width < 520px)) {
   .vault-story { padding-block: 2px; }
   .vault-guide-eyebrow { line-height: 1.12; }
   .vault-guide-message h2 { font-size: var(--type-title); }
   .vault-guide-message p { font-size: var(--type-label); margin-block: 2px 4px; }
-  .vault-guide-actions .vault-hero { grid-template-columns: minmax(0, 1fr); padding: 2px; gap: 2px; }
+  .vault-guide-actions .vault-hero { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto; padding: 2px; gap: 2px; }
   .vault-portrait { display: none; }
   .vault-choice strong { font-size: var(--type-control); }
   .vault-check { padding-block: 2px; }
+}
+@container vault-play (height < 220px) and (width < 520px) {
+  .vault-guide-message h2 { font-size: var(--type-control); }
+  .vault-choice, .vault-guide-message p { line-height: 1.1; }
 }
 @container vault-play (height < 12em) or (width < 18em) {
   .vault-check svg { display: none; }

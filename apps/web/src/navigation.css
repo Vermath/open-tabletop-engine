@@ -82,9 +82,28 @@ main.shell:has(> .rail) { height: 100dvh; }
   font-size: var(--type-body);
 }
 
+/* The notice is a sibling of the shell. Keep both navigation and the
+   inspector clear while a write is pending or waiting for a retry. */
+.global-action-failure {
+  --notice-top: calc(var(--mast-height, 0px) + max(12px, env(safe-area-inset-top, 0px)));
+  position: fixed;
+  z-index: 36;
+  inset: var(--notice-top) 0 auto;
+  margin-inline: auto;
+  width: min(420px, calc(100vw - 32px));
+  max-height: min(55dvh, calc(100dvh - var(--notice-top) - var(--nav-height, 0px) - 12px));
+  overflow: auto;
+  overflow-wrap: anywhere;
+  border-color: color-mix(in srgb, var(--red) 65%, transparent);
+  box-shadow: var(--shadow-2);
+}
+.global-action-failure > span:not(.admin-actions) { overflow: auto; overscroll-behavior: contain; }
+.global-action-failure[role="status"] { pointer-events: none; }
+.global-action-failure .admin-actions .ghost-button { min-height: 44px; }
+
 @media (min-width: 1041px) {
+  main.shell:has(> .rail), .global-action-failure { --mast-height: 60px; }
   main.shell:has(> .rail) {
-    --mast-height: 60px;
     --sidebar-width: 228px;
     position: relative;
     display: grid;
@@ -216,11 +235,12 @@ main.shell:has(> .rail) { height: 100dvh; }
 }
 
 @media (max-width: 1040px) {
+  main.shell:has(> .rail), .global-action-failure { --nav-height: calc(60px + env(safe-area-inset-bottom, 0px)); }
   main.shell:has(> .rail) {
-    --nav-height: calc(60px + env(safe-area-inset-bottom, 0px));
     display: flex;
     flex-direction: column;
   }
+  .shell > .rail:has(.rail-tool-items[data-open="true"], .campaign-switcher[open]) { z-index: 37; }
   .shell > .rail {
     position: relative;
     order: 2;

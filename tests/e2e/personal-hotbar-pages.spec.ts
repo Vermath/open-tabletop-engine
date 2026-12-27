@@ -214,10 +214,25 @@ test("map tools and personal slots stay reachable as a signed-in GM rotates the 
           await expect(scenes.getByRole("button", { name: "Copy scene link" })).toBeInViewport({ ratio: 1 });
           expect((await current.boundingBox())!.x - (await scenes.boundingBox())!.x).toBeLessThan(3);
         }
-        const layers = (await page.getByRole("button", { name: "Expand layer panel" }).boundingBox())!;
-        const zoom = (await page.getByRole("group", { name: "Battle map zoom controls" }).boundingBox())!;
+        // The shortest phone view folds the camera row into Layers to clear the center of the map.
+        const expandLayers = page.getByRole("button", { name: "Expand layer panel" });
+        const collapseLayers = page.getByRole("button", { name: "Collapse layer panel" });
+        const camera = page.getByRole("group", { name: "Battle map zoom controls" });
+        const compact = width <= 640;
+        if (compact) {
+          await expect(camera).toBeHidden();
+          await expandLayers.click();
+          await checkTargets(".map-layer-dock .map-zoom-step:visible");
+        }
+        await expect(camera).toBeInViewport({ ratio: 1 });
+        const layers = (await (compact ? collapseLayers : expandLayers).boundingBox())!;
+        const zoom = (await camera.boundingBox())!;
         expect(Math.abs(layers.y + layers.height / 2 - zoom.y - zoom.height / 2), "One camera row at " + width).toBeLessThan(2);
         expect(Math.max(layers.y + layers.height, zoom.y + zoom.height), "Camera clears the hotbar at " + width).toBeLessThanOrEqual(dock.y);
+        if (compact) {
+          await collapseLayers.click();
+          await expect(expandLayers).toBeInViewport({ ratio: 1 });
+        }
       }
       if ([320, 641, 844].includes(width)) await capture(page, info, "hotbar-tools-" + width);
       if (width === 641 || width === 900) {

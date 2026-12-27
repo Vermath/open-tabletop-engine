@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { readUiSource } from "./source-text.js";
 
 const appSource = readUiSource(resolve(__dirname, "App.tsx"), "utf8");
+const agentPanelSource = readUiSource(resolve(__dirname, "ai-agent-panel.tsx"), "utf8");
 const actorPanelSource = readUiSource(resolve(__dirname, "actor-panel.tsx"), "utf8");
 const actorPlacementTraySource = readUiSource(resolve(__dirname, "actor-placement-tray.tsx"), "utf8");
 const sceneCanvasSource = readUiSource(resolve(__dirname, "scene-canvas.tsx"), "utf8");
@@ -38,12 +39,13 @@ describe("actor panel layout", () => {
   });
 
   it("lets users stop a running AI agent turn and removes the old AI edit-layer control", () => {
-    expect(appSource).toContain("stopAiAgentTurn");
-    expect(appSource).toContain("ai-agent-stop-button");
+    expect(appSource).toContain("onStop={stopAiAgentTurn}");
+    expect(agentPanelSource).toContain("ai-agent-stop-button");
+    expect(agentPanelSource).toContain("onClick={props.onStop}");
     expect(appSource).toContain("Agent turn stopped.");
-    expect(appSource).not.toContain("Proposal-first");
+    expect(appSource + agentPanelSource).not.toContain("Proposal-first");
     expect(stylesSource).toContain("padding: 10px 28px 28px 0;");
-    expect(appSource).not.toContain('aria-label="AI edit layer controls"');
+    expect(appSource + agentPanelSource).not.toContain('aria-label="AI edit layer controls"');
   });
 
   it("does not silently cap full-sheet, targeting, or actor-placement records", () => {

@@ -23,6 +23,26 @@ function centre(map: Locator) {
   });
 }
 
+test("zooming to the selected token on a phone keeps the group selected and the inspector closed", async ({ page, request, activeTestScene }) => {
+  const scout = await placeSceneToken(request, activeTestScene.id, { name: "Scout", x: 250 });
+  const mage = await placeSceneToken(request, activeTestScene.id, { name: "Mage", x: 450 });
+  const map = await openTable(page, activeTestScene.name);
+  const primary = map.locator(`button.token[data-token-id="${mage.id}"]`);
+  await map.locator(`button.token[data-token-id="${scout.id}"]`).click();
+  await primary.click({ modifiers: ["Shift"] });
+  await expect(map.locator("button.token.selected")).toHaveCount(2);
+  await page.getByRole("button", { name: "Hide inspector", exact: true }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => map.evaluate(node => node.clientWidth)).toBeLessThan(390);
+  const zoom = page.getByRole("button", { name: "Zoom to Mage", exact: true });
+  await expect(zoom).toBeInViewport();
+  await zoom.press("Enter");
+  await expect(page.locator(".map-zoom-control")).toHaveAttribute("data-zoomed", "true");
+  await expect(primary).toBeFocused();
+  await expect(map.locator("button.token.selected")).toHaveCount(2);
+  await expect(page.locator("#workspace-inspector")).toBeHidden();
+});
+
 test("a player resumes a private zoom and pan after a reload without changing the map", async ({ page, activeTestScene }) => {
   test.setTimeout(75_000);
   const map = await openTable(page, activeTestScene.name, true);

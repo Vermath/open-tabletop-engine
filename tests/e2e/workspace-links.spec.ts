@@ -8,6 +8,26 @@ import { expectCurrentCampaign, expectEmberTable, prepareTableSeat, sceneTab, ta
 
 const live = "/#/c/camp_demo/live/";
 
+test("a player can copy their only scene from the compact heading", async ({ page, activeTestScene }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => Object.defineProperty(navigator, "clipboard", { value: undefined }));
+  await tableSeat(page, "player", live + activeTestScene.id);
+  const show = page.getByRole("button", { name: "Show scene", exact: true });
+  if (await show.isVisible()) await show.click();
+  await expect(page.locator(".scene-board")).toHaveAttribute("data-scene-id", activeTestScene.id);
+  await expect(page.locator(".scene-tabs")).toBeHidden();
+  await page.getByRole("button", { name: "Table details for " + activeTestScene.name }).click();
+  const copy = page.getByRole("button", { name: "Copy scene link" });
+  await expect(copy).toBeInViewport({ ratio: 1 });
+  await copy.click();
+  const manual = page.getByRole("dialog", { name: "Copy scene link" });
+  await expect(manual.getByRole("textbox")).toHaveValue(new URL(page.url()).origin + live + activeTestScene.id);
+  await page.keyboard.press("Escape");
+  await expect(manual).toBeHidden();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(page.locator(".scene-tabs").getByRole("button", { name: "Copy scene link" })).toBeInViewport();
+});
+
 test("a fresh browser opens a scene link and traverses scenes with Back and Forward", async ({ page, activeTestScene, browserName }) => {
   if (browserName === "chromium") await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await tableSeat(page, "gm", "/?private=never-copy" + live.slice(1) + activeTestScene.id);

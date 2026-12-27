@@ -156,7 +156,8 @@ function RunCard(props: RunProps & { run: AiStudioRun }) {
       <header>
         <div>
           <h3>{run.title}</h3>
-          <span className="ai-run-outcome" role="status" data-tone={running || run.status === "waiting" ? "busy" : waiting.length ? "review" : applied.length ? "applied" : run.status === "failed" ? "failed" : undefined}>
+          <span className="ai-run-outcome" role="status" ref={running && run.task === "sound" ? studio.soundProgress : undefined}
+            data-tone={running || run.status === "waiting" ? "busy" : waiting.length ? "review" : applied.length ? "applied" : run.status === "failed" ? "failed" : undefined}>
             {outcome}{savedSound && duration !== undefined && <span className="ai-sound-duration">
               {duration === 1 ? t(" · 1 second") : t(" · {0} seconds", formatNumber(duration))}
             </span>}

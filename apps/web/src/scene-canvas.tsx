@@ -915,20 +915,21 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     props.onLevelCommand && props.levelScenes].filter(Boolean).length;
   const hasBoardPrompt = doors.button || (props.onLevelCommand && vision?.levelOffers?.length);
 
-  function findToken(token: Token, plan: boolean, keepZoom = false) {
+  function findToken(token: Token, plan: boolean, action?: "return" | "zoom-only") {
     const viewport = viewportRef.current;
     if (!viewport || !canFind || !findable.includes(token)) return;
     if (plan && !planningSeat(props, token)) return;
     const { x, y } = tokenCenter(token);
     const rect = viewport.getBoundingClientRect();
-    requestZoom(keepZoom ? props.zoom : finderZoom(props.scene, token, drawingPixel, props.zoom), {
+    requestZoom(action === "return" ? props.zoom : finderZoom(props.scene, token, drawingPixel, props.zoom), {
       u: x / props.scene.width, v: y / props.scene.height,
       clientX: rect.left + viewport.clientWidth / 2,
       clientY: rect.top + viewport.clientHeight * (plan ? .35 : .5),
     });
     if (plan) planFor(token.id);
     else {
-      props.onSelect(token.id);
+      // Zooming to the current selection must not replace a group or open the inspector.
+      if (action !== "zoom-only") props.onSelect(token.id);
       tokenButton(token.id)?.focus({ preventScroll: true });
     }
   }
@@ -1931,11 +1932,11 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     </BoardActions>}
     {!picking && !frame && canFind && !plannerRole && !props.combatActive && props.zoom <= 1 && selectedViewportToken && findable.includes(selectedViewportToken) &&
       <button type="button" className="ghost-button map-active-area" aria-label={t("Zoom to {0}", selectedViewportToken.name)}
-        title={t("Zoom to {0}", selectedViewportToken.name)} onClick={() => findToken(selectedViewportToken, false)}>
+        title={t("Zoom to {0}", selectedViewportToken.name)} onClick={() => findToken(selectedViewportToken, false, "zoom-only")}>
         <ZoomIn size={17} aria-hidden="true" /><span>{selectedViewportToken.name}</span>
       </button>}
     {hero && canFind && !plannerRole && <BackToHero key={menuScope + ":" + hero.id} viewport={viewportRef} size={viewportSize} hero={hero}
-      onReturn={() => findToken(hero, false, true)} />}
+      onReturn={() => findToken(hero, false, "return")} />}
     <ForegroundMessages key={props.scene.id + props.boardCurrentUserId} entries={vision?.foreground?.entries} readOnly={Boolean(props.readOnly)} />
   </>);
 }

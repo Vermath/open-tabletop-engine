@@ -37,6 +37,7 @@ function table(options: { auto?: boolean } = {}) {
   const open = new Set<WorkspaceBoundRequest>();
   const handle = vi.fn<(error: unknown, resume: () => void) => boolean>(() => false);
   const announce = vi.fn();
+  const setQuietStatus = vi.fn();
   const approveAndApply = vi.fn(async (item: Proposal) => { item.status = "applied"; });
   const reload = vi.fn(async () => {
     snapshotRef.current.campaigns[0]!.updatedAt = "second";
@@ -47,7 +48,7 @@ function table(options: { auto?: boolean } = {}) {
     hooks.live = true;
     try {
       return useAiStudio({
-        autoApprove: options.auto ?? false, snapshotRef, aiSignIn: { handle }, announce, approveAndApply, reload,
+        autoApprove: options.auto ?? false, snapshotRef, aiSignIn: { handle }, announce, setQuietStatus, approveAndApply, reload,
         begin: () => { const item = { campaignId, userId: "gm", campaignUpdatedAt: "first", controller: new AbortController() }; open.add(item); return item; },
         finish: (item) => { open.delete(item); }, isCurrent: (item) => !item.controller.signal.aborted,
       });
@@ -56,7 +57,7 @@ function table(options: { auto?: boolean } = {}) {
   const post = vi.spyOn(api, "apiPost");
   const sent = () => post.mock.calls.map(([path, body]) => [path.split("/ai/")[1], body] as [string, Record<string, unknown>]);
   render();
-  return { render, post, sent, handle, announce, approveAndApply, reload, open, snapshotRef };
+  return { render, post, sent, handle, announce, setQuietStatus, approveAndApply, reload, open, snapshotRef };
 }
 
 /** The server turns away a request that misses a field it needs, or has one it doesn't know. */
@@ -89,6 +90,22 @@ describe("AI Studio jobs", () => {
     expect(studio.render().runs[0]).toMatchObject({ title: "Storm", task: "sound", status: "done", proposalIds: ["prop_1"] });
     expect(studio.approveAndApply).not.toHaveBeenCalled();
     expect(studio.announce).toHaveBeenLastCalledWith(auto ? "Saved to your library" : "The sound is ready to review");
+  });
+
+  it.each([false, true])("uses a single confirmation when the sound result is in view (%s)", async visible => {
+    const studio = table({ auto: true });
+    studio.post.mockResolvedValueOnce({ proposalId: "prop_1", proposalStatus: "applied" });
+    const view = studio.render();
+    const badge = {
+      getBoundingClientRect: () => ({ x: 20, y: 120, width: 60, height: 30 }),
+      ownerDocument: { elementFromPoint: () => visible ? badge : null },
+      contains: (element: unknown) => element === badge
+    };
+    view.soundProgress.current = badge as unknown as HTMLSpanElement;
+    await view.generateSound({ prompt: "Bell", kind: "sfx", renderer: "synth", durationSeconds: 3 });
+    expect(studio.setQuietStatus).toHaveBeenCalledTimes(visible ? 1 : 0);
+    expect(studio.announce).toHaveBeenCalledTimes(visible ? 0 : 1);
+    expect(visible ? studio.setQuietStatus : studio.announce).toHaveBeenCalledWith("Saved to your library");
   });
 
   it("does not generate another sound if the result refresh fails", async () => {

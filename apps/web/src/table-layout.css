@@ -111,13 +111,15 @@
   .table-area > .map-layer-dock:not([data-collapsed]) {
     inset: 7px 8px auto auto;
     width: min(26rem, calc(100% - 16px));
-    max-height: min(22rem, calc(100% - 79px));
+    --layer-dock-limit: min(22rem, calc(100% - 79px));
+    max-height: var(--layer-dock-limit);
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-rows: max-content minmax(0, 1fr);
     align-items: center;
     gap: 4px;
   }
   .table-area > .map-layer-dock:not([data-collapsed]) > .map-motion-controls { grid-area: 1 / 1; }
+  .table-area > .map-layer-dock:not([data-collapsed]) .map-zoom-step { min-width: 44px; min-height: 44px; }
   .table-area > .map-layer-dock:not([data-collapsed]) > .map-layer-dock-toggle {
     grid-area: 1 / 2;
     min-height: 44px;

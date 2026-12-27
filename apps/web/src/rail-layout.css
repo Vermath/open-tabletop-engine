@@ -47,6 +47,7 @@
     background: transparent;
   }
   .table-roster .roster-actions > button:hover { background: var(--surface-2); color: var(--paper); }
+  .roster-actions .plan-badge { display: none; }
   .table-roster .rail-toggle { margin-inline-end: auto; }
   .table-roster .operator-heading { flex-wrap: wrap; gap: 4px 6px; padding-inline: 6px; }
   .table-roster .operator-heading > span { font-size: var(--type-label); color: var(--muted); }
@@ -70,6 +71,23 @@
     padding: 0;
   }
   [data-rail-slim] .roster-actions > button > span { display: none; }
+  [data-rail-slim] .roster-actions > button:has(.plan-badge) { position: relative; }
+  [data-rail-slim] .roster-actions > button > .plan-badge {
+    display: grid;
+    place-items: center;
+    position: absolute;
+    inset: 0 0 auto auto;
+    min-width: 18px;
+    min-height: 18px;
+    padding: 1px 2px;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    background: var(--accent-strong);
+    color: var(--accent-ink);
+    font-size: var(--type-label);
+    font-weight: 700;
+    line-height: 1.1;
+  }
   [data-rail-slim] .roster-actions > button > svg { flex: none; width: 18px; height: 18px; }
   [data-rail-slim] .table-roster .party-rail { padding-block: 9px; }
   [data-rail-slim] .party-rail:not(:has(.party-row)) { display: none; }

@@ -5,6 +5,7 @@ import type { CampaignMemberInfo } from "./api.js";
 import { watchNotebookSession } from "./notebook-session.js";
 import { canUseNotebook } from "./offline-notebook.js";
 import { DeferredPanelErrorBoundary, type DeferredPanelBoundaryProps } from "./deferred-panel-boundary.js";
+import { useInitialFocusRequest } from "./use-focus-after-render.js";
 
 /**
  * Explicit importers make direct-navigation coverage possible without eagerly
@@ -176,9 +177,10 @@ export const prepareLocalTools = () => Promise.all([deferredPanelImporters.agent
 
 // React.lazy caches rejected imports. Keep its identity for one open panel
 // so reopening after a connection failure retries without reloading the table.
-export function LazyAiAgentPanel(props: ComponentProps<typeof import("./ai-agent-panel.js").default>) {
+export function LazyAiAgentPanel(props: Omit<ComponentProps<typeof import("./ai-agent-panel.js").default>, "initialFocus">) {
   const [Panel] = useState(() => lazy(deferredPanelImporters.agent));
-  return <DeferredPanel label={t("AI Agent")} onDismiss={props.onClose}><Panel {...props} /></DeferredPanel>;
+  const initialFocus = useInitialFocusRequest();
+  return <DeferredPanel label={t("AI Agent")} onDismiss={props.onClose}><Panel {...props} initialFocus={initialFocus} /></DeferredPanel>;
 }
 
 export function LazyGridCalibrationPanel(props: ComponentProps<typeof import("./grid-calibration.js").GridCalibrationPanel>) {
