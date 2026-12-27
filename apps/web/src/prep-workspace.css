@@ -205,9 +205,10 @@
   .workspace-prep .scene-management-disclosure > summary span:first-of-type { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
   .workspace-prep .scene-management-disclosure > summary { gap: 2px; min-width: 44px; }
 }
-@container prep-strip (width >= 234px) { .workspace-prep .prep-action-track { --slots: 2; } }
-@container prep-strip (width >= 314px) { .workspace-prep .prep-action-track { --slots: 3; } }
-@container prep-strip (width >= 394px) { .workspace-prep .prep-action-track { --slots: 4; } }
+/* Keep 5.5em per caption in addition to the fixed arrows and gaps. */
+@container prep-strip (width >= calc(82px + 11em)) { .workspace-prep .prep-action-track { --slots: 2; } }
+@container prep-strip (width >= calc(86px + 16.5em)) { .workspace-prep .prep-action-track { --slots: 3; } }
+@container prep-strip (width >= calc(90px + 22em)) { .workspace-prep .prep-action-track { --slots: 4; } }
 @container prep-board (width < 400px) {
   .workspace-prep .prep-scene-options .workspace-scene-filter-panel .button-row > * { flex: 1 1 auto; }
 }
@@ -267,12 +268,14 @@
 @media (pointer: fine) and (min-width: 1041px) {
   .workspace-prep .scene-workspace > .toolbar { --tool-size: 36px; }
 }
-@container prep-board (height >= 548px) and (width >= 440px) {
+/* Allow for the full stack of 44px tools, the movement row and the Prep
+   strip. Keep this threshold in sync with the initiative strip placement. */
+@container prep-board (height >= 632px) and (width >= 440px) {
   .workspace-prep .toolbar-group > .tool-mobile-secondary { display: inline-flex; }
   .workspace-prep .toolbar .tool-more-docked { display: none; }
   .workspace-prep .scene-workspace > .map-play-surface > .scene-viewport { padding: 10px 10px 10px 74px; }
 }
-@container prep-board (height < 548px) or (width < 440px) {
+@container prep-board (height < 632px) or (width < 440px) {
   .workspace-prep .scene-workspace > .toolbar {
     inset: auto auto calc(8px + var(--prep-strip)) 8px;
     flex-direction: row;
@@ -388,9 +391,6 @@
 .workspace-prep .map-play-surface > .scene-canvas-tools:not([data-board-actions], .action-map-pick):not(:has(.foreground-placement-bar)) {
   inset: auto auto 8px 8px;
 }
-@container prep-board (height < 548px) or (width < 440px) {
+@container prep-board (height < 632px) or (width < 440px) {
   .workspace-prep .map-play-surface > .scene-canvas-tools:not([data-board-actions], .action-map-pick):not(:has(.foreground-placement-bar)) { bottom: 66px; }
-}
-@container prep-board (height >= 548px) and (height < 600px) and (width >= 440px) {
-  .workspace-prep .map-play-surface > .scene-canvas-tools:not([data-board-actions], .action-map-pick):not(:has(.foreground-placement-bar)) { left: 74px; }
 }

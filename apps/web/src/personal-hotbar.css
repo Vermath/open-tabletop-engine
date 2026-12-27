@@ -99,7 +99,7 @@
 @container roll-space (width < 188px) {
   .hotbar-pages .ready-action-damage svg { display: none; }
 }
-@container roll-space (width < 158px) {
+@container roll-space (width < max(158px, 10em)) {
   .hotbar-pages .ready-action > button:first-child { grid-template-columns: minmax(0, 1fr); padding-inline: 4px; }
   .hotbar-pages .ready-action > button:first-child > svg { display: none; }
   .hotbar-pages .ready-action-damage { padding-inline: 3px; }

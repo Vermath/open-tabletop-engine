@@ -1291,7 +1291,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     },
     handleBoardCaptureEvent: handleBoardCaptureRealtimeEvent, applyRealtimeEvent
   });
-  const sessionPulseStatus = realtimeUiLabel(realtimeUiState);
+  const sessionPulseStatus = t(realtimeUiLabel(realtimeUiState));
   useMomentSounds(tableSignals, selectedScene, playInterfaceCue);
 
   const { adminPanel, adminSynced, registryRevision, clearAdminState, clearAdminSnapshot } = useWorkspaceAdmin({

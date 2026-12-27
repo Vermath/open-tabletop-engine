@@ -41,6 +41,22 @@ test("Prep fills the workspace through tablet breakpoints and Board never select
   }
 });
 
+test("Plan move leaves the map tools toggle reachable on short tablets", async ({ page }) => {
+  await page.setViewportSize({ width: 1099, height: 700 });
+  await tableSeat(page, "gm");
+  await page.getByRole("button", { name: "Prep", exact: true }).tap();
+  const hide = page.getByRole("button", { name: "Hide map tools", exact: true });
+  const move = page.getByRole("button", { name: "Plan move", exact: true });
+  for (const [width, height] of [[1099, 700], [1024, 700], [1194, 768]] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(move).toBeInViewport({ ratio: 1 });
+    await expect(hide).toBeInViewport({ ratio: 1 });
+    await hide.tap();
+    await page.getByRole("button", { name: "Show map tools", exact: true }).tap();
+    await expect(hide).toBeVisible();
+  }
+});
+
 test("the phone dock slides by whole actions and leaves Board in place", async ({ page }) => {
   test.setTimeout(60_000);
   await page.setViewportSize({ width: 390, height: 844 });

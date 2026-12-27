@@ -112,7 +112,7 @@
   }
   /* In Prep, zoom always shares the upper row with the turn order. */
   .workspace-prep .map-play-surface { --order-gap: 88px; }
-  @container prep-board (width < 440px) or (height < 548px) {
+  @container prep-board (width < 440px) or (height < 632px) {
     .workspace-prep .map-play-surface { --order-start: 8px; --order-gap: 24px; }
   }
   .workspace-prep .table-area:has(> .map-layer-dock[data-collapsed]) .map-play-surface > .initiative-strip {
@@ -166,7 +166,7 @@
   /* Prep is flush to the edges. Allow for the dock's outer inset too. */
   .workspace-prep .table-area { --order-gap: 16px; --turn-space: 172px; }
   /* A tall Prep canvas has a 72px vertical tool strip. */
-  @container prep-board (height >= 548px) and (width >= 440px) {
+  @container prep-board (height >= 632px) and (width >= 440px) {
     .workspace-prep .map-play-surface { --order-start: 72px; --order-gap: 88px; }
     .workspace-prep .map-layer-dock { --turn-space: 296px; }
   }

@@ -109,6 +109,8 @@ test.describe("touch dice odds", () => {
     await tray.fill("2d6");
     await page.getByRole("button", { name: "Explore dice odds" }).tap();
     const dialog = page.getByRole("dialog", { name: "Dice odds" });
+    const comparison = dialog.getByRole("combobox", { name: "Success condition" });
+    expect(await comparison.evaluate(node => parseFloat(getComputedStyle(node).fontSize))).toBeGreaterThanOrEqual(16);
     await dialog.getByLabel("Target total").fill("10");
     const chart = dialog.getByRole("slider");
     await chart.tap();

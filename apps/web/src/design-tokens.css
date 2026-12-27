@@ -8,7 +8,7 @@
   --color-line: #343b43;
   --color-line-strong: #525b65;
   --color-text: #f5f3ee;
-  --color-text-muted: #b4bbc3;
+  --color-text-muted: #c5ccd4;
   --color-accent: #f1cc89;
   --accent-strong: #ffdfa6;
   --accent-ink: #281f10;
@@ -35,7 +35,7 @@
   --color-line: #493d37;
   --color-line-strong: #756355;
   --color-text: #fff3e3;
-  --color-text-muted: #c8b8a9;
+  --color-text-muted: #d7c7b8;
   --color-accent: #f4c078;
   --accent-strong: #ffda9d;
   --color-warning: #ff9e65;
@@ -84,14 +84,22 @@
 :root[data-text-size="compact"] { --text-scale: 0.9; }
 :root[data-text-size="larger"] { --text-scale: 1.15; }
 :root[data-text-size="largest"] { --text-scale: 1.3; }
+:root, input, select, textarea {
+  --type-label: max(var(--type-min, 0px), 13 * var(--text-unit));
+  --type-small: max(var(--type-min, 0px), 14 * var(--text-unit));
+  --type-body: max(var(--type-min, 0px), 15 * var(--text-unit));
+  --type-control: max(var(--type-min, 0px), 14 * var(--text-unit));
+  --type-action: max(var(--type-min, 0px), 15 * var(--text-unit));
+  --type-title: max(var(--type-min, 0px), 16 * var(--text-unit));
+}
+/* Recompute the scale on editable fields so even compact editors reach
+   the iOS focus-zoom threshold. Larger text preferences still apply. */
+@media (any-pointer: coarse) {
+  input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]),
+  select, textarea { --type-min: 16px; }
+}
 :root {
   --text-unit: calc(1rem / 16 * var(--text-scale, 1));
-  --type-label: calc(12 * var(--text-unit));
-  --type-small: calc(13 * var(--text-unit));
-  --type-body: calc(14 * var(--text-unit));
-  --type-control: calc(14 * var(--text-unit));
-  --type-action: calc(15 * var(--text-unit));
-  --type-title: calc(16 * var(--text-unit));
   --type-heading: calc(22 * var(--text-unit));
   --type-display: calc(28 * var(--text-unit));
   --type-impact: calc(36 * var(--text-unit));

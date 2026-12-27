@@ -1,12 +1,7 @@
-.table-tools-control { display: inline-flex; min-width: 0; }
-@media (min-width: 1100px) {
-  /* Keep the clock fraction beside its icon when the scene strip can shrink. */
-  .live-table-actions > .table-tools-control { min-width: max-content; }
-}
+.table-tools-control { display: inline-flex; flex: none; }
 .table-tools-control .table-tools-launcher {
   min-width: 36px;
   min-height: 36px;
-  max-width: 112px;
   gap: 6px;
   padding-inline: 8px;
   font-size: var(--type-small);
@@ -14,7 +9,12 @@
   white-space: nowrap;
 }
 .table-tools-launcher svg { flex: none; }
-.table-tools-launcher span { overflow: hidden; text-overflow: ellipsis; }
+/* A count or a ticking timer must remain readable in the compact toolbar.
+   On phones the history icon and its accessible description identify Catch up. */
+@media (max-width: 670px), (max-width: 900px) and (max-height: 540px) {
+  .topbar:not([data-minimized]) .table-tools-launcher { flex-direction: column; gap: 2px; }
+  .topbar:not([data-minimized]) .table-tools-launcher .catch-up-label { display: none; }
+}
 .table-tools-launcher[data-timer] { font-family: var(--font-mono); }
 .table-tools-launcher[data-tone="prompt"] {
   border-color: var(--accent-border);

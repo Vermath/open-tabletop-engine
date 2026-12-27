@@ -156,7 +156,7 @@ test("the selected map tool is visible in More and in forced colors", async ({ o
   await expect(ping).toHaveCSS("border-block-end-width", "3px");
 });
 
-test("every ability score stays on one line clear of its roll group at every table text size", async ({ openTextTable }) => {
+test("actor tabs and ability scores stay readable at every table text size", async ({ openTextTable }) => {
   test.slow();
   const page = await openTextTable("gm", { width: 390, height: 844 });
   for (const size of ["system", "compact", "larger", "largest"]) {
@@ -172,6 +172,14 @@ test("every ability score stays on one line clear of its roll group at every tab
       await page.setViewportSize({ width, height: 844 });
       const scores = page.locator(".actor-core-statistics .ability-score");
       await expect(scores).toHaveCount(6);
+      const tabs = page.getByRole("tablist", { name: "Actor sheet views" }).getByRole("tab");
+      await expect(tabs).toHaveCount(4);
+      await expect.poll(() => tabs.evaluateAll(elements => elements.flatMap(tab => {
+        const range = document.createRange();
+        range.selectNodeContents(tab);
+        const lines = new Set(Array.from(range.getClientRects(), box => Math.round(box.top)));
+        return lines.size === 1 && tab.scrollWidth <= tab.clientWidth + 1 ? [] : [tab.textContent];
+      })), { message: "Actor tabs at " + width + " with " + size + " text" }).toEqual([]);
       await expect.poll(() => scores.evaluateAll(elements => elements.flatMap(element => {
         const range = document.createRange();
         range.selectNodeContents(element);

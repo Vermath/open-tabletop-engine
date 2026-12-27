@@ -221,7 +221,8 @@ main.shell:has(> .rail) { height: 100dvh; }
   .shell .rail .rail-tool-items > button:hover { background: var(--surface-2); color: var(--paper); }
 }
 @media (min-width: 1041px) and (any-pointer: coarse) {
-  .shell .rail .workspace-mode-switcher .ghost-button { min-height: 44px; }
+  .shell .rail .workspace-mode-switcher .ghost-button,
+  .shell .rail > .demo-mode-banner .ghost-button { min-height: 44px; }
   .shell .rail .brand-block .rail-quick-actions > button,
   .shell .rail > .rail-utility,
   .shell .rail .rail-tool-items > button { width: 44px; height: 44px; }
@@ -284,6 +285,10 @@ main.shell:has(> .rail) { height: 100dvh; }
   .shell .rail > .campaign-switcher > summary > :is(span, svg:last-child) { display: none; }
   .shell .rail > .campaign-switcher > summary > svg:first-child { width: 20px; height: 20px; }
   .shell .rail > .campaign-switcher[open] > summary { color: var(--accent); background: var(--accent-soft); }
+}
+@media (min-width: 621px) and (max-width: 1040px) {
+  /* Let longer translations claim a little more of the shared row. */
+  .shell .rail .workspace-mode-switcher .ghost-button { min-width: max-content; }
 }
 @media (max-width: 900px), (max-width: 1040px) and (pointer: coarse) {
   .shell .rail .workspace-mode-switcher .ghost-button,

@@ -673,7 +673,8 @@ describe("desktop layout regressions", () => {
     expect(combatPanelSource).not.toContain('title="Start combat" aria-label="Start combat"');
     expect(stylesSource).toContain(".combat-empty-state {\n  display: grid;\n  gap: 12px;\n  align-self: start;");
     expect(stylesSource).toContain(".combat-empty-state {\n    gap: 8px;\n    padding: 10px 12px;");
-    expect(stylesSource).toContain(".combat-empty-state .primary-button {\n  min-height: 40px;");
+    expect(stylesSource).toContain(".combat-empty-state > .button-row {\n  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9em), 1fr));");
+    expect(stylesSource).toContain(".combat-empty-state .button-row button {\n  min-height: 44px;\n  white-space: normal;");
   });
 
   it("lets the floating AI agent dismiss with Escape before it blocks navigation", () => {
