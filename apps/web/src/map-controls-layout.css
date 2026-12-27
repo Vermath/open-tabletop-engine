@@ -149,18 +149,29 @@
 @media (max-width: 900px) {
   :is(.workspace-live, .workspace-prep) .table-area .map-play-surface > .initiative-strip.initiative-strip {
     max-width: calc(100% - var(--view-tools-width, 102px) - var(--map-banner-start, 0px) - var(--order-gap, 8px));
-    left: var(--map-banner-start, 0px);
+    left: calc(var(--map-banner-start, 0px) + var(--order-start, 0px));
     top: calc(var(--map-banner-top, 0px) - 5px);
     right: auto;
   }
   /* Prep is flush to the edges. Allow for the dock's outer inset too. */
-  .workspace-prep .table-area { --order-gap: 16px; }
+  .workspace-prep .table-area { --order-gap: 16px; --turn-space: 172px; }
+  /* A tall Prep canvas has a 72px vertical tool strip. */
+  @container prep-board (height >= 548px) and (width >= 440px) {
+    .workspace-prep .map-play-surface { --order-start: 72px; --order-gap: 88px; }
+    .workspace-prep .map-layer-dock { --turn-space: 296px; }
+  }
   .workspace-live .table-area:has(.personal-hotbar) .map-play-surface > .scene-viewport { padding-inline: 6px; }
   .workspace-live .table-area:not(:has(.personal-hotbar, .combat-dock, .vault-guide)) .map-play-surface > .scene-canvas-tools.board-actions { bottom: 68px; }
 }
 
 /* Multi-selection shares the zoom dock. Wrap the count after the buttons
    and leave space for the round, active portrait and turn advance. */
+.workspace-prep .table-area:has(.initiative-strip) > .map-layer-dock[data-collapsed]:has(> .map-selection-status) {
+  min-width: min-content;
+  max-width: max(154px, calc(100% - var(--turn-space, 336px)));
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
 @media (max-width: 900px) {
   .table-area > .map-layer-dock[data-collapsed]:has(> .map-selection-status) {
     max-width: calc(100% - 172px);

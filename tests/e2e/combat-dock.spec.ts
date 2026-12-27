@@ -429,6 +429,8 @@ test("zoom and group selection keep the current turn and minimized banner usable
     await gm.locator(".map-zoom-control[data-zoomed] .map-zoom-reset").tap({ trial: true });
     await gm.setViewportSize({ width: 480, height: 320 });
     await gm.locator(".toolbar").getByRole("button", { name: "Ruler", exact: true }).tap({ trial: true });
+    await gm.setViewportSize({ width: 820, height: 1180 });
+    await gm.locator(".toolbar").getByRole("button", { name: "Select", exact: true }).tap({ trial: true });
     await gm.locator(".map-zoom-control[data-zoomed] .map-zoom-reset").tap();
     await expect(gm.locator(".map-zoom-control")).not.toHaveAttribute("data-zoomed", "true");
   } finally {
