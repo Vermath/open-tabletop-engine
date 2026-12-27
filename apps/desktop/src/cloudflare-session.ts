@@ -69,9 +69,9 @@ export class CloudflareSession {
       const child = this.child = this.launch(executable, origin.url);
       await new Promise<void>(resolve => {
         this.finish = resolve;
-        this.deadline = setTimeout(() => this.fail(startupFailure), 45_000);
+        this.deadline = setTimeout(() => this.fail(this.connectionProblem()), 45_000);
         child.once("error", () => this.fail("Could not run cloudflared. Check installation and execution permissions."));
-        child.once("exit", () => this.fail(this.value.state === "starting" ? startupFailure : interrupted));
+        child.once("exit", () => this.fail(this.value.state === "starting" ? this.connectionProblem() : interrupted));
         for (const input of [child.stdout, child.stderr]) {
           const lines = createInterface({ input });
           lines.on("error", () => this.fail(startupFailure));
@@ -81,6 +81,14 @@ export class CloudflareSession {
     } catch {
       this.fail("Cloudflare setup failed. Check cloudflared and retry, or use the relay.");
     }
+  }
+
+  // Distinguish acquiring a hostname over HTTPS from connecting to the edge.
+  // Connector output can include sensitive details and must stay local.
+  private connectionProblem() {
+    return this.remote
+      ? "Cloudflare assigned a link but the tunnel didn’t connect. Check outbound access on port 7844 or use the relay."
+      : "Cloudflare couldn’t create a link. Check HTTPS access to api.trycloudflare.com or use the relay.";
   }
 
   private readStartup(line: string) {

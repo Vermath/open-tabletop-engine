@@ -112,15 +112,30 @@ describe("Quick Tunnel lifecycle", () => {
     expect(process.kill).toHaveBeenLastCalledWith("SIGKILL");
   });
 
-  it("times out and never passes through process output", async () => {
+  it("reports a provisioning failure without exposing connector output", async () => {
+    const { session, process, launch } = connector();
+    const pending = session.start();
+    await vi.waitFor(() => expect(launch).toHaveBeenCalledOnce());
+    process.stderr.write("failed to request quick Tunnel: dial tcp 192.0.2.9:443: connect: connection refused\n");
+    process.emit("exit", 1);
+    await pending;
+    expect(session.status().state).toBe("error");
+    expect(session.status().lastError).toContain("api.trycloudflare.com");
+    expect(session.status().lastError).not.toContain("192.0.2.9");
+  });
+
+  it("explains an edge timeout without revealing the unpublished URL or process output", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const { session, process, launch } = connector();
     const pending = session.start();
     await vi.waitFor(() => expect(launch).toHaveBeenCalledOnce());
-    process.stderr.write("Private diagnostics involving an invitation token\n");
+    process.stderr.write("INF | https://hidden-link.trycloudflare.com |\nPrivate diagnostics involving an invitation token\n");
     await vi.advanceTimersByTimeAsync(45_100);
     await pending;
     expect(session.status().state).toBe("error");
+    expect(session.status().lastError).toContain("7844");
+    expect(session.status().lastError).not.toContain("hidden-link");
+    expect(session.status().publicUrl).toBeUndefined();
     expect(session.status().lastError).not.toContain("Private");
     expect(process.kill).toHaveBeenCalledOnce();
   });
