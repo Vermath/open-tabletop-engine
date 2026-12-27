@@ -34,6 +34,19 @@ export async function palette(page: Page, name = "Drawing") {
   return panel;
 }
 
+/** Start at the centre and let Chromium pick the touch target, including any nearby handles. */
+export async function dragByTouch(page: Page, box: Pick<DOMRect, "x" | "y" | "width" | "height">, dx: number, dy = 0) {
+  const session = await page.context().newCDPSession(page);
+  const point = (t: number) => [{ x: box.x + box.width / 2 + dx * t, y: box.y + box.height / 2 + dy * t }];
+  try {
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: point(0) });
+    for (const t of [.25, .5, .75, 1]) await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: point(t) });
+    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  } finally {
+    await session.detach();
+  }
+}
+
 export async function spread(page: Page, x: number, y: number) {
   const session = await page.context().newCDPSession(page);
   const pair = (delta: number) => [{ id: 1, x: x - delta, y }, { id: 2, x: x + 60 + delta, y }];

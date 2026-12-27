@@ -3,6 +3,7 @@ import { expect, type Page } from "@playwright/test";
 import type { Scene, Token, TokenMoveBatchResult } from "../../packages/core/src/types.js";
 import { openTable, placeSceneToken, test } from "./active-scene-fixture.js";
 import { observeInterfaceAudio } from "./interface-audio.js";
+import { dragByTouch } from "./map-drawing.js";
 import { tableApi, tableSeat } from "./table-seats.js";
 
 /** Remember each mark even if the animation ends between checks. */
@@ -104,13 +105,7 @@ test.describe("touch movement sounds", () => {
     if (browserName === "chromium") {
       // A drag emits no click. Its release must unlock audio before the server responds.
       const box = (await piece.boundingBox())!;
-      const point = (offset: number) => [{ x: box.x + box.width * (.5 + offset), y: box.y + box.height / 2 }];
-      const session = await page.context().newCDPSession(page);
-      try {
-        await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: point(0) });
-        for (const offset of [.5, 1, 1.5, 2]) await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: point(offset) });
-        await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-      } finally { await session.detach(); }
+      await dragByTouch(page, box, box.width * 2);
     } else {
       // WebKit and Firefox expose native taps through Playwright.
       await button("Find token").tap();
