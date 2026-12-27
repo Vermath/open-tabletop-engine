@@ -5,7 +5,7 @@ import { formatNumber, numericValue, recordValue, titleCaseLabel } from "./sheet
 import { resourceSpendSummary } from "./action-receipt.js";
 import { monsterDamageReview } from "./monster-damage.js";
 import { damageChangeValue, damageImpact } from "./typed-damage-receipt.js";
-import { concentrationCheck } from "./typed-damage-plan.js";
+import { concentrationCheck } from "./typed-damage-concentration.js";
 import type { TemplateHit } from "./templates/damage.js";
 import { savageAttackerReceipt, weaponStrikeReceipt } from "./weapon-strike.js";
 import type { ActorActionResourceInput } from "./actor-action-resources.js";

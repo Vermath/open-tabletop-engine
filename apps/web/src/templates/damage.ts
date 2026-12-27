@@ -3,7 +3,8 @@ import type { Snapshot } from "../api.js";
 import type { PreparedTypedDamageResponse } from "../actor-action-review.js";
 import type { EndConcentration } from "../concentration-review.js";
 import type { useConsequenceReview } from "../consequence-review.js";
-import { concentrationCheck, reviewConcentration, type DamagePlan } from "../typed-damage-plan.js";
+import { concentrationCheck, reviewConcentration } from "../typed-damage-concentration.js";
+import type { DamagePlan } from "../typed-damage-plan.js";
 
 export interface TemplateSave {
   damage: number;
