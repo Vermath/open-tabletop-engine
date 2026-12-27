@@ -59,12 +59,14 @@ export function AiStudioCreate(props: AiStudioCreateProps) {
     const stage = root.closest<HTMLElement>(".ai-studio-stage");
     const reveal = () => {
       if (stage && window.visualViewport) {
-        const area = stage.getBoundingClientRect();
         const { height, offsetTop } = window.visualViewport;
-        const keyboard = Math.max(0, area.bottom - offsetTop - height);
+        const keyboard = Math.max(0, stage.getBoundingClientRect().bottom - offsetTop - height);
+        // Measure the space left for the field after compacting the scene header.
+        if (keyboard > 1) stage.dataset.keyboard = height < 320 ? "compact" : "";
+        else delete stage.dataset.keyboard;
+        const area = stage.getBoundingClientRect();
         stage.style.setProperty("--studio-keyboard", `${keyboard}px`);
         stage.style.setProperty("--studio-visible", `${area.bottom - keyboard - Math.max(area.top, offsetTop)}px`);
-        stage.toggleAttribute("data-keyboard", keyboard > 1);
       }
       const active = root.querySelector(":focus");
       if (active) revealFocusedField(active);
@@ -72,12 +74,16 @@ export function AiStudioCreate(props: AiStudioCreateProps) {
     reveal();
     const observer = new ResizeObserver(reveal);
     if (stage) observer.observe(stage);
+    const bar = stage?.querySelector(".ai-studio-bar");
+    if (bar) observer.observe(bar);
     const submit = root.querySelector(".ai-submit");
     if (submit) observer.observe(submit);
     window.visualViewport?.addEventListener("resize", reveal);
+    window.visualViewport?.addEventListener("scroll", reveal);
     return () => {
       observer.disconnect();
       window.visualViewport?.removeEventListener("resize", reveal);
+      window.visualViewport?.removeEventListener("scroll", reveal);
       stage?.style.removeProperty("--studio-keyboard");
       stage?.style.removeProperty("--studio-visible");
       stage?.removeAttribute("data-keyboard");

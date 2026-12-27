@@ -56,19 +56,54 @@
     justify-content: center;
   }
   .live-table-actions .party-roll-label { position: absolute; height: 1px; width: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .live-table-actions .table-tools-control .table-tools-launcher { max-width: 82px; }
 }
+/* Size whole scene cards against the space left by the title and tools.
+   Leave the copy link, the 5px gaps and a 2px inset for fractional scroll
+   and viewport rounding in WebKit. */
+.rail-live + .workspace .topbar .scene-tabs {
+  container: scene-strip / inline-size;
+  --scene-link: 30px;
+  scroll-snap-type: x proximity;
+}
+@media (any-pointer: coarse) {
+  .rail-live + .workspace .topbar .scene-tabs { --scene-link: 44px; }
+}
+.rail-live + .workspace .topbar .scene-tabs > .workspace-link:last-child { margin-inline-end: 2px; }
+@container scene-strip (width < 440px) {
+  .scene-tab-wrap {
+    flex-basis: calc((100% - var(--scene-link) - 12px) / 2);
+    scroll-snap-align: start;
+    container: scene-card / inline-size;
+  }
+  .topbar .scene-tab { max-width: none; }
+}
+/* Two 132px cards plus a touch link and their gaps need 320px. Show
+   one complete card below that, keeping its thumbnail for orientation. */
+@container scene-strip (width < 320px) {
+  .scene-tab-wrap { flex-basis: max(46px, 100% - var(--scene-link) - 7px); }
+}
+@container scene-card (width < 132px) {
+  .topbar .scene-tab { grid-template-columns: 18px minmax(0, 1fr); column-gap: 4px; padding-inline: 4px; }
+  .topbar .scene-tab-thumb { width: 18px; }
+}
+/* A single letter beside the thumbnail isn't useful. Keep the complete
+   name in the accessibility tree and the table details disclosure. */
+@container scene-card (width < 68px) {
+  .topbar .scene-tab { grid-template-columns: 1fr; place-items: center; }
+  .topbar .scene-tab .scene-tab-thumb { width: 24px; grid-row: 1; }
+  .topbar .scene-tab > :not(.scene-tab-thumb) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
 /* A landscape phone shares the bottom edge between map tools and hotbar
    slots. Keep Layers on the zoom row even with multiple scene folders. */
 @media (min-width: 568px) and (max-width: 900px) and (max-height: 520px) {
-  /* Leave 30px for the copy link, a 5px gap and 1px at the far edge for scroll rounding. */
-  .rail-live + .workspace .topbar .scene-tab-wrap { max-width: 100%; }
-  .rail-live + .workspace .topbar .scene-tab-wrap:has(+ .workspace-link) { min-width: calc(100% - 36px); }
-  /* The last snap also needs scrollable space beyond the link when the
-     browser rounds its maximum scroll offset down. */
-  .rail-live + .workspace .topbar .scene-tabs > .workspace-link:last-child { margin-inline-end: 1px; }
   .rail-live + .workspace .topbar .scene-tab { min-height: 44px; }
-  .rail-live + .workspace .topbar .scene-tab.active { max-width: none; }
   .table-area:has(.personal-hotbar) > .map-layer-dock[data-collapsed="true"] {
     display: flex;
     align-items: center;
@@ -207,6 +242,7 @@
 .chat-splitter:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .chat-layout-controls { display: flex; gap: 4px; margin-left: auto; }
 .chat-layout-controls button { min-height: 28px; padding: 3px 7px; }
+.chat-rail { container: chat-column / inline-size; }
 .chat-rail[data-compact] { grid-template-rows: auto minmax(0, 1fr) auto; }
 .chat-rail[data-compact] > .chat-dice-box,
 .chat-rail[data-compact] .chat-command-reference { display: none; }
@@ -252,6 +288,28 @@
   transform: rotate(-45deg);
 }
 .chat-rail .rollable-tables[open] > summary::before { transform: rotate(45deg); }
+/* Allow for the touch field font floor even at compact text sizes. */
+@container chat-column (width < max(378px, 27em)) {
+  .chat-rail .chat-dice-box {
+    grid-template-areas: "formula visibility roll" "saved saved save";
+    grid-template-columns: minmax(0, 1fr) max-content 44px;
+    align-items: center;
+  }
+  .chat-rail .chat-dice-box > svg { display: none; }
+  .chat-rail .chat-dice-box select.dice-visibility { width: auto; min-width: 0; }
+  .chat-rail .chat-dice-box select.dice-saved { min-width: 0; }
+}
+/* A short panel with the dice tray open still needs a row of messages. */
+@container chat-column (width < 32em) {
+  .chat-rail:is([data-compact], :not([data-short-rail])) .chat-collections:not(:empty, :has(.rollable-tables[open])) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 4px;
+
+    & > :is(button, details) { white-space: normal; text-align: start; }
+    & > button, & > .rollable-tables > summary { width: 100%; justify-content: flex-start; }
+  }
+}
 .chat-rail .chat-collections > button svg { color: var(--accent-strong); }
 .chat-rail .chat-collections > button:hover,
 .chat-rail .chat-collections > .rollable-tables > summary:hover { background: var(--accent-soft); }
@@ -269,7 +327,7 @@
 #table-chat-dock { min-height: 0; min-width: 0; }
 #table-chat-dock .chat-presence-summary { padding-block: 3px; }
 #table-chat-dock .chat-composer-dock { padding: 6px 10px; }
-#table-chat-dock .chat-composer-dock textarea { min-height: 36px; height: 38px; }
+#table-chat-dock .chat-composer-dock textarea { min-height: 36px; height: 38px; padding-block: 4px; }
 #table-chat-dock .chat-rail-stream { padding-block: 3px; }
 
 .grid-type-guide { display: flex; align-items: center; gap: 10px; color: var(--muted); }
@@ -284,7 +342,26 @@
 
 /* Keep at least one message readable at the shorter landscape sizes. */
 .chat-rail[data-short-rail] > .chat-rail-stream { padding: 4px 8px; }
+/* An expanded dice tray can leave just one row even in a tall inspector.
+   Size the empty prompt against the space that remains for messages. */
+.chat-rail > .chat-rail-stream:has(> .table-empty-state) {
+  container: chat-stream / size;
+  padding-block: 4px;
+}
+@container chat-stream (height < 144px) {
+  .chat-rail-stream .table-empty-state {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 3px 6px;
+    font-size: var(--type-small);
+  }
+  .chat-rail-stream .table-empty-icon { display: none; }
+  .chat-rail-stream .table-empty-state :is(p, button) { white-space: normal; line-height: 1.2; }
+  .chat-rail-stream .table-empty-state button { padding: 4px 8px; }
+}
 .chat-rail[data-short-rail] > .chat-presence-summary { padding: 3px 8px; gap: 4px; }
 .chat-rail[data-short-rail] > .chat-composer-dock { padding: 4px 8px; gap: 4px; }
-.chat-rail[data-short-rail] .chat-composer-row textarea { min-height: 40px; height: 40px; }
+.chat-rail[data-short-rail] .chat-composer-row textarea { min-height: 40px; height: 40px; padding-block: 4px; }
 .chat-rail[data-short-rail] > .chat-dice-box { margin: 3px 8px 0; max-height: 38dvh; min-height: 56px; }

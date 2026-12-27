@@ -1474,6 +1474,10 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
       if (tokenPointer.drag?.tokenId === tokenId && tokenPointer.drag.pointerId === event.pointerId) cancelTokenDrag(event.pointerId);
     },
     resizePointerDown(tokenId, handleId, event) {
+      // Touch hit testing can snap a press in the middle of a small token
+      // to a nearby handle. Let a press on the body bubble to the drag handler.
+      const corner = event.currentTarget;
+      if (event.pointerType === "touch" && corner.ownerDocument.elementFromPoint(event.clientX, event.clientY) === corner.parentElement) return;
       event.stopPropagation();
       const token = boardTokenById.get(tokenId);
       if (token) startTokenResize(token, handleId as TokenResizeHandle, event);

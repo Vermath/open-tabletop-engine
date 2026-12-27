@@ -404,7 +404,7 @@ export function WorkspaceHeading({
       <div className="session-pulse" data-connection-state={realtimeUiState} role="status" aria-live="polite" aria-atomic="true" aria-label={t("Session connection: {0}; {1}", sessionPulseStatus, onlineParticipantLabel)}>
         <span aria-hidden="true" />
         <b>{t("{0} · {1} online", sessionPulseStatus, formatNumber(onlineCount))}</b>
-        {live && realtimeUiState === "connected" && <small aria-hidden="true">{t("{0} online", formatNumber(onlineCount))}</small>}
+        {live && <small aria-hidden="true">{realtimeUiState === "connected" ? t("{0} online", formatNumber(onlineCount)) : sessionPulseStatus}</small>}
       </div>}
       {!localDemo && sceneActive !== undefined && (sceneActive ? <>
         {onViewAsPlayer ? (
@@ -417,7 +417,11 @@ export function WorkspaceHeading({
           title={t("Create a draft and leave the live scene unchanged")}>
           <Copy size={14} aria-hidden="true" /> {t("Work on a copy")}
         </button>}
-      </> : <div className="scene-visibility-badge draft" role="status"><PencilLine size={13} aria-hidden="true" /> {t("Draft preview")}</div>)}
+      </> : <div className="scene-visibility-badge draft" role="status" aria-label={t("Draft preview")}>
+        <PencilLine size={14} aria-hidden="true" />
+        <span>{t("Draft preview")}</span>
+        <small aria-hidden="true">{t("Draft")}</small>
+      </div>)}
     </div>
   );
 }

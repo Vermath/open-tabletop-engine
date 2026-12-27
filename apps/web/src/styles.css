@@ -1513,7 +1513,7 @@ a[href]:focus-visible,
   background: color-mix(in srgb, var(--surface-1) 68%, transparent);
 }
 
-.combat-empty-state > div {
+.combat-empty-state > div:first-child {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: start;
@@ -1536,8 +1536,14 @@ a[href]:focus-visible,
   line-height: 1.35;
 }
 
-.combat-empty-state .primary-button {
-  min-height: 40px;
+.combat-empty-state > .button-row {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9em), 1fr));
+}
+
+.combat-empty-state .button-row button {
+  min-height: 44px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .actor-sidebar-summary {
@@ -8034,7 +8040,11 @@ a:focus-visible {
 .dice-tray {
   display: grid;
   grid-column: 1 / -1;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
+  /* Seven per row when they fit. Leave room for four glyphs such as d100
+     plus the chip's padding and border when the reader enlarges the type. */
+  font-family: var(--font-mono);
+  font-size: var(--type-small);
+  grid-template-columns: repeat(auto-fit, minmax(max((100% - 24px) / 7, 4ch + 6px), 1fr));
   gap: 4px;
   margin-top: 2px;
 }
@@ -9045,10 +9055,8 @@ a:focus-visible {
 
 .first-session-setup li small {
   color: var(--muted);
-}
-
-.first-session-setup li.complete button {
-  opacity: 0.78;
+  font-size: var(--type-small);
+  line-height: 1.4;
 }
 
 @media (max-width: 620px) {
@@ -12203,15 +12211,20 @@ a:focus-visible {
 
 @media (max-width: 900px) {
   .claim-at-table {
+    /* The 44px finder sits inside both the map padding and the board-action inset. */
+    --finder-clearance: calc(2 * var(--space-3) + 44px + var(--space-2));
     --claim-start: 8px;
     inset-block-start: 68px;
     max-height: min(28vh, max(60px, 100% - 136px));
   }
   .claim-at-table button { min-height: 44px; }
-  /* Leave Find token on the left and let expanded Layers use the same space. */
   .claim-at-table:has([aria-expanded="false"]) {
-    inset-inline: auto 8px;
-    max-width: calc(100% - 72px);
+    inset-inline: auto var(--space-2);
+    max-width: calc(100% - var(--finder-clearance) - var(--space-2));
+  }
+  /* On short screens the expanded choices also share a row with the finder. */
+  @media (max-height: 520px) {
+    .claim-at-table { --claim-start: var(--finder-clearance); }
   }
 }
 
@@ -14207,6 +14220,7 @@ a:focus-visible {
 body {
   font-family: var(--font-sans);
   font-size: var(--type-control);
+  font-weight: 470;
   line-height: 1.4;
 }
 
@@ -14318,7 +14332,9 @@ textarea:focus-visible, summary:focus-visible, a:focus-visible,
 .workspace-view-actions .ghost-button { min-height: 34px; padding-inline: 10px; white-space: nowrap; }
 .inspector-unread-badge { display: inline-flex; align-items: center; min-height: 21px; padding: 2px 7px; border: 1px solid var(--accent-border); border-radius: 999px; background: var(--accent-soft); color: var(--accent-strong); font-size: var(--type-small); font-weight: 650; }
 .workspace .topbar .scene-tabs { grid-area: scenes; gap: 5px; padding: 0; }
-.scene-tab { min-width: 0; min-height: 34px; max-width: 190px; grid-template-columns: 23px minmax(0, auto); gap: 6px; padding: 3px 9px 3px 4px; font-size: var(--type-small); border-color: transparent; background: transparent; }
+.scene-tab { min-width: 0; min-height: 34px; max-width: 190px; grid-template-columns: 23px minmax(0, 1fr); gap: 1px 7px; padding: 3px 9px 3px 4px; font-size: var(--type-small); line-height: 1.25; text-align: start; border-color: transparent; background: transparent; }
+.scene-tab:has(small) .scene-tab-thumb { grid-row: 1 / span 2; }
+.scene-tab small { font-size: var(--type-label); }
 .scene-tab-thumb { width: 23px; border-color: var(--line); background: var(--surface-0); }
 .scene-tab.active { box-shadow: none; background: var(--accent-soft); border-color: var(--accent-border); }
 .scene-tab-wrap { padding: 0; }
@@ -14405,7 +14421,7 @@ textarea:focus-visible, summary:focus-visible, a:focus-visible,
 .campaign-settings .danger-zone { margin-top: 12px; padding-top: 16px; }
 .manage-campaign-grid > .campaign-duplicate-card { grid-column: 1; grid-row: 4; }
 .manage-campaign-grid:has(> .first-session-setup) > .campaign-rules-profile { grid-column: 2; grid-row: 2 / span 4; }
-.campaign-settings > .ghost-button.wide { justify-self: start; width: auto; padding-inline: 16px; }
+.campaign-settings > .ghost-button.wide { justify-self: start; width: auto; min-width: 0; max-width: 100%; padding-inline: 16px; white-space: normal; overflow-wrap: anywhere; }
 .campaign-duplicate-card > summary > svg { vertical-align: -2px; margin-inline: 2px 6px; }
 .campaign-delete > summary { width: max-content; padding: 6px 0; color: var(--muted); font-size: var(--type-control); cursor: pointer; }
 .campaign-delete[open] > summary { color: var(--paper); }

@@ -1,4 +1,4 @@
-import { expectEmberTable, prepareTableSeat, tableSeat } from "./table-seats.js";
+import { expectEmberTable, prepareTableSeat, tableSeat, temporaryCampaign } from "./table-seats.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 import { randomUUID } from "node:crypto";
 import { expect, test, type Locator, type Page } from "@playwright/test";
@@ -261,6 +261,141 @@ test("long connection errors wrap on a phone and can be retried", async ({ page 
   await page.unroute("**/api/v1/health");
   await retry.click();
   await expect(page.getByRole("heading", { name: "Sign In" })).toBeVisible();
+});
+
+test.describe("compact table labels", () => {
+  test.use({ hasTouch: true, viewport: { width: 879, height: 552 } });
+
+  test("a draft with a long title and a catch-up bookmark keeps its status and tools readable", async ({ page }) => {
+    test.slow();
+    const campaign = await temporaryCampaign(page, "The Silver Queen " + randomUUID().slice(0, 8), "dnd-5e-srd");
+    const title = "Flooded Crypt of the Silver Queen";
+    let disconnect!: () => Promise<void>;
+    let offline = false;
+    try {
+      await page.routeWebSocket(/\/api\/v1\/realtime\?/, socket => {
+        if (offline) return socket.close({ code: 4000 });
+        socket.connectToServer();
+        disconnect = () => {
+          offline = true;
+          return socket.close({ code: 4000 });
+        };
+      });
+      const current = await page.request.get(campaign.url);
+      await expect(current).toBeOK();
+      const created = await page.request.post(campaign.url + "/scenes", {
+        headers: { "idempotency-key": randomUUID() },
+        data: { name: title, folder: "ai/encounters", active: false, width: 900, height: 600, gridSize: 50,
+          expectedUpdatedAt: (await current.json()).updatedAt },
+      });
+      await expect(created).toBeOK();
+      await page.goto(campaign.live + "/" + (await created.json()).id);
+      const tools = page.getByRole("button", { name: "Table tools", exact: true });
+      await tools.tap();
+      const dialog = page.getByRole("dialog", { name: "Table tools" });
+      const review = dialog.getByRole("region", { name: "Catch up" });
+      if (!await review.isVisible()) await dialog.getByRole("button", { name: "Catch up", exact: true }).tap();
+      await review.getByRole("button", { name: "Step away" }).tap();
+      await expect(review).toContainText("Bookmark set");
+      await page.keyboard.press("Escape");
+
+      const heading = page.locator(".workspace-heading");
+      const draft = heading.locator(".scene-visibility-badge.draft");
+      const pulse = heading.locator(".session-pulse");
+      await expect(pulse).toHaveAttribute("data-connection-state", "connected");
+      await expect(draft.getByText("Draft preview", { exact: true })).toBeVisible();
+      await expect(tools.getByText("Catch up")).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      for (const size of ["system", "largest"]) {
+        await page.evaluate(value => { document.documentElement.dataset.textSize = value; }, size);
+        for (const [width, height] of [[879, 552], [390, 844], [320, 568], [568, 320], [1024, 768], [1280, 800]] as const) {
+          await page.setViewportSize({ width, height });
+          await afterLayout(page);
+          const show = page.getByRole("button", { name: "Show scene", exact: true });
+          if (await show.isVisible()) await show.tap();
+          await expect(draft).toBeInViewport({ ratio: 1 });
+          await expect(tools).toBeInViewport({ ratio: 1 });
+          await expectUnclippedLabels(draft.or(tools).or(pulse));
+          const overlap = await page.locator(".topbar").evaluate(bar => {
+            const boxes = Array.from(bar.querySelectorAll(".scene-visibility-badge, .session-pulse, .scene-tab.active, .table-tools-launcher"),
+              element => element.getBoundingClientRect());
+            return boxes.some((a, index) => boxes.slice(index + 1).some(b =>
+              Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 &&
+              Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1));
+          });
+          expect(overlap, `Table labels at ${width} × ${height} with ${size} text`).toBe(false);
+          await expect(draft).toHaveAccessibleName("Draft preview");
+          const selected = page.locator(".scene-tabs .scene-tab.active");
+          await expect(selected).toBeInViewport({ ratio: 1 });
+          await expect(selected.locator(".scene-tab-thumb")).toBeInViewport({ ratio: 1 });
+          await expect(page.locator(".scene-tabs .workspace-link")).toBeInViewport({ ratio: 1 });
+        }
+      }
+      await page.setViewportSize({ width: 390, height: 844 });
+      await heading.getByRole("button", { name: "Table details for " + title }).tap();
+      const details = heading.locator(".table-heading-details");
+      await expect(details.getByText(title, { exact: true })).toBeVisible();
+      await expect(details.getByText("Draft preview", { exact: true })).toBeVisible();
+      await page.keyboard.press("Escape");
+
+      await disconnect();
+      await expect(pulse).toHaveAttribute("data-connection-state", "reconnecting");
+      for (const [width, height] of [[390, 844], [568, 320]] as const) {
+        await page.setViewportSize({ width, height });
+        await afterLayout(page);
+        await expect(pulse.getByText("Reconnecting", { exact: true })).toBeVisible();
+        await expectUnclippedLabels(draft.or(pulse));
+        expect(await pulse.evaluate(node => node.clientHeight / parseFloat(getComputedStyle(node).lineHeight))).toBeLessThan(1.1);
+      }
+    } finally {
+      await campaign.remove();
+    }
+  });
+
+  test("empty chat keeps the full prompt and its action above the composer with dice open", async ({ page }) => {
+    const campaign = await temporaryCampaign(page, "Empty chat " + randomUUID().slice(0, 8), "dnd-5e-srd");
+    try {
+      await page.goto(campaign.live);
+      await selectInspectorPanel(page, "Chat");
+      await page.setViewportSize({ width: 375, height: 667 });
+      await afterLayout(page);
+      const inspector = page.getByRole("button", { name: "Show inspector", exact: true });
+      if (await inspector.isVisible()) await inspector.tap();
+      const showDice = page.getByRole("button", { name: "Show dice", exact: true });
+      if (await showDice.isVisible()) await showDice.tap();
+      await expect(page.getByRole("form", { name: "Dice roller" })).toBeVisible();
+      const stream = page.getByRole("region", { name: "Chat messages" });
+      const write = stream.getByRole("button", { name: "Write a message" });
+      for (const size of ["system", "largest"]) {
+        await page.evaluate(value => { document.documentElement.dataset.textSize = value; }, size);
+        await afterLayout(page);
+        await expect(stream.getByText("No messages yet.")).toBeInViewport({ ratio: 0.99 });
+        await expect(write).toBeInViewport({ ratio: 0.99 });
+        await expectUnclippedLabels(write);
+      }
+      await write.tap();
+      await expect(page.getByRole("textbox", { name: "Chat message" })).toBeFocused();
+    } finally {
+      await campaign.remove();
+    }
+  });
+
+  test("Manage section statuses stay inside their buttons in landscape", async ({ page }) => {
+    await tableSeat(page, "gm");
+    await page.getByRole("button", { name: "Manage", exact: true }).tap();
+    const buttons = page.locator(".manage-category-button");
+    await expect(buttons.first()).toBeVisible();
+    await page.evaluate(async () => {
+      document.documentElement.dataset.textSize = "largest";
+      await document.fonts.ready;
+    });
+    for (const [width, height] of [[568, 320], [844, 390], [915, 412]] as const) {
+      await page.setViewportSize({ width, height });
+      await afterLayout(page);
+      await expectUnclippedLabels(buttons);
+      expect(await page.locator(".manage-category-content").evaluate(node => node.clientHeight)).toBeGreaterThan(height / 2);
+    }
+  });
 });
 
 test.describe("320px touch navigation", () => {
@@ -689,6 +824,9 @@ test.describe("tablet chat", () => {
       if (await show.isVisible()) await show.click();
       const tray = page.getByRole("form", { name: locale === "es" ? "Tirador de dados" : "Dice roller" });
       await expect(tray).toBeVisible();
+      const fields = tray.locator(".dice-formula, select").or(page.locator(".chat-composer-dock textarea"));
+      await expect(fields).toHaveCount(4);
+      expect(await fields.evaluateAll(nodes => Math.min(...nodes.map(node => parseFloat(getComputedStyle(node).fontSize))))).toBeGreaterThanOrEqual(16);
       const stream = page.getByRole("region", { name: locale === "es" ? "Mensajes del chat" : "Chat messages" });
       for (const size of ["system", "largest"]) {
         await page.evaluate(value => { document.documentElement.dataset.textSize = value; }, size);
@@ -697,11 +835,31 @@ test.describe("tablet chat", () => {
           await afterLayout(page);
           await expect.poll(() => tray.evaluate(node => node.scrollWidth - node.clientWidth),
             { message: "Dice tray at " + width + " with " + size + " text" }).toBeLessThanOrEqual(1);
+          await expectUnclippedLabels(tray.locator(".dice-chip"));
           await expect.poll(() => stream.evaluate(node => node.clientHeight)).toBeGreaterThanOrEqual(72);
         }
       }
       const save = tray.getByRole("button", { name: locale === "es" ? "Guardar la fórmula" : "Save dice formula" });
       await expect(save).toBeInViewport({ ratio: 1 });
+
+      await page.evaluate(() => { document.documentElement.dataset.textSize = "compact"; });
+      await page.setViewportSize({ width: 360, height: 640 });
+      await afterLayout(page);
+      const inspector = page.getByRole("button", { name: locale === "es" ? "Mostrar el inspector" : "Show inspector", exact: true });
+      if (await inspector.isVisible()) await inspector.tap();
+      if (await show.isVisible()) await show.tap();
+      const saved = tray.locator("select.dice-saved");
+      await expect(saved).toBeVisible();
+      // Native selects silently clip the selected option without increasing scrollWidth.
+      expect(await saved.evaluate(select => {
+        const natural = select.cloneNode(true) as HTMLSelectElement;
+        natural.length = 1;
+        natural.style.cssText = "position:absolute; visibility:hidden; width:max-content; min-width:0; max-width:none";
+        select.after(natural);
+        const shortage = natural.getBoundingClientRect().width - select.getBoundingClientRect().width;
+        natural.remove();
+        return shortage;
+      })).toBeLessThanOrEqual(1);
     });
   }
 });

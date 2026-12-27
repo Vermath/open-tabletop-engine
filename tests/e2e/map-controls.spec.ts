@@ -1,6 +1,7 @@
-import { expectEmberTable, tableSeat } from "./table-seats.js";
-import type { Locator, Page } from "@playwright/test";
-import { expect, test } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
+import { placeSceneToken, test } from "./active-scene-fixture.js";
+import { dragByTouch } from "./map-drawing.js";
+import { expectEmberTable, tableSeat, waitForTokenGlide } from "./table-seats.js";
 
 async function openDemoTable(page: Page): Promise<Locator> {
   if (process.env.OTTE_TEST_BUILT_WEB === "true") {
@@ -253,6 +254,38 @@ test("toolbar zoom-out preserves the view centre near both scroll limits", async
     const expectedY = Math.max(0, Math.min(element.scrollHeight - element.clientHeight, board.offsetTop + centre.v * board.offsetHeight - element.clientHeight / 2));
     return Math.max(Math.abs(element.scrollLeft - expectedX), Math.abs(element.scrollTop - expectedY));
   }, before)).toBeLessThanOrEqual(2);
+});
+
+test.describe("touch token gestures", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 879, height: 552 } });
+
+  test("a selected token moves from its centre and still resizes from a corner", async ({ page, activeTestScene }) => {
+    const token = await placeSceneToken(page.request, activeTestScene.id, { name: "Scout", x: 250, y: 250, ownerUserIds: ["usr_demo_player"] });
+    await tableSeat(page, "gm", "/#/c/camp_demo/live/" + activeTestScene.id);
+    const piece = page.locator(`button[data-token-id="${token.id}"]`);
+    const corner = piece.locator(".token-resize-corner.handle-se");
+    await expect(piece).toBeVisible();
+    if (!await corner.isVisible()) await piece.tap();
+    await expect(corner).toBeVisible();
+    await (await piece.elementHandle())!.waitForElementState("stable");
+    const box = (await piece.boundingBox())!;
+    expect(box.width).toBeLessThan(32);
+    const [move] = await Promise.all([
+      page.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith(`/scenes/${activeTestScene.id}/tokens/move`)),
+      dragByTouch(page, box, 2 * box.width),
+    ]);
+    expect(move.ok()).toBe(true);
+    expect((await move.json()).tokens).toMatchObject([{ id: token.id, x: token.x + 100, y: token.y, width: token.width, height: token.height }]);
+
+    await expect.poll(async () => (await piece.boundingBox())!.x).toBeGreaterThan(box.x + box.width);
+    await waitForTokenGlide(piece);
+    const [resize] = await Promise.all([
+      page.waitForResponse(r => r.request().method() === "PATCH" && r.url().endsWith("/tokens/" + token.id)),
+      dragByTouch(page, (await corner.boundingBox())!, 36, 36),
+    ]);
+    expect(resize.ok()).toBe(true);
+    expect((await resize.json()).width).toBeGreaterThan(token.width);
+  });
 });
 
 test.describe("touch map gestures", () => {

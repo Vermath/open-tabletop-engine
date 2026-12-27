@@ -38,14 +38,14 @@ export async function loadEffects(signal: AbortSignal): Promise<AudioBuffer | un
 }
 
 /** Play one segment of the decoded buffer. Changing pitch also changes the time it rings out. */
-export function playRecording(audio: AudioContext, buffer: AudioBuffer, row: RecordedLayer, start: number, volume: number) {
+export function playRecording(audio: AudioContext, buffer: AudioBuffer, row: RecordedLayer, start: number, volume: number, output: AudioNode = audio.destination) {
   const [offset, duration] = effects[row.effect];
   const source = audio.createBufferSource();
   source.buffer = buffer;
   source.playbackRate.value = row.rate;
   const gain = audio.createGain();
   gain.gain.value = volume * .65 * row.level;
-  source.connect(gain).connect(audio.destination);
+  source.connect(gain).connect(output);
   source.onended = () => { source.disconnect(); gain.disconnect(); };
   source.start(start + row.at, offset, duration);
 }

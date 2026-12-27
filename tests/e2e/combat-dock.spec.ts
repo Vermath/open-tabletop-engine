@@ -625,13 +625,15 @@ test("the second portrait, Spanish turn controls and Fit stay usable as a split 
       await expect.poll(() => gm.locator(".combat-dock-who").evaluate(row => {
         const board = document.querySelector(".scene-board")!.getBoundingClientRect();
         const buttons = [...row.querySelectorAll(".action-bar-actor, .combat-dock-walk, .combat-dock-targets > button, .combat-dock-end")];
-        return board.height >= 48 && buttons.length === 4 && buttons.every(button => {
+        const blocked = buttons.flatMap(button => {
           const box = button.getBoundingClientRect();
           const y = box.top + box.height / 2;
-          return box.width >= 44 && box.height >= 44 && [box.left + 4, box.right - 4]
-            .every(x => button.contains(document.elementFromPoint(x, y)));
+          const edges = [box.left + 4, box.right - 4].map(x => document.elementFromPoint(x, y));
+          if (box.width >= 44 && box.height >= 44 && edges.every(hit => button.contains(hit))) return [];
+          return [{ control: button.className, box: box.toJSON(), edges: edges.map(hit => hit?.getAttribute("class")) }];
         });
-      }), { message: "Spanish turn at " + width }).toBe(true);
+        return { shortBoard: board.height < 48 ? board.height : null, controls: buttons.length, blocked };
+      }), { message: "Spanish turn at " + width }).toEqual({ shortBoard: null, controls: 4, blocked: [] });
       await expect(gm.locator(".combat-dock-targets > button")).toBeInViewport({ ratio: 1 });
       await button("Terminar turno").click({ trial: true });
     }
@@ -675,8 +677,8 @@ test("a minimized banner leaves the turn order and focus controls reachable afte
     await selectInspectorPanel(gm, "Chat");
     await expect.poll(() => gm.locator(".scene-board").evaluate(board => board.getBoundingClientRect().height)).toBeGreaterThan(60);
     await dock(gm).getByRole("button", { name: "End turn", exact: true }).tap({ trial: true });
-    await expect(gm.getByRole("textbox", { name: "Chat message" })).toBeInViewport();
-    await expect(gm.getByRole("region", { name: "Chat messages" })).toBeInViewport();
+    await expect(gm.getByRole("textbox", { name: "Chat message" })).toBeInViewport({ ratio: 0.99 });
+    await expect(gm.getByRole("region", { name: "Chat messages" })).toBeInViewport({ ratio: 0.99 });
   } finally {
     await table.end();
   }

@@ -176,7 +176,7 @@ export function TableToolsPanel({ tools, currentUserId, members, canManage, rule
       data-timer={status.tab === "timer" && seconds > 0 || undefined}
       onClick={() => { if (status.text) setTab(status.tab); setShowReview(suggestReview); setOpen(true); }}>
       <StatusIcon size={17} aria-hidden="true" />
-      {suggestReview ? <span>Catch up</span> : status.text && <span>{status.text}</span>}
+      {suggestReview ? <span className="catch-up-label">Catch up</span> : status.text && <span>{status.text}</span>}
     </button>
     <span className="sr-only" id={id + "-status"} role={paused ? "alert" : "status"}>{description}</span>
     {!open && ruleAlert && createPortal(ruleAlert, document.body)}

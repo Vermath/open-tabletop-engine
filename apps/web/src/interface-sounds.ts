@@ -2,11 +2,17 @@ import type { Actor, Combat, Combatant, Scene, Token, UserPreferences } from "@o
 import { loadEffects, playRecording, recording, type SoundLayer, type SynthLayer } from "./effect-samples.js";
 export type { SoundLayer } from "./effect-samples.js";
 import { actorHealth } from "./actor-rails.js";
+import type { ListeningPreferences } from "./audio-cues.js";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 export const defaultInterfaceSounds = { enabled: true, volume: 0.24 };
 export type InterfaceCue = "dice" | "turn" | "ping" | "critical" | "fumble" | "hurt" | "healed";
 export type InterfaceSoundSave = { isCurrent(): boolean; onSaved(): void };
+
+type Device = Pick<ListeningPreferences, "muted" | "masterVolume"> & { files?: boolean };
+function audible(settings: NonNullable<UserPreferences["interfaceSounds"]>, device: Device) {
+  return settings.enabled && settings.volume > 0 && !device.muted && device.masterVolume > 0;
+}
 
 export function interfaceTurnKey(combat?: Pick<Combat, "id" | "round">, combatant?: Pick<Combatant, "id">) {
   return combat && combatant ? JSON.stringify([combat.id, combat.round, combatant.id]) : undefined;
@@ -31,14 +37,14 @@ function noise(audio: AudioContext, seconds: number) {
   return source;
 }
 
-function synthesize(audio: AudioContext, layer: SynthLayer, start: number, volume: number) {
+function synthesize(audio: AudioContext, layer: SynthLayer, start: number, volume: number, output: AudioNode, attack = Math.min(0.02, layer.lasts / 3)) {
   const { lasts, from, to } = layer;
   const at = start + layer.at;
   const gain = audio.createGain();
   gain.gain.setValueAtTime(0.0001, at);
-  gain.gain.exponentialRampToValueAtTime(Math.max(0.0001, volume * 0.13 * layer.level), at + Math.min(0.02, lasts / 3));
+  gain.gain.exponentialRampToValueAtTime(Math.max(0.0001, volume * 0.13 * layer.level), at + attack);
   gain.gain.exponentialRampToValueAtTime(0.0001, at + lasts);
-  gain.connect(audio.destination);
+  gain.connect(output);
   let source: AudioScheduledSourceNode;
   let filter: BiquadFilterNode | undefined;
   if (layer.wave === "noise") {
@@ -52,8 +58,11 @@ function synthesize(audio: AudioContext, layer: SynthLayer, start: number, volum
   } else {
     const oscillator = audio.createOscillator();
     oscillator.type = layer.wave;
-    oscillator.frequency.setValueAtTime(from, at);
-    oscillator.frequency.exponentialRampToValueAtTime(to, at + lasts);
+    if (from === to) oscillator.frequency.value = from;
+    else {
+      oscillator.frequency.setValueAtTime(from, at);
+      oscillator.frequency.exponentialRampToValueAtTime(to, at + lasts);
+    }
     oscillator.connect(gain);
     source = oscillator;
   }
@@ -62,59 +71,80 @@ function synthesize(audio: AudioContext, layer: SynthLayer, start: number, volum
   source.stop(at + lasts);
 }
 
-export function createInterfaceSoundPlayer(createContext: () => AudioContext) {
+export function createInterfaceSoundPlayer(createContext: () => AudioContext, needsGesture = () => false) {
   let context: AudioContext | undefined;
+  let output: GainNode | undefined;
+  let primed = false;
+  function unlock(gesture = false) {
+    try {
+      const audio = context ??= createContext();
+      primed ||= gesture;
+      // A browser can leave resume() pending on pointerup until a trusted touchend.
+      if (audio.state !== "running") {
+        void audio.resume().catch(() => undefined);
+        // On return from the background the page may still report sticky activation.
+        // Don't queue remote steps on a frozen clock before the next touch.
+        if (!primed && needsGesture()) return;
+      }
+      return audio;
+    } catch {
+      // An unavailable output device must not interrupt a drag. Retry on the next gesture.
+      return undefined;
+    }
+  }
+  function connect(audio: AudioContext) {
+    if (!output) {
+      output = audio.createGain();
+      output.connect(audio.destination);
+    }
+    return output;
+  }
+  function silence() {
+    output?.disconnect();
+    output = undefined;
+  }
   return {
+    unlock: () => unlock(true), silence,
     layers(layers: readonly SoundLayer[], volume: number, buffer?: AudioBuffer) {
       if (volume <= 0 || !layers.length) return;
-      context ??= createContext();
-      const audio = context;
-      void audio.resume().catch(() => undefined);
+      const audio = unlock();
+      if (!audio) return;
+      const destination = connect(audio);
       const start = audio.currentTime + 0.01;
       for (const layer of layers) {
-        if (!("effect" in layer)) synthesize(audio, layer, start, volume);
-        else if (buffer) playRecording(audio, buffer, layer, start, volume);
-        else for (const part of layer.fallback) synthesize(audio, part, start + layer.at, volume * layer.level);
+        if (!("effect" in layer)) synthesize(audio, layer, start, volume, destination);
+        else if (buffer) playRecording(audio, buffer, layer, start, volume, destination);
+        else for (const part of layer.fallback) synthesize(audio, part, start + layer.at, volume * layer.level, destination);
       }
     },
     play(cue: InterfaceCue, volume: number, allowed: boolean, buffer?: AudioBuffer) {
       if (!allowed || volume <= 0) return;
-      context ??= createContext();
-      const audio = context;
+      const audio = unlock();
+      if (!audio) return;
+      const destination = connect(audio);
       const start = audio.currentTime + 0.015;
-      void audio.resume().catch(() => undefined);
       if (buffer && (cue === "dice" || cue === "critical" || cue === "fumble")) {
-        playRecording(audio, buffer, recording("dice", [], 0, .9, cue === "fumble" ? .85 : 1), start, volume);
-        if (cue === "critical") playRecording(audio, buffer, recording("critical", [], .18), start, volume);
+        playRecording(audio, buffer, recording("dice", [], 0, .9, cue === "fumble" ? .85 : 1), start, volume, destination);
+        if (cue === "critical") playRecording(audio, buffer, recording("critical", [], .18), start, volume, destination);
         if (cue !== "fumble") return;
       }
-      for (const [frequency, delay, duration] of cues[cue]) {
-        const oscillator = audio.createOscillator();
-        const gain = audio.createGain();
-        const at = start + delay;
-        oscillator.type = cue === "dice" || cue === "hurt" ? "triangle" : "sine";
-        oscillator.frequency.value = frequency;
-        gain.gain.setValueAtTime(0.0001, at);
-        gain.gain.exponentialRampToValueAtTime(Math.max(0.0001, volume * 0.13), at + 0.008);
-        gain.gain.exponentialRampToValueAtTime(0.0001, at + duration);
-        oscillator.connect(gain).connect(audio.destination);
-        oscillator.onended = () => { oscillator.disconnect(); gain.disconnect(); };
-        oscillator.start(at);
-        oscillator.stop(at + duration);
+      const wave = cue === "dice" || cue === "hurt" ? "triangle" : "sine";
+      for (const [frequency, at, lasts] of cues[cue]) {
+        synthesize(audio, { wave, from: frequency, to: frequency, at, lasts, level: 1 }, start, volume, destination, 0.008);
       }
     },
     close() {
+      silence();
       void context?.close().catch(() => undefined);
       context = undefined;
+      primed = false;
     },
   };
 }
 
-export function useInterfaceSounds(input: {
+export function useInterfaceSounds(input: Device & {
   preferences: UserPreferences["interfaceSounds"];
-  masterVolume: number;
-  files?: boolean;
-  muted: boolean;
+  readDevice?: () => { prefs: Device };
   scene?: Scene;
   userId: string;
   combat?: Combat;
@@ -136,41 +166,56 @@ export function useInterfaceSounds(input: {
   useEffect(() => {
     setOverride((current) => current?.userId === input.userId ? current : undefined);
   }, [input.userId]);
-  const player = useRef<ReturnType<typeof createInterfaceSoundPlayer> | undefined>(undefined);
+  const [needsGesture] = useState(() => {
+    const touch = globalThis.matchMedia?.("(any-pointer: coarse)");
+    return () => !navigator.userActivation || !!touch?.matches;
+  });
+  const [player] = useState(() => createInterfaceSoundPlayer(() => new window.AudioContext(), needsGesture));
+  const interacted = useRef(false);
   const bank = useRef<AudioBuffer | undefined>(undefined);
-  const audible = settings.enabled && settings.volume > 0 && !input.muted && input.masterVolume > 0;
-  const allowSamples = Boolean(audible && input.files && input.userId && input.scene);
-  useEffect(() => {
-    if (!allowSamples || !window.AudioContext || !navigator.userActivation) return;
+  const enabled = audible(settings, input);
+  const atTable = Boolean(input.userId && input.scene);
+  const files = enabled && input.files;
+  useLayoutEffect(() => {
+    if (!atTable || !window.AudioContext) return;
     const controller = new AbortController();
     const { signal } = controller;
     let started = false;
     function prepare() {
-      if (started || document.hidden || !navigator.userActivation.hasBeenActive) return;
+      if (started || !files || document.hidden || !(interacted.current || navigator.userActivation?.hasBeenActive)) return;
       started = true;
-      window.removeEventListener("pointerup", prepare);
-      window.removeEventListener("keydown", prepare);
-      document.removeEventListener("visibilitychange", prepare);
       void loadEffects(signal).then((buffer) => {
         if (!signal.aborted) bank.current = buffer;
       }, () => { /* Offline, blocked, or unsupported. The synthesized cue still plays on time. */ });
     }
-    prepare();
-    if (!started) {
-      window.addEventListener("pointerup", prepare, { signal });
-      window.addEventListener("keydown", prepare, { signal });
-      document.addEventListener("visibilitychange", prepare, { signal });
+    // The move is confirmed after the touch ends. Open the output in the trusted
+    // gesture itself, including on WebViews without the User Activation API.
+    function gesture(event: Event) {
+      if (!event.isTrusted || document.hidden || ("key" in event && event.key === "Escape")) return;
+      interacted.current = true;
+      // Device changes are synchronous, but React may render after the click has finished.
+      const current = latest.current;
+      if (!audible(current.settings, current.readDevice?.().prefs ?? current)) return;
+      if (event.type === "touchend" || needsGesture()) player.unlock();
+      prepare();
     }
+    const options = { signal, capture: true, passive: true };
+    for (const name of ["touchend", "pointerup", "keydown"]) window.addEventListener(name, gesture, options);
+    // A tap on Unmute enables listening after pointerup, during the button's click.
+    window.addEventListener("click", gesture, { signal });
+    document.addEventListener("visibilitychange", prepare, { signal });
+    prepare();
     return () => { controller.abort(); bank.current = undefined; };
-  }, [allowSamples, input.userId]);
+  }, [atTable, files, input.userId, needsGesture, player]);
 
-  // Drop queued impacts on mute, scene changes and backgrounding. Never replay on resume.
+  // Cut off queued impacts without losing the gesture grant when a new scene arrives.
+  useLayoutEffect(player.silence, [input.scene?.id, input.files, player]);
   useLayoutEffect(() => {
-    const close = () => player.current?.close();
-    if (!audible) { close(); return; }
+    const { close } = player;
+    if (!enabled) { close(); return; }
     document.addEventListener("visibilitychange", close);
     return () => { document.removeEventListener("visibilitychange", close); close(); };
-  }, [audible, input.userId, input.scene?.id, input.files]);
+  }, [enabled, input.userId, atTable, player]);
 
   function applySavedSettings(userId: string, preferences: UserPreferences["interfaceSounds"], savedToggleVersion: number) {
     if (latest.current.userId !== userId || toggleVersion.current !== savedToggleVersion) return;
@@ -178,7 +223,7 @@ export function useInterfaceSounds(input: {
     latest.current.settings = next;
     overrideRef.current = undefined;
     setOverride((current) => current?.userId === userId ? undefined : current);
-    if (!next.enabled) player.current?.close();
+    if (!next.enabled) player.close();
   }
   function toggle() {
     const enabled = !latest.current.settings.enabled;
@@ -188,7 +233,7 @@ export function useInterfaceSounds(input: {
     latest.current.settings = next;
     overrideRef.current = override;
     setOverride(override);
-    if (!enabled) player.current?.close();
+    if (!enabled) player.close();
     input.onSettingsChange(next, {
       isCurrent: () => overrideRef.current === override,
       onSaved: () => {
@@ -199,12 +244,13 @@ export function useInterfaceSounds(input: {
     });
   }
   const play = useRef((cue: InterfaceCue | readonly SoundLayer[]) => {
-    const { settings, muted, masterVolume, files } = latest.current;
-    if (!settings.enabled || muted || document.hidden || !navigator.userActivation?.hasBeenActive || !window.AudioContext) return;
-    player.current ??= createInterfaceSoundPlayer(() => new window.AudioContext());
-    const buffer = files ? bank.current : undefined;
-    if (typeof cue === "string") player.current.play(cue, settings.volume * masterVolume, true, buffer);
-    else player.current.layers(cue, settings.volume * masterVolume, buffer);
+    const current = latest.current;
+    const device = current.readDevice?.().prefs ?? current;
+    if (!audible(current.settings, device) || document.hidden || !(interacted.current || navigator.userActivation?.hasBeenActive) || !window.AudioContext) return;
+    const buffer = device.files ? bank.current : undefined;
+    const volume = current.settings.volume * device.masterVolume;
+    if (typeof cue === "string") player.play(cue, volume, true, buffer);
+    else player.layers(cue, volume, buffer);
   }).current;
 
   const { scene, userId, combat, combatant, actors, tokens } = input;

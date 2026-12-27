@@ -27,6 +27,8 @@
 }
 .scene-board .token-selection-frame { border: 0; }
 .scene-board .token:has(.token-resize-corner) .token-nameplate { bottom: calc(100% + 13px); }
+/* The bottom handles extend up to 13px beyond a zoomed-out piece. */
+.scene-board .token:has(.token-resize-corner) .token-conditions { top: calc(100% + 14px); }
 /* The zoom dock sits above the map and movement tools sit at bottom left.
    Point the active name toward the middle, clear of the resize corners. */
 @media (max-width: 640px) and (orientation: portrait) {
