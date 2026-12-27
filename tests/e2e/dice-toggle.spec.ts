@@ -594,3 +594,76 @@ test("a late HTTP receipt cannot leave an already settled realtime roll pending"
   } finally { release(); }
   await expect(page.locator(".rail > .status")).toHaveText(/^Rolled (99[0-3]|98[89])$/);
 });
+
+test.describe("touch output on an iPad requesting desktop sites", () => {
+  test.use({ hasTouch: true, viewport: { width: 879, height: 552 } });
+
+  test("a roll and two footsteps reach the playing media stream and mute releases it", async ({ page }) => {
+    test.slow();
+    await page.addInitScript(() => {
+      // Keep real Web Audio, MediaStream and HTMLMediaElement playback. Only
+      // the identifying characteristics match an iPad in desktop mode.
+      Object.defineProperty(navigator, "platform", { value: "MacIntel" });
+      Object.defineProperty(navigator, "maxTouchPoints", { value: 5 });
+      const meter = { started: 0, ticks: 0, peak: 0, closed: 0 };
+      Reflect.set(window, "effectMeter", meter);
+      const start = AudioBufferSourceNode.prototype.start;
+      AudioBufferSourceNode.prototype.start = function (...args) {
+        if (this.buffer?.length === 1 && this.context instanceof AudioContext) meter.ticks++;
+        start.apply(this, args);
+      };
+      const play = HTMLMediaElement.prototype.play;
+      HTMLMediaElement.prototype.play = function () {
+        const result = play.call(this);
+        if (this.srcObject instanceof MediaStream) void result.then(() => { meter.started++; }, () => {});
+        return result;
+      };
+      const destination = AudioContext.prototype.createMediaStreamDestination;
+      AudioContext.prototype.createMediaStreamDestination = function () {
+        const node = destination.call(this);
+        const listener = this.createMediaStreamSource(node.stream);
+        const analyser = this.createAnalyser();
+        analyser.fftSize = 8192;
+        listener.connect(analyser);
+        const frames = new Float32Array(analyser.fftSize);
+        const timer = setInterval(() => {
+          if (!node.stream.active) { meter.closed++; clearInterval(timer); return; }
+          analyser.getFloatTimeDomainData(frames);
+          for (const sample of frames) meter.peak = Math.max(meter.peak, Math.abs(sample));
+        }, 20);
+        return node;
+      };
+    });
+    const meter = () => page.evaluate(() => Reflect.get(window, "effectMeter") as Record<"started" | "ticks" | "peak" | "closed", number>);
+    const observed = await observeInterfaceAudio(page);
+    await prepareTableSeat(page, "gm");
+    await page.goto("/");
+    await expectEmberTable(page);
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    await button("Live Table").tap();
+    await button("Soundboard").tap();
+    const panel = page.getByRole("complementary", { name: "Soundboard" });
+    await expect(panel.getByRole("button", { name: "Test footsteps" })).toBeVisible();
+    await expect.poll(observed).toMatchObject({ ready: true });
+    await expect.poll(async () => (await meter()).started).toBeGreaterThan(0);
+    expect((await meter()).ticks).toBeGreaterThan(0);
+    const before = await observed();
+    await button("Test footsteps").tap();
+    await expect.poll(observed).toMatchObject({ samples: before.samples + 2 });
+    await expect.poll(async () => (await meter()).peak).toBeGreaterThan(.001);
+    await page.waitForTimeout(900);
+    await page.evaluate(() => { Reflect.get(window, "effectMeter").peak = 0; });
+    await rollFromPage(page, "1d6+84", "public");
+    await expect.poll(observed).toMatchObject({ samples: before.samples + 3 });
+    await expect.poll(async () => (await meter()).peak).toBeGreaterThan(.001);
+    await panel.getByRole("button", { name: "Mute", exact: true }).tap();
+    await expect.poll(async () => (await meter()).closed).toBeGreaterThan(0);
+    await panel.getByRole("button", { name: "Unmute", exact: true }).tap();
+    await button("Test dice").tap();
+    await expect.poll(async () => {
+      const next = await observed();
+      return next.samples === before.samples + 4 || next.notes === before.notes + 3;
+    }).toBe(true);
+    await expect.poll(async () => (await meter()).started).toBeGreaterThan(1);
+  });
+});

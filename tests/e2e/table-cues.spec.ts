@@ -134,6 +134,8 @@ test.describe("touch movement sounds", () => {
     }
     await button("Table audio").tap();
     await button("Mute").tap();
+    await expect(page.getByText("Unmute this device to hear effects.")).toBeVisible();
+    await expect(button("Test footsteps")).toHaveCount(0);
     await page.getByText("Listening on this device").tap();
     await page.getByLabel("Play audio files").tap();
     const muted = await remoteMove(await moved.json());
@@ -142,6 +144,17 @@ test.describe("touch movement sounds", () => {
     await expect.poll(audio).toEqual({ ...fallback, ready: true });
     await remoteMove(muted);
     await expect.poll(audio).toEqual({ ready: true, notes: 2, samples: 2, locked: 0 });
+
+    // The local sound check must not create a roll, move, or table broadcast.
+    const writes: string[] = [];
+    page.on("request", request => {
+      if (request.method() === "POST" && /\/(dice\/roll|tokens\/move|audio\/cue)$/.test(request.url())) writes.push(request.url());
+    });
+    await button("Test footsteps").tap();
+    await expect.poll(audio).toEqual({ ready: true, notes: 2, samples: 4, locked: 0 });
+    await button("Test dice").tap();
+    await expect.poll(audio).toEqual({ ready: true, notes: 2, samples: 5, locked: 0 });
+    expect(writes).toEqual([]);
   });
 });
 
