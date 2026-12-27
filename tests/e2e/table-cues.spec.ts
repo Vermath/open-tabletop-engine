@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Page } from "@playwright/test";
-import type { Scene, Token } from "../../packages/core/src/types.js";
+import type { Scene, Token, TokenMoveBatchResult } from "../../packages/core/src/types.js";
 import { openTable, placeSceneToken, test } from "./active-scene-fixture.js";
 import { observeInterfaceAudio } from "./interface-audio.js";
-import { tableApi } from "./table-seats.js";
+import { tableApi, tableSeat } from "./table-seats.js";
 
 /** Remember each mark even if the animation ends between checks. */
 async function record(page: Page) {
@@ -67,6 +67,87 @@ test("steps, doors and conditions show on the map and make a sound", async ({ pa
   await expect(piece).toBeVisible();
   await page.waitForTimeout(800);
   expect((await cues()).marks).toEqual([]);
+});
+
+test.describe("touch movement sounds", () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test("the first touch move has footsteps and remote moves respect device mute", async ({ browserName, page, request, activeTestScene }) => {
+    test.slow();
+    const scout = await placeSceneToken(request, activeTestScene.id, {
+      name: "Scout", x: 250, y: 250, ownerUserIds: ["usr_demo_player"],
+    });
+    await page.addInitScript((legacy) => {
+      // Some mobile WebViews lack the User Activation API. Save Data also
+      // leaves the first move entirely dependent on synthesized audio.
+      if (legacy) Object.defineProperty(navigator, "userActivation", { value: undefined, configurable: true });
+      Object.defineProperty(navigator, "connection", { value: { saveData: true }, configurable: true });
+    }, browserName !== "chromium");
+    const audio = await observeInterfaceAudio(page, { trackGesture: true });
+    const cues = await record(page);
+    // The canvas mounts before the three lazy cue modules subscribe. Wait
+    // for their requests in both Vite and fingerprinted production builds.
+    await Promise.all([
+      ...["map-effects-canvas", "table-cues", "cue-sounds"].map(name =>
+        page.waitForEvent("requestfinished", request => new URL(request.url()).pathname.split("/").pop()?.startsWith(name) === true)),
+      tableSeat(page, "player", "/#/c/camp_demo/live"),
+    ]);
+    await expect(page.locator('.session-pulse[data-connection-state="connected"]')).toBeVisible();
+    const signals = page.locator(".signal-layer");
+    await expect(signals).toBeAttached();
+    const piece = page.locator(`button[data-token-id="${scout.id}"]`);
+    await expect(piece).toBeVisible();
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    const path = "/scenes/" + activeTestScene.id + "/tokens/move";
+    const moving = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith(path));
+    if (browserName === "chromium") {
+      // A drag emits no click. Its release must unlock audio before the server responds.
+      const box = (await piece.boundingBox())!;
+      const point = (offset: number) => [{ x: box.x + box.width * (.5 + offset), y: box.y + box.height / 2 }];
+      const session = await page.context().newCDPSession(page);
+      try {
+        await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: point(0) });
+        for (const offset of [.5, 1, 1.5, 2]) await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: point(offset) });
+        await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      } finally { await session.detach(); }
+    } else {
+      // WebKit and Firefox expose native taps through Playwright.
+      await button("Find token").tap();
+      await button("Plan move for Scout").tap();
+      await button("Adjust destination right").tap();
+      await button("Confirm move").tap();
+    }
+    const moved = await moving;
+    expect(moved.ok(), await moved.text()).toBe(true);
+    await expect.poll(async () => (await cues()).marks).toContain("steps");
+    const fallback = { ready: false, notes: 2, samples: 0, locked: 0 };
+    await expect.poll(audio).toEqual(fallback);
+
+    async function remoteMove(previous: TokenMoveBatchResult) {
+      await expect(signals).not.toHaveAttribute("data-cast", /./);
+      const before = (await cues()).marks.length;
+      const token = previous.tokens.find(token => token.id === scout.id)!;
+      const result = await request.post(tableApi + path, {
+        headers: { "x-user-id": "usr_demo_gm", "idempotency-key": randomUUID() },
+        data: { expectedSceneUpdatedAt: previous.undo.expectedSceneUpdatedAt,
+          changes: [{ tokenId: token.id, x: token.x + 50, y: token.y, expectedUpdatedAt: token.updatedAt }] },
+      });
+      await expect(result).toBeOK();
+      await expect.poll(async () => (await cues()).marks.slice(before)).toContain("steps");
+      return result.json() as Promise<TokenMoveBatchResult>;
+    }
+    await button("Table audio").tap();
+    await button("Mute").tap();
+    await page.getByText("Listening on this device").tap();
+    await page.getByLabel("Play audio files").tap();
+    const muted = await remoteMove(await moved.json());
+    expect(await audio()).toEqual(fallback);
+    await button("Unmute").tap();
+    await expect.poll(audio).toEqual({ ...fallback, ready: true });
+    await remoteMove(muted);
+    await expect.poll(audio).toEqual({ ready: true, notes: 2, samples: 2, locked: 0 });
+  });
 });
 
 // The production service worker can satisfy a fetch before Playwright can block it.

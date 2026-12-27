@@ -37,7 +37,7 @@ export function useLocalAudio(campaignId: string, userId: string, panelOpen: boo
   const status = issue?.key === key ? issue.status : "ready";
 
   return {
-    playback: { ...prefs, keyScope: key, preview: audition?.tracks, resumeRef, onStatus, onPreviewEnded, status },
+    playback: { ...prefs, readDevice: device.snapshot, keyScope: key, preview: audition?.tracks, resumeRef, onStatus, onPreviewEnded, status },
     listening: {
       auditionName: audition?.name,
       sessionOnly: !saved,

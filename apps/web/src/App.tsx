@@ -550,7 +550,8 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     signedInUser: snapshot.session?.user, localDemo: blankCanvasDemoOpen,
     snapshotRef, setSnapshot, realtimeSelectionRef, runAction: campaignAction.runAction, setStatus: blankCanvasDemoOpen ? setQuietStatus : setStatus,
     sounds: {
-      muted: playback.muted, masterVolume: playback.masterVolume, files: playback.files, scene: selectedScene, userId: currentUserId, combat: activeCombat, combatant: currentTurnCombatant,
+      muted: playback.muted, masterVolume: playback.masterVolume, files: playback.files, readDevice: playback.readDevice,
+      scene: selectedScene, userId: currentUserId, combat: activeCombat, combatant: currentTurnCombatant,
       tokens: snapshot.tokens, actors: snapshot.actors
     }
   });
