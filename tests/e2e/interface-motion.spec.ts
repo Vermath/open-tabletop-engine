@@ -29,9 +29,14 @@ test("a dismissed toast stays inert through a resize and clears when its fade is
 
 test("an outgoing tab and floating panel fade without retaining interactive controls", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
-  await page.getByRole("button", { name: "Explore demo", exact: true }).click();
-  await expectEmberTable(page);
+  if (process.env.OTTE_TEST_BUILT_WEB === "true") {
+    // The production sign-in page has no development-only demo shortcut.
+    await tableSeat(page, "gm");
+  } else {
+    await page.goto("/");
+    await page.getByRole("button", { name: "Explore demo", exact: true }).click();
+    await expectEmberTable(page);
+  }
   const tabs = page.getByRole("tablist", { name: "Inspector panels" });
   await expect(tabs.getByRole("tab", { name: "Actors", exact: true })).toHaveAttribute("aria-selected", "true");
   await page.evaluate(() => {

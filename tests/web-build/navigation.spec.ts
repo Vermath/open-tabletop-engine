@@ -7,24 +7,35 @@ test("the workspace stays reachable across phone, tablet and desktop rotations",
   await page.getByRole("button", { name: "Play the adventure" }).click();
   const modes = page.getByRole("group", { name: "Workspace mode" });
   const tools = page.getByRole("button", { name: "Tools", exact: true });
+  const voices = page.getByRole("button", { name: "Hero voices", exact: true });
+  const exit = page.getByRole("region", { name: "Demo mode" }).getByRole("button", { name: "Exit" });
   const commands = page.getByRole("button", { name: "Open command palette" });
   await expect(modes.getByRole("button")).toHaveCount(4);
   await page.evaluate(() => document.fonts.ready);
   for (const [width, height] of [
-    [320, 568], [360, 740], [390, 844], [640, 840], [641, 840], [768, 1024],
+    [320, 568], [340, 640], [359, 740], [360, 740], [390, 844], [520, 800], [521, 800], [640, 840], [641, 840], [768, 1024],
     [844, 390], [900, 640], [901, 640], [1024, 768], [1040, 760], [1041, 760], [1366, 800],
   ] as const) {
     await page.setViewportSize({ width, height });
-    await expect.poll(() => modes.getByRole("button").evaluateAll(buttons => buttons.flatMap(button => {
+    const navigation = modes.getByRole("button").or(voices).or(exit);
+    const controls = width <= 1040 ? navigation.or(tools) : navigation;
+    await expect(controls).toHaveCount(width <= 1040 ? 7 : 6);
+    await expect.poll(() => controls.evaluateAll(buttons => buttons.flatMap(button => {
       const box = button.getBoundingClientRect();
       const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      const overlap = buttons.some(other => {
+        if (other === button) return false;
+        const rect = other.getBoundingClientRect();
+        return rect.left < box.right && rect.right > box.left && rect.top < box.bottom && rect.bottom > box.top;
+      });
       if (box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight &&
-        (innerWidth > 1040 || (box.height >= 44 && box.width >= 44)) && button.contains(hit)) return [];
-      return [button.textContent, box.toJSON()];
+        (innerWidth > 1040 || (box.height >= 44 && box.width >= 44)) && !overlap && button.contains(hit) &&
+        button.scrollWidth <= button.clientWidth + 1 && button.scrollHeight <= button.clientHeight + 1) return [];
+      return [button.getAttribute("aria-label") || button.textContent, box.toJSON()];
     })), { message: "Navigation hit areas at " + width }).toEqual([]);
     if (width <= 1040) {
       await expect(tools).toBeInViewport({ ratio: 1 });
-      await expect(page.getByRole("region", { name: "Demo mode" }).getByRole("button", { name: "Exit" })).toBeInViewport({ ratio: 1 });
+      await expect(exit).toBeInViewport({ ratio: 1 });
       await expect(commands).toBeHidden();
     } else {
       await expect(tools).toBeHidden();
@@ -33,6 +44,10 @@ test("the workspace stays reachable across phone, tablet and desktop rotations",
     if (width === 844 || width === 901 || width === 1041) await capture(page, info, "vault-rotate-" + width);
   }
   await page.setViewportSize({ width: 320, height: 568 });
+  await voices.click();
+  const panel = page.getByRole("complementary", { name: "Hero voices" });
+  await expect(panel.getByRole("button", { name: "Play voice" })).toBeVisible();
+  await panel.getByRole("button", { name: "Close hero voices" }).click();
   await tools.click();
   await expect(commands).toBeInViewport({ ratio: 1 });
   await commands.click();
