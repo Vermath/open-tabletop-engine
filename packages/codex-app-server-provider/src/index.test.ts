@@ -584,6 +584,35 @@ describe("CodexAppServerWebSocketTransport", () => {
     }).rejects.toThrow("turn_start_rejected");
   });
 
+  it.each([
+    ["failed", "unauthorized", "codex login"],
+    ["failed", "modelNotFound", "different AI model"],
+    ["failed", "usageLimitExceeded", "usage limit"],
+    ["failed", "rateLimitExceeded", "usage limit"],
+    ["failed", "internalServerError", "could not complete"],
+    ["interrupted", null, "interrupted"],
+  ])("rejects %s Codex turns (%s) after a successful account check without leaking diagnostics", async (status, codexErrorInfo, hint) => {
+    for (const image of [false, true]) {
+      const socket = new RejectTurnStartCodexSocket(image, () => {
+        const send = (data: unknown) => socket.emit("message", { data: JSON.stringify(data) });
+        send({ id: socket.requests.at(-1)!.id, result: { turn: { id: "codex_turn" } } });
+        const item = image ? { type: "imageGeneration", result: "YWJj" } : { type: "agentMessage", text: "Partial output" };
+        send({ method: "item/completed", params: { item } });
+        const error = { codexErrorInfo, message: "Private upstream diagnostic", additionalDetails: "Private token" };
+        send({ method: "turn/completed", params: { turn: { status, error } } });
+      });
+      const transport = new CodexAppServerWebSocketTransport({
+        url: "ws://codex.test", requestTimeoutMs: 1000, turnTimeoutMs: 1000, webSocketFactory: () => socket,
+      });
+      const result = image ? transport.generateImage({ prompt: "Test" })
+        : transport.request("turn/start", { ...baseRequest, tools: [], surface: "audio_design" });
+      await expect(result).rejects.toThrow(hint!);
+      await expect(result).rejects.not.toThrow(/Private|Partial/);
+      if (codexErrorInfo !== "internalServerError") await expect(result).rejects.toMatchObject({ retryable: false });
+      expect(socket.requests.some(r => r.method === "account/login/start")).toBe(false);
+    }
+  });
+
   it("starts the managed ChatGPT login flow when Codex has no account", async () => {
     let socket: FakeCodexSocket | undefined;
     const provider = new CodexAppServerProvider({

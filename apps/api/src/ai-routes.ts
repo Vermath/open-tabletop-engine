@@ -627,7 +627,8 @@ export function registerAiRoutes(
           return reply.code(499).send({ error: "ai_turn_cancelled", message: thread.providerError, thread, events });
         }
         const codexAuthRequired = codexAuthRequiredPayload(error);
-        if (!codexAuthRequired && !providerToolInvoked && providerEventsSeen === 0 && retryAttempts < maxRetryAttempts) {
+        const retryable = !codexAuthRequired && !(isRecord(error) && error.retryable === false);
+        if (retryable && !providerToolInvoked && providerEventsSeen === 0 && retryAttempts < maxRetryAttempts) {
           retryAttempts += 1;
           continue;
         }

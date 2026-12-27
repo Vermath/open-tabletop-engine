@@ -22935,6 +22935,32 @@ registerCommand("/state", (input) => {
     }
   });
 
+  it("does not repeat a rejected Codex session when the provider marked the failure permanent", async () => {
+    const store = new MemoryStateStore();
+    const message = "OpenAI rejected the host’s Codex session.";
+    let attempts = 0;
+    const app = await buildApp({ store, aiProvider: {
+      id: "codex-app-server", label: "Codex",
+      async *stream() {
+        attempts++;
+        throw Object.assign(new Error(message), { retryable: false });
+      }
+    } });
+    try {
+      const response = await app.inject({
+        method: "POST", url: "/api/v1/campaigns/camp_demo/ai/threads",
+        headers: { ...authHeaders, "idempotency-key": "rejected-codex-session" },
+        payload: { prompt: "Describe an alarm bell", expectedUpdatedAt: store.state.campaigns.find(c => c.id === "camp_demo")!.updatedAt }
+      });
+      expect(response.statusCode).toBe(502);
+      expect(response.json()).toMatchObject({ error: "ai_provider_failed", message, thread: { status: "failed", retryAttempts: 0 } });
+      expect(response.json()).not.toHaveProperty("codexAuth");
+      expect(attempts).toBe(1);
+    } finally {
+      await app.close();
+    }
+  });
+
   it("persists failed ai threads when provider retries are exhausted", async () => {
     const previousEnv = snapshotEnv(["OTTE_AI_PROVIDER_RETRY_ATTEMPTS"]);
     process.env.OTTE_AI_PROVIDER_RETRY_ATTEMPTS = "1";

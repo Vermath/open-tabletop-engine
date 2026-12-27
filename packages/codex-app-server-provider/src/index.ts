@@ -1132,6 +1132,31 @@ function codexTurnAbortError(): Error {
   return error;
 }
 
+// turn/completed means the turn ended, even if the account looked signed in
+// and the request subsequently failed. Never surface raw service diagnostics
+// or treat a partial response as the requested asset.
+function codexTurnFailure(params: unknown): Error | undefined {
+  if (!isRecord(params) || !isRecord(params.turn)) return;
+  const { status, error } = params.turn;
+  if (status === "interrupted") return Object.assign(new Error("Codex interrupted the request."), { retryable: false });
+  if (status !== "failed") return;
+  const reason = isRecord(error) ? error.codexErrorInfo : undefined;
+  switch (reason) {
+    case "unauthorized":
+      // A stale account can keep passing account/read. An automatic sign-in
+      // dialog would immediately resubmit the request with that same account.
+      return Object.assign(new Error("OpenAI rejected the host’s Codex session. Run codex login on the host to sign in again, then retry."), { retryable: false });
+    case "modelNotFound":
+      return Object.assign(new Error("This model is unavailable. Choose a different AI model and try again."), { retryable: false });
+    case "usageLimitExceeded":
+    case "sessionBudgetExceeded":
+    case "rateLimitExceeded":
+      return Object.assign(new Error("The host’s Codex usage limit was reached. Check the account’s limits before retrying."), { retryable: false });
+    default:
+      return new Error("Codex could not complete the request. Check the host’s Codex connection and try again.");
+  }
+}
+
 function abortableCodexOperation<T>(operation: Promise<T>, signal?: AbortSignal): Promise<T> {
   if (!signal) return operation;
   if (signal.aborted) return Promise.reject(codexTurnAbortError());
@@ -1323,6 +1348,8 @@ class CodexAppServerImageRpc {
       const completed = this.turnCompleted;
       this.turnCompleted = undefined;
       clearTimeout(completed.timer);
+      const failure = codexTurnFailure(params);
+      if (failure) return completed.reject(failure);
       const image = this.images.at(-1);
       if (image) {
         completed.resolve(image);
@@ -1559,6 +1586,8 @@ class CodexAppServerRpc {
       const completed = this.turnCompleted;
       this.turnCompleted = undefined;
       clearTimeout(completed.timer);
+      const failure = codexTurnFailure(params);
+      if (failure) return completed.reject(failure);
       completed.resolve([...this.events]);
     }
   }
