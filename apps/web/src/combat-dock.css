@@ -115,12 +115,34 @@
 }
 @media (max-width: 900px) {
   .combat-dock { margin-top: 4px; border: 1px solid var(--glass-border); border-radius: var(--radius-m); background: var(--glass); }
+  /* A completed review needs no tap. Keep the four-second receipt over
+     the map without moving any error, Undo or other actionable toast. */
+  .shell:has(.workspace-live .combat-dock) > .toast-stack:has(> .toast-success:only-child):not(:has(.toast-action)) {
+    top: var(--map-receipt-y, 40%);
+    bottom: auto;
+    z-index: 111; /* Above the dice animation. */
+    transform: translate(-50%, -50%);
+  }
+  .shell:has(.workspace-live .combat-dock) .toast-success:not(:has(.toast-action)) {
+    padding: 4px 12px;
+    font-size: var(--type-small);
+    line-height: 1.2;
+    text-align: center;
+    text-wrap: balance;
+  }
+  .shell:has(.workspace-live .combat-dock) .toast-success:not(:has(.toast-action)) > .icon-button { display: none; }
   /* The map tools keep their row below. */
   .combat-dock[data-turn] { border: 1px solid var(--accent); }
   .table-area:has(.combat-dock[data-turn]):has(.personal-hotbar:not([data-pinned])) > .toolbar { left: 8px; visibility: visible; }
   .combat-dock-who { gap: 6px; }
   .combat-dock-who .action-bar-actor, .combat-dock-note > button { min-height: 44px; }
   .combat-dock-end { padding-inline: 10px 6px; }
+}
+@media (max-width: 900px) and (max-height: 520px) {
+  .shell:has(.workspace-live .combat-dock) .toast-success:not(:has(.toast-action)) {
+    padding: 0 10px;
+    line-height: 1.06;
+  }
 }
 @media (max-width: 500px), (max-width: 900px) and (max-height: 520px) {
   /* Confirm is already on the map. With a panel open, this is the way back to it. */

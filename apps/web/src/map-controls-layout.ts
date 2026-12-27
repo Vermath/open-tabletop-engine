@@ -4,6 +4,7 @@
 export function observeMapFrame(area: HTMLElement | null) {
   const surface = area?.querySelector<HTMLElement>(":scope > .map-play-surface");
   if (!area || !surface || typeof ResizeObserver === "undefined") return;
+  const shell = area.closest<HTMLElement>(".shell");
   const banner = area.closest(".workspace")?.querySelector<HTMLElement>(":scope > .topbar");
   let toolbar: HTMLElement | null = null;
   let layers: HTMLElement | null = null;
@@ -15,9 +16,9 @@ export function observeMapFrame(area: HTMLElement | null) {
     if (!area || !viewport?.clientHeight || !viewport.clientWidth) return;
     const frame = area.getBoundingClientRect();
     const view = viewport.getBoundingClientRect();
-    const px = (name: string, value: number) => {
+    const px = (name: string, value: number, style = area.style) => {
       const next = Math.max(0, Math.round(value)) + "px";
-      if (area.style.getPropertyValue(name) !== next) area.style.setProperty(name, next);
+      if (style.getPropertyValue(name) !== next) style.setProperty(name, next);
     };
     px("--map-bottom", frame.bottom - view.bottom);
     px("--map-top", view.top - frame.top);
@@ -27,11 +28,19 @@ export function observeMapFrame(area: HTMLElement | null) {
     // The minimized banner floats above the board. Its actual width depends
     // on the seat, outstanding requests, zoom and inspector split.
     const floating = banner?.hasAttribute("data-minimized") ? banner : undefined;
-    const right = floating && layers?.hasAttribute("data-collapsed") &&
-      layers.getBoundingClientRect().top < view.top + 55 ? layers.offsetWidth + 16 : 0;
+    const dock = layers?.hasAttribute("data-collapsed") ? layers : null;
+    const dockBox = dock?.getBoundingClientRect();
+    const upperDock = dockBox && dockBox.top < view.top + 55 ? dockBox : undefined;
+    const right = floating && upperDock && dock ? dock.offsetWidth + 16 : 0;
     // If a second row would consume much of the scene, scroll the extra
     // banner commands and reserve space for three 44px turn controls.
     const turnOrder = surface?.querySelector(":scope > .initiative-strip");
+    // Short boards allow just 20px below initiative and Layers. Center
+    // the shell's passive receipt in that gap, lower on taller boards.
+    if (turnOrder && shell) {
+      const below = Math.max(view.top + 46, upperDock?.bottom ?? 0) + 10;
+      px("--map-receipt-y", Math.max(below, view.top + view.height * 0.18), shell.style);
+    }
     const low = view.height < 300 && !!turnOrder;
     const orderWidth = low ? 148 : 184;
     const available = floating ? Math.max(0, Math.floor(view.right - floating.getBoundingClientRect().left - right)) : 0;
@@ -75,7 +84,6 @@ export function observeMapFrame(area: HTMLElement | null) {
     // Project the empty middle between the controls, independently of zoom
     // or the rendered board size. Measuring the board here could make it
     // alternate between fitting beside the buttons and fitting above them.
-    const dock = layers?.hasAttribute("data-collapsed") ? layers : null;
     // At most 34px of centre shift from the vertical toolbar's padding,
     // plus 12px from the edge of the frame and a 10px gap to the artwork.
     const corner = short ? (dock?.offsetWidth ?? 0) + 16
@@ -129,6 +137,7 @@ export function observeMapFrame(area: HTMLElement | null) {
     tools.disconnect();
     children.disconnect();
     coarse.removeEventListener("change", measure);
+    shell?.style.removeProperty("--map-receipt-y");
     banner?.style.removeProperty("--banner-room");
     area.removeAttribute("data-short-map");
     area.removeAttribute("data-compact-order");

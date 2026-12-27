@@ -320,7 +320,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const [characterTransferRevision, setCharacterTransferRevision] = useState(0);
   const [characterTransferPendingCount, setCharacterTransferPendingCount] = useState(0);
   const notifications = useStatusToasts({ status, setStatus, ready: snapshotReady, suppressedStatus: blankCanvasDemoNotice });
-  const { toasts, pushToast, dismissToast, dismissActionableToasts, setQuietStatus, reportError } = notifications;
+  const { toasts, pushToast, dismissToast, dismissReviewAndActionToasts, setQuietStatus, reportError } = notifications;
   const campaignAction = useRetryableAction(`${campaignId}:${currentUserId}`);
   const [chatUnreadCount, setChatUnreadCount] = useState(0);
   const seenChatMessageIdsRef = useRef<Set<string> | null>(null);
@@ -618,7 +618,11 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     refresh, invalidateInFlightRefreshes, hasPermission, selectSingleToken,
     // The map carries the fight on a phone. Covering it with the tracker would hide both.
     showCombatTracker: () => { if (selectWorkspaceMode("live") && !compactMap) selectInspectorTab("combat"); },
-    setLastDndRulesUndo, setStatus, setQuietStatus, reportError
+    setLastDndRulesUndo, setStatus, setQuietStatus, reportError,
+    reportReviewResult(text) {
+      setQuietStatus(text);
+      pushToast(text, "success");
+    }
   });
   // A fight on a phone gets the whole screen. The sheet is a tap away.
   const clearedFights = useRef(new Set<string>());
@@ -753,7 +757,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     const current = realtimeSelectionRef.current;
     // Switching organizations can take us from one empty workspace to another.
     if (!nextCampaignId || current.campaignId !== nextCampaignId || current.userId !== nextUserId) {
-      setLastDndRulesUndo(undefined); dismissActionableToasts();
+      setLastDndRulesUndo(undefined); dismissReviewAndActionToasts();
       setPendingAdvancement(undefined);
       playerPreview.close();
       cancelInviteAcceptance();
@@ -924,7 +928,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     resetCampaignSetupDraft();
     invalidatePendingSessionSwitch();
     cancelWorkspaceBoundRequestsForChange();
-    clearAccountSecurityState(); dismissActionableToasts(); setLastDndRulesUndo(undefined);
+    clearAccountSecurityState(); dismissReviewAndActionToasts(); setLastDndRulesUndo(undefined);
     clearSession();
     setSessionToken("");
     setAuthMode("login");
@@ -1772,7 +1776,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     cancelInviteAcceptance();
     invalidatePendingSessionSwitch();
     cancelWorkspaceBoundRequestsForChange();
-    clearAccountSecurityState(); dismissActionableToasts(); setLastDndRulesUndo(undefined);
+    clearAccountSecurityState(); dismissReviewAndActionToasts(); setLastDndRulesUndo(undefined);
     const credentialTicket = sessionCredentialCommitQueueRef.current.begin();
     await sessionCredentialCommitQueueRef.current.run(credentialTicket, async (credentialIsCurrent) => {
       let remoteLogoutFailed = false;

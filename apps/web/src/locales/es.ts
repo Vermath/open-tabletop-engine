@@ -6,6 +6,8 @@ export const es: Readonly<Record<string, string>> = {
   "Plan move": "Planificar movimiento",
   "Plan group move": "Planificar movimiento en grupo",
   "Plan routes together for {0} pieces": "Planificar las rutas de {0} fichas a la vez",
+  "{0} confirmed": "Se confirmó {0}",
+  "{0} rejected": "Se rechazó {0}",
   "Combat updated": "Combate actualizado",
   "Combat roster updated": "Lista de combatientes actualizada",
   "Turn ended": "Turno finalizado",

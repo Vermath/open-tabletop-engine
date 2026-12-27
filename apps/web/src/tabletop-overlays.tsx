@@ -13,6 +13,7 @@ import { useModalAccessibility } from "./modal-accessibility.js";
 import { useInterfaceItems, useInterfacePresence } from "./interface-presence.js";
 import { formatNumber } from "./sheet-format.js";
 import { keyboardShortcutRows } from "./workspace-ui-constants.js";
+import type { Toast } from "./status-toasts.js";
 import { t } from "./i18n.js";
 
 interface CommandPaletteProps {
@@ -238,7 +239,7 @@ export function KeyboardShortcutDialog({ open, onClose }: { open: boolean; onClo
   );
 }
 
-export function ToastStack(props: { toasts: ReadonlyArray<{ id: number; text: string; tone: "info" | "error"; action?: { label: string; run(): void } }>; onDismiss(id: number): void }) {
+export function ToastStack(props: { toasts: readonly Toast[]; onDismiss(id: number): void }) {
   const entries = useInterfaceItems(props.toasts);
   if (entries.length === 0) return null;
   return (

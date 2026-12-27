@@ -215,6 +215,17 @@ test("a phone fights without leaving the map: walk in, strike, confirm, end the 
       await review.getByRole("button", { name: "Play this turn", exact: true }).tap({ trial: true });
       await review.getByRole("button", { name: "Reject", exact: true }).tap({ trial: true });
       await review.getByRole("button", { name: "Confirm", exact: true }).tap();
+      // A trial tap retries until a toast disappears. Check the live hit
+      // targets synchronously while the confirmation is still on screen.
+      const receipt = gm.locator(".toast-success").filter({ hasText: / confirmed$/ });
+      await expect(receipt).toBeVisible({ timeout: 15_000 });
+      expect(await receipt.evaluate((message) => {
+        const tools = document.querySelector(".toolbar .tool-more > summary")!;
+        const { left, right, top, bottom } = tools.getBoundingClientRect();
+        const y = (top + bottom) / 2;
+        return !message.querySelector("button")?.getClientRects().length &&
+          [left + 4, (left + right) / 2, right - 4].every(x => tools.contains(document.elementFromPoint(x, y)));
+      })).toBe(true);
       await expect(waiting).toHaveCount(0, { timeout: 15_000 });
       await expect(bar.getByRole("button", { name: "End turn", exact: true })).toBeEnabled();
       await gm.setViewportSize(phone.viewport);
