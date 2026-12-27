@@ -65,6 +65,87 @@ for (const file of markdownFiles) {
   rendered.add(relativePath.replaceAll("\\", "/"));
 }
 
+// Only the named, reviewed media go to Pages. Keep raw captures, drafts
+// and any local table data out of both the site and the offline archive.
+const films = ["One-Wrong-Step", "The-Alarm-Bell", "Keep-the-Key"];
+const publicMedia = [
+  "Start.html",
+  "Read me.txt",
+  "Fonts/alegreya.woff2",
+  "Fonts/figtree.woff2",
+  "Covers/Cover-Key.jpg",
+  "Covers/Cover-Vertical.jpg",
+  "Covers/Cover-Walkthrough.jpg",
+  "guide/index.html",
+  "guide/ai.webp",
+  "guide/connecting.webp",
+  "guide/hero.webp",
+  "guide/voices.webp",
+  "guide/heroes.mp3",
+  "Press/Chapters.txt",
+  "Press/Music-and-credits.txt",
+  "Press/Posting-copy.txt",
+  "Press/Voice-lines.txt",
+  ...films.flatMap((film) => [
+    `${film}.mp4`,
+    ...["srt", "txt", "vtt"].map((ext) => `Press/${film}.en.${ext}`),
+  ]),
+  ...[
+    "3D-Dice",
+    "AGPL-3.0",
+    "Ember-Vault",
+    "Lucide",
+    "OpenTabletop-Engine",
+    "alegreya",
+    "figtree",
+  ].map((name) => `Notices/${name}.txt`),
+  ...[
+    "arcane",
+    "bronze",
+    "cast",
+    "close",
+    "coins",
+    "critical",
+    "dice",
+    "fall",
+    "fire",
+    "frost",
+    "handout",
+    "heal",
+    "lightning",
+    "lock",
+    "mira-key",
+    "mira-sleep",
+    "mira-storm",
+    "mira-touch",
+    "open",
+    "place",
+    "shot",
+    "steel",
+    "step",
+    "swing",
+    "thunder",
+    "valen-gold",
+    "valen-guard",
+    "valen-healing",
+    "valen-tripwire",
+    "void",
+  ].map((name) => `Clips/${name}.mp3`),
+];
+for (const file of publicMedia) {
+  const source = join(root, "docs", "media", file);
+  const target = join(outputDir, "docs", "media", file);
+  if (
+    !lstatSync(source).isFile() ||
+    !lstatSync(dirname(source)).isDirectory() ||
+    !lstatSync(join(root, "docs", "media")).isDirectory()
+  ) {
+    throw new Error(`Expected regular public media: ${file}`);
+  }
+  mkdirSync(dirname(target), { recursive: true });
+  copyFileSync(source, target);
+}
+
 const siteIndex = join(outputDir, "index.html");
 const publicIndex = join(outputDir, "docs", "site", "index.html");
 if (existsSync(publicIndex)) {

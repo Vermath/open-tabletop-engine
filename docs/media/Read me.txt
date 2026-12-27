@@ -1,0 +1,19 @@
+OPENTABLETOP ENGINE    /    THE EMBER VAULT
+
+Unzip the whole folder and open Start.html in a browser. The films and
+the 30 individual sound clips also play directly from their folders.
+
+One-Wrong-Step.mp4     2 min 34 sec    Walkthrough
+The-Alarm-Bell.mp4         30 sec       Vertical trailer
+Keep-the-Key.mp4          22 sec       Square hero short
+
+This is a compact viewing copy for phones and smaller downloads. For a
+full-resolution upload, use the Full HD files from the larger kit.
+
+The Press folder has the transcripts and captions, the chapter list,
+voice lines, posting copy and credits. The music is a public-domain
+orchestral performance. Narration, the two heroes and the new effects
+use generated audio. See Press/Music-and-credits.txt for the sources.
+
+Use the app’s solo Ember Vault adventure to try the heroes. On a shared
+table, the GM chooses when to play each line in Soundboard → Hero voices.

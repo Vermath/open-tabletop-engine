@@ -1,0 +1,1346 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>The Ember Vault · OpenTabletop Engine</title>
+    <meta
+      name="description"
+      content="Watch an OpenTabletop session, meet Mira and Valen and try 30 sound clips from the Ember Vault."
+    />
+    <link rel="icon" href="data:," />
+    <meta name="color-scheme" content="dark" />
+    <style>
+      @font-face {
+        font-family: Figtree;
+        src: url(Fonts/figtree.woff2);
+        font-weight: 100 900;
+        font-display: swap;
+      }
+      @font-face {
+        font-family: Alegreya;
+        src: url(Fonts/alegreya.woff2);
+        font-weight: 400 900;
+        font-display: swap;
+      }
+      :root {
+        --bg: #0b1216;
+        --ink: #fbf6ec;
+        --dim: #afc1c7;
+        --gold: #f8cf91;
+        --edge: #2c3b40;
+        --mint: #91e5ce;
+        --serif: Alegreya, Georgia, serif;
+        --sans: Figtree, system-ui, sans-serif;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html {
+        scroll-padding-top: 14px;
+      }
+      body {
+        margin: 0;
+        background: radial-gradient(ellipse at 22% 4%, #14252b, transparent 42%), var(--bg);
+        color: var(--ink);
+        font: 450 16px/1.5 var(--sans);
+        letter-spacing: 0.04px;
+      }
+      main {
+        max-width: 1320px;
+        margin: auto;
+        padding: 0 clamp(20px, 4vw, 64px);
+      }
+      header,
+      footer,
+      .brand,
+      .top,
+      .playline,
+      .choice,
+      .row,
+      .row a,
+      .hero-actions a,
+      .paths,
+      .duo,
+      .sound,
+      .choices,
+      .actions,
+      .view,
+      .stage,
+      nav,
+      .help {
+        display: flex;
+        align-items: center;
+      }
+      header,
+      footer,
+      .top,
+      .row,
+      .paths,
+      .sound,
+      .help {
+        justify-content: space-between;
+      }
+      a,
+      button {
+        font: inherit;
+        color: inherit;
+      }
+      a {
+        color: var(--gold);
+        text-underline-offset: 4px;
+      }
+      button {
+        background: none;
+        border: 0;
+        cursor: pointer;
+      }
+      a:focus-visible,
+      button:focus-visible,
+      video:focus-visible,
+      select:focus-visible,
+      summary:focus-visible {
+        outline: 3px solid var(--mint);
+        outline-offset: 3px;
+      }
+      a:hover {
+        color: #fff;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      h1,
+      h2,
+      h3 {
+        font-family: var(--serif);
+        line-height: 1.07;
+        letter-spacing: -0.024em;
+        font-weight: 700;
+      }
+      h1 {
+        font-size: clamp(40px, 3.32vw, 48px);
+        margin: 8px 0 13px;
+      }
+      h2 {
+        font-size: clamp(34px, 3.2vw, 46px);
+      }
+      h3 {
+        font-size: 27px;
+        margin: 0 0 9px;
+      }
+      header {
+        padding: 25px 0;
+        border-bottom: 1px solid var(--edge);
+      }
+      .brand {
+        font-weight: 750;
+        font-size: 21px;
+        letter-spacing: -0.75px;
+        gap: 10px;
+      }
+      .brand svg {
+        width: 32px;
+        height: 32px;
+        color: var(--gold);
+      }
+      nav {
+        gap: 24px;
+      }
+      nav a,
+      footer a {
+        text-decoration: none;
+        color: var(--dim);
+      }
+      nav a {
+        font-weight: 570;
+        font-size: 15px;
+      }
+      nav a:hover {
+        color: var(--gold);
+      }
+      small,
+      .eyebrow,
+      .file strong {
+        display: block;
+      }
+      .eyebrow {
+        font-weight: 730;
+        text-transform: uppercase;
+        color: var(--gold);
+        letter-spacing: 0.18em;
+        font-size: 12px;
+      }
+      .top {
+        padding-top: 32px;
+        gap: 20px;
+        flex-wrap: wrap;
+      }
+      .choices {
+        background: #081014;
+        border: 1px solid #26353c;
+        border-radius: 10px;
+        padding: 4px;
+        gap: 4px;
+      }
+      .choice {
+        gap: 9px;
+        text-align: center;
+        justify-content: center;
+        padding: 10px 17px;
+        font-size: 15px;
+        font-weight: 640;
+        border: 1px solid transparent;
+        border-radius: 7px;
+        color: var(--dim);
+      }
+      .choice:hover {
+        color: var(--ink);
+      }
+      .choice[aria-pressed="true"] {
+        background: #23363b;
+        border-color: #42565a;
+        color: var(--ink);
+      }
+      .choice:before {
+        content: "";
+        height: 10px;
+        width: 17px;
+        border-radius: 2.4px;
+        border: 1.5px solid currentColor;
+      }
+      .choice[aria-pressed="true"]:before {
+        color: var(--gold);
+      }
+      .choice + button:before {
+        height: 17px;
+        width: 10px;
+      }
+      .view {
+        margin-top: 24px;
+        gap: clamp(26px, 3.5vw, 54px);
+        display: grid;
+        grid-template-columns: minmax(0, 2.18fr) minmax(306px, 1fr);
+      }
+      .stage {
+        position: relative;
+        border-radius: 15px;
+        overflow: hidden;
+        background: #05090c;
+        justify-content: center;
+        box-shadow:
+          0 18px 44px #0004,
+          inset 0 0 0 1px #ffffff0c;
+        aspect-ratio: 16/9;
+      }
+      .stage video {
+        width: 100%;
+        height: 100%;
+        display: block;
+        min-width: 0;
+        object-fit: contain;
+        max-height: 100%;
+      }
+      .view.tall .stage {
+        background: linear-gradient(90deg, #15252b, #071014 33%, #071014 66%, #15252b);
+        aspect-ratio: auto;
+        height: min(69vh, 680px);
+        min-height: 430px;
+      }
+      #play {
+        color: #0a1519;
+        border-radius: 50%;
+        border: 2px solid #ffe0ac;
+        box-shadow: 0 4px 26px #02040579;
+        background: var(--gold);
+        position: absolute;
+        left: 50%;
+        top: 52%;
+        transform: translate(-50%, -50%);
+        width: clamp(57px, 5vw, 74px);
+        aspect-ratio: 1;
+        display: grid;
+        place-items: center;
+      }
+      #play:hover {
+        background: #ffe3b5;
+      }
+      #play svg {
+        width: 44%;
+        height: 44%;
+        margin-left: 4%;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      .playline {
+        justify-content: space-between;
+        gap: 10px;
+        margin-top: 15px;
+        flex-wrap: wrap;
+      }
+      .playline a,
+      .playline label {
+        font-size: 14px;
+        color: var(--dim);
+      }
+      select {
+        font: inherit;
+        color: var(--ink);
+        background: #131f23;
+        border: 1px solid #34474c;
+        border-radius: 7px;
+        padding: 10px 28px 10px 12px;
+        max-width: 100%;
+        width: 100%;
+        min-width: 0;
+        cursor: pointer;
+      }
+      #jump {
+        min-width: 0;
+        flex: 1;
+        max-width: 380px;
+      }
+      .view article {
+        margin-top: -42px;
+      }
+      .view article p {
+        color: #c4d1d3;
+        font-size: 17px;
+        line-height: 1.51;
+      }
+      .hero-actions {
+        margin: 23px 0 13px;
+        display: grid;
+        gap: 10px;
+      }
+      .hero-actions a,
+      .listen {
+        background: var(--gold);
+        color: #11191c;
+        font-weight: 730;
+        text-decoration: none;
+        gap: 10px;
+        justify-content: center;
+        border: 1px solid var(--gold);
+        padding: 13px 12px;
+        border-radius: 9px;
+        text-align: center;
+      }
+      .hero-actions a:hover {
+        background: #ffe3b8;
+      }
+      .hero-actions a + a,
+      .listen {
+        background: transparent;
+        color: var(--ink);
+        border: 1px solid #42545a;
+      }
+      .hero-actions a + a:hover,
+      .listen:hover {
+        color: var(--gold);
+        background: #203338;
+        border-color: #716c5a;
+      }
+      svg {
+        width: 19px;
+        height: 19px;
+        flex: none;
+      }
+      small {
+        font-size: 14px;
+        color: var(--dim);
+        line-height: 1.48;
+      }
+      #issue {
+        color: var(--gold);
+        font-size: 14px;
+        margin-top: 9px;
+      }
+      .sound {
+        border-block: 1px solid var(--edge);
+        margin: 38px 0 50px;
+        padding: 29px 0;
+        gap: 32px;
+      }
+      .duo {
+        padding-left: 1px;
+      }
+      .duo img {
+        display: block;
+        width: 84px;
+        height: 84px;
+        border: 2px solid #d5ad72;
+        border-radius: 50%;
+        background: #101b22;
+        object-fit: cover;
+        box-shadow: 0 5px 15px #0004;
+      }
+      .duo img + img {
+        margin-left: -19px;
+      }
+      .sound h2 {
+        font-size: 35px;
+        margin-bottom: 6px;
+      }
+      .sound p {
+        color: var(--dim);
+      }
+      .sound .summary {
+        flex: 1;
+      }
+      .listen {
+        padding: 13px 20px;
+        display: block;
+        margin-bottom: 10px;
+      }
+      .sound a + a {
+        font-size: 14px;
+      }
+      .sound > div:last-child {
+        text-align: center;
+      }
+      .download h2 {
+        margin-bottom: 10px;
+      }
+      .download > p {
+        color: var(--dim);
+        max-width: 780px;
+      }
+      .grid,
+      .metadata {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        gap: 22px 54px;
+      }
+      .grid {
+        margin-top: 34px;
+      }
+      .block {
+        min-width: 0;
+      }
+      .row {
+        gap: 10px;
+        min-height: 88px;
+        padding: 16px 0;
+        border-top: 1px solid var(--edge);
+      }
+      .row .file {
+        min-width: 0;
+      }
+      .row strong {
+        font-size: 17px;
+        line-height: 1.3;
+      }
+      .row small {
+        margin-top: 4px;
+      }
+      .row a {
+        align-self: flex-end;
+        justify-content: flex-end;
+        gap: 8px;
+        font-weight: 670;
+        text-decoration: none;
+        white-space: nowrap;
+      }
+      .row a:hover {
+        text-decoration: underline;
+      }
+      .actions {
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 2px;
+      }
+      .split {
+        font-size: 13px;
+        font-weight: 540;
+        color: var(--mint);
+        text-decoration: underline;
+        text-underline-offset: 3px;
+        text-align: right;
+        min-width: 140px;
+        padding: 5px 0 2px;
+      }
+      .split:hover {
+        color: var(--ink);
+      }
+      .metadata {
+        margin: 29px 0 0;
+        padding: 25px 0;
+        border-block: 1px solid var(--edge);
+      }
+      .metadata strong {
+        font-weight: 690;
+      }
+      .metadata p {
+        display: flex;
+        gap: 19px;
+        flex-wrap: wrap;
+        margin-top: 6px;
+      }
+      .paths {
+        gap: 17px;
+        flex-wrap: wrap;
+        justify-content: flex-start;
+        margin-top: 25px;
+      }
+      details {
+        margin-top: 28px;
+        padding: 17px 21px;
+        border-radius: 10px;
+        border: 1px solid var(--edge);
+      }
+      summary {
+        cursor: pointer;
+        font-weight: 690;
+      }
+      details p {
+        color: var(--dim);
+        margin: 9px 0 18px;
+      }
+      details .row {
+        min-height: 0;
+      }
+      footer {
+        margin-top: 56px;
+        padding: 24px 0 40px;
+        gap: 14px;
+        flex-wrap: wrap;
+        border-top: 1px solid var(--edge);
+        color: var(--dim);
+        font-size: 14px;
+      }
+      footer a {
+        text-decoration: underline;
+      }
+      .help {
+        position: fixed;
+        bottom: 17px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 4;
+        background: #17272b;
+        border: 1px solid #587978;
+        color: var(--ink);
+        font-weight: 600;
+        box-shadow: 0 12px 56px #000a;
+        border-radius: 12px;
+        gap: 16px;
+        padding: 15px 20px;
+        width: min(540px, 93%);
+      }
+      .help button {
+        color: var(--gold);
+        font-weight: 700;
+      }
+      .help span {
+        overflow-wrap: anywhere;
+      }
+      @media (max-width: 1070px) {
+        .view {
+          gap: 25px;
+          grid-template-columns: minmax(0, 1.9fr) minmax(290px, 1fr);
+        }
+        .view article {
+          margin: 0;
+        }
+        .view article p {
+          font-size: 16px;
+        }
+        .grid,
+        .metadata {
+          gap: 28px;
+        }
+        .hero-actions {
+          margin: 18px 0 10px;
+        }
+        #jump {
+          max-width: 72%;
+        }
+      }
+      @media (max-width: 890px) {
+        main {
+          max-width: 770px;
+        }
+        .view {
+          grid-template-columns: 1fr;
+          gap: 25px;
+        }
+        .view article {
+          max-width: 670px;
+        }
+        .hero-actions {
+          grid-template-columns: 1fr 1fr;
+        }
+        .sound {
+          flex-wrap: wrap;
+          gap: 20px;
+        }
+        .sound .summary {
+          min-width: 55%;
+        }
+        .sound > div:last-child {
+          display: flex;
+          align-items: center;
+          gap: 19px;
+        }
+        .listen {
+          margin: 0;
+        }
+        .grid,
+        .metadata {
+          grid-template-columns: 1fr;
+        }
+        .metadata {
+          gap: 17px;
+        }
+        .view.tall .stage {
+          min-height: 290px;
+          height: min(62vh, 620px);
+        }
+        .row {
+          min-height: 67px;
+        }
+        .file {
+          padding-right: 15px;
+        }
+        footer {
+          margin-top: 28px;
+        }
+        .top {
+          padding-top: 21px;
+        }
+        .top .eyebrow {
+          letter-spacing: 0.13em;
+        }
+      }
+      @media (max-width: 670px) {
+        header {
+          padding: 17px 0;
+        }
+        .brand {
+          font-size: 18px;
+          gap: 7px;
+        }
+        .brand svg {
+          width: 27px;
+          height: 27px;
+        }
+        nav {
+          gap: 15px;
+        }
+        nav a {
+          font-size: 14px;
+        }
+        nav a:first-child {
+          display: none;
+        }
+        .top .eyebrow {
+          display: none;
+        }
+        .choices {
+          width: 100%;
+        }
+        .choice {
+          flex: 1;
+          padding: 9px 5px;
+        }
+        .view {
+          margin-top: 14px;
+          gap: 20px;
+        }
+        .stage {
+          border-radius: 9px;
+        }
+        .playline {
+          margin-top: 12px;
+          gap: 8px;
+        }
+        .playline a {
+          font-size: 13px;
+        }
+        #jump {
+          max-width: 74%;
+        }
+        select {
+          font-size: 14px;
+          padding: 10px;
+        }
+        .view h1 {
+          font-size: 42px;
+          margin: 5px 0 9px;
+        }
+        .hero-actions {
+          grid-template-columns: 1fr;
+        }
+        .sound {
+          margin: 29px 0;
+          padding: 24px 0;
+          gap: 17px;
+        }
+        .duo img {
+          width: 54px;
+          height: 54px;
+        }
+        .duo img + img {
+          margin-left: -13px;
+        }
+        .sound h2 {
+          font-size: 28px;
+        }
+        .sound p,
+        .download > p {
+          font-size: 15px;
+        }
+        .sound > div:last-child {
+          justify-content: space-between;
+          gap: 14px;
+          width: 100%;
+        }
+        .listen {
+          font-size: 15px;
+          padding: 11px 15px;
+        }
+        .grid {
+          margin-top: 25px;
+        }
+        .file {
+          padding-right: 0;
+        }
+        .row .file strong {
+          font-size: 16px;
+        }
+        .row small {
+          font-size: 13px;
+        }
+        .split {
+          font-size: 12.5px;
+          min-width: 114px;
+        }
+        .metadata p {
+          gap: 8px 15px;
+        }
+        .paths,
+        .metadata {
+          font-size: 15px;
+        }
+        details {
+          padding: 15px;
+        }
+        .download h2 {
+          font-size: 35px;
+        }
+        .row a {
+          font-size: 15px;
+        }
+        .top {
+          padding-top: 16px;
+        }
+        .choice {
+          font-size: 14px;
+        }
+      }
+      @media (max-width: 415px) {
+        .brand {
+          font-size: 16px;
+        }
+        nav a:nth-child(2) {
+          display: none;
+        }
+        .choice {
+          gap: 6px;
+          font-size: 13px;
+        }
+        .duo img {
+          width: 48px;
+          height: 48px;
+        }
+        .sound {
+          gap: 13px;
+        }
+        .hero-actions a {
+          font-size: 15px;
+        }
+        .playline label {
+          font-size: 13px;
+        }
+        .top .choice {
+          padding: 9px 2px;
+        }
+        .top .choice:before {
+          display: none;
+        }
+        .row .actions {
+          max-width: 124px;
+        }
+        .metadata p {
+          font-size: 14px;
+        }
+        .listen {
+          padding: 10px;
+        }
+        .sound a + a {
+          font-size: 13px;
+        }
+      }
+      .scene {
+        display: flex;
+        gap: 15px;
+        align-items: center;
+        flex-wrap: wrap;
+        margin-top: 14px;
+      }
+      .scene a {
+        color: var(--gold);
+        font-size: 14px;
+      }
+      .scene audio {
+        display: block;
+        width: min(100%, 320px);
+        height: 39px;
+        max-width: 100%;
+        min-width: 0;
+      }
+      .sound .scene {
+        text-align: left;
+      }
+      .scene span {
+        font-size: 14px;
+        color: var(--dim);
+      }
+      @media (max-width: 1070px) {
+        .scene {
+          gap: 8px;
+        }
+        .scene audio {
+          width: 100%;
+        }
+        .sound .summary {
+          min-width: 0;
+        }
+        .scene span {
+          font-size: 13px;
+        }
+      }
+      @media (max-width: 890px) {
+        .sound .summary {
+          min-width: 60%;
+        }
+        .sound .scene {
+          flex-wrap: wrap;
+          justify-content: flex-start;
+          gap: 7px 14px;
+        }
+      }
+      @media (max-width: 520px) {
+        .sound {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr);
+          gap: 16px;
+        }
+        .duo {
+          display: none;
+        }
+        .sound .scene {
+          justify-content: flex-start;
+          gap: 9px 17px;
+        }
+        .scene audio {
+          width: 100%;
+        }
+        .sound .scene a {
+          margin: 0;
+        }
+        .sound .summary {
+          min-width: 0;
+        }
+      }
+
+      .player {
+        margin-bottom: 42px;
+      }
+      .view article {
+        margin-top: 0;
+      }
+      .view article p {
+        margin: 0 0 20px;
+      }
+      .tools {
+        padding-top: 37px;
+        border-top: 1px solid var(--edge);
+      }
+      .sounds {
+        margin: 20px 0 33px;
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 22px 30px;
+      }
+      .sounds article {
+        min-width: 0;
+      }
+      .sounds h3 {
+        font-size: 27px;
+        color: var(--gold);
+        margin: 8px 0 14px;
+      }
+      .playclip {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        gap: 13px;
+        color: var(--ink);
+        background: #121e23;
+        border-radius: 8px;
+        padding: 10px 14px;
+        text-align: left;
+        font-weight: 580;
+        border: 1px solid var(--edge);
+        margin-top: 6px;
+        min-height: 47px;
+      }
+      .playclip[aria-pressed="true"],
+      .playclip:hover {
+        color: var(--gold);
+        border-color: #e3bf7799;
+        background: #1b2e33;
+      }
+      .playclip i {
+        display: block;
+        width: 10px;
+        height: 12px;
+        border: 6px solid transparent;
+        border-left: 9px solid var(--mint);
+        border-right: 0;
+      }
+      .playclip[aria-pressed="true"] i {
+        border: none;
+        background: var(--gold);
+        height: 10px;
+      }
+      output {
+        display: block;
+        color: var(--dim);
+        margin: 10px 0 5px;
+      }
+      .paths {
+        gap: 25px;
+      }
+      #jump {
+        margin: 22px 0;
+        display: block;
+        max-width: 100%;
+      }
+      .view video {
+        background: #04090a;
+      }
+      footer {
+        margin-top: 34px;
+      }
+      #issue {
+        margin-top: 12px;
+      }
+      @media (max-width: 960px) {
+        .sounds {
+          grid-template-columns: 1fr 1fr;
+        }
+      }
+      @media (max-width: 590px) {
+        .sounds {
+          grid-template-columns: 1fr;
+        }
+        .playclip {
+          padding: 10px;
+        }
+        .top .eyebrow {
+          display: none;
+        }
+        .brand {
+          font-size: 16px;
+        }
+        .paths {
+          gap: 12px;
+        }
+        .player {
+          margin-bottom: 28px;
+        }
+      }
+      .choice:last-child:before {
+        width: 13.5px;
+        height: 13.5px;
+      }
+      .choice .short {
+        display: none;
+      }
+      .choice {
+        min-height: 44px;
+      }
+      .view.sq .stage {
+        aspect-ratio: 1;
+        max-width: 630px;
+        width: 100%;
+        height: auto;
+        justify-self: center;
+      }
+      .view.sq .stage video {
+        aspect-ratio: 1;
+      }
+      @media (max-width: 860px) {
+        .top .eyebrow {
+          display: none;
+        }
+        .choices {
+          width: 100%;
+        }
+        .choice {
+          flex: 1;
+          padding: 9px 0;
+          justify-content: center;
+        }
+      }
+      @media (max-width: 540px) {
+        .choice .short {
+          display: inline;
+        }
+        .choice .full {
+          display: none;
+        }
+        .choice {
+          font-size: 14px;
+        }
+        .choices {
+          gap: 2px;
+        }
+      }
+      @media (max-width: 350px) {
+        .choice {
+          font-size: 13px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div class="brand">
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            fill="none"
+          >
+            <rect x="2" y="10" width="12" height="12" rx="2" />
+            <path
+              d="m17.92 14 3.5-3.5a2.24 2.24 0 0 0 0-3l-5-4.92a2.24 2.24 0 0 0-3 0L10 6M6 18h.1M10 14h.1M15 6h.1M18 9h.1"
+            /></svg
+          >OpenTabletop Engine
+        </div>
+        <nav><a href="#listen">Sounds</a><a href="#extras">Extras</a></nav>
+      </header>
+      <div class="top">
+        <div class="choices" role="group" aria-label="Film">
+          <button class="choice" aria-pressed="true" aria-label="One Wrong Step">
+            <span class="full">One Wrong Step</span><span class="short">Tour</span></button
+          ><button class="choice" aria-pressed="false" aria-label="The Alarm Bell">
+            <span class="full">The Alarm Bell</span><span class="short">Trailer</span></button
+          ><button class="choice" aria-pressed="false" aria-label="I’ll Keep the Key">
+            <span class="full">I’ll Keep the Key</span><span class="short">Heroes</span>
+          </button>
+        </div>
+        <span class="eyebrow">The Ember Vault</span>
+      </div>
+      <div class="player">
+        <div class="view">
+          <div class="stage">
+            <video
+              aria-label="One Wrong Step"
+              poster="Covers/Cover-Walkthrough.jpg"
+              preload="metadata"
+              playsinline
+              controls
+              src="One-Wrong-Step.mp4"
+            >
+              <track srclang="en" kind="captions" label="English" />
+            </video>
+          </div>
+          <article>
+            <div class="eyebrow" id="kicker">Feature walkthrough · 2:34</div>
+            <h1>One Wrong Step</h1>
+            <p id="text">
+              The party spots the tripwire. So why is the sentry awake? Follow the heroes through the vault,
+              then go behind the screen to build the encounter.
+            </p>
+            <label id="jump"
+              ><select aria-label="Jump to a chapter">
+                <option value="">Jump to a chapter</option>
+                <option value="0.0">0:00 &nbsp; One wrong step</option>
+                <option value="6.8">0:06 &nbsp; Run Session and hidden information</option>
+                <option value="13.9">0:13 &nbsp; Checks, phone rolls and 3D dice</option>
+                <option value="27.83">0:27 &nbsp; A private clue</option>
+                <option value="40.0">0:40 &nbsp; Design an encounter with AI Studio</option>
+                <option value="55.66">0:55 &nbsp; Approvals and the AI Agent</option>
+                <option value="60.0">1:00 &nbsp; Create a character</option>
+                <option value="70.0">1:10 &nbsp; Hero voices and live weather</option>
+                <option value="77.39">1:17 &nbsp; Place sounds on the map</option>
+                <option value="84.0">1:24 &nbsp; Design a sound with AI</option>
+                <option value="93.0">1:33 &nbsp; Mira and the bell</option>
+                <option value="103.3">1:43 &nbsp; Initiative and spell effects</option>
+                <option value="116.45">1:56 &nbsp; AI monster turns</option>
+                <option value="121.0">2:01 &nbsp; Loot, recaps and memory</option>
+                <option value="132.0">2:12 &nbsp; Remote play and desktop hosting</option>
+                <option value="141.066">2:21 &nbsp; Take the campaign with you</option>
+                <option value="145.167">2:25 &nbsp; Get OpenTabletop Engine</option>
+              </select></label
+            >
+            <div class="hero-actions" id="web-links" hidden>
+              <a download href="OpenTabletop-Vault.zip">Download media kit · 9 MB ZIP</a
+              ><a href="guide/index.html">Run the vault at your table</a>
+            </div>
+            <div class="paths">
+              <a id="read" href="Press/One-Wrong-Step.en.txt">Transcript</a
+              ><a id="file" href="One-Wrong-Step.mp4">Open MP4</a>
+            </div>
+            <div id="issue" role="status"></div>
+          </article>
+        </div>
+      </div>
+      <section class="tools" id="listen">
+        <h2>Sounds of the Ember Vault</h2>
+        <output aria-live="polite">Choose a line or an effect. Press again to stop.</output>
+        <div class="sounds">
+          <article>
+            <h3>Mira Vale</h3>
+            <button class="playclip" data-file="Clips/mira-sleep.mp3" aria-pressed="false">
+              <i aria-hidden="true"></i><span>Sleep tight.</span></button
+            ><button class="playclip" data-file="Clips/mira-touch.mp3" aria-pressed="false">
+              <i aria-hidden="true"></i><span>What? I barely touched it!</span></button
+            ><button class="playclip" data-file="Clips/mira-storm.mp3" aria-pressed="false">
+              <i aria-hidden="true"></i><span>Storm, answer me!</span></button
+            ><button class="playclip" data-file="Clips/mira-key.mp3" aria-pressed="false">
+              <i aria-hidden="true"></i><span>I’ll keep the key.</span>
+            </button>
+          </article>
+          <article>
+            <h3>Valen Ash</h3>
+            <button class="playclip" data-file="Clips/valen-tripwire.mp3" aria-pressed="false">
+              <i aria-hidden="true"></i><span>Wait. A tripwire!</span></button
+            ><button class="playclip" data-file="Clips/valen-guard.mp3" aria-pressed="false">
+              <i aria-hidden="true"></i><span>Stay behind me.</span></button
+            ><button class="playclip" data-file="Clips/valen-healing.mp3" aria-pressed="false">
+              <i aria-hidden="true"></i><span>A little healing, please?</span></button
+            ><button class="playclip" data-file="Clips/valen-gold.mp3" aria-pressed="false">
+              <i aria-hidden="true"></i><span>Split the gold.</span>
+            </button>
+          </article>
+          <article>
+            <h3>Around the table</h3>
+            <button class="playclip" data-file="Clips/dice.mp3" aria-pressed="false">
+              <i aria-hidden="true"></i><span>Dice roll</span></button
+            ><button class="playclip" data-file="Clips/critical.mp3" aria-pressed="false">
+              <i aria-hidden="true"></i><span>Critical hit</span></button
+            ><button class="playclip" data-file="Clips/handout.mp3" aria-pressed="false">
+              <i aria-hidden="true"></i><span>Secret handout</span></button
+            ><button class="playclip" data-file="Clips/coins.mp3" aria-pressed="false">
+              <i aria-hidden="true"></i><span>Gold pieces</span></button
+            ><button class="playclip" data-file="Clips/place.mp3" aria-pressed="false">
+              <i aria-hidden="true"></i><span>Token placed</span>
+            </button>
+          </article>
+          <article>
+            <h3>Through the vault</h3>
+            <button class="playclip" data-file="Clips/step.mp3" aria-pressed="false">
+              <i aria-hidden="true"></i><span>Boot on stone</span></button
+            ><button class="playclip" data-file="Clips/lock.mp3" aria-pressed="false">
+              <i aria-hidden="true"></i><span>Lock turns</span></button
+            ><button class="playclip" data-file="Clips/open.mp3" aria-pressed="false">
+              <i aria-hidden="true"></i><span>Door opens</span></button
+            ><button class="playclip" data-file="Clips/close.mp3" aria-pressed="false">
+              <i aria-hidden="true"></i><span>Door shuts</span></button
+            ><button class="playclip" data-file="Clips/fall.mp3" aria-pressed="false">
+              <i aria-hidden="true"></i><span>Heavy fall</span>
+            </button>
+          </article>
+          <article>
+            <h3>In combat</h3>
+            <button class="playclip" data-file="Clips/swing.mp3" aria-pressed="false">
+              <i aria-hidden="true"></i><span>Sword swing</span></button
+            ><button class="playclip" data-file="Clips/steel.mp3" aria-pressed="false">
+              <i aria-hidden="true"></i><span>Steel clashes</span></button
+            ><button class="playclip" data-file="Clips/shot.mp3" aria-pressed="false">
+              <i aria-hidden="true"></i><span>Bow shot</span></button
+            ><button class="playclip" data-file="Clips/cast.mp3" aria-pressed="false">
+              <i aria-hidden="true"></i><span>Spell cast</span></button
+            ><button class="playclip" data-file="Clips/heal.mp3" aria-pressed="false">
+              <i aria-hidden="true"></i><span>Healing</span></button
+            ><button class="playclip" data-file="Clips/arcane.mp3" aria-pressed="false">
+              <i aria-hidden="true"></i><span>Arcane pulse</span>
+            </button>
+          </article>
+          <article>
+            <h3>Elemental magic</h3>
+            <button class="playclip" data-file="Clips/fire.mp3" aria-pressed="false">
+              <i aria-hidden="true"></i><span>Fireball</span></button
+            ><button class="playclip" data-file="Clips/frost.mp3" aria-pressed="false">
+              <i aria-hidden="true"></i><span>Ice shards</span></button
+            ><button class="playclip" data-file="Clips/lightning.mp3" aria-pressed="false">
+              <i aria-hidden="true"></i><span>Lightning</span></button
+            ><button class="playclip" data-file="Clips/thunder.mp3" aria-pressed="false">
+              <i aria-hidden="true"></i><span>Thunder</span></button
+            ><button class="playclip" data-file="Clips/void.mp3" aria-pressed="false">
+              <i aria-hidden="true"></i><span>Vortex</span></button
+            ><button class="playclip" data-file="Clips/bronze.mp3" aria-pressed="false">
+              <i aria-hidden="true"></i><span>Bronze alarm bell</span>
+            </button>
+          </article>
+        </div>
+      </section>
+      <section class="tools" id="extras">
+        <h2>Extras</h2>
+        <div class="paths">
+          <a href="Press/Posting-copy.txt">Posting copy</a
+          ><a href="Covers/Cover-Walkthrough.jpg">Walkthrough cover</a
+          ><a href="Covers/Cover-Vertical.jpg">Vertical cover</a
+          ><a href="Covers/Cover-Key.jpg">Square cover</a><a href="Press/Chapters.txt">Chapters</a
+          ><a href="Press/Voice-lines.txt">Voice lines</a
+          ><a href="Press/Music-and-credits.txt">Music and credits</a>
+        </div>
+      </section>
+      <footer>
+        <span>OpenTabletop Engine · Compact media kit</span
+        ><a href="https://github.com/Vermath/open-tabletop-engine">Project on GitHub</a>
+      </footer>
+    </main>
+    <script>
+      const films = [
+        {
+          name: "One Wrong Step",
+          src: "One-Wrong-Step.mp4",
+          poster: "Covers/Cover-Walkthrough.jpg",
+          info: "Feature walkthrough  \u00b7  2:34",
+          summary:
+            "The party spots the tripwire. So why is the sentry awake? Follow the heroes through the vault, then go behind the screen to build the encounter.",
+          subs: "WEBVTT\n\n00:00:00.170 --> 00:00:02.900\n[Playful orchestral music]\nOne wrong step\u2026\n\n00:00:03.360 --> 00:00:06.010\nand the sentry wakes.\n\n00:00:06.670 --> 00:00:10.290\nIn OpenTabletop Engine,\nyou run the game right from the map.\n\n00:00:10.420 --> 00:00:12.170\nYour players see a door.\n\n00:00:12.270 --> 00:00:13.790\nYou see a trap.\n\n00:00:13.880 --> 00:00:16.720\nCall for a Perception check.\n\n00:00:16.940 --> 00:00:19.850\nThey can roll from their phones.\n\n00:00:20.020 --> 00:00:22.200\nFourteen or higher\u2026\n\n00:00:22.260 --> 00:00:24.080\n[A die clatters]\n\n00:00:24.240 --> 00:00:25.690\nNineteen!\n\n00:00:25.890 --> 00:00:27.340\nThat\u2019ll do.\n\n00:00:27.810 --> 00:00:29.080\nSend the clue\n\n00:00:29.130 --> 00:00:32.250\nto just the player who spotted it.\n\n00:00:32.728 --> 00:00:34.561\n[Valen] Wait. A tripwire!\n\n00:00:34.820 --> 00:00:36.970\nOver you go.\n\n00:00:37.918 --> 00:00:39.406\n[Mira] Sleep tight.\n\n00:00:40.150 --> 00:00:42.940\nWant to build that encounter?\n\n00:00:43.220 --> 00:00:46.530\nOpen AI Studio.\nStart with a sentence.\n\n00:00:46.900 --> 00:00:50.900\nA sleeping guardian.\nTwo heroes. One way past.\n\n00:00:51.260 --> 00:00:55.550\nAsk it to paint the map\nand place the monsters.\n\n00:00:55.850 --> 00:00:59.820\nReview the changes,\nor let the agent apply them.\n\n00:01:00.160 --> 00:01:02.840\nNow, who\u2019s coming with you?\n\n00:01:03.020 --> 00:01:06.100\nPick a class.\nChoose your spells.\n\n00:01:06.370 --> 00:01:09.650\nYour character sheet\nupdates as you go.\n\n00:01:10.030 --> 00:01:12.250\nLet\u2019s set the mood.\n\n00:01:12.600 --> 00:01:14.480\nDim the lights.\n\n00:01:14.730 --> 00:01:17.020\nSend embers drifting\nthrough the vault.\n\n00:01:17.320 --> 00:01:20.230\nPlace a crackling fire on the map.\n\n00:01:20.490 --> 00:01:23.550\nHear it grow louder as you approach?\n\n00:01:24.030 --> 00:01:26.740\nYou can even describe a sound.\n\n00:01:27.050 --> 00:01:29.320\nA little bronze alarm bell.\n\n00:01:29.600 --> 00:01:32.710\nGenerate it. Save it for later.\n\n00:01:33.140 --> 00:01:35.950\nMira? What are you doing?\n\n00:01:36.100 --> 00:01:37.520\nDon\u2019t touch the\u2026\n\n00:01:37.940 --> 00:01:40.708\n[Bell rings]\n[Mira] What? I barely touched it!\n\n00:01:40.920 --> 00:01:43.100\nRoll initiative!\n\n00:01:43.550 --> 00:01:45.900\nMira\u2019s up first.\n\n00:01:46.295 --> 00:01:48.023\n[Mira] Storm, answer me!\n\n00:01:48.094 --> 00:01:49.861\n[Lightning cracks]\n\n00:01:50.090 --> 00:01:51.100\nNice!\n\n00:01:51.223 --> 00:01:52.826\n[Fireball bursts]\n\n00:01:53.083 --> 00:01:55.151\n[Valen] A little healing, please?\n\n00:01:55.220 --> 00:01:56.381\n[Healing chime]\n\n00:01:56.510 --> 00:02:00.540\nLet AI run the monsters.\nTake over anytime.\n\n00:02:00.966 --> 00:02:02.524\n[Valen] Split the gold.\n\n00:02:02.615 --> 00:02:03.943\n[Mira] I\u2019ll keep the key.\n\n00:02:04.370 --> 00:02:08.040\nTurn tonight\u2019s highlights\ninto a recap.\n\n00:02:08.380 --> 00:02:11.740\nChoose what the AI\nremembers next time.\n\n00:02:12.120 --> 00:02:14.420\nFriends playing from home?\n\n00:02:14.700 --> 00:02:17.040\nHost from your desktop.\n\n00:02:17.250 --> 00:02:20.920\nStart a Cloudflare tunnel\nand send an invite.\n\n00:02:21.250 --> 00:02:24.570\nThe whole campaign goes with you.\n\n00:02:25.971 --> 00:02:28.342\nOpenTabletop Engine.\n\n00:02:28.535 --> 00:02:31.235\nFree and open source.\n\n00:02:31.338 --> 00:02:33.632\n[Music fades]\n\n",
+          txt: "Press/One-Wrong-Step.en.txt",
+        },
+        {
+          name: "The Alarm Bell",
+          src: "The-Alarm-Bell.mp4",
+          poster: "Covers/Cover-Vertical.jpg",
+          info: "Vertical trailer  \u00b7  0:30",
+          summary:
+            "The GM creates a little bronze bell in AI Studio. Mira rings it. See what happens next in this short cut for phones.",
+          subs: "WEBVTT\n\n00:00:00.060 --> 00:00:02.430\nA little bronze alarm bell.\n\n00:00:02.580 --> 00:00:03.790\nGenerate it.\n\n00:00:03.920 --> 00:00:06.796\nMira? What are you doing?\n\n00:00:06.958 --> 00:00:08.570\nDon\u2019t touch the\u2026\n\n00:00:08.780 --> 00:00:11.635\n[Bell rings]\n[Mira] What? I barely touched it!\n\n00:00:11.770 --> 00:00:14.010\nRoll initiative!\n\n00:00:14.240 --> 00:00:16.050\n[Mira] Storm, answer me!\n\n00:00:16.129 --> 00:00:17.889\n[Lightning cracks]\n\n00:00:18.008 --> 00:00:19.029\nNice!\n\n00:00:19.150 --> 00:00:20.282\n[Fireball bursts]\n\n00:00:20.390 --> 00:00:22.462\n[Valen] A little healing, please?\n\n00:00:22.575 --> 00:00:23.961\n[Healing chime]\n\n00:00:24.309 --> 00:00:26.815\nOpenTabletop Engine.\n\n00:00:26.883 --> 00:00:29.624\nFree and open source.\n\n",
+          txt: "Press/The-Alarm-Bell.en.txt",
+        },
+        {
+          name: "I\u2019ll Keep the Key",
+          src: "Keep-the-Key.mp4",
+          poster: "Covers/Cover-Key.jpg",
+          info: "Hero scene  \u00b7  0:22",
+          summary:
+            "Two adventurers. One sleeping sentry. Hear all eight of Mira and Valen\u2019s lines as they try to get away with the loot.",
+          subs: "WEBVTT\n\n00:00:00.000 --> 00:00:00.687\n[Boots on stone]\n\n00:00:00.710 --> 00:00:02.414\n[Valen] Wait. A tripwire!\n\n00:00:02.870 --> 00:00:04.480\n[Mira] Sleep tight.\n\n00:00:04.813 --> 00:00:05.410\n[Alarm bell rings]\n\n00:00:05.420 --> 00:00:07.578\n[Mira] What? I barely touched it!\n\n00:00:07.598 --> 00:00:08.050\n[Steel clashes]\n\n00:00:08.060 --> 00:00:09.682\n[Valen] Stay behind me.\n\n00:00:09.891 --> 00:00:11.792\n[Mira] Storm, answer me!\n\n00:00:11.837 --> 00:00:12.740\n[Lightning cracks]\n\n00:00:12.772 --> 00:00:13.554\n[Fireball bursts]\n\n00:00:13.573 --> 00:00:15.571\n[Valen] A little healing, please?\n\n00:00:15.584 --> 00:00:16.114\n[Healing chime]\n\n00:00:16.135 --> 00:00:17.771\n[Valen] Split the gold.\n\n00:00:17.807 --> 00:00:19.448\n[Mira] I\u2019ll keep the key.\n\n00:00:19.486 --> 00:00:21.072\n[A lock clicks. Treasure chimes.]\n\n",
+          txt: "Press/Keep-the-Key.en.txt",
+        },
+      ];
+      const $ = (s) => document.querySelector(s),
+        v = $("video"),
+        choices = Array.from(document.querySelectorAll(".choice")),
+        jump = $("select"),
+        out = $("output"),
+        defaultText = out.textContent;
+      let current,
+        playing,
+        selected = -1,
+        sub;
+      function stopClip() {
+        if (current) {
+          current.onended = null;
+          current.pause();
+          current = null;
+        }
+        if (playing) {
+          playing.setAttribute("aria-pressed", "false");
+          playing = null;
+        }
+        out.textContent = defaultText;
+      }
+      for (let b of document.querySelectorAll(".playclip")) {
+        b.onclick = () => {
+          const same = b === playing;
+          stopClip();
+          if (same) return;
+          v.pause();
+          playing = b;
+          playing.setAttribute("aria-pressed", "true");
+          out.textContent = b.parentNode.querySelector("h3").textContent + " · " + b.innerText;
+          const a = (current = new Audio(b.dataset.file));
+          a.onended = stopClip;
+          a.play().catch(() => {
+            if (a === current) {
+              stopClip();
+              out.textContent = "Play the matching MP3 in the Clips folder.";
+            }
+          });
+        };
+      }
+      v.onplay = stopClip;
+      function pick(i) {
+        if (selected === i) return;
+        selected = i;
+        v.pause();
+        stopClip();
+        const f = films[i];
+        choices.forEach((b, k) => b.setAttribute("aria-pressed", String(k === i)));
+        $("#jump").hidden = !!i;
+        jump.selectedIndex = 0;
+        $(".view").classList.toggle("tall", i === 1);
+        $(".view").classList.toggle("sq", i === 2);
+        $("#issue").textContent = "";
+        $("#kicker").textContent = f.info;
+        $("h1").textContent = f.name;
+        $("#text").textContent = f.summary;
+        $("#read").href = f.txt;
+        $("#file").href = f.src;
+        if (sub) URL.revokeObjectURL(sub);
+        sub = URL.createObjectURL(new Blob([f.subs], { type: "text/vtt" }));
+        $("track").src = sub;
+        v.setAttribute("aria-label", f.name);
+        v.poster = f.poster;
+        v.src = f.src;
+        v.load();
+      }
+      const online = location.protocol === "http:" || location.protocol === "https:";
+      $("#web-links").hidden = !online;
+      const filmAnchors = ["#tour", "#trailer", "#heroes"];
+      choices.forEach(
+        (b, i) =>
+          (b.onclick = () => {
+            pick(i);
+            if (online) history.replaceState(null, "", filmAnchors[i]);
+          }),
+      );
+      pick(Math.max(0, filmAnchors.indexOf(location.hash)));
+      window.addEventListener("hashchange", () => {
+        const i = filmAnchors.indexOf(location.hash);
+        if (i >= 0) pick(i);
+      });
+      v.onerror = () =>
+        ($("#issue").textContent = online
+          ? "Try Open MP4 or download the media kit."
+          : "Open the MP4 in the extracted folder to watch.");
+      jump.onchange = () => {
+        if (jump.value === "") return;
+        v.currentTime = +jump.value;
+        v.play().catch(() => {});
+      };
+      window.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") stopClip();
+      });
+    </script>
+  </body>
+</html>

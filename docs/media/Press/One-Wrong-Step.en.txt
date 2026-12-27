@@ -1,0 +1,126 @@
+ONE WRONG STEP
+OpenTabletop Engine  /  Walkthrough
+
+[Playful orchestral music]
+One wrong step…
+
+and the sentry wakes.
+
+In OpenTabletop Engine,
+you run the game right from the map.
+
+Your players see a door.
+
+You see a trap.
+
+Call for a Perception check.
+
+They can roll from their phones.
+
+Fourteen or higher…
+
+[A die clatters]
+
+Nineteen!
+
+That’ll do.
+
+Send the clue
+
+to just the player who spotted it.
+
+[Valen] Wait. A tripwire!
+
+Over you go.
+
+[Mira] Sleep tight.
+
+Want to build that encounter?
+
+Open AI Studio.
+Start with a sentence.
+
+A sleeping guardian.
+Two heroes. One way past.
+
+Ask it to paint the map
+and place the monsters.
+
+Review the changes,
+or let the agent apply them.
+
+Now, who’s coming with you?
+
+Pick a class.
+Choose your spells.
+
+Your character sheet
+updates as you go.
+
+Let’s set the mood.
+
+Dim the lights.
+
+Send embers drifting
+through the vault.
+
+Place a crackling fire on the map.
+
+Hear it grow louder as you approach?
+
+You can even describe a sound.
+
+A little bronze alarm bell.
+
+Generate it. Save it for later.
+
+Mira? What are you doing?
+
+Don’t touch the…
+
+[Bell rings]
+[Mira] What? I barely touched it!
+
+Roll initiative!
+
+Mira’s up first.
+
+[Mira] Storm, answer me!
+
+[Lightning cracks]
+
+Nice!
+
+[Fireball bursts]
+
+[Valen] A little healing, please?
+
+[Healing chime]
+
+Let AI run the monsters.
+Take over anytime.
+
+[Valen] Split the gold.
+
+[Mira] I’ll keep the key.
+
+Turn tonight’s highlights
+into a recap.
+
+Choose what the AI
+remembers next time.
+
+Friends playing from home?
+
+Host from your desktop.
+
+Start a Cloudflare tunnel
+and send an invite.
+
+The whole campaign goes with you.
+
+OpenTabletop Engine.
+
+Free and open source.
+
+[Music fades]

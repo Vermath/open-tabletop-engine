@@ -1,0 +1,900 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; img-src 'self' data:; media-src 'self'; font-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+    />
+    <link rel="icon" href="data:," />
+    <title>Run the Ember Vault · OpenTabletop Engine</title>
+    <style>
+      @font-face {
+        font-family: Story;
+        src: url(../Fonts/alegreya.woff2);
+        font-weight: 400 900;
+        font-display: swap;
+      }
+      @font-face {
+        font-family: Table;
+        src: url(../Fonts/figtree.woff2);
+        font-weight: 100 900;
+        font-display: swap;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html {
+        scroll-padding-top: 25px;
+      }
+      body {
+        margin: 0;
+        font:
+          17px/1.52 Table,
+          system-ui,
+          sans-serif;
+        background: radial-gradient(ellipse 78% 32% at 10% 0, #172d34, transparent), #0b1215;
+        color: #f9f4e9;
+        --line: #314144;
+        --gold: #f7c47c;
+        --dim: #c3cfd0;
+        --green: #89e6c5;
+      }
+      main {
+        max-width: 1130px;
+        width: 90%;
+        margin: auto;
+      }
+      header,
+      nav,
+      .brand,
+      .lineup,
+      footer,
+      .listen {
+        display: flex;
+        align-items: center;
+      }
+      header,
+      footer {
+        justify-content: space-between;
+        gap: 18px;
+        padding: 25px 0;
+        flex-wrap: wrap;
+      }
+      header {
+        border-bottom: 1px solid var(--line);
+      }
+      .brand {
+        font-size: 21px;
+        font-weight: 785;
+        letter-spacing: -0.7px;
+        gap: 10px;
+      }
+      .brand svg {
+        width: 32px;
+        color: var(--gold);
+      }
+      nav {
+        gap: 26px;
+      }
+      a {
+        color: var(--gold);
+        text-underline-offset: 4px;
+      }
+      nav a,
+      footer a {
+        color: var(--dim);
+        text-decoration: none;
+        font-size: 15px;
+        font-weight: 580;
+      }
+      a:hover,
+      nav a:hover,
+      summary:hover {
+        color: var(--green);
+        text-decoration: underline;
+      }
+      :focus-visible {
+        outline: 3px solid var(--green);
+        outline-offset: 5px;
+      }
+      section {
+        padding: 55px 0 60px;
+        border-bottom: 1px solid var(--line);
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: 1.06fr 1fr;
+        gap: 58px;
+        align-items: center;
+      }
+      .grid > * {
+        min-width: 0;
+      }
+      h1,
+      h2,
+      h3,
+      h4,
+      p,
+      figure,
+      ol {
+        margin: 0;
+      }
+      h1,
+      h2 {
+        font-family: Story, Georgia, serif;
+        letter-spacing: -0.031em;
+        font-weight: 735;
+        line-height: 1.045;
+      }
+      h1 {
+        font-size: clamp(59px, 6.3vw, 90px);
+        margin: 12px 0 17px;
+      }
+      h1 em {
+        color: var(--gold);
+        font-style: normal;
+      }
+      h2 {
+        font-size: clamp(38px, 4vw, 54px);
+        margin: 8px 0 16px;
+      }
+      h3 {
+        font-size: 21px;
+        letter-spacing: -0.013em;
+        margin: 17px 0 7px;
+      }
+      .kicker {
+        font-weight: 755;
+        color: var(--gold);
+        font-size: 13px;
+        letter-spacing: 0.164em;
+        line-height: 1.5;
+        text-transform: uppercase;
+      }
+      p,
+      li {
+        color: var(--dim);
+      }
+      p + p {
+        margin-top: 13px;
+      }
+      b,
+      strong {
+        font-weight: 715;
+        color: #fff7e9;
+      }
+      ol {
+        padding-left: 23px;
+      }
+      li {
+        padding-left: 5px;
+        margin-top: 11px;
+      }
+      li::marker {
+        color: var(--gold);
+        font-weight: 700;
+      }
+      img {
+        width: 100%;
+        display: block;
+        border-radius: 14px;
+        height: auto;
+      }
+      figure > img,
+      .panel {
+        border: 1px solid #344044;
+      }
+      .lead {
+        padding: 42px 0;
+      }
+      .lead p {
+        font-size: 20px;
+      }
+      .lead img {
+        border-radius: 24px;
+        box-shadow: 0 14px 32px #040a0b66;
+        aspect-ratio: 1.277;
+        object-fit: cover;
+      }
+      .listen {
+        gap: 18px;
+        margin-top: 23px;
+        flex-wrap: wrap;
+      }
+      .listen small {
+        font-weight: 635;
+        line-height: 1.43;
+      }
+      audio {
+        display: block;
+        max-width: 100%;
+        width: 300px;
+        height: 43px;
+        accent-color: var(--gold);
+      }
+      output {
+        display: block;
+        font-size: 16px;
+        margin: 12px 0 0;
+        min-height: 1.6em;
+        color: var(--green);
+        font-weight: 585;
+      }
+      .lineup {
+        gap: 8px;
+        flex-wrap: wrap;
+        margin: 19px 0 0;
+      }
+      button {
+        padding: 9px 13px;
+        min-height: 41px;
+        color: #fff8ed;
+        font:
+          635 15px Table,
+          system-ui,
+          sans-serif;
+        cursor: pointer;
+        border-radius: 8px;
+        border: 1px solid #45585a;
+        background: #122027;
+        display: flex;
+        align-items: center;
+        gap: 9px;
+      }
+      button:before {
+        content: "";
+        width: 0;
+        border: 6px solid transparent;
+        border-left: 9px solid var(--gold);
+        border-right: 0;
+      }
+      button:hover {
+        background: #1e3137;
+        border-color: #7a948d;
+      }
+      button[aria-pressed="true"] {
+        background: #204439;
+        border-color: #7bc9af;
+      }
+      button[aria-pressed="true"]:before {
+        background: var(--green);
+        width: 11px;
+        height: 11px;
+        border: 0;
+      }
+      figcaption,
+      small,
+      .note,
+      footer {
+        font-size: 15px;
+        color: #abbcbe;
+      }
+      figcaption {
+        margin-top: 12px;
+      }
+      blockquote {
+        font:
+          620 24px/1.24 Story,
+          serif;
+        letter-spacing: -0.012em;
+        margin: 17px 0;
+        border-left: 2px solid #c59558;
+        padding: 1px 0 2px 17px;
+      }
+      details {
+        margin-top: 26px;
+        border-top: 1px solid var(--line);
+        padding: 20px 0 0;
+      }
+      summary {
+        font-weight: 655;
+        color: var(--gold);
+        cursor: pointer;
+        line-height: 1.5;
+      }
+      details p {
+        margin-top: 13px;
+        max-width: 840px;
+      }
+      code,
+      pre {
+        font:
+          0.9em/1.6 ui-monospace,
+          Consolas,
+          monospace;
+        color: #acf0d8;
+        overflow-wrap: anywhere;
+      }
+      pre {
+        overflow-wrap: anywhere;
+        border: 1px solid var(--line);
+        border-radius: 9px;
+        padding: 14px 18px;
+        white-space: pre-wrap;
+        overflow: auto;
+        max-width: 100%;
+        background: #0a1013;
+      }
+      aside {
+        margin-top: 24px;
+        border-left: 2px solid #5d8d88;
+        padding: 2px 0 2px 17px;
+      }
+      .laptop {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 25px;
+      }
+      .laptop > div {
+        min-width: 0;
+      }
+      .host {
+        display: grid;
+        grid-template-columns: 1fr 248px;
+        gap: 10%;
+        padding: 0 4% 0 0;
+        align-items: center;
+      }
+      .host figure {
+        justify-self: center;
+        max-width: 225px;
+      }
+      .host img {
+        border-radius: 9px;
+      }
+      footer {
+        font-size: 14px;
+        padding-bottom: 55px;
+      }
+      #rights {
+        border: 0;
+        margin: 0;
+        padding: 0;
+      }
+      #rights pre {
+        white-space: pre-wrap;
+        font-size: 13px;
+        max-height: 240px;
+        color: var(--dim);
+      }
+      @media (max-width: 940px) {
+        .grid {
+          gap: 32px;
+          grid-template-columns: 1fr 1fr;
+        }
+        .host {
+          gap: 42px;
+          padding: 0;
+        }
+        .listen {
+          gap: 9px;
+        }
+        .lead p {
+          font-size: 18px;
+        }
+        h1 {
+          font-size: 61px;
+        }
+        .brand {
+          font-size: 19px;
+        }
+        nav {
+          gap: 21px;
+        }
+        .lead img {
+          aspect-ratio: 1.13;
+        }
+      }
+      @media (max-width: 760px) {
+        main {
+          max-width: 590px;
+        }
+        header {
+          gap: 13px;
+          padding: 18px 0;
+        }
+        .grid,
+        .laptop,
+        .host {
+          grid-template-columns: 1fr;
+          gap: 27px;
+        }
+        section,
+        .lead {
+          padding: 32px 0 37px;
+        }
+        .lead .art {
+          order: -1;
+          overflow: hidden;
+          border-radius: 14px;
+        }
+        .lead img {
+          aspect-ratio: 1.76;
+          object-position: 50% 42%;
+          border-radius: 12px;
+        }
+        .lead h1 {
+          font-size: clamp(43px, 10.4vw, 64px);
+        }
+        .lead h1 br {
+          display: none;
+        }
+        .host figure {
+          max-width: 213px;
+        }
+        .laptop {
+          gap: 6px;
+        }
+        nav {
+          gap: 18px;
+        }
+        .kicker {
+          font-size: 12px;
+        }
+        .listen small {
+          font-size: 14px;
+        }
+        .lineup button {
+          font-size: 15px;
+        }
+        .laptop h3 {
+          margin-top: 8px;
+        }
+      }
+      @media (max-width: 420px) {
+        body {
+          font-size: 16px;
+        }
+        .brand {
+          font-size: 18px;
+        }
+        .brand svg {
+          width: 27px;
+        }
+        .lineup {
+          gap: 8px;
+        }
+        .lineup button {
+          font-size: 14px;
+        }
+        h2 {
+          font-size: 36px;
+        }
+        .listen {
+          display: block;
+        }
+        .listen small {
+          display: block;
+          margin-bottom: 10px;
+        }
+        audio {
+          width: 100%;
+        }
+        nav a {
+          font-size: 14px;
+        }
+        nav {
+          justify-content: space-between;
+          width: 100%;
+        }
+      }
+      @media print {
+        body {
+          background: white;
+          color: #11151a;
+        }
+        p,
+        li,
+        b,
+        summary,
+        .kicker,
+        small,
+        .note,
+        figcaption,
+        footer,
+        h1 em,
+        code,
+        pre,
+        a {
+          color: #11151a;
+        }
+        nav,
+        .lineup,
+        .listen,
+        output,
+        footer,
+        #rights {
+          display: none;
+        }
+        section {
+          break-inside: avoid;
+          padding: 22px 0;
+        }
+        .lead .art {
+          max-width: 400px;
+        }
+        .host {
+          grid-template-columns: 1fr 145px;
+        }
+        pre {
+          background: white;
+          white-space: pre-wrap;
+        }
+        main {
+          width: 100%;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main id="top">
+      <header>
+        <div class="brand">
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            fill="none"
+          >
+            <rect x="2" y="10" width="12" height="12" rx="2" />
+            <path
+              d="m17.92 14 3.5-3.5a2.24 2.24 0 0 0 0-3l-5-4.92a2.24 2.24 0 0 0-3 0L10 6M6 18h.1M10 14h.1M15 6h.1M18 9h.1"
+            /></svg
+          >OpenTabletop Engine
+        </div>
+        <nav>
+          <a href="#voices">Heroes</a><a href="#sound">AI sound</a><a href="#host">Hosting</a
+          ><a href="#setup">Set up</a>
+        </nav>
+      </header>
+      <section class="grid lead">
+        <div>
+          <div class="kicker">Game master’s guide</div>
+          <h1>
+            Run the<br />
+            <em>Ember Vault</em>
+          </h1>
+          <p>Valen spots the tripwire. Mira finds the bell. Play their scene, then try it at your table.</p>
+          <div class="listen">
+            <small>Mira &amp; Valen · 0:20</small
+            ><audio
+              controls
+              preload="metadata"
+              src="heroes.mp3"
+              aria-label="Twenty-second scene with Mira Vale and Valen Ash"
+            ></audio>
+          </div>
+          <output id="spoken" aria-live="polite">Eight lines from the two heroes</output>
+        </div>
+        <div class="art">
+          <img
+            src="hero.webp"
+            width="1140"
+            height="892"
+            alt="Mira and Valen’s tabletop pieces beside eight coins and the key to the vault."
+          />
+        </div>
+      </section>
+
+      <section id="voices">
+        <div class="grid">
+          <div>
+            <div class="kicker">01 &nbsp; / &nbsp; The party</div>
+            <h2>Give the heroes a voice</h2>
+            <p>
+              Choose <b>Play Ember Vault</b> when creating a campaign. In the solo adventure, open
+              <b>Hero voices</b> (labeled <b>Audio</b> on narrow screens), pick a line and press
+              <b>Play voice</b>.
+            </p>
+            <ol>
+              <li>
+                For a shared game, open <b>Soundboard → Hero voices</b> as the GM. Pick Mira or Valen and
+                <b>Preview privately</b>.
+              </li>
+              <li>
+                <b>Add to tracks</b> saves the line quietly. Choose <b>Play for table</b> to say it once
+                over the current mix. Muted players still see the caption.
+              </li>
+            </ol>
+            <div class="lineup">
+              <button data-sound="../Clips/valen-tripwire.mp3">Valen’s warning</button
+              ><button data-sound="../Clips/mira-touch.mp3">Mira’s excuse</button
+              ><button data-sound="../Clips/mira-storm.mp3">Storm spell</button>
+            </div>
+          </div>
+          <figure>
+            <img
+              src="voices.webp"
+              alt="The two heroes and Mira’s four lines, with private preview and add to tracks controls."
+            />
+            <figcaption>
+              Each hero has four prerecorded English lines. They work without an AI subscription.
+            </figcaption>
+          </figure>
+        </div>
+        <aside>
+          <p>
+            <b>Hear the action</b> in <b>Soundboard → Interface sounds</b>. Enable
+            <b>Play audio files</b> to hear the new recordings. Turn it off to use synthesized effects.
+            Master volume and mute apply on your device.
+          </p>
+          <div class="lineup">
+            <button data-sound="../Clips/dice.mp3">Dice</button
+            ><button data-sound="../Clips/lightning.mp3">Lightning</button
+            ><button data-sound="../Clips/heal.mp3">Healing</button>
+          </div>
+        </aside>
+      </section>
+
+      <section id="sound">
+        <div class="grid">
+          <div>
+            <div class="kicker">02 &nbsp; / &nbsp; AI Studio</div>
+            <h2>Make the alarm bell</h2>
+            <p>
+              After <a href="#setup">connecting Codex</a>, choose an available Astra model or keep the
+              recommended one. Open <b>AI Studio → Create → Sound</b>. Choose <b>Sound effect</b>, name it
+              <b>Bronze alarm bell</b> and set the duration to three seconds.
+            </p>
+            <blockquote>“A small bronze alarm bell rings once, then slowly fades.”</blockquote>
+            <p>
+              Choose <b>Generate Sound</b> and preview it privately. Approve the draft to save it.
+              Auto-approve saves the sound immediately. Only you decide when the party hears it.
+            </p>
+          </div>
+          <figure>
+            <img
+              src="ai.webp"
+              alt="The sound effect prompt, duration and name in the AI Studio Create tab."
+            />
+            <div class="lineup">
+              <button data-sound="../Clips/bronze.mp3">Play the bell from the film</button>
+            </div>
+            <figcaption>
+              The host rendered this example with a prepared design. Each new generation can sound
+              different.
+            </figcaption>
+          </figure>
+        </div>
+        <aside>
+          <p>
+            Open <b>Soundboard → Tracks</b>, select the bell and choose <b>Add from library</b>. The track
+            starts stopped. For a longer bed of wind or rain, choose <b>Ambient loop</b> when generating the
+            sound.
+          </p>
+        </aside>
+      </section>
+
+      <section id="host">
+        <div class="host">
+          <div>
+            <div class="kicker">03 &nbsp; / &nbsp; Desktop host</div>
+            <h2>Invite the party</h2>
+            <p>
+              The default relay keeps a familiar address for a recurring campaign. Cloudflare Tunnel gives a
+              short trial its own temporary public link. It works without changing router settings or
+              purchasing a domain.
+            </p>
+            <ol>
+              <li>
+                Go to <b>Live Table → Desktop host</b>. On a smaller window, look under <b>Tools</b>. Set
+                <b>Share via</b> to <b>Cloudflare Tunnel</b>.
+              </li>
+              <li>
+                Choose <b>Install cloudflared</b> once. Installation leaves the table private. Read the
+                <a href="https://www.cloudflare.com/website-terms/">terms</a>, then choose <b>Share</b> when
+                you’re ready to make the sign-in screen public.
+              </li>
+              <li>
+                Wait for <b>Connected</b>. In <b>Manage → People</b>, create an invitation for each new
+                player and send that link privately. The desktop <b>Copy</b> button uses your current
+                invitation. Without one, it copies the table address for returning players.
+              </li>
+              <li>
+                Keep the app open. Have players export private notes and drafts from
+                <b>My notes → Files</b> before you press <b>Stop</b>. The next tunnel gets a new address, so
+                browsers treat it as a different site.
+              </li>
+            </ol>
+          </div>
+          <figure>
+            <img
+              src="connecting.webp"
+              alt="Cloudflare Tunnel selected in the desktop host panel before installation."
+            />
+          </figure>
+        </div>
+      </section>
+      <section id="setup">
+        <div class="kicker">Set up &nbsp; / &nbsp; Optional AI</div>
+        <h2>Connect a ChatGPT subscription</h2>
+        <p>
+          Desktop AI starts off. Quit OpenTabletop first. Open a terminal and check
+          <code>codex login status</code>. Confirm it reports <b>ChatGPT</b>. An API key can incur separate
+          charges. If you’re signed out, run <code>codex login</code> and choose
+          <b>Sign in with ChatGPT</b>.
+        </p>
+        <p>
+          If OpenAI rejects an old session, run <code>codex login</code> again on the host and restart the
+          listener. Make a short sound and preview it to confirm that the connection works.
+        </p>
+        <p>
+          Keep this local listener running while you play. Keep it private and outside any sharing tunnel.
+        </p>
+        <pre tabindex="0">codex app-server --listen ws://127.0.0.1:4500</pre>
+        <p>
+          Launch the updated desktop app from a second terminal. Port 4500 on this computer is the default.
+        </p>
+        <div class="laptop">
+          <div>
+            <h3>Windows</h3>
+            <p>Run PowerShell in the folder that contains OpenTabletop.exe.</p>
+            <pre tabindex="0">
+$env:OTTE_AI_PROVIDER = "codex-app-server"
+.\OpenTabletop.exe</pre>
+          </div>
+          <div>
+            <h3>macOS</h3>
+            <p>Use Terminal and adjust the application path if you installed it elsewhere.</p>
+            <pre tabindex="0">
+OTTE_AI_PROVIDER=codex-app-server \
+  /Applications/OpenTabletop.app/Contents/MacOS/OpenTabletop</pre>
+          </div>
+        </div>
+        <p>
+          As server admin, choose <b>AI Studio → Set up AI</b>. Review what information can be sent, select
+          the campaign’s scope and choose <b>Turn on AI</b>. Everyone you authorize shares the host
+          account’s limits. The model picker shows the options available to that account.
+        </p>
+        <details>
+          <summary>How the two sound options work</summary>
+          <p>
+            The
+            <a href="https://developers.openai.com/api/docs/models/gpt-6.3-astra">Astra model card</a> lists
+            text output. In the default mode, the selected model designs layers of sound. Your host renders
+            a stereo WAV locally. This path makes effects and ambience from half a second to 30 seconds
+            long. The eight hero recordings were generated separately using OpenAI Sound.
+          </p>
+          <p>
+            For direct generation with a compatible installed Codex Sound tool, set
+            <code>OTTE_CODEX_SOUND_MCP_SERVER</code> and <code>OTTE_CODEX_SOUND_MCP_TOOL</code> to the
+            server and tool names advertised by that installation, then restart. Select the source in AI
+            Studio. Availability and access to the resulting WAV depend on your installation.
+          </p>
+          <p>
+            The app’s documentation covers both paths in
+            <a href="../../ai/overview.html#sound-effects-and-ambience">AI and sound</a>. For more on
+            private playback, invitations and personal notes, see
+            <a href="../../dogfood/soundboard.html">the soundboard guide</a> and
+            <a href="../../deployment/desktop-hosting.html">desktop hosting</a>.
+          </p>
+        </details>
+        <details>
+          <summary>Build from source</summary>
+          <p>
+            Extract the
+            <a href="https://github.com/Vermath/open-tabletop-engine/archive/refs/heads/main.zip"
+              >source ZIP</a
+            >
+            and open a terminal in the project root. Use Node.js 26.15.1 and pnpm 10.28.0. Install the
+            dependencies, build the desktop app and open it.
+          </p>
+          <pre tabindex="0">
+pnpm install --frozen-lockfile
+pnpm --filter @open-tabletop/desktop... build
+pnpm --filter @open-tabletop/desktop exec electron .</pre>
+          <p>
+            For subscription access, start the Codex listener first and set <code>OTTE_AI_PROVIDER</code> to
+            <code>codex-app-server</code> in the terminal running Electron. Only the table needs to be
+            shared.
+          </p>
+          <p>
+            The <a href="../Start.html">walkthrough</a> uses a staged game, prepared AI responses and a test
+            invitation. Your account determines which models and tools are available.
+          </p>
+        </details>
+      </section>
+      <section id="rights">
+        <details>
+          <summary>Credits and licenses</summary>
+          <p>
+            Mira Vale, Valen Ash and the 21 new action effects were generated with OpenAI Sound for
+            OpenTabletop Engine. The bronze bell uses the OpenTabletop host renderer. Screenshots and
+            portraits come from the Ember Vault sample. Fonts are Alegreya and Figtree. The game and this
+            guide are provided under AGPL‑3.0‑only with third-party notices below.
+          </p>
+          <ul>
+            <li><a href="../Notices/3D-Dice.txt">3D Dice</a></li>
+            <li><a href="../Notices/AGPL-3.0.txt">AGPL 3.0</a></li>
+            <li><a href="../Notices/Ember-Vault.txt">Ember Vault</a></li>
+            <li><a href="../Notices/Lucide.txt">Lucide</a></li>
+            <li><a href="../Notices/OpenTabletop-Engine.txt">OpenTabletop Engine</a></li>
+            <li><a href="../Notices/alegreya.txt">alegreya</a></li>
+            <li><a href="../Notices/figtree.txt">figtree</a></li>
+          </ul>
+        </details>
+      </section>
+      <footer><a href="../Start.html">Watch the films</a><a href="#top">Back to the scene ↑</a></footer>
+    </main>
+    <script>
+      const story = document.querySelector("audio"),
+        live = document.getElementById("spoken"),
+        labels = [
+          [0, "", "Boots on stone"],
+          [0.7, "Valen", "Wait. A tripwire!"],
+          [2.52, "", "A step over the wire"],
+          [2.89, "Mira", "Sleep tight."],
+          [4.81, "", "A bell rings"],
+          [5.45, "Mira", "What? I barely touched it!"],
+          [7.6, "", "Steel clashes"],
+          [8.09, "Valen", "Stay behind me."],
+          [9.9, "Mira", "Storm, answer me!"],
+          [11.93, "", "Lightning cracks"],
+          [12.77, "", "A fireball bursts"],
+          [13.6, "Valen", "A little healing, please?"],
+          [15.6, "", "Healing chime"],
+          [16.17, "Valen", "Split the gold."],
+          [17.56, "", "Coins clatter"],
+          [17.97, "Mira", "I’ll keep the key."],
+          [19.43, "", "A lock clicks"],
+        ];
+      let active, playing;
+      function stopClip() {
+        if (playing) {
+          playing.onended = null;
+          playing.pause();
+          playing = null;
+        }
+        if (active) {
+          active.setAttribute("aria-pressed", "false");
+          active = null;
+        }
+      }
+      for (const b of document.querySelectorAll("button[data-sound]")) {
+        b.setAttribute("aria-pressed", "false");
+        b.addEventListener("click", () => {
+          const same = b === active;
+          stopClip();
+          if (same) return;
+          story.pause();
+          active = b;
+          b.setAttribute("aria-pressed", "true");
+          const a = (playing = new Audio(b.dataset.sound));
+          a.onended = stopClip;
+          a.play().catch(() => {
+            if (playing === a) {
+              stopClip();
+              live.textContent = "This browser could not play the clip.";
+            }
+          });
+        });
+      }
+      function update() {
+        if (story.ended) {
+          live.textContent = "Eight lines from the two heroes";
+          return;
+        }
+        const row = labels.filter((x) => x[0] <= story.currentTime).pop();
+        if (row) live.textContent = (row[1] ? row[1] + "   ·   " : "") + row[2];
+      }
+      story.onplay = () => {
+        stopClip();
+        update();
+      };
+      story.ontimeupdate = update;
+      story.onended = update;
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") {
+          stopClip();
+          story.pause();
+        }
+      });
+    </script>
+  </body>
+</html>

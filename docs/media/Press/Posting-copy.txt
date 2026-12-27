@@ -1,0 +1,98 @@
+ONE WRONG STEP
+OpenTabletop Engine · The Ember Vault
+
+Suggested title
+One Wrong Step | An OpenTabletop Engine walkthrough
+
+Video description
+The party rolls a 19. The trap is spotted. So why is the sentry awake?
+
+Take a seat at the Ember Vault in OpenTabletop Engine, a free,
+open-source virtual tabletop. Run an encounter from the map, send a
+private clue to one player and roll from a phone. Then go behind the
+screen to build characters, place a crackling fire, design an alarm
+bell with AI and watch Mira call down lightning.
+
+Try the engine and follow development
+https://github.com/Vermath/open-tabletop-engine
+
+Filmed on a development build. AI features require a configured provider.
+Desktop sharing supports a managed relay or a temporary Cloudflare Tunnel.
+Narration, hero voices and sound effects include AI-generated audio.
+
+Music
+“In the Hall of the Mountain King” by Edvard Grieg, performed by the
+Czech National Symphony Orchestra for Musopen. Public domain.
+
+CHAPTERS
+
+00:00  One wrong step
+00:06  Run Session and hidden information
+00:13  Checks, phone rolls and 3D dice
+00:27  A private clue
+00:40  Design an encounter with AI Studio
+00:55  Approvals and the AI Agent
+01:00  Create a character
+01:10  Hero voices and live weather
+01:17  Place sounds on the map
+01:24  Design a sound with AI
+01:33  Mira and the bell
+01:43  Initiative and spell effects
+01:56  AI monster turns
+02:01  Loot, recaps and memory
+02:12  Remote play and desktop hosting
+02:21  Take the campaign with you
+02:25  Get OpenTabletop Engine
+
+THE ALARM BELL
+Vertical post
+
+The GM made one tiny alarm bell.
+Mira barely touched it.
+Roll initiative.
+
+Meet the party in OpenTabletop Engine, a free, open-source virtual
+tabletop. Watch with sound on.
+
+https://github.com/Vermath/open-tabletop-engine
+
+COVER DESCRIPTIONS
+
+One Wrong Step
+Brass tokens bearing Mira and Valen flank a green twenty-sided die
+showing 19 on a torchlit dungeon map.
+
+The Alarm Bell
+Mira’s gold-rimmed token slides up to a glowing bronze bell while
+the sentry waits in the distance.
+
+
+I’LL KEEP THE KEY
+OpenTabletop Engine   /   Square character short   /   22 seconds
+
+Mira and Valen had one job. Let the sentry sleep.
+
+Play the Ember Vault, voice the heroes and bring your party to the
+table with OpenTabletop Engine. Free and open source.
+
+https://github.com/Vermath/open-tabletop-engine
+
+SHORT POST
+
+“Wait. A tripwire!”
+“What? I barely touched it!”
+
+Meet Mira and Valen in the Ember Vault, a playable adventure in
+OpenTabletop Engine.
+
+COVER DESCRIPTION
+
+Two gold-edged tabletop pieces show a smiling wizard and a wary
+fighter. The loot lies between them. Eight coins for Valen and one
+emerald key for Mira.
+
+UPLOAD NOTES
+
+Use the square MP4 for feed posts. The characters’ lines and names
+are on screen. The English subtitle files also identify the effects.
+If your platform supports optional captions, leave them optional.

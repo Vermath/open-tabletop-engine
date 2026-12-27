@@ -1,0 +1,105 @@
+ONE WRONG STEP
+and THE ALARM BELL
+OpenTabletop Engine · The Ember Vault
+
+MUSIC
+
+“In the Hall of the Mountain King” by Edvard Grieg
+Peer Gynt Suite No. 1, Op. 46, movement IV
+Czech National Symphony Orchestra, performing as the Musopen Symphony Orchestra
+Musopen Kickstarter Project, 2012
+
+The recording and composition are listed separately as public domain on the
+Wikimedia Commons file page. Musopen released this performance worldwide
+and grants use for any purpose where a dedication cannot take effect, subject
+to local law. This covers commercial use without a synchronization fee,
+subscription or ongoing royalty for this recording. Music attribution is
+optional under that release. A different recording may have different terms.
+
+Suggested music credit
+“In the Hall of the Mountain King” by Edvard Grieg, performed by the Czech
+National Symphony Orchestra for Musopen. Public domain.
+
+Recording and rights statement
+https://commons.wikimedia.org/wiki/File:Grieg_-_Peer_Gynt_Suite_No._1,_Op._46_-_IV._In_the_Hall_of_the_Mountain_King_(Musopen_Symphony).flac
+
+License page revision checked
+https://commons.wikimedia.org/w/index.php?oldid=963508981
+
+Performer and recording background
+https://commons.wikimedia.org/wiki/File:Musopen_-_In_the_Hall_Of_The_Mountain_King.ogg
+https://musopen.org/music/777-peer-gynt-suite-no-1-op-46/
+
+Original score reference
+Edvard Grieg, Peer Gynt Suite No. 1, Op. 46. Leipzig, Edition Peters,
+no. 2433, 1888, plate 7188. The score predates the modern recording.
+https://imslp.org/wiki/Peer_Gynt_Suite_No.1,_Op.46_(Grieg,_Edvard)
+
+Source recording
+Stereo, 48 kHz, 24-bit FLAC. The original file matches the checksum
+listed by Wikimedia Commons.
+
+SHA-1 on Commons
+7d34c97620149eff83bc14a1e838ef5d8e66746b
+
+SHA-256
+1c1be6b3e0042ee031cee42a8d151b04c78bfccf3126c4de6271e7b2fdcb6937
+
+The feature follows the 2012 performance from the opening bass line to
+the final chord. The vertical edit uses the finale. The mixes include
+equalization and changes in level to leave space for speech and effects.
+
+PRODUCTION
+
+One Wrong Step · Feature walkthrough · 2 min 34 sec
+The Alarm Bell · Vertical trailer · 30 sec
+
+The map, character artwork, interface and in-game spell effects come
+from OpenTabletop Engine. The filmed session uses a staged adventure
+and local demo accounts. The 19 against a target of 14 is an in-game roll.
+The close-ups of the brass pieces, bell, tripwire and green die are
+cinematic illustrations created for the films.
+
+Synthetic English narration, the performances of Mira Vale and Valen Ash,
+and the new game sound effects were made with OpenAI Sound. The voices
+are optional in the Ember Vault adventure. The alarm bell was rendered by
+OpenTabletop’s stereo synthesizer from a prepared sound design. The AI
+and Cloudflare scenes use controlled test responses for repeatable shots.
+The walkthrough shows a development build. Live model selection and
+connector availability depend on the host’s setup.
+
+The sound mix also includes OpenTabletop’s procedural ambience and dice
+sounds from @3d-dice/dice-box-threejs 0.0.12. The dice mark uses Lucide.
+The text faces are Alegreya and Figtree.
+
+PROJECT AND ART
+
+https://github.com/Vermath/open-tabletop-engine
+Base revision for the demo, with the additional audio and desktop changes
+in this workspace
+https://github.com/Vermath/open-tabletop-engine/tree/ad1e530674ebad57deaac0087c509b115f2c3aff
+
+The project lists its code and demo art under AGPL-3.0-only. The Ember
+Vault art notice credits OpenAI ImageGen. The public-domain music terms
+above apply to the score and recording. See the accompanying notices.
+
+
+I’LL KEEP THE KEY     /     PRODUCTION NOTES
+
+The character short uses all eight lines voiced for the Ember Vault.
+The performances are generated English voices. No player recordings
+were used. The two heroes and action effects were made with OpenAI
+Sound. The bronze alarm bell is an example of OpenTabletop’s built-in
+renderer using a prepared design. The film contains no music.
+
+OpenTabletop Engine supplies the map, original character portraits
+and in-game lightning, fireball and healing animations. The close-ups
+of brass tokens, tripwire, coins, key and bell were created as 3D
+illustrations for the trailer. The table and the lighting have been
+staged for this scene.
+
+Project and source
+https://github.com/Vermath/open-tabletop-engine
+
+Alegreya and Figtree are distributed under the SIL Open Font License.
+See Notices for the licenses and Ember Vault artwork credits.

@@ -54,6 +54,12 @@ jobs:
       - name: Build docs site
         run: pnpm docs:site:check
 
+      - name: Bundle the offline films, captions, soundboard and credits
+        working-directory: dist/docs-site/docs/media
+        run: |
+          zip -q -9 -r OpenTabletop-Vault.zip Start.html "Read me.txt" *.mp4 Clips Covers Fonts Notices Press
+          unzip -tq OpenTabletop-Vault.zip
+
       - name: Upload Pages artifact
         if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5

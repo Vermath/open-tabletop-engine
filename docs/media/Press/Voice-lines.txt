@@ -1,0 +1,21 @@
+THE EMBER VAULT
+Optional English hero voices
+
+[Valen Ash] Wait. A tripwire!
+[Valen Ash] Stay behind me.
+[Valen Ash] A little healing, please?
+[Valen Ash] Split the gold.
+[Mira Vale] Sleep tight.
+[Mira Vale] Storm, answer me!
+[Mira Vale] I’ll keep the key.
+[Mira Vale] What? I barely touched it!
+
+In the solo adventure, open Hero voices and select a line to hear it.
+In a hosted Ember Vault, open Soundboard → Hero voices as the GM. Use
+Preview privately to audition a line. Add it to tracks, then choose
+Play for table when the hero should speak. A player who mutes can
+still follow the caption.
+
+Each voice was generated using OpenAI Sound. The in-game recordings
+are fixed clips and use no live generation. The sound library includes
+one additional Valen recording for the table, “Stay behind me.”

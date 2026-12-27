@@ -2,6 +2,8 @@
 
 OpenTabletop Engine is an API-first virtual tabletop platform for campaigns, worlds, scenes, tokens, actors, items, handouts, journals, sessions, encounters, dice, chat, combat, portable campaign data, permissioned extensions, and auditable AI assistance.
 
+[Watch a 2½-minute game](https://vermath.github.io/open-tabletop-engine/docs/media/Start.html) · [Run the Ember Vault](https://vermath.github.io/open-tabletop-engine/docs/media/guide/) · [Download the media kit (9 MB ZIP)](https://vermath.github.io/open-tabletop-engine/docs/media/OpenTabletop-Vault.zip)
+
 ## Product Principles
 
 1. API-first.
