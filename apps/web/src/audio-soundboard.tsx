@@ -1,7 +1,10 @@
 import type { AudioTrack, MapAsset, Scene } from "@open-tabletop/core";
 import { tableSoundFromUrl, type AudioCueCommand } from "@open-tabletop/api-contracts/audio-cue";
 import { AudioLines, ChevronDown, Grip, Hand, Music, Pause, Play, Plus, Square, Trash2, Upload, Volume2, VolumeX, X } from "lucide-react";
-import { lazy, useLayoutEffect, useRef, useState } from "react";
+import { lazy, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { cueSound } from "./cue-sounds.js";
+import type { SoundLayer } from "./interface-sounds.js";
+import type { TableSignals } from "./table-signals.js";
 import { audioCommand, kindNames, playTrackCommand } from "./audio-cues.js";
 import { isLibrarySound, libraryTrack } from "./audio-library.js";
 import { t } from "./i18n.js";
@@ -22,7 +25,17 @@ import "./audio-soundboard.css";
 const CueDesk = lazy(() => import("./audio-cue-desk.js"));
 type Soundboard = ReturnType<typeof useSoundboard>;
 type Controls = Playback & Soundboard["controls"] & { assets?: MapAsset[] };
-type Panel = Controls & { closing?: boolean; scenes: Scene[]; canManage: boolean; canActivate: boolean; privateVoices?: boolean };
+type Panel = Controls & {
+  closing?: boolean;
+  scenes: Scene[];
+  canManage: boolean;
+  canActivate: boolean;
+  privateVoices?: boolean;
+  effects: { enabled: boolean; volume: number };
+  signals: TableSignals;
+  onEnableEffects(): void;
+  onTest(cue: "dice" | readonly SoundLayer[], test: true): AudioContext | undefined;
+};
 
 function initialSoundboardPanelSize() {
   return {
@@ -38,6 +51,48 @@ function initialSoundboardPanelPosition() {
     x: clampFloatingPanel(window.innerWidth - inspectorAllowance - width - 16, window.innerWidth - 48),
     y: clampFloatingPanel(96, window.innerHeight - 48)
   };
+}
+
+/** Local previews use the same player and settings as a real move or roll. */
+function EffectCheck({ muted, masterVolume, effects, signals, onTest, onEnableEffects }: Panel) {
+  const quiet = useSyncExternalStore(signals.observe, signals.state, signals.state).muted;
+  const [message, setMessage] = useState("");
+  const check = useRef<number | undefined>(undefined);
+  const disabled = muted ? t("Unmute this device to hear effects.")
+    : !masterVolume ? t("Raise the master volume to hear effects.")
+    : !effects.enabled ? t("Interface sounds are off.")
+    : !effects.volume ? t("Raise interface sound volume in your profile.") : "";
+
+  useLayoutEffect(() => {
+    setMessage("");
+    return () => window.clearTimeout(check.current);
+  }, [disabled, quiet]);
+
+  function test(kind: "steps" | "dice") {
+    window.clearTimeout(check.current);
+    const audio = onTest(kind === "dice" ? kind : cueSound([{ kind, squares: 2 }]), true);
+    const blocked = t("Audio didn’t start. Tap a test to retry.");
+    if (!audio) { setMessage(blocked); return; }
+    const time = audio.currentTime;
+    setMessage(kind === "steps" ? t("Listen for two footsteps.") : t("Listen for a dice roll."));
+    check.current = window.setTimeout(() => {
+      setMessage(audio.state === "running" && audio.currentTime > time
+        ? t("If you hear nothing, check media volume and Bluetooth output.") : blocked);
+    }, 1600);
+  }
+
+  return <div className="audio-check">
+    <div className="audio-row">
+      {disabled
+        ? !muted && masterVolume > 0 && !effects.enabled &&
+          <button type="button" className="ghost-button small" onClick={onEnableEffects}>{t("Enable interface sounds")}</button>
+        : <>
+          <button type="button" className="ghost-button small" onClick={() => test("steps")} disabled={quiet}>{t("Test footsteps")}</button>
+          <button type="button" className="ghost-button small" onClick={() => test("dice")}>{t("Test dice")}</button>
+        </>}
+    </div>
+    <p role="status">{disabled || message || (quiet ? t("Movement is silent while table effects are hidden.") : t("Only you can hear these tests."))}</p>
+  </div>;
 }
 
 function ListeningControls(props: Panel & { busy: boolean; stopAll(): void }) {
@@ -59,6 +114,7 @@ function ListeningControls(props: Panel & { busy: boolean; stopAll(): void }) {
       {props.canManage && !props.privateVoices && <button className="ghost-button small" type="button" disabled={props.busy || !playing.length}
         title={t("Stop all audio for everyone at the table")} onClick={props.stopAll}><Square size={13} /> {t("Stop all")}</button>}
     </div>
+    <EffectCheck {...props} />
     <details className="audio-device" key={String(settingsNeeded)} open={settingsNeeded || undefined}>
       <summary><ChevronDown size={14} /> {t("Listening on this device")}{settingsNeeded ? t(" · files paused") : ""}</summary>
       <label><input type="checkbox" checked={props.files} onChange={(event) => props.onFiles(event.target.checked)} /> {t("Play audio files")}</label>

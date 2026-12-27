@@ -3,7 +3,6 @@ import { Volume2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { createAudioPlayer } from "./audio-player.js";
-import { loadSound } from "./audio-source.js";
 import { heroCaptionMs, heroVoice, type HeroVoice } from "./hero-voices.js";
 import { listeningTracks, useAudibleMap } from "./map-audio.js";
 import type { useSoundboard } from "./use-soundboard.js";
@@ -23,7 +22,9 @@ export function AudioPlaybackLayer(props: Playback & { panelOpen: boolean; onTog
   useEffect(() => {
     let timer: number | undefined;
     const next = createAudioPlayer({
-      element: () => new Audio(), load: loadSound, report: onStatus, onPreviewEnded,
+      element: () => new Audio(), report: onStatus, onPreviewEnded,
+      // File resolution and soundscape workers are only needed for an audible track.
+      load: async (state, signal) => (await import("./audio-source.js")).loadSound(state, signal),
       onEffect(track) {
         const voice = heroVoice(track.url);
         if (!voice) return;

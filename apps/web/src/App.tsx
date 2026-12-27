@@ -4156,7 +4156,8 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
         <AudioPlaybackLayer key={playback.keyScope} tracks={snapshot.audioTracks} {...playback} panelOpen={audioSoundboardOpen} onToggleMuted={soundboardControls.onToggleMuted} />
         <InterfaceSurface key={`audio:${campaignId}:${currentUserId}:${canUpdateScenes}`} open={audioSoundboardOpen} render={(closing) => (
           <DeferredPanel label={t("table audio")}>
-            <LazyAudioSoundboard closing={closing} privateVoices={playingVault} assets={snapshot.assets} tracks={snapshot.audioTracks} scenes={accessibleScenes} canManage={canUpdateScenes} canActivate={hasPermission("scene.activate")} {...playback} {...soundboardControls} />
+            <LazyAudioSoundboard closing={closing} privateVoices={playingVault} assets={snapshot.assets} tracks={snapshot.audioTracks} scenes={accessibleScenes} canManage={canUpdateScenes} canActivate={hasPermission("scene.activate")} {...playback} {...soundboardControls}
+              effects={interfaceSounds} onEnableEffects={toggleInterfaceSounds} onTest={playInterfaceCue} signals={tableSignals} />
           </DeferredPanel>
         )} />
       </>}

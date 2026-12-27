@@ -71,12 +71,43 @@ function synthesize(audio: AudioContext, layer: SynthLayer, start: number, volum
   source.stop(at + lasts);
 }
 
-export function createInterfaceSoundPlayer(createContext: () => AudioContext, needsGesture = () => false) {
+// iPadOS can advertise a desktop Mac even in Chrome. Load the WebKit adapter
+// while opening the table, never await a module inside the activation event.
+const appleTouch = typeof navigator !== "undefined" &&
+  (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform)));
+type AppleOutput = typeof import("./ios-effect-output.js").iosEffectOutput;
+let openOutput: AppleOutput | undefined;
+if (appleTouch) void import("./ios-effect-output.js").then(module => { openOutput = module.iosEffectOutput; }, () => {});
+
+export function createInterfaceSoundPlayer(createContext: () => AudioContext, needsGesture = () => false, mobile = appleTouch) {
   let context: AudioContext | undefined;
   let output: GainNode | undefined;
   let primed = false;
+  let started = false;
+  let outputNode: AudioNode | undefined;
+  let media: ReturnType<AppleOutput> | undefined;
+  let check: ReturnType<typeof setTimeout> | undefined;
+
+  function route(node: AudioNode) {
+    outputNode = node;
+    output?.disconnect();
+    output?.connect(node);
+  }
+
+  function close() {
+    clearTimeout(check);
+    check = undefined;
+    silence();
+    media?.close();
+    media = outputNode = undefined;
+    void context?.close().catch(() => undefined);
+    context = undefined;
+    primed = started = false;
+  }
+
   function unlock(gesture = false) {
     try {
+      if (context?.state === "closed") close();
       const audio = context ??= createContext();
       primed ||= gesture;
       // A browser can leave resume() pending on pointerup until a trusted touchend.
@@ -85,6 +116,33 @@ export function createInterfaceSoundPlayer(createContext: () => AudioContext, ne
         // On return from the background the page may still report sticky activation.
         // Don't queue remote steps on a frozen clock before the next touch.
         if (!primed && needsGesture()) return;
+      }
+      if (mobile) {
+        if (gesture) {
+          // Start a real source on the trusted event. A running context alone
+          // does not establish that WebKit has started pulling audio frames.
+          if (!started || audio.state !== "running") {
+            const tick = audio.createBufferSource();
+            tick.buffer = audio.createBuffer(1, 1, audio.sampleRate);
+            tick.connect(audio.destination);
+            tick.onended = () => {
+              tick.disconnect();
+              if (audio === context) started = true;
+            };
+            tick.start();
+          }
+          media ??= openOutput?.(audio, route);
+        }
+        media?.start(gesture);
+        if (check === undefined) {
+          const time = audio.currentTime;
+          check = setTimeout(() => {
+            check = undefined;
+            // Drop the frozen queue. Reopen on the next gesture, never replay
+            // missed moves when the OS releases its audio device.
+            if (audio === context && audio.currentTime === time) close();
+          }, 1500);
+        }
       }
       return audio;
     } catch {
@@ -95,7 +153,7 @@ export function createInterfaceSoundPlayer(createContext: () => AudioContext, ne
   function connect(audio: AudioContext) {
     if (!output) {
       output = audio.createGain();
-      output.connect(audio.destination);
+      output.connect(outputNode ?? audio.destination);
     }
     return output;
   }
@@ -133,12 +191,7 @@ export function createInterfaceSoundPlayer(createContext: () => AudioContext, ne
         synthesize(audio, { wave, from: frequency, to: frequency, at, lasts, level: 1 }, start, volume, destination, 0.008);
       }
     },
-    close() {
-      silence();
-      void context?.close().catch(() => undefined);
-      context = undefined;
-      primed = false;
-    },
+    close,
   };
 }
 
@@ -168,7 +221,7 @@ export function useInterfaceSounds(input: Device & {
   }, [input.userId]);
   const [needsGesture] = useState(() => {
     const touch = globalThis.matchMedia?.("(any-pointer: coarse)");
-    return () => !navigator.userActivation || !!touch?.matches;
+    return () => appleTouch || !navigator.userActivation || !!touch?.matches;
   });
   const [player] = useState(() => createInterfaceSoundPlayer(() => new window.AudioContext(), needsGesture));
   const interacted = useRef(false);
@@ -243,14 +296,17 @@ export function useInterfaceSounds(input: Device & {
       },
     });
   }
-  const play = useRef((cue: InterfaceCue | readonly SoundLayer[]) => {
+  const play = useRef((cue: InterfaceCue | readonly SoundLayer[], test = false) => {
     const current = latest.current;
     const device = current.readDevice?.().prefs ?? current;
-    if (!audible(current.settings, device) || document.hidden || !(interacted.current || navigator.userActivation?.hasBeenActive) || !window.AudioContext) return;
+    if (!audible(current.settings, device) || document.hidden || !window.AudioContext) return;
+    const audio = test ? player.unlock() : undefined;
+    if (!(test || interacted.current || navigator.userActivation?.hasBeenActive)) return;
     const buffer = device.files ? bank.current : undefined;
     const volume = current.settings.volume * device.masterVolume;
     if (typeof cue === "string") player.play(cue, volume, true, buffer);
     else player.layers(cue, volume, buffer);
+    return audio;
   }).current;
 
   const { scene, userId, combat, combatant, actors, tokens } = input;

@@ -67,6 +67,9 @@
 .audio-desk .audio-soundboard-master { gap: 9px; }
 .audio-soundboard-master span { min-width: 42px; text-align: right; }
 .audio-soundboard-master .ghost-button { flex: none; }
+.audio-check .audio-row { flex-wrap: wrap; }
+.audio-check button { flex: 1 1 auto; min-height: 36px; white-space: normal; overflow-wrap: anywhere; }
+.audio-check .audio-row:not(:empty) + p { margin-top: 5px; }
 .audio-device summary, .audio-links summary { color: var(--muted); display: inline-flex; align-items: center; gap: 5px; padding-block: 2px; }
 .audio-device[open] summary svg { transform: rotate(180deg); }
 .audio-device :is(label, p), .audio-links :is(div, p) { margin-top: 6px; }
