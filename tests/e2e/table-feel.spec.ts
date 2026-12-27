@@ -50,6 +50,18 @@ test("a condition changes the piece itself, at full size and across a phone", as
   await gm.setViewportSize({ width: 390, height: 780 });
   const poisoned = gm.locator('[data-token-id="' + pieces[0]!.token.id + '"] .token-condition-chip');
   await expect(poisoned).toBeVisible();
+  const selected = gm.locator('[data-token-id="' + pieces[2]!.token.id + '"]');
+  await selected.click();
+  const corners = selected.locator(".token-resize-corner");
+  await expect(corners).toHaveCount(4);
+  const conditions = selected.locator(".token-conditions");
+  await expect(conditions).toHaveAttribute("data-count", "2");
+  await expect(conditions).toBeInViewport({ ratio: 0.99 });
+  await expect.poll(() => selected.evaluate(piece => {
+    const badges = piece.querySelector(".token-conditions")!.getBoundingClientRect();
+    return Array.from(piece.querySelectorAll(".token-resize-corner")).every(corner =>
+      corner.getBoundingClientRect().bottom <= badges.top);
+  })).toBe(true);
   await evidence(gm, info.outputPath("conditions-phone.png"));
 });
 

@@ -352,6 +352,34 @@ test.describe("compact table labels", () => {
     }
   });
 
+  test("empty chat keeps the full prompt and its action above the composer with dice open", async ({ page }) => {
+    const campaign = await temporaryCampaign(page, "Empty chat " + randomUUID().slice(0, 8), "dnd-5e-srd");
+    try {
+      await page.goto(campaign.live);
+      await selectInspectorPanel(page, "Chat");
+      await page.setViewportSize({ width: 375, height: 667 });
+      await afterLayout(page);
+      const inspector = page.getByRole("button", { name: "Show inspector", exact: true });
+      if (await inspector.isVisible()) await inspector.tap();
+      const showDice = page.getByRole("button", { name: "Show dice", exact: true });
+      if (await showDice.isVisible()) await showDice.tap();
+      await expect(page.getByRole("form", { name: "Dice roller" })).toBeVisible();
+      const stream = page.getByRole("region", { name: "Chat messages" });
+      const write = stream.getByRole("button", { name: "Write a message" });
+      for (const size of ["system", "largest"]) {
+        await page.evaluate(value => { document.documentElement.dataset.textSize = value; }, size);
+        await afterLayout(page);
+        await expect(stream.getByText("No messages yet.")).toBeInViewport({ ratio: 0.99 });
+        await expect(write).toBeInViewport({ ratio: 0.99 });
+        await expectUnclippedLabels(write);
+      }
+      await write.tap();
+      await expect(page.getByRole("textbox", { name: "Chat message" })).toBeFocused();
+    } finally {
+      await campaign.remove();
+    }
+  });
+
   test("Manage section statuses stay inside their buttons in landscape", async ({ page }) => {
     await tableSeat(page, "gm");
     await page.getByRole("button", { name: "Manage", exact: true }).tap();

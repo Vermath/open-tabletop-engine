@@ -86,6 +86,19 @@
   .topbar .scene-tab { grid-template-columns: 18px minmax(0, 1fr); column-gap: 4px; padding-inline: 4px; }
   .topbar .scene-tab-thumb { width: 18px; }
 }
+/* A single letter beside the thumbnail isn't useful. Keep the complete
+   name in the accessibility tree and the table details disclosure. */
+@container scene-card (width < 68px) {
+  .topbar .scene-tab { grid-template-columns: 1fr; place-items: center; }
+  .topbar .scene-tab .scene-tab-thumb { width: 24px; grid-row: 1; }
+  .topbar .scene-tab > :not(.scene-tab-thumb) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
 
 /* A landscape phone shares the bottom edge between map tools and hotbar
    slots. Keep Layers on the zoom row even with multiple scene folders. */
@@ -329,6 +342,25 @@
 
 /* Keep at least one message readable at the shorter landscape sizes. */
 .chat-rail[data-short-rail] > .chat-rail-stream { padding: 4px 8px; }
+/* An expanded dice tray can leave just one row even in a tall inspector.
+   Size the empty prompt against the space that remains for messages. */
+.chat-rail > .chat-rail-stream:has(> .table-empty-state) {
+  container: chat-stream / size;
+  padding-block: 4px;
+}
+@container chat-stream (height < 144px) {
+  .chat-rail-stream .table-empty-state {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 3px 6px;
+    font-size: var(--type-small);
+  }
+  .chat-rail-stream .table-empty-icon { display: none; }
+  .chat-rail-stream .table-empty-state :is(p, button) { white-space: normal; line-height: 1.2; }
+  .chat-rail-stream .table-empty-state button { padding: 4px 8px; }
+}
 .chat-rail[data-short-rail] > .chat-presence-summary { padding: 3px 8px; gap: 4px; }
 .chat-rail[data-short-rail] > .chat-composer-dock { padding: 4px 8px; gap: 4px; }
 .chat-rail[data-short-rail] .chat-composer-row textarea { min-height: 40px; height: 40px; padding-block: 4px; }
