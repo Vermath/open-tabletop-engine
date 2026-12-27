@@ -70,6 +70,50 @@ test("steps, doors and conditions show on the map and make a sound", async ({ pa
   expect((await cues()).marks).toEqual([]);
 });
 
+/** Run WebKit with Chrome's iPhone identifier. Observe the engine's actual
+ * output graph without replacing media playback or the Web Audio clock. */
+async function iPhoneOutput(page: Page) {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "userAgent", {
+      value: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/135.0.7049.53 Mobile/15E148 Safari/604.1",
+      configurable: true,
+    });
+    const meter = { prime: 0, media: 0, peak: 0 };
+    Reflect.set(window, "iphoneEffects", meter);
+    let trusted: Event | undefined;
+    for (const name of ["pointerup", "touchend", "click"]) {
+      window.addEventListener(name, event => { if (event.isTrusted) trusted = event; }, true);
+    }
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      if (trusted?.eventPhase && this.buffer?.length === 1) meter.prime++;
+      start.apply(this, args);
+    };
+    AudioNode.prototype.connect = new Proxy(AudioNode.prototype.connect, {
+      apply(connect, source: AudioNode, args: unknown[]) {
+        const result = Reflect.apply(connect, source, args);
+        if (!(source instanceof GainNode) || !(source.context instanceof AudioContext)) return result;
+        const target = args[0];
+        if (target !== source.context.destination) {
+          if (!(target instanceof AudioNode) || !("stream" in target)) return result;
+          meter.media++;
+        }
+        const analyser = source.context.createAnalyser();
+        analyser.fftSize = 16384;
+        Reflect.apply(connect, source, [analyser]);
+        const samples = new Float32Array(analyser.fftSize);
+        const timer = window.setInterval(() => {
+          if (source.context.state === "closed") return window.clearInterval(timer);
+          analyser.getFloatTimeDomainData(samples);
+          for (const frame of samples) meter.peak = Math.max(meter.peak, Math.abs(frame));
+        }, 30);
+        return result;
+      },
+    });
+  });
+  return () => page.evaluate(() => Reflect.get(window, "iphoneEffects") as { prime: number; media: number; peak: number });
+}
+
 test.describe("touch movement sounds", () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
 
@@ -84,6 +128,7 @@ test.describe("touch movement sounds", () => {
       if (legacy) Object.defineProperty(navigator, "userActivation", { value: undefined, configurable: true });
       Object.defineProperty(navigator, "connection", { value: { saveData: true }, configurable: true });
     }, browserName !== "chromium");
+    const output = browserName === "webkit" ? await iPhoneOutput(page) : undefined;
     const audio = await observeInterfaceAudio(page, { trackGesture: true });
     const cues = await record(page);
     // The canvas mounts before the three lazy cue modules subscribe. Wait
@@ -118,6 +163,10 @@ test.describe("touch movement sounds", () => {
     await expect.poll(async () => (await cues()).marks).toContain("steps");
     const fallback = { ready: false, notes: 2, samples: 0, locked: 0 };
     await expect.poll(audio).toEqual(fallback);
+    if (output) {
+      expect((await output()).prime).toBeGreaterThan(0);
+      await expect.poll(async () => (await output()).peak).toBeGreaterThan(.0001);
+    }
 
     async function remoteMove(previous: TokenMoveBatchResult) {
       await expect(signals).not.toHaveAttribute("data-cast", /./);
@@ -152,8 +201,16 @@ test.describe("touch movement sounds", () => {
     });
     await button("Test footsteps").tap();
     await expect.poll(audio).toEqual({ ready: true, notes: 2, samples: 4, locked: 0 });
+    if (output) {
+      await page.waitForTimeout(900);
+      await page.evaluate(() => { Reflect.get(window, "iphoneEffects").peak = 0; });
+    }
     await button("Test dice").tap();
     await expect.poll(audio).toEqual({ ready: true, notes: 2, samples: 5, locked: 0 });
+    if (output) {
+      await expect.poll(async () => (await output()).peak).toBeGreaterThan(.001);
+      console.log("iPhone output in WebKit", await output());
+    }
     expect(writes).toEqual([]);
   });
 });
