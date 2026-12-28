@@ -1441,19 +1441,22 @@ export function applyDnd5eSrdDamageComponents(
   const hp = isRecord(actor.data.hp) ? actor.data.hp : {};
   const temporaryKey = ["temporaryHitPoints", "temporaryHp", "tempHp"].find((key) => key in actor.data) ?? "temporaryHitPoints";
   const temporaryValue = actor.data[temporaryKey];
+  if (!result.totalDamage) return { result, damaged: actor.data };
+  const temporaryChange = result.absorbedByTemporaryHitPoints > 0 ? {
+    [temporaryKey]: isRecord(temporaryValue) ? { ...temporaryValue, current: result.temporaryHitPointsAfter } : result.temporaryHitPointsAfter,
+  } : {};
+  // Keep counters, condition timestamps and stability when only temporary HP changed.
+  if (result.totalDamage === result.absorbedByTemporaryHitPoints) {
+    return { result, damaged: { ...actor.data, ...temporaryChange } };
+  }
   const conditions = (Array.isArray(actor.data.conditions) ? actor.data.conditions : []).filter((condition) => {
     const id = typeof condition === "string" ? condition : isRecord(condition) && typeof condition.id === "string" ? condition.id : undefined;
     return id !== "unconscious" && id !== "stable" && id !== "dead";
   });
   for (const conditionId of result.lifecycle.conditionIds) conditions.push({ id: conditionId, appliedAt: options.now });
-  // A fully absorbed defense or a zero ruling leaves the current lifecycle alone.
-  // As with a single hit, temporary HP absorbs damage after defenses.
-  const damaged = result.totalDamage === 0 ? actor.data : {
-    ...actor.data,
+  const damaged = {
+    ...actor.data, ...temporaryChange,
     hp: { ...hp, current: result.hitPointsAfter },
-    ...(result.absorbedByTemporaryHitPoints > 0 ? {
-      [temporaryKey]: isRecord(temporaryValue) ? { ...temporaryValue, current: result.temporaryHitPointsAfter } : result.temporaryHitPointsAfter
-    } : {}),
     conditions,
     deathSaves: { successes: result.lifecycle.deathSaveSuccesses, failures: result.lifecycle.deathSaveFailures },
     lifeState: result.lifecycle.state,

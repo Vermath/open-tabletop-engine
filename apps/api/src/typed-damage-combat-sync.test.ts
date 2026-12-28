@@ -179,3 +179,55 @@ async function prepareCriticalDamage(app: Awaited<ReturnType<typeof buildApp>>, 
 function bumpedRevision(revision: string): string {
   return new Date(Date.parse(revision) + 1).toISOString();
 }
+
+
+it("preserves recorded saves on a fully absorbed hit and rejects post-death healing", async () => {
+  const store = new MemoryStateStore();
+  const app = await buildApp({ store });
+  const base = "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd";
+  let seq = 0;
+  const post = (url: string, payload: Record<string, unknown>) => app.inject({
+    method: "POST", url, headers: { ...headers, "idempotency-key": "zero-hp-" + seq++ }, payload,
+  });
+  try {
+    const created = await post(base + "/characters", { templateId: "fighter", name: "Fallen", ownerUserId: "usr_demo_gm" });
+    const id = created.json().actor.id;
+    const actor = () => store.state.actors.find(row => row.id === id)!;
+    const route = base + "/actors/" + id;
+    const vitals = (kind: string, amount: number) => post(route + "/combat-vitals", { kind, amount, expectedActorUpdatedAt: actor().updatedAt });
+    const hit = async (amount: number, criticalHit = false) => {
+      const preview = await post(route + "/rules-preview", { operation: "typed-damage", prepare: true, amount, damageType: "slashing", criticalHit });
+      expect(preview.json().status, preview.body).toBe("ready");
+      const prepared = preview.json().preparation;
+      const applied = await post(route + "/typed-damage/apply", {
+        preparedPreviewKey: prepared.preparedPreviewKey, expectedActorUpdatedAt: prepared.actorUpdatedAt,
+        expectedItemUpdatedAt: prepared.itemUpdatedAt, expectedCombatUpdatedAt: prepared.combatUpdatedAt,
+      });
+      expect(applied.statusCode, applied.body).toBe(200);
+      expect(applied.json().actor.data.deathSaves).toEqual(preview.json().batch.targets[0].preview.proposedData.deathSaves);
+      return applied.json();
+    };
+    await hit(created.json().actor.data.hp.current);
+    await hit(1, true);
+    expect((await vitals("temporaryHitPoints", 4)).statusCode).toBe(200);
+    const before = structuredClone(actor().data);
+    const absorbed = await hit(1);
+    expect(actor().data).toMatchObject({ temporaryHitPoints: 3, lifeState: "unconscious", deathSaves: { failures: 2 } });
+    const { expectedActorUpdatedAt, expectedItemUpdatedAt } = absorbed.undo;
+    const undo = await post("/api/v1/campaigns/camp_demo/dnd/rules-mutations/" + absorbed.rulesMutationId + "/undo", {
+      expectedActorUpdatedAt, expectedItemUpdatedAt,
+    });
+    expect(undo.statusCode, undo.body).toBe(200);
+    expect(actor().data).toEqual(before);
+    await hit(5);
+    expect(actor().data).toMatchObject({ lifeState: "dead", deathSaves: { failures: 3 } });
+    await vitals("temporaryHitPoints", 4);
+    const blocked = await post(route + "/rules-preview", { operation: "typed-damage", prepare: true, amount: 1, damageType: "slashing" });
+    expect(blocked.json().status).toBe("blocked");
+    expect(blocked.json().preparation).toBeUndefined();
+    expect((await vitals("healing", 1)).statusCode).toBe(400);
+    expect(actor().data).toMatchObject({ lifeState: "dead", defeated: true, deathSaves: { failures: 3 } });
+  } finally {
+    await app.close();
+  }
+});

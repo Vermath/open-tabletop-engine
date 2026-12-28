@@ -8,7 +8,7 @@ import {
   dnd5eSrdNaturalD20FromRollTerms,
   resolveDnd5eSrdDeathSavingThrowRoll
 } from "./dnd-combat-progression.js";
-import { healDnd5eSrdActorFromZero } from "./dnd-rules-completion.js";
+import { healDnd5eSrdActorFromZero, stabilizeDnd5eSrdActor } from "./dnd-rules-completion.js";
 import { resolveDnd5eSrdAction, dnd5eSrdDeathSavingThrow } from "./index.js";
 
 function actor(data: Record<string, unknown>, type = "character"): Actor {
@@ -190,5 +190,31 @@ describe("death saves inside resolveDnd5eSrdAction", () => {
     expect(resolution.blocked).toBeUndefined();
     expect(resolution.deathSave).toBeUndefined();
     expect(resolution.actorUpdates).toHaveLength(0);
+  });
+});
+
+
+describe("zero HP helper eligibility", () => {
+  it.each([
+    { lifeState: "dead" }, { lifeState: "defeated" }, { defeated: true },
+    { conditions: ["dead"] }, { conditions: [{ id: "Dead" }] }, { deathSaves: { failures: 3 } },
+  ])("requires revival for %j", overrides => {
+    const target = dyingActor(overrides);
+    const before = structuredClone(target.data);
+    expect(() => stabilizeDnd5eSrdActor(target)).toThrow(/revival/);
+    expect(() => healDnd5eSrdActorFromZero(target, 1)).toThrow(/revival/);
+    expect(dnd5eSrdDeathSaveEligibility(target).eligible).toBe(false);
+    expect(target.data).toEqual(before);
+  });
+
+  it("stabilizes only living actors at zero and shares ordinary recovery semantics", () => {
+    const target = dyingActor({ deathSaves: { successes: 1, failures: 2 }, conditions: ["poisoned", "unconscious"] });
+    const data = stabilizeDnd5eSrdActor(target);
+    expect(data).toMatchObject({ lifeState: "stable", defeated: false, deathSaves: { successes: 0, failures: 0 } });
+    expect(stabilizeDnd5eSrdActor({ ...target, data })).toEqual(data);
+    const recovered = healDnd5eSrdActorFromZero({ ...target, data }, 50);
+    expect(recovered).toMatchObject({ hp: { current: 12 }, lifeState: "conscious", defeated: false, conditions: ["poisoned"] });
+    expect(() => healDnd5eSrdActorFromZero({ ...target, data: recovered }, 1)).toThrow(/0 Hit Points/);
+    expect(() => stabilizeDnd5eSrdActor(actor({}))).toThrow(/0 Hit Points/);
   });
 });

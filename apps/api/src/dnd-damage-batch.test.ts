@@ -86,3 +86,30 @@ describe("simultaneous D&D damage", () => {
     expect(actors[0]!.data.hp).toEqual({ current: 40, max: 40 });
   });
 });
+
+
+it("preserves zero-HP saves on absorption and distinguishes immunity, partial and critical hits", () => {
+  const base = {
+    hp: { current: 0, max: 12 }, temporaryHitPoints: 4, lifeState: "unconscious",
+    conditions: ["unconscious"], deathSaves: { successes: 1, failures: 1 },
+  };
+  const input = encounter([
+    sheet("absorbed", base), sheet("partial", base), sheet("critical", base),
+    sheet("stable", { ...base, conditions: ["stable","unconscious"], lifeState: "stable", deathSaves: { successes: 0, failures: 0 } }),
+    sheet("zero", base), sheet("immune", { ...base, damageImmunities: ["fire"] }),
+  ]);
+  const result = resolveDamageBatch({ ...input, hits: [
+    { ...hit("absorbed", 1), criticalHit: true }, hit("partial", 5), { ...hit("critical", 5), criticalHit: true },
+    hit("stable", 4), hit("zero", 0), hit("immune", 4),
+  ] });
+  const after = (id: string) => result.actors.find(actor => actor.id === id)?.data;
+  expect(after("absorbed")).toMatchObject({ ...base, temporaryHitPoints: 3 });
+  expect(after("partial")).toMatchObject({ lifeState: "unconscious", temporaryHitPoints: 0, deathSaves: { failures: 2 } });
+  expect(after("critical")).toMatchObject({ lifeState: "dead", defeated: true, deathSaves: { failures: 3 } });
+  expect(after("stable")).toMatchObject({ lifeState: "stable", temporaryHitPoints: 0, deathSaves: { failures: 0 } });
+  expect(result.outcomes.slice(4).map(entry => entry.totalDamage)).toEqual([0, 0]);
+  for (const state of ["dead", "defeated"]) {
+    const target = sheet("terminal", { ...base, lifeState: state });
+    expect(() => resolveDamageBatch({ ...encounter([target]), hits: [hit("terminal", 1)] })).toThrow(/dead or defeated/);
+  }
+});

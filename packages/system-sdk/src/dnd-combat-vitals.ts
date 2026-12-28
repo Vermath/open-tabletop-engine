@@ -50,6 +50,15 @@ function conditionId(condition: unknown): string | undefined {
   return id?.trim().toLowerCase();
 }
 
+/** Stable actors can carry a stale tracker flag. A death marker or three
+ * failures still wins, including on older sheets without a lifeState. */
+export function dnd5eSrdIsDeadOrDefeated(data: JsonRecord): boolean {
+  const state = String(data.lifeState ?? "").trim().toLowerCase();
+  if (state === "dead" || state === "defeated" || (finiteNumber(record(data.deathSaves).failures) ?? 0) >= 3) return true;
+  if (Array.isArray(data.conditions) && data.conditions.some(entry => conditionId(entry) === "dead")) return true;
+  return data.defeated === true && state !== "stable";
+}
+
 /**
  * Applies a reviewed manual HP adjustment without duplicating browser-side D&D
  * life-state rules. Damage remains on the typed damage resolver because it can
@@ -82,9 +91,7 @@ export function applyDnd5eSrdCombatVitals(actor: Actor, adjustment: Dnd5eSrdComb
   if (current === undefined || max === undefined || current < 0 || max < 0 || current > max) {
     throw new Error("Combat-vitals healing requires finite current and maximum Hit Points with current between 0 and max");
   }
-  const lifeState = String(actor.data.lifeState ?? "").trim().toLowerCase();
-  const dead = lifeState === "dead" || lifeState === "defeated"
-    || (Array.isArray(actor.data.conditions) && actor.data.conditions.some((condition) => conditionId(condition) === "dead"));
+  const dead = dnd5eSrdIsDeadOrDefeated(actor.data);
   if (dead && adjustment.revivesDead !== true) {
     throw new Error("Ordinary healing cannot revive a dead actor; use an explicitly authorized revival effect");
   }
