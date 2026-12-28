@@ -268,6 +268,29 @@ export function mergeDndControlledCreatureRevisions(
   return target;
 }
 
+/** Resolve every dependency before restoring any field. Concentration cleanup
+ * also checks the entire group before it touches the caster or any member. */
+export function transformationRestoreTargets(state: EngineState, actor: Actor, record: DndControlledCreatureRecord) {
+  if (record.kind !== "transformation") return;
+  if (!record.transformation) throw new Error("Transformation snapshot is missing.");
+  const snapshot = record.transformation.snapshot;
+  const items = snapshot.items.map((saved) => {
+    const item = state.items.find((row) => row.id === saved.id && row.campaignId === actor.campaignId);
+    if (!item) throw new Error(`Transformation item is missing: ${saved.id}`);
+    if (saved.actorId !== actor.id || item.actorId || item.data.dnd5eTransformationSuppressedBy !== record.id) {
+      throw new Error("Transformation equipment changed. Restore the original equipment before reverting.");
+    }
+    return { item, saved };
+  });
+  const combatants = snapshot.combatants.map((saved) => {
+    const combat = state.combats.find((row) => row.id === saved.combatId && row.campaignId === actor.campaignId);
+    const combatant = combat?.combatants.find((row) => row.id === saved.combatantId && row.actorId === actor.id);
+    if (!combat || !combatant) throw new Error(`Transformation combatant is missing: ${saved.combatantId}`);
+    return { combat, combatant, saved };
+  });
+  return { snapshot, items, combatants };
+}
+
 export function endDndControlledCreatureRecord(
   state: EngineState,
   actor: Actor,
@@ -279,25 +302,21 @@ export function endDndControlledCreatureRecord(
   const now = nowIso();
   const endedRecord: DndControlledCreatureRecord = { ...structuredClone(record), status: reason, updatedAt: now };
 
-  if (record.kind === "transformation" && record.transformation) {
-    const snapshot = record.transformation.snapshot;
+  const restoration = transformationRestoreTargets(state, actor, record);
+  if (restoration) {
+    const { snapshot, items, combatants } = restoration;
     actor.name = snapshot.actor.name;
     actor.type = snapshot.actor.type;
     actor.imageAssetId = snapshot.actor.imageAssetId;
     actor.data = structuredClone(snapshot.actor.data);
     actor.updatedAt = revisionAfter(actor.updatedAt, now);
     const changedCombats: Combat[] = [];
-    for (const itemSnapshot of snapshot.items) {
-      const item = state.items.find((candidate) => candidate.id === itemSnapshot.id && candidate.campaignId === actor.campaignId);
-      if (!item) throw new Error(`Transformation item is missing: ${itemSnapshot.id}`);
+    for (const { item, saved: itemSnapshot } of items) {
       item.actorId = itemSnapshot.actorId;
       item.data = structuredClone(itemSnapshot.data);
       item.updatedAt = revisionAfter(item.updatedAt, now);
     }
-    for (const combatSnapshot of snapshot.combatants) {
-      const combat = state.combats.find((candidate) => candidate.id === combatSnapshot.combatId && candidate.campaignId === actor.campaignId);
-      const combatant = combat?.combatants.find((candidate) => candidate.id === combatSnapshot.combatantId);
-      if (!combat || !combatant) throw new Error(`Transformation combatant is missing: ${combatSnapshot.combatantId}`);
+    for (const { combat, combatant, saved: combatSnapshot } of combatants) {
       combatant.initiative = combatSnapshot.initiative;
       setControlledRoster(combat, [...combat.combatants]);
       combat.updatedAt = revisionAfter(combat.updatedAt, now);

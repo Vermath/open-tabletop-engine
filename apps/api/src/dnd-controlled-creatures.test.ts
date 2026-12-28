@@ -622,6 +622,33 @@ describe("D&D controlled-creature API", () => {
   });
 
 
+  it("keeps a transformation intact on missing equipment and can retry after repair", async () => {
+    const { store, target, equipment, transformRequest } = transformationFixture();
+    const app = await buildApp({ store });
+    try {
+      const reviewed = await preview(app, transformRequest);
+      const transformed = await app.inject({ method: "POST", url: base,
+        headers: { ...headers, "idempotency-key": "transform-first" },
+        payload: { request: transformRequest, previewToken: reviewed.previewToken, expectedUpdatedAt: reviewed.requiredRevisions } });
+      expect(transformed.statusCode).toBe(200);
+      const original = structuredClone(store.state.actors.find((actor) => actor.id === target.id)!);
+      const [gear] = store.state.items.splice(store.state.items.findIndex((item) => item.id === equipment.id), 1);
+      const revert = async (key: string) => {
+        const rows = await app.inject({ method: "GET", url: base, headers });
+        const entry = rows.json().records.find((entry: { actor: Actor }) => entry.actor.id === target.id);
+        return app.inject({ method: "POST", url: `${base}/${target.id}/end`, headers: { ...headers, "idempotency-key": key },
+          payload: { reason: "dismissed", expectedUpdatedAt: entry.requiredRevisions } });
+      };
+      const rejected = await revert("missing-gear");
+      expect(rejected.statusCode).toBe(409);
+      expect(rejected.body).toContain("Transformation item is missing");
+      expect(store.state.actors.find((actor) => actor.id === target.id)).toEqual(original);
+      store.state.items.push(gear!);
+      expect((await revert("repaired-gear")).statusCode).toBe(200);
+      expect(store.state.actors.find((actor) => actor.id === target.id)?.name).toBe("Original Hero");
+    } finally { await app.close(); }
+  });
+
   it("reverts transformation snapshots and keeps dismissed persistent companions archiveable", async () => {
     const { store, source, target, equipment, transformRequest } = transformationFixture();
     const app = await buildApp({ store });
