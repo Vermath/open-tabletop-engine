@@ -315,7 +315,9 @@ export function registerCampaignRoutes(
         if (typeof request.query.jobId !== "string" || Object.keys(request.query).length !== 1) return badRequest(reply, "Expected only an export job ID");
         const userId = currentUserId(store, request.headers)!;
         const saved = await readWorkerExport(store, assetStorage, request.query.jobId, request.params.campaignId, userId);
-        if (!saved) return notFound(reply, "Export unavailable");
+        if (!saved || currentUserId(store, request.headers) !== userId) return notFound(reply, "Export unavailable");
+        const stillAllowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "campaign.update");
+        if (stillAllowed !== true) return stillAllowed;
         if (!canExportLinkedSceneContent(store, userId, saved)) return forbidden(reply, "Archive contains restricted campaign content");
         return reply.header("Cache-Control", "private, no-store").send(saved);
       }

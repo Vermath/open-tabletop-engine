@@ -51,32 +51,49 @@ export async function readWorkerExport(
   if (job?.type !== "campaign.export" || job.status !== "succeeded" || job.createdByUserId !== userId) return;
   const file = job.exportArtifacts?.find(entry => entry.leaseRevision === job.leaseRevision &&
     entry.asset.campaignId === campaignId && Date.parse(entry.expiresAt) > Date.now());
-  if (!file) return;
+  if (!file || file.asset.storage?.provider !== storage.provider) return;
   const bytes = await storage.read(file.asset);
-  if (!bytes || checksum(bytes) !== file.asset.checksum) return;
+  // A remote read may outlast the receipt or a change to the job.
+  if (!bytes || !store.state.jobs.includes(job) || job.status !== "succeeded" || job.createdByUserId !== userId ||
+      file.leaseRevision !== job.leaseRevision || !job.exportArtifacts?.includes(file) ||
+      Date.parse(file.expiresAt) <= Date.now() || checksum(bytes) !== file.asset.checksum) return;
   const archive: CampaignArchive = JSON.parse(bytes.toString("utf8"));
   if (archive.manifest.campaignId === campaignId) return archive;
 }
 
-// A normal worker poll periodically reaps a bounded batch, including files
-// from cancelled and expired leases. Failed deletes stay eligible for retry.
-export async function reapWorkerExports(jobs: WorkerJobRecord[], storage: AssetStorage, now: number) {
-  let changed = false;
-  let remaining = 8;
-  for (const job of jobs) {
-    if (!job.exportArtifacts) continue;
-    for (const file of job.exportArtifacts) {
-      if (Date.parse(file.expiresAt) > now || file.asset.storage?.provider !== storage.provider) continue;
-      try {
-        await storage.delete(file.asset);
-        job.exportArtifacts = job.exportArtifacts?.filter(entry => entry !== file);
-        if (!job.exportArtifacts?.length) delete job.exportArtifacts;
-        changed = true;
-      } catch {
-        // A temporary provider failure must not stop other jobs being leased.
+/** Reap at most eight expired files per minute, including cancelled and
+ * expired leases. Resume after a failed deletion so a provider error on one
+ * batch cannot starve the rest. A complete pass wraps back to the start. */
+export function workerExportCleanup(storage: AssetStorage) {
+  let nextCleanup = 0;
+  let resumeAfter: string | undefined;
+  return async (jobs: WorkerJobRecord[], now = Date.now()) => {
+    if (now < nextCleanup) return false;
+    nextCleanup = now + 60_000;
+    let changed = false;
+    let remaining = 8;
+    let skipThrough = resumeAfter;
+    resumeAfter = undefined;
+    for (const job of jobs) {
+      if (!job.exportArtifacts) continue;
+      for (const file of job.exportArtifacts) {
+        if (skipThrough) {
+          if (file.asset.id === skipThrough) skipThrough = undefined;
+          continue;
+        }
+        if (Date.parse(file.expiresAt) > now || file.asset.storage?.provider !== storage.provider) continue;
+        try {
+          await storage.delete(file.asset);
+          job.exportArtifacts = job.exportArtifacts?.filter(entry => entry !== file);
+          if (!job.exportArtifacts?.length) delete job.exportArtifacts;
+          changed = true;
+        } catch {
+          resumeAfter = file.asset.id;
+        }
+        if (--remaining === 0) return changed;
       }
-      if (--remaining === 0) return changed;
     }
-  }
-  return changed;
+    resumeAfter = undefined;
+    return changed;
+  };
 }
