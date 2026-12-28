@@ -1,3 +1,4 @@
+import { readStoredScene, sceneForStorage } from "./scene-history-storage.js";
 import { stableJson } from "./stable-json.js";
 import { recordUnchanged, snapshotRecord, type RecordSnapshot } from "./sqlite-record-changes.js";
 import { newestFirstCollections } from "./recent-history.js";
@@ -27,6 +28,7 @@ import {
   normalizeEngineState,
   type EngineState,
   type MapAsset,
+  type Scene,
 } from "@open-tabletop/core";
 import {
   CoalescedStateWriter,
@@ -1131,7 +1133,8 @@ export class SqliteStateStore implements StateStore {
         data: row.data,
       });
       if (!isStateCollection(row.collection)) continue;
-      (state[row.collection] as unknown[]).push(JSON.parse(row.data));
+      const record = JSON.parse(row.data);
+      (state[row.collection] as unknown[]).push(row.collection === "scenes" ? readStoredScene(record) : record);
     }
     for (const collection of newestFirstCollections) state[collection].reverse();
     const normalizedState = normalizeEngineState(state);
@@ -1259,7 +1262,7 @@ export class SqliteStateStore implements StateStore {
         // Normalization may have supplied defaults missing from the database.
         // Only byte-equivalent rows may reuse their serialized data on save.
         const snapshot = snapshotRecord(record);
-        if (persisted && JSON.stringify(record) === persisted.data) persisted.snapshot = snapshot;
+        if (persisted && recordJson(collection, id, record) === persisted.data) persisted.snapshot = snapshot;
       }
     }
   }
@@ -2447,7 +2450,7 @@ function uniqueStrings(values: string[]): string[] {
 
 function recordJson(collection: StateCollection, id: string, record: IdentifiedRecord): string {
   try {
-    return JSON.stringify(record);
+    return JSON.stringify(collection === "scenes" ? sceneForStorage(record as Scene) : record);
   } catch (error) {
     if (!isDeclarativeStateCollection(collection)) throw error;
     throw new DeclarativeSystemStateError([{

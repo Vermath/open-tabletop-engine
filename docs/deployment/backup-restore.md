@@ -10,6 +10,8 @@
 - Deployment environment variable inventory, with secrets stored in the host's secret manager.
 - Campaign `.ottx` exports for high-value dogfood campaigns.
 
+Scene undo history is private to the store. SQLite and file stores keep the latest editable state in full and share unchanged fields across the preceding steps. Older full snapshots load automatically. Use the same or a newer engine version to restore this history. Campaign exports contain the current scene and omit undo history.
+
 ## SQLite Backup
 
 For a manual file copy, stop API and worker processes and let SQLite close cleanly. If a `-wal` file remains, use the maintenance backup command below so the backup includes committed changes from the write-ahead log. On Windows PowerShell, copy a cleanly closed database with the following command.

@@ -1,3 +1,4 @@
+import { readStoredScene, sceneForStorage } from "./scene-history-storage.js";
 import { randomUUID } from "node:crypto";
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
@@ -115,6 +116,16 @@ export class CoalescedStateWriter {
   }
 }
 
+function fileContents(state: EngineState): string {
+  return JSON.stringify({ ...state, scenes: state.scenes.map(sceneForStorage) }, null, 2);
+}
+
+function fileState(contents: string): EngineState {
+  const state = JSON.parse(contents) as EngineState;
+  if (Array.isArray(state.scenes)) state.scenes.forEach(readStoredScene);
+  return state;
+}
+
 export class FileStateStore implements StateStore {
   state: EngineState;
   private readonly writer: CoalescedStateWriter;
@@ -124,8 +135,8 @@ export class FileStateStore implements StateStore {
   constructor(private readonly filePath = resolve(process.cwd(), "storage", "state.json"), private readonly options: StoreSeedOptions = {}) {
     this.state = this.load();
     assertDeclarativeSystemState(this.state);
-    this.acceptedContents = JSON.stringify(this.state, null, 2);
-    this.acceptedState = JSON.parse(this.acceptedContents) as EngineState;
+    this.acceptedContents = fileContents(this.state);
+    this.acceptedState = fileState(this.acceptedContents);
     this.writer = new CoalescedStateWriter(() => this.writeNow());
   }
 
@@ -146,7 +157,7 @@ export class FileStateStore implements StateStore {
 
   restoreDurableState(): void {
     this.writer.discard();
-    this.state = JSON.parse(this.acceptedContents) as EngineState;
+    this.state = fileState(this.acceptedContents);
   }
 
   close(): void {
@@ -161,10 +172,10 @@ export class FileStateStore implements StateStore {
       if (error instanceof DeclarativeSystemStateError) this.restoreDurableState();
       throw error;
     }
-    const contents = JSON.stringify(this.state, null, 2);
+    const contents = fileContents(this.state);
     writeStateFile(this.filePath, contents);
     this.acceptedContents = contents;
-    this.acceptedState = JSON.parse(contents) as EngineState;
+    this.acceptedState = fileState(contents);
   }
 
   private load(): EngineState {
@@ -174,7 +185,7 @@ export class FileStateStore implements StateStore {
       writeStateFile(this.filePath, JSON.stringify(seeded, null, 2));
       return seeded;
     }
-    const parsed = JSON.parse(readFileSync(this.filePath, "utf8")) as Partial<EngineState>;
+    const parsed = fileState(readFileSync(this.filePath, "utf8"));
     return normalizeEngineState(parsed);
   }
 }

@@ -18,6 +18,7 @@ import { nextRevisionTimestamp } from "./revision-timestamp.js";
 import { badRequest, forbidden } from "./route-errors.js";
 import { isRecord, normalizeNonEmptyString, opaqueHeaderText } from "./route-input.js";
 import { annotationWithTargets, canEditAnnotationGroup } from "./scene-annotations.js";
+import { sharedSnapshot } from "./scene-history-storage.js";
 import { changedFogHash } from "./scene-fog-undo.js";
 import { containsForegroundData, projectForegroundTiles } from "./scene-foreground.js";
 import { seatFloors } from "./scene-levels.js";
@@ -71,7 +72,7 @@ function cloneSceneEditableState(scene: Scene): SceneEditableState {
 
 /** Snapshots the scene's editable state before a mutation so a GM can undo the last N scene edits. */
 export function captureSceneEditSnapshot(scene: Scene, userId: string | undefined, kind: string, nextFog?: FogPresetRegion[]): void {
-  const snapshot: SceneEditSnapshot = { id: createId("sedit"), at: nowIso(), kind, state: cloneSceneEditableState(scene), ...(userId ? { byUserId: userId } : {}) };
+  const snapshot: SceneEditSnapshot = { id: createId("sedit"), at: nowIso(), kind, state: sharedSnapshot(cloneSceneEditableState(scene), scene.sceneEditHistory?.at(-1)?.state), ...(userId ? { byUserId: userId } : {}) };
   const hash = changedFogHash(scene.fog, nextFog);
   if (hash) snapshot.fogAfterHash = hash;
   scene.sceneEditHistory = [...(scene.sceneEditHistory ?? []), snapshot].slice(-SCENE_EDIT_HISTORY_LIMIT);
