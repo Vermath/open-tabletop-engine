@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { appendServerAuditLog } from "./server-audit.js";
 import { nowIso } from "@open-tabletop/core";
 import type { AssetStorage } from "./asset-storage.js";
@@ -5,7 +6,7 @@ import { pruneUnreferencedManagedAssetSnapshots } from "./paired-storage-backup.
 import type { StateStore } from "./store.js";
 import { envText, envNumber, envBoolean } from "./runtime-settings.js";
 import { maintenanceSchedule } from "./maintenance-schedule.js";
-import { asBackupStore, createPairedBackup, type ExclusiveMutationCoordinator } from "./storage-backup.js";
+import { asBackupStore, BackupPreconditionError, createPairedBackup, type ExclusiveMutationCoordinator } from "./storage-backup.js";
 import { errorMessage } from "./route-errors.js";
 
 export type StorageBackupSchedulerTrigger = "startup" | "interval";
@@ -83,7 +84,7 @@ export function createStorageBackupScheduler(
     try {
       const storageStore = asBackupStore(store);
       if (!storageStore) throw new Error("SQLite storage backup is not available for the active store");
-      await createPairedBackup({
+      const publish = () => createPairedBackup({
         store: storageStore, assetStorage, coordinator, uploadDir, reason: `${reason}:${trigger}`
       }, ({ backup, snapshot, backupDirectory }) => {
         const drill = storageStore.runRestoreDrill({
@@ -107,6 +108,20 @@ export function createStorageBackupScheduler(
         }, backup.fileName);
         finish({ status: "succeeded", ...summary, paired: true, assetSnapshotId: snapshot.identity.snapshotId });
       });
+      // A busy table can change while the snapshot is reading remote assets.
+      // Capture a fresh pair after releasing both locks. Never retry storage,
+      // verification or drill failures, or publish the same pair twice.
+      const retryDelays = [100, 400];
+      for (let attempt = 0; ; attempt++) {
+        try {
+          await publish();
+          break;
+        } catch (error) {
+          const wait = retryDelays[attempt];
+          if (!(error instanceof BackupPreconditionError) || error.kind !== "state_changed" || wait === undefined) throw error;
+          await delay(wait);
+        }
+      }
     } catch (error) {
       await coordinator.runExclusive(() => {
         const failure = { status: "failed", error: errorMessage(error) } as const;

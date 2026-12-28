@@ -82,6 +82,8 @@ OTTE_SQLITE_BACKUP_REASON=nightly
 OTTE_SQLITE_BACKUP_RETENTION_COUNT=30
 ```
 
+If the table changes during asset capture, the scheduler makes up to two more attempts with fresh snapshots after short delays. The scheduler releases the write lock between attempts. A persistent conflict or a storage, verification or restore drill failure appears as a failed run. Manual backup requests still return a conflict for the operator to review.
+
 The SQLite store retains the 30 newest in-process backups by default and prunes older files after each successful backup. Set `OTTE_SQLITE_BACKUP_RETENTION_COUNT` to a value from 1–365 to change the window. Capturing a pre-restore rollback point always keeps the selected restore target available, even if this adds one extra recovery point until the next backup. Keep independent off-volume or provider snapshots for disaster recovery.
 
 Retention pruning removes each expired managed SQLite backup and its matching `.recovery.json` sidecar. The scheduler then removes only application-managed asset snapshots that are no longer referenced by a retained recovery sidecar. It never deletes provider-native asset snapshots; manage their retention with the provider.
