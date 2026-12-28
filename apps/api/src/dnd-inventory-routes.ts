@@ -48,6 +48,7 @@ import {
   dnd5eInventorySummary,
   dnd5eInventoryTransferPlan,
   dnd5eMerchantData,
+  dnd5eMerchantLinePrice,
   dnd5ePartyStashData,
 } from "@open-tabletop/system-sdk";
 import type { FastifyInstance } from "fastify";
@@ -728,7 +729,7 @@ export function registerDndInventoryRoutes(app: FastifyInstance, dependencies: C
         return badRequest(reply, "quantity must be an integer from 1 to 99");
       if (catalogEntry.availableQuantity !== undefined && catalogEntry.availableQuantity < quantity)
         return conflict(reply, `Merchant stock is ${catalogEntry.availableQuantity}`);
-      const totalCopper = Math.round(catalogEntry.unitPriceGp * 100) * quantity;
+      const { totalCopper } = dnd5eMerchantLinePrice(catalogEntry.unitPriceGp, quantity);
       if (dnd5eCurrencyToCopper(actor.data.currency) < totalCopper)
         return conflict(reply, "Insufficient currency");
       const nextActorData = { ...actor.data, currency: dnd5eCurrencyAdd(actor.data.currency, -totalCopper) };
@@ -757,7 +758,7 @@ export function registerDndInventoryRoutes(app: FastifyInstance, dependencies: C
         actorId: actor.id,
         type: catalogEntry.type,
         name: catalogEntry.name,
-        data: dndMerchantCatalogItemData(merchant, catalogEntry, quantity),
+        data: dndMerchantCatalogItemData(merchant, catalogEntry, quantity, totalCopper),
       }) satisfies Item;
       let candidatePurchasedItem: Item = createdItem;
       try {
@@ -766,7 +767,7 @@ export function registerDndInventoryRoutes(app: FastifyInstance, dependencies: C
           const next = dnd5eInventoryApplyPatch(existing, { quantity: currentQuantity + dnd5eInventoryMetadata(createdItem).quantity });
           candidatePurchasedItem = {
             ...existing,
-            data: { ...next.data, purchasedForGp: Number(existing.data.purchasedForGp ?? 0) + totalCopper / 100 },
+            data: { ...next.data, purchasedForGp: (dnd5eMerchantLinePrice(Number(existing.data.purchasedForGp ?? 0), 1).totalCopper + totalCopper) / 100 },
             updatedAt: changedAt,
           };
         }
@@ -921,9 +922,12 @@ export function registerDndInventoryRoutes(app: FastifyInstance, dependencies: C
         typeof item.data.costGp === "number" && Number.isFinite(item.data.costGp) && item.data.costGp >= 0
           ? item.data.costGp
           : 0;
-      const pricePerUnit = catalogEntry?.sellPriceGp ?? (catalogEntry?.unitPriceGp ?? baseCostGp) * merchantData.buybackRate;
-      const unitPriceGp = pricePerUnit / bundle;
-      const totalCopper = Math.round(pricePerUnit * 100 * soldUnits);
+      const price = dnd5eMerchantLinePrice(
+        catalogEntry?.sellPriceGp ?? catalogEntry?.unitPriceGp ?? baseCostGp, soldUnits,
+        catalogEntry?.sellPriceGp === undefined ? merchantData.buybackRate : 1,
+      );
+      const unitPriceGp = price.unitPriceGp / bundle;
+      const totalCopper = price.totalCopper;
       if (merchantData.currency && dnd5eCurrencyToCopper(merchantData.currency) < totalCopper)
         return conflict(reply, "Merchant has insufficient tracked currency");
       const nextItem = dnd5eInventoryApplyPatch(item, { quantity: metadata.quantity - quantity });
@@ -939,7 +943,7 @@ export function registerDndInventoryRoutes(app: FastifyInstance, dependencies: C
         id: `resale-${item.id}`.slice(0, 80),
         name: item.name,
         type: item.type,
-        unitPriceGp: baseCostGp,
+        unitPriceGp: dnd5eMerchantLinePrice(baseCostGp, 1).unitPriceGp,
         availableQuantity: 0,
         ...(normalizeNonEmptyString(item.data.compendiumId)
           ? { compendiumEntryId: normalizeNonEmptyString(item.data.compendiumId)! }

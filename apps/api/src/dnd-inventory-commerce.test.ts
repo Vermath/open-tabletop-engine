@@ -1,5 +1,5 @@
 import { createTimestamped, makeArchive, type Actor, type Combat, type Item } from "@open-tabletop/core";
-import { DND5E_INVENTORY_METADATA_KEY, DND5E_LOOT_DATA_KEY } from "@open-tabletop/system-sdk";
+import { DND5E_INVENTORY_METADATA_KEY, DND5E_LOOT_DATA_KEY, dnd5eCurrencyToCopper, dnd5eMerchantData } from "@open-tabletop/system-sdk";
 import { describe, expect, it } from "vitest";
 import { buildApp } from "./fixtures/legacy-build-app.js";
 import { validateCampaignArchiveShape } from "./archive-validation.js";
@@ -108,6 +108,53 @@ describe("strict D&D inventory and commerce API", () => {
       expect(sold.json()).toMatchObject({ sale: { quantity: 5, totalPriceGp: 0.13 }, item: { data: { quantity: 15 } } });
       expect(stash.type).toBe("dnd5e-party-stash");
       expect(store.state.auditLogs.map((entry) => entry.action)).toEqual(expect.arrayContaining(["dnd.partyStashCreated", "dnd.merchantCreated", "dnd.merchantPurchase", "dnd.merchantSale"]));
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("normalizes per-pack and per-item prices before extending the line and rounding buyback", async () => {
+    const store = new MemoryStateStore();
+    const actor = addActor(store, "act_copper");
+    const app = await buildApp({ store });
+    const base = "/api/v1/campaigns/camp_demo/dnd/merchants";
+    let seq = 0;
+    const post = (url: string, payload: Record<string, unknown>) => app.inject({
+      method: "POST", url, headers: { ...gmHeaders, "idempotency-key": "copper-" + seq++ }, payload,
+    });
+    try {
+      for (const [price, quantity, rate, paid, returned, bundle] of [
+        [0.014, 10, 1, 10, 10, 1], [0.016, 10, 1, 20, 20, 1], [0.004, 10, 0.5, 0, 0, 1],
+        [0.075, 10, 1, 80, 80, 1], [1.005, 2, 1, 202, 202, 1], [0.05, 5, 0.5, 25, 13, 1],
+        [0.016, 3, 1, 6, 6, 20],
+      ] as const) {
+        const initial = dnd5eCurrencyToCopper(actor.data.currency);
+        const product = bundle > 1 ? { compendiumEntryId: "arrows", data: { sellByBundle: true } } : { name: "Chalk", type: "gear" };
+        const create = await post(base, {
+          name: "Rounding " + seq, currency: { gp: 50 }, buybackRate: rate,
+          catalog: [{ id: "stock", ...product, unitPriceGp: price, availableQuantity: 40 }],
+          expectedCampaignUpdatedAt: store.state.campaigns.find(row => row.id === actor.campaignId)!.updatedAt,
+        });
+        expect(create.statusCode, create.body).toBe(201);
+        const merchant = store.state.items.find(row => row.id === create.json().merchant.id)!;
+        const balances = () => [dnd5eCurrencyToCopper(actor.data.currency), dnd5eCurrencyToCopper(dnd5eMerchantData(merchant)?.currency)];
+        const revisions = () => ({ actorId: actor.id, expectedActorUpdatedAt: actor.updatedAt, expectedMerchantUpdatedAt: merchant.updatedAt });
+        const purchase = await post(base + "/" + merchant.id + "/buy", {
+          ...revisions(), quantity, catalogEntryId: "stock",
+        });
+        expect(purchase.statusCode, purchase.body).toBe(200);
+        expect(purchase.json().purchase.totalPriceGp).toBe(paid / 100);
+        const item = purchase.json().item;
+        expect(item.data).toMatchObject({ purchasedForGp: paid / 100, quantity: quantity * bundle });
+        expect(balances()).toEqual([initial - paid, 5000 + paid]);
+        const sale = await post(base + "/" + merchant.id + "/sell", {
+          ...revisions(), quantity: quantity * bundle, itemId: item.id, expectedItemUpdatedAt: item.updatedAt,
+        });
+        expect(sale.statusCode, sale.body).toBe(200);
+        expect(sale.json().sale.totalPriceGp).toBe(returned / 100);
+        expect(balances()).toEqual([initial - paid + returned, 5000 + paid - returned]);
+        expect(dnd5eMerchantData(merchant)?.catalog[0]?.availableQuantity).toBe(40);
+      }
     } finally {
       await app.close();
     }
