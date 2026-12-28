@@ -160,8 +160,12 @@ export function adminJobOperations(jobs: WorkerJobRecord[]) {
   const runningJobs = jobs.filter((job) => job.status === "running");
   const failedJobs = jobs.filter((job) => job.status === "failed");
   const retryableJobs = jobs.filter((job) => (job.status === "failed" || job.status === "cancelled") && job.attempts < job.maxAttempts);
-  const exhaustedJobs = jobs.filter((job) => job.attempts >= job.maxAttempts && job.status !== "succeeded");
-  const expiredLeaseJobs = runningJobs.filter((job) => job.leaseExpiresAt !== undefined && Date.parse(job.leaseExpiresAt) <= nowMs);
+  const leaseExpired = (job: WorkerJobRecord) => job.leaseExpiresAt !== undefined && Date.parse(job.leaseExpiresAt) <= nowMs;
+  const expiredLeaseJobs = runningJobs.filter(leaseExpired);
+  const exhaustedJobs = jobs.filter((job) =>
+    job.attempts >= job.maxAttempts && job.status !== "succeeded" &&
+    (job.status !== "running" || leaseExpired(job))
+  );
   const staleHeartbeatJobs = runningJobs.filter((job) => job.lastHeartbeatAt === undefined || nowMs - Date.parse(job.lastHeartbeatAt) > ADMIN_JOB_STALE_HEARTBEAT_MS);
   const staleQueuedJobs = queuedJobs.filter((job) => nowMs - Date.parse(job.queuedAt) > ADMIN_JOB_STALE_QUEUED_MS);
   const actionReasons = [

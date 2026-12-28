@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import { createServer } from "node:http";
 import { PassThrough } from "node:stream";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   describeJob,
   runLeasedWorkerJob,
@@ -1108,6 +1108,7 @@ describe("worker job runner", () => {
       pollIntervalMs: 0,
       maxIdlePolls: 2,
       maxRetainedResults: 10,
+      ...{ leaseRequestId: "one-shot-only" },
       fetch: async (url, init) => {
         calls.push({ url, init });
         const path = String(url).replace("http://api.test", "");
@@ -1158,6 +1159,10 @@ describe("worker job runner", () => {
       "idle",
     ]);
     expect(observed).toEqual(["succeeded", "idle", "idle"]);
+    const keys = calls.filter((call) => String(call.url).endsWith("/lease"))
+      .map((call) => JSON.parse(String(call.init?.body)).leaseRequestId);
+    expect(new Set(keys).size).toBe(3);
+    expect(keys).not.toContain("one-shot-only");
     expect(
       calls.filter((call) =>
         String(call.url).endsWith("/api/v1/admin/jobs/lease"),
@@ -1332,4 +1337,32 @@ describe("worker job runner", () => {
     });
     expect(observed).toEqual(["idle", "idle"]);
   });
+});
+
+it.each([200, 500])("keeps private job data out of poll output on HTTP %i", async (status) => {
+  const output = new PassThrough();
+  let log = "";
+  output.on("data", chunk => { log += chunk; });
+  const privateText = "unpublished campaign notes";
+  vi.stubGlobal("fetch", async (url: string) => {
+    if (url.endsWith("/lease")) return Response.json({
+      id: "job_export", type: "campaign.export", leaseRevision: 1, payload: { campaignId: "camp_demo" }
+    });
+    if (url.endsWith("/export")) return Response.json({ notes: privateText }, { status });
+    return Response.json({ ok: true });
+  });
+  try {
+    const code = await runWorkerCli({
+      OTTE_WORKER_TOKEN: "test-only", OTTE_WORKER_ID: "test-worker",
+      OTTE_WORKER_LEASE_POLL: "true", OTTE_WORKER_MAX_JOBS: "1",
+      OTTE_WORKER_MAX_IDLE_POLLS: "1",
+    }, new PassThrough(), output, output);
+    expect(code).toBe(status === 200 ? 0 : 1);
+    expect(log).not.toContain(privateText);
+    const [event, summary] = log.trim().split("\n").map(line => JSON.parse(line));
+    expect(event).toEqual({ id: "job_export", type: "campaign.export", status: status === 200 ? "succeeded" : "failed" });
+    expect(summary).toMatchObject({ jobsRun: 1, results: [] });
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

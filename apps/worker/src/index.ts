@@ -96,7 +96,7 @@ export interface WorkerOptions {
   idempotencyKey?: string;
 }
 
-export interface WorkerLoopOptions extends WorkerOptions {
+export interface WorkerLoopOptions extends Omit<WorkerOptions, "leaseRequestId"> {
   pollIntervalMs?: number;
   maxIdlePolls?: number;
   maxJobs?: number;
@@ -325,7 +325,9 @@ export async function runLeasedWorkerLoop(
   ) {
     let result: WorkerLeaseResult;
     try {
-      result = await runLeasedWorkerJob(options);
+      // A loop starts a new lease request each time, even if an untyped caller
+      // passed an identity intended for retrying a single runLeasedWorkerJob.
+      result = await runLeasedWorkerJob({ ...options, leaseRequestId: undefined });
     } catch (error) {
       if (options.signal?.aborted) break;
       result = {
@@ -393,8 +395,14 @@ export async function runWorkerCli(
           maxIdlePolls: envNumber(env.OTTE_WORKER_MAX_IDLE_POLLS),
           maxJobs: envNumber(env.OTTE_WORKER_MAX_JOBS),
           signal: shutdown.signal,
+          // Polling output is a service log. Job outputs and API errors can
+          // contain whole campaigns, provider responses or private notes.
+          maxRetainedResults: 0,
           onResult: (leaseResult) => {
-            stdout.write(`${JSON.stringify(leaseResult)}\n`);
+            const event = "id" in leaseResult
+              ? { id: leaseResult.id, type: leaseResult.type, status: leaseResult.status }
+              : { status: leaseResult.status };
+            stdout.write(`${JSON.stringify(event)}\n`);
           },
         }),
         shutdown.signal,
@@ -443,7 +451,9 @@ export async function runWorkerCli(
       );
       return 0;
     }
-    const message = error instanceof Error ? error.message : String(error);
+    const message = env.OTTE_WORKER_LEASE_POLL === "true"
+      ? "Worker polling stopped unexpectedly"
+      : error instanceof Error ? error.message : String(error);
     stderr.write(`${JSON.stringify({ status: "failed", error: message })}\n`);
     return 1;
   } finally {

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { adminJobOperations } from "./admin-job-operations.js";
 import { buildApp } from "./app.js";
 import { MemoryStateStore } from "./store.js";
 
@@ -291,4 +292,25 @@ describe("admin job mutation concurrency", () => {
       await app.close();
     }
   });
+});
+
+it("only reports an exhausted final lease once it expires or ends unsuccessfully", async () => {
+  const store = new MemoryStateStore();
+  const app = await buildApp({ store });
+  try {
+    await app.inject({ method: "POST", url: "/api/v1/admin/jobs", headers: adminHeaders("final-create"),
+      payload: { type: "report.bundle", maxAttempts: 1 } });
+    const lease = await app.inject({ method: "POST", url: "/api/v1/admin/jobs/lease",
+      headers: workerHeaders({ idempotencyKey: "final-lease" }),
+      payload: { workerId: "worker-a", leaseRequestId: "final-lease", leaseSeconds: 60 } });
+    expect(lease.statusCode, lease.body).toBe(200);
+    const job = store.state.jobs.find(row => row.id === lease.json().id)!;
+    expect(job.attempts).toBe(job.maxAttempts);
+    expect(adminJobOperations([job])).toMatchObject({ actionRequired: false, totals: { exhaustedCount: 0 } });
+    const expired = { ...job, leaseExpiresAt: new Date(0).toISOString() };
+    expect(adminJobOperations([expired]).actionReasons).toEqual(expect.arrayContaining(["expired_job_leases", "retry_exhausted_jobs"]));
+    for (const status of ["failed", "cancelled", "succeeded"] as const) {
+      expect(adminJobOperations([{ ...job, status }]).totals.exhaustedCount).toBe(status === "succeeded" ? 0 : 1);
+    }
+  } finally { await app.close(); }
 });
