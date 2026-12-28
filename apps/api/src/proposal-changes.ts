@@ -692,11 +692,34 @@ function prefixForProposalEntity(entity: ProposalChange["entity"]): string {
   }
 }
 
-export function missingProposalChangePermission(changes: ProposalChange[], permissions: PermissionName[]): PermissionName | undefined {
+export function missingProposalChangePermission(
+  changes: ProposalChange[], permissions: PermissionName[], state: Pick<EngineState, "scenes">, campaignId: string,
+): PermissionName | undefined {
+  // The first scene goes live automatically. Removing the live map can
+  // also pick a replacement, including one just created by the same batch.
+  let maps: Set<string> | undefined;
+  let active: string | undefined;
   for (const change of changes) {
     const permission = permissionForProposalChange(change);
     if (permission && !permissions.includes(permission)) return permission;
-    if (change.entity === "scene" && change.data.active === true && !permissions.includes("scene.activate")) return "scene.activate";
+    if (change.entity !== "scene" || permissions.includes("scene.activate")) continue;
+    if (change.data.active === true) return "scene.activate";
+    if (change.action === "update") continue;
+    if (!maps) {
+      const scenes = state.scenes.filter((scene) => scene.campaignId === campaignId);
+      maps = new Set(scenes.map((scene) => scene.id));
+      active = scenes.find((scene) => scene.active)?.id;
+    }
+    if (change.action === "create") {
+      if (!active) return "scene.activate";
+      if (typeof change.data.id === "string") maps.add(change.data.id);
+    } else if (change.action === "delete" && change.id) {
+      maps.delete(change.id);
+      if (active === change.id) {
+        if (maps.size) return "scene.activate";
+        active = undefined;
+      }
+    }
   }
   return undefined;
 }

@@ -48,7 +48,7 @@ export function registerProposalRoutes(
     if (typeof userId !== "string") return userId;
     const preparedChanges = prepareProposalChanges(store, request.params.campaignId, userId, request.body.changesJson ?? []);
     if ("error" in preparedChanges) return badRequest(reply, preparedChanges.message);
-    const missingPermission = missingProposalChangePermission(preparedChanges.changes, permissionsForUser(store, userId, request.params.campaignId));
+    const missingPermission = missingProposalChangePermission(preparedChanges.changes, permissionsForUser(store, userId, request.params.campaignId), store.state, request.params.campaignId);
     if (missingPermission) return forbidden(reply, `Missing permission: ${missingPermission}`);
     const proposal: Proposal = createTimestamped("prop", { campaignId: request.params.campaignId, createdByUserId: userId, createdByType: "user" as const, title: request.body.title ?? "Untitled Proposal", summary: request.body.summary ?? "", status: "pending" as const, changesJson: preparedChanges.changes, diffJson: request.body.diffJson ?? {}, approvalRequired: true });
     proposal.history = [proposalHistoryEntry({ action: "created", status: "pending", at: proposal.createdAt, actorUserId: userId, actorType: proposal.createdByType, auditAction: "proposal.created" })];
@@ -117,7 +117,7 @@ export function registerProposalRoutes(
       if (blocked) return conflict(reply, blocked);
       const preparedChanges = prepareProposalChanges(store, proposal.campaignId, proposal.createdByUserId ?? userId, proposal.changesJson, { currentProposalId: proposal.id });
       if ("error" in preparedChanges) throw new Error(preparedChanges.message);
-      const missingPermission = missingProposalChangePermission(preparedChanges.changes, permissionsForUser(store, userId, proposal.campaignId));
+      const missingPermission = missingProposalChangePermission(preparedChanges.changes, permissionsForUser(store, userId, proposal.campaignId), store.state, proposal.campaignId);
       if (missingPermission) return forbidden(reply, `Missing permission: ${missingPermission}`);
       appliedChanges = structuredClone(preparedChanges.changes);
       const applyState = structuredClone(store.state);
@@ -154,7 +154,7 @@ export function registerProposalRoutes(
     const blocked = pluginProposalProblem(store, pluginRegistry, proposal, true);
     if (blocked) return conflict(reply, blocked);
     const inverseChanges = structuredClone(proposal.inverseChangesJson ?? []);
-    const missingPermission = missingProposalChangePermission(inverseChanges, permissionsForUser(store, userId, proposal.campaignId));
+    const missingPermission = missingProposalChangePermission(inverseChanges, permissionsForUser(store, userId, proposal.campaignId), store.state, proposal.campaignId);
     if (missingPermission) return forbidden(reply, `Missing permission: ${missingPermission}`);
     const beforeState = store.state;
     try {

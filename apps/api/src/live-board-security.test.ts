@@ -3,6 +3,7 @@ import { createTimestamped, type EngineEvent, type Scene } from "@open-tabletop/
 import { describe, expect, it, vi } from "vitest";
 import { buildApp } from "./app.js";
 import { wsUpgradeContext } from "./fixtures/websocket-upgrade.js";
+import { missingProposalChangePermission } from "./proposal-changes.js";
 import { MemoryStateStore } from "./store.js";
 
 const gm = "usr_demo_gm";
@@ -66,6 +67,21 @@ describe("live board authorization and transport", () => {
       expect((await create(false)).statusCode).toBe(200);
       expect(store.state.scenes.filter(row => row.active)).toEqual([original]);
     } finally { await app.close(); }
+  });
+
+  it("checks implicit proposal activation for first maps and replacements in batch order", () => {
+    const { state } = new MemoryStateStore();
+    const scene = state.scenes.find(row => row.active && row.campaignId === campaignId)!;
+    const empty = { scenes: [] };
+    const existing = { scenes: [scene] };
+    const create = { entity: "scene", action: "create", data: { id: "prep", active: false } } as const;
+    const remove = { entity: "scene", action: "delete", id: scene.id, data: {} } as const;
+    expect(missingProposalChangePermission([create], ["scene.create"], empty, campaignId)).toBe("scene.activate");
+    expect(missingProposalChangePermission([create], ["scene.create"], existing, campaignId)).toBeUndefined();
+    for (const changes of [[create, remove], [remove, create]]) {
+      expect(missingProposalChangePermission(changes, ["scene.create", "scene.delete"], existing, campaignId)).toBe("scene.activate");
+      expect(missingProposalChangePermission(changes, ["scene.create", "scene.delete", "scene.activate"], existing, campaignId)).toBeUndefined();
+    }
   });
 
   it("rejects mutating MCP tools on archived campaigns while keeping reads available", async () => {

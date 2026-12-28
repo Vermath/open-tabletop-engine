@@ -441,7 +441,7 @@ export function autoApplyAiThreadProposal(store: StateStore, runtime: AiToolRunt
   try {
     const preparedChanges = prepareProposalChanges(store, proposal.campaignId, proposal.createdByUserId ?? userId, proposal.changesJson, { currentProposalId: proposal.id });
     if ("error" in preparedChanges) throw new Error(preparedChanges.message);
-    const missingPermission = missingProposalChangePermission(preparedChanges.changes, permissionsForUser(store, userId, proposal.campaignId));
+    const missingPermission = missingProposalChangePermission(preparedChanges.changes, permissionsForUser(store, userId, proposal.campaignId), store.state, proposal.campaignId);
     if (missingPermission) throw new Error(`Missing permission: ${missingPermission}`);
     const beforeState = store.state;
     const appliedChanges = structuredClone(preparedChanges.changes);

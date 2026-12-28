@@ -152,7 +152,7 @@ export function createAiToolContext(
         if (quota) throw new Error(quota.message);
       }
       const normalizedChanges = normalizeProposalChanges(changes, campaignId, userId, store.state);
-      const missingPermission = missingProposalChangePermission(normalizedChanges, currentPermissions);
+      const missingPermission = missingProposalChangePermission(normalizedChanges, currentPermissions, store.state, campaignId);
       if (missingPermission) throw new Error(`Missing permission: ${missingPermission}`);
       const proposal: Proposal = createTimestamped("prop", { campaignId, createdByUserId: userId, createdByType: "ai" as const, sourceId, title, summary, status: "pending" as const, changesJson: normalizedChanges, diffJson: { source: "ai_tool" }, approvalRequired: true });
       proposal.history = [proposalHistoryEntry({ action: "created", status: "pending", at: proposal.createdAt, actorUserId: userId, actorType: "ai", auditAction: "ai.proposal.created" })];
@@ -221,7 +221,7 @@ export function createAiToolContext(
         const nextChanges = edited ? normalizeProposalChanges(edited, campaignId, userId, store.state) : proposal.changesJson;
         const preparedChanges = prepareProposalChanges(store, campaignId, userId, nextChanges, { currentProposalId: proposal.id });
         if ("error" in preparedChanges) return toolError(preparedChanges.error, { message: preparedChanges.message });
-        const missingPermission = missingProposalChangePermission(preparedChanges.changes, context.permissions);
+        const missingPermission = missingProposalChangePermission(preparedChanges.changes, context.permissions, store.state, campaignId);
         if (missingPermission) return missingPermissionToolOutput(missingPermission);
         proposal.title = title ?? proposal.title;
         proposal.summary = summary ?? proposal.summary;
@@ -244,7 +244,7 @@ export function createAiToolContext(
         if (proposal.status !== "approved") return toolError("proposal_not_approved", { proposalId, status: proposal.status });
         const preparedChanges = prepareProposalChanges(store, proposal.campaignId, proposal.createdByUserId ?? userId, proposal.changesJson, { currentProposalId: proposal.id });
         if ("error" in preparedChanges) return toolError(preparedChanges.error, { message: preparedChanges.message });
-        const missingPermission = missingProposalChangePermission(preparedChanges.changes, context.permissions);
+        const missingPermission = missingProposalChangePermission(preparedChanges.changes, context.permissions, store.state, campaignId);
         if (missingPermission) return missingPermissionToolOutput(missingPermission);
         const beforeState = store.state;
         const appliedChanges = structuredClone(preparedChanges.changes);
