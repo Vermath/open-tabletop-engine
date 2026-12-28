@@ -403,18 +403,24 @@ export function previewDnd5eSrdSpellHelper(input: Dnd5eSrdSpellHelperPreviewInpu
   if (input.spell.id === "magic-missile") {
     const dartCount = 3 + Math.max(0, slotLevel - 1);
     const assignments = input.options?.dartAssignments ?? {};
-    const assigned = Object.values(assignments).reduce((total, count) => total + Math.max(0, Math.floor(count)), 0);
-    const targetActorIds = [...new Set(input.targetActorIds)];
+    const selected = new Set(input.targetActorIds);
+    const targetActorIds = [...selected];
+    const valid = Object.entries(assignments).every(([id, count]) => selected.has(id) && Number.isSafeInteger(count) && count >= 0 && count <= dartCount);
+    const assigned = valid ? Object.values(assignments).reduce((total, count) => total + count, 0) : 0;
+    if (!valid) base.warnings.push("Assign whole darts only to selected targets. Showing the default allocation.");
+    if (targetActorIds.length > dartCount) base.warnings.push(`Only ${dartCount} targets can receive darts at this slot level.`);
     if (targetActorIds.length === 0) base.warnings.push("Choose at least one visible target before using the allocation helper.");
     if (assigned !== 0 && assigned !== dartCount) base.warnings.push(`Dart assignments total ${assigned}; exactly ${dartCount} darts are available.`);
+    const defaults = targetActorIds.slice(0, dartCount);
     const normalized = assigned === dartCount
-      ? targetActorIds.map((targetActorId) => ({ targetActorId, count: Math.max(0, Math.floor(assignments[targetActorId] ?? 0)) })).filter((entry) => entry.count > 0)
-      : targetActorIds.slice(0, dartCount).map((targetActorId, index) => ({ targetActorId, count: index === 0 ? dartCount - Math.max(0, targetActorIds.length - 1) : 1 }));
+      ? targetActorIds.flatMap((targetActorId) => Object.hasOwn(assignments, targetActorId) && assignments[targetActorId]! > 0
+        ? [{ targetActorId, count: assignments[targetActorId]! }] : [])
+      : defaults.map((targetActorId, index) => ({ targetActorId, count: index === 0 ? dartCount - defaults.length + 1 : 1 }));
     return {
       ...base,
       supported: true,
       automation: "preview_only",
-      summary: `${dartCount} darts allocated across ${normalized.length} target${normalized.length === 1 ? "" : "s"}.`,
+      summary: `${normalized.length ? dartCount : 0} darts allocated across ${normalized.length} target${normalized.length === 1 ? "" : "s"}.`,
       targetLimit: dartCount,
       rolls: normalized.map(({ targetActorId, count }) => ({ label: `${count} Magic Missile dart${count === 1 ? "" : "s"}`, formula: `${count}d4+${count}`, targetActorId })),
       manualSteps: ["Confirm every target is visible and in range.", "Apply each target's force damage simultaneously; Shield can negate the spell."]

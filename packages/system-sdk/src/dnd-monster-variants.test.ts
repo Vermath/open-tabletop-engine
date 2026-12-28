@@ -10,7 +10,7 @@ import {
   type DndMonsterBase,
   type DndMonsterVariantDraft,
 } from "./dnd-monster-variants.js";
-import { dnd5eSrdSheet } from "./index.js";
+import { dnd5eSrdEncounterThreat, dnd5eSrdEncounterThreats, dnd5eSrdLegendaryActionsForActor, dnd5eSrdSheet } from "./index.js";
 import { validateDnd5eSrdActor } from "./dnd-validation-preview.js";
 
 const provenance: CompendiumProvenance = {
@@ -70,6 +70,38 @@ function variantDraft(overrides: DndMonsterVariantDraft["overrides"]): DndMonste
 }
 
 describe("D&D monster variants and templates", () => {
+  it("preserves the reviewed normal and lair pools and all legendary choices in a variant", () => {
+    const source = dnd5eSrdEncounterThreat("ancient-red-dragon")!;
+    const data = dnd5eMonsterContentDataFromStatBlock(source.data!);
+    const draft = { ...variantDraft({}), base: { kind: "bundled" as const, id: source.id, version: base.version }, template: undefined };
+    const result = buildDndMonsterVariant({ id: "custom-red-dragon", base: { ...base, data, id: source.id, name: source.name }, draft });
+    if (!result.ok) throw new Error(JSON.stringify(result.errors));
+    const actor = { data: dnd5eCustomMonsterActorData(result.entry) } as Actor;
+    expect(dnd5eSrdLegendaryActionsForActor(actor)).toEqual(source.data!.legendaryActions);
+    expect(dnd5eSrdLegendaryActionsForActor(actor)).toMatchObject({ uses: 3, inLairUses: 4, options: ["Commanding Presence", "Fiery Rays", "Pounce"] });
+    const plain = { ...result.entry, data: { ...result.entry.data, legendaryActions: [] } };
+    expect(dnd5eSrdLegendaryActionsForActor({ data: dnd5eCustomMonsterActorData(plain) } as Actor)).toBeUndefined();
+  });
+
+  it("round-trips the entire bundled catalog including bonus actions and legendary options", () => {
+    const all = dnd5eSrdEncounterThreats();
+    expect(all.length).toBeGreaterThan(300);
+    for (const source of all) {
+      const data = dnd5eMonsterContentDataFromStatBlock(source.data!);
+      const draft = { ...variantDraft({}), base: { kind: "bundled" as const, id: source.id, version: base.version }, template: undefined };
+      const result = buildDndMonsterVariant({ id: "custom-" + source.id, base: { ...base, data, id: source.id, name: source.name }, draft });
+      if (!result.ok) throw new Error(source.id + " " + JSON.stringify(result.errors));
+      const actor = { data: dnd5eCustomMonsterActorData(result.entry) } as Actor;
+      expect(dnd5eSrdLegendaryActionsForActor(actor), source.id).toEqual(source.data!.legendaryActions);
+      const kinds = (rows: unknown) => (rows as Array<{kind?: string}>).map((row) => row.kind);
+      expect(kinds(result.entry.data.actions), source.id).toEqual(kinds(data.actions));
+    }
+  });
+
+  it("uses the Young White Dragon's untrained Intelligence modifier", () => {
+    expect(dnd5eSrdEncounterThreat("young-white-dragon")!.data).toMatchObject({ abilities: { intelligence: 6 }, saves: { intelligence: -2 } });
+  });
+
   it("accepts only typed allow-listed template fields without mutating the source", () => {
     const input = { armorClass: 18, abilities: { strength: 16 }, exploit: { script: "nope" } };
     const before = structuredClone(input);

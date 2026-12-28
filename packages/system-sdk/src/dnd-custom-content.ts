@@ -246,6 +246,8 @@ function validateMonster(data: Record<string, unknown>, errors: DndCustomContent
     traits: namedDescriptions(data.traits, "data.traits", 0, errors),
     reactions: namedDescriptions(data.reactions, "data.reactions", 0, errors),
     legendaryActions: namedDescriptions(data.legendaryActions, "data.legendaryActions", 0, errors),
+    legendaryActionUses: optionalInteger(data.legendaryActionUses, "data.legendaryActionUses", 1, 100, errors),
+    legendaryActionInLairUses: optionalInteger(data.legendaryActionInLairUses, "data.legendaryActionInLairUses", 1, 100, errors),
     manualAdjudication: optionalText(data.manualAdjudication, "data.manualAdjudication", 2_000, errors)
   };
 }
@@ -544,8 +546,9 @@ function booleanValue(value: unknown, path: string, errors: DndCustomContentIssu
 
 function enumText(value: unknown, path: string, allowed: Set<string>, errors: DndCustomContentIssue[]): string | undefined {
   const normalized = typeof value === "string" ? value.trim().toLowerCase() : "";
-  if (!allowed.has(normalized)) errors.push({ path, code: "invalid_choice", message: `${path} must be one of: ${[...allowed].join(", ")}.` });
-  return allowed.has(normalized) ? normalized : undefined;
+  const canonical = allowed.has(normalized) ? normalized : [...allowed].find((choice) => choice.toLowerCase() === normalized);
+  if (canonical === undefined) errors.push({ path, code: "invalid_choice", message: `${path} must be one of: ${[...allowed].join(", ")}.` });
+  return canonical;
 }
 
 function optionalEnum(value: unknown, path: string, allowed: Set<string>, errors: DndCustomContentIssue[]): string | undefined {

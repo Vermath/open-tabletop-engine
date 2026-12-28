@@ -21,6 +21,9 @@ export interface DndMonsterActionOverride extends DndMonsterNamedFeature {
 /** Convert an immutable SRD stat block into the custom-builder shape without losing structured actions. */
 export function dnd5eMonsterContentDataFromStatBlock(value: Record<string, unknown>): Record<string, unknown> {
   const speed = parseMonsterSpeed(value.speed);
+  const legendary = record(value.legendaryActions);
+  const options = textArray(legendary.options);
+  const description = actionArray(value.actions).find((action) => action.name === "Legendary Actions")?.description;
   return cleanJson({
     size: normalizedMonsterSize(value.size),
     creatureType: text(value.creatureType),
@@ -42,7 +45,9 @@ export function dnd5eMonsterContentDataFromStatBlock(value: Record<string, unkno
     traits: featureArray(value.traits),
     actions: actionArray(value.actions),
     reactions: [],
-    legendaryActions: [],
+    legendaryActions: options.map((name) => ({ name, description: description ?? name })),
+    legendaryActionUses: finiteNumber(legendary.uses),
+    legendaryActionInLairUses: finiteNumber(legendary.inLairUses),
   });
 }
 
@@ -62,7 +67,14 @@ export function dnd5eMonsterActorData({ id, summary, rulesVersion, data }: { id:
   const xp = finiteNumber(data.xp) ?? 0;
   const actions = actionArray(data.actions).map(({ description, ...action }) => ({ ...action, summary: description }));
   const reactionActions = featureArray(data.reactions).map((feature) => ({ name: feature.name, kind: "reaction", summary: feature.description }));
-  const legendaryActions = featureArray(data.legendaryActions).map((feature) => ({ name: feature.name, kind: "reaction", summary: feature.description }));
+  const legendaryActions = featureArray(data.legendaryActions);
+  const uses = finiteNumber(data.legendaryActionUses);
+  const inLairUses = finiteNumber(data.legendaryActionInLairUses);
+  // A variant inherits the reviewed pool and options. An explicit empty
+  // override removes it. Older narrative-only custom actions remain manual.
+  const profile = uses && legendaryActions.length > 0 ? {
+    uses, inLairUses, options: legendaryActions.map((feature) => feature.name), resolution: "reviewed-manual",
+  } : undefined;
   const statBlock = cleanJson({
     source: rulesVersion,
     size: titleCase(text(data.size) ?? "medium"),
@@ -83,7 +95,9 @@ export function dnd5eMonsterActorData({ id, summary, rulesVersion, data }: { id:
     languages: textArray(data.languages),
     gear: textArray(data.gear),
     traits: featureArray(data.traits).map((feature) => ({ name: feature.name, summary: feature.description })),
-    actions: [...actions, ...reactionActions, ...legendaryActions],
+    actions: [...actions, ...reactionActions, ...(profile ? [] :
+      legendaryActions.map((feature) => ({ name: feature.name, kind: "reaction", summary: feature.description })))],
+    legendaryActions: profile,
   });
   return {
     ruleset: rulesVersion,
