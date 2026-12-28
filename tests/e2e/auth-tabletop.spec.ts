@@ -2577,7 +2577,10 @@ test("GM can run the browser combat tracker lifecycle", async ({ page }) => {
   await page.getByRole("textbox", { name: "Token name" }).fill("Goblin Minion");
   await page.getByRole("combobox", { name: "Token actor" }).selectOption({ label: "Goblin Minion" });
   await page.getByRole("combobox", { name: "Token disposition" }).selectOption("hostile");
+  const createdMinion = page.waitForResponse((response) => response.request().method() === "POST" &&
+    /\/api\/v1\/scenes\/[^/]+\/tokens$/.test(new URL(response.url()).pathname) && response.ok());
   await page.getByRole("button", { name: "Token", exact: true }).click();
+  expect(await (await createdMinion).json()).toMatchObject({ actorId: expect.any(String), disposition: "hostile" });
   await expect(statusMessage(page, "Goblin Minion created")).toBeVisible();
   await expect(page.getByRole("button", { name: "Token Goblin Minion" }).first()).toBeVisible();
 
@@ -2595,6 +2598,11 @@ test("GM can run the browser combat tracker lifecycle", async ({ page }) => {
   await expect(combatAudit).toContainText("combat.started");
 
   const valenCombatant = combatPanel.locator(".combatant-row", { hasText: "Valen Ash" }).first();
+  const initiativeBox = valenCombatant.getByRole("spinbutton", { name: "Valen Ash initiative" });
+  const initialInitiative = await initiativeBox.inputValue();
+  await initiativeBox.clear();
+  await initiativeBox.blur();
+  await expect(initiativeBox).toHaveValue(initialInitiative);
   const valenDetails = valenCombatant.getByRole("button", { name: "Valen Ash details" });
   await valenDetails.click();
   async function reopenValenDetails() {
@@ -2880,7 +2888,12 @@ test("player combat action requires GM confirmation and completes the browser fl
   const roster = combatPanel.locator('details[aria-label="Combat roster controls"]');
   await openDetails(roster);
   await roster.getByRole("combobox", { name: "Token to add to combat" }).selectOption(targetToken.id);
-  await roster.getByRole("spinbutton", { name: "New combatant initiative" }).fill("7");
+  const newInitiative = roster.getByRole("spinbutton", { name: "New combatant initiative" });
+  await newInitiative.clear();
+  await expect(roster.getByRole("button", { name: "Add to combat", exact: true })).toBeDisabled();
+  await newInitiative.fill("0");
+  await expect(roster.getByRole("button", { name: "Add to combat", exact: true })).toBeEnabled();
+  await newInitiative.fill("7");
   const addedResponse = gmPage.waitForResponse((response) => response.request().method() === "PATCH" && /\/api\/v1\/combats\/[^/]+$/.test(new URL(response.url()).pathname) && response.ok());
   await roster.getByRole("button", { name: "Add to combat", exact: true }).click();
   await expectJsonResponse(await addedResponse);
@@ -3817,14 +3830,33 @@ test("GM can apply broader D&D SRD action effects from the browser", async ({ pa
   await selectActionTargetActor(page, target.name);
   await setCheckbox(page.getByRole("checkbox", { name: "Apply action effect" }), true);
   await setCheckbox(page.getByRole("checkbox", { name: "Consume action resources" }), true);
-  const huntersMarkCard = page.getByRole("region", { name: "Actor action sheet" }).locator("article", { hasText: "Hunter's Mark" }).first();
-  await expect(huntersMarkCard).toContainText("effect supported");
-  const targetHpBeforeHuntersMark = ((await getActorById(page, target.id)).data.hp as { current: number }).current;
-  await clickAndConfirmPreparedDndAction(huntersMarkCard.getByRole("button", { name: "Continue to final review" }));
-  await expect(statusMessage(page, new RegExp(`E2E Ranger ${suffix} used action: Level 1 Spell Slot \\d+; damage applied`))).toBeVisible();
-  await expect
-    .poll(async () => ((await getActorById(page, target.id)).data.hp as { current: number }).current)
-    .toBeLessThan(targetHpBeforeHuntersMark);
+  const rangerActions = page.getByRole("region", { name: "Actor action sheet" });
+  const castMark = rangerActions.locator("article").filter({ has: page.getByText("Cast Hunter's Mark", { exact: true }) });
+  const markDamage = rangerActions.locator("article").filter({ has: page.getByText("Hunter's Mark Damage", { exact: true }) });
+  const targetHp = async () => ((await getActorById(page, target.id)).data.hp as { current: number }).current;
+  const markResources = async () => {
+    const { data } = await getActorById(page, ranger.id);
+    return {
+      slots: (data.spellSlots as { level1: { current: number } }).level1.current,
+      freeUses: (data.resources as { favoredEnemy: { current: number } }).favoredEnemy.current,
+    };
+  };
+  const beforeCast = await markResources();
+  let previousHp = await targetHp();
+  const cast = await clickAndConfirmPreparedDndAction(castMark.getByRole("button", { name: "Continue to final review" }));
+  expect((await cast.json()).usage.consumed).toMatchObject([{ type: "spellSlot", key: "level1", amount: 1 }]);
+  const afterCast = { ...beforeCast, slots: beforeCast.slots - 1 };
+  expect(await markResources()).toEqual(afterCast);
+  expect(await targetHp()).toBe(previousHp);
+  await expect(markDamage).toContainText("effect supported");
+  for (let hitNumber = 0; hitNumber < 2; hitNumber++) {
+    const hit = await clickAndConfirmPreparedDndAction(markDamage.getByRole("button", { name: "Continue to final review" }));
+    expect((await hit.json()).usage.consumed).toEqual([]);
+    const hp = await targetHp();
+    expect(hp).toBeLessThan(previousHp);
+    expect(await markResources()).toEqual(afterCast);
+    previousHp = hp;
+  }
 
   await selectTokenInspectorActor(page, rogue.name);
   await expect(statusMessage(page, "Token updated")).toBeVisible();

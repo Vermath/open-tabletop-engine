@@ -1,3 +1,4 @@
+import { readStoredScene, sceneForStorage } from "./scene-history-storage.js";
 import { stableJson } from "./stable-json.js";
 import { recordUnchanged, snapshotRecord, type RecordSnapshot } from "./sqlite-record-changes.js";
 import { newestFirstCollections } from "./recent-history.js";
@@ -27,6 +28,7 @@ import {
   normalizeEngineState,
   type EngineState,
   type MapAsset,
+  type Scene,
 } from "@open-tabletop/core";
 import {
   CoalescedStateWriter,
@@ -365,6 +367,7 @@ export class SqliteStateStore implements StateStore {
   private readonly writer: CoalescedStateWriter;
   private persistedRecords: PersistedRecordIndex = new Map();
   private closed = false;
+  private lastQuickCheck?: { db: SqliteDatabase; at: number; ok: boolean };
 
   get state(): EngineState {
     return this.stateValue;
@@ -428,12 +431,20 @@ export class SqliteStateStore implements StateStore {
   readiness(): { ok: boolean; reason?: string } {
     if (this.closed) return { ok: false, reason: "sqlite_store_closed" };
     try {
-      const row = this.db.prepare("pragma quick_check(1)").get() as
-        QuickCheckRow | undefined;
-      return row?.quick_check === "ok"
+      // Probe the live records table on every request. Bound table scans even
+      // when a load balancer or several clients poll health concurrently.
+      this.db.prepare("select collection from engine_records limit 1").get();
+      const now = Date.now();
+      const previous = this.lastQuickCheck;
+      if (previous?.db !== this.db || now < previous.at || now - previous.at >= (previous.ok ? 60_000 : 5_000)) {
+        const row = this.db.prepare("pragma quick_check(1)").get() as QuickCheckRow | undefined;
+        this.lastQuickCheck = { db: this.db, at: now, ok: row?.quick_check === "ok" };
+      }
+      return this.lastQuickCheck!.ok
         ? { ok: true }
         : { ok: false, reason: "sqlite_integrity_check_failed" };
     } catch {
+      this.lastQuickCheck = undefined;
       return { ok: false, reason: "sqlite_unavailable" };
     }
   }
@@ -530,7 +541,9 @@ export class SqliteStateStore implements StateStore {
 
   private integrityResult(): string {
     const rows = this.db.prepare("pragma integrity_check").all() as IntegrityCheckRow[];
-    return rows.map((row) => row.integrity_check).join("; ") || "unknown";
+    const result = rows.map((row) => row.integrity_check).join("; ") || "unknown";
+    if (result !== "ok") this.lastQuickCheck = { db: this.db, at: Date.now(), ok: false };
+    return result;
   }
 
   /** Both paired-backup fences still flush and check the live database. They
@@ -1120,7 +1133,8 @@ export class SqliteStateStore implements StateStore {
         data: row.data,
       });
       if (!isStateCollection(row.collection)) continue;
-      (state[row.collection] as unknown[]).push(JSON.parse(row.data));
+      const record = JSON.parse(row.data);
+      (state[row.collection] as unknown[]).push(row.collection === "scenes" ? readStoredScene(record) : record);
     }
     for (const collection of newestFirstCollections) state[collection].reverse();
     const normalizedState = normalizeEngineState(state);
@@ -1248,7 +1262,7 @@ export class SqliteStateStore implements StateStore {
         // Normalization may have supplied defaults missing from the database.
         // Only byte-equivalent rows may reuse their serialized data on save.
         const snapshot = snapshotRecord(record);
-        if (persisted && JSON.stringify(record) === persisted.data) persisted.snapshot = snapshot;
+        if (persisted && recordJson(collection, id, record) === persisted.data) persisted.snapshot = snapshot;
       }
     }
   }
@@ -2436,7 +2450,7 @@ function uniqueStrings(values: string[]): string[] {
 
 function recordJson(collection: StateCollection, id: string, record: IdentifiedRecord): string {
   try {
-    return JSON.stringify(record);
+    return JSON.stringify(collection === "scenes" ? sceneForStorage(record as Scene) : record);
   } catch (error) {
     if (!isDeclarativeStateCollection(collection)) throw error;
     throw new DeclarativeSystemStateError([{

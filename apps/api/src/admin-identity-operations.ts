@@ -14,7 +14,8 @@ import {
   EmailOperatorMutationError,
   appendEmailOperatorReceipt,
   completeEmailOperatorReceipt,
-  deliverEmailMessage,
+  deliverStoredEmail,
+  reserveEmailDeliveries,
   emailOperatorIdempotencyKeyHash,
   ensureEmailDeliveryId,
   findEmailOperatorReceipts,
@@ -155,9 +156,14 @@ export async function issuePasswordReset(
   options: EmailDeliveryOptions = {},
 ): Promise<{ reset: PasswordResetToken; email: EmailOutboxMessage; token: string; deduplicated: false }> {
   const issued = createPasswordResetRecords(store, user, requestedByUserId, requestedReturnTo, options);
-  store.save();
-  await deliverEmailMessage(issued.email, { ...options, beforeDispatch: () => store.save() });
-  return { ...issued, deduplicated: false };
+  const release = reserveEmailDeliveries(store, [issued.email]);
+  try {
+    const email = await deliverStoredEmail(store, issued.email, options);
+    store.save();
+    return { ...issued, email, deduplicated: false };
+  } finally {
+    release();
+  }
 }
 
 /**
@@ -203,12 +209,17 @@ export async function issueAdminPasswordReset(
     deliveryId: ensureEmailDeliveryId(issued.email, deliveryId),
     startedAt: issued.email.createdAt,
   });
-  // Persist both the receipt and delivery identity before external dispatch.
-  store.save();
-  await deliverEmailMessage(issued.email, { ...options, preferredDeliveryId: deliveryId, beforeDispatch: () => store.save() });
-  completeEmailOperatorReceipt(issued.email, "password_reset_issue", context.actorUserId, keyHash);
-  store.save();
-  return { ...issued, deduplicated: false };
+  const release = reserveEmailDeliveries(store, [issued.email]);
+  try {
+    const email = await deliverStoredEmail(store, issued.email, { ...options, preferredDeliveryId: deliveryId });
+    completeEmailOperatorReceipt(email, "password_reset_issue", context.actorUserId, keyHash);
+    store.save();
+    const reset = store.state.passwordResetTokens.find((row) => row.id === issued.reset.id);
+    if (!reset) throw new AdminIdentityMutationError(409, "idempotency_receipt_unavailable", "This reset has already expired or been used.");
+    return { ...issued, reset, email, deduplicated: false };
+  } finally {
+    release();
+  }
 }
 
 export function publicPasswordResetToken(reset: PasswordResetToken): Omit<PasswordResetToken, "tokenHash"> {
@@ -445,7 +456,7 @@ function emailWebhookConfigured(options: EmailDeliveryOptions): boolean {
   return Boolean(options.webhookUrl ?? process.env.OTTE_EMAIL_WEBHOOK_URL?.trim());
 }
 
-function createPasswordResetRecords(
+export function createPasswordResetRecords(
   store: StateStore,
   user: User,
   requestedByUserId: string | undefined,

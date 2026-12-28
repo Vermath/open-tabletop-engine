@@ -1,3 +1,5 @@
+import { assertSceneVisionBudgetForChanges } from "./scene-vision-budget.js";
+import { detachTokenReferences } from "./token-removal.js";
 import { nowIso } from "./ids.js";
 import { withoutRunSteps } from "./session-privacy.js";
 import type {
@@ -8,6 +10,8 @@ import type {
   ProposalHistoryEntry,
   ProposalRevertGuard,
 } from "./types.js";
+
+type ProposalInverse = NonNullable<Proposal["inverseChangesJson"]>[number];
 
 type ProposalCollectionKey =
   | "campaigns"
@@ -103,6 +107,38 @@ export function rejectProposal(
   };
 }
 
+// Proposal collections are copy-on-write. Check all touched boards together
+// before publishing the candidate, without charging an unrelated legacy map.
+function validateProposalBoards(state: EngineState, next: EngineState, campaignId: string) {
+  if (state.combats !== next.combats) {
+    const active = next.combats.filter((combat) => combat.campaignId === campaignId && combat.active);
+    if (active.length > 1) {
+      // Existing duplicates may still be edited to resolve them. A batch can
+      // end one combat and start the next in either order.
+      const previous = new Set(state.combats.filter((row) => row.campaignId === campaignId && row.active).map((row) => row.id));
+      if (active.some((row) => !previous.has(row.id))) {
+        throw new Error("End the active combat before starting another");
+      }
+    }
+  }
+  if (state.scenes === next.scenes && state.tokens === next.tokens) return;
+  const previousScenes = new Set(state.scenes);
+  const previousTokens = new Set(state.tokens);
+  const tokens = next.tokens.filter(token => !previousTokens.has(token));
+  if (tokens.some((token) => token.actorId !== undefined)) {
+    // Check the final batch so a proposal can create an actor and place it
+    // in either order, without allowing a link across campaign boundaries.
+    const actors = new Map(next.actors.map((actor) => [actor.id, actor.campaignId]));
+    const scenes = new Map(next.scenes.map((scene) => [scene.id, scene.campaignId]));
+    for (const token of tokens) {
+      if (token.actorId !== undefined && (!actors.has(token.actorId) || actors.get(token.actorId) !== scenes.get(token.sceneId))) {
+        throw new Error("Choose an actor in this campaign");
+      }
+    }
+  }
+  assertSceneVisionBudgetForChanges(next, next.scenes.filter(scene => !previousScenes.has(scene)), tokens);
+}
+
 export function applyProposal(
   state: EngineState,
   proposal: Proposal,
@@ -121,9 +157,9 @@ export function applyProposal(
   const appliedAt = nowIso();
   const next: EngineState = { ...state };
   const copiedCollections = new Set<CopyOnWriteCollectionKey>();
-  let inverseChanges: ProposalChange[] = [];
+  let inverseChanges: ProposalInverse[] = [];
   for (const change of proposal.changesJson) {
-    const inverse = applyProposalChange(
+    const inverse: ProposalInverse[] = applyProposalChange(
       next,
       change,
       proposal.campaignId,
@@ -135,9 +171,15 @@ export function applyProposal(
     // enter proposal history, even when removing a linked scene or encounter.
     for (const undo of inverse) {
       if (undo.entity === "campaignSession") delete undo.data.runSteps;
+      if (change.action === "update" && undo.action === "update" &&
+          change.entity === undo.entity && change.id === undo.id) {
+        const absent = Object.keys(change.data).filter((key) => undo.data[key] === undefined);
+        if (absent.length) undo.unsetFields = absent;
+      }
     }
     inverseChanges = [...inverse, ...inverseChanges];
   }
+  validateProposalBoards(state, next, proposal.campaignId);
   const revertGuards = proposalRevertGuards(
     next,
     inverseChanges,
@@ -216,6 +258,20 @@ export function revertProposal(
   const revertedAt = nowIso();
   const next: EngineState = { ...state };
   const copiedCollections = new Set<CopyOnWriteCollectionKey>();
+  const edits = new Map<string, Set<string>>();
+  const counts = new Map<string, number>();
+  for (const edit of proposal.changesJson) {
+    if (edit.action !== "update") continue;
+    const key = `${edit.entity}:${edit.id}`;
+    const fields = edits.get(key) ?? new Set<string>();
+    for (const field of Object.keys(edit.data)) fields.add(field);
+    edits.set(key, fields);
+  }
+  for (const undo of proposal.inverseChangesJson) {
+    if (undo.action !== "update") continue;
+    const key = `${undo.entity}:${undo.id}`;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
   for (const change of proposal.inverseChangesJson) {
     applyProposalChange(
       next,
@@ -225,8 +281,29 @@ export function revertProposal(
       copiedCollections,
       false,
     );
+    if (change.action !== "update") continue;
+    const key = `${change.entity}:${change.id}`;
+    const touched = edits.get(key);
+    // For existing histories the missing keys can be recovered only when
+    // there is one unambiguous update. Side effects can be partial patches.
+    const fields = change.unsetFields ?? (counts.get(key) === 1 && touched
+      ? [...touched].filter((field) => change.data[field] === undefined)
+      : []);
+    if (!fields.length) continue;
+    const collection = collectionKeyForEntity(change.entity);
+    const record = readCollection(next, collection).find((row) => row.id === change.id) as Record<string, unknown>;
+    for (const field of fields) {
+      if (!touched?.has(field) || change.data[field] !== undefined ||
+          ["id", "campaignId", "createdAt", "updatedAt", "runSteps", "__proto__", "prototype", "constructor"].includes(field) ||
+          (change.entity === "campaign" && !campaignProposalMutableFields.has(field))) {
+        throw new Error("Invalid field removal in proposal history");
+      }
+      delete record[field];
+    }
+    assertEntityInProposalCampaign(next, collection, record, proposal.campaignId);
   }
   followRestoredRecords(next, proposal, copiedCollections);
+  validateProposalBoards(state, next, proposal.campaignId);
   const proposalIndex = next.proposals.findIndex(
     (item) => item.id === proposal.id,
   );
@@ -1071,7 +1148,8 @@ function deleteSceneWithDomainSemantics(
   );
   // Exploration is host-local and never belongs in a proposal inverse.
   state.sceneMemories = state.sceneMemories.filter((item) => item.sceneId !== scene.id);
-  state.tokenFaceSets = state.tokenFaceSets.filter((set) => !tokenIds.has(set.tokenId));
+  state.detectionChecks = state.detectionChecks.filter((row) => row.sceneId !== scene.id);
+  state.combatZones = state.combatZones.filter((row) => row.sceneId !== scene.id);
   state.doorRequests = state.doorRequests.filter((item) => item.sceneId !== scene.id);
   state.campaignSessions = writableCollection(
     state,
@@ -1086,26 +1164,7 @@ function deleteSceneWithDomainSemantics(
         }
       : session,
   );
-  state.encounters = writableCollection(state, "encounters", copied).map(
-    (encounter) => {
-      const nextTokenIds = encounter.tokenIds.filter(
-        (id: string) => !tokenIds.has(id),
-      );
-      return nextTokenIds.length === encounter.tokenIds.length
-        ? encounter
-        : { ...encounter, tokenIds: nextTokenIds, updatedAt: changedAt };
-    },
-  );
-  state.combats = writableCollection(state, "combats", copied)
-    .map((combat) => {
-      const combatants = combat.combatants.filter(
-        (combatant: Combatant) => !tokenIds.has(combatant.tokenId),
-      );
-      return combatants.length === combat.combatants.length
-        ? combat
-        : { ...combat, combatants, updatedAt: changedAt };
-    })
-    .filter((combat) => combat.combatants.length > 0);
+  detachTokenReferences(state, campaignId, tokenIds, changedAt);
   const survivingCombatIds = new Set(state.combats.map((combat) => combat.id));
   if (!captureInverse) return [];
   return [
@@ -1500,33 +1559,8 @@ function deleteTokenWithDomainSemantics(
     state.tokens.findIndex((item) => item.id === token.id),
     1,
   );
-  state.tokenFaceSets = state.tokenFaceSets.filter((set) => set.tokenId !== token.id);
   const floorInverse = releaseLevelArrival(state, token.id, token.sceneId, changedAt, copied, captureInverse);
-  state.encounters = writableCollection(state, "encounters", copied).map(
-    (item) =>
-      item.tokenIds.includes(token.id)
-        ? {
-            ...item,
-            tokenIds: item.tokenIds.filter((id: string) => id !== token.id),
-            updatedAt: changedAt,
-          }
-        : item,
-  );
-  state.combats = writableCollection(state, "combats", copied)
-    .map((item) =>
-      item.combatants.some(
-        (combatant: Combatant) => combatant.tokenId === token.id,
-      )
-        ? {
-            ...item,
-            combatants: item.combatants.filter(
-              (combatant: Combatant) => combatant.tokenId !== token.id,
-            ),
-            updatedAt: changedAt,
-          }
-        : item,
-    )
-    .filter((item) => item.combatants.length > 0);
+  detachTokenReferences(state, campaignId, new Set([token.id]), changedAt);
   const survivingCombatIds = new Set(state.combats.map((combat) => combat.id));
   if (!captureInverse) return [];
   return [

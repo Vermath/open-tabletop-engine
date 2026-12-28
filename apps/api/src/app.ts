@@ -1,3 +1,4 @@
+import { MissingDiceBindingError } from "@open-tabletop/dice-engine";
 import { sessionForUser } from "./session-privacy.js";
 import { combatActionPayloadForUser } from "./combat-action-projection.js";
 import { registerActorProgressionRoutes } from "./actor-progression-routes.js";
@@ -39,7 +40,7 @@ import { envText } from "./runtime-settings.js";
 import { createStorageBackupScheduler } from "./storage-backup-scheduler.js";
 import { registerAdminStorageRoutes } from "./admin-storage-routes.js";
 import type { AdminRouteDependencies } from "./admin-route-types.js";
-import { type WorkerJobExecution, appendWorkerAuditLog, authorizeWorkerDispatchRoute } from "./worker-route-access.js";
+import { type WorkerJobExecution, appendWorkerAuditLog, authorizeWorkerDispatchRoute, authorizePhasedWorkerDispatch, workerLeaseCurrent } from "./worker-route-access.js";
 import { registerAdminJobRoutes } from "./admin-job-routes.js";
 import { registerDiceRoutes, registerDiceMacroRoutes } from "./dice-routes.js";
 import { registerRollableTableRoutes } from "./rollable-table-routes.js";
@@ -88,9 +89,7 @@ import { createAssetStorage, type AssetStorage } from "./asset-storage.js";
 import { runtimeApiBuildFingerprint } from "./build-fingerprint.js";
 import { mapVideoLimits } from "@open-tabletop/core";
 import { starterRenditions } from "./starter-renditions.js";
-import {
-  ArchiveAssetRestoreError, restoreArchivedAssetFiles, restoreStagedArchivedAssetFiles, type ArchiveAssetRestoreTransaction,
-} from "./archive-asset-restore.js";
+import { stageCampaignArchive } from "./archive-import-staging.js";
 import { registerDndMonsterVariantRoutes } from "./dnd-monster-variant-routes.js";
 import type { CampaignArchiveReviewOptions } from "@open-tabletop/api-contracts";
 import { checkArchiveReview } from "./archive-review.js";
@@ -118,7 +117,8 @@ import { deliverMoment, freezeMoment, type ShowMoment } from "./map-moments.js";
 import { receiveTableSignal } from "./table-signals.js";
 import { createRequestLoggerOptions, type RequestLogStream } from "./request-logging.js";
 import { FileStateStore, MemoryStateStore, claimFreshDemoState, createStoreDisposer, demoSeedEnabled, type StateStore } from "./store.js";
-import { seedDemoPresentation, stageVaultAssets } from "./demo-presentation.js";
+import { seedDemoPresentation } from "./demo-presentation.js";
+import { stageNewAssets } from "./asset-staging.js";
 import { linkEncounterToLiveSession, resolveSingleLiveCampaignSession } from "./encounter-session-link.js";
 import { authenticateWorkerPrincipal, workerAuthorizationRequested, workerIdentityRuntimePosture } from "./worker-identity.js";
 import { registerAdminIdentityRoutes } from "./admin-identity-routes.js";
@@ -140,8 +140,7 @@ import {
   stateForArchiveMerge,
 } from "./archive-operations.js";
 import {
-  createCampaignArchiveImportOperation, deleteCampaignArchiveImportInverseObjects, prepareCampaignArchiveImportAssetSteps,
-  publicCampaignArchiveImportOperation, withCampaignArchiveImportRecoveryCleanup,
+  createCampaignArchiveImportOperation, publicCampaignArchiveImportOperation,
 } from "./campaign-archive-import-recovery.js";
 import { boundCampaignSnapshotHistory } from "./snapshot-history.js";
 import { registerPlayerPreviewRoutes } from "./player-preview-routes.js";
@@ -200,15 +199,15 @@ import {
   visionSnapshotForUser,
 } from "./scene-sight.js";
 import { movementContextForUser } from "./movement-context.js";
-import { canReadAssetRecord, persistUploadedMapAsset, reusableUploadedAsset, validTokenArt } from "./asset-records.js";
+import { canReadAssetRecord, stageUploadedMapAsset, reusableUploadedAsset, validTokenArt } from "./asset-records.js";
 import {
   activateSceneForCampaignSession, captureSceneEditSnapshot, projectSceneResponseForUser, reviewArchiveScenes,
   scenePayloadForUser, withoutSceneEditHistory,
 } from "./scene-payloads.js";
 import { combatPayloadForUser } from "./combat-payloads.js";
 import {
-  archiveImportAbortControllerSymbol, archiveImportAssetRestoreSymbol, archiveImportStateSnapshotSymbol,
-  archiveStreamAuthenticatedUserSymbol, type BufferedEngineEvent, DurableMutationCoordinator, type MutationEventScope,
+  archiveImportAssetRestoreSymbol, archiveImportStateSnapshotSymbol,
+  archiveStreamAuthenticatedUserSymbol, beyondUploadPath, type BufferedEngineEvent, DurableMutationCoordinator, type MutationEventScope,
   mutationEventScopes, mutationEventScopeSymbol, persistPhasedMutationState, type PreparedCampaignWebhookDispatch,
   type RateLimitConfig, rateLimitConfigFromEnv, readPreparedPreview, registerArchivedCampaignMutationGuard,
   registerDurableMutationFlush, registerIdempotencyReplay, registerPhasedMutationResponseGate, registerRateLimit,
@@ -222,7 +221,7 @@ import {
   apiBaseUrlForInternalAgent, createConfiguredAiProvider, createConfiguredImageAssetGenerator, type ImageAssetGenerator,
   pngDataUrlBuffer,
 } from "./ai-providers.js";
-import { makeDogfoodReportBundle, preflightArchiveSystemDependencies } from "./campaign-records.js";
+import { makeDogfoodReportBundle } from "./campaign-records.js";
 import {
   type AiToolRuntime, type BoardCaptureRequest, boardCaptureRequestTimeoutMs, boardCaptureTtlMs, createAiToolContext,
   type PendingBoardCapture, type StoredBoardCapture,
@@ -718,6 +717,7 @@ async function buildAppWithStore(options: BuildAppOptions, store: StateStore, re
   const pluginRegistry = options.pluginRegistry ?? loadPluginRegistry({ pluginRoot: options.pluginRoot });
   const app = Fastify({
     logger: createRequestLoggerOptions(options.requestLogStream),
+    requestTimeout: 300_000, // Bound body delivery, including streamed archives.
     // Legacy content imports can exceed the router's 100-character default.
     routerOptions: { maxParamLength: 512 }
   });
@@ -753,7 +753,7 @@ async function buildAppWithStore(options: BuildAppOptions, store: StateStore, re
   else app.addHook("onReady", async () => resumeProviders());
   app.addHook("preClose", async () => { monsterPilot?.close(); bookReader.close(); beyondCopier.close(); });
   app.addHook("preValidation", async (request, reply) => {
-    if (request.method.toUpperCase() !== "POST" || (request.url.split("?")[0] ?? request.url) !== "/api/v1/auth/login") return;
+    if (request.method.toUpperCase() !== "POST" || request.routeOptions.url !== "/api/v1/auth/login") return;
     const decision = loginAttemptThrottle.consume({ account: loginThrottleAccount(request.body), network: authenticationClientIp(request) });
     Reflect.set(request, loginThrottleDecisionSymbol, decision);
     if (decision.allowed) return;
@@ -843,6 +843,7 @@ async function buildAppWithStore(options: BuildAppOptions, store: StateStore, re
   });
 
   app.setErrorHandler((error, request, reply) => {
+    if (error instanceof MissingDiceBindingError) return reply.code(400).send({ error: "missing_dice_binding", message: error.message });
     if (error instanceof SceneVisionBudgetError) return reply.code(422).send({ error: "scene_vision_budget_exceeded", message: error.message });
     if (error instanceof DeclarativeArchiveDependencyError) return reply.code(422).send({ error: error.code, message: error.message, issues: error.issues });
     if (error instanceof DeclarativeSystemStateError) return reply.code(422).send({ error: "invalid_system_state", message: error.message, issues: error.issues });
@@ -904,18 +905,28 @@ async function buildAppWithStore(options: BuildAppOptions, store: StateStore, re
       return callback(null, false);
     },
   });
-  // Let CORS handle the browser's unauthenticated preflight. Check the actual
-  // upload before parsing a single frame, including on retries after review.
+  // Reject anonymous senders before buffering a file or queuing a write.
+  // This lookup never touches a session. Handlers still authenticate and
+  // check current permissions inside the commit boundary after delivery.
+  const userUploads = new Set([
+    "/api/v1/campaigns/:campaignId/assets/upload", "/api/v1/actors/:actorId/art",
+    "/api/v1/campaigns/:campaignId/content-imports/pdf/ai", beyondUploadPath,
+  ]);
   app.addHook("onRequest", async (request, reply) => {
-    if (request.method !== "POST" || request.routeOptions.url !== "/api/v1/import/campaign/stream") return;
-    if (workerAuthorizationRequested(request.headers)) {
+    const route = request.routeOptions.url;
+    if (request.method !== "POST" || !route) return;
+    const stream = route === "/api/v1/import/campaign/stream";
+    const archive = stream || route === "/api/v1/import/campaign";
+    if (!archive && !userUploads.has(route)) return;
+    if (archive && workerAuthorizationRequested(request.headers)) {
       const worker = authenticateWorkerPrincipal(request.headers);
       if (!worker.ok) return reply.code(worker.statusCode).send({ error: "worker_authentication_failed", message: worker.message });
     } else {
       const userId = currentUserIdWithoutSessionTouch(store, request.headers);
       if (!userId) return unauthorized(reply, "Bearer session required");
-      Reflect.set(request, archiveStreamAuthenticatedUserSymbol, userId);
+      if (stream) Reflect.set(request, archiveStreamAuthenticatedUserSymbol, userId);
     }
+    if (!stream) return;
     if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Campaign import requires an Idempotency-Key header");
     const contentEncoding = opaqueHeaderText(request.headers["content-encoding"]);
     if (contentEncoding && contentEncoding.toLowerCase() !== "identity") {
@@ -987,12 +998,14 @@ async function buildAppWithStore(options: BuildAppOptions, store: StateStore, re
   });
 
   app.post<{ Params: { captureHandle: string }; Body: { dataUrl?: string; sceneId?: string; width?: number; height?: number; error?: string } }>("/api/v1/agent/board-captures/:captureHandle", { bodyLimit: Math.max(maxAssetBytes, 16 * 1024 * 1024) }, async (request, reply) => {
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
+    const userId = currentUserIdWithoutSessionTouch(store, request.headers);
+    if (!userId) return unauthorized(reply, "Missing session token");
     const requestId = request.params.captureHandle;
     const pending = pendingBoardCaptures.get(requestId);
     if (!pending) return notFound(reply, "Board capture request not found");
     if (pending.userId !== userId) return forbidden(reply, "Board capture request belongs to a different user");
+    if (!canCampaign(store, userId, pending.campaignId, "scene.read")) return forbidden(reply, "Board access changed");
+    if (request.body?.sceneId && pending.sceneId && request.body.sceneId !== pending.sceneId) return badRequest(reply, "Board capture scene changed");
     pendingBoardCaptures.delete(requestId);
     clearTimeout(pending.timer);
     if (request.body?.error) {
@@ -1016,9 +1029,17 @@ async function buildAppWithStore(options: BuildAppOptions, store: StateStore, re
     return result;
   });
 
+  const readOnlyMcpTools = new Set([
+    "list_proposals", "get_proposal", "search_campaign", "search_memory", "capture_board_view", "look_at_scene",
+    "read_account", "read_workspace", "read_campaign", "read_world", "read_handout", "read_campaign_session",
+    "read_ai_activity", "read_dice_macro", "read_fog_preset", "read_systems", "read_plugins", "read_content_imports",
+    "read_chat", "read_roll", "read_journal", "read_board_state", "read_scene", "read_token", "read_asset",
+    "read_combat", "read_encounter", "read_actor", "read_compendium", "simulate_encounter",
+  ]);
   app.post<{ Body: McpJsonRpcRequest }>("/api/v1/mcp", async (request, reply) => {
     const id = request.body?.id ?? null;
     const method = request.body?.method;
+    if (method === "notifications/initialized" && request.body.id === undefined) return reply.code(202).send();
     if (method === "initialize") {
       return mcpResult(id, { protocolVersion: "2025-11-25", capabilities: { tools: {} }, serverInfo: { name: "open-tabletop-engine", version: "0.3.0" } });
     }
@@ -1040,11 +1061,16 @@ async function buildAppWithStore(options: BuildAppOptions, store: StateStore, re
       if (!call.campaignId || !call.name) return mcpError(id, -32602, "tools/call requires params.campaignId and params.name.");
       const allowed = requireCampaignPermission(store, reply, request.headers, call.campaignId, "campaign.read");
       if (allowed !== true) return allowed;
+      const campaign = store.state.campaigns.find(row => row.id === call.campaignId);
+      if (campaign?.archivedAt && !readOnlyMcpTools.has(call.name)) {
+        return reply.code(409).send({ error: "campaign_archived", code: "campaign_read_only", campaignId: campaign.id,
+          archivedAt: campaign.archivedAt, message: "Archived campaigns are read-only. Restore the campaign before making changes." });
+      }
       const permissions = permissionsForUser(store, userId, call.campaignId);
       const tools = createAiThreadTools();
       const toolContext = createAiToolContext(store, call.campaignId, userId, permissions, aiToolRuntime);
       const result = await executeAiTool(tools, call.name, call.arguments ?? {}, toolContext);
-      store.save();
+      if (call.name !== "capture_board_view") store.save();
       return mcpResult(id, { content: [{ type: "text", text: JSON.stringify(result.output) }], isError: result.failed });
     }
     return mcpError(id, -32601, `Unsupported MCP method: ${method ?? "missing"}`);
@@ -1069,7 +1095,7 @@ async function buildAppWithStore(options: BuildAppOptions, store: StateStore, re
     persistPhase: (request) => persistPhasedMutationState(request, store)
   });
 
-  registerAdminJobRoutes(app, { ...adminRoutes, assetStorage });
+  registerAdminJobRoutes(app, { ...adminRoutes, assetStorage, durableMutations });
 
   registerAdminAiRoutes(app, { store, aiProvider, assetStorage, uploadDir, broadcast, broadcastAiThreadState, aiToolRuntime, durableMutations });
 
@@ -1217,6 +1243,8 @@ async function buildAppWithStore(options: BuildAppOptions, store: StateStore, re
     assetCdnPurgeTransport: options.assetCdnPurgeTransport,
     workerAuthorizationRequested,
     authorizeWorker: (reply, headers, request) => authorizeWorkerDispatchRoute(store, reply, headers, request),
+    canContinue: (headers, id, execution) => execution ? workerLeaseCurrent(store, headers, execution)
+      : currentUserIdWithoutSessionTouch(store, headers) === id && isServerAdminUser(store, id),
     workerExecutionUserId: (reply, execution) => workerExecutionUserId(store, reply, execution),
     appendWorkerAudit: (execution, input) => appendWorkerAuditLog(store, execution, input),
   });
@@ -1755,7 +1783,7 @@ async function buildAppWithStore(options: BuildAppOptions, store: StateStore, re
 
   app.get<{ Params: { campaignId: string } }>("/api/v1/campaigns/:campaignId/dogfood-report-bundle", async (request, reply) => {
     if (workerAuthorizationRequested(request.headers)) {
-      const authorization = authorizeWorkerDispatchRoute(store, reply, request.headers, { method: "GET", path: request.url });
+      const authorization = await authorizePhasedWorkerDispatch(store, durableMutations, request, reply, { method: "GET", path: request.url });
       if (!authorization.ok) return authorization.response;
     } else {
       const userId = requireUser(store, reply, request.headers);
@@ -1769,7 +1797,7 @@ async function buildAppWithStore(options: BuildAppOptions, store: StateStore, re
     return makeDogfoodReportBundle(store.state, request.params.campaignId);
   });
 
-  registerCampaignRoutes(app, { store, assetStorage, ingestVaultAsset, broadcast, sendSceneRead, pluginRegistry, campaignPresence, campaignArchiveStreamLimits });
+  registerCampaignRoutes(app, { store, durableMutations, assetStorage, ingestVaultAsset, broadcast, sendSceneRead, pluginRegistry, campaignPresence, campaignArchiveStreamLimits });
 
   app.post<{ Body: CampaignImportPayload }>("/api/v1/import/campaign", { bodyLimit: campaignArchiveImportMaxBytes() }, async (request, reply) => {
     let workerExecution: WorkerJobExecution | undefined;
@@ -1809,7 +1837,7 @@ async function buildAppWithStore(options: BuildAppOptions, store: StateStore, re
     const selectedArchive = regenerateIds ? archiveWithRegeneratedIds(selected, {
       userId, organizationId: workspace.id, independent: wrappedPayload && payload.copyName !== undefined,
     }) : selected;
-    const scopedArchive = secureArchiveIdentityForImport(store.state, selectedArchive, { userId, organizationId: workspace.id, warnings: importWarnings });
+    const scopedArchive = secureArchiveIdentityForImport(store.state, selectedArchive, { userId, organizationId: workspace.id, warnings: importWarnings, allowAccountCreation: isServerAdminUser(store, userId) });
     if (!canRestoreTokenFaces(store, userId, scopedArchive)) return forbidden(reply, "Ask a GM to restore private token faces.");
     const conflicts = findArchiveConflicts(store.state, scopedArchive);
     const referenceProtection = archiveReferenceProtection(store.state, scopedArchive, { requireResolvedReferences: scope === "all", hasSystemRuntimeCapability, normalizedEncounterThreatSelections });
@@ -1851,28 +1879,13 @@ async function buildAppWithStore(options: BuildAppOptions, store: StateStore, re
     const scenesAllowed = reviewArchiveScenes(store, reply, userId, archiveToMerge);
     if (scenesAllowed !== true) return scenesAllowed;
     const operationId = createId("arcimp");
+    const staged = await stageCampaignArchive(request, reply, store, assetStorage, {
+      archive: archiveToRestore, scopedArchive, archiveToMerge, protectedCampaignIds, userId, operationId,
+      dryRun: mode === "dry_run", requireResolvedReferences: scope === "all", workerExecution,
+    });
+    if (!staged) return reply;
+    const { assetRestore, assetInverseSteps } = staged;
     const stateBeforeImport = store.state;
-    preflightArchiveSystemDependencies(stateBeforeImport, archiveToRestore);
-    const assetInverseSteps = mode === "dry_run" ? [] : await prepareCampaignArchiveImportAssetSteps(assetStorage, stateBeforeImport, archiveToMerge, operationId);
-    let assetRestore: ArchiveAssetRestoreTransaction;
-    const archiveRestoreAbort = new AbortController();
-    Reflect.set(request, archiveImportAbortControllerSymbol, archiveRestoreAbort);
-    try {
-      assetRestore = await restoreArchivedAssetFiles(assetStorage, archiveToRestore, {
-        dryRun: mode === "dry_run",
-        signal: archiveRestoreAbort.signal,
-        onTransaction: (transaction) => {
-          // Expose the compensation journal before the first object write so
-          // onRequestAbort can roll back a restore that is still in flight.
-          Reflect.set(request, archiveImportAssetRestoreSymbol, withCampaignArchiveImportRecoveryCleanup(transaction, assetStorage, assetInverseSteps));
-        },
-      });
-      assetRestore = withCampaignArchiveImportRecoveryCleanup(assetRestore, assetStorage, assetInverseSteps);
-    } catch (error) {
-      await deleteCampaignArchiveImportInverseObjects(assetStorage, assetInverseSteps);
-      if (!(error instanceof ArchiveAssetRestoreError)) throw error;
-      return badRequest(reply, `Archive asset file restore failed: ${errorMessage(error)}`);
-    }
     const restoredAssetFiles = assetRestore.restoredFiles;
     if (mode === "dry_run") {
       return { importedCampaignIds: scopedArchive.data.campaigns.map((item) => item.id), counts: countArchiveRecords(scopedArchive), conflicts, assetFiles: restoredAssetFiles, dryRun: true, importScope: scope, importCollections: selectedCollections.value, importWarnings, review: reviewed.review };
@@ -1958,7 +1971,7 @@ async function buildAppWithStore(options: BuildAppOptions, store: StateStore, re
       const selectedArchive = regenerateIds ? archiveWithRegeneratedIds(selected, {
         userId, organizationId: workspace.id, independent: request.query.copyName !== undefined,
       }) : selected;
-      const scopedArchive = secureArchiveIdentityForImport(store.state, selectedArchive, { userId, organizationId: workspace.id, warnings: importWarnings });
+      const scopedArchive = secureArchiveIdentityForImport(store.state, selectedArchive, { userId, organizationId: workspace.id, warnings: importWarnings, allowAccountCreation: isServerAdminUser(store, userId) });
       if (!canRestoreTokenFaces(store, userId, scopedArchive)) return forbidden(reply, "Ask a GM to restore private token faces.");
       const conflicts = findArchiveConflicts(store.state, scopedArchive);
       const referenceProtection = archiveReferenceProtection(store.state, scopedArchive, { requireResolvedReferences: scope === "all", hasSystemRuntimeCapability, normalizedEncounterThreatSelections });
@@ -1999,26 +2012,13 @@ async function buildAppWithStore(options: BuildAppOptions, store: StateStore, re
       const scenesAllowed = reviewArchiveScenes(store, reply, userId, archiveToMerge);
       if (scenesAllowed !== true) return scenesAllowed;
       const operationId = createId("arcimp");
+      const staged = await stageCampaignArchive(request, reply, store, assetStorage, {
+        archive: archiveToRestore, scopedArchive, archiveToMerge, protectedCampaignIds, userId, operationId,
+        dryRun: mode === "dry_run", requireResolvedReferences: scope === "all", workerExecution, parsed,
+      });
+      if (!staged) return reply;
+      const { assetRestore, assetInverseSteps } = staged;
       const stateBeforeImport = store.state;
-      preflightArchiveSystemDependencies(stateBeforeImport, archiveToRestore);
-      const assetInverseSteps = mode === "dry_run" ? [] : await prepareCampaignArchiveImportAssetSteps(assetStorage, stateBeforeImport, archiveToMerge, operationId);
-      let assetRestore: ArchiveAssetRestoreTransaction;
-      const archiveRestoreAbort = new AbortController();
-      Reflect.set(request, archiveImportAbortControllerSymbol, archiveRestoreAbort);
-      try {
-        assetRestore = await restoreStagedArchivedAssetFiles(assetStorage, archiveToRestore, parsed.claimStagedFiles(), {
-          dryRun: mode === "dry_run",
-          signal: archiveRestoreAbort.signal,
-          onTransaction: (transaction) => {
-            Reflect.set(request, archiveImportAssetRestoreSymbol, withCampaignArchiveImportRecoveryCleanup(transaction, assetStorage, assetInverseSteps));
-          },
-        });
-        assetRestore = withCampaignArchiveImportRecoveryCleanup(assetRestore, assetStorage, assetInverseSteps);
-      } catch (error) {
-        await deleteCampaignArchiveImportInverseObjects(assetStorage, assetInverseSteps);
-        if (!(error instanceof ArchiveAssetRestoreError)) throw error;
-        return badRequest(reply, `Archive asset file restore failed: ${errorMessage(error)}`);
-      }
       const restoredAssetFiles = assetRestore.restoredFiles;
       if (mode === "dry_run") {
         return { importedCampaignIds: scopedArchive.data.campaigns.map((item) => item.id), counts: countArchiveRecords(scopedArchive), conflicts, assetFiles: restoredAssetFiles, dryRun: true, importScope: scope, importCollections: selectedCollections.value, importWarnings, review: reviewed.review };
@@ -2029,7 +2029,7 @@ async function buildAppWithStore(options: BuildAppOptions, store: StateStore, re
       try {
         const nextState = stateForArchiveMerge(stateBeforeImport, archiveToMerge);
         const counts = mergeArchive(nextState, archiveToMerge);
-      advanceImportedDeclarativeBindingRevisions(stateBeforeImport, nextState, nextRevisionTimestamp);
+        advanceImportedDeclarativeBindingRevisions(stateBeforeImport, nextState, nextRevisionTimestamp);
         migrateDnd5eSrdStoredArmorClassIntent(nextState, { initiatedByUserId: userId });
         for (const campaignId of protectedCampaignIds) {
           const previous = stateBeforeImport.campaigns.find((campaign) => campaign.id === campaignId);
@@ -2068,7 +2068,9 @@ async function buildAppWithStore(options: BuildAppOptions, store: StateStore, re
         resolve({ status: "board_capture_unavailable", reason: "Timed out waiting for the live web client to capture the board.", sceneId: input.sceneId });
       }, boardCaptureRequestTimeoutMs());
       pendingBoardCaptures.set(requestId, { ...input, resolve, timer });
-      broadcast(createEvent({ campaignId: input.campaignId, type: "agent.boardCaptureRequested", actorUserId: input.userId, targetId: input.sceneId, payload: { requestId, userId: input.userId, sceneId: input.sceneId, expiresAt } }));
+      // This transient request needs its answer before the calling tool can
+      // commit. Send it directly through the normal per-seat visibility filter.
+      broadcastToClients(createEvent({ campaignId: input.campaignId, type: "agent.boardCaptureRequested", actorUserId: input.userId, targetId: input.sceneId, payload: { requestId, userId: input.userId, sceneId: input.sceneId, expiresAt } }));
     });
   }
 
@@ -2103,14 +2105,15 @@ async function buildAppWithStore(options: BuildAppOptions, store: StateStore, re
     const checksum = checksumForBuffer(body);
     const duplicate = reusableUploadedAsset(target, campaignId, checksum, body.length, mimeType);
     if (duplicate) return duplicate;
-    const persisted = await persistUploadedMapAsset(target, writer, { campaignId, body, mimeType, sourceName, checksum, folder: `${kind}/ember-vault`, tags: [kind], security: scan.security, prepared: await starterRenditions(checksum) });
+    const persisted = await stageUploadedMapAsset(target, writer, { campaignId, body, mimeType, sourceName, checksum, folder: `${kind}/ember-vault`, tags: [kind], security: scan.security, prepared: await starterRenditions(checksum) });
     if (persisted.quotaExceeded) throw Object.assign(new Error(persisted.quotaExceeded.message), { statusCode: 413 });
     if (persisted.renditionWarnings.length) throw new Error(persisted.renditionWarnings[0]!.message);
+    target.state.assets.push(persisted.asset);
     return persisted.asset;
   }
 
   if (installDemoPresentation) {
-    const { writer, transaction } = stageVaultAssets(assetStorage);
+    const { writer, transaction } = stageNewAssets(assetStorage);
     try {
       flushStore(store);
       const staged = new MemoryStateStore(structuredClone(store.state));

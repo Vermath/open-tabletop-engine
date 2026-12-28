@@ -17,7 +17,8 @@ interface ExemptionRule {
   reason: string;
 }
 
-type OperatorGuarantee = "K" | "R" | "P" | "X";
+// SCIM v2 (S) supports retry keys and exact validators when supplied by the IdP.
+type OperatorGuarantee = "K" | "R" | "P" | "X" | "S";
 
 interface OperatorMutationContract {
   method: MutationMethod;
@@ -93,14 +94,14 @@ const OPERATOR_MUTATION_CONTRACTS: readonly OperatorMutationContract[] = [
 
   { method: "POST", path: "/api/v1/admin/scim/group-role-mappings", guarantees: ["K", "P"] },
   { method: "DELETE", path: "/api/v1/admin/scim/group-role-mappings/:mappingId", guarantees: ["K", "R", "P"] },
-  { method: "POST", path: "/api/v1/scim/v2/Users", guarantees: ["K"] },
-  { method: "PUT", path: "/api/v1/scim/v2/Users/:userId", guarantees: ["K", "R"] },
-  { method: "PATCH", path: "/api/v1/scim/v2/Users/:userId", guarantees: ["K", "R"] },
-  { method: "DELETE", path: "/api/v1/scim/v2/Users/:userId", guarantees: ["K", "R"] },
-  { method: "POST", path: "/api/v1/scim/v2/Groups", guarantees: ["K"] },
-  { method: "PUT", path: "/api/v1/scim/v2/Groups/:groupId", guarantees: ["K", "R"] },
-  { method: "PATCH", path: "/api/v1/scim/v2/Groups/:groupId", guarantees: ["K", "R"] },
-  { method: "DELETE", path: "/api/v1/scim/v2/Groups/:groupId", guarantees: ["K", "R"] },
+  { method: "POST", path: "/api/v1/scim/v2/Users", guarantees: ["S"] },
+  { method: "PUT", path: "/api/v1/scim/v2/Users/:userId", guarantees: ["S"] },
+  { method: "PATCH", path: "/api/v1/scim/v2/Users/:userId", guarantees: ["S"] },
+  { method: "DELETE", path: "/api/v1/scim/v2/Users/:userId", guarantees: ["S"] },
+  { method: "POST", path: "/api/v1/scim/v2/Groups", guarantees: ["S"] },
+  { method: "PUT", path: "/api/v1/scim/v2/Groups/:groupId", guarantees: ["S"] },
+  { method: "PATCH", path: "/api/v1/scim/v2/Groups/:groupId", guarantees: ["S"] },
+  { method: "DELETE", path: "/api/v1/scim/v2/Groups/:groupId", guarantees: ["S"] },
 
   { method: "POST", path: "/api/v1/admin/assets/integrity/quarantine", guarantees: ["K", "P"] },
   { method: "POST", path: "/api/v1/admin/assets/migrate", guarantees: ["K", "P"] },
@@ -137,7 +138,7 @@ const APPEND_ONLY_IDEMPOTENCY_RULES: readonly RegExp[] = [
   /^POST \/api\/v1\/campaigns\/:[^/]+\/plugins\/:[^/]+\/chat-command$/,
 ];
 
-const SPECIALIZED_ROUTE_EVIDENCE: ReadonlyArray<{ pattern: RegExp; helper?: string; hook?: RegExp; evidence: readonly string[] }> = [
+const SPECIALIZED_ROUTE_EVIDENCE: ReadonlyArray<{ pattern: RegExp; helper?: string; onRequest?: readonly string[]; evidence: readonly string[] }> = [
   {
     pattern: /^POST \/api\/v1\/campaigns\/:campaignId\/tokens\/:tokenId\/detection$/,
     evidence: ["idempotency-key", "resolve(request, reply)", "review.revision !== command.revision", "nextRevisionTimestamp"]
@@ -193,7 +194,13 @@ const SPECIALIZED_ROUTE_EVIDENCE: ReadonlyArray<{ pattern: RegExp; helper?: stri
     // The key is checked before the upload is parsed, in this route's onRequest hook.
     pattern: /^POST \/api\/v1\/import\/campaign\/stream$/,
     evidence: ["requireExpectedRevision", "findArchiveConflicts", "reject_conflicts", "skip_conflicts"],
-    hook: /request\.routeOptions\.url !== "\/api\/v1\/import\/campaign\/stream"\) return;[\s\S]{0,900}?if \(!opaqueHeaderText\(request\.headers\["idempotency-key"\]\)\) return badRequest/
+    onRequest: [
+      'const route = request.routeOptions.url;',
+      'if (request.method !== "POST" || !route) return;',
+      'const stream = route === "/api/v1/import/campaign/stream";',
+      'if (!stream) return;',
+      'if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest',
+    ],
   }
 ];
 
@@ -233,10 +240,16 @@ function operatorNamespaceRoute(route: SourceRoute): boolean {
 
 function operatorRuntimeEvidence(route: SourceRoute, guarantee: OperatorGuarantee): boolean {
   switch (guarantee) {
+    case "S":
+      return route.path.startsWith("/api/v1/scim/v2/") &&
+        route.handlerSource.includes("requireScimBearer(") &&
+        aggregateSource.includes("scimIdempotencyIdentityFromHeaders(headers)") &&
+        aggregateSource.includes("scimIdempotencyRequestRepresentation(routePath,") &&
+        (route.method === "POST" || route.handlerSource.includes("checkScimValidator("));
     case "K":
-      return /idempotency-key|Idempotency-Key|requireIdempotencyKey|requireScimMutationPreconditions/.test(route.handlerSource);
+      return /idempotency-key|Idempotency-Key|requireIdempotencyKey/.test(route.handlerSource);
     case "R":
-      return /expectedUpdatedAt|expectedStateRevision|expectedRegistryRevision|leaseRevision|if-match|If-Match|requireScimMutationPreconditions|assertPlugin(?:Registry|Review)Revision|updateAdminUser|issueAdminPasswordReset/.test(route.handlerSource);
+      return /expectedUpdatedAt|expectedStateRevision|expectedRegistryRevision|leaseRevision|if-match|If-Match|assertPlugin(?:Registry|Review)Revision|updateAdminUser|issueAdminPasswordReset/.test(route.handlerSource);
     case "P":
       return /targetSetHash|preparedTargetSetHash|expectedTargetSetHash|leaseRequestId|preparedAssetOptions|prunePasswordResetTokensForAdmin|revokeUserSessions|revokeRiskSessions|pruneSessionsForAdmin|retryEmailOutboxMessages/.test(route.handlerSource);
     case "X":
@@ -256,7 +269,22 @@ function appendOnlyRoute(route: SourceRoute): boolean {
 function specializedRouteGuards(route: SourceRoute, source: string): boolean {
   const key = `${route.method} ${route.path}`;
   const rule = SPECIALIZED_ROUTE_EVIDENCE.find((candidate) => candidate.pattern.test(key));
-  if (!rule || (rule.hook && !rule.hook.test(source))) return false;
+  if (!rule) return false;
+  const preconditions = rule.onRequest;
+  if (preconditions) {
+    // Require the route selection and guard in order in one pre-parse hook.
+    // An unrelated upload or a later handler checking the key is insufficient.
+    const hooks = source.match(/app\.addHook\("onRequest",[\s\S]*?\n  \}\);/g) ?? [];
+    if (!hooks.some((hook) => {
+      let cursor = 0;
+      return preconditions.every((part) => {
+        const at = hook.indexOf(part, cursor);
+        if (at < 0) return false;
+        cursor = at + part.length;
+        return true;
+      });
+    })) return false;
+  }
   if (!rule.helper) return rule.evidence.every((token) => route.handlerSource.includes(token));
   if (!route.handlerSource.includes(rule.helper)) return false;
   const helperStart = source.indexOf(`function ${rule.helper}`);
@@ -323,7 +351,7 @@ describe("non-AI mutation route contract", () => {
     expect(actual).toEqual(expected);
   });
 
-  it("requires the declared K/R/P/X runtime and OpenAPI guarantees for every operator mutation", () => {
+  it("requires the declared K/R/P/X/S runtime and OpenAPI guarantees for every operator mutation", () => {
     const gaps: string[] = [];
     const paths = openApiSpec.paths as Record<string, Record<string, OpenApiOperation | undefined>>;
     for (const contract of OPERATOR_MUTATION_CONTRACTS) {
@@ -346,6 +374,14 @@ describe("non-AI mutation route contract", () => {
       });
       for (const guarantee of contract.guarantees) {
         if (!operatorRuntimeEvidence(route, guarantee)) gaps.push(`${key}: runtime source omits ${guarantee} evidence`);
+        if (guarantee === "S") {
+          const headers = route.method === "POST" ? ["Idempotency-Key"] : ["Idempotency-Key", "If-Match"];
+          for (const header of headers) {
+            if (!operation.parameters?.some((p) => p.in === "header" && p.name === header && p.required === false)) {
+              gaps.push(`${key}: OpenAPI must expose optional ${header} for external SCIM clients`);
+            }
+          }
+        }
         if (guarantee === "K" && !requiredHeader(operation, "Idempotency-Key")) {
           gaps.push(`${key}: OpenAPI omits required Idempotency-Key`);
         }

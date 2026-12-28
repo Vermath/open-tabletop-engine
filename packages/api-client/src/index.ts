@@ -4213,7 +4213,7 @@ export class OpenTabletopClient {
       expectedUserId?: string;
       expectedSeat?: Pick<CampaignMember, "id" | "role" | "createdAt">;
       body: string;
-      type?: ChatMessage["type"];
+      type?: Extract<ChatMessage["type"], "plain" | "emote" | "whisper" | "gm" | "ooc">;
       visibility?: ChatMessage["visibility"];
       recipientUserIds?: string[];
       inlineRoll?: boolean;

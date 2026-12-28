@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { Readable } from "node:stream";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { emptyState, type AssetStorageRef, type CampaignArchive, type EngineState, type MapAsset } from "@open-tabletop/core";
@@ -270,6 +271,115 @@ describe("campaign archive recovery", () => {
       rmSync(uploadDir, { recursive: true, force: true });
     }
   });
+
+  it.each(["json", "stream"] as const)("protects active %s readers only until their file transfers finish", async (kind) => {
+    const store = new MemoryStateStore();
+    const storage = new FaultInjectingAssetStorage();
+    const { archive, existingAsset, existingBytes } = archiveAtomicityFixture(store);
+    storage.seed(existingAsset, existingBytes);
+    let resume!: () => void;
+    let notify!: () => void;
+    const wait = new Promise<void>((resolve) => { resume = resolve; });
+    const entered = new Promise<void>((resolve) => { notify = resolve; });
+    const read = storage.read.bind(storage);
+    storage.read = async (asset) => {
+      if (asset.id === existingAsset.id) {
+        notify();
+        await wait;
+      }
+      return read(asset);
+    };
+    if (kind === "stream") Object.assign(storage, {
+      async stream(asset: MapAsset) {
+        const bytes = await storage.read(asset);
+        return bytes && Readable.from([bytes]);
+      },
+    });
+    const app = await buildApp({ store, assetStorage: storage });
+    const restore = (key: string) => app.inject({
+      method: "POST", url: "/api/v1/import/campaign",
+      headers: { ...authHeaders, "idempotency-key": key },
+      payload: { archive, expectedUpdatedAt: store.state.campaigns.find((row) => row.id === "camp_demo")!.updatedAt },
+    });
+    try {
+      const url = "/api/v1/campaigns/camp_demo/export" + (kind === "stream" ? "/stream" : "");
+      const first = app.inject({ url, headers: authHeaders }).then((response) => response);
+      await entered;
+      const blocked = await restore("overlap-with-reader");
+      expect(blocked.statusCode).toBe(409);
+      expect(storage.putAttempts).toBe(0);
+      resume();
+      const snapshot = await first;
+      expect(snapshot.statusCode).toBe(200);
+      if (kind === "json") expect(snapshot.body.includes(existingBytes.toString("base64"))).toBe(true);
+      else expect(snapshot.rawPayload.includes(existingBytes)).toBe(true);
+      const ok = await restore("after-reader-finished");
+      expect(ok.statusCode, ok.body.slice(0, 100)).toBe(200);
+    } finally {
+      resume();
+      await app.close();
+    }
+  });
+
+  it.each([false, true])("preserves an intervening scene edit during a file write (overlap = %s)", async (overlap) => {
+    const store = new MemoryStateStore();
+    const storage = new FaultInjectingAssetStorage();
+    const fixture = archiveAtomicityFixture(store);
+    storage.seed(fixture.existingAsset, fixture.existingBytes);
+    const scene = store.state.scenes.find((row) => row.id === "scn_vault_entry")!;
+    if (overlap) fixture.archive.data.scenes.push({ ...structuredClone(scene), name: "Imported" });
+    let resume!: () => void;
+    const wait = new Promise<void>((resolve) => { resume = resolve; });
+    let notify!: () => void;
+    const entered = new Promise<void>((resolve) => { notify = resolve; });
+    const put = storage.put.bind(storage);
+    storage.put = async (target, body) => {
+      const ref = await put(target, body);
+      if (target.id === fixture.existingAsset.id) {
+        notify();
+        await wait;
+      }
+      return ref;
+    };
+    const app = await buildApp({ store, assetStorage: storage });
+    const restore = (key: string) => app.inject({
+      method: "POST", url: "/api/v1/import/campaign",
+      headers: { ...authHeaders, "idempotency-key": key },
+      payload: { archive: fixture.archive, expectedUpdatedAt: store.state.campaigns.find((row) => row.id === "camp_demo")!.updatedAt },
+    }).then((response) => response);
+    try {
+      const pending = restore("archive-first-upload");
+      await entered;
+      const blob = await app.inject({ url: fixture.existingAsset.url, headers: authHeaders });
+      expect(blob.statusCode).toBe(503);
+      for (const suffix of ["", "/stream"]) {
+        const outgoing = await app.inject({ url: "/api/v1/campaigns/camp_demo/export" + suffix, headers: authHeaders });
+        expect(outgoing.body.includes(Buffer.from("replacement-object-bytes").toString("base64"))).toBe(false);
+        expect(outgoing.statusCode).toBe(409);
+      }
+      const overlappingRestore = await restore("archive-competing-upload");
+      expect(overlappingRestore.statusCode, overlappingRestore.body).toBe(409);
+      const edit = await app.inject({
+        method: "PATCH", url: "/api/v1/scenes/" + scene.id, headers: { ...authHeaders, "idempotency-key": "edit-during-import" },
+        payload: { name: "Edited during restore", expectedUpdatedAt: scene.updatedAt },
+      });
+      expect(edit.statusCode, edit.body).toBe(200);
+      resume();
+      const response = await pending;
+      expect(response.statusCode, response.body).toBe(overlap ? 409 : 200);
+      expect(store.state.scenes.find((row) => row.id === scene.id)?.name).toBe("Edited during restore");
+      expect(store.state.actors.some((row) => row.id === fixture.importedActorId)).toBe(!overlap);
+      if (overlap) {
+        expect(storage.readSeeded(fixture.existingAsset)).toEqual(fixture.existingBytes);
+        expect(storage.objectCount).toBe(1);
+      } else {
+        expect(storage.readSeeded(fixture.existingAsset)).toEqual(Buffer.from("replacement-object-bytes"));
+      }
+    } finally {
+      resume();
+      await app.close();
+    }
+  }, 12_000);
 
   it("rolls back near-limit staged objects when the second provider write fails", async () => {
     const previousEmbeddedLimit = process.env.OTTE_CAMPAIGN_ARCHIVE_EMBEDDED_ASSET_MAX_BYTES;

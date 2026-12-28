@@ -386,7 +386,7 @@ function projectJournal(
   store: StateStore, userId: string, rawJournal: JournalEntry,
   index?: { visibleParents: Set<string>; firstTargetVisible: Map<string, boolean>; canReviewCanon: boolean },
 ): JournalEntry {
-  const journal = activeAudience(normalizeJournalEntry(rawJournal));
+  const journal = activeAudience(normalizeJournalEntry({ ...rawJournal, revisions: undefined }));
   const parentVisible = !journal.parentId || (index ? index.visibleParents.has(journal.parentId)
     : store.state.journals.some(parent => parent.id === journal.parentId && parent.campaignId === journal.campaignId && canReadJournalEntry(store, userId, parent)));
   const canReviewCanon = index?.canReviewCanon ?? canCampaign(store, userId, journal.campaignId, "campaign.update");

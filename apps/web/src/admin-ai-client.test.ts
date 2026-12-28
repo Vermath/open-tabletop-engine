@@ -17,6 +17,7 @@ describe("admin AI mutation client", () => {
     vi.clearAllMocks();
     vi.mocked(apiPost).mockImplementation(async (_path, body) => ({
       targetSetHash,
+      status: (body as { status?: string }).status,
       dryRun: (body as { dryRun?: boolean }).dryRun,
       matched: 1,
       updated: 1,
@@ -31,7 +32,7 @@ describe("admin AI mutation client", () => {
     await retryAdminAiToolCall("tool_one");
     await failStaleAdminAiThreads();
     await failStaleAdminAiToolCalls();
-    await rejectStaleAdminAiProposals(true);
+    await rejectStaleAdminAiProposals("approved");
 
     expect(apiPost).toHaveBeenCalledTimes(8);
     const calls = vi.mocked(apiPost).mock.calls;
@@ -45,7 +46,14 @@ describe("admin AI mutation client", () => {
       expect(calls[index + 1]?.[2]?.idempotencyKey).toBeTruthy();
     }
     expect(calls[0]?.[1]).toMatchObject({ toolCallId: "tool_one" });
-    expect(calls[6]?.[1]).toMatchObject({ includeApproved: true });
+    expect(calls[6]?.[1]).toMatchObject({ status: "approved" });
+    expect(calls[7]?.[1]).toMatchObject({ status: "approved" });
+  });
+
+  it("does not execute if a previous server version ignored the approval filter", async () => {
+    vi.mocked(apiPost).mockResolvedValueOnce({ targetSetHash, dryRun: true } as never);
+    await expect(rejectStaleAdminAiProposals("approved")).rejects.toThrow("No proposals were rejected");
+    expect(apiPost).toHaveBeenCalledTimes(1);
   });
 
   it("stops before execution when the preview preparation token is malformed", async () => {

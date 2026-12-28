@@ -37,6 +37,18 @@ describe("CSV content imports", () => {
     ]);
   });
 
+  it.each([
+    [";", "columns=name,body;delimiter=;;kind=journal"],
+    [";", "columns=name,body;kind=journal;delimiter=;"],
+    [";", "columns=name,body;delimiter=semicolon;kind=journal"],
+    ["\t", "columns=name,body;delimiter=tab;kind=journal"],
+    ["\t", "columns=name,body;delimiter=\\t;kind=journal"],
+    ["\t", "columns=name,body;kind=journal;delimiter=\t"],
+  ])("reads literal or named delimiters from %j and %j", (separator, config) => {
+    expect(csvItemImportEntities(`name${separator}body\nCrypt${separator}"Light${separator}dark"`, config))
+      .toEqual([{ kind: "journal", name: "Crypt", body: `Light${separator}dark` }]);
+  });
+
   it("supports BOM-prefixed headers and custom delimiters", () => {
     expect(csvItemImportEntities("\uFEFFname|notes\nTorch|Burns for one hour", "columns=name|notes;delimiter=|;kind=item")).toEqual([
       {

@@ -342,8 +342,8 @@ export function useWorkspaceAdmin(options: WorkspaceAdminOptions) {
     await runWorkspaceAdminAction((request) => failStaleAdminAiToolCalls(request.controller.signal), (result) => `Marked ${result.updated} of ${result.matched} stale AI tool calls failed`);
   }
 
-  async function rejectStaleAiProposals(includeApproved = false) {
-    await runWorkspaceAdminAction((request) => rejectStaleAdminAiProposals(includeApproved, request.controller.signal), (result) => `Rejected ${result.updated} of ${result.matched} stale ${includeApproved ? "approved" : "pending"} AI proposals`);
+  async function rejectStaleAiProposals(status: "pending" | "approved") {
+    await runWorkspaceAdminAction((request) => rejectStaleAdminAiProposals(status, request.controller.signal), (result) => `Rejected ${result.updated} of ${result.matched} stale ${status} AI proposals`);
   }
 
   async function cleanupStoredAssetBytes() {

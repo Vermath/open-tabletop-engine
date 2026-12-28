@@ -5,6 +5,8 @@ import { setImmediate } from "node:timers/promises";
 import { describe, expect, it, vi } from "vitest";
 import { buildApp } from "./app.js";
 import { campaign, campaignId, gm } from "./fixtures/area-spells.js";
+import { DurableMutationCoordinator } from "./request-durability.js";
+import type { FastifyRequest } from "fastify";
 import { createUserSession } from "./request-access.js";
 import { MemoryStateStore } from "./store.js";
 import { createPushSenderKey } from "./web-push.js";
@@ -121,6 +123,77 @@ describe("draining HTTP requests before store disposal", () => {
     } finally {
       client.destroy();
       resume.send();
+      await app.close();
+    }
+  });
+
+  it("rejects nested acquisition by the same owner without poisoning the queue", async () => {
+    const writer = new DurableMutationCoordinator();
+    const owner = {} as FastifyRequest;
+    await writer.runExclusive(async () => {
+      await expect(writer.acquire(owner)).rejects.toThrow("twice");
+    }, owner);
+    await expect(writer.runExclusive(() => "available", owner)).resolves.toBe("available");
+  });
+
+  it("uses the matched login route for the entire phase, including on rejection", async () => {
+    const { app, store } = await fixture();
+    try {
+      const payload = { email: "missing@example.test", password: "test-password-rejected" };
+      const login = await app.inject({ method: "POST", url: "/api/v1/auth/l%6Fgin?test=1", payload });
+      expect(login.statusCode).toBe(401);
+      const result = await app.inject({
+        method: "POST", url: campaign + "/scenes", headers: headers(),
+        payload: { name: "After login", expectedUpdatedAt: store.state.campaigns[0]!.updatedAt },
+      });
+      expect(result.statusCode).toBe(200);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("rejects anonymous uploads before buffering a file or joining the write queue", async () => {
+    const { app } = await fixture();
+    const parsing = vi.fn();
+    app.addHook("preParsing", async (_request, _reply, payload) => { parsing(); return payload; });
+    try {
+      for (const [url, mime] of [
+        [campaign + "/assets/upload", "image/png"],
+        [campaign + "/content-imports/pdf/ai", "application/pdf"],
+        ["/api/v1/actors/act_valen/art", "image/webp"],
+        [campaign + "/dnd/beyond-copy/file", "application/json"],
+        ["/api/v1/import/campaign", "application/json"],
+      ] as const) {
+        const response = await app.inject({
+          method: "POST", url, headers: { "content-type": mime, "idempotency-key": randomUUID() }, payload: "{}",
+        });
+        expect(response.statusCode, url).toBe(401);
+        expect(parsing, url).not.toHaveBeenCalled();
+      }
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("admits a complete write while another sender has only started its body", async () => {
+    const { app, store } = await fixture();
+    const parsing = signal();
+    app.addHook("preParsing", async (_request, _reply, payload) => { parsing.send(); return payload; });
+    const base = await app.listen(listen);
+    const client = request(base + campaign + "/scenes", { method: "POST", headers: { "content-type": "application/json" } });
+    client.on("error", () => {});
+    try {
+      expect(app.server.requestTimeout).toBeGreaterThan(0);
+      client.write('{"name":"unfinished');
+      await parsing.received;
+      const result = await app.inject({
+        method: "POST", url: campaign + "/scenes", headers: headers(),
+        payload: { name: "During upload", expectedUpdatedAt: store.state.campaigns[0]!.updatedAt },
+      });
+      expect(result.statusCode).toBe(200);
+      expect(store.state.scenes.some(row => row.name === "During upload")).toBe(true);
+    } finally {
+      client.destroy();
       await app.close();
     }
   });

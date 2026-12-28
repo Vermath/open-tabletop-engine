@@ -1394,3 +1394,85 @@ it.each(["before", "after", "always"])("retries only the success receipt when lo
   expect(JSON.parse(patches[0]!.payload)).toMatchObject({ leaseRevision: 7, status: "succeeded" });
   expect(committed.size).toBe(1);
 });
+
+it.each(["migrate", "cleanup"])("forwards the approved target set during leased %s dispatch", async (operation) => {
+  const expectedTargetSetHash = "a".repeat(64);
+  const payload = { campaignId: "demo", assetIds: ["image"], expectedTargetSetHash, dryRun: false };
+  let dispatched: unknown;
+  const result = await runLeasedWorkerJob({
+    apiBaseUrl: "http://api.test", workerId: "worker-a", workerToken: "test-token",
+    fetch: async (url, init) => {
+      if (String(url).endsWith("/lease")) return Response.json({
+        id: "job", type: `asset.storage.${operation}`, leaseRevision: 2, payload,
+      });
+      if (String(url).endsWith(`/assets/${operation}`)) dispatched = JSON.parse(String(init?.body));
+      return Response.json({ ok: true });
+    },
+  });
+  expect(result.status).toBe("succeeded");
+  expect(dispatched).toEqual(payload);
+});
+
+it("retries a dropped start and a temporary heartbeat outage within a lease without redispatching", async () => {
+  let dispatched = 0;
+  const keys: (string | null)[] = [];
+  let confirm!: () => void;
+  const renewed = new Promise<void>((resolve) => { confirm = resolve; });
+  const result = await runLeasedWorkerJob({
+    apiBaseUrl: "http://api.test", workerToken: "test-token", leaseSeconds: 5, heartbeatIntervalMs: 5,
+    fetch: async (url, init) => {
+      const path = String(url);
+      if (path.endsWith("/lease")) return Response.json({
+        id: "job", type: "campaign.export", leaseRevision: 4, payload: { campaignId: "demo" },
+      });
+      if (path.endsWith("/heartbeat")) {
+        keys.push(new Headers(init?.headers).get("idempotency-key"));
+        if (keys.length === 1) throw new Error("connection interrupted");
+        if (keys.length === 3) return new Response(null, { status: 503 });
+        if (keys.length === 4) confirm();
+      }
+      if (path.endsWith("/export")) {
+        dispatched++;
+        await renewed;
+      }
+      return Response.json({ ok: true });
+    },
+  });
+  expect(result.status).toBe("succeeded");
+  expect(dispatched).toBe(1);
+  expect(keys[0]).toBe(keys[1]);
+  expect(keys[2]).toBe(keys[3]);
+  expect(keys[1]).not.toBe(keys[2]);
+});
+
+it("stops a dispatch when renewals cannot confirm the lease before it expires", async () => {
+  let heartbeats = 0;
+  const result = await runLeasedWorkerJob({
+    apiBaseUrl: "http://api.test", workerToken: "test-token", leaseSeconds: 1, heartbeatIntervalMs: 5,
+    fetch: async (url) => {
+      const path = String(url);
+      if (path.endsWith("/lease")) return Response.json({
+        id: "job", type: "campaign.export", leaseRevision: 4, payload: { campaignId: "demo" },
+      });
+      if (path.endsWith("/heartbeat")) return new Response(null, { status: ++heartbeats > 1 ? 503 : 200 });
+      return new Promise<Response>(() => undefined);
+    },
+  });
+  expect(result.status).toBe("cancelled");
+  expect(heartbeats).toBeGreaterThan(2);
+});
+
+it("applies the CLI request timeout to a stalled API call", async () => {
+  vi.stubGlobal("fetch", () => new Promise<Response>(() => undefined));
+  const output = new PassThrough();
+  let log = "";
+  output.on("data", chunk => { log += chunk; });
+  try {
+    expect(await runWorkerCli({
+      OTTE_WORKER_TOKEN: "test-only", OTTE_WORKER_LEASE_ONCE: "true", OTTE_WORKER_REQUEST_TIMEOUT_MS: "5",
+    }, new PassThrough(), output, output)).toBe(1);
+    expect(log).toContain("timed out after 5ms");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

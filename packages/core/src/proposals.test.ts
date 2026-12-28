@@ -1178,6 +1178,28 @@ describe("proposal domain semantics", () => {
     );
   });
 
+  it.each([false, true])("removes newly added fields after JSON storage, including legacy history (%s)", (legacy) => {
+    const state = seedState();
+    const actor = state.actors[0]!;
+    const scene = state.scenes[0]!;
+    delete actor.imageAssetId;
+    delete scene.backgroundAssetId;
+    const proposal = approvedProposal(actor.campaignId, [
+      { entity: "actor", action: "update", id: actor.id, data: { imageAssetId: "asset_portrait" } },
+      { entity: "scene", action: "update", id: scene.id, data: { backgroundAssetId: "asset_map" } },
+      ...(!legacy ? [{ entity: "actor" as const, action: "update" as const, id: actor.id, data: { imageAssetId: "asset_revised" } }] : []),
+    ]);
+    state.proposals.push(proposal);
+    const applied: EngineState = JSON.parse(JSON.stringify(applyProposal(state, proposal, "usr_demo_gm")));
+    const stored = applied.proposals.find((p) => p.id === proposal.id)!;
+    if (legacy) for (const inverse of stored.inverseChangesJson!) delete inverse.unsetFields;
+    const reverted = revertProposal(applied, stored, "usr_demo_gm");
+    expect(reverted.actors[0]).not.toHaveProperty("imageAssetId");
+    expect(reverted.scenes[0]).not.toHaveProperty("backgroundAssetId");
+    expect(applied.actors[0]!.imageAssetId).toBeDefined();
+    expect(applied.scenes[0]!.backgroundAssetId).toBe("asset_map");
+  });
+
   it("rejects reverts after an affected record has changed", () => {
     const state = seedState();
     const actor = state.actors[0]!;
@@ -1264,5 +1286,66 @@ describe("proposal domain semantics", () => {
     const reverted = revertProposal(applied, appliedProposal, "usr_demo_gm");
     expect(reverted.actors.some((item) => item.id === actor.id)).toBe(true);
     expect(reverted.encounters.find((item) => item.id === encounter.id)?.partyActorIds).toEqual([actor.id]);
+  });
+});
+
+describe("proposal token and scene deletion", () => {
+  it.each(["scene", "token"] as const)("preserves the current turn and unrelated empty combats for %s", (entity) => {
+    const state = seedState();
+    const base = state.tokens[0]!;
+    const scene = { ...state.scenes[0]!, id: "side", active: false };
+    const victim = { ...base, id: "victim", sceneId: scene.id };
+    const current = { ...base, id: "current" };
+    const campaignId = scene.campaignId;
+    state.scenes.push(scene);
+    state.tokens.push(victim, current);
+    const combat = createTimestamped("cmb", {
+      campaignId, active: true, turnIndex: 1, round: 2,
+      combatants: [victim, current, base].map(({ id }) => ({ id, tokenId: id, name: id, initiative: 1, defeated: false })),
+    });
+    const unrelated = { ...combat, id: "unrelated", campaignId: "elsewhere", turnIndex: 0, combatants: [] };
+    state.combats = [combat, unrelated];
+    const proposal = approvedProposal(campaignId, [{ entity, action: "delete", id: entity === "scene" ? scene.id : victim.id, data: {} }]);
+    state.proposals.push(proposal);
+    const applied = applyProposal(state, proposal);
+    expect(applied.combats).toEqual([expect.objectContaining({ turnIndex: 0 }), unrelated]);
+    expect(applied.combats[0]!.combatants[0]!.id).toBe("current");
+    expect(combat.turnIndex).toBe(1);
+    const restored = revertProposal(applied, applied.proposals.find((row) => row.id === proposal.id)!);
+    expect(restored.combats[0]).toMatchObject({ turnIndex: 1, combatants: combat.combatants });
+  });
+
+  it("checks the final initiative roster on apply and undo, including a later fight", () => {
+    const state = seedState();
+    const campaignId = state.campaigns[0]!.id;
+    const first = createTimestamped("cmb", { campaignId, active: true, round: 1, turnIndex: 0, combatants: [] });
+    const next = { ...first, id: "next", active: false };
+    state.combats = [first, next];
+    const start = { entity: "combat", action: "update", id: next.id, data: { active: true } } as const;
+    const end = { entity: "combat", action: "update", id: first.id, data: { active: false } } as const;
+    expect(() => applyProposal(state, approvedProposal(campaignId, [start]))).toThrow(/active combat/);
+    expect(next.active).toBe(false);
+    const swap = approvedProposal(campaignId, [start, end]);
+    state.proposals.push(swap);
+    expect(applyProposal(state, swap).combats.map((row) => row.active)).toEqual([false, true]);
+    const stop = approvedProposal(campaignId, [end]);
+    state.proposals.push(stop);
+    const stopped = applyProposal(state, stop);
+    stopped.combats.push({ ...first, id: "later" });
+    expect(() => revertProposal(stopped, stopped.proposals.find((row) => row.id === stop.id)!)).toThrow(/active combat/);
+    expect(stopped.combats.map((row) => row.active)).toEqual([false, false, true]);
+  });
+
+  it("validates the actor link against the completed proposal, including same-batch creations", () => {
+    const state = seedState();
+    const campaignId = state.campaigns[0]!.id;
+    const token = { ...state.tokens[0]!, id: "placed", actorId: "later" };
+    const actor = { ...state.actors[0]!, id: "later" };
+    const create = { entity: "token", action: "create", data: token } as const;
+    expect(() => applyProposal(state, approvedProposal(campaignId, [create]))).toThrow(/actor in this campaign/);
+    const applied = applyProposal(state, approvedProposal(campaignId, [create, { entity: "actor", action: "create", data: actor }]));
+    expect(applied.tokens.at(-1)?.actorId).toBe("later");
+    state.actors.push({ ...actor, campaignId: "other" });
+    expect(() => applyProposal(state, approvedProposal(campaignId, [create]))).toThrow(/actor in this campaign/);
   });
 });

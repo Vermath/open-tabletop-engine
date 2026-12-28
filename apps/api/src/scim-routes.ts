@@ -243,6 +243,20 @@ export function registerScimRoutes(app: FastifyInstance, options: RegisterScimRo
     });
   });
 
+  // Scope the additional parser to the SCIM service. Reuse Fastify's JSON
+  // parser, body limits and poisoning protections for both media types.
+  void app.register(async service => {
+    service.addContentTypeParser("application/scim+json", { parseAs: "string" }, service.getDefaultJsonParser("error", "error"));
+    service.addHook("onRequest", async (request, reply) => {
+      if ([request.headers.accept, request.headers["content-type"]].some(value => value?.toLowerCase().includes("application/scim+json"))) {
+        reply.type("application/scim+json");
+      }
+    });
+    registerScimResources(service, store);
+  });
+}
+
+function registerScimResources(app: FastifyInstance, store: StateStore): void {
   app.get("/api/v1/scim/v2/ServiceProviderConfig", async (request, reply) => {
     const authorized = requireScimBearer(reply, request.headers);
     if (authorized !== true) return authorized;
@@ -261,13 +275,16 @@ export function registerScimRoutes(app: FastifyInstance, options: RegisterScimRo
   app.get<{ Querystring: ScimListQuery }>("/api/v1/scim/v2/Users", async (request, reply) => {
     const authorized = requireScimBearer(reply, request.headers);
     if (authorized !== true) return authorized;
-    return scimListResponse(filterScimUsers(store.state.users, request.query), request.query, (user) => scimUserResource(user, request.headers));
+    return scimListResponse(reply, store.state.users, request.query, {
+      id: user => user.id, username: user => user.scim?.userName ?? user.email ?? user.id,
+      externalid: user => user.scim?.externalId, displayname: user => user.displayName,
+      email: user => user.email, "emails.value": user => user.email, active: user => !isDisabledUser(user),
+    }, user => scimUserResource(user, request.headers));
   });
 
   app.post<{ Body: ScimUserInput }>("/api/v1/scim/v2/Users", async (request, reply) => {
     const authorized = requireScimBearer(reply, request.headers);
     if (authorized !== true) return authorized;
-    if (!idempotencyKey(request.headers)) return scimError(reply, 400, "SCIM user creation requires an Idempotency-Key header");
     const normalized = normalizeScimUserInput(request.body ?? {});
     if ("error" in normalized) return scimError(reply, 400, normalized.error);
     if (findScimUser(store, normalized.userName, normalized.email)) return scimError(reply, 409, "SCIM user already exists");
@@ -306,7 +323,7 @@ export function registerScimRoutes(app: FastifyInstance, options: RegisterScimRo
     if (authorized !== true) return authorized;
     const user = store.state.users.find((item) => item.id === request.params.userId);
     if (!user) return scimError(reply, 404, "SCIM user not found");
-    const precondition = requireScimMutationPreconditions(request, reply, scimUserEtag(user));
+    const precondition = checkScimValidator(request, reply, scimUserEtag(user));
     if (precondition !== true) return precondition;
     const normalized = normalizeScimUserInput(request.body ?? {}, user);
     if ("error" in normalized) return scimError(reply, 400, normalized.error);
@@ -325,7 +342,7 @@ export function registerScimRoutes(app: FastifyInstance, options: RegisterScimRo
     if (authorized !== true) return authorized;
     const user = store.state.users.find((item) => item.id === request.params.userId);
     if (!user) return scimError(reply, 404, "SCIM user not found");
-    const precondition = requireScimMutationPreconditions(request, reply, scimUserEtag(user));
+    const precondition = checkScimValidator(request, reply, scimUserEtag(user));
     if (precondition !== true) return precondition;
     const snapshot = scimMutationSnapshot(store);
     const before = publicUser(user);
@@ -349,7 +366,7 @@ export function registerScimRoutes(app: FastifyInstance, options: RegisterScimRo
     if (authorized !== true) return authorized;
     const user = store.state.users.find((item) => item.id === request.params.userId);
     if (!user) return scimError(reply, 404, "SCIM user not found");
-    const precondition = requireScimMutationPreconditions(request, reply, scimUserEtag(user));
+    const precondition = checkScimValidator(request, reply, scimUserEtag(user));
     if (precondition !== true) return precondition;
     return withScimMutationRollback(store, () => {
       const before = publicUser(user);
@@ -363,13 +380,14 @@ export function registerScimRoutes(app: FastifyInstance, options: RegisterScimRo
   app.get<{ Querystring: ScimListQuery }>("/api/v1/scim/v2/Groups", async (request, reply) => {
     const authorized = requireScimBearer(reply, request.headers);
     if (authorized !== true) return authorized;
-    return scimListResponse(filterScimGroups(store.state.scimGroups, request.query), request.query, (group) => scimGroupResource(group, request.headers));
+    return scimListResponse(reply, store.state.scimGroups, request.query, {
+      id: group => group.id, displayname: group => group.displayName, externalid: group => group.externalId,
+    }, group => scimGroupResource(group, request.headers));
   });
 
   app.post<{ Body: ScimGroupInput }>("/api/v1/scim/v2/Groups", async (request, reply) => {
     const authorized = requireScimBearer(reply, request.headers);
     if (authorized !== true) return authorized;
-    if (!idempotencyKey(request.headers)) return scimError(reply, 400, "SCIM group creation requires an Idempotency-Key header");
     const normalized = normalizeScimGroupInput(store, request.body ?? {});
     if ("error" in normalized) return scimError(reply, 400, normalized.error);
     if (findScimGroup(store, normalized.displayName, normalized.externalId)) return scimError(reply, 409, "SCIM group already exists");
@@ -406,7 +424,7 @@ export function registerScimRoutes(app: FastifyInstance, options: RegisterScimRo
     if (authorized !== true) return authorized;
     const group = store.state.scimGroups.find((item) => item.id === request.params.groupId);
     if (!group) return scimError(reply, 404, "SCIM group not found");
-    const precondition = requireScimMutationPreconditions(request, reply, scimGroupEtag(group));
+    const precondition = checkScimValidator(request, reply, scimGroupEtag(group));
     if (precondition !== true) return precondition;
     const normalized = normalizeScimGroupInput(store, request.body ?? {});
     if ("error" in normalized) return scimError(reply, 400, normalized.error);
@@ -429,7 +447,7 @@ export function registerScimRoutes(app: FastifyInstance, options: RegisterScimRo
     if (authorized !== true) return authorized;
     const group = store.state.scimGroups.find((item) => item.id === request.params.groupId);
     if (!group) return scimError(reply, 404, "SCIM group not found");
-    const precondition = requireScimMutationPreconditions(request, reply, scimGroupEtag(group));
+    const precondition = checkScimValidator(request, reply, scimGroupEtag(group));
     if (precondition !== true) return precondition;
     const snapshot = scimMutationSnapshot(store);
     const before = scimGroupResource(group, request.headers);
@@ -458,7 +476,7 @@ export function registerScimRoutes(app: FastifyInstance, options: RegisterScimRo
     if (authorized !== true) return authorized;
     const group = store.state.scimGroups.find((item) => item.id === request.params.groupId);
     if (!group) return scimError(reply, 404, "SCIM group not found");
-    const precondition = requireScimMutationPreconditions(request, reply, scimGroupEtag(group));
+    const precondition = checkScimValidator(request, reply, scimGroupEtag(group));
     if (precondition !== true) return precondition;
     return withScimMutationRollback(store, () => {
       const before = scimGroupResource(group, request.headers);
@@ -471,11 +489,10 @@ export function registerScimRoutes(app: FastifyInstance, options: RegisterScimRo
   });
 }
 
-function requireScimMutationPreconditions(request: FastifyRequest, reply: FastifyReply, currentEtag: string): true | FastifyReply {
-  if (!idempotencyKey(request.headers)) return scimError(reply, 400, "SCIM mutations require an Idempotency-Key header");
+function checkScimValidator(request: FastifyRequest, reply: FastifyReply, currentEtag: string): true | FastifyReply {
+  if (request.headers["if-match"] === undefined) return true;
   const rawIfMatch = singleHeader(request.headers["if-match"]);
-  if (!rawIfMatch) return scimError(reply, 428, "A strong If-Match validator is required");
-  if (rawIfMatch === "*" || rawIfMatch.startsWith("W/") || rawIfMatch.includes(",") || !SCIM_ETAG_PATTERN.test(rawIfMatch)) {
+  if (!rawIfMatch || rawIfMatch === "*" || rawIfMatch.startsWith("W/") || rawIfMatch.includes(",") || !SCIM_ETAG_PATTERN.test(rawIfMatch)) {
     return scimError(reply, 400, "If-Match must contain one strong SCIM ETag and cannot use wildcard or weak validators");
   }
   if (rawIfMatch !== currentEtag) return scimError(reply, 412, "SCIM resource version is stale");
@@ -534,39 +551,64 @@ function scimLocation(headers: Record<string, string | string[] | undefined>, pa
   return `${protocol}://${host}${path}`;
 }
 
-function scimListResponse<T>(items: T[], query: ScimListQuery, mapItem: (item: T) => unknown): unknown {
+type ScimFields<T> = Record<string, (item: T) => string | boolean | undefined>;
+
+function scimListResponse<T>(reply: FastifyReply, items: T[], query: ScimListQuery, fields: ScimFields<T>, mapItem: (item: T) => unknown): unknown {
+  if (query.filter !== undefined) {
+    const accept = scimFilter(query.filter, fields);
+    if (!accept) return reply.code(400).send({
+      schemas: [SCIM_ERROR_SCHEMA], status: "400", scimType: "invalidFilter", detail: "Unsupported or invalid SCIM filter",
+    });
+    items = items.filter(accept);
+  }
   const startIndex = Math.max(1, Number.parseInt(query.startIndex ?? "1", 10) || 1);
-  const count = Math.max(0, Math.min(200, Number.parseInt(query.count ?? "100", 10) || 100));
+  const requestedCount = Number.parseInt(query.count ?? "100", 10);
+  const count = Number.isFinite(requestedCount) ? Math.max(0, Math.min(200, requestedCount)) : 100;
   const resources = items.slice(startIndex - 1, startIndex - 1 + count).map(mapItem);
   return { schemas: [SCIM_LIST_SCHEMA], totalResults: items.length, startIndex, itemsPerPage: resources.length, Resources: resources };
 }
 
-function filterScimUsers(users: User[], query: ScimListQuery): User[] {
-  const filter = parseScimEqFilter(query.filter);
-  if (!filter) return users;
-  return users.filter((user) => {
-    const value = filter.value.toLowerCase();
-    if (filter.path === "username") return (user.scim?.userName ?? user.email ?? "").toLowerCase() === value;
-    if (filter.path === "externalid") return (user.scim?.externalId ?? "").toLowerCase() === value;
-    if (filter.path === "email" || filter.path === "emails.value") return (user.email ?? "").toLowerCase() === value;
-    return false;
-  });
-}
-
-function filterScimGroups(groups: ScimGroup[], query: ScimListQuery): ScimGroup[] {
-  const filter = parseScimEqFilter(query.filter);
-  if (!filter) return groups;
-  return groups.filter((group) => {
-    const value = filter.value.toLowerCase();
-    if (filter.path === "displayname") return group.displayName.toLowerCase() === value;
-    if (filter.path === "externalid") return (group.externalId ?? "").toLowerCase() === value;
-    return false;
-  });
-}
-
-function parseScimEqFilter(filter: string | undefined): { path: string; value: string } | undefined {
-  const match = filter?.trim().match(/^([\w.]+)\s+eq\s+"([^"]+)"$/i);
-  return match ? { path: match[1]!.toLowerCase(), value: match[2]! } : undefined;
+/** Bounded comparisons. Consume quoted strings whole (including escaped
+ * quotes and embedded "and") and reject unsupported expressions in full. */
+function scimFilter<T>(raw: string, fields: ScimFields<T>): ((item: T) => boolean) | undefined {
+  if (typeof raw !== "string" || raw.length > 2048) return;
+  let rest = raw.trim();
+  const predicates: Array<(item: T) => boolean> = [];
+  for (;;) {
+    if (predicates.length >= 16) return;
+    const clause = /^([\w.]+)\s+(?:(pr)\b|(eq|ne|co|sw|ew)\s+("(?:[^"\\]|\\.)*"|true|false))/i.exec(rest);
+    if (!clause) return;
+    const path = clause[1]!.toLowerCase();
+    if (!Object.hasOwn(fields, path)) return;
+    const read = fields[path]!;
+    const op = (clause[2] ?? clause[3])!.toLowerCase();
+    const literal = clause[4];
+    let value: string | boolean | undefined;
+    if (literal !== undefined) {
+      if (literal.startsWith('"')) {
+        try { value = (JSON.parse(literal) as string).toLowerCase(); } catch { return; }
+      } else value = literal.toLowerCase() === "true";
+      if ((path === "active") !== (typeof value === "boolean")) return;
+      if (path === "active" && op !== "eq" && op !== "ne") return;
+    }
+    predicates.push(item => {
+      const actual = read(item);
+      if (actual === undefined || actual === "") return false;
+      if (op === "pr") return true;
+      const normalized = typeof actual === "string" ? actual.toLowerCase() : actual;
+      if (op === "eq") return normalized === value;
+      if (op === "ne") return normalized !== value;
+      if (typeof normalized !== "string" || typeof value !== "string") return false;
+      if (op === "co") return normalized.includes(value);
+      if (op === "sw") return normalized.startsWith(value);
+      return normalized.endsWith(value);
+    });
+    rest = rest.slice(clause[0].length);
+    if (!rest) return item => predicates.every(test => test(item));
+    const and = /^\s+and\s+/i.exec(rest);
+    if (!and) return;
+    rest = rest.slice(and[0].length);
+  }
 }
 
 function scimUserResource(user: User, headers: Record<string, string | string[] | undefined>, etag = scimUserEtag(user)): unknown {

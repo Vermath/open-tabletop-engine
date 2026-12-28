@@ -1,4 +1,4 @@
-import { expectEmberTable } from "./table-seats.js";
+import { expectEmberTable, prepareTableSeat } from "./table-seats.js";
 import { expect, test, type Page } from "@playwright/test";
 import { selectInspectorPanel } from "./inspector-navigation.js";
 
@@ -34,9 +34,9 @@ test("the campaign loading shell settles below 0.05 cumulative layout shift", as
   });
 
   try {
-    await page.goto("/");
+    await prepareTableSeat(page, "gm");
     const requested = page.waitForRequest("**/api/v1/campaigns/*/snapshot*");
-    await page.getByRole("button", { name: "Explore demo", exact: true }).click();
+    await page.goto("/");
     await requested;
     const loading = page.locator(".workspace-loading");
     await expect(loading).toHaveAttribute("aria-busy", "true");
@@ -88,8 +88,8 @@ test("phone table controls keep their footprint while loading", async ({ page })
   const actions = page.getByRole("group", { name: "Live table actions" });
   const boardTop = () => page.locator(".table-grid").evaluate((board) => board.getBoundingClientRect().top);
   try {
+    await prepareTableSeat(page, "gm");
     await page.goto("/");
-    await page.getByRole("button", { name: "Explore demo", exact: true }).click();
     await expectEmberTable(page);
     await expect(page.locator(".session-pulse")).toHaveAttribute("data-connection-state", "connected");
     await expect(actions.getByRole("status").filter({ hasText: "Loading table tools" })).toBeVisible();
@@ -117,8 +117,8 @@ async function gmApi<T>(page: Page, method: "GET" | "POST" | "PATCH", path: stri
 
 async function sceneSwitchFixture(page: Page) {
   test.slow(); // Includes a login, scene creation, reload and a held snapshot.
+  await prepareTableSeat(page, "gm");
   await page.goto("/");
-  await page.getByRole("button", { name: "Explore demo", exact: true }).click();
   await expectEmberTable(page);
   const campaign = await gmApi<{ updatedAt: string }>(page, "GET", "/api/v1/campaigns/camp_demo");
   const scene = await gmApi<{ id: string; name: string }>(page, "POST", "/api/v1/campaigns/camp_demo/scenes", {
@@ -215,8 +215,8 @@ test("a scene draft edited while the destination loads stays on the original sce
 });
 
 test("a search result opens the requested scene across worlds", async ({ page }) => {
+  await prepareTableSeat(page, "gm");
   await page.goto("/");
-  await page.getByRole("button", { name: "Explore demo", exact: true }).click();
   await expectEmberTable(page);
   const campaignPath = "/api/v1/campaigns/camp_demo";
   const revision = async () => (await gmApi<{ updatedAt: string }>(page, "GET", campaignPath)).updatedAt;
@@ -253,8 +253,8 @@ test("a search result opens the requested scene across worlds", async ({ page })
 });
 
 test("the empty saved-encounter action is disabled during the first save", async ({ page }) => {
+  await prepareTableSeat(page, "gm");
   await page.goto("/");
-  await page.getByRole("button", { name: "Explore demo", exact: true }).click();
   await expectEmberTable(page);
   const campaign = await gmApi<{ name: string }>(page, "POST", "/api/v1/campaigns", {
     name: "Encounter test " + crypto.randomUUID().slice(0, 8)

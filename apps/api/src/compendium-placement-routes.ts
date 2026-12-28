@@ -1,3 +1,4 @@
+import { exceedsSceneVisionBudget, SceneVisionBudgetError } from "./scene-vision-budget.js";
 import { isDeepStrictEqual } from "node:util";
 import {
   createEvent, type Actor, type AuditLog, type CompendiumMonsterPlacement, type CompendiumMonsterPlacementInput,
@@ -91,6 +92,7 @@ export function registerCompendiumPlacementRoutes(app: FastifyInstance, deps: De
     const prepared = deps.prepareMonsterPlacement(reply, scene, userId, { ...source, x, y, width, height }, 0);
     if (!("result" in prepared)) return prepared;
     const { actor, token } = prepared;
+    if (exceedsSceneVisionBudget(scene.walls, scene.lights, store.state.tokens, scene.id, [token])) throw new SceneVisionBudgetError();
     store.state.actors.push(actor);
     store.state.tokens.push(token);
     const receipt = deps.appendAudit(userId, { campaignId: scene.campaignId, action: "compendium.monster.place", targetType: "scene", targetId: scene.id,
@@ -134,6 +136,7 @@ export function registerCompendiumPlacementRoutes(app: FastifyInstance, deps: De
       if (pair.token.x < 0 || pair.token.y < 0 || pair.token.x + pair.token.width > scene.width || pair.token.y + pair.token.height > scene.height) {
         return problem(reply, 409, "The original placement no longer fits the scene");
       }
+      if (exceedsSceneVisionBudget(scene.walls, scene.lights, store.state.tokens, scene.id, [pair.token])) throw new SceneVisionBudgetError();
       pair.actor.updatedAt = pair.token.updatedAt = deps.nextRevisionTimestamp(scene.updatedAt);
       store.state.actors.push(pair.actor);
       store.state.tokens.push(pair.token);

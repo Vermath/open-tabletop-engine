@@ -181,3 +181,16 @@ describe("events received while a reconnect snapshot is pending", () => {
     expect(pending.drain(0, () => "applied")).toEqual({ sequence: 1, needsRefresh: false });
   });
 });
+
+it("crosses an authorized skip only when the cursor covers every earlier event", () => {
+  const frame = { type: "chat.message.created", filteredFrom: 7, sequence: 10 };
+  for (const last of [6, 7, 8, 9]) expect(realtimeSequenceDecision(frame, last).kind).toBe("contiguous");
+  expect(realtimeSequenceDecision(frame, 5).kind).toBe("gap");
+  expect(realtimeSequenceDecision(frame, 10).kind).toBe("duplicate");
+  for (const filteredFrom of [-1, 0, 1.2, NaN, "7", 8, undefined]) {
+    expect(realtimeSequenceDecision({ ...frame, filteredFrom }, 6).kind).toBe("gap");
+  }
+  const pending = reconnectEvents();
+  pending.receive(JSON.stringify(frame));
+  expect(pending.drain(7, () => "applied")).toEqual({ sequence: 10, needsRefresh: false });
+});

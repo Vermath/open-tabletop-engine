@@ -231,6 +231,69 @@ describe("reviewed campaign imports", () => {
     } finally { await app.close(); }
   });
 
+  it("keeps foreign logins out of imports by ordinary campaign owners", async () => {
+    const store = new MemoryStateStore();
+    const app = await buildApp({ store });
+    try {
+      const archive = structuredClone(makeArchive(store.state, "camp_demo"));
+      const at = archive.exportedAt;
+      archive.data.users.push({ id: "external", displayName: "Guest", email: "guest@example.test", createdAt: at, updatedAt: at });
+      const response = await app.inject({ method: "POST", url: route, headers: headers(),
+        payload: { archive, mode: "upsert", expectedUpdatedAt: store.state.campaigns[0]!.updatedAt } });
+      expect(response.statusCode, response.body.slice(0, 160)).toBe(200);
+      expect(response.json().importWarnings).toContainEqual(expect.stringContaining("Accounts unknown"));
+      expect(store.state.users.find(user => user.id === "external")).toBeUndefined();
+    } finally { await app.close(); }
+  });
+
+  it("rejects excessive vision geometry in both preview and application before replacing local records", async () => {
+    const store = new MemoryStateStore();
+    const app = await buildApp({ store });
+    try {
+      const archive = structuredClone(makeArchive(store.state, "camp_demo"));
+      const scene = archive.data.scenes[0]!;
+      const count = scene.walls.length;
+      scene.walls = Array.from({ length: 320 }, (_, i) => ({ ...scene.walls[0]!, id: "wall-" + i,
+        x1: 15, y1: 15, x2: 50, y2: 50 }));
+      scene.lights = Array.from({ length: 2 }, (_, i) => ({ ...scene.lights[0]!, id: "light-" + i, x: 32, y: 32, radius: 120, shadows: true }));
+      for (const options of [{ mode: "dry_run", reviewFor: "upsert" }, { mode: "upsert" }]) {
+        const result = await app.inject({ method: "POST", url: route, headers: headers(),
+          payload: { archive, ...options, expectedUpdatedAt: store.state.campaigns[0]!.updatedAt } });
+        expect(result.statusCode, result.body.slice(0, 200)).toBe(422);
+        expect(result.json().error).toBe("scene_vision_budget_exceeded");
+        expect(store.state.scenes[0]!.walls).toHaveLength(count);
+      }
+    } finally { await app.close(); }
+  });
+
+  it("prevents a second active combat in an archive or a merge with a retained fight", async () => {
+    const store = new MemoryStateStore();
+    const app = await buildApp({ store });
+    const campaign = store.state.campaigns[0]!;
+    const active = { id: "fight", campaignId: campaign.id, active: true, round: 1, turnIndex: 0,
+      combatants: [], createdAt: campaign.updatedAt, updatedAt: campaign.updatedAt };
+    store.state.combats = [active];
+    const archive = structuredClone(makeArchive(store.state, campaign.id));
+    const other = { ...active, id: "another" };
+    const restore = (options: object) => app.inject({ method: "POST", url: route, headers: headers(),
+      payload: { archive, expectedUpdatedAt: campaign.updatedAt, ...options } });
+    try {
+      for (const fights of [[active, other], [other]]) {
+        archive.data.combats = fights;
+        for (const options of [{ mode: "dry_run", reviewFor: "upsert" }, { mode: "upsert" }]) {
+          const result = await restore(options);
+          expect(result.statusCode, result.body.slice(0, 200)).toBe(400);
+          expect(result.json().message).toContain("multiple active combats");
+          expect(store.state.combats).toEqual([active]);
+        }
+      }
+      archive.data.combats = [{ ...active, active: false }, other];
+      const result = await restore({ mode: "upsert" });
+      expect(result.statusCode, result.body.slice(0, 200)).toBe(200);
+      expect(store.state.combats.filter((row) => row.active).map((row) => row.id)).toEqual([other.id]);
+    } finally { await app.close(); }
+  });
+
   it("checks active scenes after conflict filtering and permits an exclusive switch or unchanged restore", async () => {
     const store = new MemoryStateStore();
     const app = await buildApp({ store });

@@ -441,14 +441,11 @@ export function autoApplyAiThreadProposal(store: StateStore, runtime: AiToolRunt
   try {
     const preparedChanges = prepareProposalChanges(store, proposal.campaignId, proposal.createdByUserId ?? userId, proposal.changesJson, { currentProposalId: proposal.id });
     if ("error" in preparedChanges) throw new Error(preparedChanges.message);
-    const missingPermission = missingProposalChangePermission(preparedChanges.changes, permissionsForUser(store, userId, proposal.campaignId));
+    const missingPermission = missingProposalChangePermission(preparedChanges.changes, permissionsForUser(store, userId, proposal.campaignId), store.state, proposal.campaignId);
     if (missingPermission) throw new Error(`Missing permission: ${missingPermission}`);
     const beforeState = store.state;
     const appliedChanges = structuredClone(preparedChanges.changes);
-    const applyState = structuredClone(store.state);
-    const applyStateProposal = applyState.proposals.find((item) => item.id === proposal.id);
-    if (!applyStateProposal) throw new Error("Proposal could not be prepared for apply");
-    applyStateProposal.changesJson = structuredClone(preparedChanges.changes);
+    const applyStateProposal = { ...proposal, changesJson: appliedChanges };
     const boardStateChanged = proposalTouchesBoardState(applyStateProposal);
     const refs = proposalAppliedEntityRefs(applyStateProposal);
     let approved: Proposal | undefined;
@@ -457,7 +454,7 @@ export function autoApplyAiThreadProposal(store: StateStore, runtime: AiToolRunt
       approved = structuredClone(applyStateProposal);
     }
     if (applyStateProposal.status !== "approved") return undefined;
-    const nextState = applyProposal(applyState, applyStateProposal, userId);
+    const nextState = applyProposal(beforeState, applyStateProposal, userId);
     const nextProposal = nextState.proposals.find((item) => item.id === proposal.id);
     if (!nextProposal) throw new Error("Applied proposal record was not prepared");
     linkAppliedRecapToSessionState(nextState, nextProposal, userId);

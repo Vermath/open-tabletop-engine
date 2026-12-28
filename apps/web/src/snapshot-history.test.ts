@@ -123,3 +123,14 @@ describe("chat and dice arriving during a campaign read", () => {
     }
   });
 });
+
+it("replays history across private cursors but rejects an unaccounted public event", () => {
+  for (const filteredFrom of [11, 12]) {
+    const requests = createSnapshotRequests();
+    const read = requests.start();
+    requests.recordHistory({ kind: "message", message: message("latest") }, 15, filteredFrom);
+    const merged = read.mergeHistory(snapshot(), snapshot(), 15);
+    if (filteredFrom === 11) expect(merged?.eventSequence).toBe(15);
+    else expect(merged).toBeUndefined();
+  }
+});

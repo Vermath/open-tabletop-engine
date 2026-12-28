@@ -298,8 +298,11 @@ export function registerCampaignMemberRoutes(
       if (!member) {
         member = createTimestamped("mem", { campaignId: invite.campaignId, userId: user.id, role: invite.role }) satisfies CampaignMember;
         store.state.members.push(member);
-      } else if (member.role !== "owner") {
-        updateCampaignMemberRole(store, member, invite.role);
+      } else if (campaign.ownerUserId !== user.id && member.role !== "owner") {
+        // Refresh the seat before restoring workspace access, even if its role
+        // stays the same. Only currently visible plans follow that revision.
+        const role = inviteRaisesRole(member.role, invite.role) ? invite.role : member.role;
+        updateCampaignMemberRole(store, member, role);
       }
       invite.acceptedAt = nowIso();
       invite.acceptedByUserId = user.id;
@@ -325,4 +328,12 @@ export function registerCampaignMemberRoutes(
     else markSessionCookieDeferred(reply);
     return { token: outcome.sessionToken, session: publicSession(outcome.session), user: outcome.user, serverAdmin: outcome.serverAdmin, invite: outcome.invite, membership: publicCampaignMember(outcome.membership), campaign: outcome.campaign };
   });
+}
+
+// Accepting an invite can add access. Reductions require the explicit role
+// management endpoint, including for members provisioned by an identity provider.
+function inviteRaisesRole(current: UserRole, invited: UserRole): boolean {
+  const roles: UserRole[] = ["observer", "player", "assistant_gm", "gm"];
+  const rank = roles.indexOf(current);
+  return rank >= 0 && roles.indexOf(invited) > rank;
 }

@@ -59,11 +59,11 @@ assert.equal(proxied.buildFingerprint, direct.buildFingerprint);
 // Send just the headers. The API can reject an unsupported media type or
 // missing credentials immediately, even for a large declared request. A
 // buffering proxy would wait for the body and hit the timeout instead.
-function importStatus(path, size, type) {
+function importStatus(path, size, type, headers = {}) {
   return new Promise((resolve, reject) => {
     const probe = request(new URL(path, web), {
       method: "POST", agent: false, signal: AbortSignal.timeout(10_000),
-      headers: { "Content-Type": type, "Content-Length": size },
+      headers: { ...headers, "Content-Type": type, "Content-Length": size },
     }, (response) => {
       resolve(response.statusCode);
       probe.destroy();
@@ -74,13 +74,20 @@ function importStatus(path, size, type) {
 }
 const MiB = 1024 * 1024;
 const campaign = "/api/v1/import/campaign";
-for (const [path, limit, type, status] of [
-  [campaign, 64 * MiB, "application/x-unsupported", 415],
-  [campaign + "/stream?mode=dry_run", 738 * MiB, "application/vnd.open-tabletop.ottx-stream", 401],
+// Both imports authenticate before parsing. A valid worker lets us check
+// media-type rejection separately, still without sending a request body.
+for (const [path, limit, type] of [
+  [campaign, 64 * MiB, "application/json"],
+  [campaign + "/stream?mode=dry_run", 738 * MiB, "application/vnd.open-tabletop.ottx-stream"],
 ]) {
-  assert.equal(await importStatus(path, limit, type), status, path);
+  assert.equal(await importStatus(path, limit, type), 401, path);
   assert.equal(await importStatus(path, limit + 1, type), 413, path);
 }
+assert.equal(await importStatus(campaign, 64 * MiB, "application/x-unsupported"), 401);
+assert.equal(await importStatus(campaign, 64 * MiB, "application/x-unsupported", {
+  authorization: `Worker ${process.env.OTTE_WORKER_TOKEN}`,
+  "x-otte-worker-id": process.env.OTTE_WORKER_ID,
+}), 415);
 assert.equal(await importStatus(campaign + "/other", 26 * MiB + 1, "application/json"), 413);
 
 const html = await (await get(web, "/")).text();
@@ -88,6 +95,17 @@ const entry = html.match(/<script\b[^>]*\bsrc="([^"]+)"/i);
 assert.ok(entry, "Packaged frontend must serve a script entry point");
 const script = await get(web, entry[1]);
 assert.match(script.headers.get("content-type") ?? "", /javascript/);
+assert.match(script.headers.get("cache-control") ?? "", /max-age=31536000, immutable/);
+assert.match(script.headers.get("vary") ?? "", /accept-encoding/i);
+assert.equal(script.headers.get("content-encoding"), "gzip");
+assert.ok(script.headers.has("content-security-policy"));
+const identity = await fetch(new URL(entry[1], web), { headers: { "Accept-Encoding": "identity" } });
+assert.equal(identity.status, 200);
+assert.equal(identity.headers.get("content-encoding"), null);
+assert.equal(await identity.text(), await script.text());
+const missing = await fetch(new URL("/assets/missing-12345678.js", web));
+assert.equal(missing.status, 404);
+assert.doesNotMatch(missing.headers.get("cache-control") ?? "", /immutable/);
 // Check copied public assets as well as the generated JS. A fallback HTML
 // page can also return 200 when a manifest or icon is missing.
 for (const file of readdirSync("apps/web/public", { withFileTypes: true })) {

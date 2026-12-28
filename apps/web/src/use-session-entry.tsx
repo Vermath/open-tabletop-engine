@@ -113,6 +113,7 @@ export function useSessionEntry() {
   const [resetEmail, setResetEmail] = useState("");
   const [resetToken, setResetToken] = useState(initialResetToken());
   const [resetPassword, setResetPassword] = useState("");
+  const [resetMfaCode, setResetMfaCode] = useState<string>();
   const [resetPasswordConfirm, setResetPasswordConfirm] = useState("");
   const [resetStatus, setResetStatus] = useState("Ready");
   const [bootstrapRequired, setBootstrapRequired] = useState(false);
@@ -307,6 +308,7 @@ export function useSessionEntry() {
   }
 
   function leaveReset() {
+    setResetMfaCode(undefined);
     setResetToken("");
     setResetPassword("");
     setResetPasswordConfirm("");
@@ -323,8 +325,15 @@ export function useSessionEntry() {
     return runAccountAttempt(async (ticket) => {
       const login = await confirmPasswordResetSession({
         token: resetToken.trim(),
-        password: resetPassword
-      }, { persist: false });
+        password: resetPassword,
+        ...mfaCredential(resetMfaCode ?? "")
+      }, { persist: false }).catch((error: unknown) => {
+        if (error instanceof ApiError && (error.body as { mfaRequired?: boolean } | undefined)?.mfaRequired
+          && sessionCredentialCommitQueueRef.current.isCurrent(ticket)) {
+          setResetMfaCode("");
+        }
+        throw error;
+      });
       await commitDeferredCredential(login, ticket, () => true, () => {
         enterAccount("reset", login.user.id);
         leaveReset();
@@ -619,6 +628,13 @@ export function useSessionEntry() {
                 <span>{t("Confirm Password")}</span>
                 <input aria-label={t("Confirm password")} type="password" autoComplete="new-password" minLength={8} required value={resetPasswordConfirm} onChange={(event) => setResetPasswordConfirm(event.target.value)} />
               </label>
+              {resetMfaCode !== undefined && (
+                <label>
+                  <span>{t("MFA or Recovery Code")}</span>
+                  <input autoFocus autoComplete="one-time-code" disabled={accountBusy} required value={resetMfaCode}
+                    onChange={event => setResetMfaCode(event.target.value)} />
+                </label>
+              )}
               <button className="primary-button wide" type="submit" disabled={accountBusy || !resetToken.trim() || resetPassword.length < 8 || !resetPasswordConfirm}>
                 <Check size={16} /> {t("Reset")}
               </button>

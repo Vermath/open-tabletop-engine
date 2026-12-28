@@ -228,6 +228,16 @@ describe("D&D regional, lair, and specialized spell helpers", () => {
       expect.objectContaining({ targetActorId: "act_b", formula: "1d4+1" })
     ]);
 
+    for (const dartAssignments of [undefined, { missing: 3 }, { act_a: -1, act_b: 4 }]) {
+      const extra = previewDnd5eSrdSpellHelper({
+        spell: { id: "magic-missile", name: "Magic Missile", data: { level: 1 } },
+        casterActorId: "act_caster", targetActorIds: ["act_a", "act_a", "act_b", "act_c", "act_d", "act_e"],
+        slotLevel: 1, options: { dartAssignments: dartAssignments as Record<string, number> | undefined },
+      });
+      expect(extra.warnings.length).toBeGreaterThan(0);
+      expect(extra.rolls.map((roll) => roll.formula)).toEqual(["1d4+1", "1d4+1", "1d4+1"]);
+    }
+
     const moonbeam = previewDnd5eSrdSpellHelper({
       spell: { id: "moonbeam", name: "Moonbeam", data: { level: 2, damageFormula: "2d10", upcastFormula: "1d10", save: { ability: "constitution", success: "half" } } },
       casterActorId: "act_caster",

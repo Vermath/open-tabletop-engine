@@ -32,6 +32,35 @@ describe("scene vision work budget", () => {
     expect(budget.exceedsSceneVisionBudget([...scene.walls, ...walls], [...scene.lights, ...lights], [...store.state.tokens, ...tokens], scene.id)).toBe(false);
   });
 
+  it("keeps an overloaded campaign repairable without revealing unowned pieces to players", async () => {
+    const store = new MemoryStateStore();
+    const app = await buildApp({ store });
+    try {
+      const scene = store.state.scenes.find(row => row.active)!;
+      const other = { ...scene, id: "healthy", active: false };
+      store.state.scenes.push(other);
+      scene.walls = Array.from({ length: budget.MAX_SCENE_WALLS + 1 }, (_, i) => ({ ...scene.walls[0]!, id: "edge-" + i }));
+      store.state.tokens.push({ ...store.state.tokens[0]!, sceneId: scene.id, actorId: undefined,
+        ownerUserIds: [], hidden: false, id: "foe", layer: "player" });
+      const read = (id: string, user: string) => app.inject({
+        method: "GET", url: "/api/v1/campaigns/camp_demo/snapshot?sceneId=" + id, headers: { "x-user-id": user },
+      });
+      const gm = await read(scene.id, "usr_demo_gm");
+      expect(gm.statusCode).toBe(200);
+      expect(gm.json().tokens.some((token: { id: string }) => token.id === "foe")).toBe(true);
+      expect(gm.json().vision).toMatchObject({ sceneId: scene.id, fogActive: false });
+      const player = await read(scene.id, "usr_demo_player");
+      expect(player.statusCode).toBe(200);
+      expect(player.json().vision).toMatchObject({ sceneId: scene.id, fogActive: true, strictVisibility: true, polygons: [] });
+      expect(player.json().tokens.some((token: { id: string }) => token.id === "foe")).toBe(false);
+      expect((await read(other.id, "usr_demo_gm")).json().vision.sceneId).toBe(other.id);
+      const repaired = await app.inject({ method: "PATCH", url: "/api/v1/scenes/" + scene.id,
+        headers: { "x-user-id": "usr_demo_gm", "idempotency-key": "repair-map" },
+        payload: { walls: [], expectedUpdatedAt: scene.updatedAt } });
+      expect(repaired.statusCode, repaired.body.slice(0, 140)).toBe(200);
+    } finally { await app.close(); }
+  });
+
   it("handles a rejected budget before vision, point sampling, diagnostics and geometry writes", async () => {
     const store = new MemoryStateStore();
     const app = await buildApp({ store });

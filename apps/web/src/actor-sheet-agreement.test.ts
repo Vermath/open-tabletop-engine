@@ -202,6 +202,28 @@ describe("D&D authoritative sheet/API and web action agreement", () => {
     ]));
   });
 
+  it.each([
+    ["Fighter", "champion", "Improved Critical"], ["Cleric", "life-domain", "Disciple of Life"],
+    ["Bard", "college-of-lore", "Cutting Words"], ["Paladin", "oath-of-devotion", "Sacred Weapon"],
+    ["Ranger", "hunter", "Hunter's Lore"], ["Monk", "warrior-of-the-open-hand", "Open Hand Technique"],
+    ["Sorcerer", "draconic-sorcery", "Dragon Wings"], ["Wizard", "evoker", "Potent Cantrip"],
+    ["Warlock", "fiend-patron", "Hurl Through Hell"], ["Druid", "circle-of-the-moon", "Moonlight Step"],
+    ["Rogue", "thief", "Fast Hands"], ["Barbarian", "path-of-the-berserker", "Frenzy"],
+  ] as const)("matches SDK actions for standard and custom %s subclasses even with stale grants", (className, subclass, grant) => {
+    const make = (selected: string) => templateActor(className.toLowerCase(), {
+      level: 20, classes: [{ className, level: 20 }], subclass,
+      subclasses: { [className.toLowerCase()]: selected }, features: [grant],
+    });
+    const ids = (rows: ActionAgreementRow[]) => rows.map((row) => row.optionId).filter((id) => id.startsWith("feature-")).sort();
+    const standard = make(subclass);
+    const custom = make("campaign-subclass");
+    const granted = ids(authoritativeApiRows(standard, []));
+    const other = ids(authoritativeApiRows(custom, []));
+    expect(granted.length).toBeGreaterThan(other.length);
+    expect(ids(webRows(standard, []))).toEqual(granted);
+    expect(ids(webRows(custom, []))).toEqual(other);
+  });
+
   it("does not revive legacy Champion features when an explicit different subclass is selected", () => {
     const optionIds = webRows(conflictingFighter, []).map((row) => row.optionId);
     expect(optionIds).not.toContain("feature-champion-critical-range");

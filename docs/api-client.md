@@ -30,6 +30,10 @@ const campaign = await client.createCampaign({
 
 ## Realtime
 
+The WebSocket endpoint upgrades `GET /api/v1/realtime?campaignId=…`. It is documented here separately from the OpenAPI HTTP operations. The opening presence snapshot includes the latest campaign `eventSequence`. Reconnect with a fresh authorized campaign snapshot.
+
+For a sequenced event, ignore duplicates and accept the next number. A larger jump is safe only when the event has a positive integer `filteredFrom` at or before your next expected sequence. The server withheld that range from this socket for permission reasons. Otherwise refresh the snapshot to recover lost changes. Presence and other unsequenced messages leave the cursor unchanged.
+
 Use `connectRealtime` when the runtime provides `WebSocket`, or pass a constructor for Node-based tools and tests. The helper converts `http` to `ws`, converts `https` to `wss`, attaches `campaignId`, and sends the client token through an `otte.auth.<token>` WebSocket subprotocol unless a per-call token is provided.
 
 ```ts

@@ -1,7 +1,7 @@
 import type { Actor, Combat, Dnd5eSrdSpellPreparationMutationResult, Item } from "@open-tabletop/core";
 import { Boxes, Check, Eraser, KeyRound, Plus, WandSparkles } from "lucide-react";
 import type { CSSProperties, DragEvent as ReactDragEvent } from "react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { isDndInventoryWeapon, isItemEquipped, itemDisplayLabel, itemEquippedLabel, itemPreparedLabel, weaponNeedsEquipmentChoice } from "./actor-sheet-data.js";
 import { errorMessage, formatNumber, numericValue, recordValue, stringArrayValue, titleCaseLabel } from "./sheet-format.js";
 import { hasItemDropData, readItemDropData, writeItemDropData } from "./token-drag.js";
@@ -131,7 +131,6 @@ function LoadoutItems({
   const [operation, setOperation] = useState<LoadoutOperation>();
   const [curseBreakReasons, setCurseBreakReasons] = useState<Record<string, string>>({});
   const activeActorIdRef = useRef(actor.id);
-  const requestedItemFocusRef = useRef("");
   const assignItemRef = useRef<HTMLSelectElement | null>(null);
   const [usingDose, setUsingDose] = useState(false);
   const writePending = usingDose || operation?.kind === "pending" || Boolean(gear?.writing);
@@ -183,23 +182,26 @@ function LoadoutItems({
       : (stringArrayValue(recordValue(actor.data.rulesEngine).attunedItemIds) ?? [])
   );
 
-  useEffect(() => {
-    if (!requestedItemId) return;
-    const item = items.find((candidate) => candidate.id === requestedItemId && (!candidate.actorId || candidate.actorId === actor.id));
-    if (!item) return;
-    const focusKey = `${actor.id}:${item.id}`;
-    if (requestedItemFocusRef.current === focusKey) return;
-    requestedItemFocusRef.current = focusKey;
+  const requestedItem = requestedItemId ? items.find((item) =>
+    item.id === requestedItemId && (!item.actorId || item.actorId === actor.id)) : undefined;
+  const revealRequestedItem = useEffectEvent(() => {
+    if (!requestedItem) return;
     onFilterChange("all");
-    onSearchChange(item.actorId ? item.name : "");
-    if (!item.actorId) setAssignItemId(item.id);
+    onSearchChange(requestedItem.actorId ? requestedItem.name : "");
+    if (!requestedItem.actorId) setAssignItemId(requestedItem.id);
+  });
+  const requestedId = requestedItem?.id;
+  const assigned = Boolean(requestedItem?.actorId);
+  useEffect(() => {
+    if (!requestedId) return;
+    revealRequestedItem();
     const frame = window.requestAnimationFrame(() => {
-      const target = item.actorId ? document.getElementById(actorLoadoutItemAnchorId(item.id)) : assignItemRef.current;
+      const target = assigned ? document.getElementById(actorLoadoutItemAnchorId(requestedId)) : assignItemRef.current;
       target?.focus({ preventScroll: true });
       target?.scrollIntoView({ block: "nearest" });
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [actor.id, items, onFilterChange, onSearchChange, requestedItemId]);
+  }, [actor.id, requestedId, assigned]);
 
   async function runOperation(label: string, action: () => Promise<void>): Promise<void> {
     const operationActorId = actor.id;

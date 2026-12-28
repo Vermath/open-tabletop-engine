@@ -1,3 +1,4 @@
+import { svgMediaType } from "./asset-svg.js";
 import { createHash, randomUUID } from "node:crypto";
 import {
   accessSync,
@@ -279,6 +280,7 @@ export class S3AssetStorage implements AssetStorage {
         Key: key,
         Body: body,
         ContentType: asset.mimeType,
+        ...(svgMediaType(asset.mimeType) ? { ContentDisposition: "attachment" } : {}),
         Metadata: {
           assetId: asset.id,
           campaignId: asset.campaignId,
@@ -304,6 +306,7 @@ export class S3AssetStorage implements AssetStorage {
         Body: body as Readable,
         ...(sizeBytes !== undefined ? { ContentLength: sizeBytes } : {}),
         ContentType: asset.mimeType,
+        ...(svgMediaType(asset.mimeType) ? { ContentDisposition: "attachment" } : {}),
         Metadata: {
           assetId: asset.id,
           campaignId: asset.campaignId,

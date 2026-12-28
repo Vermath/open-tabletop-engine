@@ -26,7 +26,7 @@ describe("SCIM operator mutation safety", () => {
     else process.env.OTTE_SCIM_BEARER_TOKEN = previousToken;
   });
 
-  it("advertises strong ETags and rejects missing, malformed, wildcard, and stale If-Match without mutation", async () => {
+  it("advertises strong ETags and rejects malformed, wildcard, and stale If-Match without mutation", async () => {
     const store = testStore();
     const app = await testApp(store);
     const serviceProvider = await app.inject({ method: "GET", url: "/api/v1/scim/v2/ServiceProviderConfig", headers: scimHeaders });
@@ -38,10 +38,10 @@ describe("SCIM operator mutation safety", () => {
       method: "POST",
       url: "/api/v1/scim/v2/Users",
       headers: scimHeaders,
-      payload: { userName: "etag-user@example.test", displayName: "ETag User" },
+      payload: { userName: "ordinary-client@example.test" },
     });
-    expect(missingUserKey.statusCode).toBe(400);
-    expect(store.state.users).toHaveLength(usersBefore);
+    expect(missingUserKey.statusCode).toBe(201);
+    expect(store.state.users).toHaveLength(usersBefore + 1);
     const createdUser = await app.inject({
       method: "POST",
       url: "/api/v1/scim/v2/Users",
@@ -65,7 +65,6 @@ describe("SCIM operator mutation safety", () => {
     expect(group.meta.version).toBe(originalEtag);
 
     for (const [name, ifMatch, status] of [
-      ["missing", undefined, 428],
       ["weak", `W/${originalEtag}`, 400],
       ["wildcard", "*", 400],
       ["multiple", `${originalEtag}, ${originalEtag}`, 400],

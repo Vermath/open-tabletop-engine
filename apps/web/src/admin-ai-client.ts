@@ -35,6 +35,9 @@ async function preparedAdminAiOperation<TResult extends PreparedAdminAiResult>(
   if (!/^sha256:[a-f0-9]{64}$/.test(preview.targetSetHash)) {
     throw new Error(`AI operation ${operation} preview did not return a valid target-set hash`);
   }
+  if (input.status !== undefined && (preview as { status?: unknown }).status !== input.status) {
+    throw new Error("The server could not confirm the selected proposal status. No proposals were rejected.");
+  }
   return apiPost<TResult>(
     path,
     { ...input, dryRun: false, expectedTargetSetHash: preview.targetSetHash },
@@ -57,11 +60,11 @@ export function failStaleAdminAiToolCalls(signal?: AbortSignal): Promise<AdminAi
   return preparedAdminAiOperation("/api/v1/admin/ai/tool-calls/stale/fail", "admin-ai-stale-tool-calls-fail", {}, signal);
 }
 
-export function rejectStaleAdminAiProposals(includeApproved: boolean, signal?: AbortSignal): Promise<AdminAiStaleMutationResult & PreparedAdminAiResult> {
+export function rejectStaleAdminAiProposals(status: "pending" | "approved", signal?: AbortSignal): Promise<AdminAiStaleMutationResult & PreparedAdminAiResult> {
   return preparedAdminAiOperation(
     "/api/v1/admin/ai/proposals/stale/reject",
     "admin-ai-stale-proposals-reject",
-    { includeApproved },
+    { status },
     signal,
   );
 }

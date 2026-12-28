@@ -43,6 +43,7 @@ import {
   dndControlledCreatureEntries,
   emptyDndControlledCreatureRevisions,
   endDndControlledCreatureRecord,
+  transformationRestoreTargets,
   mergeDndControlledCreatureRevisions,
   type ControlledCreatureRevisionMismatch,
 } from "./dnd-controlled-creatures.js";
@@ -396,6 +397,11 @@ export function registerControlledCreatureRoutes(app: FastifyInstance, dependenc
       const mismatch = controlledCreatureRevisionMismatch(store.state, request.body.expectedUpdatedAt, required);
       if (mismatch) return controlledCreatureStaleWrite(reply, mismatch);
 
+      try {
+        for (const { actor, record } of entries) transformationRestoreTargets(store.state, actor, record);
+      } catch (error) {
+        return conflict(reply, error instanceof Error ? error.message : "Transformation dependencies changed.");
+      }
       const updatedActors: Actor[] = [];
       for (const update of lifecycle.actorUpdates) {
         const actor = store.state.actors.find((candidate) => candidate.id === update.actorId && candidate.campaignId === sourceActor.campaignId);

@@ -58,6 +58,51 @@ function graphRelation(overrides: Partial<WorldRelation> & Pick<WorldRelation, "
 }
 
 describe("world graph security and mutation contracts", () => {
+  it("validates all world fields before publishing a name change", async () => {
+    const store = new MemoryStateStore();
+    const world = createTimestamped("world", { campaignId: "camp_demo", name: "Original", description: "Original text" });
+    store.state.worlds.push(world);
+    const app = await buildApp({ store });
+    try {
+      const result = await app.inject({
+        method: "PATCH", url: "/api/v1/worlds/" + world.id,
+        headers: { ...gmHeaders, "idempotency-key": "world-atomicity" },
+        payload: { name: "Rejected", description: "x".repeat(20_001), expectedUpdatedAt: world.updatedAt },
+      });
+      expect(result.statusCode).toBe(400);
+      expect(store.state.worlds.find(row => row.id === world.id)?.name).toBe("Original");
+    } finally { await app.close(); }
+  });
+
+  it("finds the archived parent of world records, lifecycle commands and relations", async () => {
+    const store = new MemoryStateStore();
+    const first = graphRecord({ id: "old-first" });
+    const second = graphRecord({ id: "old-second" });
+    const link = graphRelation({ id: "old-link", sourceRecordId: first.id, targetRecordId: second.id });
+    store.state.worldRecords.push(first, second);
+    store.state.worldRelations.push(link);
+    store.state.campaigns[0]!.archivedAt = first.createdAt;
+    const app = await buildApp({ store });
+    try {
+      for (const [kind, id] of [["world-records", first.id], ["world-relations", link.id]] as const) {
+        const result = await app.inject({
+          method: "DELETE", url: "/api/v1/" + kind + "/" + id + "?expectedUpdatedAt=" + encodeURIComponent(first.updatedAt),
+          headers: { ...gmHeaders, "idempotency-key": "archive-block-" + id },
+        });
+        expect(result.statusCode, result.body).toBe(409);
+        expect(result.json().error).toBe("campaign_archived");
+      }
+      const lifecycle = await app.inject({
+        method: "POST", url: "/api/v1/world-records/" + first.id + "/lifecycle",
+        headers: { ...gmHeaders, "idempotency-key": "archive-lifecycle" },
+        payload: { lifecycle: "archived", expectedUpdatedAt: first.updatedAt },
+      });
+      expect(lifecycle.statusCode, lifecycle.body).toBe(409);
+      expect(store.state.worldRelations).toContain(link);
+      expect(store.state.worldRecords).toContain(first);
+    } finally { await app.close(); }
+  });
+
   it("bounds metadata, owns provenance, replays create, and rejects stale updates", async () => {
     const store = new MemoryStateStore();
     const campaign = store.state.campaigns.find((candidate) => candidate.id === "camp_demo")!;

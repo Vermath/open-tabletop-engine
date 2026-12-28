@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { composeFairnessSeed, parseDiceMacro, parseFormula, probabilityRange, rollFormula, seededRng } from "./index.js";
+import { composeFairnessSeed, parseDiceMacro, parseFormula, probabilityRange, replayHistoricalFormula, rollFormula, seededRng } from "./index.js";
 
 function sequenceRng(values: number[]): () => number {
   let index = 0;
@@ -29,6 +29,20 @@ describe("dice engine", () => {
 
   it("parses hyphenated binding paths", () => {
     expect(parseFormula("@str-mod")).toEqual([{ type: "binding", path: "str-mod" }]);
+  });
+
+  it("fails before rolling if a named field is absent, including ambiguous hyphenated names", () => {
+    const bindings = { prof: 3, bonus: 0 };
+    let draws = 0;
+    const rng = () => { draws++; return 0; };
+    for (const path of ["prof-1", "proff", "constructor", "__proto__"]) {
+      expect(() => rollFormula("1d6+@" + path, { bindings, rng })).toThrow("Missing value for @" + path);
+    }
+    expect(draws).toBe(0);
+    expect(rollFormula("@prof - 1 + @bonus", { bindings }).total).toBe(2);
+    expect(rollFormula("@prof-1", { bindings: { ...bindings, "prof-1": 7 } }).total).toBe(7);
+    expect(() => probabilityRange("1d6+@unknown")).toThrow("Missing value for @unknown");
+    expect(replayHistoricalFormula("1d6+@proff", rng).total).toBe(1);
   });
 
   it("keeps numeric subtraction working", () => {

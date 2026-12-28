@@ -1,3 +1,4 @@
+import { readAssetFiles } from "./asset-reservations.js";
 import type { AiBoardCaptureResult, AiProvider, AiToolContext, PermissionFilteredContext } from "@open-tabletop/ai-core";
 import {
   type Actor, type AiMemoryFact, applyProposal, type ChatMessage, createEvent, createTimestamped, type DiceRoll, type EngineEvent,
@@ -16,7 +17,7 @@ import { type AudioToolContext, generateAudioAsset } from "./ai-audio.js";
 import { aiModelForCampaign, type ImageAssetGenerator, rasterMimeTypeForGeneratedImage } from "./ai-providers.js";
 import { normalizeActionLookup, resolveSystemActionRoll } from "./ai-tool-outputs.js";
 import { missingPermissionToolOutput, toolError, type ToolErrorOutput } from "./ai-tool-results.js";
-import { deepFreeze } from "./app-values.js";
+import { aiToolStateSnapshot } from "./ai-tool-snapshot.js";
 import { checksumForBuffer } from "./archive-operations.js";
 import { type AssetSecurityScanOptions, assetQuotaExceeded, defaultAssetLifecycle } from "./asset-operations.js";
 import { adoptAiGeneratedAssets, normalizeGeneratedAssetName, registerAiGeneratedAssetForRollback } from "./asset-records.js";
@@ -152,7 +153,7 @@ export function createAiToolContext(
         if (quota) throw new Error(quota.message);
       }
       const normalizedChanges = normalizeProposalChanges(changes, campaignId, userId, store.state);
-      const missingPermission = missingProposalChangePermission(normalizedChanges, currentPermissions);
+      const missingPermission = missingProposalChangePermission(normalizedChanges, currentPermissions, store.state, campaignId);
       if (missingPermission) throw new Error(`Missing permission: ${missingPermission}`);
       const proposal: Proposal = createTimestamped("prop", { campaignId, createdByUserId: userId, createdByType: "ai" as const, sourceId, title, summary, status: "pending" as const, changesJson: normalizedChanges, diffJson: { source: "ai_tool" }, approvalRequired: true });
       proposal.history = [proposalHistoryEntry({ action: "created", status: "pending", at: proposal.createdAt, actorUserId: userId, actorType: "ai", auditAction: "ai.proposal.created" })];
@@ -164,26 +165,27 @@ export function createAiToolContext(
     return created.proposalId;
   };
 
+  const readFile = (asset: MapAsset) => readAssetFiles(store, [asset.id], () => runtime.assetStorage.read(asset));
   const context: OpenTabletopAiToolContext = {
     campaignId,
     userId,
     permissions,
-    state: aiToolStateSnapshot(store.state),
+    state: aiToolStateSnapshot(store.state, campaignId, userId),
     signal,
     sourceImageDataUrlForAsset: async (asset) => {
       if (!asset.mimeType.startsWith("image/")) return undefined;
-      const body = await runtime.assetStorage.read(asset);
+      const body = await readFile(asset);
       if (!body) return undefined;
       return `data:${asset.mimeType};base64,${body.toString("base64")}`;
     },
-    assetBytes: async (asset) => await runtime.assetStorage.read(asset) ?? undefined,
+    assetBytes: async (asset) => await readFile(asset) ?? undefined,
     readMap: async (scene, asset) => {
       const saved = savedMapReading({ ...scene, backgroundAssetId: asset.id });
       if (saved) return saved;
       const key = [asset.id, scene.width, scene.height, scene.gridSize, scene.gridOrigin?.x, scene.gridOrigin?.y].join(":");
       const known = mapReadings.get(key);
       if (known) return rememberMapReading(key, known);
-      const map = asset.mimeType.startsWith("image/") ? await runtime.assetStorage.read(asset) : undefined;
+      const map = asset.mimeType.startsWith("image/") ? await readFile(asset) : undefined;
       if (!map) return undefined;
       const reading = await readMapWithAi({ provider: runtime.aiProvider, scene, assetId: asset.id, map, model: aiModelForCampaign(store.state.campaigns.find((item) => item.id === campaignId)), signal });
       return reading && rememberMapReading(key, reading);
@@ -221,7 +223,7 @@ export function createAiToolContext(
         const nextChanges = edited ? normalizeProposalChanges(edited, campaignId, userId, store.state) : proposal.changesJson;
         const preparedChanges = prepareProposalChanges(store, campaignId, userId, nextChanges, { currentProposalId: proposal.id });
         if ("error" in preparedChanges) return toolError(preparedChanges.error, { message: preparedChanges.message });
-        const missingPermission = missingProposalChangePermission(preparedChanges.changes, context.permissions);
+        const missingPermission = missingProposalChangePermission(preparedChanges.changes, context.permissions, store.state, campaignId);
         if (missingPermission) return missingPermissionToolOutput(missingPermission);
         proposal.title = title ?? proposal.title;
         proposal.summary = summary ?? proposal.summary;
@@ -244,16 +246,13 @@ export function createAiToolContext(
         if (proposal.status !== "approved") return toolError("proposal_not_approved", { proposalId, status: proposal.status });
         const preparedChanges = prepareProposalChanges(store, proposal.campaignId, proposal.createdByUserId ?? userId, proposal.changesJson, { currentProposalId: proposal.id });
         if ("error" in preparedChanges) return toolError(preparedChanges.error, { message: preparedChanges.message });
-        const missingPermission = missingProposalChangePermission(preparedChanges.changes, context.permissions);
+        const missingPermission = missingProposalChangePermission(preparedChanges.changes, context.permissions, store.state, campaignId);
         if (missingPermission) return missingPermissionToolOutput(missingPermission);
         const beforeState = store.state;
         const appliedChanges = structuredClone(preparedChanges.changes);
-        const applyState = structuredClone(store.state);
-        const applyStateProposal = applyState.proposals.find((item) => item.id === proposal.id);
-        if (!applyStateProposal) return toolError("proposal_apply_incomplete", { proposalId });
-        applyStateProposal.changesJson = structuredClone(preparedChanges.changes);
+        const applyStateProposal = { ...proposal, changesJson: appliedChanges };
         const boardStateChanged = proposalTouchesBoardState(applyStateProposal);
-        const nextState = applyProposal(applyState, applyStateProposal, userId);
+        const nextState = applyProposal(beforeState, applyStateProposal, userId);
         const nextProposal = nextState.proposals.find((item) => item.id === proposal.id);
         if (!nextProposal) return toolError("proposal_apply_incomplete", { proposalId });
         linkAppliedRecapToSessionState(nextState, nextProposal, userId);
@@ -327,7 +326,7 @@ export function createAiToolContext(
     sendChatMessage: async ({ body, sceneId, type, visibility, recipientUserIds }) => {
       if (sceneId && !store.state.scenes.some((scene) => scene.id === sceneId && scene.campaignId === campaignId)) return toolError("not_found", { entity: "scene", id: sceneId });
       const messageType = type === "emote" || type === "ooc" || type === "gm" || type === "whisper" ? type : "plain";
-      const resolvedVisibility = messageType === "whisper" ? "whisper" : visibility;
+      const resolvedVisibility = messageType === "whisper" ? "whisper" : messageType === "gm" ? "gm_only" : visibility;
       if (resolvedVisibility === "whisper") {
         const campaignUserIds = new Set(store.state.members.filter((member) => member.campaignId === campaignId).map((member) => member.userId));
         const invalidRecipient = recipientUserIds.find((recipientId) => !campaignUserIds.has(recipientId));
@@ -507,12 +506,8 @@ export function createAiToolContext(
   return context;
 }
 
-function aiToolStateSnapshot(state: EngineState): EngineState {
-  return deepFreeze(structuredClone(state) as EngineState);
-}
-
 export function refreshAiToolContextState(context: AiToolContext, state: EngineState): void {
-  context.state = aiToolStateSnapshot(state);
+  context.state = aiToolStateSnapshot(state, context.campaignId, context.userId);
 }
 
 export function enrichAiContextWithSystemActions(context: PermissionFilteredContext, store: StateStore): PermissionFilteredContext {

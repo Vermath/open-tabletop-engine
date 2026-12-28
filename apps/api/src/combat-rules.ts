@@ -1,7 +1,7 @@
 import { type Actor, type Campaign, campaignSurpriseEnabled, type Combat, type CombatAction, type Item, nowIso } from "@open-tabletop/core";
 import {
   advanceDnd5eSrdCombatRules, DND_5E_SRD_SYSTEM_ID, type Dnd5eSrdCombatRulesProgressionResult, type RulesSaveOutcome,
-  synchronizeDnd5eSrdCombatantActorState,
+  dnd5eSrdRollEffectType, synchronizeDnd5eSrdCombatantActorState,
 } from "@open-tabletop/system-sdk";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { nestedValueContainsExactString, recordFromUnknown, stringValue, uniqueStrings } from "./app-values.js";
@@ -54,7 +54,7 @@ export function systemRollEffectTotalForSave(rollDefinition: { id: string; label
   if (success.includes("half")) return Math.floor(total / 2);
   // The attack already hit. Its save only wards off what comes with the wound.
   if (metadata.activation === "on-hit") return total;
-  if (systemRollEffectType(rollDefinition) === "damage") return 0;
+  if (dnd5eSrdRollEffectType(rollDefinition) === "damage") return 0;
   return undefined;
 }
 
@@ -88,7 +88,7 @@ function systemRollConditionDurationRounds(rollDefinition: { metadata?: Record<s
 }
 
 export function applySystemRollEffect(actor: Actor, rollDefinition: { id: string; label: string; metadata?: Record<string, unknown> }, total: number, options: SystemRollEffectOptions = {}): SystemRollEffectApplication {
-  const type = systemRollEffectType(rollDefinition);
+  const type = dnd5eSrdRollEffectType(rollDefinition);
   if (!type) {
     const conditions = options.allowConditionEffects ? systemRollConditionEffects(rollDefinition) : [];
     if (conditions.length > 0) return applySystemConditionRollEffects(actor, conditions);
@@ -119,14 +119,6 @@ function applySystemConditionRollEffects(actor: Actor, conditions: Array<{ id: s
   } catch (error) {
     return { error: "unsupported_effect", message: error instanceof Error ? error.message : "Unknown condition effect" };
   }
-}
-
-function systemRollEffectType(rollDefinition: { id: string; label: string }): "damage" | "healing" | undefined {
-  const id = rollDefinition.id.toLowerCase();
-  const label = rollDefinition.label.toLowerCase();
-  if (id.endsWith("-healing") || /\bhealing\b/.test(label)) return "healing";
-  if (id.endsWith("-damage") || /\bdamage\b/.test(label)) return "damage";
-  return undefined;
 }
 
 function systemRollConditionEffects(rollDefinition: { id: string; metadata?: Record<string, unknown> }): Array<{ id: string; name: string }> {

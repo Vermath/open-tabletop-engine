@@ -11,14 +11,16 @@ import { checksumForBuffer } from "./archive-operations.js";
 import {
   assetAuditSummary, assetQuotaExceeded, assetSecurityBlocked, assetStoredBytes, campaignAssetDeliveryInfo,
   campaignAssetStorageInfo, defaultAssetLifecycle, isAssetDeliverable, isValidAssetSignature, normalizeAssetLifecycleStatus,
-  normalizeAssetSizeBytes, normalizeOptionalIsoDate, safeDownloadFileName, scanUploadedAsset, signedAssetCacheControl,
+  normalizeAssetSizeBytes, normalizeOptionalIsoDate, downloadDisposition, scanUploadedAsset, signedAssetCacheControl,
   signedAssetDelivery, sourceStorageForAsset,
 } from "./asset-operations.js";
 import { assetDeliveryAudit, createAssetReadAudit } from "./asset-read-audit.js";
 import {
-  assetRecordForRendition, assetUnavailable, canReadAssetRecord, draftAssetForReview, persistUploadedMapAsset, readableAssetIdsForUser,
+  assetRecordForRendition, assetUnavailable, canReadAssetRecord, draftAssetForReview, stageUploadedMapAsset, readableAssetIdsForUser,
   reusableUploadedAsset,
 } from "./asset-records.js";
+import { assetBeingRestored, checkAssetDestinations, reserveAssetResponse } from "./asset-reservations.js";
+import { stageNewAssets } from "./asset-staging.js";
 import type { AssetStorage } from "./asset-storage.js";
 import { canAccessPreparedScenes } from "./campaign-record-access.js";
 import type { CampaignWebhookTransport } from "./campaign-webhooks.js";
@@ -30,7 +32,7 @@ import {
   currentUserId, headersWithRequestSessionToken, permissionsForUser, realtimeClientAuthorizationIsCurrent, requireCampaignPermission,
   requireCampaignPermissionForUser, requireTableDisplayAccess, requireUser, sessionFromRequest, userIdFromRequest,
 } from "./request-access.js";
-import type { EngineEventDispatchOptions } from "./request-durability.js";
+import { archiveImportAssetRestoreSymbol, type EngineEventDispatchOptions, mutationAccessCheck, outsideWriter } from "./request-durability.js";
 import { normalizeAssetFolder, normalizeAssetMimeType, normalizeAssetTags } from "./request-patches.js";
 import { requireExpectedRevision } from "./resource-revision.js";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
@@ -164,9 +166,26 @@ export function registerAssetRoutes(
     const duplicateCandidate = reusableUploadedAsset(store, request.params.campaignId, checksum, body.length, mimeType);
     const quotaPrecheck = duplicateCandidate ? undefined : assetQuotaExceeded(store, request.params.campaignId, body.length);
     if (quotaPrecheck) return reply.code(413).send(quotaPrecheck);
-    const scan = await scanUploadedAsset(body, mimeType, sourceName, { externalTransport: assetScannerTransport });
+    const accessIsCurrent = mutationAccessCheck(request, store);
+    const { transaction, writer } = stageNewAssets(assetStorage);
+    const { campaignId } = request.params;
+    Reflect.set(request, archiveImportAssetRestoreSymbol, transaction);
+    const { scan, video, staged } = await outsideWriter(request, store, async () => {
+      const scan = await scanUploadedAsset(body, mimeType, sourceName, { externalTransport: assetScannerTransport });
+      if (scan.blocked) return { scan };
+      const video = isMapVideoMimeType(mimeType) ? await inspectMapVideo(body, mimeType) : undefined;
+      if (isMapVideoMimeType(mimeType) && !video || shouldSetBackground && !video && !mimeType.startsWith("image/")) return { scan, video };
+      const staged = duplicateCandidate ? undefined : await stageUploadedMapAsset(store, writer, {
+        campaignId, body, mimeType, sourceName, checksum, folder, tags, security: scan.security, video,
+      });
+      return { scan, video, staged };
+    }, { stageObjects: true });
+    const findDuplicate = () => reusableUploadedAsset(store, campaignId, checksum, body.length, mimeType);
+    // Another upload may have committed identical bytes during the scan.
+    if (staged?.asset && findDuplicate()) await outsideWriter(request, store, () => transaction.rollback());
+    if (!accessIsCurrent()) return reply.code(403).send({ error: "forbidden", message: "Your permissions changed during upload." });
+    if (!store.state.campaigns.some((campaign) => campaign.id === campaignId && !campaign.archivedAt)) return conflict(reply, "This campaign is no longer writable.");
     if (scan.blocked) return assetSecurityBlocked(reply, scan);
-    const video = isMapVideoMimeType(mimeType) ? await inspectMapVideo(body, mimeType) : undefined;
     if (isMapVideoMimeType(mimeType) && !video) {
       return badRequest(reply, "Choose a complete MP4 or WebM map with one video track, up to 5 minutes and 4K resolution.");
     }
@@ -177,8 +196,10 @@ export function registerAssetRoutes(
       const revision = checkBackgroundRevision(scene);
       if (revision !== true) return revision;
     }
-    const duplicate = reusableUploadedAsset(store, request.params.campaignId, checksum, body.length, mimeType);
+    const duplicate = findDuplicate();
     if (duplicate) {
+      // No staged files remain. Normal request rollback covers a background change.
+      Reflect.deleteProperty(request, archiveImportAssetRestoreSymbol);
       let mapCalibrationReset = false;
       if (scene) {
         mapCalibrationReset = assignSceneBackgroundAsset(store, scene, duplicate.id);
@@ -189,9 +210,12 @@ export function registerAssetRoutes(
       if (scene) broadcast(createEvent({ campaignId: scene.campaignId, type: "scene.updated", targetId: scene.id, payload: scene }));
       return { asset: duplicate, scene, deduplicated: true as const, renditionWarnings: [] };
     }
-    const persisted = await persistUploadedMapAsset(store, assetStorage, { campaignId: request.params.campaignId, body, mimeType, sourceName, checksum, folder, tags, security: scan.security, video });
-    if (persisted.quotaExceeded) return reply.code(413).send(persisted.quotaExceeded);
-    const { asset, renditionWarnings } = persisted;
+    if (staged?.quotaExceeded) return reply.code(413).send(staged.quotaExceeded);
+    if (!staged?.asset || !transaction.restoredFiles) return conflict(reply, "The matching asset changed during upload. Retry with the original file.");
+    const { asset, renditionWarnings } = staged;
+    const quota = assetQuotaExceeded(store, campaignId, assetStoredBytes(asset));
+    if (quota) return reply.code(413).send(quota);
+    store.state.assets.push(asset);
 
     const mapCalibrationReset = scene ? assignSceneBackgroundAsset(store, scene, asset.id) : false;
     if (scene) scene.updatedAt = nextRevisionTimestamp(scene.updatedAt);
@@ -211,6 +235,7 @@ export function registerAssetRoutes(
     if (typeof userId !== "string") return userId;
     const allowed = requireCampaignPermissionForUser(store, reply, request.headers, userId, asset.campaignId, "scene.update");
     if (allowed !== true) return allowed;
+    checkAssetDestinations(store, [asset.id]);
     const before = assetAuditSummary(asset);
     if (typeof body.name === "string" && body.name.trim()) asset.name = body.name.trim().slice(0, 160);
     if (body.folder !== undefined) asset.folder = normalizeAssetFolder(body.folder);
@@ -293,6 +318,7 @@ export function registerAssetRoutes(
       set.campaignId === asset.campaignId && set.faces.some((face) => face.imageAssetId === asset.id))) {
       return conflict(reply, "A token face uses this image. Remove it from the token before archiving, deleting or expiring it.");
     }
+    checkAssetDestinations(store, [asset.id]);
     const before = assetAuditSummary(asset);
     asset.lifecycle = { status, expiresAt, updatedAt: nowIso(), updatedByUserId: userId, reason: body.reason?.trim().slice(0, 160) };
     asset.updatedAt = nextRevisionTimestamp(asset.updatedAt);
@@ -348,8 +374,11 @@ export function registerAssetRoutes(
         return notFound(reply, "Asset not found");
       }
     }
+    if (assetBeingRestored(store, asset.id)) {
+      return reply.header("Cache-Control", "no-store").header("Retry-After", "1").code(503).send({ error: "asset_restoring" });
+    }
     const cacheControl = tableDisplay || request.query.presentationId ? "private, no-store" : signedAccess ? signedAssetCacheControl(request.query.expiresAt) : "private, max-age=60";
-    const contentDisposition = request.query.disposition === "attachment" ? `attachment; filename="${safeDownloadFileName(asset.name)}"` : undefined;
+    const contentDisposition = request.query.disposition === "attachment" ? downloadDisposition(asset.name) : undefined;
     const requestedRendition = request.query.variant ? asset.renditions?.find((rendition) => rendition.kind === request.query.variant) : undefined;
     let deliveryAsset = requestedRendition ? assetRecordForRendition(asset, requestedRendition) : asset;
     if (request.query.variant && !requestedRendition) reply.header("x-otte-rendition-fallback", "original");
@@ -361,8 +390,12 @@ export function registerAssetRoutes(
       assetReadAudit.record(asset, { status: "missing_bytes", accessMode: signedAccess ? "signed" : "session", reason: "asset_storage_reference_missing" });
       return notFound(reply, "Asset file not found");
     }
+    reserveAssetResponse(store, [asset.id], reply);
     let deliveryStorage = sourceStorageForAsset(deliveryAsset, assetStorage, uploadDir);
     const stream = await deliveryStorage.stream?.(deliveryAsset);
+    // Apply to originals, rendition fallbacks and previously stored assets.
+    reply.header("x-content-type-options", "nosniff");
+    reply.header("content-security-policy", "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'");
     if (contentDisposition) reply.header("content-disposition", contentDisposition);
     if (stream) {
       assetReadAudit.record(asset, { status: "served", accessMode: signedAccess ? "signed" : "session", bytes: deliveryAsset.sizeBytes, cacheControl, variant: requestedRendition?.kind });

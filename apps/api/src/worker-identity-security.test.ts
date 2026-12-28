@@ -766,7 +766,7 @@ describe("scoped worker identity", () => {
       const current = job();
       store.state.jobs.push(current);
       const archive = makeArchive(store.state, "camp_demo");
-      const saved = await saveWorkerExport(store, storage, current.id, 1, archive);
+      const saved = await saveWorkerExport(store, storage, current.id, 1, archive, async (operation) => operation());
       expect(saved).toMatchObject({ format: "ottx" });
       current.status = "succeeded";
       store.save();
@@ -788,6 +788,170 @@ describe("scoped worker identity", () => {
     }
   });
 
+  it.each(["migrate", "cleanup"] as const)("keeps %s ownership per asset while a worker and other tables write", async (kind) => {
+    configureWorker();
+    const store = new MemoryStateStore();
+    const now = new Date(0).toISOString();
+    const map = createTimestamped("asset", {
+      id: "test_painting", campaignId: "camp_demo", name: "Painting", url: "/api/v1/assets/test_painting/blob",
+      mimeType: "image/png", storage: { provider: "local" as const, key: "original" }, sizeBytes: 3,
+      ...(kind === "cleanup" && { lifecycle: { status: "deleted" as const, updatedAt: now } }),
+    });
+    store.state.assets.push(map);
+    function deferred() {
+      let resolve!: () => void;
+      const promise = new Promise<void>((done) => { resolve = done; });
+      return { promise, resolve };
+    }
+    const entered = deferred();
+    const wait = deferred();
+    const assetStorage = new LocalAssetStorage(tmpdir());
+    vi.spyOn(assetStorage, "read").mockResolvedValue(Buffer.from("png"));
+    const put = vi.spyOn(assetStorage, "put").mockImplementation(async () => {
+      entered.resolve(); await wait.promise;
+      return { provider: "local", key: "migrated" };
+    });
+    const remove = vi.spyOn(assetStorage, "delete").mockImplementation(async () => {
+      entered.resolve(); await wait.promise; return true;
+    });
+    const app = await buildApp({ store, assetStorage });
+    const url = "/api/v1/admin/assets/" + kind;
+    const gm = (key: string) => ({ "x-user-id": "usr_demo_gm", "idempotency-key": key });
+    const options = { assetIds: [map.id], ...(kind === "migrate" && { overwrite: true }) };
+    try {
+      const preview = await app.inject({ method: "POST", url, headers: gm("preview-plan"), payload: { ...options, dryRun: true } });
+      expect(preview.statusCode, preview.body).toBe(200);
+      const payload = { ...options, dryRun: false, expectedTargetSetHash: preview.json().targetSetHash };
+      const item = job({ type: kind === "migrate" ? "asset.storage.migrate" : "asset.storage.cleanup", payload });
+      store.state.jobs.push(item);
+      store.save();
+      store.flush();
+      const headers = workerHeaders("worker-secret", "worker-a", item.id);
+      const task = app.inject({ method: "POST", url, headers, payload }).then((response) => response);
+      await Promise.race([entered.promise, task.then((response) => { throw new Error(response.body.slice(0, 250)); })]);
+      expect(store.state.assets[0]?.storage?.key).toBe("original");
+      const beat = await app.inject({ method: "POST", url: "/api/v1/admin/jobs/" + item.id + "/heartbeat",
+        headers: { ...headers, "idempotency-key": "heartbeat-during-storage" },
+        payload: { workerId: "worker-a", leaseRevision: 1, leaseSeconds: 30 } });
+      expect(beat.statusCode, beat.body).toBe(200);
+      const edit = await app.inject({ method: "PATCH", url: "/api/v1/assets/" + map.id + "/lifecycle",
+        headers: gm("restore-while-busy"), payload: { status: "active", expectedUpdatedAt: map.updatedAt } });
+      expect(edit.statusCode, edit.body).toBe(409);
+      const scene = store.state.scenes[0]!;
+      const write = await app.inject({ method: "PATCH", url: "/api/v1/scenes/" + scene.id, headers: gm("while-busy"),
+        payload: { name: "Other edit", expectedUpdatedAt: scene.updatedAt } });
+      expect(write.statusCode, write.body.slice(0, 100)).toBe(200);
+      wait.resolve();
+      const result = await task;
+      expect(result.statusCode, result.body).toBe(200);
+      store.restoreDurableState();
+      expect(store.state.scenes[0]?.name).toBe("Other edit");
+      if (kind === "migrate") expect(store.state.assets[0]?.storage?.key).toBe("migrated");
+      else expect(store.state.assets[0]?.lifecycle?.storageDeletedAt).toBeTruthy();
+      expect(kind === "migrate" ? put : remove).toHaveBeenCalledTimes(1);
+    } finally { wait.resolve(); await app.close(); }
+  });
+
+  it.each(["worker", "admin"] as const)("stops a migration if %s authorization lapses during verification", async (caller) => {
+    configureWorker();
+    const store = new MemoryStateStore();
+    const map = createTimestamped("asset", {
+      id: "test_map", campaignId: "camp_demo", name: "Painting", url: "/api/v1/assets/test_map/blob",
+      mimeType: "image/png", storage: { provider: "local" as const, key: "original" }, sizeBytes: 3,
+    });
+    store.state.assets.push(map);
+    const assetStorage = new LocalAssetStorage(tmpdir());
+    const read = vi.spyOn(assetStorage, "read").mockResolvedValue(Buffer.from("png"));
+    const put = vi.spyOn(assetStorage, "put").mockResolvedValue({ provider: "local", key: "unpublished" });
+    const app = await buildApp({ store, assetStorage });
+    const url = "/api/v1/admin/assets/migrate";
+    const gm = { "x-user-id": "usr_demo_gm", "idempotency-key": "preview-migration" };
+    try {
+      const preview = await app.inject({ method: "POST", url, headers: gm, payload: { overwrite: true, dryRun: true } });
+      const payload = { overwrite: true, dryRun: false, expectedTargetSetHash: preview.json().targetSetHash };
+      const item = job({ type: "asset.storage.migrate", payload });
+      store.state.jobs.push(item);
+      store.save();
+      store.flush();
+      read.mockImplementationOnce(async () => {
+        if (caller === "worker") item.leaseExpiresAt = new Date(0).toISOString();
+        else process.env.OTTE_ADMIN_USER_IDS = "someone_else";
+        return Buffer.from("png");
+      });
+      const headers = caller === "worker" ? workerHeaders("worker-secret", "worker-a", item.id) : { ...gm, "idempotency-key": "migration" };
+      const result = await app.inject({ method: "POST", url, headers, payload });
+      expect(result.statusCode, result.body).toBe(403);
+      expect(put).not.toHaveBeenCalled();
+      expect(store.state.assets[0]?.storage?.key).toBe("original");
+    } finally { await app.close(); }
+  });
+
+  it("rolls back a failed export reference commit and removes the unowned file", async () => {
+    configureWorker();
+    const store = new MemoryStateStore();
+    store.state.jobs.push(job());
+    store.save();
+    store.flush();
+    const assetStorage = new LocalAssetStorage(tmpdir());
+    vi.spyOn(assetStorage, "put").mockResolvedValue({ provider: "local", key: "test-receipt" });
+    const remove = vi.spyOn(assetStorage, "delete").mockResolvedValue(true);
+    const app = await buildApp({ store, assetStorage });
+    try {
+      const flush = store.flush.bind(store);
+      vi.spyOn(store, "flush").mockImplementation(() => {
+        if (store.state.jobs[0]?.exportArtifacts?.length) throw new Error("cannot persist export");
+        flush();
+      });
+      const response = await app.inject({
+        method: "GET", url: "/api/v1/campaigns/camp_demo/export",
+        headers: { ...workerHeaders("worker-secret", "worker-a", "job-a"), "x-otte-export-delivery": "artifact" },
+      });
+      expect(response.statusCode).toBeGreaterThanOrEqual(500);
+      expect(store.state.jobs[0]?.exportArtifacts).toBeUndefined();
+      expect(remove).toHaveBeenCalledTimes(1);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("allows writes while cleanup waits on storage and updates the latest jobs after rollback", async () => {
+    configureWorker();
+    const store = new MemoryStateStore();
+    store.state.jobs.push(job({ status: "succeeded", exportArtifacts: [{
+      leaseRevision: 1, expiresAt: new Date(0).toISOString(),
+      asset: createTimestamped("export", {
+        campaignId: "camp_demo", name: "expired", sizeBytes: 1, url: "",
+        mimeType: "application/json", storage: { provider: "local" as const, key: "test-expired" },
+      }),
+    }] }));
+    store.save();
+    store.flush();
+    const assetStorage = new LocalAssetStorage(tmpdir());
+    let release!: () => void;
+    const stalled = new Promise<void>((resolve) => { release = resolve; });
+    const remove = vi.spyOn(assetStorage, "delete").mockImplementation(async () => { await stalled; return true; });
+    const app = await buildApp({ store, assetStorage });
+    const poll = (id: string) => app.inject({
+      method: "POST", url: "/api/v1/admin/jobs/lease",
+      headers: { ...workerHeaders(), "idempotency-key": id },
+      payload: { workerId: "worker-a", leaseSeconds: 30, leaseRequestId: id },
+    });
+    try {
+      expect((await poll("first")).statusCode).toBe(204);
+      await vi.waitFor(() => expect(remove).toHaveBeenCalledTimes(1));
+      expect((await poll("second")).statusCode).toBe(204);
+      store.restoreDurableState();
+      expect(store.state.jobs[0]?.exportArtifacts).toHaveLength(1);
+      release();
+      await vi.waitFor(() => expect(store.state.jobs[0]?.exportArtifacts).toBeUndefined());
+      store.restoreDurableState();
+      expect(store.state.jobs[0]?.exportArtifacts).toBeUndefined();
+    } finally {
+      release();
+      await app.close();
+    }
+  });
+
   it("continues expired export cleanup after eight failed deletes, then retries them", async () => {
     const storage = new LocalAssetStorage(tmpdir());
     const remove = vi.spyOn(storage, "delete").mockImplementation(async asset => {
@@ -803,7 +967,12 @@ describe("scoped worker identity", () => {
         }),
       }],
     }));
-    const cleanup = workerExportCleanup(storage);
+    const select = workerExportCleanup(storage);
+    const cleanup = async (current: WorkerJobRecord[], now: number) => {
+      let changed = false;
+      await select(current, now)?.(async (remove) => { changed = remove(current); });
+      return changed;
+    };
     expect(await cleanup(jobs, 1)).toBe(false);
     expect(await cleanup(jobs, 2)).toBe(false);
     expect(remove).toHaveBeenCalledTimes(8);
@@ -866,7 +1035,7 @@ describe("scoped worker identity", () => {
         headers: { ...workerHeaders(), "idempotency-key": "cleanup-export" },
         payload: { workerId: "worker-a", leaseSeconds: 30, leaseRequestId: "cleanup-export" },
       });
-      expect(completed.exportArtifacts).toBeUndefined();
+      await vi.waitFor(() => expect(completed.exportArtifacts).toBeUndefined());
     } finally {
       await app.close();
       rmSync(uploadDir, { recursive: true, force: true });

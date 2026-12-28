@@ -3,7 +3,7 @@ import {
   mapVideoLimits, nowIso, type Scene, type SceneAnnotation, type SceneEditableState, type SceneEditSnapshot, type Token,
 } from "@open-tabletop/core";
 import type { FastifyReply, FastifyRequest } from "fastify";
-import { archiveActivationIssue, archiveLevelIssue } from "./archive-validation.js";
+import { archiveActivationIssue, archiveCombatIssue, archiveLevelIssue } from "./archive-validation.js";
 import { isAssetDeliverable } from "./asset-operations.js";
 import { canReadAssetRecord, validTokenArt } from "./asset-records.js";
 import { isTokenOwnedByUser } from "./board-seat.js";
@@ -18,6 +18,7 @@ import { nextRevisionTimestamp } from "./revision-timestamp.js";
 import { badRequest, forbidden } from "./route-errors.js";
 import { isRecord, normalizeNonEmptyString, opaqueHeaderText } from "./route-input.js";
 import { annotationWithTargets, canEditAnnotationGroup } from "./scene-annotations.js";
+import { sharedSnapshot } from "./scene-history-storage.js";
 import { changedFogHash } from "./scene-fog-undo.js";
 import { containsForegroundData, projectForegroundTiles } from "./scene-foreground.js";
 import { seatFloors } from "./scene-levels.js";
@@ -25,7 +26,7 @@ import { projectMapPins } from "./scene-map-pins.js";
 import { resetChangedSurface } from "./scene-memory.js";
 import { archiveHasSceneMix, canManageSceneMix, mixSourceError, reviewSceneMixImport } from "./scene-mix.js";
 import { canManageForeground, isTokenVisibleToUser, type TokenVisibilityCache, visibleTokensForUser } from "./scene-sight.js";
-import { exceedsSceneVisionBudget, SceneVisionBudgetError } from "./scene-vision-budget.js";
+import { assertSceneVisionBudgetForChanges, exceedsSceneVisionBudget, SceneVisionBudgetError } from "./scene-vision-budget.js";
 import { projectSecretDoors } from "./secret-doors.js";
 import type { StateStore } from "./store.js";
 import { canExportTableRules } from "./table-rules-preview.js";
@@ -71,7 +72,7 @@ function cloneSceneEditableState(scene: Scene): SceneEditableState {
 
 /** Snapshots the scene's editable state before a mutation so a GM can undo the last N scene edits. */
 export function captureSceneEditSnapshot(scene: Scene, userId: string | undefined, kind: string, nextFog?: FogPresetRegion[]): void {
-  const snapshot: SceneEditSnapshot = { id: createId("sedit"), at: nowIso(), kind, state: cloneSceneEditableState(scene), ...(userId ? { byUserId: userId } : {}) };
+  const snapshot: SceneEditSnapshot = { id: createId("sedit"), at: nowIso(), kind, state: sharedSnapshot(cloneSceneEditableState(scene), scene.sceneEditHistory?.at(-1)?.state), ...(userId ? { byUserId: userId } : {}) };
   const hash = changedFogHash(scene.fog, nextFog);
   if (hash) snapshot.fogAfterHash = hash;
   scene.sceneEditHistory = [...(scene.sceneEditHistory ?? []), snapshot].slice(-SCENE_EDIT_HISTORY_LIMIT);
@@ -132,11 +133,13 @@ export function reviewArchiveScenes(store: StateStore, reply: FastifyReply, user
   const levelIssue = archiveLevelIssue(archive.data, { state: store.state, canManage: (id) => canManageLevels(store, userId, id) });
   if (levelIssue === "forbidden") return forbidden(reply, "Ask a GM to restore linked floors.");
   if (levelIssue) return badRequest(reply, levelIssue + ". Restore the connected floors and travellers together or import a separate copy.");
-  const activationIssue = archiveActivationIssue(archive.data.scenes, store.state.scenes);
+  const activationIssue = archiveActivationIssue(archive.data.scenes, store.state.scenes) ??
+    archiveCombatIssue(archive.data.combats, store.state.combats);
   if (activationIssue) return badRequest(reply, activationIssue);
   const mixIssue = reviewSceneMixImport(store, userId, archive);
   if (mixIssue === "forbidden") return forbidden(reply, "Ask a GM to restore prepared scene mixes.");
   if (mixIssue) return badRequest(reply, mixSourceError);
+  assertSceneVisionBudgetForChanges(store.state, archive.data.scenes, archive.data.tokens);
   return true;
 }
 
@@ -332,6 +335,30 @@ export function sceneReplayAllowed(store: StateStore, request: FastifyRequest, u
     }
   }
   return true;
+}
+
+/** Keep the actual ranks across gaps. Older archives can also have duplicate
+ * ranks. Split just the tied block, preserving the order of all other rows. */
+export function adjacentSceneMove(ordered: Scene[], first: number): Array<{ scene: Scene; sortOrder: number }> {
+  const low = ordered[first]!;
+  const high = ordered[first + 1]!;
+  const swapped = ordered.slice();
+  swapped[first] = high;
+  swapped[first + 1] = low;
+  let start = first, end = first + 2;
+  while (start && ordered[start - 1]!.sortOrder === low.sortOrder) start--;
+  while (end < ordered.length && ordered[end]!.sortOrder === high.sortOrder) end++;
+  if (start === first && end === first + 2 && low.sortOrder !== high.sortOrder) {
+    return [{ scene: high, sortOrder: low.sortOrder }, { scene: low, sortOrder: high.sortOrder }];
+  }
+  const next = ordered[end]?.sortOrder ?? high.sortOrder + end - start;
+  const step = (next - low.sortOrder) / (end - start);
+  const plan = swapped.slice(start, end).map((scene, i) => ({ scene, sortOrder: low.sortOrder + step * i }));
+  // Adjacent floating point values may leave no representable rank in between.
+  if (plan.some(({ sortOrder }, i) => !Number.isFinite(sortOrder) || sortOrder >= next || (i > 0 && sortOrder <= plan[i - 1]!.sortOrder))) {
+    return swapped.map((scene, i) => ({ scene, sortOrder: i + 1 }));
+  }
+  return plan;
 }
 
 export function compareScenesForDisplay(left: Scene, right: Scene): number {

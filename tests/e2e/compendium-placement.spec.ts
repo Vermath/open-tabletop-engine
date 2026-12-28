@@ -1,5 +1,5 @@
 import { routeOnce } from "./route-once.js";
-import { expectEmberTable } from "./table-seats.js";
+import { expectEmberTable, prepareTableSeat } from "./table-seats.js";
 import { expect, test } from "@playwright/test";
 import type { CompendiumMonsterPlacement } from "../../packages/core/src/types.js";
 import { selectInspectorPanel } from "./inspector-navigation.js";
@@ -7,8 +7,8 @@ import { selectInspectorPanel } from "./inspector-navigation.js";
 test("place a compendium monster by keyboard and drag, retry a lost response, and undo just that drop", async ({ page }) => {
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 1600, height: 1000 });
+  await prepareTableSeat(page, "gm");
   await page.goto("/");
-  await page.getByRole("button", { name: "Explore demo" }).click();
   await expectEmberTable(page);
   const inspector = page.getByRole("button", { name: "Show inspector", exact: true });
   if (await inspector.isVisible()) await inspector.click();
@@ -68,7 +68,12 @@ test("place a compendium monster by keyboard and drag, retry a lost response, an
   const tokenIds = (await sceneTokens.json() as Array<{ id: string }>).map((token) => token.id);
   expect(tokenIds).toContain(first.sceneToken.id);
   expect(tokenIds).not.toContain(second.sceneToken.id);
+  // The HTTP response can arrive before the client has applied the undo.
+  // A second shortcut while that placement is still busy is intentionally ignored.
+  await expect(board.locator(`[data-token-id="${second.sceneToken.id}"]`)).toHaveCount(0);
+  await expect(board.locator(`[data-token-id="${first.sceneToken.id}"]`)).toHaveCount(1);
   const removeFirst = page.waitForResponse((r) => r.url().endsWith(first.placementId + "/history") && r.request().method() === "POST");
   await page.keyboard.press("Control+z");
   expect((await removeFirst).ok()).toBe(true);
+  await expect(board.locator(`[data-token-id="${first.sceneToken.id}"]`)).toHaveCount(0);
 });

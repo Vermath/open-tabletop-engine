@@ -67,7 +67,7 @@ import {
 } from "./session-recap.js";
 import type { StateStore } from "./store.js";
 import { workerAuthorizationRequested } from "./worker-identity.js";
-import { appendWorkerAuditLog, authorizeWorkerDispatchRoute, type WorkerJobExecution } from "./worker-route-access.js";
+import { appendWorkerAuditLog, authorizePhasedWorkerDispatch, type WorkerJobExecution } from "./worker-route-access.js";
 
 export interface AiRouteDependencies {
   store: StateStore;
@@ -749,7 +749,7 @@ export function registerAiRoutes(
     if (body.dryRun !== undefined && typeof body.dryRun !== "boolean") return badRequest(reply, "dryRun must be a boolean");
     try {
       return await retryCampaignAiToolCall(store, aiToolRuntime, {
-        userId, thread, toolCallId: toolCall.id, dryRun: body.dryRun === true, automatic: body.approvalMode === "auto",
+        request, signal: aiProviderAbortSignal(request, reply), userId, thread, toolCallId: toolCall.id, dryRun: body.dryRun === true, automatic: body.approvalMode === "auto",
         disconnected: () => request.raw.aborted || reply.raw.destroyed, approveMemory,
       });
     } catch (error) {
@@ -782,7 +782,7 @@ export function registerAiRoutes(
     let workerExecution: WorkerJobExecution | undefined;
     let userId: string;
     if (workerAuthorizationRequested(request.headers)) {
-      const authorization = authorizeWorkerDispatchRoute(store, reply, request.headers, { method: "POST", path: request.url, body: request.body ?? {} });
+      const authorization = await authorizePhasedWorkerDispatch(store, durableMutations, request, reply, { method: "POST", path: request.url, body: request.body ?? {} });
       if (!authorization.ok) return authorization.response;
       workerExecution = authorization.execution;
       const creatorUserId = workerExecutionUserId(store, reply, workerExecution);
@@ -1037,7 +1037,7 @@ export function registerAiRoutes(
     let workerExecution: WorkerJobExecution | undefined;
     let userId: string;
     if (workerAuthorizationRequested(request.headers)) {
-      const authorization = authorizeWorkerDispatchRoute(store, reply, request.headers, { method: "POST", path: request.url, body: request.body ?? {} });
+      const authorization = await authorizePhasedWorkerDispatch(store, durableMutations, request, reply, { method: "POST", path: request.url, body: request.body ?? {} });
       if (!authorization.ok) return authorization.response;
       workerExecution = authorization.execution;
       const creatorUserId = workerExecutionUserId(store, reply, workerExecution);

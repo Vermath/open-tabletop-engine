@@ -609,6 +609,19 @@ export const aiSchemas = {
       expectedUpdatedAt: dateTimeSchema,
     },
   },
+  AiStudioCompletionReceipt: {
+    type: "object",
+    required: ["receiptKind", "status"],
+    description: "For a replay whose full response exceeds the storage limit or contains credentials. Refresh the campaign to load the saved results.",
+    additionalProperties: false,
+    properties: {
+      receiptKind: { type: "string", enum: ["studio_summary"] }, status: { type: "string", enum: ["completed"] },
+      proposalId: idSchema, proposalStatus: stringSchema, assetId: idSchema, sceneId: idSchema, tokenId: idSchema,
+      proposal: looseObjectSchema, thread: looseObjectSchema, memory: looseObjectSchema,
+      memories: arrayOf(looseObjectSchema), encounter: looseObjectSchema, scene: looseObjectSchema,
+      design: looseObjectSchema, plan: looseObjectSchema,
+    },
+  },
   AiMemoryExtractResponse: {
     type: "object",
     additionalProperties: true,

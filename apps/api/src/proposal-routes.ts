@@ -10,7 +10,7 @@ import { assertDeclarativeSystemStateCandidate } from "./declarative-system-stat
 import { pluginProposalProblem } from "./plugin-installation-guards.js";
 import type { PluginRuntimeRegistry } from "./plugin-runtime.js";
 import {
-  broadcastProposalEntityChanges, linkAppliedRecapToSessionState, missingProposalChangePermission, prepareProposalChanges,
+  broadcastProposalEntityChanges, checkProposalAssets, linkAppliedRecapToSessionState, missingProposalChangePermission, prepareProposalChanges,
   type ProposalCreateBody, unlinkRecapFromSession, unlinkRecapFromSessionState, visibleProposalsForUser,
 } from "./proposal-changes.js";
 import { currentUserId, permissionsForUser, requireCampaignPermission, requireUser } from "./request-access.js";
@@ -48,7 +48,7 @@ export function registerProposalRoutes(
     if (typeof userId !== "string") return userId;
     const preparedChanges = prepareProposalChanges(store, request.params.campaignId, userId, request.body.changesJson ?? []);
     if ("error" in preparedChanges) return badRequest(reply, preparedChanges.message);
-    const missingPermission = missingProposalChangePermission(preparedChanges.changes, permissionsForUser(store, userId, request.params.campaignId));
+    const missingPermission = missingProposalChangePermission(preparedChanges.changes, permissionsForUser(store, userId, request.params.campaignId), store.state, request.params.campaignId);
     if (missingPermission) return forbidden(reply, `Missing permission: ${missingPermission}`);
     const proposal: Proposal = createTimestamped("prop", { campaignId: request.params.campaignId, createdByUserId: userId, createdByType: "user" as const, title: request.body.title ?? "Untitled Proposal", summary: request.body.summary ?? "", status: "pending" as const, changesJson: preparedChanges.changes, diffJson: request.body.diffJson ?? {}, approvalRequired: true });
     proposal.history = [proposalHistoryEntry({ action: "created", status: "pending", at: proposal.createdAt, actorUserId: userId, actorType: proposal.createdByType, auditAction: "proposal.created" })];
@@ -117,14 +117,11 @@ export function registerProposalRoutes(
       if (blocked) return conflict(reply, blocked);
       const preparedChanges = prepareProposalChanges(store, proposal.campaignId, proposal.createdByUserId ?? userId, proposal.changesJson, { currentProposalId: proposal.id });
       if ("error" in preparedChanges) throw new Error(preparedChanges.message);
-      const missingPermission = missingProposalChangePermission(preparedChanges.changes, permissionsForUser(store, userId, proposal.campaignId));
+      const missingPermission = missingProposalChangePermission(preparedChanges.changes, permissionsForUser(store, userId, proposal.campaignId), store.state, proposal.campaignId);
       if (missingPermission) return forbidden(reply, `Missing permission: ${missingPermission}`);
       appliedChanges = structuredClone(preparedChanges.changes);
-      const applyState = structuredClone(store.state);
-      const applyStateProposal = applyState.proposals.find((item) => item.id === proposal.id);
-      if (!applyStateProposal) throw new Error("Proposal could not be prepared for apply");
-      applyStateProposal.changesJson = structuredClone(preparedChanges.changes);
-      const nextState = applyProposal(applyState, applyStateProposal, userId);
+      const applyStateProposal = { ...proposal, changesJson: appliedChanges };
+      const nextState = applyProposal(beforeState, applyStateProposal, userId);
       const nextProposal = nextState.proposals.find((item) => item.id === proposal.id);
       if (!nextProposal) throw new Error("Applied proposal record was not prepared");
       linkAppliedRecapToSessionState(nextState, nextProposal, userId);
@@ -154,15 +151,14 @@ export function registerProposalRoutes(
     const blocked = pluginProposalProblem(store, pluginRegistry, proposal, true);
     if (blocked) return conflict(reply, blocked);
     const inverseChanges = structuredClone(proposal.inverseChangesJson ?? []);
-    const missingPermission = missingProposalChangePermission(inverseChanges, permissionsForUser(store, userId, proposal.campaignId));
+    const missingPermission = missingProposalChangePermission(inverseChanges, permissionsForUser(store, userId, proposal.campaignId), store.state, proposal.campaignId);
     if (missingPermission) return forbidden(reply, `Missing permission: ${missingPermission}`);
     const beforeState = store.state;
     try {
-      const revertState = structuredClone(store.state);
-      const revertStateProposal = revertState.proposals.find((item) => item.id === proposal.id);
-      if (!revertStateProposal) throw new Error("Proposal could not be prepared for revert");
-      unlinkRecapFromSessionState(revertState, revertStateProposal, userId);
-      const nextState = revertProposal(revertState, revertStateProposal, userId);
+      checkProposalAssets(store, inverseChanges);
+      const revertState = { ...beforeState };
+      unlinkRecapFromSessionState(revertState, proposal, userId);
+      const nextState = revertProposal(revertState, proposal, userId);
       assertDeclarativeSystemStateCandidate(store.state, nextState);
       store.replace(nextState);
     } catch (error) {

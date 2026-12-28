@@ -22,6 +22,7 @@ export type RealtimeHubLifecycleEvent = "connected" | "disconnected" | "revoked"
 
 export class RealtimeHub {
   private readonly clients = new Set<RealtimeClient>();
+  private readonly skipped = new WeakMap<RealtimeClient, { from: number; through: number }>();
 
   constructor(private readonly observeLifecycle?: (event: RealtimeHubLifecycleEvent) => void) {}
 
@@ -33,6 +34,7 @@ export class RealtimeHub {
 
   private drop(client: RealtimeClient, event: Exclude<RealtimeHubLifecycleEvent, "connected">): boolean {
     if (!this.clients.delete(client)) return false;
+    this.skipped.delete(client);
     this.observeLifecycle?.(event);
     client.onRemoved?.();
     return true;
@@ -101,7 +103,20 @@ export class RealtimeHub {
     let original: string | undefined;
     for (const client of this.clients) {
       if (client.campaignId === event.campaignId) {
-        const filtered = filter ? filter(event, client) : event;
+        let filtered = filter ? filter(event, client) : event;
+        const sequence = event.sequence;
+        if (sequence !== undefined && Number.isSafeInteger(sequence) && sequence > 0) {
+          const range = this.skipped.get(client);
+          const contiguous = range && range.through + 1 === sequence;
+          if (!filtered) {
+            // Do not notify a seat when something private happened. Only
+            // account for cursors the filter actually withheld on this socket.
+            this.skipped.set(client, { from: contiguous ? range.from : sequence, through: sequence });
+            continue;
+          }
+          this.skipped.delete(client);
+          if (contiguous && filtered.sequence === sequence) filtered = { ...filtered, filteredFrom: range.from };
+        }
         if (!filtered) continue;
         // Authorize every seat before sharing bytes, and never share a projection.
         const serialized = filtered === event ? (original ??= JSON.stringify(event)) : JSON.stringify(filtered);

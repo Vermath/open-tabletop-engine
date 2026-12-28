@@ -95,6 +95,7 @@ test("a blocked AI provider does not block combat and reconnect restores both du
   const secondContext = await browser.newContext();
   const aiPage = await firstContext.newPage();
   const tablePage = await secondContext.newPage();
+  let createdCombat: CombatSummary | undefined;
   let aiResponsePromise: Promise<BrowserApiResult<AiThreadResponse>> | undefined;
 
   try {
@@ -146,6 +147,7 @@ test("a blocked AI provider does not block combat and reconnect restores both du
       },
     );
     expect(combatMutation.status, JSON.stringify(combatMutation.body)).toBe(200);
+    createdCombat = combatMutation.body;
     expect(combatMutation.body).toMatchObject({ campaignId, active: true, manualTurnOrder: true });
 
     const providerState = await Promise.race([
@@ -204,7 +206,19 @@ test("a blocked AI provider does not block combat and reconnect restores both du
   } finally {
     await request.post(`${apiControlBaseUrl}/ai/release`).catch(() => undefined);
     await aiResponsePromise?.catch(() => undefined);
-    await firstContext.close().catch(() => undefined);
-    await secondContext.close().catch(() => undefined);
+    try {
+      // These sessions share the seeded table with other journeys. End only
+      // the fight we created, after verifying it survived the restart.
+      if (createdCombat) {
+        const ended = await browserApi<CombatSummary>(tablePage, "PATCH", `/api/v1/combats/${createdCombat.id}`, {
+          active: false,
+          expectedUpdatedAt: createdCombat.updatedAt,
+        });
+        expect(ended.status, JSON.stringify(ended.body)).toBe(200);
+        expect(ended.body.active).toBe(false);
+      }
+    } finally {
+      await Promise.all([firstContext.close(), secondContext.close()]);
+    }
   }
 });

@@ -21,6 +21,7 @@ interface SceneCreationOptions {
   orderedScenes: Scene[];
   snapshotRef: SnapshotUpdates["snapshotRef"];
   sceneEditDirty: boolean;
+  canActivate: boolean;
   requests: Pick<WorkspaceRequests, "currentWorkspaceRequestIdentity" | "workspaceIdentityIsCurrent" | "runSharedMutation">;
   refresh: RefreshWorkspace;
   blankCanvasDemoOpen: boolean;
@@ -32,7 +33,7 @@ interface SceneCreationOptions {
 /** Prep reuses settings edited in this tab. A recovered draft stays in the drawer until reviewed. */
 export function useSceneCreation(options: SceneCreationOptions) {
   const {
-    selectedCampaignId, sceneId, orderedScenes, snapshotRef, sceneEditDirty, requests, refresh,
+    selectedCampaignId, sceneId, orderedScenes, snapshotRef, sceneEditDirty, canActivate, requests, refresh,
     blankCanvasDemoOpen, createDemoScene, onCreated, setStatus
   } = options;
   const { currentWorkspaceRequestIdentity, workspaceIdentityIsCurrent, runSharedMutation } = requests;
@@ -57,6 +58,10 @@ export function useSceneCreation(options: SceneCreationOptions) {
   async function createScene(options: { insertBeforeScene?: Scene; active?: boolean; source?: "form" | "prep" } = {}) {
     if (sceneEditDirty) {
       setStatus("Save or discard scene changes before creating another scene");
+      return;
+    }
+    if (!canActivate && !orderedScenes.length) {
+      setStatus("Creating the first player scene requires permission to activate scenes");
       return;
     }
     const request = currentWorkspaceRequestIdentity();
@@ -88,7 +93,7 @@ export function useSceneCreation(options: SceneCreationOptions) {
       visibilityMode: input.visibilityMode,
       ...(input.gridType !== "gridless" ? { gridSize } : {}),
       backgroundAssetId: backgroundAsset?.id,
-      active: (options.source === "form" ? newSceneActive : options.active === true) || orderedScenes.length === 0,
+      active: canActivate && ((options.source === "form" ? newSceneActive : options.active === true) || orderedScenes.length === 0),
       sortOrder,
       expectedUpdatedAt: targetCampaign.updatedAt
     };
@@ -157,10 +162,10 @@ export function useSceneCreation(options: SceneCreationOptions) {
             height={newSceneHeight}
             onSelect={applyNewSceneSizePreset}
           />
-          <label className="inline-check">
+          {canActivate && <label className="inline-check">
             <input type="checkbox" checked={newSceneActive} disabled={pending} onChange={(event) => setNewSceneActive(event.target.checked)} />
             <span>Activate for players</span>
-          </label>
+          </label>}
           <button className="ghost-button wide" type="submit" disabled={pending || missing}>
             <Plus size={16} /> Add Scene
           </button>

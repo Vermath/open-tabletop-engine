@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAiModelChoices } from "./ai-providers.js";
 import { buildApp, type ImageAssetGenerator } from "./app.js";
 import { type AssetStorage, assetStorageKey } from "./asset-storage.js";
+import { receiptBody } from "./receipt-body.js";
 import { MemoryStateStore } from "./store.js";
 
 const modelKeys = ["OTTE_AGENT_MODEL", "OTTE_CODEX_MODEL", "OTTE_CODEX_SOUND_MCP_SERVER"] as const;
@@ -46,7 +47,7 @@ function table(output = "", painted: Promise<void> = Promise.resolve(), thinking
     method, url: `/api/v1/${path}`, headers: { "x-user-id": user, "idempotency-key": idempotencyKey ?? `studio-${++key}` },
     ...(method === "GET" ? {} : path.startsWith("assets/") ? { payload: body } : { payload: { expectedUpdatedAt: (store.state.proposals.find((item) => path.includes(item.id)) ?? campaign()).updatedAt, ...body } }),
   });
-  return { store, requests, files, campaign, send, close: async () => (await app).close() };
+  return { app, store, requests, files, campaign, send, close: async () => (await app).close() };
 }
 
 const design = (change: object = {}) => JSON.stringify({
@@ -63,6 +64,51 @@ function drafted(result: DesignResult) {
 
 const audioPath = "campaigns/camp_demo/ai/generate-audio-asset";
 const chime = JSON.stringify({ layers: [{ source: "metal", frequency: 740, decay: 7 }, { source: "impact", duration: .07 }] });
+
+describe("compact Studio completion receipts", () => {
+  it.each(["memory/extract", "encounter-design", "session-recap", "generate-audio-asset"])("confirms %s without caching oversized provider output or credentials", async action => {
+    const sensitive = "https://example.invalid/demo?signature=not-a-real-secret";
+    const output = action === "encounter-design" ? design({ extra: "x".repeat(530_000) }) :
+      action === "generate-audio-asset" ? chime : "Notes " + sensitive;
+    const { app, requests, campaign, store, close } = table(output);
+    const payload = {
+      expectedUpdatedAt: campaign().updatedAt, approvalMode: "manual",
+      ...(action === "memory/extract" ? { sourceText: "The bridge fell" } : action === "session-recap" ?
+        { manualNotes: "We crossed the bridge." } : action === "generate-audio-asset" ?
+        { name: sensitive, prompt: "A small chime", durationSeconds: 1 } : { prompt: "A bridge" }),
+    };
+    const key = "compact-" + action.replace("/", "-");
+    const post = async (headers: Record<string, string>) => (await app).inject({
+      method: "POST", url: "/api/v1/campaigns/camp_demo/ai/" + action,
+      headers: { "x-user-id": "usr_demo_gm", "idempotency-key": key, ...headers }, payload,
+    });
+    try {
+      const started = await post({ prefer: "respond-async" });
+      expect([200, 202], started.body.slice(0, 200)).toContain(started.statusCode);
+      const receipt = () => store.state.idempotencyRecords.find(row => row.key === key);
+      await vi.waitFor(() => expect(receipt()?.statusCode).toBe(200), { timeout: 4000 });
+      const saved = receiptBody(receipt()!);
+      expect(saved.length).toBeLessThan(80_000);
+      expect(saved).not.toContain("not-a-real-secret");
+      store.restoreDurableState();
+      const replay = await post({ "x-otte-replay-only": "1" });
+      expect(replay.statusCode).toBe(200);
+      expect(replay.headers["idempotency-replayed"]).toBe("true");
+      expect(replay.json()).toMatchObject({ receiptKind: "studio_summary", status: "completed" });
+      if (action === "encounter-design") {
+        expect(replay.json().design).toMatchObject({ mapPrompt: "A stone bridge over a chasm", objectives: ["Cross"] });
+        expect(replay.json().design.monsters.length).toBeGreaterThan(0);
+        expect(replay.json().scene.id).toBeTruthy();
+      }
+      if (action === "generate-audio-asset") expect(replay.json()).toMatchObject({ proposalStatus: "pending", assetId: expect.any(String) });
+      else if (action === "memory/extract") expect(replay.json().memory.id).toBeTruthy();
+      else expect(replay.json().proposal).toMatchObject({ id: expect.any(String), status: "pending" });
+      expect((await post({})).json()).toEqual(replay.json());
+      expect((await post({ "x-otte-replay-only": "1", "x-user-id": "usr_demo_player" })).statusCode).toBe(403);
+      expect(requests).toHaveLength(1);
+    } finally { await close(); }
+  });
+});
 
 describe("AI Studio sound", () => {
   it("uses the campaign model without sharing private context, auto-applies once and never plays a track", async () => {

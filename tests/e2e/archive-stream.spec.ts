@@ -1,5 +1,5 @@
 import { routeOnce } from "./route-once.js";
-import { expectEmberTable } from "./table-seats.js";
+import { expectEmberTable, prepareTableSeat } from "./table-seats.js";
 import { Buffer } from "node:buffer";
 import { createHash, randomUUID } from "node:crypto";
 import type { Route } from "@playwright/test";
@@ -85,8 +85,8 @@ test("GM streams an above-fixture archive, cancels import, retries, and restores
     }));
   });
 
+  await prepareTableSeat(page, "gm");
   await page.goto("/");
-  await page.getByRole("button", { name: "Explore demo" }).click();
   await expectEmberTable(page);
 
   const originalScene = await apiJson<Entry>(

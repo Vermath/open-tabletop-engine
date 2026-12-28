@@ -1,6 +1,6 @@
 import {
   arrayOf, idempotencyKeyParameter, idSchema, jsonRequestBody, jsonResponse, type OpenApiOperation, optionalJsonRequestBody,
-  requiredOperatorIdempotencyKeyParameter, requiredScimIdempotencyKeyParameter, requiredScimIfMatchParameter, schemaRef,
+  requiredOperatorIdempotencyKeyParameter, requiredScimIdempotencyKeyParameter, scimIfMatchParameter, scimRetryParameter, schemaRef,
   scimPreconditionResponses, scimVersionedJsonResponse, stringSchema, textResponse,
 } from "./openapi-helpers.js";
 
@@ -629,6 +629,7 @@ export const adminOperations: Record<string, Partial<OpenApiOperation>> = {
   },
   "GET /api/v1/scim/v2/Users": {
     parameters: [
+      { name: "filter", in: "query", description: "String and boolean comparisons joined by and.", schema: { type: "string", maxLength: 2048 } },
       {
         name: "startIndex",
         in: "query",
@@ -652,7 +653,7 @@ export const adminOperations: Record<string, Partial<OpenApiOperation>> = {
     },
   },
   "POST /api/v1/scim/v2/Users": {
-    parameters: [requiredScimIdempotencyKeyParameter],
+    parameters: [scimRetryParameter],
     requestBody: jsonRequestBody(schemaRef("ScimUserInput")),
     responses: {
       "200": scimVersionedJsonResponse("Created SCIM user resource", schemaRef("ScimUser")),
@@ -665,7 +666,7 @@ export const adminOperations: Record<string, Partial<OpenApiOperation>> = {
     },
   },
   "PUT /api/v1/scim/v2/Users/{userId}": {
-    parameters: [requiredScimIdempotencyKeyParameter, requiredScimIfMatchParameter],
+    parameters: [scimRetryParameter, scimIfMatchParameter],
     requestBody: jsonRequestBody(schemaRef("ScimUserInput")),
     responses: {
       "200": scimVersionedJsonResponse("Replaced SCIM user resource", schemaRef("ScimUser")),
@@ -673,7 +674,7 @@ export const adminOperations: Record<string, Partial<OpenApiOperation>> = {
     },
   },
   "PATCH /api/v1/scim/v2/Users/{userId}": {
-    parameters: [requiredScimIdempotencyKeyParameter, requiredScimIfMatchParameter],
+    parameters: [scimRetryParameter, scimIfMatchParameter],
     requestBody: jsonRequestBody(schemaRef("ScimPatchRequest")),
     responses: {
       "200": scimVersionedJsonResponse("Patched SCIM user resource", schemaRef("ScimUser")),
@@ -681,7 +682,7 @@ export const adminOperations: Record<string, Partial<OpenApiOperation>> = {
     },
   },
   "DELETE /api/v1/scim/v2/Users/{userId}": {
-    parameters: [requiredScimIdempotencyKeyParameter, requiredScimIfMatchParameter],
+    parameters: [scimRetryParameter, scimIfMatchParameter],
     responses: {
       "204": {
         description: "SCIM user deactivated and active sessions revoked",
@@ -691,6 +692,7 @@ export const adminOperations: Record<string, Partial<OpenApiOperation>> = {
   },
   "GET /api/v1/scim/v2/Groups": {
     parameters: [
+      { name: "filter", in: "query", description: "String and boolean comparisons joined by and.", schema: { type: "string", maxLength: 2048 } },
       {
         name: "startIndex",
         in: "query",
@@ -714,7 +716,7 @@ export const adminOperations: Record<string, Partial<OpenApiOperation>> = {
     },
   },
   "POST /api/v1/scim/v2/Groups": {
-    parameters: [requiredScimIdempotencyKeyParameter],
+    parameters: [scimRetryParameter],
     requestBody: jsonRequestBody(schemaRef("ScimGroupInput")),
     responses: {
       "200": scimVersionedJsonResponse(
@@ -733,7 +735,7 @@ export const adminOperations: Record<string, Partial<OpenApiOperation>> = {
     },
   },
   "PUT /api/v1/scim/v2/Groups/{groupId}": {
-    parameters: [requiredScimIdempotencyKeyParameter, requiredScimIfMatchParameter],
+    parameters: [scimRetryParameter, scimIfMatchParameter],
     requestBody: jsonRequestBody(schemaRef("ScimGroupInput")),
     responses: {
       "200": scimVersionedJsonResponse(
@@ -744,7 +746,7 @@ export const adminOperations: Record<string, Partial<OpenApiOperation>> = {
     },
   },
   "PATCH /api/v1/scim/v2/Groups/{groupId}": {
-    parameters: [requiredScimIdempotencyKeyParameter, requiredScimIfMatchParameter],
+    parameters: [scimRetryParameter, scimIfMatchParameter],
     requestBody: jsonRequestBody(schemaRef("ScimPatchRequest")),
     responses: {
       "200": scimVersionedJsonResponse(
@@ -755,7 +757,7 @@ export const adminOperations: Record<string, Partial<OpenApiOperation>> = {
     },
   },
   "DELETE /api/v1/scim/v2/Groups/{groupId}": {
-    parameters: [requiredScimIdempotencyKeyParameter, requiredScimIfMatchParameter],
+    parameters: [scimRetryParameter, scimIfMatchParameter],
     responses: {
       "204": {
         description: "SCIM group deleted and mapped memberships cleaned up",

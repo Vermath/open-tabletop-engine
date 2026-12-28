@@ -1,7 +1,7 @@
 import { campaignArchiveStreamContentType } from "./contract-policy.js";
 import {
   arrayOf, binaryRequestBody, dateTimeSchema, idempotencyKeyParameter, idSchema, jsonRequestBody, jsonResponse,
-  type OpenApiOperation, optionalJsonRequestBody, schemaRef,
+  type OpenApiOperation, optionalJsonRequestBody, schemaRef, visionBudgetErrorSchema,
 } from "./openapi-helpers.js";
 
 export const archiveContentOperations: Record<string, Partial<OpenApiOperation>> = {
@@ -135,7 +135,7 @@ export const archiveContentOperations: Record<string, Partial<OpenApiOperation>>
     parameters: [{ ...idempotencyKeyParameter, required: true }],
     requestBody: jsonRequestBody(schemaRef("CampaignImportRequest")),
     responses: {
-      "422": jsonResponse("Archive system dependency or persisted data is invalid", { anyOf: [schemaRef("DeclarativeArchiveDependencyErrorResponse"), schemaRef("DeclarativeSystemStateErrorResponse"), schemaRef("DeclarativeRuntimeErrorResponse")] }),
+      "422": jsonResponse("Archive system dependency, persisted data or vision geometry is invalid", { anyOf: [schemaRef("DeclarativeArchiveDependencyErrorResponse"), schemaRef("DeclarativeSystemStateErrorResponse"), schemaRef("DeclarativeRuntimeErrorResponse"), visionBudgetErrorSchema] }),
       "200": jsonResponse(
         "Campaign import result",
         schemaRef("CampaignImportResponse"),
@@ -160,7 +160,7 @@ export const archiveContentOperations: Record<string, Partial<OpenApiOperation>>
       "Framed OTTX campaign archive stream returned by the streaming export route.",
     ),
     responses: {
-      "422": jsonResponse("Archive system dependency or persisted data is invalid", { anyOf: [schemaRef("DeclarativeArchiveDependencyErrorResponse"), schemaRef("DeclarativeSystemStateErrorResponse"), schemaRef("DeclarativeRuntimeErrorResponse")] }),
+      "422": jsonResponse("Archive system dependency, persisted data or vision geometry is invalid", { anyOf: [schemaRef("DeclarativeArchiveDependencyErrorResponse"), schemaRef("DeclarativeSystemStateErrorResponse"), schemaRef("DeclarativeRuntimeErrorResponse"), visionBudgetErrorSchema] }),
       "200": jsonResponse("Campaign stream import result", schemaRef("CampaignImportResponse")),
       "400": jsonResponse("Invalid framing, archive metadata, checksum, references, or import options", schemaRef("ErrorResponse")),
       "409": jsonResponse("Archive import conflict or stale existing-campaign revision", schemaRef("ErrorResponse")),

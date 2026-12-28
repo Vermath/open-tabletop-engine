@@ -80,14 +80,14 @@ export function directedSpellCount(profile: AreaSpellProfile, slotLevel: number,
 
 const cylinders = {
   "ice-storm": {
-    level: 4, length: 20, range: 300, upcast: "1d10 bludgeoning",
+    level: 4, length: 20, range: 300, upcast: "1d10", legacy: "1d10 bludgeoning",
     components: [
       { damageType: "bludgeoning", dice: 2, faces: 10, increase: 1 },
       { damageType: "cold", dice: 4, faces: 6, increase: 0 },
     ],
   },
   "flame-strike": {
-    level: 5, length: 10, range: 60, upcast: "1d6 fire + 1d6 radiant",
+    level: 5, length: 10, range: 60, upcast: "2d6", legacy: "1d6 fire + 1d6 radiant",
     components: [
       { damageType: "fire", dice: 5, faces: 6, increase: 1 },
       { damageType: "radiant", dice: 5, faces: 6, increase: 1 },
@@ -151,11 +151,18 @@ export function areaSpellProfile(item: Pick<Item, "systemId" | "type" | "data">)
   if (data.action !== "action" || typeof data.damageFormula !== "string" || typeof data.range !== "string") return;
   const save = data.save as { ability?: unknown; success?: unknown } | undefined;
   if (id === "ice-storm" || id === "flame-strike") {
-    const { range, length, level, upcast, components } = cylinders[id];
+    const { range, length, level, upcast, legacy, components } = cylinders[id];
+    // Campaign items can predate structured scaling. Match the exact old
+    // descriptor or verify the new dice and each typed increment together.
+    const increases = components.filter((part) => part.increase);
+    const scaling = data.upcastDamageBreakdown as Record<string, unknown> | undefined;
+    const supported = data.upcastFormula === legacy && scaling === undefined ||
+      data.upcastFormula === upcast && scaling && Object.keys(scaling).length === increases.length &&
+      increases.every(c => scaling[c.damageType] === c.increase + "d" + c.faces);
     const breakdown = data.damageBreakdown as Record<string, unknown> | undefined;
     if (data.concentration || save?.ability !== "dexterity" || save.success !== "half" || data.level !== level ||
         data.range !== range + " ft" || data.area !== length + "-foot-radius, 40-foot-high cylinder" ||
-        data.upcastFormula !== upcast || !breakdown || Object.keys(breakdown).length !== 2 ||
+        !supported || !breakdown || Object.keys(breakdown).length !== 2 ||
         components.some(c => breakdown[c.damageType] !== c.dice + "d" + c.faces) ||
         data.damageFormula !== components.map(c => c.dice + "d" + c.faces).join("+")) return;
     return {

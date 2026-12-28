@@ -5182,8 +5182,9 @@ describe("api", () => {
     await app.close();
   });
 
-  it("requires password reset for imported users without password hashes", async () => {
+  it("requires password reset for users imported by an installation administrator", async () => {
     const store = new MemoryStateStore();
+    store.state.users.find(user => user.id === "usr_demo_gm")!.serverAdmin = true;
     const app = await buildApp({ store });
     const archive: CampaignArchive = {
       format: "ottx",
@@ -7496,6 +7497,7 @@ describe("api", () => {
         payload: { email: "GM@Example.Test" }
       });
       expect(requested.statusCode).toBe(200);
+      await waitForCondition(() => store.state.emailOutbox[0]?.status === "delivered", 5000);
       expect(store.state.passwordResetTokens).toHaveLength(1);
       expect(store.state.passwordResetTokens[0]!.tokenHash).toMatch(/^sha256:/);
       expect(store.state.emailOutbox).toHaveLength(1);
@@ -8705,7 +8707,7 @@ describe("api", () => {
         method: "POST",
         url: "/api/v1/auth/mfa/totp/confirm",
         headers,
-        payload: { code: testTotpCode(secret) }
+        payload: { code: testTotpCode(secret, Date.now() - 30_000) }
       });
       expect(confirmed.statusCode).toBe(200);
       expect(confirmed.json().recoveryCodes).toHaveLength(8);
@@ -8729,14 +8731,21 @@ describe("api", () => {
       });
       expect(wrongMfa.statusCode).toBe(401);
 
+      const freshCode = testTotpCode(secret);
       const mfaLogin = await app.inject({
         method: "POST",
         url: "/api/v1/auth/login",
-        payload: { email: "mfa.owner@example.test", password: "original password", mfaCode: testTotpCode(secret) }
+        payload: { email: "mfa.owner@example.test", password: "original password", mfaCode: freshCode }
       });
       expect(mfaLogin.statusCode).toBe(200);
       expect(mfaLogin.json().token).toMatch(/^ots_/);
       expect(mfaLogin.json().user.mfa).toMatchObject({ totpEnabled: true });
+      const replay = await app.inject({
+        method: "POST", url: "/api/v1/auth/login",
+        payload: { email: "mfa.owner@example.test", password: "original password", mfaCode: freshCode }
+      });
+      expect(replay.statusCode).toBe(401);
+      expect(mfaLogin.json().user.mfa).not.toHaveProperty("totpLastUsedStep");
 
       const recoveryCode = confirmed.json().recoveryCodes[0] as string;
       const recoveryLogin = await app.inject({
@@ -8758,7 +8767,7 @@ describe("api", () => {
         method: "DELETE",
         url: "/api/v1/auth/mfa/totp",
         headers: { authorization: `Bearer ${mfaLogin.json().token}` },
-        payload: { currentPassword: "original password", mfaCode: testTotpCode(secret) }
+        payload: { currentPassword: "original password", recoveryCode: confirmed.json().recoveryCodes[1] }
       });
       expect(disabled.statusCode).toBe(200);
       expect(disabled.json().mfa).toMatchObject({ totpEnabled: false, totpPending: false, recoveryCodeCount: 0 });
@@ -10448,7 +10457,7 @@ describe("api", () => {
         method: "POST",
         url: "/api/v1/auth/mfa/totp/confirm",
         headers: { authorization: `Bearer ${victim.json().token}` },
-        payload: { code: testTotpCode(secret) }
+        payload: { code: testTotpCode(secret, Date.now() - 30_000) }
       });
       expect(confirmed.statusCode).toBe(200);
 
@@ -24933,11 +24942,23 @@ registerCommand("/state", (input) => {
       expect(JSON.stringify(dryRunApprovedProposalReject.json())).not.toContain("Review me.");
       expect(store.state.proposals.find((item) => item.id === approvedAiProposal.id)?.status).toBe("approved");
 
+      const otherPending = { ...pendingAiProposal, id: "prop_pending_during_cleanup", status: "pending" as const, history: [] };
+      store.state.proposals.push(otherPending);
+      const previewFor = async (key: string, filters: Record<string, unknown>) => app.inject({
+        method: "POST", url: "/api/v1/admin/ai/proposals/stale/reject",
+        headers: { ...adminHeaders, "idempotency-key": "approved-cleanup-" + key },
+        payload: { dryRun: true, campaignId: "camp_demo", ...filters }
+      });
+      expect((await previewFor("legacy", { includeApproved: true })).json().matched).toBe(2);
+      expect((await previewFor("typo", { status: "approve" })).statusCode).toBe(400);
+      expect((await previewFor("ambiguous", { status: "pending", includeApproved: true })).statusCode).toBe(400);
+      const approvedOnly = await previewFor("only", { status: "approved" });
+      expect(approvedOnly.json()).toMatchObject({ matched: 1, status: "approved", proposals: [{ id: approvedAiProposal.id }] });
       const approvedProposalReject = await app.inject({
         method: "POST",
         url: "/api/v1/admin/ai/proposals/stale/reject",
         headers: { ...adminHeaders, "idempotency-key": "app-test-admin-ai-1876765" },
-        payload: { campaignId: "camp_demo", includeApproved: true, reason: "approved proposal cleanup", expectedTargetSetHash: dryRunApprovedProposalReject.json().targetSetHash }
+        payload: { campaignId: "camp_demo", status: "approved", reason: "approved proposal cleanup", expectedTargetSetHash: approvedOnly.json().targetSetHash }
       });
       expect(approvedProposalReject.statusCode).toBe(200);
       expect(approvedProposalReject.json()).toMatchObject({
@@ -24961,6 +24982,8 @@ registerCommand("/state", (input) => {
         after: { dryRun: false, campaignId: "camp_demo", includeApproved: true, matched: 1, updated: 1, reason: "approved proposal cleanup" }
       });
 
+      expect(store.state.proposals.find(proposal => proposal.id === otherPending.id)?.status).toBe("pending");
+      store.state.proposals = store.state.proposals.filter(proposal => proposal.id !== otherPending.id);
       const postApprovedProposalCleanupOperations = await app.inject({
         method: "GET",
         url: "/api/v1/admin/ai/operations",
@@ -32677,6 +32700,8 @@ registerCommand("/state", (input) => {
   it("imports the beta dogfood archive with three-session SRD campaign evidence intact", async () => {
     const archive = JSON.parse(readFileSync(join(process.cwd(), "..", "..", "docs", "demo", "ember-vault-beta-dogfood.ottx.json"), "utf8"));
     const store = new MemoryStateStore();
+    // This fixture provisions the two additional beta player accounts.
+    store.state.users.find(row => row.id === "usr_demo_gm")!.serverAdmin = true;
     const app = await buildApp({ store });
     const playerOneHeaders = { "x-user-id": "usr_demo_player" };
     const playerTwoHeaders = { "x-user-id": "usr_beta_player_2" };
@@ -32771,14 +32796,14 @@ registerCommand("/state", (input) => {
       headers: playerOneHeaders
     });
     expect(combat.statusCode).toBe(200);
+    expect(combat.body).not.toContain("tok_beta_hidden_scout");
     expect(combat.json()).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           id: "cmb_beta_warden",
           round: 3,
           combatants: expect.arrayContaining([
-            expect.objectContaining({ tokenId: "tok_beta_valen", initiative: 18 }),
-            expect.objectContaining({ tokenId: "tok_beta_hidden_scout", initiative: 9 })
+            expect.objectContaining({ tokenId: "tok_beta_valen", initiative: 18 })
           ])
         })
       ])
@@ -32961,6 +32986,8 @@ registerCommand("/state", (input) => {
 
     const archive = JSON.parse(readFileSync(join(process.cwd(), "..", "..", "docs", "demo", "ember-vault-beta-dogfood.ottx.json"), "utf8"));
     const store = new MemoryStateStore();
+    // This fixture provisions the two additional beta player accounts.
+    store.state.users.find(row => row.id === "usr_demo_gm")!.serverAdmin = true;
     const app = await buildApp({ store });
     await app.inject({
       method: "POST",
@@ -33232,6 +33259,8 @@ registerCommand("/state", (input) => {
   it("loads and exports a beta-scale campaign with many actors, tokens, journals, and assets", async () => {
     const archive = JSON.parse(readFileSync(join(process.cwd(), "..", "..", "docs", "demo", "ember-vault-beta-dogfood.ottx.json"), "utf8"));
     const store = new MemoryStateStore();
+    // This fixture provisions the two additional beta player accounts.
+    store.state.users.find(row => row.id === "usr_demo_gm")!.serverAdmin = true;
     const app = await buildApp({ store });
     const imported = await app.inject({
       method: "POST",

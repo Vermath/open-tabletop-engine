@@ -23,7 +23,7 @@ export const contentImportAdapterPresets: Array<{
   {
     id: "csv_items",
     label: "CSV item list",
-    description: "Parse one item per line using the configured columns.",
+    description: "Use the configured columns. For other separators, set delimiter=semicolon or delimiter=tab.",
     adapterId: "csv-item-list-v1",
     sourceType: "adapter",
     sourceName: "CSV Item List Adapter",
@@ -263,10 +263,18 @@ export function parseDelimitedRows(body: string, delimiter: string, strict = fal
 export function parseCsvImportConfig(config: string): CsvImportConfig {
   const trimmed = config.trim();
   const fields: Record<string, string> = {};
-  for (const part of trimmed.split(";").map((item) => item.trim()).filter((item) => item.includes("="))) {
+  // Split only before the next key. In "delimiter=;;kind=item" the
+  // first semicolon is data. Preserve a literal tab even at end of input.
+  for (const part of config.split(/;(?=\s*[\w-]+\s*=)/).filter((item) => item.includes("="))) {
     const [key = "", ...value] = part.split("=");
     const normalizedKey = key.trim().toLowerCase();
-    if (normalizedKey) fields[normalizedKey] = value.join("=").trim();
+    const raw = value.join("=");
+    if (normalizedKey === "delimiter") {
+      const separator = raw.trim();
+      if (/^ *\t *$/.test(raw) || /^(?:tab|\\t)$/i.test(separator)) fields.delimiter = "\t";
+      else if (/^(?:semicolon|;|";"|';')$/i.test(separator)) fields.delimiter = ";";
+      else fields.delimiter = separator.replace(/;$/, "");
+    } else if (normalizedKey) fields[normalizedKey] = raw.trim().replace(/;$/, "");
   }
   const delimiter = fields.delimiter || ",";
   const columnsInput = fields.columns || (trimmed.includes("=") ? "name,body" : trimmed) || "name,body";

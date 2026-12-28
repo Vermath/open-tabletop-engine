@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { CampaignArchiveApplyMode, CampaignArchiveReviewOptions } from "@open-tabletop/api-contracts";
 import type { CampaignArchive, EngineState } from "@open-tabletop/core";
-import { archiveConflictIds } from "./archive-operations.js";
+import { archiveConflictIds, findArchiveConflicts } from "./archive-operations.js";
 
 type Input = {
   mode: CampaignArchiveApplyMode | "dry_run";
@@ -27,6 +27,27 @@ function jsonDigest(archive: CampaignArchive) {
     hash.update(createHash("sha256").update(file.data).digest());
   }
   return hash.digest("hex");
+}
+
+/** Only watch records this import can replace. Edits in another campaign,
+ * or an unrelated new chat line in this one, must not spoil a long upload. */
+export function archiveDestinationDigest(state: EngineState, archive: CampaignArchive, campaignIds: ReadonlySet<string>) {
+  const hash = createHash("sha256");
+  for (const campaign of state.campaigns) {
+    if (campaignIds.has(campaign.id)) hash.update(JSON.stringify([campaign.id, campaign.updatedAt, campaign.archivedAt, campaign.ownerUserId, campaign.organizationId]));
+  }
+  const conflicts = findArchiveConflicts(state, archive);
+  hashConflicts(hash, state, conflicts);
+  return hash.digest("hex");
+}
+
+function hashConflicts(hash: ReturnType<typeof createHash>, state: EngineState, conflicts: Input["conflicts"]) {
+  for (const [collection, ids] of archiveConflictIds(conflicts)) {
+    const rows = (state[collection] as Array<{ id: string }>).filter((row) => ids.has(row.id));
+    rows.sort((a, b) => a.id.localeCompare(b.id));
+    hash.update(JSON.stringify(collection));
+    for (const row of rows) hash.update(JSON.stringify(row));
+  }
 }
 
 /** A moved token or edited sheet can leave campaign.updatedAt unchanged.
@@ -62,12 +83,7 @@ export function checkArchiveReview(state: EngineState, input: Input) {
     "ottx-review-v1", input.userId, input.organizationId, input.streamDigest ?? jsonDigest(input.source),
     reviewFor ?? mode, scope, input.collections, regenerateIds, options.copyName?.trim(), targets,
   ]));
-  for (const [collection, ids] of archiveConflictIds(input.conflicts)) {
-    const rows = (state[collection] as Array<{ id: string }>).filter((row) => ids.has(row.id));
-    rows.sort((a, b) => a.id.localeCompare(b.id));
-    hash.update(JSON.stringify(collection));
-    for (const row of rows) hash.update(JSON.stringify(row));
-  }
+  hashConflicts(hash, state, input.conflicts);
   const fingerprint = hash.digest("hex");
   if (expectedReviewFingerprint !== undefined && fingerprint !== expectedReviewFingerprint) {
     return stale("The archive, options or destination changed. Review the import again.");

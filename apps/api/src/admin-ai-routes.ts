@@ -96,13 +96,16 @@ export function registerAdminAiRoutes(
     }
   });
 
-  app.post<{ Body: { dryRun?: boolean; campaignId?: string; limit?: number | string; reason?: string; includeApproved?: boolean; expectedTargetSetHash?: unknown } }>("/api/v1/admin/ai/proposals/stale/reject", async (request, reply) => {
+  app.post<{ Body: { dryRun?: boolean; campaignId?: string; limit?: number | string; reason?: string; includeApproved?: boolean; status?: "approved" | "pending"; expectedTargetSetHash?: unknown } }>("/api/v1/admin/ai/proposals/stale/reject", async (request, reply) => {
     const adminUserId = requireServerAdmin(store, reply, request.headers);
     if (typeof adminUserId !== "string") return adminUserId;
     const body = optionalJsonObjectBody(request.body);
     if (!body) return badRequest(reply, "AI proposal maintenance body must be a JSON object");
     if (body.expectedTargetSetHash !== undefined && !normalizeOperatorTargetSetHash(body.expectedTargetSetHash)) return badRequest(reply, "expectedTargetSetHash must be a sha256 target-set hash");
     if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "AI proposal maintenance requires an Idempotency-Key header");
+    if (body.status !== undefined && body.status !== "approved" && body.status !== "pending") return badRequest(reply, "Choose pending or approved proposals");
+    if (body.status !== undefined && body.includeApproved !== undefined) return badRequest(reply, "Use either status or includeApproved");
+    if (body.includeApproved !== undefined && typeof body.includeApproved !== "boolean") return badRequest(reply, "includeApproved must be a boolean");
     const preview = rejectStaleAiProposals(store, { ...(request.body ?? {}), dryRun: true, actorUserId: adminUserId });
     const targetSetFailure = preparedAiTargetSetFailure(reply, body, preview.targetSetHash, "AI proposal maintenance");
     if (targetSetFailure) return targetSetFailure;
@@ -118,7 +121,7 @@ export function registerAdminAiRoutes(
           adminUserId,
           result.reason,
         );
-    appendServerAuditLog(store, adminUserId, { action: "admin.aiProposals.rejectStale", targetType: "proposal", after: { dryRun: result.dryRun, campaignId: result.campaignId, includeApproved: result.includeApproved, matched: result.matched, updated: result.updated, reason: result.reason, assetCleanup } });
+    appendServerAuditLog(store, adminUserId, { action: "admin.aiProposals.rejectStale", targetType: "proposal", after: { dryRun: result.dryRun, campaignId: result.campaignId, includeApproved: result.includeApproved, status: result.status, matched: result.matched, updated: result.updated, reason: result.reason, assetCleanup } });
     store.save();
     if (!result.dryRun) {
       for (const summary of result.proposals) {
@@ -184,10 +187,10 @@ export function registerAdminAiRoutes(
     const bodyError = aiToolCallMaintenanceBodyError(body, { allowToolCallId: true });
     if (bodyError) return badRequest(reply, bodyError);
     if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "AI tool-call retries require an Idempotency-Key header");
-    const preview = await retryFailedAiToolCalls(store, aiToolRuntime, { ...(body as { campaignId?: string; threadId?: string; toolCallId?: string; limit?: number | string }), actorUserId: adminUserId, dryRun: true });
+    const preview = await retryFailedAiToolCalls(store, aiToolRuntime, { ...(body as { campaignId?: string; threadId?: string; toolCallId?: string; limit?: number | string }), request, actorUserId: adminUserId, dryRun: true });
     const targetSetFailure = preparedAiTargetSetFailure(reply, body, preview.targetSetHash, "AI tool-call retry");
     if (targetSetFailure) return targetSetFailure;
-    const result = body.dryRun === true ? preview : await retryFailedAiToolCalls(store, aiToolRuntime, { ...(body as { campaignId?: string; threadId?: string; toolCallId?: string; limit?: number | string }), actorUserId: adminUserId, dryRun: false });
+    const result = body.dryRun === true ? preview : await retryFailedAiToolCalls(store, aiToolRuntime, { ...(body as { campaignId?: string; threadId?: string; toolCallId?: string; limit?: number | string }), request, signal: aiProviderAbortSignal(request, reply), actorUserId: adminUserId, dryRun: false });
     appendServerAuditLog(store, adminUserId, { action: "admin.aiToolCalls.retry", targetType: "ai_tool_call", after: { dryRun: result.dryRun, campaignId: result.campaignId, threadId: result.threadId, toolCallId: result.toolCallId, matched: result.matched, retried: result.retried, skipped: result.skipped, completed: result.completed, failed: result.failed } });
     store.save();
     if (!result.dryRun) {

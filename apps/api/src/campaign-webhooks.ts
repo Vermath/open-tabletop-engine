@@ -10,55 +10,9 @@ import type {
   EngineEvent,
 } from "@open-tabletop/core";
 
-export const campaignWebhookEventTypes = [
-  "campaign.updated",
-  "campaign.session.created",
-  "campaign.session.updated",
-  "campaign.session.started",
-  "campaign.session.completed",
-  "campaign.session.deleted",
-  "world.created",
-  "world.updated",
-  "world.deleted",
-  "scene.created",
-  "scene.updated",
-  "scene.deleted",
-  "scene.activated",
-  "token.created",
-  "token.updated",
-  "token.moved",
-  "token.deleted",
-  "actor.created",
-  "actor.updated",
-  "actor.deleted",
-  "item.created",
-  "item.updated",
-  "item.deleted",
-  "journal.created",
-  "journal.updated",
-  "journal.deleted",
-  "handout.created",
-  "handout.updated",
-  "handout.deleted",
-  "asset.created",
-  "asset.updated",
-  "asset.deleted",
-  "audio.updated",
-  "audio.deleted",
-  "combat.started",
-  "combat.roundAdvanced",
-  "combat.turnChanged",
-  "combat.ended",
-  "encounter.created",
-  "encounter.updated",
-  "encounter.deleted",
-  "proposal.created",
-  "proposal.updated",
-  "proposal.approved",
-  "proposal.rejected",
-  "proposal.applied",
-  "proposal.reverted",
-] as const satisfies readonly CampaignWebhookEventType[];
+import { campaignWebhookEventTypeValues } from "@open-tabletop/api-contracts";
+
+export const campaignWebhookEventTypes = campaignWebhookEventTypeValues satisfies readonly CampaignWebhookEventType[];
 
 const campaignWebhookEventTypeSet = new Set<string>(campaignWebhookEventTypes);
 const defaultTimeoutMs = 5_000;

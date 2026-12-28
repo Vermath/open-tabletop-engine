@@ -8,11 +8,11 @@ import type { FastifyInstance } from "fastify";
 import {
   allowPasswordlessDevelopmentLogin, attachOidcTransactionCookie, AUTH_DUMMY_PASSWORD_HASH, authenticationCapacityExceeded,
   clearOidcTransactionCookie, completeOidcCallback, confirmPasswordReset, createOidcAuthorization, findLoginUser,
-  findUsablePasswordResetToken, generateRecoveryCodes, generateTotpSecret, issuePasswordReset, isUsablePassword,
+  findUsablePasswordResetToken, generateRecoveryCodes, generateTotpSecret, isUsablePassword,
   isValidLoginInput, loginThrottleAccount, oidcTransactionTokenFromHeaders, publicIdentity, publicRegistrationEnabled,
-  setUserPasswordHash, ssoRedirectUrl, totpUri, verifyLoginMfa, verifyTotpCode,
+  setUserPasswordHash, ssoRedirectUrl, totpUri, verifyLoginMfa, consumeTotpCode,
 } from "./account-auth.js";
-import { publicSession } from "./admin-identity-operations.js";
+import { createPasswordResetRecords, publicSession } from "./admin-identity-operations.js";
 import { equalOpaqueTokens, flushStore, hashSessionToken } from "./app-values.js";
 import type { ArchiveAssetRestoreTransaction } from "./archive-asset-restore.js";
 import type { AssetStorage } from "./asset-storage.js";
@@ -20,7 +20,7 @@ import { serverAdminRuntimePosture } from "./auth-runtime-config.js";
 import { BoundedPasswordVerifier, LoginAttemptThrottle } from "./auth-security.js";
 import type { CampaignRouteDependencies } from "./campaign-routes.js";
 import { stageEmberVaultStarter } from "./demo-presentation.js";
-import { emailDeliveryConfigured } from "./email-outbox.js";
+import { deliverEmailMessage, emailDeliveryConfigured, reserveEmailDeliveries } from "./email-outbox.js";
 import { oidcProviderConfig } from "./oidc-provider.js";
 import {
   organizationCampaigns, organizationInviteInfos, organizationMemberInfos, organizationWorkspaceForRequest,
@@ -247,31 +247,87 @@ export function registerAccountRoutes(
     return { token: outcome.token, session: publicSession(outcome.session), user: publicUser(outcome.user), memberships: [], serverAdmin: outcome.serverAdmin };
   });
 
-  app.post<{ Body: { email?: string; returnTo?: string } }>("/api/v1/auth/password-reset/request", async (request) => {
-    const body = request.body ?? {};
-    const email = normalizeEmail(body.email);
-    const user = email ? store.state.users.find((item) => normalizeEmail(item.email) === email && !isDisabledUser(item)) : undefined;
-    if (user?.email) {
-      await issuePasswordReset(store, user, undefined, body.returnTo);
-      store.save();
+  // Throttle all addresses equally and do the account lookup only after
+  // sending the generic acknowledgement. A slow webhook must neither reveal
+  // that an address exists nor block writes while delivery is in flight.
+  const resetThrottle = new LoginAttemptThrottle();
+  const pendingResets = new Set<Promise<void>>();
+  app.addHook("onClose", async () => { await Promise.all(pendingResets); });
+  app.post<{ Body: { email?: string; returnTo?: string } }>("/api/v1/auth/password-reset/request", {
+    onResponse: async (request, reply) => {
+      if (reply.statusCode !== 200) return;
+      const email = normalizeEmail(request.body?.email);
+      if (!email) return;
+      const commit = <T>(operation: () => T) => runPhasedAuthMutation(request, store, durableMutations, operation);
+      const task = (async () => {
+        const delivery = await commit(() => {
+          const user = store.state.users.find(item => normalizeEmail(item.email) === email && !isDisabledUser(item));
+          if (!user) return;
+          const issued = createPasswordResetRecords(store, user, undefined, request.body.returnTo, {});
+          store.save();
+          flushStore(store);
+          if (issued.email.provider !== "webhook") return;
+          return { message: structuredClone(issued.email), release: reserveEmailDeliveries(store, [issued.email]) };
+        });
+        if (!delivery) return;
+        const { message, release } = delivery;
+        try {
+          const version = message.updatedAt;
+          await deliverEmailMessage(message);
+          await commit(() => {
+            const current = store.state.emailOutbox.find(row => row.id === message.id);
+            if (!current || current.updatedAt !== version || current.status !== "pending" ||
+                current.deliveryId !== message.deliveryId || current.deliveryAttempts) return;
+            Object.assign(current, message);
+            store.save();
+            flushStore(store);
+          });
+        } finally {
+          release();
+        }
+      })().catch(() => request.log.error("Unable to persist password reset delivery"));
+      pendingResets.add(task);
+      void task.finally(() => pendingResets.delete(task));
+    },
+  }, async (request, reply) => {
+    const attempt = resetThrottle.consume({ account: normalizeEmail(request.body?.email), network: authenticationClientIp(request) });
+    if (!attempt.allowed || pendingResets.size >= 128) {
+      reply.header("Retry-After", String(attempt.retryAfterSeconds || 60));
+      return reply.code(429).send({ error: "reset_rate_limited", message: "Too many reset requests. Try again later." });
     }
     return { ok: true };
   });
 
-  app.post<{ Body: { token?: string; password?: string } }>("/api/v1/auth/password-reset/confirm", async (request, reply) => {
+  const confirmationThrottle = new LoginAttemptThrottle();
+  app.post<{ Body: { token?: string; password?: string; mfaCode?: string; recoveryCode?: string } }>("/api/v1/auth/password-reset/confirm", async (request, reply) => {
     const body = request.body ?? {};
     if (!isUsablePassword(body.password)) return badRequest(reply, "Password must be at least 8 characters");
-    if (!findUsablePasswordResetToken(store, body.token)) return unauthorized(reply, "Unknown or expired password reset token");
+    const reset = findUsablePasswordResetToken(store, body.token);
+    if (!reset) return unauthorized(reply, "Unknown or expired password reset token");
+    const attempt = confirmationThrottle.consume({ account: reset.userId, network: authenticationClientIp(request) });
+    if (!attempt.allowed) {
+      reply.header("Retry-After", String(attempt.retryAfterSeconds));
+      return reply.code(429).send({ error: "reset_rate_limited", message: "Too many password reset attempts. Try again later." });
+    }
     const passwordHash = await passwordVerifier.hash(body.password);
     if (passwordHash.status !== "hashed") return authenticationCapacityExceeded(reply);
     try {
       const login = await runPhasedAuthMutation(request, store, durableMutations, () => {
-        const confirmed = confirmPasswordReset(store, body.token, passwordHash.hash);
+        const confirmed = confirmPasswordReset(store, body.token, passwordHash.hash, body);
+        if ("challenge" in confirmed) return confirmed;
         if (sessionCookieDeferred(request.headers)) deferSessionCookieActivation(confirmed.session);
         store.save();
         flushStore(store);
         return confirmed;
       });
+      if ("challenge" in login) {
+        return reply.code(401).send({
+          error: login.challenge === "required" ? "mfa_required" : "invalid_mfa",
+          message: login.challenge === "required" ? "MFA code required" : "Invalid MFA code",
+          mfaRequired: true,
+        });
+      }
+      confirmationThrottle.resetAccount(reset.userId);
       if (!sessionCookieDeferred(request.headers)) attachSessionCookie(reply, login.token, login.session);
       else markSessionCookieDeferred(reply);
       return { token: login.token, session: publicSession(login.session), user: publicUser(login.user), memberships: store.state.members.filter((member) => member.userId === login.user.id).map(publicCampaignMember), serverAdmin: isServerAdminUser(store, login.user.id) };
@@ -349,7 +405,7 @@ export function registerAccountRoutes(
       if (isTotpEnabled(currentUser.mfa)) return { status: "conflict" as const };
       const secret = generateTotpSecret();
       const now = nowIso();
-      currentUser.mfa = { ...(currentUser.mfa ?? {}), totpSecret: secret, totpPendingAt: now, totpEnabledAt: undefined, recoveryCodeHashes: [], recoveryCodesUpdatedAt: undefined };
+      currentUser.mfa = { ...(currentUser.mfa ?? {}), totpSecret: secret, totpLastUsedStep: undefined, totpPendingAt: now, totpEnabledAt: undefined, recoveryCodeHashes: [], recoveryCodesUpdatedAt: undefined };
       currentUser.updatedAt = now;
       store.save();
       flushStore(store);
@@ -368,7 +424,7 @@ export function registerAccountRoutes(
     if ("send" in sessionUser) return sessionUser;
     const { session, user } = sessionUser;
     if (!user.mfa?.totpSecret || !user.mfa.totpPendingAt) return badRequest(reply, "No pending TOTP enrollment");
-    if (!verifyTotpCode(user.mfa.totpSecret, body.code)) return unauthorized(reply, "Invalid MFA code");
+    if (!consumeTotpCode(user.mfa, body.code)) return unauthorized(reply, "Invalid MFA code");
     const recoveryCodes = generateRecoveryCodes();
     const now = nowIso();
     user.mfa = { ...user.mfa, totpPendingAt: undefined, totpEnabledAt: now, recoveryCodeHashes: recoveryCodes.map(hashSessionToken), recoveryCodesUpdatedAt: now, lastVerifiedAt: now };

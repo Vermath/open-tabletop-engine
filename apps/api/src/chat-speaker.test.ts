@@ -143,3 +143,23 @@ it("binds a queued private reply to the reviewed revision and preserves only the
     }
   } finally { await app.close(); }
 });
+
+it("keeps server-authored message types out of ordinary chat and limits /gm to private messages", async () => {
+  const { store } = setup();
+  const app = await buildApp({ store });
+  try {
+    const send = (type: string, visibility = "public") => app.inject({
+      method: "POST", url, headers: headers(player), payload: { campaignId, body: "Test post", type, visibility },
+    });
+    const count = store.state.chat.length;
+    for (const type of ["system", "ai", "plugin", "roll", "gm"]) {
+      expect((await send(type)).statusCode, type).toBe(400);
+    }
+    expect(store.state.chat).toHaveLength(count);
+    const gmMessage = await send("gm", "gm_only");
+    expect(gmMessage.statusCode).toBe(200);
+    expect(gmMessage.json()).toMatchObject({ type: "gm", visibility: "gm_only", userId: player });
+  } finally {
+    await app.close();
+  }
+});

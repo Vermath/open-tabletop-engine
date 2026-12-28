@@ -255,6 +255,35 @@ describe("paired storage backup", () => {
     }
   });
 
+  it.each([1, 3])("retries a scheduled pair after %i concurrent edits with bounded attempts", async (busyAttempts) => {
+    const root = temporaryRoot();
+    const store = new SqliteStateStore(join(root, "table.sqlite"), { seedDemo: true });
+    const storage = new LocalAssetStorage(join(root, "uploads"));
+    let locks = 0;
+    const scheduler = createStorageBackupScheduler(store, storage, {
+      async runExclusive<T>(operation: () => T | Promise<T>) {
+        if (++locks % 2 === 0 && locks <= busyAttempts * 2) {
+          store.state.campaigns[0]!.name = "Busy " + locks;
+          store.save();
+          store.flush();
+        }
+        return await operation();
+      }
+    });
+    try {
+      await scheduler.runNow("startup");
+      const success = busyAttempts === 1;
+      expect(scheduler.status().lastRun?.status).toBe(success ? "succeeded" : "failed");
+      expect(scheduler.status().running).toBe(false);
+      expect(locks).toBe(success ? 4 : 7); // A terminal failure takes one final audit lock.
+      expect(store.storageOperations().backups.count).toBe(success ? 1 : 0);
+      expect(store.state.auditLogs.filter(log => log.action === "system.storage.backupScheduled")).toHaveLength(1);
+      expect(readdirSync(managedAssetSnapshotRoot(store.backupArtifactDirectory()))).toHaveLength(success ? 1 : 0);
+    } finally {
+      store.close();
+    }
+  });
+
   it("schedules a checksum-proven SQLite and asset pair and restores it into isolated volumes", async () => {
     const root = temporaryRoot();
     const databasePath = join(root, "source", "opentabletop.sqlite");

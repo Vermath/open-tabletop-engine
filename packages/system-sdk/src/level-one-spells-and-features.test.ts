@@ -130,6 +130,7 @@ function abyssalCaster(source: "wizard" | "fighter", ability: "intelligence" | "
 describe("D&D SRD level-one spell and feature choices", () => {
   it("publishes the exact level-one capacities, list sizes, recovery modes, and source pages for every class", () => {
     const choices = dnd5eSrdCharacterOrigins().classSpellChoices;
+    expect(choices.find((choice) => choice.templateId === "ranger")?.changeTiming).toBe("long-rest");
     expect(Object.fromEntries(choices.map((choice) => [choice.templateId, {
       cantrips: choice.cantripCount,
       prepared: choice.preparedSpellCount,

@@ -245,6 +245,25 @@ describe("AI Studio jobs", () => {
     expect(studio.render().runs[0]!.encounter).toMatchObject({ trial: simulation, adjusted: true });
   });
 
+  it("finishes a compact encounter receipt once, even when the provider plan could not be retained", async () => {
+    const studio = table({ auto: true });
+    const receipt = { receiptKind: "studio_summary", status: "completed" };
+    const art = { ...receipt, proposalId: "prop_1", proposalStatus: "pending" };
+    studio.post.mockResolvedValueOnce({
+      ...receipt, proposal: { id: "prop_1", status: "pending", updatedAt: "1" },
+      scene: draft.scene, encounter: draft.encounter, design: draft.design,
+    }).mockResolvedValueOnce(art).mockResolvedValueOnce(art);
+    await studio.render().draftEncounter({ ...request, withArt: true });
+    expect(studio.sent()).toEqual([
+      ["encounter-design", expect.anything()],
+      ["generate-map-asset", expect.objectContaining({ prompt: draft.design.mapPrompt, proposalId: "prop_1" })],
+      ["generate-token-asset", expect.objectContaining({ threatId: "troll", proposalId: "prop_1" })],
+    ]);
+    expect(studio.approveAndApply).toHaveBeenCalledOnce();
+    expect(studio.render().runs[0]).toMatchObject({ status: "done", proposalIds: ["prop_1"] });
+    expect(studio.announce).toHaveBeenLastCalledWith("Bridge toll is ready on its own scene");
+  });
+
   it("paints the map and every kind of monster side by side, then applies all of it once", async () => {
     const studio = table({ auto: true });
     const two = { ...draft, design: { ...draft.design, monsters: [{ id: "troll", count: 2 }, { id: "wolf", count: 3 }] }, plan: { difficulty: "hard", threats: [{ id: "troll", name: "Troll", count: 2 }, { id: "wolf", name: "Wolf", count: 3 }] }, memory: undefined };

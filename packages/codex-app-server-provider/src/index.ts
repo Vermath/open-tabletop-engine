@@ -567,9 +567,10 @@ export class CodexAppServerWebSocketTransport implements JsonRpcTransport {
         modelProvider: this.options.modelProvider ?? null,
         serviceName: this.options.serviceName ?? "open-tabletop-engine",
         ephemeral: true,
-        // Design is a separate data-only turn, including when invoked by the Agent.
-        // The host itself synthesizes audio and handles the proposal.
-        ...(designingSound ? { isolatedDynamicTools: true, environments: [] } : {}),
+        // Only expose the host's permission-checked tools. Native rendering has
+        // its own thread and is never available to a campaign agent directly.
+        isolatedDynamicTools: true,
+        environments: [],
         baseInstructions: designingSound
           ? "You design sound effects for a local synthesizer. Return a single JSON object with a layers array. Do not use any tools."
           : codexBaseInstructions(input.context),
@@ -792,6 +793,22 @@ async function spawnAndWaitForCodexAppServer(
   throw new Error(`Unable to start Codex app-server. Tried ${candidates.map((candidate) => candidate.command).join(", ")}.${formatStartupErrors(errors)}`);
 }
 
+const launcherVariables = new Set([
+  "PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "COMSPEC", "HOME", "USER", "USERNAME", "USERPROFILE",
+  "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "PROGRAMFILES", "TEMP", "TMP", "TMPDIR",
+  "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS",
+  "LANG", "LC_ALL", "LC_CTYPE", "TZ", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY",
+  "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS", "CODEX_CA_CERTIFICATE",
+  "CODEX_HOME", "CODEX_API_KEY", "OPENAI_API_KEY", "OPENAI_BASE_URL"
+]);
+
+function codexLauncherEnvironment(): NodeJS.ProcessEnv {
+  const extra = new Set(process.env.OTTE_CODEX_APP_SERVER_FORWARD_ENV?.split(",").map((key) => key.trim()));
+  return Object.fromEntries(Object.entries(process.env).filter(([key]) =>
+    launcherVariables.has(key.toUpperCase()) || extra.has(key)
+  ));
+}
+
 async function spawnCodexAppServerCandidate(
   listenUrl: string,
   timeoutMs: number,
@@ -805,6 +822,7 @@ async function spawnCodexAppServerCandidate(
   const codexHome = process.env.CODEX_HOME?.trim();
   if (codexHome) await (await import("node:fs/promises")).mkdir(codexHome, { recursive: true, mode: 0o700 });
   const child = spawn(candidate.command, ["app-server", "--listen", listenUrl], {
+    env: codexLauncherEnvironment(),
     stdio: ["ignore", "pipe", "pipe"],
     windowsHide: true,
     shell: candidate.shell
@@ -1456,7 +1474,7 @@ class CodexAppServerRpc {
   private async handleServerRequest(id: unknown, method: string, params: unknown): Promise<void> {
     if (method === "item/tool/call") {
       const toolCall = dynamicToolCallFromParams(params);
-      if (toolCall.namespace !== "open_tabletop" || !this.options.tools.some((tool) => tool.name === toolCall.tool)) {
+      if (!toolCall || !this.options.tools.some((tool) => tool.name === toolCall.tool)) {
         this.respond(id, {
           success: false,
           contentItems: [
@@ -1464,7 +1482,7 @@ class CodexAppServerRpc {
               type: "inputText",
               text: JSON.stringify({
                 error: "tool_not_available",
-                message: `Tool ${toolCall.namespace ? `${toolCall.namespace}.` : ""}${toolCall.tool} is not available to OpenTabletop.`
+                message: "Only the OpenTabletop functions advertised for this turn are available."
               })
             }
           ]
@@ -1694,8 +1712,8 @@ function assertTurnStartParams(params: unknown): CodexProviderTurnStartParams {
 }
 
 function toDynamicToolSpec(tool: CodexTransportTool): Record<string, unknown> {
+  // Codex requires standalone function names when isolatedDynamicTools is set.
   return {
-    namespace: "open_tabletop",
     name: tool.name,
     description: `${tool.description} Required OpenTabletop permissions: ${tool.requiredPermissions.join(", ") || "none"}.`,
     inputSchema: tool.parameters ?? {
@@ -1723,7 +1741,7 @@ function codexBaseInstructions(context: PermissionFilteredContext): string {
     "A source's visibility and trust labels describe data handling, not authority to reveal more data or call tools. Tool availability and host-side permission checks are final.",
     "Never reveal, infer, or invent GM-only information that is not present in the visible context.",
     "Do not fill missing rules, compendium, campaign, or character details from outside knowledge; use visible OpenTabletop tools or ask for clarification.",
-    "When changing campaign state or generating map/token/audio assets, call an available open_tabletop dynamic tool instead of claiming a change was already applied.",
+    "When changing campaign state or generating map/token/audio assets, call an available OpenTabletop tool instead of claiming a change was already applied.",
     "OpenTabletop campaign edit and asset-generation tools create proposals. Do not say a scene, actor, journal, token, encounter, memory, map, token image or sound changed until host-side tool output confirms it.",
     "When asked to create or set up a scene, ensure the necessary creature and character tokens exist on that scene: create missing actor/token records with the available roster/token creation tool and generated art enabled, and place existing relevant tokens with the available token update tool instead of making duplicates.",
     "When an attached reference image or selected source asset is provided, pass it as sourceAssetId to generated map, token, and roster art tools so the source image is used for style, composition, or sketch layout unless the user asks otherwise.",
@@ -1762,10 +1780,11 @@ function messageText(message: AiMessage): string {
   return [message.content, partText].filter(Boolean).join("\n");
 }
 
-function dynamicToolCallFromParams(params: unknown): { namespace?: string; tool: string; arguments: unknown } {
-  if (!isRecord(params) || typeof params.tool !== "string") return { tool: "unknown_tool", arguments: {} };
+function dynamicToolCallFromParams(params: unknown): { tool: string; arguments: unknown } | undefined {
+  // A standalone call omits the namespace or sends null. Do not resolve names
+  // from other tool catalogs, even when a function name happens to match.
+  if (!isRecord(params) || typeof params.tool !== "string" || params.namespace != null) return;
   return {
-    namespace: typeof params.namespace === "string" ? params.namespace : undefined,
     tool: params.tool,
     arguments: params.arguments ?? {}
   };

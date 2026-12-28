@@ -100,7 +100,10 @@ describe("D&D exhaustive action-economy catalog gate", () => {
     expect(monsterSources).toBe(threats.length);
     // Base Monk keeps Deflect Attacks, while only the selected Warrior of the
     // Open Hand fixture contributes Open Hand Technique.
-    expect(generated.filter(({ source }) => source.startsWith("class:"))).toHaveLength(117);
+    const classRolls = generated.filter(({ source }) => source.startsWith("class:"));
+    expect(classRolls).toHaveLength(119);
+    expect(classRolls.filter(({ roll }) => roll.id === "feature-hunters-mark-cast")).toHaveLength(2);
+    expect(classRolls.filter(({ roll }) => roll.id === "feature-hunters-mark-damage")).toHaveLength(2);
     expect(generated.filter(({ source }) => source.startsWith("species:")).length).toBeGreaterThan(50);
     expect(generated.filter(({ source }) => source.startsWith("monster:")).length).toBeGreaterThan(1_000);
     expect(generated.filter(({ source }) => source.startsWith("spell:")).length).toBeGreaterThan(250);

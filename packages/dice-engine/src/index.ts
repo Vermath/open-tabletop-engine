@@ -43,6 +43,13 @@ export * from "./d20.js";
 const MAX_EXPLOSIONS_PER_DIE = 100;
 const MAX_REROLLS_PER_DIE = 100;
 
+export class MissingDiceBindingError extends Error {
+  constructor(path: string) {
+    super(`Missing value for @${path}.` + (path.includes("-") ? " Use spaces around - for subtraction." : ""));
+    this.name = "MissingDiceBindingError";
+  }
+}
+
 export function rollFormula(formula: string, options: RollOptions = {}): RollResult {
   return rollTerms(formula, parseFormula(formula), options, false);
 }
@@ -53,6 +60,16 @@ export function replayHistoricalFormula(formula: string, rng: () => number): Rol
 }
 
 function rollTerms(formula: string, parsed: ParsedTerm[], options: RollOptions, historical: boolean): RollResult {
+  // Check the whole expression before drawing a die. Historical verification
+  // alone retains zero for unresolved fields in previously recorded rolls.
+  if (!historical) for (const term of parsed) {
+    if (term.type !== "binding") continue;
+    const values = options.bindings;
+    if (!values || !Object.hasOwn(values, term.path) || values[term.path] === undefined) {
+      throw new MissingDiceBindingError(term.path);
+    }
+    checkedRollValue(values[term.path]!);
+  }
   const rng = options.rng ?? Math.random;
   const terms: RollTerm[] = [];
   let total = 0;
@@ -63,7 +80,7 @@ function rollTerms(formula: string, parsed: ParsedTerm[], options: RollOptions, 
       total += term.value;
     } else if (term.type === "binding") {
       const sign = term.sign === -1 ? -1 : 1;
-      const value = (options.bindings?.[term.path] ?? 0) * sign;
+      const value = (historical ? 0 : options.bindings![term.path]!) * sign;
       if (!historical) checkedRollValue(value);
       terms.push(compactRollTerm({ type: "binding", path: term.path, value, sign: sign === -1 ? -1 : undefined }));
       total += value;
@@ -156,7 +173,7 @@ export function probabilityRange(formula: string): { min: number; max: number } 
   return terms.reduce(
     (range, term) => {
       if (term.type === "modifier") return { min: checkedRollValue(range.min + term.value), max: checkedRollValue(range.max + term.value) };
-      if (term.type === "binding") return range;
+      if (term.type === "binding") throw new MissingDiceBindingError(term.path);
       if (term.explode && term.reroll !== term.sides) throw new Error("Probability range is unbounded for exploding dice");
       const keptCount = effectiveKeptCount(term);
       const { low: faceMin, high: faceMax } = faceRange(term);

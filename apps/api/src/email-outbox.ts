@@ -24,6 +24,7 @@ export interface EmailDeliveryOptions {
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
   preferredDeliveryId?: string;
+  runDelivery?: (work: () => Promise<void>) => Promise<void>;
   beforeDispatch?: (message: EmailOutboxMessage) => void | Promise<void>;
 }
 
@@ -135,6 +136,48 @@ export async function deliverEmailMessage(message: EmailOutboxMessage, options: 
   message.updatedAt = nowIso();
 }
 
+const activeDeliveries = new WeakMap<StateStore, Set<string>>();
+
+/** A batch owns every selected message until its last attempt completes. */
+export function reserveEmailDeliveries(store: StateStore, messages: EmailOutboxMessage[]): () => void {
+  const active = activeDeliveries.get(store) ?? new Set<string>();
+  if (messages.some((message) => active.has(message.id))) {
+    throw new EmailOperatorMutationError(409, "delivery_in_progress", "This email is already being delivered.");
+  }
+  activeDeliveries.set(store, active);
+  for (const message of messages) active.add(message.id);
+  return () => { for (const message of messages) active.delete(message.id); };
+}
+
+function currentEmail(store: StateStore, expected: EmailOutboxMessage) {
+  const current = store.state.emailOutbox.find((row) => row.id === expected.id);
+  if (!current || current.deliveryId !== expected.deliveryId || current.updatedAt !== expected.updatedAt ||
+    current.status !== expected.status || current.deliveryAttempts !== expected.deliveryAttempts ||
+    current.to !== expected.to || current.subject !== expected.subject || current.text !== expected.text) {
+    throw new EmailOperatorMutationError(409, "stale_write", "The outbox changed during delivery. Refresh before retrying.");
+  }
+  return current;
+}
+
+/** Persist the logical delivery ID and receipt first. Only a private copy
+ * crosses the network wait, even if a concurrent rollback reloads the store. */
+export async function deliverStoredEmail(store: StateStore, message: EmailOutboxMessage, options: EmailDeliveryOptions) {
+  const expected = structuredClone(currentEmail(store, message));
+  const attempt = structuredClone(expected);
+  const deliver = () => deliverEmailMessage(attempt, options);
+  store.save();
+  if (options.runDelivery) await options.runDelivery(deliver);
+  else await deliver();
+  const current = currentEmail(store, expected);
+  if (attempt.deliveryAttempts !== expected.deliveryAttempts) {
+    Object.assign(current, {
+      deliveryAttempts: attempt.deliveryAttempts, lastDeliveryAttemptAt: attempt.lastDeliveryAttemptAt,
+      updatedAt: attempt.updatedAt, status: attempt.status, error: attempt.error, sentAt: attempt.sentAt,
+    });
+  }
+  return current;
+}
+
 export async function retryEmailOutboxMessage(
   store: StateStore,
   message: EmailOutboxMessage,
@@ -158,20 +201,24 @@ export async function retryEmailOutboxMessage(
   }
   assertEmailRevision(message, context.expectedUpdatedAt);
 
-  const deliveryId = ensureEmailDeliveryId(message);
-  appendEmailOperatorReceipt(message, {
-    operation: "retry",
-    actorUserId: context.actorUserId,
-    idempotencyKeyHash: keyHash,
-    requestHash,
-    deliveryId,
-    startedAt: nowIso(),
-  });
-  store.save();
-  await deliverEmailMessage(message, { ...options, preferredDeliveryId: deliveryId, beforeDispatch: () => store.save() });
-  completeEmailOperatorReceipt(message, "retry", context.actorUserId, keyHash);
-  store.save();
-  return { message, deduplicated: false };
+  const release = reserveEmailDeliveries(store, [message]);
+  try {
+    const deliveryId = ensureEmailDeliveryId(message);
+    appendEmailOperatorReceipt(message, {
+      operation: "retry",
+      actorUserId: context.actorUserId,
+      idempotencyKeyHash: keyHash,
+      requestHash,
+      deliveryId,
+      startedAt: nowIso(),
+    });
+    const delivered = await deliverStoredEmail(store, message, { ...options, preferredDeliveryId: deliveryId });
+    completeEmailOperatorReceipt(delivered, "retry", context.actorUserId, keyHash);
+    store.save();
+    return { message: delivered, deduplicated: false };
+  } finally {
+    release();
+  }
 }
 
 export async function retryEmailOutboxMessages(
@@ -224,23 +271,27 @@ export async function retryEmailOutboxMessages(
   const batchId = dryRun ? undefined : batchDeliveryId(context.actorUserId, context.idempotencyKey);
 
   if (!dryRun) {
-    for (const message of selected) {
-      const deliveryId = ensureEmailDeliveryId(message);
-      appendEmailOperatorReceipt(message, {
-        operation: "retry_all",
-        actorUserId: context.actorUserId,
-        idempotencyKeyHash: keyHash,
-        requestHash,
-        deliveryId,
-        startedAt: nowIso(),
-      });
-    }
-    // Persist the stable logical identities before any external dispatch.
-    store.save();
-    for (const message of selected) {
-      await deliverEmailMessage(message, { ...options, beforeDispatch: () => store.save() });
-      completeEmailOperatorReceipt(message, "retry_all", context.actorUserId, keyHash);
-      store.save();
+    const release = reserveEmailDeliveries(store, selected);
+    try {
+      for (const message of selected) {
+        const deliveryId = ensureEmailDeliveryId(message);
+        appendEmailOperatorReceipt(message, {
+          operation: "retry_all",
+          actorUserId: context.actorUserId,
+          idempotencyKeyHash: keyHash,
+          requestHash,
+          deliveryId,
+          startedAt: nowIso(),
+        });
+      }
+      for (const [index, message] of selected.entries()) {
+        const delivered = await deliverStoredEmail(store, message, options);
+        selected[index] = delivered;
+        completeEmailOperatorReceipt(delivered, "retry_all", context.actorUserId, keyHash);
+        store.save();
+      }
+    } finally {
+      release();
     }
   }
 

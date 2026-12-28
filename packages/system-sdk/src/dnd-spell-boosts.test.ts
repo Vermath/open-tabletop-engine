@@ -2,7 +2,7 @@ import type { Actor, Combat, Item } from "@open-tabletop/api-contracts";
 import { describe, expect, it } from "vitest";
 import {
   advanceDnd5eSrdEffectLifecycle, applyDnd5eSrdRest, dnd5eSrdActionFormula, dnd5eSrdActionRolls, dnd5eSrdArmorClass, dnd5eSrdCompendiumEntry, dnd5eSrdSavingThrow,
-  dnd5eSrdSkillCheck, dnd5eSrdSpeed, endDnd5eSrdConcentration, endDnd5eSrdPotionEffects, resolveDnd5eSrdAction,
+  dnd5eSrdUnarmedOpportunity, dnd5eSrdSkillCheck, dnd5eSrdSpeed, endDnd5eSrdConcentration, endDnd5eSrdPotionEffects, resolveDnd5eSrdAction,
 } from "./index.js";
 
 const at = "2026-07-01T12:00:00.000Z";
@@ -47,6 +47,7 @@ describe("spells that change later rolls", () => {
     const blessed = cast("bless");
     expect(blessed.result.manualResolutionRequired).toBeUndefined();
     expect(attack(blessed.target).formula).toBe(`${attack(actor("ally")).formula}+1d4`);
+    expect(dnd5eSrdUnarmedOpportunity(blessed.target, []).attack.formula).toMatch(/\+1d4$/);
     expect(dnd5eSrdSavingThrow(blessed.target, "wisdom").formula).toMatch(/\+1d4$/);
     expect(dnd5eSrdSkillCheck(blessed.target, "perception").formula).not.toContain("1d4");
 
@@ -58,6 +59,32 @@ describe("spells that change later rolls", () => {
   it("applies Bane only after a failed save", () => {
     expect(dnd5eSrdSavingThrow(cast("bane", { save: "success" }).target, "wisdom").formula).not.toContain("1d4");
     expect(dnd5eSrdSavingThrow(cast("bane", { save: "failure" }).target, "wisdom").formula).toMatch(/-1d4$/);
+    expect(dnd5eSrdUnarmedOpportunity(cast("bane", { save: "failure" }).target, []).attack.formula).toMatch(/-1d4$/);
+    expect(dnd5eSrdUnarmedOpportunity(cast("bane", { save: "success" }).target, []).attack.formula).not.toContain("1d4");
+  });
+
+  it("maximizes real spell healing but leaves potions and temporary hit points rolled", () => {
+    const cleric = actor("caster", { level: 17, features: ["Supreme Healing"] });
+    const cure = spell("cure-wounds");
+    const potion = { ...spell("potion-of-healing"), type: "item" as const };
+    const protection = { ...cure, data: { ...cure.data, healing: "temporaryHitPoints" } };
+    const formula = (item: Item) => dnd5eSrdActionFormula(cleric, [item], `${item.type}-${item.id}-healing`)!;
+    expect(formula(cure)).toMatch(/^16\+/);
+    expect(formula(potion)).toBe("2d4+2");
+    expect(formula(protection)).toMatch(/^2d8/);
+  });
+
+  it("uses only simple melee and light martial melee weapons for Martial Arts", () => {
+    const monk = actor("ally", { class: "Monk" });
+    for (const [id, allowed] of [
+      ["greatclub", true], ["spear", true], ["scimitar", true], ["longsword", false],
+      ["hand-crossbow", false], ["dart", false], ["trident", false],
+    ] as const) {
+      const weapon = { ...mace, id, data: { ...dnd5eSrdCompendiumEntry(id)!.data, equipped: true } };
+      const damage = dnd5eSrdActionRolls(monk, [weapon]).find((roll) => roll.id === `item-${id}-damage`)!;
+      expect(Boolean(damage.metadata?.martialArts), id).toBe(allowed);
+      expect(dnd5eSrdUnarmedOpportunity(monk, [weapon]).attack.metadata?.ability, id).toBe(allowed ? "dexterity" : "strength");
+    }
   });
 
   it("asks which skill Guidance helps", () => {

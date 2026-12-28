@@ -64,6 +64,23 @@ describe("SqliteStateStore", () => {
     rmSync(directory, { recursive: true, force: true });
   });
 
+  it("checks live access on every health poll but bounds integrity scans and refreshes after errors", () => {
+    vi.useFakeTimers();
+    const prepare = vi.spyOn(store.db, "prepare");
+    const checks = () => prepare.mock.calls.filter(([sql]) => sql === "pragma quick_check(1)").length;
+    for (let i = 0; i < 100; i++) expect(store.readiness()).toEqual({ ok: true });
+    expect(checks()).toBe(1);
+    expect(prepare.mock.calls.filter(([sql]) => sql.endsWith("engine_records limit 1"))).toHaveLength(100);
+    vi.advanceTimersByTime(60_001);
+    expect(store.readiness().ok).toBe(true);
+    expect(checks()).toBe(2);
+    prepare.mockImplementationOnce(() => { throw new Error("database offline"); });
+    expect(store.readiness()).toEqual({ ok: false, reason: "sqlite_unavailable" });
+    expect(store.readiness().ok).toBe(true);
+    expect(checks()).toBe(3);
+    prepare.mockRestore();
+  });
+
   it("does not rewrite engine records when save is unchanged", () => {
     store.save();
     store.flush();

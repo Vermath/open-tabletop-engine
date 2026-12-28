@@ -1,4 +1,6 @@
+import { outsideWriter } from "./request-durability.js";
 import type { AdminRouteDependencies } from "./admin-route-types.js";
+import { auditActivityTime } from "./asset-read-audit.js";
 import { countBy, topCountEntries } from "./collection-counts.js";
 import { normalizeNonEmptyString } from "./route-input.js";
 import { badRequest } from "./route-errors.js";
@@ -15,7 +17,10 @@ export function registerAdminAuditRoutes(app: FastifyInstance, dependencies: Aud
   app.get<{ Querystring: AdminAuditLogQuery }>("/api/v1/admin/audit-logs", async (request, reply) => {
     const adminUserId = requireServerAdmin(reply, request.headers);
     if (typeof adminUserId !== "string") return adminUserId;
-    await flushAssetReadAudit();
+    // A stale session can own the writer even on a GET. The audit drain
+    // needs that same writer, then access must be checked against live state.
+    await outsideWriter(request, store, () => flushAssetReadAudit());
+    if (requireServerAdmin(reply, request.headers) !== adminUserId) return reply;
     const options = normalizeAdminAuditLogQuery(request.query);
     if ("error" in options) return badRequest(reply, options.error);
     appendReadAudit(adminUserId, {
@@ -115,7 +120,7 @@ function filterAuditLogs(
   const matching: Array<{ entry: AuditLog; timestamp: number }> = [];
   for (const entry of auditLogs) {
     if (exactFields.some((key) => entry[key] !== filters[key])) continue;
-    const timestamp = Date.parse(entry.createdAt);
+    const timestamp = Date.parse(auditActivityTime(entry));
     if (since !== undefined && timestamp < since) continue;
     if (until !== undefined && timestamp > until) continue;
     matching.push({ entry, timestamp });
@@ -145,8 +150,8 @@ function adminAuditLogExportSummary(auditLogs: AuditLog[], options: AdminAuditLo
             samples: oldest
               ? [
                   {
-                    oldestReturnedAt: oldest.createdAt,
-                    newestReturnedAt: newest?.createdAt,
+                    oldestReturnedAt: auditActivityTime(oldest),
+                    newestReturnedAt: newest && auditActivityTime(newest),
                     limit: options.limit,
                     filters: options.filters,
                   },
@@ -175,8 +180,8 @@ function adminAuditLogExportSummary(auditLogs: AuditLog[], options: AdminAuditLo
       8,
     ),
     adminActionCount,
-    oldestReturnedAt: oldest?.createdAt,
-    newestReturnedAt: newest?.createdAt,
+    oldestReturnedAt: oldest && auditActivityTime(oldest),
+    newestReturnedAt: newest && auditActivityTime(newest),
     truncated,
   };
 }

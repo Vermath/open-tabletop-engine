@@ -24,14 +24,20 @@ export interface BoardKeyboardEventLike {
 }
 
 export function boardKeyboardAction(event: BoardKeyboardEventLike, state: BoardKeyboardState): BoardKeyboardAction | null {
-  if (isEditableShortcutTarget(event.target)) return null;
+  if (event.defaultPrevented || event.isComposing || event.altKey || isEditableShortcutTarget(event.target)) return null;
   const key = event.key.toLowerCase();
   const code = event.code?.toLowerCase();
   const modKey = Boolean(event.ctrlKey || event.metaKey);
-  if (modKey && key === "z" && event.shiftKey && state.redoCount > 0) return "redo";
-  if (modKey && key === "z" && state.undoCount > 0) return "undo";
+  if (modKey && (key === "z" || code === "keyz")) {
+    if (event.shiftKey) return state.redoCount > 0 ? "redo" : null;
+    return state.undoCount > 0 ? "undo" : null;
+  }
+  if (event.shiftKey) return null;
   if (modKey && (key === "y" || code === "keyy") && state.redoCount > 0) return "redo";
-  if (modKey && (key === "c" || code === "keyc") && state.canCopy && state.selectedCount > 0) return "copy";
+  if (modKey && (key === "c" || code === "keyc") && state.canCopy && state.selectedCount > 0) {
+    if (globalThis.document?.getSelection?.()?.toString()) return null;
+    return "copy";
+  }
   if (modKey && (key === "v" || code === "keyv") && state.canPaste) return "paste";
   if (!modKey && event.key === "Delete" && state.canDelete && state.selectedCount > 0) return "delete-selected";
   return null;

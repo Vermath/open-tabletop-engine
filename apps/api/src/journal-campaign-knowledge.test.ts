@@ -1,5 +1,6 @@
 import { makeArchive, type JournalEntry } from "@open-tabletop/core";
 import { describe, expect, it } from "vitest";
+import { journalAuditSnapshot, nextJournalHistory } from "./journal-history.js";
 import { buildApp } from "./fixtures/legacy-build-app.js";
 import { validateCampaignArchiveShape } from "./archive-validation.js";
 import { MemoryStateStore } from "./store.js";
@@ -132,6 +133,40 @@ describe("journal campaign knowledge", () => {
     } finally {
       await app.close();
     }
+  });
+
+  it("bounds historical bytes and counts without losing the preceding revision or duplicating text into audit", async () => {
+    const store = new MemoryStateStore();
+    const app = await buildApp({ store });
+    try {
+      const initial = await createJournal(app, { title: "Chronicle", body: "Private scene notes" }, "journal-history-growth");
+      const entry = store.state.journals.find(journal => journal.id === initial.id)!;
+      for (let i = 0; i < 80; i++) {
+        entry.revisions = nextJournalHistory(entry, entry.updatedBy);
+        entry.revision = entry.revision! + 1;
+      }
+      expect(entry.revisions).toHaveLength(50);
+      expect(entry.revisions?.[0]?.revision).toBe(31);
+      const text = "界".repeat(50_000);
+      for (let i = 0; i < 20; i++) {
+        entry.body = text + i;
+        entry.revisions = nextJournalHistory(entry, entry.updatedBy);
+        entry.revision = entry.revision! + 1;
+      }
+      expect(Buffer.byteLength(JSON.stringify(entry.revisions))).toBeLessThanOrEqual(1024 * 1024);
+      expect(entry.revisions!.map(revision => revision.revision)).toEqual([95, 96, 97, 98, 99, 100]);
+      const edit = await app.inject({ method: "PATCH", url: "/api/v1/journal/" + entry.id,
+        headers: { ...gmHeaders, "idempotency-key": "journal-limit-edit" }, payload: { body: "latest", expectedUpdatedAt: entry.updatedAt } });
+      expect(edit.statusCode, edit.body).toBe(200);
+      const history = await app.inject({ method: "GET", url: "/api/v1/journal/" + entry.id + "/history", headers: gmHeaders });
+      expect(history.json().revisions.slice(0, 2).map((row: JournalEntry) => row.body)).toEqual(["latest", text + 19]);
+      const audit = store.state.auditLogs.find(log => log.targetId === entry.id && log.action === "journal.update")!;
+      expect(audit.before).toMatchObject({ revision: 101, bodyBytes: 150002 });
+      expect(audit.after).toMatchObject({ revision: 102, bodyBytes: 6 });
+      expect(JSON.stringify(audit).length).toBeLessThan(2048);
+      expect(JSON.stringify(audit)).not.toContain("latest");
+      expect(journalAuditSnapshot(entry).contentHash).not.toBe(journalAuditSnapshot({ ...entry, body: "other" }).contentHash);
+    } finally { await app.close(); }
   });
 
   it("keeps edits optimistic, revisioned, audited, replay-safe, and explicitly DM-reviewed", async () => {

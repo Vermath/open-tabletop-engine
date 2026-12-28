@@ -25,6 +25,29 @@ const afterEachClose: Array<() => Promise<void>> = [];
 afterEach(async () => { for (const close of afterEachClose.splice(0)) await close(); });
 
 describe("direct compendium monster placement", () => {
+  it("checks dense geometry before committing a placement or restoring one", async () => {
+    const { store, counts, place, history } = await setup();
+    const first = await place();
+    expect(first.statusCode).toBe(200);
+    const id = first.json().placementId;
+    expect((await history(id, "undo", "remove-before-wall")).statusCode).toBe(200);
+    const scene = store.state.scenes.find(row => row.id === sceneId)!;
+    scene.lights = [];
+    scene.walls = Array.from({ length: 320 }, (_, i) => ({
+      ...scene.walls[0]!, id: "dense-" + i, x1: 410, x2: 440, y1: 310, y2: 330,
+    }));
+    store.state.tokens = [0, 1].map(i => ({ ...store.state.tokens[0]!, id: "piece-" + i, sceneId,
+      x: 400, y: 300, visionEnabled: true, visionRadius: 100, brightVisionRadius: 0, senses: [] }));
+    store.save();
+    store.flush();
+    const before = counts();
+    for (const response of [await place(undefined, "third"), await history(id, "redo", "restore-placement")]) {
+      expect(response.statusCode, response.body.slice(0, 170)).toBe(422);
+      expect(response.json().error).toBe("scene_vision_budget_exceeded");
+    }
+    expect(counts()).toEqual(before);
+  });
+
   it("places a catalog monster at the drop, durably replays a retry and exposes a usable attack from its sheet", async () => {
     const { app, store, counts, payload, place } = await setup();
     const catalog = await app.inject({ method: "GET", url: campaignPath + "/compendium?includeMonsters=true&type=monster&q=Aboleth", headers: gm });
@@ -62,7 +85,7 @@ describe("direct compendium monster placement", () => {
       ["goblin-warrior", { abilities: { dexterity: 15 } }, {}],
       ["gold-dragon-wyrmling", { saves: { dexterity: 4, wisdom: 2 } }, { "save-dexterity": "1d20+4", "save-wisdom": "1d20+2" }],
       ["young-gold-dragon", { saves: { constitution: 5 } }, { "save-constitution": "1d20+5" }],
-      ["young-white-dragon", { saves: { intelligence: 2 } }, { "save-intelligence": "1d20+2" }],
+      ["young-white-dragon", { saves: { intelligence: -2 } }, { "save-intelligence": "1d20-2" }],
       ["winter-wolf", { senses: ["Passive Perception 15"] }, {}],
     ] as const;
     const actors: string[] = [];

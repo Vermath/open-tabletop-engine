@@ -4,7 +4,7 @@ import {
   createTimestamped, type EngineEvent, type JournalEntry, makeArchive, nowIso, type Scene, type MapAsset,
 } from "@open-tabletop/core";
 import { DND_5E_SRD_SYSTEM_ID } from "@open-tabletop/system-sdk";
-import type { FastifyInstance, FastifyReply } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { CampaignCreateBody } from "./ai-threads.js";
 import { flushStore, positiveInteger } from "./app-values.js";
 import { ArchiveAssetRestoreError, type ArchiveAssetRestoreTransaction, restoreArchivedAssetFiles } from "./archive-asset-restore.js";
@@ -17,8 +17,10 @@ import {
   assertCampaignArchiveStreamExportSize, CAMPAIGN_ARCHIVE_STREAM_CONTENT_TYPE, CampaignArchiveStreamError,
   createCampaignArchiveStream,
 } from "./archive-stream.js";
-import { archiveActivationIssue } from "./archive-validation.js";
-import { safeDownloadFileName } from "./asset-operations.js";
+import { archiveDestinationDigest } from "./archive-review.js";
+import { checkAssetDestinations, readAssetFiles, reserveArchiveDestinations, reserveAssetResponse } from "./asset-reservations.js";
+import { archiveActivationIssue, archiveCombatIssue } from "./archive-validation.js";
+import { downloadDisposition } from "./asset-operations.js";
 import type { AssetStorage } from "./asset-storage.js";
 import {
   CampaignArchiveImportRecoveryError, previewCampaignArchiveImportRollback, publicCampaignArchiveImportOperation,
@@ -52,7 +54,7 @@ import {
 import { type CampaignPatchBody, normalizeCampaignPatch } from "./request-patches.js";
 import { requireExpectedRevision } from "./resource-revision.js";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
-import { badRequest, errorMessage, forbidden, notFound } from "./route-errors.js";
+import { badRequest, conflict, errorMessage, forbidden, notFound } from "./route-errors.js";
 import { normalizeBoundedText, normalizeNonEmptyString, opaqueHeaderText } from "./route-input.js";
 import { canExportLinkedSceneContent } from "./scene-payloads.js";
 import type { TokenVisibilityCache } from "./scene-sight.js";
@@ -60,11 +62,13 @@ import { appendServerAuditLog } from "./server-audit.js";
 import { boundCampaignSnapshotHistory } from "./snapshot-history.js";
 import type { StateStore } from "./store.js";
 import { hasSystemRuntimeCapability } from "./system-catalog.js";
+import { type DurableMutationCoordinator, mutationAccessCheck, outsideWriter, runDurablePhase } from "./request-durability.js";
 import { readWorkerExport, saveWorkerExport } from "./worker-export.js";
 import { workerAuthorizationRequested } from "./worker-identity.js";
-import { authorizeWorkerDispatchRoute } from "./worker-route-access.js";
+import { authorizePhasedWorkerDispatch } from "./worker-route-access.js";
 
 export interface CampaignRouteDependencies {
+  durableMutations: DurableMutationCoordinator;
   store: StateStore;
   assetStorage: AssetStorage;
   ingestVaultAsset: (target: StateStore, writer: Pick<AssetStorage, "put">, campaignId: string, sourceName: string, body: Buffer, kind: "demo" | "starter") => Promise<MapAsset>;
@@ -77,7 +81,7 @@ export interface CampaignRouteDependencies {
 
 export function registerCampaignRoutes(
   app: FastifyInstance,
-  { store, assetStorage, ingestVaultAsset, broadcast, sendSceneRead, pluginRegistry, campaignPresence, campaignArchiveStreamLimits }: CampaignRouteDependencies,
+  { store, durableMutations, assetStorage, ingestVaultAsset, broadcast, sendSceneRead, pluginRegistry, campaignPresence, campaignArchiveStreamLimits }: CampaignRouteDependencies,
 ): void {
   app.get("/api/v1/campaigns", async (request, reply) => {
     const userId = requireUser(store, reply, request.headers);
@@ -104,7 +108,15 @@ export function registerCampaignRoutes(
     if (body.starterAdventure === "ember-vault") {
       if (campaign.defaultSystemId !== DND_5E_SRD_SYSTEM_ID) return badRequest(reply, "Ember Vault requires the D&D 5.5e SRD rules system");
       // Request finalization rolls back staged files and domain records on failure or disconnect.
-      const adventure = await stageEmberVaultStarter(assetStorage, campaign, userId, ingestVaultAsset, (transaction) => Reflect.set(request, archiveImportAssetRestoreSymbol, transaction));
+      const accessIsCurrent = mutationAccessCheck(request, store);
+      const version = selectedSystem.version;
+      const adventure = await outsideWriter(request, store, () =>
+        stageEmberVaultStarter(assetStorage, campaign, userId, ingestVaultAsset, (transaction) => Reflect.set(request, archiveImportAssetRestoreSymbol, transaction)),
+      { stageObjects: true });
+      if (!accessIsCurrent()) return forbidden(reply, "Your workspace changed while preparing the adventure.");
+      if (findRegisteredSystem(store.state, campaign.defaultSystemId)?.version !== version) {
+        return reply.code(409).send({ error: "system_changed", message: "The rules system changed. Create the adventure again." });
+      }
       adventure.publish(store);
       const { scene } = adventure;
       starterEvents.push(createEvent({ campaignId: campaign.id, type: "scene.created", targetId: scene.id, payload: scene }));
@@ -200,13 +212,21 @@ export function registerCampaignRoutes(
     const requestedName = request.body?.name === undefined ? undefined : normalizeBoundedText(request.body.name, 160);
     if (request.body?.name !== undefined && !requestedName) return badRequest(reply, "Campaign copy name must be 1-160 characters");
     const workspace = organizationWorkspaceRecordForRequest(store, userId, request.headers);
+    const original = structuredClone(makeArchive(store.state, source.id));
+    const accessIsCurrent = mutationAccessCheck(request, store);
+    const sourceIds = new Set([source.id]);
+    const snapshot = archiveDestinationDigest(store.state, original, sourceIds);
+    const unchanged = () => accessIsCurrent() && canExportLinkedSceneContent(store, userId, original) &&
+      snapshot === archiveDestinationDigest(store.state, original, sourceIds);
     let archive: CampaignArchive;
     try {
-      const original = makeArchive(store.state, source.id);
       if (!canExportLinkedSceneContent(store, userId, original)) return forbidden(reply, "Copying requires access to all included campaign records. Ask your GM to make the copy.");
-      const activationIssue = archiveActivationIssue(original.data.scenes);
+      const activationIssue = archiveActivationIssue(original.data.scenes) ?? archiveCombatIssue(original.data.combats);
       if (activationIssue) return badRequest(reply, activationIssue);
-      archive = await withArchivedAssetFiles(original, assetStorage);
+      checkAssetDestinations(store, original.data.assets.map((asset) => asset.id));
+      archive = await outsideWriter(request, store, () => readAssetFiles(store, original.data.assets.map((asset) => asset.id),
+        () => withArchivedAssetFiles(original, assetStorage)));
+      if (!unchanged()) return conflict(reply, "The source changed while copying files. Review the campaign again.");
     } catch (error) {
       if (error instanceof CampaignArchiveExportSizeError) return reply.code(413).send({ error: "campaign_archive_too_large", message: error.message });
       throw error;
@@ -226,7 +246,12 @@ export function registerCampaignRoutes(
     Reflect.set(request, archiveImportAbortControllerSymbol, abortController);
     let assetRestore: ArchiveAssetRestoreTransaction;
     try {
-      assetRestore = await restoreArchivedAssetFiles(assetStorage, portable, { signal: abortController.signal, onTransaction: (transaction) => Reflect.set(request, archiveImportAssetRestoreSymbol, transaction) });
+      reserveArchiveDestinations(store, request, (portable.files ?? []).map((file) => file.assetId));
+      assetRestore = await outsideWriter(request, store, () => restoreArchivedAssetFiles(assetStorage, portable, {
+        signal: abortController.signal, onTransaction: (transaction) => Reflect.set(request, archiveImportAssetRestoreSymbol, transaction),
+      }), { stageObjects: true });
+      if (!unchanged()) return conflict(reply, "The source changed while copying files. Review the campaign again.");
+      preflightArchiveSystemDependencies(store.state, portable);
     } catch (error) {
       if (error instanceof ArchiveAssetRestoreError) return badRequest(reply, `Campaign copy asset restore failed: ${errorMessage(error)}`);
       throw error;
@@ -286,7 +311,24 @@ export function registerCampaignRoutes(
     return campaign;
   });
 
-  app.delete<{ Params: { campaignId: string } }>("/api/v1/campaigns/:campaignId", async (request, reply) => {
+  const retiredFiles = new WeakMap<FastifyRequest, MapAsset[]>();
+  const pendingDeletes = new Set<Promise<void>>();
+  app.addHook("onClose", async () => { await Promise.all(pendingDeletes); });
+  app.delete<{ Params: { campaignId: string } }>("/api/v1/campaigns/:campaignId", {
+    onResponse: async (request, reply) => {
+      const files = retiredFiles.get(request);
+      if (reply.statusCode >= 400 || !files?.length) return;
+      const task = (async () => {
+        for (const asset of files) {
+          if (asset.storage?.provider !== assetStorage.provider) continue;
+          try { await assetStorage.delete(asset); }
+          catch { app.log.warn({ assetId: asset.id }, "Unable to dispose of retired export or import recovery file"); }
+        }
+      })();
+      pendingDeletes.add(task);
+      void task.finally(() => pendingDeletes.delete(task));
+    },
+  }, async (request, reply) => {
     const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "campaign.delete");
     if (allowed !== true) return allowed;
     const userId = currentUserId(store, request.headers)!;
@@ -294,7 +336,7 @@ export function registerCampaignRoutes(
     if (index < 0) return notFound(reply, "Campaign not found");
     const deleted = store.state.campaigns[index]!;
     const auditSummary = campaignDeletionAuditSummary(store, deleted);
-    removeCampaignRecords(store, deleted.id);
+    retiredFiles.set(request, removeCampaignRecords(store, deleted.id));
     appendServerAuditLog(store, userId, { campaignId: deleted.id, action: "campaign.delete", targetType: "campaign", targetId: deleted.id, before: auditSummary, after: { deleted: true } });
     store.save();
     return deleted;
@@ -303,7 +345,7 @@ export function registerCampaignRoutes(
   app.get<{ Params: { campaignId: string }; Querystring: { scope?: string; scopeId?: string; collections?: string; version?: string; redaction?: string; jobId?: string } }>("/api/v1/campaigns/:campaignId/export", async (request, reply) => {
     let delivery: { jobId: string; leaseRevision: number } | undefined;
     if (workerAuthorizationRequested(request.headers)) {
-      const authorization = authorizeWorkerDispatchRoute(store, reply, request.headers, { method: "GET", path: request.url });
+      const authorization = await authorizePhasedWorkerDispatch(store, durableMutations, request, reply, { method: "GET", path: request.url });
       if (!authorization.ok) return authorization.response;
       if (request.headers["x-otte-export-delivery"] === "artifact") {
         delivery = { jobId: authorization.execution.job.id, leaseRevision: authorization.execution.job.leaseRevision! };
@@ -324,9 +366,13 @@ export function registerCampaignRoutes(
     }
     const exportOptions = normalizeCampaignArchiveExportOptions(request.query);
     if (!exportOptions.ok) return badRequest(reply, exportOptions.error);
-    flushStore(store);
-    let archive = makeArchive(store.state, request.params.campaignId);
-    archive.manifest.systemRequirements = systemRequirementsForCampaign(store, request.params.campaignId);
+    const capture = () => {
+      flushStore(store);
+      const archive = makeArchive(store.state, request.params.campaignId);
+      archive.manifest.systemRequirements = systemRequirementsForCampaign(store, request.params.campaignId);
+      return archive;
+    };
+    let archive = delivery ? await durableMutations.runExclusive(capture, request) : capture();
     const scoped = archiveForExportScope(archive, exportOptions.value);
     if (!scoped.ok) return scoped.notFound ? notFound(reply, scoped.error) : badRequest(reply, scoped.error);
     archive = scoped.archive;
@@ -338,9 +384,11 @@ export function registerCampaignRoutes(
     archive.manifest.compatibilityNotes = campaignArchiveCompatibilityNotes(exportOptions.value);
     if (!workerAuthorizationRequested(request.headers) && !canExportLinkedSceneContent(store, currentUserId(store, request.headers)!, archive)) return forbidden(reply, "Archive contains restricted campaign content");
     try {
-      const complete = await withArchivedAssetFiles(archive, assetStorage);
+      const complete = await readAssetFiles(store, archive.data.assets.map((asset) => asset.id),
+        () => withArchivedAssetFiles(archive, assetStorage));
       if (!delivery) return complete;
-      const saved = await saveWorkerExport(store, assetStorage, delivery.jobId, delivery.leaseRevision, complete);
+      const saved = await saveWorkerExport(store, assetStorage, delivery.jobId, delivery.leaseRevision, complete,
+        (operation) => runDurablePhase(request, store, durableMutations, operation));
       return saved ?? forbidden(reply, "Export lease expired");
     } catch (error) {
       if (error instanceof CampaignArchiveExportSizeError) {
@@ -352,7 +400,7 @@ export function registerCampaignRoutes(
 
   app.get<{ Params: { campaignId: string }; Querystring: { scope?: string; scopeId?: string; collections?: string; version?: string; redaction?: string } }>("/api/v1/campaigns/:campaignId/export/stream", async (request, reply) => {
     if (workerAuthorizationRequested(request.headers)) {
-      const authorization = authorizeWorkerDispatchRoute(store, reply, request.headers, { method: "GET", path: request.url });
+      const authorization = await authorizePhasedWorkerDispatch(store, durableMutations, request, reply, { method: "GET", path: request.url });
       if (!authorization.ok) return authorization.response;
     } else {
       const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "campaign.update");
@@ -381,10 +429,15 @@ export function registerCampaignRoutes(
       }
       throw error;
     }
-    const fileName = safeDownloadFileName(`${archive.manifest.name || request.params.campaignId}.ottx`);
+    reserveAssetResponse(store, archive.data.assets.map((asset) => asset.id), reply);
+    if (!assetStorage.stream) return reply.code(503).send({
+      error: "campaign_archive_streaming_unavailable",
+      message: "The configured asset provider does not support bounded campaign archive streaming",
+    });
+    const disposition = downloadDisposition(`${archive.manifest.name || request.params.campaignId}.ottx`);
     return reply
       .type(CAMPAIGN_ARCHIVE_STREAM_CONTENT_TYPE)
-      .header("content-disposition", `attachment; filename="${fileName}"`)
+      .header("content-disposition", disposition)
       .header("cache-control", "private, no-store")
       .send(createCampaignArchiveStream(archive, assetStorage, campaignArchiveStreamLimits));
   });

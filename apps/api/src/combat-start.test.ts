@@ -106,7 +106,10 @@ describe("atomic combat start", () => {
 
   it("keeps hidden participants and their initiative rolls GM-only", async () => {
     const store = new MemoryStateStore();
-    const { scene, npcToken } = addAtomicCombatFixtures(store);
+    const { scene, npc, npcToken } = addAtomicCombatFixtures(store);
+    // The campaign's public actor directory has a separate display name.
+    // Check the private token name against the entire player snapshot.
+    npc.name = "Public scouting sheet";
     npcToken.hidden = true;
     const app = await buildApp({ store });
 
@@ -135,6 +138,34 @@ describe("atomic combat start", () => {
       combat.combatants = [hiddenCombatant, visibleCombatant];
       combat.turnIndex = 0;
 
+      const auditUrl = `/api/v1/combats/${combat.id}/audit`;
+      const readAsPlayer = (url: string) => app.inject({ method: "GET", url, headers: { "x-user-id": "usr_demo_player" } });
+      const audit = await readAsPlayer(auditUrl);
+      const snapshot = await readAsPlayer("/api/v1/campaigns/camp_demo/snapshot");
+      expect(snapshot.statusCode).toBe(200);
+      expect(audit.statusCode).toBe(200);
+      expect(snapshot.json().bundled.combatAudit).toEqual(audit.json());
+      expect(audit.json()[0].after).toMatchObject({
+        combatantCount: 1, combatants: [{ id: visibleCombatant.id, initiative: 17 }],
+      });
+      for (const value of [npcToken.id, hiddenCombatant.id, "Atomic Scout"]) {
+        expect(audit.body).not.toContain(value);
+        expect(snapshot.body).not.toContain(value);
+      }
+      const gmAudit = await app.inject({ method: "GET", url: auditUrl, headers: authHeaders });
+      expect(gmAudit.json()[0].after.combatants).toContainEqual(expect.objectContaining({ hidden: true, tokenId: npcToken.id }));
+      // Legacy rows omitted the hidden flag. Removed participants cannot
+      // be verified against the live roster and must remain undisclosed.
+      const row = store.state.auditLogs.find((row) => row.targetId === combat.id && row.action === "combat.started")!;
+      const summary = structuredClone(gmAudit.json()[0].after);
+      summary.activeCombatantId = hiddenCombatant.id;
+      for (const participant of summary.combatants) delete participant.hidden;
+      row.after = summary;
+      const legacy = await readAsPlayer(auditUrl);
+      expect(legacy.json()[0].after).not.toHaveProperty("activeCombatantId");
+      expect(legacy.json()[0].after).not.toHaveProperty("turnIndex");
+      expect(legacy.body).not.toContain(hiddenCombatant.id);
+
       const playerCombats = await app.inject({
         method: "GET",
         url: "/api/v1/campaigns/camp_demo/combats",
@@ -155,6 +186,38 @@ describe("atomic combat start", () => {
       expect(playerBeforeHiddenNext.statusCode).toBe(200);
       expect(playerBeforeHiddenNext.json()[0].turnPresentation).toEqual({ currentCombatantId: visibleCombatant.id });
 
+      const secret = hiddenCombatant.actorId!;
+      const secondary = createTimestamped("action", {
+        id: "secondary-impact", campaignId: combat.campaignId, combatId: combat.id, actorId: visibleCombatant.actorId!,
+        actorName: "Adventurer", requestedByUserId: "usr_demo_gm", status: "confirmed" as const, rollId: "test",
+        actionLabel: "Impact", targetActorIds: [], applyEffect: true, consumeResources: false,
+        effects: [{ type: "damage", targetActorId: secret }], rolls: [], actorUpdates: [],
+      });
+      combat.actions = [secondary];
+      const event = (action: string, after: unknown) => createTimestamped("audit", {
+        campaignId: combat.campaignId, targetType: "combat", targetId: combat.id, actorType: "user" as const, action, after,
+      });
+      store.state.auditLogs.push(
+        event("combat.rewardsDistributed", { reward: { recipientActorIds: [secret], note: "Secret share" } }),
+        event("system.combatZone.applied", { source: { casterId: secret }, dice: [{ actorId: secret }] }),
+        event("combat.defenseAnswered", { actionId: secondary.id }),
+        event("combat.rewardsDistributed", { reward: { recipientActorIds: [visibleCombatant.actorId], note: "Public share" } }),
+      );
+      for (const url of [auditUrl, "/api/v1/campaigns/camp_demo/snapshot"]) {
+        const player = await readAsPlayer(url);
+        const data = url === auditUrl ? player.json() : player.json().bundled.combatAudit;
+        const text = JSON.stringify(data);
+        expect(text).toContain("Public share");
+        expect(text).not.toContain(secret);
+        expect(text).not.toContain("Secret share");
+        expect(text).not.toContain(secondary.id);
+      }
+      const roster = await readAsPlayer("/api/v1/campaigns/camp_demo/combats");
+      expect(roster.body).not.toContain(secondary.id);
+      const manager = await app.inject({ url: auditUrl, headers: authHeaders });
+      expect(manager.body).toContain("Secret share");
+      expect(manager.body).toContain(secondary.id);
+
       const playerRolls = await app.inject({
         method: "GET",
         url: "/api/v1/campaigns/camp_demo/rolls",
@@ -170,6 +233,46 @@ describe("atomic combat start", () => {
       });
       expect(playerChat.statusCode).toBe(200);
       expect(JSON.stringify(playerChat.json())).not.toContain("Atomic Scout");
+
+      combat.combatants = [visibleCombatant];
+      const history = await readAsPlayer(auditUrl);
+      expect(history.body).toContain("Public share");
+      for (const value of [secret, "Secret share", secondary.id]) expect(history.body).not.toContain(value);
+      const afterRemoval = await readAsPlayer("/api/v1/campaigns/camp_demo/combats");
+      expect(afterRemoval.statusCode).toBe(200);
+      expect(afterRemoval.body).not.toContain(secondary.id);
+      const reloaded = await readAsPlayer("/api/v1/campaigns/camp_demo/snapshot");
+      expect(reloaded.statusCode).toBe(200);
+      expect(JSON.stringify(reloaded.json().combats)).not.toContain(secondary.id);
+
+      // Replacing the ledger on restore invalidates the index. Target IDs
+      // alone never identify the campaign a viewer may read.
+      store.state.auditLogs = [
+        { ...event("combat.rewardsDistributed", { note: "Other table" }), campaignId: "elsewhere" },
+        event("combat.rewardsDistributed", { note: "Restored share" }),
+      ];
+      const restored = await readAsPlayer(auditUrl);
+      expect(restored.json()).toHaveLength(1);
+      expect(restored.body).toContain("Restored share");
+      expect(restored.body).not.toContain("Other table");
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("rejects patching a second combat active in the same campaign", async () => {
+    const store = new MemoryStateStore();
+    const active = createTimestamped("cmb", { campaignId: "camp_demo", active: true, turnIndex: 0, round: 1, combatants: [] });
+    const previous = { ...active, id: "previous", active: false };
+    store.state.combats.push(active, previous);
+    const app = await buildApp({ store });
+    try {
+      const result = await app.inject({ method: "PATCH", url: "/api/v1/combats/previous",
+        headers: { ...authHeaders, "idempotency-key": "resume-old-combat" },
+        payload: { active: true, expectedUpdatedAt: previous.updatedAt },
+      });
+      expect(result.statusCode).toBe(409);
+      expect(store.state.combats.filter((row) => row.active)).toEqual([active]);
     } finally {
       await app.close();
     }

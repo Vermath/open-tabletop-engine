@@ -1,7 +1,7 @@
 /** Scene records, levels, edit history and fog presets. */
 import { validSceneMix } from "@open-tabletop/api-contracts/audio-cue";
 import {
-  appendSceneActivationHistory, createEvent, createTimestamped, type EngineEvent, type FogPreset, fogPresetFitsScene,
+  appendSceneActivationHistory, createEvent, createTimestamped, detachTokenReferences, TURN_MOVEMENT_KEY, type EngineEvent, type FogPreset, fogPresetFitsScene,
   type FogRegion, isSceneDaylight, isSceneWeather, type LightSource, nowIso, type PermissionName, type Scene,
   type SceneAnnotation, type SceneDuplicationRequest, type SceneDuplicationResult, type SceneLevelCommand, type Token,
   validSoundZones, validWallSight, type Wall,
@@ -34,13 +34,13 @@ import {
 } from "./scene-duplication.js";
 import { reviewFogUndo } from "./scene-fog-undo.js";
 import { foregroundFitsScene, prepareForegroundEdit } from "./scene-foreground.js";
-import { applyLevelCommand } from "./scene-level-mutations.js";
+import { applyLevelCommand, detachMapReferences } from "./scene-level-mutations.js";
 import { fitsLevelArea } from "./scene-levels.js";
 import { editMapPin } from "./scene-map-pins.js";
 import { canManageMemory, configureMemory, resetChangedSurface } from "./scene-memory.js";
 import { canManageSceneMix, mixError, mixSourceError, sceneMixAvailable } from "./scene-mix.js";
 import {
-  activateSceneForCampaignSession, canManageLevels, canReadMapPinTarget, canSetSceneBackground, captureSceneEditSnapshot,
+  activateSceneForCampaignSession, adjacentSceneMove, canManageLevels, canReadMapPinTarget, canSetSceneBackground, captureSceneEditSnapshot,
   compareScenesForDisplay, publicSceneEditHistory, requireSceneTacticalMutationGuard, resetSceneMapCalibration,
   SCENE_EDIT_HISTORY_LIMIT, SCENE_EDITABLE_PATCH_FIELDS, sceneAnnotationIsPublic, scenePayloadForUser, undoSceneEdit,
   withoutSceneEditHistory,
@@ -112,6 +112,9 @@ export function registerSceneRoutes(
     }
     const campaignScenes = store.state.scenes.filter((scene) => scene.campaignId === request.params.campaignId);
     const shouldActivate = Boolean(request.body.active) || !campaignScenes.some((scene) => scene.active);
+    if (shouldActivate && !canCampaign(store, userId!, request.params.campaignId, "scene.activate")) {
+      return forbidden(reply, "Switching the table requires scene.activate");
+    }
     const activatedAt = nowIso();
     const deactivatedSceneIds: string[] = [];
     if (shouldActivate) {
@@ -123,7 +126,7 @@ export function registerSceneRoutes(
         }
       }
     }
-    const scene = createTimestamped("scn", { campaignId: request.params.campaignId, worldId, name: request.body.name ?? "New Scene", width: request.body.width ?? 1200, height: request.body.height ?? 800, gridType: request.body.gridType ?? "square", gridSize: request.body.gridSize ?? 50, gridOrigin: gridFields.value.gridOrigin, visibilityMode: gridFields.value.visibilityMode, backgroundAssetId: request.body.backgroundAssetId, weather: request.body.weather, daylight: request.body.daylight, soundZones: request.body.soundZones?.length ? request.body.soundZones : undefined, sceneMix: request.body.sceneMix?.length ? request.body.sceneMix : undefined, folder: normalizeAssetFolder(request.body.folder), active: shouldActivate, sortOrder: request.body.sortOrder ?? store.state.scenes.filter((item) => item.campaignId === request.params.campaignId).length + 1, fog: request.body.fog ?? [], fogHistory: [], walls: request.body.walls ?? [], lights: request.body.lights ?? [], annotations: request.body.annotations ?? [], difficultTerrain: request.body.difficultTerrain ?? [], coverOverrides: request.body.coverOverrides ?? [], metadata: request.body.metadata ?? {} }) satisfies Scene;
+    const scene = createTimestamped("scn", { campaignId: request.params.campaignId, worldId, name: request.body.name ?? "New Scene", width: request.body.width ?? 1200, height: request.body.height ?? 800, gridType: request.body.gridType ?? "square", gridSize: request.body.gridSize ?? 50, gridOrigin: gridFields.value.gridOrigin, visibilityMode: gridFields.value.visibilityMode, backgroundAssetId: request.body.backgroundAssetId, weather: request.body.weather, daylight: request.body.daylight, soundZones: request.body.soundZones?.length ? request.body.soundZones : undefined, sceneMix: request.body.sceneMix?.length ? request.body.sceneMix : undefined, folder: normalizeAssetFolder(request.body.folder), active: shouldActivate, sortOrder: request.body.sortOrder ?? campaignScenes.reduce((max, item) => Math.max(max, item.sortOrder), 0) + 1, fog: request.body.fog ?? [], fogHistory: [], walls: request.body.walls ?? [], lights: request.body.lights ?? [], annotations: request.body.annotations ?? [], difficultTerrain: request.body.difficultTerrain ?? [], coverOverrides: request.body.coverOverrides ?? [], metadata: request.body.metadata ?? {} }) satisfies Scene;
     if (scene.active) {
       appendSceneActivationHistory(scene, { activatedAt, activatedByUserId: userId, previousActiveSceneId: deactivatedSceneIds[0], deactivatedSceneIds, source: "create" });
     }
@@ -325,6 +328,40 @@ export function registerSceneRoutes(
     const scene = store.state.scenes.find((item) => item.id === request.params.sceneId)!;
     const allowed = requireScenePermission(store, reply, request.headers, scene, "scene.update");
     if (allowed !== true) return allowed;
+    if (isRecord(request.body) && "move" in request.body) {
+      const move = request.body.move;
+      if (Object.keys(request.body).some((key) => key !== "move" && key !== "expectedUpdatedAt") ||
+        !isRecord(move) || Object.keys(move).some(key => !["direction", "neighborId", "expectedNeighborUpdatedAt"].includes(key)) ||
+        (move.direction !== "up" && move.direction !== "down") || typeof move.neighborId !== "string" || !move.neighborId) {
+        return badRequest(reply, "Move one scene up or down separately from other edits");
+      }
+      const ordered = store.state.scenes.filter(item => item.campaignId === campaignId).sort(compareScenesForDisplay);
+      const index = ordered.indexOf(scene);
+      const target = index + (move.direction === "up" ? -1 : 1);
+      const neighbor = ordered[target];
+      if (!neighbor || neighbor.id !== move.neighborId) return conflict(reply, "Scene order changed. Refresh the list and retry.");
+      const plan = adjacentSceneMove(ordered, Math.min(index, target))
+        .filter(item => item.scene === scene || item.scene === neighbor || item.scene.sortOrder !== item.sortOrder);
+      for (const item of plan) {
+        const permission = requireScenePermission(store, reply, request.headers, item.scene, "scene.update");
+        if (permission !== true) return permission;
+      }
+      for (const [record, revision] of [[scene, request.body.expectedUpdatedAt], [neighbor, move.expectedNeighborUpdatedAt]] as const) {
+        const guarded = requireSceneTacticalMutationGuard(request, reply, record, revision, "Moving a scene");
+        if (guarded !== true) return guarded;
+      }
+      for (const { scene: record, sortOrder } of plan) {
+        appendServerAuditLog(store, userId!, { campaignId, action: "scene.reorder", targetType: "scene",
+          targetId: record.id, before: { sortOrder: record.sortOrder }, after: { sortOrder } });
+        record.sortOrder = sortOrder;
+        record.updatedAt = nextRevisionTimestamp(record.updatedAt);
+      }
+      store.save();
+      for (const { scene: record } of plan) {
+        broadcast(createEvent({ campaignId, type: "scene.updated", actorUserId: userId, targetId: record.id, payload: record }));
+      }
+      return scenePayloadForUser(store, userId!, scene);
+    }
     if (isRecord(request.body) && "mapMemory" in request.body) {
       if (!canManageMemory(store, userId!, campaignId)) return forbidden(reply, "Only a GM can configure map memory");
       if (Object.keys(request.body).some((key) => key !== "mapMemory" && key !== "expectedUpdatedAt")) return badRequest(reply, "Change map memory separately from other scene settings");
@@ -370,6 +407,9 @@ export function registerSceneRoutes(
     const normalizedBody = normalizeScenePatch(request.body);
     if (!normalizedBody.ok) return badRequest(reply, normalizedBody.error);
     const body = normalizedBody.value;
+    if (body.active === true && !canCampaign(store, userId!, campaignId, "scene.activate")) {
+      return forbidden(reply, "Switching the table requires scene.activate");
+    }
     if ("daylight" in body || body.soundZones !== undefined) {
       const daylight = "daylight" in body;
       if (!canManageSceneSecrets(store, userId!, campaignId)) return forbidden(reply, daylight ? "Only a GM can change daylight." : "Only a GM can place map sounds.");
@@ -533,6 +573,14 @@ export function registerSceneRoutes(
       const tokenAllowed = requireCampaignPermission(store, reply, request.headers, targetScene.campaignId, "token.create");
       if (tokenAllowed !== true) return tokenAllowed;
     }
+    if (targetTokens.length) {
+      const allowed = requireCampaignPermission(store, reply, request.headers, targetScene.campaignId, "token.delete");
+      if (allowed !== true) return allowed;
+    }
+    const actors = new Set(store.state.actors.filter((actor) => actor.campaignId === targetScene.campaignId).map((actor) => actor.id));
+    if (sourceTokens.some((token) => token.actorId !== undefined && !actors.has(token.actorId))) {
+      return badRequest(reply, "Choose an actor in this campaign");
+    }
     const retainedTokens = store.state.tokens.filter((token) => token.sceneId === targetScene.id && token.metadata.aiEditSourceSceneId !== aiEditScene.id);
     if (exceedsSceneVisionBudget(aiEditScene.walls.length ? aiEditScene.walls : targetScene.walls, aiEditScene.lights.length ? aiEditScene.lights : targetScene.lights, retainedTokens, targetScene.id, sourceTokens)) throw new SceneVisionBudgetError();
     const appliedAt = nowIso();
@@ -546,22 +594,42 @@ export function registerSceneRoutes(
     targetScene.metadata = { ...targetScene.metadata, aiEditAppliedSceneId: aiEditScene.id, aiEditAppliedAt: appliedAt };
     targetScene.updatedAt = appliedAt;
 
-    let replacedTokenCount = 0;
-    const replacedTokens: Token[] = [];
-    store.state.tokens = store.state.tokens.filter((token) => {
-      const replace = token.sceneId === targetScene.id && token.metadata.aiEditSourceSceneId === aiEditScene.id;
-      if (replace) {
-        replacedTokenCount += 1;
-        replacedTokens.push(token);
+    const replacedTokenCount = targetTokens.length;
+    const bySource = new Map(targetTokens.map((token) => [token.metadata.aiEditSourceTokenId, token]));
+    const reused = new Set<string>();
+    const copiedTokens = sourceTokens.map((source): Token => {
+      const token: Token = createTimestamped("tok", {
+        sceneId: targetScene.id, actorId: source.actorId, name: source.name,
+        x: source.x, y: source.y, width: source.width, height: source.height, rotation: source.rotation,
+        elevation: source.elevation, layer: source.layer, hidden: source.hidden, locked: source.locked,
+        visionEnabled: source.visionEnabled, visionRadius: source.visionRadius, brightVisionRadius: source.brightVisionRadius,
+        dimVisionRadius: source.dimVisionRadius, senses: structuredClone(source.senses ?? []),
+        visionCone: source.visionCone && { ...source.visionCone }, lamp: source.lamp && { ...source.lamp },
+        disposition: source.disposition, imageAssetId: source.imageAssetId, ownerUserIds: source.ownerUserIds?.slice(),
+        notes: source.notes, conditions: structuredClone(source.conditions ?? []), auras: structuredClone(source.auras ?? []),
+        targetedByUserIds: [], metadata: { ...source.metadata, aiEditSourceSceneId: aiEditScene.id, aiEditSourceTokenId: source.id },
+      });
+      const previous = bySource.get(source.id);
+      delete token.metadata[TURN_MOVEMENT_KEY];
+      if (previous && previous.actorId === source.actorId) {
+        // Reapplying a placement should keep the same combatant, encounter
+        // references, and movement already spent by that creature.
+        reused.add(previous.id);
+        token.id = previous.id;
+        token.createdAt = previous.createdAt;
+        token.updatedAt = nextRevisionTimestamp(previous.updatedAt);
+        if (previous.metadata[TURN_MOVEMENT_KEY]) token.metadata[TURN_MOVEMENT_KEY] = previous.metadata[TURN_MOVEMENT_KEY];
       }
-      return !replace;
+      return token;
     });
-    const copiedTokens = sourceTokens.map((source) => createTimestamped("tok", { sceneId: targetScene.id, actorId: source.actorId, name: source.name, x: source.x, y: source.y, width: source.width, height: source.height, rotation: source.rotation, elevation: source.elevation, layer: source.layer, hidden: source.hidden, locked: source.locked, visionEnabled: source.visionEnabled, visionRadius: source.visionRadius, brightVisionRadius: source.brightVisionRadius, dimVisionRadius: source.dimVisionRadius, senses: cloneJsonValue(source.senses ?? []) as Token["senses"], ...(source.lamp ? { lamp: { ...source.lamp } } : {}), disposition: source.disposition, imageAssetId: source.imageAssetId, ownerUserIds: source.ownerUserIds, notes: source.notes, conditions: cloneJsonValue(source.conditions ?? []) as Token["conditions"], auras: cloneJsonValue(source.auras ?? []) as Token["auras"], targetedByUserIds: [], metadata: { ...source.metadata, aiEditSourceSceneId: aiEditScene.id, aiEditSourceTokenId: source.id } }) satisfies Token);
-    if (replacedTokens.length) {
-      const removed = new Set(replacedTokens.map((token) => token.id));
-      store.state.tokenFaceSets = store.state.tokenFaceSets.filter((set) => !removed.has(set.tokenId));
-      store.state.detectionChecks = store.state.detectionChecks.filter((row) => !removed.has(row.tokenId));
+    const replacedTokens = targetTokens.filter((row) => !reused.has(row.id));
+    const removed = new Set(replacedTokens.map((row) => row.id));
+    if (removed.size) {
+      detachTokenReferences(store.state, targetScene.campaignId, removed, appliedAt);
+      detachMapReferences(targetScene, removed, appliedAt);
+      if (targetScene.levels?.arrivals) targetScene.levels.arrivals = targetScene.levels.arrivals.filter((id) => !removed.has(id));
     }
+    store.state.tokens = store.state.tokens.filter((row) => !removed.has(row.id) && !reused.has(row.id));
     store.state.tokens.push(...copiedTokens);
     appendServerAuditLog(store, userId, { campaignId: targetScene.campaignId, action: "ai.edit_layer.applied", targetType: "scene", targetId: targetScene.id, before, after: { aiEditSceneId: aiEditScene.id, backgroundAssetId: targetScene.backgroundAssetId, copiedTokenCount: copiedTokens.length, replacedTokenCount } });
     store.save();
@@ -570,7 +638,7 @@ export function registerSceneRoutes(
       broadcast(createEvent({ campaignId: targetScene.campaignId, type: "token.deleted", targetId: token.id, payload: token }));
     }
     for (const token of copiedTokens) {
-      broadcast(createEvent({ campaignId: targetScene.campaignId, type: "token.created", targetId: token.id, payload: token }));
+      broadcast(createEvent({ campaignId: targetScene.campaignId, type: reused.has(token.id) ? "token.updated" : "token.created", targetId: token.id, payload: token }));
     }
     return { aiEditSceneId: aiEditScene.id, targetSceneId: targetScene.id, backgroundAssetId: targetScene.backgroundAssetId, copiedTokenCount: copiedTokens.length, replacedTokenCount };
   });
@@ -587,6 +655,9 @@ export function registerSceneRoutes(
     if (deleted.levels?.links.length) return conflict(reply, "Remove this floor's passages before deleting its map.");
     const auditSummary = sceneDeletionAuditSummary(store, deleted);
     const replacementScene = deleted.active ? store.state.scenes.filter((scene) => scene.campaignId === deleted.campaignId && scene.id !== deleted.id).sort((left, right) => left.sortOrder - right.sortOrder || left.createdAt.localeCompare(right.createdAt))[0] : undefined;
+    if (replacementScene && !canCampaign(store, userId, campaignId, "scene.activate")) {
+      return forbidden(reply, "Switching the table requires scene.activate");
+    }
     if (replacementScene) activateSceneForCampaignSession(store, replacementScene, userId, nowIso());
     removeSceneRecords(store, deleted.id);
     const refreshFor = removeChatMessages(store, campaignId, (message) => message.sceneId === deleted.id);

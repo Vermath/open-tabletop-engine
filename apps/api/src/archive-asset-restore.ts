@@ -2,7 +2,9 @@ import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
 import { mkdtemp, open, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { extname, join } from "node:path";
+import { passiveSvgReader, svgMediaType } from "./asset-svg.js";
+import { disallowedAssetExtensions, disallowedAssetMimeTypes } from "./asset-operations.js";
 import { pipeline } from "node:stream/promises";
 import type { CampaignArchive, MapAsset } from "@open-tabletop/core";
 import { isMapVideoMimeType } from "@open-tabletop/core";
@@ -143,6 +145,21 @@ async function restorePreparedArchiveAssetFiles(
   // A valid checksum does not establish the kind or dimensions of a video track.
   try {
     for (const { archiveAsset, bodyPath } of entries) {
+      const media = archiveAsset.mimeType.split(";", 1)[0]!.trim().toLowerCase();
+      const extension = extname(archiveAsset.name).toLowerCase();
+      if (disallowedAssetExtensions.has(extension) || disallowedAssetMimeTypes.has(media)) {
+        throw new ArchiveAssetRestoreError(`Unsupported file type for asset ${archiveAsset.id}`);
+      }
+      if (svgMediaType(media) || extension === ".svg") {
+        const reader = passiveSvgReader();
+        try {
+          for await (const bytes of createReadStream(bodyPath, { signal: options.signal })) reader.write(bytes);
+          reader.finish();
+        } catch {
+          throwIfArchiveRestoreAborted(options.signal);
+          throw new ArchiveAssetRestoreError(`Unsupported SVG content in asset ${archiveAsset.id}`);
+        }
+      }
       if (!isMapVideoMimeType(archiveAsset.mimeType)) continue;
       throwIfArchiveRestoreAborted(options.signal);
       const file = await open(bodyPath, "r");

@@ -21,6 +21,7 @@ export const accountOperations: Record<string, Partial<OpenApiOperation>> = {
   "POST /api/v1/mcp": {
     requestBody: jsonRequestBody(schemaRef("McpJsonRpcRequest")),
     responses: {
+      "202": { description: "MCP initialization notification accepted without a JSON-RPC response" },
       "200": jsonResponse(
         "MCP JSON-RPC response",
         schemaRef("McpJsonRpcResponse"),
@@ -177,6 +178,7 @@ export const accountOperations: Record<string, Partial<OpenApiOperation>> = {
   "POST /api/v1/auth/password-reset/confirm": {
     requestBody: jsonRequestBody(schemaRef("PasswordResetConfirmRequest")),
     responses: {
+      "401": jsonResponse("Invalid reset token, or a fresh MFA or recovery code is required", schemaRef("ErrorResponse")),
       "200": jsonResponse(
         "Confirmed password reset and created authenticated session",
         schemaRef("LoginResponse"),

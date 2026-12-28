@@ -4,6 +4,7 @@ import { badRequest, notFound, conflict } from "./route-errors.js";
 import { staleWriteConflict } from "./resource-revision.js";
 import { saveCampaignRecord } from "./campaign-record-write.js";
 import { appendServerAuditLog } from "./server-audit.js";
+import { journalAuditSnapshot, journalRevisionSnapshot, nextJournalHistory } from "./journal-history.js";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
 import {
   createEvent,
@@ -14,8 +15,7 @@ import {
   type JournalCanonStatus,
   type JournalEntityLink,
   type JournalEntityType,
-  type JournalEntry,
-  type JournalEntryRevision
+  type JournalEntry
 } from "@open-tabletop/core";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { StateStore } from "./store.js";
@@ -102,7 +102,7 @@ export function registerJournalRoutes(app: FastifyInstance, dependencies: Journa
     const { entry, userId } = reader;
     const backlinks: JournalBacklink[] = store.state.journals
       .filter((source) => source.campaignId === entry.campaignId && source.id !== entry.id && canReadJournalEntry(store, userId, source))
-      .flatMap((source) => (normalizeJournalEntry(source).links ?? [])
+      .flatMap((source) => (normalizeJournalEntry({ ...source, revisions: undefined }).links ?? [])
         .filter((link) => link.targetType === "journal" && link.targetId === entry.id)
         .map((link) => ({ sourceEntryId: source.id, sourceTitle: source.title, link })));
     return { entryId: entry.id, backlinks };
@@ -154,7 +154,7 @@ export function registerJournalRoutes(app: FastifyInstance, dependencies: Journa
             (manage || table.visibility === "public") && table.entries.some(({ link }) =>
               link?.kind === "journal" && link.id === entry.id));
       },
-      before, after: journalAuditSnapshot(entry)
+      before: journalAuditSnapshot(before), after: journalAuditSnapshot(entry)
     });
     return journalPayloadForUser(store, userId, entry);
   });
@@ -182,7 +182,7 @@ export function registerJournalRoutes(app: FastifyInstance, dependencies: Journa
     entry.canonReviewNote = typeof note === "string" && note.trim() ? note.trim() : undefined;
     saveCampaignRecord(dependencies, userId, entry, {
       action: "journal.canonReview", targetType: "journal", event: "journal.updated",
-      before, after: journalAuditSnapshot(entry)
+      before: journalAuditSnapshot(before), after: journalAuditSnapshot(entry)
     });
     return journalPayloadForUser(store, userId, entry);
   });
@@ -368,27 +368,10 @@ function journalParentChainContains(store: StateStore, campaignId: string, start
 }
 
 function beginJournalRevision(entry: JournalEntry, userId: string) {
-  const normalized = normalizeJournalEntry(entry);
-  const { revisions, ...before } = normalized;
-  entry.revisions = [...(revisions ?? []), journalRevisionSnapshot(normalized, userId)];
+  const { revisions: _history, ...before } = normalizeJournalEntry({ ...entry, revisions: undefined });
+  entry.revisions = nextJournalHistory({ ...before, revisions: entry.revisions }, userId);
   entry.revision = (entry.revision ?? 1) + 1;
   entry.updatedAt = nextRevisionTimestamp(entry.updatedAt);
   entry.updatedBy = userId;
   return before;
-}
-
-function journalRevisionSnapshot(journal: JournalEntry, changedBy: string): JournalEntryRevision {
-  const revision = journal.revision ?? 1;
-  return {
-    id: `jrev_${journal.id}_${revision}`, revision, kind: journal.kind ?? "entry",
-    parentId: journal.parentId, title: journal.title, body: journal.body, visibility: journal.visibility,
-    visibleToUserIds: [...journal.visibleToUserIds], visibleToActorIds: [...journal.visibleToActorIds],
-    tags: [...journal.tags], links: (journal.links ?? []).map((link) => ({ ...link })),
-    canonStatus: journal.canonStatus ?? "draft", changedBy, createdAt: journal.updatedAt
-  };
-}
-
-function journalAuditSnapshot(entry: JournalEntry): Omit<JournalEntry, "revisions"> {
-  const { revisions: _revisions, ...snapshot } = normalizeJournalEntry(entry);
-  return snapshot;
 }

@@ -18,6 +18,8 @@ describe("OIDC HTTP security", () => {
     const origin = serverOrigin(server);
 
     await expect(oidcJsonRequest(`${origin}/json`, {}, { issuer: origin, allowInsecure: true })).resolves.toEqual({ ok: true });
+    const hostnameOrigin = origin.replace("127.0.0.1", "localhost");
+    await expect(oidcJsonRequest(`${hostnameOrigin}/json`, {}, { issuer: hostnameOrigin, allowInsecure: true })).resolves.toEqual({ ok: true });
     await expect(resolveOidcTarget(`${origin}/json`, { issuer: origin })).rejects.toThrow(/HTTPS/);
   });
 

@@ -1,5 +1,7 @@
 import { createTimestamped, type Campaign, type CampaignMember } from "@open-tabletop/core";
 import { describe, expect, it } from "vitest";
+import { createCampaignInvite } from "./organizations.js";
+import { createUserSession } from "./request-access.js";
 import { buildApp } from "./app.js";
 import { MemoryStateStore } from "./store.js";
 
@@ -182,6 +184,50 @@ describe("membership removal isolation", () => {
       await app.close();
     }
   });
+
+  it.each(["admin", "owner"] as const)("protects the organization owner on upsert and update with a %s membership", async role => {
+    const store = new MemoryStateStore();
+    const app = await buildApp({ store });
+    try {
+      const owner = store.state.organizationMembers.find(item => item.organizationId === "org_demo" && item.userId === ownerId)!;
+      const workspace = store.state.organizations.find(row => row.id === owner.organizationId)!;
+      owner.role = role;
+      store.state.organizationMembers.find(item => item.organizationId === workspace.id && item.userId === playerId)!.role = "admin";
+      const before = membershipState(store);
+      const url = "/api/v1/organization/members";
+      const upsert = await app.inject({ method: "POST", url, headers: headers(playerId, "owner-upsert"),
+        payload: { userId: ownerId, role: "member", expectedOrganizationUpdatedAt: workspace.updatedAt } });
+      const update = await app.inject({ method: "PATCH", url: url + "/" + owner.id, headers: headers(playerId, "owner-patch"),
+        payload: { role: "member", expectedUpdatedAt: owner.updatedAt } });
+      for (const result of [upsert, update]) {
+        expect(result.statusCode, result.body).toBe(400);
+        expect(result.json().message).toContain("owner role");
+      }
+      expect(membershipState(store)).toEqual(before);
+    } finally { await app.close(); }
+  });
+
+  it.each([["gm", "player", "gm"], ["assistant_gm", "observer", "assistant_gm"], ["player", "gm", "gm"], ["player", "player", "player"]] as const)(
+    "only promotes existing seats on invite acceptance (%s invited as %s)", async (current, invited, expected) => {
+      const store = new MemoryStateStore();
+      const app = await buildApp({ store });
+      try {
+        const member = store.state.members.find(row => row.campaignId === campaignId && row.userId === playerId)!;
+        member.role = current;
+        const revision = member.updatedAt;
+        const result = createCampaignInvite(store, store.state.campaigns[0]!, ownerId, { role: invited });
+        if (!result.ok) throw new Error(result.error);
+        const auth = createUserSession(store, playerId);
+        const accepted = await app.inject({ method: "POST", url: "/api/v1/invites/accept",
+          headers: { authorization: "Bearer " + auth.token, "idempotency-key": "seat-invitation" },
+          payload: { token: result.value.token, expectedUpdatedAt: result.value.invite.updatedAt } });
+        expect(accepted.statusCode, accepted.body).toBe(200);
+        expect(member.role).toBe(expected);
+        expect(Date.parse(member.updatedAt)).toBeGreaterThan(Date.parse(revision));
+        expect(accepted.json().membership.role).toBe(expected);
+      } finally { await app.close(); }
+    },
+  );
 
   it("protects the organization owner when their membership role is inconsistent", async () => {
     const store = new MemoryStateStore();

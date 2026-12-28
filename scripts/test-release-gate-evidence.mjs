@@ -33,6 +33,10 @@ await import("./test-v1-release-evidence.mjs");
 await import("./test-api-seed.mjs");
 
 const repoRoot = process.cwd();
+const canonicalConfig = readFileSync(join(repoRoot, "playwright.canonical.config.ts"), "utf8");
+const testBudget = Number(canonicalConfig.match(/^  timeout: ([\d_]+),/m)?.[1].replaceAll("_", ""));
+strictEqual(releaseGatePresets.canonical.maxDurationMs >= testBudget + 2 * 60_000, true,
+  "The release gate must allow the canonical journey and its two startup windows");
 // Lint is a public alias of the same package compiler check. Give it its
 // own release stage again if any package introduces distinct lint work.
 for (const { name, scripts } of discoverWorkspacePackages(repoRoot)) {

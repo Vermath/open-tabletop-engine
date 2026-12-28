@@ -52,6 +52,8 @@ export interface UserPreferences {
 export interface UserMfaSettings {
   totpSecret?: string;
   totpPendingAt?: string;
+  /** Last accepted time step for this secret, never included in the public profile. */
+  totpLastUsedStep?: number;
   totpEnabledAt?: string;
   recoveryCodeHashes?: string[];
   recoveryCodesUpdatedAt?: string;
@@ -473,12 +475,19 @@ type ScenePatchFields = Omit<WriteFields<Scene, SceneWriteKey>, "worldId" | "wea
   daylight?: Scene["daylight"] | null;
   backgroundAssetId?: string | null;
 };
+export interface SceneMoveCommand {
+  direction: "up" | "down";
+  neighborId: string;
+  expectedNeighborUpdatedAt: string;
+}
+
 export type SceneUpdateInput = { expectedUpdatedAt: string } & (
-  | (ScenePatchFields & { mapPin?: never; foregroundTile?: never; mapMemory?: never })
+  | (ScenePatchFields & { mapPin?: never; foregroundTile?: never; mapMemory?: never; move?: never })
   | ({ [K in keyof Scene]?: never } & (
-    | { mapPin: SceneMapPin | { remove: string }; foregroundTile?: never; mapMemory?: never }
-    | { foregroundTile: SceneForegroundCommand; mapPin?: never; mapMemory?: never }
-    | { mapMemory: SceneMemoryCommand; mapPin?: never; foregroundTile?: never }
+    | { mapPin: SceneMapPin | { remove: string }; foregroundTile?: never; mapMemory?: never; move?: never }
+    | { foregroundTile: SceneForegroundCommand; mapPin?: never; mapMemory?: never; move?: never }
+    | { mapMemory: SceneMemoryCommand; mapPin?: never; foregroundTile?: never; move?: never }
+    | { move: SceneMoveCommand; mapPin?: never; foregroundTile?: never; mapMemory?: never }
   ))
 );
 
@@ -3353,7 +3362,10 @@ export interface Proposal extends Timestamps {
   revertedByUserId?: ID;
   revertedAt?: string;
   /** Reverse-ordered, domain-aware changes captured at apply time. */
-  inverseChangesJson?: ProposalChange[];
+  inverseChangesJson?: Array<ProposalChange & {
+    /** Fields absent before the update. JSON cannot represent an undefined value. */
+    unsetFields?: string[];
+  }>;
   /**
    * Post-apply entity snapshots used to reject a revert after any affected
    * record has changed. A null expected value means the entity must remain
@@ -4167,6 +4179,7 @@ export type CampaignWebhookEventType =
   | "scene.updated"
   | "scene.deleted"
   | "scene.activated"
+  | "scene.levels.changed"
   | "token.created"
   | "token.updated"
   | "token.moved"

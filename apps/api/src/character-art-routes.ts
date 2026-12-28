@@ -71,24 +71,31 @@ export function registerCharacterArtRoutes(app: FastifyInstance, dependencies: I
     if (!body.length) return badRequest(reply, "That picture is empty.");
     if (body.length > dependencies.maxAssetBytes) return reply.code(413).send({ error: "asset_too_large", message: "That picture is too large." });
     const name = `${actor.name.replace(/[^\p{L}\p{N}._ -]/gu, "").replace(/^[. ]+|[. ]+$/g, "").slice(0, 80) || "Character"}.webp`;
-    const scan = await scanUploadedAsset(body, mimeType, name, { externalTransport: dependencies.scannerTransport });
-    if (scan.blocked) return reply.code(422).send({ error: "asset_security_blocked", message: "That picture failed the security scan.", scanner: scan.scanner, findings: scan.findings });
-    let picture: { data: Buffer; info: { width: number; height: number } };
+    const revision = actor.updatedAt;
+    const { stage, upload, rollback } = beginImageImport(dependencies, request);
     try {
-      // A new encoding drops the camera's location and settles which way is up.
-      picture = await sharp(body, { failOn: "error", limitInputPixels: 64_000_000, animated: false }).autoOrient()
-        .resize({ width: longestSide, height: longestSide, fit: "inside", withoutEnlargement: true }).webp({ quality: 88 }).toBuffer({ resolveWithObject: true });
-    } catch {
-      return badRequest(reply, "That picture could not be read. Try another one.");
-    }
-    const { before, upload, rollback } = beginImageImport(dependencies, request);
-    try {
-      const { asset } = await prepareUploadedAsset({
-        ...upload, campaignId: actor.campaignId, body: picture.data, mimeType: "image/webp", name, independent: true,
-        requiredImageDimensions: { width: picture.info.width, height: picture.info.height },
+      const { before, result: { asset } } = await stage(actor.campaignId, async () => {
+        const scan = await scanUploadedAsset(body, mimeType, name, { externalTransport: dependencies.scannerTransport });
+        if (scan.blocked) throw new AssetUploadError(422, { error: "asset_security_blocked", message: "That picture failed the security scan.", scanner: scan.scanner, findings: scan.findings });
+        let picture: { data: Buffer; info: { width: number; height: number } };
+        try {
+          // A new encoding drops the camera's location and settles which way is up.
+          picture = await sharp(body, { failOn: "error", limitInputPixels: 64_000_000, animated: false }).autoOrient()
+            .resize({ width: longestSide, height: longestSide, fit: "inside", withoutEnlargement: true }).webp({ quality: 88 }).toBuffer({ resolveWithObject: true });
+        } catch {
+          throw new AssetUploadError(400, { error: "bad_request", message: "That picture could not be read. Try another one." });
+        }
+        return prepareUploadedAsset({
+          ...upload, campaignId: actor.campaignId, body: picture.data, mimeType: "image/webp", name, independent: true,
+          requiredImageDimensions: { width: picture.info.width, height: picture.info.height },
+        });
       });
       if (request.raw.aborted) throw new Error("Picture upload stopped before it was saved.");
-      return wear(before, userId, actor, asset.id, { ...asset, folder: "tokens/characters", tags: ["token", "character"] });
+      const current = before.actors.find((row) => row.id === actor.id && row.campaignId === actor.campaignId);
+      if (!current || current.updatedAt !== revision || !canUpdateActorForUser(store, userId, current)) {
+        throw new AssetUploadError(409, { error: "stale_write", message: "This character changed. Review the sheet and try again." });
+      }
+      return wear(before, userId, current, asset.id, { ...asset, folder: "tokens/characters", tags: ["token", "character"] });
     } catch (error) {
       await rollback();
       if (error instanceof AssetUploadError) return reply.code(error.statusCode).send(error.payload);

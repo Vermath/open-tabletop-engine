@@ -6,6 +6,7 @@ import {
 import { tokenCoordinatesFromGridCenter } from "./ai-scene-drafts.js";
 import type { AutoAppliedProposalToolOutput } from "./ai-tool-results.js";
 import { stringArrayFromRecord, visibilityFromRecord } from "./app-values.js";
+import { checkAssetDestinations } from "./asset-reservations.js";
 import { pendingProposalAssetForDelivery } from "./asset-records.js";
 import { campaignIdForScene } from "./campaign-record-access.js";
 import { hasDoorAccess } from "./door-offers.js";
@@ -42,6 +43,7 @@ export function prepareProposalChanges(store: StateStore, campaignId: string, us
     changes.push(change);
   }
   const normalizedChanges = normalizeProposalChanges(changes, campaignId, userId, store.state);
+  checkProposalAssets(store, normalizedChanges);
   if (options.currentProposalId) {
     const current = store.state.proposals.find((row) => row.id === options.currentProposalId && row.campaignId === campaignId);
     const problem = current && pluginProposalDataProblem(store, current, normalizedChanges);
@@ -487,6 +489,8 @@ export function proposalPermissionsIncludePrepAccess(permissions: PermissionName
   return ["campaign.update", "scene.create", "scene.update", "scene.delete", "scene.activate", "token.reveal", "combat.manage"].some((permission) => permissions.includes(permission as PermissionName));
 }
 
+// Core proposal transitions are copy-on-write. Keep the caller's committed
+// session intact until the entire candidate passes validation and is saved.
 export function linkAppliedRecapToSessionState(state: EngineState, proposal: Proposal, userId: string): void {
   const sessionId = typeof proposal.diffJson.sessionId === "string" ? proposal.diffJson.sessionId : undefined;
   if (!sessionId) return;
@@ -496,10 +500,9 @@ export function linkAppliedRecapToSessionState(state: EngineState, proposal: Pro
     .filter((change) => change.entity === "journal" && change.action === "create")
     .map((change) => (typeof change.data.id === "string" ? change.data.id : undefined))
     .find((id): id is string => Boolean(id));
-  session.recapProposalId = proposal.id;
-  session.recapJournalId = recapJournalId;
-  session.updatedBy = userId;
-  session.updatedAt = nowIso();
+  state.campaignSessions = state.campaignSessions.map((row) => row === session
+    ? { ...row, recapProposalId: proposal.id, recapJournalId, updatedBy: userId, updatedAt: nowIso() }
+    : row);
 }
 
 export function unlinkRecapFromSession(store: StateStore, proposal: Proposal, userId: string): void {
@@ -511,10 +514,9 @@ export function unlinkRecapFromSessionState(state: EngineState, proposal: Propos
   if (!sessionId) return;
   const session = state.campaignSessions.find((item) => item.id === sessionId && item.campaignId === proposal.campaignId);
   if (!session || session.recapProposalId !== proposal.id) return;
-  session.recapProposalId = undefined;
-  session.recapJournalId = undefined;
-  session.updatedBy = userId;
-  session.updatedAt = nowIso();
+  state.campaignSessions = state.campaignSessions.map((row) => row === session
+    ? { ...row, recapProposalId: undefined, recapJournalId: undefined, updatedBy: userId, updatedAt: nowIso() }
+    : row);
 }
 
 export function broadcastProposalEntityChanges(store: StateStore, beforeState: EngineState, campaignId: string, changes: ProposalChange[], userId: string, broadcastEvent: (event: EngineEvent) => void): void {
@@ -692,10 +694,42 @@ function prefixForProposalEntity(entity: ProposalChange["entity"]): string {
   }
 }
 
-export function missingProposalChangePermission(changes: ProposalChange[], permissions: PermissionName[]): PermissionName | undefined {
+export function checkProposalAssets(store: StateStore, changes: ProposalChange[]) {
+  checkAssetDestinations(store, changes.flatMap((change) => {
+    if (change.entity !== "asset") return [];
+    const id = change.action === "create" ? change.data.id : change.id;
+    return typeof id === "string" ? [id] : [];
+  }));
+}
+
+export function missingProposalChangePermission(
+  changes: ProposalChange[], permissions: PermissionName[], state: Pick<EngineState, "scenes">, campaignId: string,
+): PermissionName | undefined {
+  // The first scene goes live automatically. Removing the live map can
+  // also pick a replacement, including one just created by the same batch.
+  let maps: Set<string> | undefined;
+  let active: string | undefined;
   for (const change of changes) {
     const permission = permissionForProposalChange(change);
     if (permission && !permissions.includes(permission)) return permission;
+    if (change.entity !== "scene" || permissions.includes("scene.activate")) continue;
+    if (change.data.active === true) return "scene.activate";
+    if (change.action === "update") continue;
+    if (!maps) {
+      const scenes = state.scenes.filter((scene) => scene.campaignId === campaignId);
+      maps = new Set(scenes.map((scene) => scene.id));
+      active = scenes.find((scene) => scene.active)?.id;
+    }
+    if (change.action === "create") {
+      if (!active) return "scene.activate";
+      if (typeof change.data.id === "string") maps.add(change.data.id);
+    } else if (change.action === "delete" && change.id) {
+      maps.delete(change.id);
+      if (active === change.id) {
+        if (maps.size) return "scene.activate";
+        active = undefined;
+      }
+    }
   }
   return undefined;
 }

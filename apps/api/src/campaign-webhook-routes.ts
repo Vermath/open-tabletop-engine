@@ -10,6 +10,7 @@ import {
   CAMPAIGN_WEBHOOK_SUBSCRIPTION_LIMIT_PER_CAMPAIGN,
   createCampaignWebhookDelivery,
 } from "./campaign-webhook-ledger.js";
+import { mutationAccessCheck, outsideWriter } from "./request-durability.js";
 import type { StateStore } from "./store.js";
 
 interface CampaignWebhookAuditInput {
@@ -234,6 +235,27 @@ export function registerCampaignWebhookRoutes(
     hashStableJson,
     stageManualWebhookDispatch,
   } = dependencies;
+
+  async function checkTarget(request: FastifyRequest, reply: FastifyReply, url: string, campaignId: string, webhook?: CampaignWebhookSubscription) {
+    const accessIsCurrent = mutationAccessCheck(request, store);
+    const revision = webhook?.updatedAt;
+    const target = await outsideWriter(request, store, () => webhookTransport.validateTarget(url));
+    if (!accessIsCurrent()) {
+      reply.code(403).send({ error: "forbidden", message: "Your permissions changed during webhook validation." });
+      return;
+    }
+    const campaign = store.state.campaigns.find((candidate) => candidate.id === campaignId);
+    if (!campaign || campaign.archivedAt || (webhook && (!store.state.campaignWebhooks.includes(webhook) || webhook.updatedAt !== revision))) {
+      conflict(reply, "The campaign or webhook changed during validation. Review it again.");
+      return;
+    }
+    if (!target.ok) {
+      campaignWebhookTargetError(reply, target.errorCode, target.message);
+      return;
+    }
+    return target;
+  }
+
   app.get<{ Params: { campaignId: string } }>("/api/v1/campaigns/:campaignId/webhooks", async (request, reply) => {
     const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "campaign.update");
     if (allowed !== true) return allowed;
@@ -285,8 +307,17 @@ export function registerCampaignWebhookRoutes(
     if (campaignRevision !== true) return campaignRevision;
     const normalized = normalizeCampaignWebhookInput(request.body ?? {}, false);
     if (!normalized.ok) return badRequest(reply, normalized.error);
-    const target = await webhookTransport.validateTarget(normalized.value.url!);
-    if (!target.ok) return campaignWebhookTargetError(reply, target.errorCode, target.message);
+    const revision = campaign.updatedAt;
+    const target = await checkTarget(request, reply, normalized.value.url!, campaign.id);
+    if (!target) return reply;
+    const concurrent = store.state.campaignWebhooks.find((candidate) =>
+      candidate.campaignId === campaign.id && candidate.createdByUserId === userId && candidate.creationIdempotencyKeyHash === idempotencyKeyHash
+    );
+    if (concurrent) {
+      if (concurrent.creationRequestHash !== creationRequestHash) return conflict(reply, "Idempotency-Key was already used for a different campaign webhook request");
+      return { webhook: publicCampaignWebhook(store, concurrent), signingSecretAlreadyShown: true };
+    }
+    if (!store.state.campaigns.includes(campaign) || revision !== campaign.updatedAt) return conflict(reply, "The campaign changed during webhook validation. Review it again.");
     const changedAt = nextRevisionTimestamp(campaign.updatedAt);
     const signingSecret = generateCampaignWebhookSecret();
     const webhook: CampaignWebhookSubscription = {
@@ -332,8 +363,8 @@ export function registerCampaignWebhookRoutes(
     if (!normalized.ok) return badRequest(reply, normalized.error);
     if (Object.keys(normalized.value).length === 0) return badRequest(reply, "At least one webhook field must be updated");
     if (normalized.value.url) {
-      const target = await webhookTransport.validateTarget(normalized.value.url);
-      if (!target.ok) return campaignWebhookTargetError(reply, target.errorCode, target.message);
+      const target = await checkTarget(request, reply, normalized.value.url, webhook.campaignId, webhook);
+      if (!target) return reply;
       normalized.value.url = target.normalizedUrl;
     }
     const before = campaignWebhookAuditSummary(webhook);
@@ -465,8 +496,7 @@ export function registerCampaignWebhookRoutes(
     if (!webhook) return notFound(reply, "Campaign webhook not found");
     const guard = requireCampaignWebhookMutationGuard(request, reply, store, webhook, request.body?.expectedUpdatedAt, "Testing a campaign webhook");
     if (guard !== true) return guard;
-    const target = await webhookTransport.validateTarget(webhook.url);
-    if (!target.ok) return campaignWebhookTargetError(reply, target.errorCode, target.message);
+    if (!await checkTarget(request, reply, webhook.url, webhook.campaignId, webhook)) return reply;
     const userId = currentUserId(store, request.headers)!;
     const envelope: CampaignWebhookEnvelopeV1 = {
       version: "1.0",
@@ -502,9 +532,11 @@ export function registerCampaignWebhookRoutes(
     if (previous.status !== "failed") return conflict(reply, "Only failed campaign webhook deliveries can be retried");
     const guard = requireCampaignWebhookMutationGuard(request, reply, store, webhook, request.body?.expectedUpdatedAt, "Retrying a campaign webhook delivery");
     if (guard !== true) return guard;
-    const target = await webhookTransport.validateTarget(webhook.url);
-    if (!target.ok) return campaignWebhookTargetError(reply, target.errorCode, target.message);
+    if (!await checkTarget(request, reply, webhook.url, webhook.campaignId, webhook)) return reply;
     const userId = currentUserId(store, request.headers)!;
+    if (!store.state.campaignWebhookDeliveries.includes(previous) || previous.status !== "failed") {
+      return conflict(reply, "The delivery changed during webhook validation. Review it again.");
+    }
     const envelope = campaignWebhookEnvelopeFromDelivery(previous);
     const delivery = createCampaignWebhookDelivery(store, webhook, envelope, { retryOfDeliveryId: previous.id, initiatedByUserId: userId });
     stageManualWebhookDispatch(webhook, delivery, envelope);

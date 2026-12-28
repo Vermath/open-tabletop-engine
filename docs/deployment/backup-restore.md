@@ -10,6 +10,8 @@
 - Deployment environment variable inventory, with secrets stored in the host's secret manager.
 - Campaign `.ottx` exports for high-value dogfood campaigns.
 
+Scene undo history is private to the store. SQLite and file stores keep the latest editable state in full and share unchanged fields across the preceding steps. Older full snapshots load automatically. Use the same or a newer engine version to restore this history. Campaign exports contain the current scene and omit undo history.
+
 ## SQLite Backup
 
 For a manual file copy, stop API and worker processes and let SQLite close cleanly. If a `-wal` file remains, use the maintenance backup command below so the backup includes committed changes from the write-ahead log. On Windows PowerShell, copy a cleanly closed database with the following command.
@@ -81,6 +83,8 @@ OTTE_SQLITE_BACKUP_INTERVAL_SECONDS=86400
 OTTE_SQLITE_BACKUP_REASON=nightly
 OTTE_SQLITE_BACKUP_RETENTION_COUNT=30
 ```
+
+If the table changes during asset capture, the scheduler makes up to two more attempts with fresh snapshots after short delays. The scheduler releases the write lock between attempts. A persistent conflict or a storage, verification or restore drill failure appears as a failed run. Manual backup requests still return a conflict for the operator to review.
 
 The SQLite store retains the 30 newest in-process backups by default and prunes older files after each successful backup. Set `OTTE_SQLITE_BACKUP_RETENTION_COUNT` to a value from 1–365 to change the window. Capturing a pre-restore rollback point always keeps the selected restore target available, even if this adds one extra recovery point until the next backup. Keep independent off-volume or provider snapshots for disaster recovery.
 

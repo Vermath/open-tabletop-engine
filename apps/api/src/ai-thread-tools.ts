@@ -80,7 +80,7 @@ export function createAiThreadTools(): AiToolDefinition[] {
         const changes = Array.isArray(request.changes) ? request.changes.filter(isProposalChange) : [];
         const blocked = blockedAgentProposalChange(changes);
         if (blocked) return toolError("blocked_critical_action", blocked);
-        const missingPermission = missingProposalChangePermission(changes, context.permissions);
+        const missingPermission = missingProposalChangePermission(changes, context.permissions, context.state, context.campaignId);
         if (missingPermission) return missingPermissionToolOutput(missingPermission);
         const proposalId = await context.createProposal({ title, summary, changes });
         return { proposalId, title, changeCount: changes.length };
@@ -121,7 +121,7 @@ export function createAiThreadTools(): AiToolDefinition[] {
         const blocked = changes ? blockedAgentProposalChange(changes) : undefined;
         if (blocked) return toolError("blocked_critical_action", blocked);
         if (changes) {
-          const missingPermission = missingProposalChangePermission(changes, context.permissions);
+          const missingPermission = missingProposalChangePermission(changes, context.permissions, context.state, context.campaignId);
           if (missingPermission) return missingPermissionToolOutput(missingPermission);
         }
         return context.reviseProposal?.({ proposalId, title: stringFromRecord(request, "title"), summary: stringFromRecord(request, "summary"), changes }) ?? toolError("tool_unavailable", { toolName: "revise_proposal" });

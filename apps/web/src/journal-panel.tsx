@@ -612,7 +612,9 @@ function JournalEntryCard(props: JournalEntryCardProps) {
           busy={busy} onRequest={() => setEditing(false)} onConfirm={remove} />}
       </div>
       {backlinks !== null && <section className="operator-section journal-knowledge-graph" aria-label={`Backlinks for ${props.journal.title}`}><h4>Incoming graph links</h4>{backlinks.length === 0 ? <p>No visible journal entries link here.</p> : <ul className="plain-list">{backlinks.map((backlink) => <li key={`${backlink.sourceEntryId}:${backlink.link.id}`}><Link2 size={13} /><span className="journal-entity-type">journal</span><strong>{backlink.sourceTitle}</strong></li>)}</ul>}</section>}
-      {props.canReadHistory && history !== null && <section className="operator-section" aria-label={`Revision history for ${props.journal.title}`}><h4>Revision history</h4><ol className="plain-list">{history.map((revision) => <li key={revision.id}><strong>Revision {revision.revision}</strong> · {formatDateTime(revision.createdAt)} · {revision.canonStatus.replace("_", " ")}<p>{revision.body || "No body."}</p></li>)}</ol></section>}
+      {props.canReadHistory && history !== null && <section className="operator-section" aria-label={`Revision history for ${props.journal.title}`}><h4>Revision history</h4>
+        {(history.at(-1)?.revision ?? 1) > 1 && <p className="muted-copy">Showing the most recent revisions. Earlier versions are outside the saved history.</p>}
+        <ol className="plain-list">{history.map((revision) => <li key={revision.id}><strong>Revision {revision.revision}</strong> · {formatDateTime(revision.createdAt)} · {revision.canonStatus.replace("_", " ")}<p>{revision.body || "No body."}</p></li>)}</ol></section>}
       {props.canCanonReview && kind === "entry" && <JournalCanonReview key={props.reviewKey} storageKey={props.reviewKey}
         revision={revisionStateKey} journal={props.journal} busy={busy} onApply={reviewCanon} />}
       {error && <p className="creator-error" role="alert">{error}</p>}

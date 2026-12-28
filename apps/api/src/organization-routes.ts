@@ -136,6 +136,7 @@ export function registerOrganizationRoutes(
     const state = store.state as EngineState & { organizationMembers?: OrganizationMember[] };
     state.organizationMembers ??= [];
     const existing = state.organizationMembers.find((member) => member.organizationId === workspace.id && member.userId === user.id);
+    if (existing?.role === "owner" || workspace.ownerUserId === user.id) return badRequest(reply, "Organization owner role cannot be changed");
     if (existing) {
       existing.role = role;
       existing.updatedAt = nextRevisionTimestamp(existing.updatedAt);
@@ -159,7 +160,7 @@ export function registerOrganizationRoutes(
     state.organizationMembers ??= [];
     const member = state.organizationMembers.find((item) => item.id === request.params.memberId && item.organizationId === workspace.id);
     if (!member) return notFound(reply, "Organization member not found");
-    if (member.role === "owner") return badRequest(reply, "Organization owner role cannot be changed");
+    if (member.role === "owner" || workspace.ownerUserId === member.userId) return badRequest(reply, "Organization owner role cannot be changed");
     if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Organization member updates require an Idempotency-Key header");
     const revision = requireExpectedRevision(reply, { resourceType: "organization_member", resourceId: member.id, currentUpdatedAt: member.updatedAt, expectedUpdatedAt: request.body?.expectedUpdatedAt, current: member, label: "Organization member" });
     if (revision !== true) return revision;

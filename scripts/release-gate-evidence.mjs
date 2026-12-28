@@ -22,7 +22,8 @@ export const releaseGateStepTimeoutsMs = {
   "pnpm e2e:typecheck": 2 * 60_000,
   "pnpm test": 15 * 60_000,
   "pnpm build": 5 * 60_000,
-  [canonicalCommand]: 5 * 60_000,
+  // The canonical test alone gets 15 minutes. Include both servers and teardown.
+  [canonicalCommand]: 20 * 60_000,
 };
 
 export const releaseGatePresets = {

@@ -248,7 +248,8 @@ describe("actor sheet casting costs", () => {
       expect(points(invalid).input).toEqual({});
       expect(points(invalid).problem).toContain("1 to 9");
     }
-    for (const id of ["feature-divine-smite-damage", "feature-hunters-mark-damage", "feature-wild-companion"]) {
+    expect(actorActionResourcePlan(actor, [], "feature-hunters-mark-damage", true, "feature")).toEqual({ input: {} });
+    for (const id of ["feature-divine-smite-damage", "feature-hunters-mark-cast", "feature-wild-companion"]) {
       expect(actorActionResourcePlan(actor, [], id, true, "feature").input).toEqual({ useFreeResource: true });
     }
   });

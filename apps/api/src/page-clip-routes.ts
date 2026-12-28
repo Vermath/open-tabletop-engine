@@ -57,12 +57,12 @@ export function registerPageClipRoutes(app: FastifyInstance, dependencies: Image
       }
       const body = readPageClipPng(input);
       if (!body) return badRequest(reply, "Use a flattened PNG matching the preview dimensions, up to 8 MiB and 8 megapixels.");
-      const { before, upload, rollback } = beginImageImport(dependencies, request);
+      const { stage, upload, rollback } = beginImageImport(dependencies, request);
       try {
-        const { asset } = await prepareUploadedAsset({
+        const { before, result: { asset } } = await stage(campaignId, () => prepareUploadedAsset({
           ...upload, campaignId, body, mimeType: "image/png", pageClip: true, requiredImageDimensions: { width, height },
           name: (title.replace(/[^\p{L}\p{N}._ -]/gu, "").replace(/^[. ]+|[. ]+$/g, "") || "Clipping") + ".png",
-        });
+        }));
         const campaignUpdatedAt = nextRevisionTimestamp(campaign.updatedAt);
         const updatedCampaign = { ...campaign, updatedAt: campaignUpdatedAt };
         const result: PageClipResult = input.destination === "handout" ? {

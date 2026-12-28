@@ -1,15 +1,14 @@
 import {
-  type AuthIdentity, createTimestamped, type EmailOutboxMessage, nowIso, type OAuthLoginState, type PasswordResetToken,
+  type AuthIdentity, createTimestamped, nowIso, type OAuthLoginState, type PasswordResetToken,
   type PermissionName, type User, type UserSession,
 } from "@open-tabletop/core";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { pruneExpiredPasswordResetTokens } from "./admin-identity-operations.js";
 import { appendSystemAuditLog, base64Url, flushStore, hashSessionToken, isOptionalString, safeStringEqual } from "./app-values.js";
-import { passwordResetTtlMs, passwordResetUrl, sanitizeReturnTo } from "./auth-links.js";
+import { sanitizeReturnTo } from "./auth-links.js";
 import { legacyUserHeaderEnabled } from "./auth-runtime-config.js";
 import { BoundedPasswordVerifier } from "./auth-security.js";
-import { deliverEmailMessage, emailWebhookUrl } from "./email-outbox.js";
 import { oidcJsonRequest } from "./oidc-http-security.js";
 import { discoverOidc, type OidcDiscoveryDocument, oidcHttpSecurityOptions, type OidcProviderConfig } from "./oidc-provider.js";
 import { appendSetCookie, createUserSession, sessionCookieSecure } from "./request-access.js";
@@ -267,31 +266,26 @@ export async function prepareInviteAuthentication(store: StateStore, headers: Re
   return { kind: "new", email, displayName, passwordHash: passwordHash.hash };
 }
 
-export async function issuePasswordReset(store: StateStore, user: User, requestedByUserId: string | undefined, requestedReturnTo: string | undefined): Promise<{ reset: PasswordResetToken; email: EmailOutboxMessage; token: string }> {
-  if (!user.email) throw new Error("User does not have an email address");
-  pruneExpiredPasswordResetTokens(store);
-  const token = `opr_${randomBytes(32).toString("base64url")}`;
-  const reset = createTimestamped("reset", { userId: user.id, email: normalizeEmail(user.email)!, tokenHash: hashSessionToken(token), expiresAt: new Date(Date.now() + passwordResetTtlMs()).toISOString(), requestedByUserId }) satisfies PasswordResetToken;
-  store.state.passwordResetTokens.push(reset);
-
-  const resetUrl = passwordResetUrl(token, requestedReturnTo);
-  const email = createTimestamped("email", { to: reset.email, subject: "Reset your OpenTabletop password", text: [`A password reset was requested for ${user.displayName}.`, resetUrl ? `Open this link to reset your password: ${resetUrl}` : `Use this reset token: ${token}`, "If you did not request this, you can ignore this message."].join("\n\n"), status: "pending" as const, provider: emailWebhookUrl() ? ("webhook" as const) : ("outbox" as const), metadata: { kind: "password_reset", userId: user.id, resetId: reset.id } }) satisfies EmailOutboxMessage;
-  store.state.emailOutbox.push(email);
-  await deliverEmailMessage(email);
-  return { reset, email, token };
-}
-
-export function confirmPasswordReset(store: StateStore, token: string | undefined, passwordHash: string): { token: string; session: UserSession; user: User } {
+export function confirmPasswordReset(
+  store: StateStore, token: string | undefined, passwordHash: string,
+  credentials: { mfaCode?: string; recoveryCode?: string },
+): { token: string; session: UserSession; user: User } | { challenge: "required" | "invalid" } {
   pruneExpiredPasswordResetTokens(store);
   const reset = findUsablePasswordResetToken(store, token);
   if (!reset) throw new Error("Unknown or expired password reset token");
   const user = store.state.users.find((item) => item.id === reset.userId);
   if (!user) throw new Error("Password reset user is missing");
   if (isDisabledUser(user)) throw new Error("User account is disabled");
+  const challenge = verifyLoginMfa(user, credentials.mfaCode, credentials.recoveryCode);
+  if (challenge !== "ok") return { challenge };
   setUserPasswordHash(user, passwordHash, false);
   const now = nowIso();
-  reset.usedAt = now;
-  reset.updatedAt = now;
+  for (const outstanding of store.state.passwordResetTokens) {
+    if (outstanding.userId === user.id && !outstanding.usedAt) {
+      outstanding.usedAt = now;
+      outstanding.updatedAt = now;
+    }
+  }
   store.state.sessions = store.state.sessions.filter((session) => session.userId !== user.id);
   const session = createUserSession(store, user.id);
   return { token: session.token, session: session.session, user };
@@ -322,7 +316,7 @@ type MfaVerificationResult = "ok" | "required" | "invalid";
 
 export function verifyLoginMfa(user: User, mfaCode: string | undefined, recoveryCode: string | undefined): MfaVerificationResult {
   if (!isTotpEnabled(user.mfa)) return "ok";
-  if (verifyTotpCode(user.mfa.totpSecret, mfaCode)) {
+  if (consumeTotpCode(user.mfa, mfaCode)) {
     markMfaVerified(user);
     return "ok";
   }
@@ -351,12 +345,19 @@ export function totpUri(user: User, secret: string): string {
   return `otpauth://totp/${label}?${params.toString()}`;
 }
 
-export function verifyTotpCode(secret: string | undefined, code: unknown, nowMs = Date.now()): boolean {
+/** Call while holding the writer so concurrent attempts cannot reuse a step. */
+export function consumeTotpCode(mfa: NonNullable<User["mfa"]>, code: unknown, nowMs = Date.now()): boolean {
+  const secret = mfa.totpSecret;
   const normalizedCode = typeof code === "string" ? code.trim() : undefined;
   if (!secret || !normalizedCode || !/^\d{6}$/.test(normalizedCode)) return false;
   const counter = Math.floor(nowMs / 30_000);
   for (let offset = -1; offset <= 1; offset += 1) {
-    if (totpCode(secret, counter + offset) === normalizedCode) return true;
+    const step = counter + offset;
+    if (step <= (mfa.totpLastUsedStep ?? -1)) continue;
+    if (safeStringEqual(totpCode(secret, step), normalizedCode)) {
+      mfa.totpLastUsedStep = step;
+      return true;
+    }
   }
   return false;
 }

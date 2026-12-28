@@ -3,10 +3,13 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import {
   AssetOperationTargetSetConflict,
   assetOperationAuditSummary,
+  assetOperationTargetSetHash,
+  selectAssetOperationTargets,
   auditStoredAssetIntegrity,
-  cleanupStoredAssets,
+  prepareAssetCleanup,
   globalAssetStorageInfo,
-  migrateStoredAssets,
+  prepareAssetMigration,
+  type PreparedAssetWork,
   purgeAssetCdnCache,
   quarantineAssetIntegrityFailures,
   type AssetCleanupScheduler,
@@ -20,6 +23,7 @@ import {
   normalizeOperatorDeliveryId,
   normalizeOperatorTargetSetHash,
 } from "./operator-mutation.js";
+import { outsideWriter, persistPhasedMutationState } from "./request-durability.js";
 import type { StateStore } from "./store.js";
 
 type RequestHeaders = Record<string, string | string[] | undefined>;
@@ -54,6 +58,7 @@ export interface AdminAssetRouteDependencies<TWorkerExecution> {
     headers: RequestHeaders,
   ): string | FastifyReply;
   flushAssetReadAudit(): Promise<void>;
+  canContinue(headers: RequestHeaders, adminUserId: string, execution?: TWorkerExecution): boolean;
   appendReadAudit(adminUserId: string, input: AdminAssetAuditInput): void;
   appendAudit(adminUserId: string, input: AdminAssetAuditInput): void;
   workerAuthorizationRequested(headers: RequestHeaders): boolean;
@@ -119,10 +124,28 @@ export function registerAdminAssetRoutes<TWorkerExecution>(
     appendWorkerAudit,
   } = dependencies;
 
+  async function runAssetWork(
+    request: FastifyRequest, authorization: { adminUserId: string; workerExecution?: TWorkerExecution }, work: PreparedAssetWork,
+  ) {
+    const current = () => dependencies.canContinue(request.headers, authorization.adminUserId, authorization.workerExecution);
+    try {
+      if (authorization.workerExecution) persistPhasedMutationState(request, store);
+      const result = await outsideWriter(request, store, () => work.run(current), { stageObjects: true });
+      // A physical write already issued with valid authority cannot be
+      // undone by a later revocation. Reconcile only its reserved ID and
+      // suppress the response if access or the lease lapsed meanwhile.
+      work.commit(result);
+      return { result, authorized: current() };
+    } finally {
+      work.release();
+    }
+  }
+
   app.get("/api/v1/admin/assets/storage", async (request, reply) => {
     const adminUserId = requireServerAdmin(reply, request.headers);
     if (typeof adminUserId !== "string") return adminUserId;
-    await dependencies.flushAssetReadAudit();
+    await outsideWriter(request, store, () => dependencies.flushAssetReadAudit());
+    if (requireServerAdmin(reply, request.headers) !== adminUserId) return reply;
     const storage = globalAssetStorageInfo(
       store,
       assetStorage,
@@ -175,12 +198,8 @@ export function registerAdminAssetRoutes<TWorkerExecution>(
       includeDeleted,
       includeExpired,
     };
-    const integrity = await auditStoredAssetIntegrity(
-      store,
-      assetStorage,
-      uploadDir,
-      options,
-    );
+    const integrity = await outsideWriter(request, store, () => auditStoredAssetIntegrity(store, assetStorage, uploadDir, options));
+    if (requireServerAdmin(reply, request.headers) !== adminUserId) return reply;
     appendReadAudit(adminUserId, {
       action: "admin.assets.integrityInspect",
       targetType: "asset_storage",
@@ -219,13 +238,14 @@ export function registerAdminAssetRoutes<TWorkerExecution>(
       );
       if (!options) return reply;
       try {
-        const result = await quarantineAssetIntegrityFailures(
-          store,
-          assetStorage,
-          uploadDir,
-          options,
-          adminUserId,
-        );
+        const targetHash = () => assetOperationTargetSetHash(selectAssetOperationTargets(store, options));
+        const initial = targetHash();
+        const integrity = await outsideWriter(request, store, () => auditStoredAssetIntegrity(store, assetStorage, uploadDir, {
+          campaignId: options.campaignId, assetIds: options.assetIds, includeDeleted: false, includeExpired: false,
+        }));
+        if (requireServerAdmin(reply, request.headers) !== adminUserId) return reply;
+        if (initial !== targetHash()) return reply.code(409).send({ error: "stale_target_set", message: "Assets changed during inspection. Review the quarantine again." });
+        const result = quarantineAssetIntegrityFailures(store, assetStorage, options, adminUserId, integrity);
         appendAudit(adminUserId, {
           action: "admin.assets.integrityQuarantine",
           targetType: "asset_storage",
@@ -258,12 +278,8 @@ export function registerAdminAssetRoutes<TWorkerExecution>(
       );
       if (!options) return reply;
       try {
-        const result = await migrateStoredAssets(
-          store,
-          assetStorage,
-          uploadDir,
-          options,
-        );
+        const { result, authorized } = await runAssetWork(request, authorization,
+          prepareAssetMigration(store, assetStorage, uploadDir, options));
         const audit = {
           action: "admin.assets.migrate",
           targetType: "asset_storage",
@@ -273,6 +289,7 @@ export function registerAdminAssetRoutes<TWorkerExecution>(
           appendWorkerAudit(authorization.workerExecution, audit);
         else appendAudit(authorization.adminUserId, audit);
         store.save();
+        if (!authorized) return reply.code(403).send({ error: "forbidden", message: "Asset operation authorization changed." });
         return result;
       } catch (error) {
         return assetOperationError(reply, error);
@@ -306,13 +323,8 @@ export function registerAdminAssetRoutes<TWorkerExecution>(
         actorUserId = creatorUserId;
       }
       try {
-        const result = await cleanupStoredAssets(
-          store,
-          assetStorage,
-          uploadDir,
-          options,
-          actorUserId,
-        );
+        const { result, authorized } = await runAssetWork(request, authorization,
+          prepareAssetCleanup(store, assetStorage, uploadDir, options, actorUserId));
         const audit = {
           action: "admin.assets.cleanup",
           targetType: "asset_storage",
@@ -322,6 +334,7 @@ export function registerAdminAssetRoutes<TWorkerExecution>(
           appendWorkerAudit(authorization.workerExecution, audit);
         else appendAudit(actorUserId, audit);
         store.save();
+        if (!authorized) return reply.code(403).send({ error: "forbidden", message: "Asset operation authorization changed." });
         return result;
       } catch (error) {
         return assetOperationError(reply, error);
@@ -365,17 +378,24 @@ export function registerAdminAssetRoutes<TWorkerExecution>(
           currentUpdatedAt: asset.updatedAt,
         });
       }
-      const result = await purgeAssetCdnCache(
-        store,
-        asset,
+      const target = structuredClone(asset);
+      const { result, after } = await outsideWriter(request, store, () => purgeAssetCdnCache(
+        target,
         adminUserId,
-        {
-          reason: body.reason,
-          deliveryId: body.deliveryId,
-        },
+        { reason: body.reason, deliveryId: body.deliveryId },
         assetCdnPurgeTransport,
-      );
+      ));
+      // Delivery has already been attempted. Record it even if the operator
+      // signed out, without replacing the asset or revealing a stale response.
+      appendAudit(adminUserId, {
+        campaignId: target.campaignId,
+        action: "admin.asset.cdnPurge",
+        targetType: "asset",
+        targetId: target.id,
+        after,
+      });
       store.save();
+      if (requireServerAdmin(reply, request.headers) !== adminUserId) return reply;
       if (result.status === "not_configured")
         return reply.code(400).send(result);
       if (result.status === "failed") return reply.code(502).send(result);

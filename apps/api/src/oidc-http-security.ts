@@ -67,7 +67,10 @@ export async function oidcJsonRequest<T>(
   const target = await resolveOidcTarget(value, security);
   const timeoutMs = boundedPositiveInteger(security.timeoutMs, DEFAULT_TIMEOUT_MS, 1_000, 60_000);
   const maxResponseBytes = boundedPositiveInteger(security.maxResponseBytes, DEFAULT_MAX_RESPONSE_BYTES, 1024, 8 * 1024 * 1024);
-  const pinnedLookup: LookupFunction = (_hostname, _options, callback) => {
+  const pinnedLookup: LookupFunction = (_hostname, options, callback) => {
+    // Node's automatic family selection requests an array. Keep either
+    // shape pinned to the same validated address, without a second lookup.
+    if (options.all) return callback(null, [{ address: target.address, family: target.family }]);
     callback(null, target.address, target.family);
   };
   const options: RequestOptions = {

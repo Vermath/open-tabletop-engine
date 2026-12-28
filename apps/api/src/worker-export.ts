@@ -17,6 +17,7 @@ export async function saveWorkerExport(
   jobId: string,
   leaseRevision: number,
   archive: CampaignArchive,
+  commit: <T>(operation: () => T) => Promise<T>,
 ) {
   const campaignId = archive.manifest.campaignId;
   const bytes = Buffer.from(JSON.stringify(archive));
@@ -26,18 +27,26 @@ export async function saveWorkerExport(
   });
   const expiresAt = new Date(Date.now() + exportLifetimeMs).toISOString();
   asset.storage = await storage.put(asset, bytes);
-  const job = store.state.jobs.find(entry => entry.id === jobId);
-  if (!job || job.type !== "campaign.export" || job.status !== "running" ||
-      job.leaseRevision !== leaseRevision || !job.leaseExpiresAt || Date.parse(job.leaseExpiresAt) <= Date.now()) {
-    await storage.delete(asset);
-    return undefined;
+  let saved = false;
+  try {
+    saved = await commit(() => {
+      const job = store.state.jobs.find(entry => entry.id === jobId);
+      if (!job || job.type !== "campaign.export" || job.status !== "running" ||
+          job.leaseRevision !== leaseRevision || !job.leaseExpiresAt || !(Date.parse(job.leaseExpiresAt) > Date.now()) ||
+          !store.state.campaigns.some(campaign => campaign.id === campaignId)) return false;
+      (job.exportArtifacts ??= []).push({ asset, leaseRevision, expiresAt });
+      store.save();
+      store.flush?.();
+      return true;
+    });
+    if (!saved) return;
+    return {
+      format: archive.format, sizeBytes: bytes.length, expiresAt,
+      downloadPath: `/api/v1/campaigns/${encodeURIComponent(campaignId)}/export?jobId=${encodeURIComponent(jobId)}`,
+    };
+  } finally {
+    if (!saved) await storage.delete(asset);
   }
-  (job.exportArtifacts ??= []).push({ asset, leaseRevision, expiresAt });
-  store.save();
-  return {
-    format: archive.format, sizeBytes: bytes.length, expiresAt,
-    downloadPath: `/api/v1/campaigns/${encodeURIComponent(campaignId)}/export?jobId=${encodeURIComponent(job.id)}`,
-  };
 }
 
 export async function readWorkerExport(
@@ -61,39 +70,66 @@ export async function readWorkerExport(
   if (archive.manifest.campaignId === campaignId) return archive;
 }
 
-/** Reap at most eight expired files per minute, including cancelled and
- * expired leases. Resume after a failed deletion so a provider error on one
- * batch cannot starve the rest. A complete pass wraps back to the start. */
+/** Select at most eight expired files under the lease request's write lock.
+ * The returned task does storage I/O after the response. Only its final
+ * reference removal needs the lock again, against the latest state. */
 export function workerExportCleanup(storage: AssetStorage) {
   let nextCleanup = 0;
   let resumeAfter: string | undefined;
-  return async (jobs: WorkerJobRecord[], now = Date.now()) => {
-    if (now < nextCleanup) return false;
+  let running = false;
+  return (jobs: WorkerJobRecord[], now = Date.now()) => {
+    if (running || now < nextCleanup) return;
     nextCleanup = now + 60_000;
-    let changed = false;
-    let remaining = 8;
+    const batch: MapAsset[] = [];
     let skipThrough = resumeAfter;
     resumeAfter = undefined;
-    for (const job of jobs) {
-      if (!job.exportArtifacts) continue;
-      for (const file of job.exportArtifacts) {
+    outer: for (const job of jobs) {
+      for (const file of job.exportArtifacts ?? []) {
         if (skipThrough) {
           if (file.asset.id === skipThrough) skipThrough = undefined;
           continue;
         }
         if (Date.parse(file.expiresAt) > now || file.asset.storage?.provider !== storage.provider) continue;
-        try {
-          await storage.delete(file.asset);
-          job.exportArtifacts = job.exportArtifacts?.filter(entry => entry !== file);
-          if (!job.exportArtifacts?.length) delete job.exportArtifacts;
-          changed = true;
-        } catch {
-          resumeAfter = file.asset.id;
-        }
-        if (--remaining === 0) return changed;
+        batch.push(structuredClone(file.asset));
+        if (batch.length === 8) break outer;
       }
     }
-    resumeAfter = undefined;
-    return changed;
+    if (!batch.length) return;
+    return async (commit: (remove: (jobs: WorkerJobRecord[]) => boolean) => Promise<void>) => {
+      if (running) return;
+      running = true;
+      try {
+        const removed = new Map<string, MapAsset>();
+        for (const asset of batch) {
+          try {
+            await storage.delete(asset);
+            removed.set(asset.id, asset);
+          } catch {
+            // Move past a blocked batch on the next poll, then wrap and retry.
+            resumeAfter = asset.id;
+          }
+        }
+        if (batch.length < 8) resumeAfter = undefined;
+        if (!removed.size) return;
+        await commit((current) => {
+          let changed = false;
+          for (const job of current) {
+            if (!job.exportArtifacts) continue;
+            const keep = job.exportArtifacts.filter(({ asset, expiresAt }) => {
+              const target = removed.get(asset.id);
+              return !target || Date.parse(expiresAt) > now || asset.storage?.provider !== storage.provider ||
+                asset.storage?.key !== target.storage?.key || asset.campaignId !== target.campaignId;
+            });
+            if (keep.length === job.exportArtifacts.length) continue;
+            if (keep.length) job.exportArtifacts = keep;
+            else delete job.exportArtifacts;
+            changed = true;
+          }
+          return changed;
+        });
+      } finally {
+        running = false;
+      }
+    };
   };
 }

@@ -112,9 +112,8 @@ export function CompendiumPanel({
   const searchId = useId();
   const listRef = useRef<HTMLUListElement>(null);
   const cardRef = useRef<HTMLElement>(null);
-  const preferredSystemId = initialSystemId && systems.some((system) => system.id === initialSystemId)
-    ? initialSystemId
-    : systems.find((system) => system.active)?.id ?? systems[0]?.id ?? "";
+  const requestedSystemId = initialSystemId && systems.some((system) => system.id === initialSystemId) ? initialSystemId : undefined;
+  const preferredSystemId = requestedSystemId ?? systems.find((system) => system.active)?.id ?? systems[0]?.id ?? "";
   const [systemId, setSystemId] = useState(preferredSystemId);
   const [chosenActorId, setActorId] = useState(initialActorId ?? "");
   const [search, setSearch] = useState(initialEntryId ? "" : initialSearch ?? "");
@@ -142,14 +141,14 @@ export function CompendiumPanel({
   }, [preferredSystemId, systemId, systems]);
 
   useEffect(() => {
-    if (initialSystemId && systems.some((system) => system.id === initialSystemId)) setSystemId(initialSystemId);
+    if (requestedSystemId) setSystemId(requestedSystemId);
     if (initialEntryId) {
       setSearch("");
       setShelf("");
       setOpenEntryId(initialEntryId);
     } else if (initialSearch !== undefined) setSearch(initialSearch);
     focusedEntryRef.current = "";
-  }, [initialEntryId, initialSearch, initialSystemId, systems]);
+  }, [initialEntryId, initialSearch, requestedSystemId]);
 
   const systemActors = useMemo(
     () => actors.filter((actor) => actor.systemId === systemId && canUpdateActor(actor))

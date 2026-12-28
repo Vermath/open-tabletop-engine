@@ -1,10 +1,13 @@
+import { auditActivityTime } from "./asset-read-audit.js";
+import { isPassiveSvg, svgMediaType } from "./asset-svg.js";
 import { ratio, sortTimestampsDesc } from "./operation-summary.js";
 import { envBoolean, envNumber, envText } from "./runtime-settings.js";
 import { isRecord } from "./route-input.js";
 import { errorMessage } from "./route-errors.js";
 import { maintenanceSchedule } from "./maintenance-schedule.js";
-import type { ExclusiveMutationCoordinator } from "./storage-backup.js";
+import type { DurableMutationCoordinator } from "./request-durability.js";
 import { countBy } from "./collection-counts.js";
+import { checkAssetDestinations, reserveAssets } from "./asset-reservations.js";
 import { appendServerAuditLog } from "./server-audit.js";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { basename, extname } from "node:path";
@@ -111,6 +114,8 @@ export const externalAssetSecurityScanner = "external-asset-scanner";
 export const eicarSignature = "EICAR-STANDARD-ANTIVIRUS-TEST-FILE";
 export const disallowedAssetMimeTypes = new Set([
   "text/html",
+  "text/xml",
+  "application/xml",
   "application/xhtml+xml",
   "application/javascript",
   "text/javascript",
@@ -124,6 +129,7 @@ export const disallowedAssetMimeTypes = new Set([
 export const disallowedAssetExtensions = new Set([
   ".html",
   ".htm",
+  ".svgz",
   ".js",
   ".mjs",
   ".exe",
@@ -194,9 +200,6 @@ export function scanUploadedAssetBuiltIn(
     .toString("utf8")
     .toLowerCase();
   const svgUpload = isSvgUpload(mimeType, extension, prefixLowerText);
-  const lowerText = svgUpload
-    ? body.toString("utf8").toLowerCase()
-    : prefixLowerText;
 
   if (body.includes(Buffer.from(eicarSignature, "ascii"))) {
     findings.push({
@@ -209,7 +212,7 @@ export function scanUploadedAssetBuiltIn(
   if (
     disallowedAssetMimeTypes.has(mimeType) ||
     disallowedAssetExtensions.has(extension) ||
-    looksLikeExecutableMarkup(lowerText)
+    looksLikeExecutableMarkup(prefixLowerText)
   ) {
     findings.push({
       code: "disallowed_asset_type",
@@ -219,12 +222,12 @@ export function scanUploadedAssetBuiltIn(
     });
   }
 
-  if (svgUpload && hasActiveSvgContent(lowerText)) {
+  if (svgUpload && !isPassiveSvg(body)) {
     findings.push({
       code: "active_svg_content",
       severity: "high",
       message:
-        "SVG uploads cannot contain scripts, event handlers, javascript URLs, or foreignObject content",
+        "Use a static UTF-8 SVG with local references, or export a PNG. Scripts, animation, external references and embedded documents are disabled.",
     });
   }
 
@@ -615,18 +618,9 @@ export function isSvgUpload(
   lowerText: string,
 ): boolean {
   return (
-    mimeType === "image/svg+xml" ||
+    svgMediaType(mimeType) ||
     extension === ".svg" ||
     lowerText.includes("<svg")
-  );
-}
-
-export function hasActiveSvgContent(lowerText: string): boolean {
-  return (
-    lowerText.includes("<script") ||
-    /\son[a-z]+\s*=/.test(lowerText) ||
-    lowerText.includes("javascript:") ||
-    lowerText.includes("<foreignobject")
   );
 }
 
@@ -797,12 +791,11 @@ export type AssetIntegrityReport = Record<string, unknown> & {
 };
 
 export async function purgeAssetCdnCache(
-  store: StateStore,
   asset: MapAsset,
   adminUserId: string,
   options: AssetCdnPurgeOptions,
   providedTransport?: CampaignWebhookTransport,
-): Promise<Record<string, unknown> & { status: AssetCdnPurgeStatus }> {
+): Promise<{ result: Record<string, unknown> & { status: AssetCdnPurgeStatus }; after: Record<string, unknown> }> {
   const webhookUrl = envText("OTTE_ASSET_CDN_PURGE_WEBHOOK_URL");
   const cdnUrl = assetCdnBlobUrl(asset);
   const reason = sanitizeAssetCdnPurgeReason(options.reason);
@@ -814,64 +807,26 @@ export async function purgeAssetCdnCache(
     reason,
     deliveryId: options.deliveryId,
   };
+  const deliveryId = options.deliveryId;
   if (!webhookUrl) {
-    appendServerAuditLog(store, adminUserId, {
-      campaignId: asset.campaignId,
-      action: "admin.asset.cdnPurge",
-      targetType: "asset",
-      targetId: asset.id,
-      after: {
-        status: "not_configured",
-        cdnConfigured: Boolean(envText("OTTE_ASSET_CDN_BASE_URL")),
-        deliveryId: options.deliveryId,
-      },
-    });
     return {
-      ...base,
-      status: "not_configured",
-      error: "asset_cdn_purge_not_configured",
+      result: { ...base, status: "not_configured", error: "asset_cdn_purge_not_configured" },
+      after: { status: "not_configured", cdnConfigured: Boolean(envText("OTTE_ASSET_CDN_BASE_URL")), deliveryId },
     };
   }
 
   try {
-    await postAssetCdnPurgeWebhook(
-      webhookUrl,
-      asset,
-      adminUserId,
-      reason,
-      cdnUrl,
-      options.deliveryId,
-      providedTransport,
-    );
-    appendServerAuditLog(store, adminUserId, {
-      campaignId: asset.campaignId,
-      action: "admin.asset.cdnPurge",
-      targetType: "asset",
-      targetId: asset.id,
-      after: {
-        status: "purged",
-        cdnUrl,
-        reason,
-        deliveryId: options.deliveryId,
-      },
-    });
-    return { ...base, status: "purged", purgedAt: nowIso() };
+    await postAssetCdnPurgeWebhook(webhookUrl, asset, adminUserId, reason, cdnUrl, deliveryId, providedTransport);
+    return {
+      result: { ...base, status: "purged", purgedAt: nowIso() },
+      after: { status: "purged", cdnUrl, reason, deliveryId },
+    };
   } catch (error) {
     const message = errorMessage(error).slice(0, 500);
-    appendServerAuditLog(store, adminUserId, {
-      campaignId: asset.campaignId,
-      action: "admin.asset.cdnPurge",
-      targetType: "asset",
-      targetId: asset.id,
-      after: {
-        status: "failed",
-        cdnUrl,
-        reason,
-        deliveryId: options.deliveryId,
-        error: message,
-      },
-    });
-    return { ...base, status: "failed", error: message };
+    return {
+      result: { ...base, status: "failed", error: message },
+      after: { status: "failed", cdnUrl, reason, deliveryId, error: message },
+    };
   }
 }
 
@@ -972,13 +927,80 @@ export function assetCdnPurgeWebhookTimeoutMs(): number {
     : 5_000;
 }
 
+type MaintenanceResult = Record<string, unknown> & { changed: boolean; results: AssetOperationItem[] };
+type CheckAuthority = () => boolean;
+
+/** Hold only the affected objects across the storage calls. Apply verified
+ * receipts to live rows under the writer, even if an unrelated rollback
+ * replaced the store's objects while a remote provider was responding. */
+function prepareAssetWork(
+  store: StateStore, selected: MapAsset[], mutate: (row: MapAsset) => boolean,
+  perform: (assets: MapAsset[], canContinue: CheckAuthority) => Promise<MaintenanceResult>,
+) {
+  const targets = selected.filter(mutate);
+  const ids = targets.map((asset) => asset.id);
+  const expected = assetOperationTargetSetHash(targets);
+  const assets = structuredClone(selected);
+  const release = reserveAssets(store, ids, "maintenance");
+  return {
+    release,
+    run: (canContinue: CheckAuthority = () => true) => perform(assets, canContinue),
+    commit(result: MaintenanceResult) {
+      if (!result.changed) return;
+      const wanted = new Set(ids);
+      const live = store.state.assets.filter((asset) => wanted.has(asset.id));
+      assertAssetOperationTargetSet(expected, assetOperationTargetSetHash(live));
+      const byId = new Map(live.map((asset) => [asset.id, asset]));
+      const changes = new Map(assets.map((asset) => [asset.id, asset]));
+      for (const item of result.results) {
+        if (item.status !== "migrated" && item.status !== "deleted" && item.status !== "missing_marked") continue;
+        const destination = byId.get(item.assetId)!;
+        const source = changes.get(item.assetId)!;
+        if (item.status === "migrated") {
+          destination.storage = source.storage;
+          destination.url = source.url;
+        } else {
+          destination.lifecycle = source.lifecycle;
+        }
+        destination.updatedAt = source.updatedAt;
+      }
+    },
+  };
+}
+
+export type PreparedAssetWork = ReturnType<typeof prepareAssetWork>;
+
+async function performExclusiveAssetWork(prepared: PreparedAssetWork): Promise<Record<string, unknown>> {
+  try {
+    const result = await prepared.run();
+    prepared.commit(result);
+    return result;
+  } finally {
+    prepared.release();
+  }
+}
+
+function migrationSkipReason(asset: MapAsset, target: AssetStorage, options: AssetMigrationOptions) {
+  if (!asset.url.startsWith("/api/v1/assets/")) return "external_asset_url";
+  if (asset.lifecycle?.status === "deleted" && !options.includeDeleted) return "deleted_asset";
+  if (asset.lifecycle?.storageDeletedAt) return "storage_already_deleted";
+  if (!options.overwrite && asset.storage?.provider === target.provider) return "already_on_target";
+}
+
 export async function migrateStoredAssets(
+  store: StateStore, targetStorage: AssetStorage, uploadDir: string, options: AssetMigrationOptions,
+): Promise<Record<string, unknown>> {
+  return performExclusiveAssetWork(prepareAssetMigration(store, targetStorage, uploadDir, options));
+}
+
+export function prepareAssetMigration(
   store: StateStore,
   targetStorage: AssetStorage,
   uploadDir: string,
   options: AssetMigrationOptions,
-): Promise<Record<string, unknown>> {
+): PreparedAssetWork {
   const assets = selectAssetOperationTargets(store, options);
+  checkAssetDestinations(store, assets.map((asset) => asset.id));
   const targetSetHash = assetOperationTargetSetHash(assets, undefined, {
     operation: "migrate",
     targetProvider: targetStorage.provider,
@@ -986,6 +1008,15 @@ export async function migrateStoredAssets(
     overwrite: options.overwrite === true,
   });
   assertAssetOperationTargetSet(options.expectedTargetSetHash, targetSetHash);
+  return prepareAssetWork(store, assets,
+    (asset) => !options.dryRun && !migrationSkipReason(asset, targetStorage, options),
+    (copies, canContinue) => migrateCopies(copies, targetStorage, uploadDir, options, targetSetHash, canContinue));
+}
+
+async function migrateCopies(
+  assets: MapAsset[], targetStorage: AssetStorage, uploadDir: string, options: AssetMigrationOptions,
+  targetSetHash: string, canContinue: CheckAuthority,
+): Promise<MaintenanceResult> {
   const results: AssetOperationItem[] = [];
   let migrated = 0;
   let planned = 0;
@@ -1002,36 +1033,15 @@ export async function migrateStoredAssets(
       `migrate:${targetStorage.provider}`,
       targetSetHash,
     );
-    if (!asset.url.startsWith("/api/v1/assets/")) {
+    const reason = migrationSkipReason(asset, targetStorage, options);
+    if (reason) {
       skipped++;
-      results.push({
-        ...base,
-        status: "skipped",
-        reason: "external_asset_url",
-      });
-      continue;
-    }
-    if (asset.lifecycle?.status === "deleted" && !options.includeDeleted) {
-      skipped++;
-      results.push({ ...base, status: "skipped", reason: "deleted_asset" });
-      continue;
-    }
-    if (asset.lifecycle?.storageDeletedAt) {
-      skipped++;
-      results.push({
-        ...base,
-        status: "skipped",
-        reason: "storage_already_deleted",
-      });
-      continue;
-    }
-    if (!options.overwrite && fromProvider === targetStorage.provider) {
-      skipped++;
-      results.push({ ...base, status: "skipped", reason: "already_on_target" });
+      results.push({ ...base, status: "skipped", reason });
       continue;
     }
 
     try {
+      if (!canContinue()) throw new Error("authorization_changed");
       const sourceStorage = sourceStorageForAsset(
         asset,
         targetStorage,
@@ -1071,16 +1081,8 @@ export async function migrateStoredAssets(
         });
         continue;
       }
-      const previousStorage = asset.storage;
-      asset.storage = undefined;
-      try {
-        asset.storage = await targetStorage.put(asset, body, {
-          operationId: base.operationId,
-        });
-      } catch (error) {
-        asset.storage = previousStorage;
-        throw error;
-      }
+      if (!canContinue()) throw new Error("authorization_changed");
+      asset.storage = await targetStorage.put({ ...asset, storage: undefined }, body, { operationId: base.operationId });
       asset.url = `/api/v1/assets/${asset.id}/blob`;
       asset.updatedAt = nowIso();
       changed = true;
@@ -1113,13 +1115,20 @@ export async function migrateStoredAssets(
 }
 
 export async function cleanupStoredAssets(
+  store: StateStore, activeStorage: AssetStorage, uploadDir: string, options: AssetCleanupOptions, adminUserId: string,
+): Promise<Record<string, unknown>> {
+  return performExclusiveAssetWork(prepareAssetCleanup(store, activeStorage, uploadDir, options, adminUserId));
+}
+
+export function prepareAssetCleanup(
   store: StateStore,
   activeStorage: AssetStorage,
   uploadDir: string,
   options: AssetCleanupOptions,
   adminUserId: string,
-): Promise<Record<string, unknown>> {
+): PreparedAssetWork {
   const assets = selectAssetOperationTargets(store, options);
+  checkAssetDestinations(store, assets.map((asset) => asset.id));
   const graceDays = assetCleanupGraceDays(options.graceDays);
   const cutoffMs = Date.now() - graceDays * 24 * 60 * 60 * 1000;
   const cleanupReasons = new Map(
@@ -1139,6 +1148,16 @@ export async function cleanupStoredAssets(
     },
   );
   assertAssetOperationTargetSet(options.expectedTargetSetHash, targetSetHash);
+  return prepareAssetWork(store, assets,
+    (asset) => !options.dryRun && !!cleanupReasons.get(asset.id) && !!asset.storage && !asset.lifecycle?.storageDeletedAt,
+    (copies, canContinue) => cleanCopies(copies, activeStorage, uploadDir, options, adminUserId, targetSetHash, graceDays, cleanupReasons, canContinue));
+}
+
+async function cleanCopies(
+  assets: MapAsset[], activeStorage: AssetStorage, uploadDir: string, options: AssetCleanupOptions,
+  adminUserId: string, targetSetHash: string, graceDays: number, cleanupReasons: Map<string, string | undefined>,
+  canContinue: CheckAuthority,
+): Promise<MaintenanceResult> {
   const results: AssetOperationItem[] = [];
   let deleted = 0;
   let planned = 0;
@@ -1186,6 +1205,7 @@ export async function cleanupStoredAssets(
     }
 
     try {
+      if (!canContinue()) throw new Error("authorization_changed");
       const objectDeleted = await deleteStoredAssetObjects(
         asset,
         activeStorage,
@@ -1225,24 +1245,13 @@ export async function cleanupStoredAssets(
   };
 }
 
-export async function quarantineAssetIntegrityFailures(
+export function quarantineAssetIntegrityFailures(
   store: StateStore,
   activeStorage: AssetStorage,
-  uploadDir: string,
   options: AssetOperationOptions & { reason?: string },
   adminUserId: string,
-): Promise<Record<string, unknown>> {
-  const integrity = await auditStoredAssetIntegrity(
-    store,
-    activeStorage,
-    uploadDir,
-    {
-      campaignId: options.campaignId,
-      assetIds: options.assetIds,
-      includeDeleted: false,
-      includeExpired: false,
-    },
-  );
+  integrity: AssetIntegrityReport,
+): Record<string, unknown> {
   const actionable = new Map(
     integrity.results
       .filter(
@@ -1251,6 +1260,7 @@ export async function quarantineAssetIntegrityFailures(
       .map((item) => [item.assetId, item]),
   );
   const assets = selectAssetOperationTargets(store, options);
+  checkAssetDestinations(store, assets.map((asset) => asset.id));
   const reason =
     sanitizeAssetQuarantineReason(options.reason) ?? "asset_integrity_failure";
   const targetSetHash = assetOperationTargetSetHash(
@@ -1370,7 +1380,7 @@ export async function auditStoredAssetIntegrity(
   uploadDir: string,
   options: AssetIntegrityOptions,
 ): Promise<AssetIntegrityReport> {
-  const assets = selectAssetOperationTargets(store, options);
+  const assets = structuredClone(selectAssetOperationTargets(store, options));
   const results: AssetIntegrityItem[] = [];
   const cutoffMs = Date.now();
   let verified = 0;
@@ -1608,7 +1618,7 @@ export function createAssetCleanupScheduler(
   store: StateStore,
   activeStorage: AssetStorage,
   uploadDir: string,
-  coordinator: ExclusiveMutationCoordinator,
+  coordinator: Pick<DurableMutationCoordinator, "runExclusive" | "storage">,
 ): AssetCleanupScheduler {
   const intervalSeconds = assetCleanupIntervalSeconds();
   const runOnStart = envBoolean("OTTE_ASSET_CLEANUP_RUN_ON_START", false);
@@ -1633,32 +1643,35 @@ export function createAssetCleanupScheduler(
     }
     running = true;
     try {
-      await coordinator.runExclusive(async () => {
-        const result = await cleanupStoredAssets(
-          store,
-          activeStorage,
-          uploadDir,
-          options,
-          updatedByUserId,
-        );
-        const shouldAudit = shouldAuditScheduledAssetCleanup(result);
-        if (shouldAudit) {
-          appendServerAuditLog(store, updatedByUserId, {
-            action: "system.assets.cleanupScheduled",
-            targetType: "asset_storage",
-            after: {
-              trigger,
-              status: "succeeded",
-              ...assetOperationAuditSummary(result),
-            },
-          });
-        }
-        if (result.changed || shouldAudit) {
-          store.save();
-          store.flush?.();
-        }
-        lastRun = assetCleanupSchedulerSuccess(trigger, startedAt, result);
-      });
+      const { work, finish } = await coordinator.storage.prepareObjects(() =>
+        prepareAssetCleanup(store, activeStorage, uploadDir, options, updatedByUserId),
+      );
+      try {
+        const result = await work.run();
+        await coordinator.runExclusive(() => {
+          work.commit(result);
+          const shouldAudit = shouldAuditScheduledAssetCleanup(result);
+          if (shouldAudit) {
+            appendServerAuditLog(store, updatedByUserId, {
+              action: "system.assets.cleanupScheduled",
+              targetType: "asset_storage",
+              after: {
+                trigger,
+                status: "succeeded",
+                ...assetOperationAuditSummary(result),
+              },
+            });
+          }
+          if (result.changed || shouldAudit) {
+            store.save();
+            store.flush?.();
+          }
+          lastRun = assetCleanupSchedulerSuccess(trigger, startedAt, result);
+        });
+      } finally {
+        work.release();
+        finish();
+      }
     } catch (error) {
       await coordinator.runExclusive(() => {
         appendServerAuditLog(store, updatedByUserId, {
@@ -3001,30 +3014,32 @@ export function assetMaintenanceOperationFromAction(
 }
 
 export function assetDeliveryRuntimeOperationsSummary(store: StateStore) {
-  const deliveryLogs = store.state.auditLogs
-    .filter((log) => log.action === "asset.delivery")
+  const events = store.state.auditLogs
+    .filter(log => log.action === "asset.delivery")
+    .map(assetDeliveryAuditEvent)
     .sort(sortTimestampsDesc);
-  const events = deliveryLogs.map(assetDeliveryAuditEvent);
-  const failures = events.filter((event) => event.status !== "served");
+  const failures = events.filter(event => event.status !== "served");
+  const statuses = new Map<string, number>();
+  const modes = new Map<string, number>();
+  let servedBytes = 0;
+  for (const event of events) {
+    statuses.set(event.status, (statuses.get(event.status) ?? 0) + event.deliveryCount);
+    modes.set(event.accessMode, (modes.get(event.accessMode) ?? 0) + event.deliveryCount);
+    if (event.status === "served") servedBytes += event.totalBytes;
+  }
+  const servedCount = statuses.get("served") ?? 0;
   return {
-    totalCount: events.length,
-    servedCount: events.filter((event) => event.status === "served").length,
-    deniedCount: events.filter((event) => event.status === "denied").length,
-    unavailableCount: events.filter((event) => event.status === "unavailable")
-      .length,
-    missingBytesCount: events.filter(
-      (event) => event.status === "missing_bytes",
-    ).length,
-    signingFailedCount: events.filter(
-      (event) => event.status === "signing_failed",
-    ).length,
+    totalCount: servedCount + failures.length,
+    servedCount,
+    deniedCount: statuses.get("denied") ?? 0,
+    unavailableCount: statuses.get("unavailable") ?? 0,
+    missingBytesCount: statuses.get("missing_bytes") ?? 0,
+    signingFailedCount: statuses.get("signing_failed") ?? 0,
     failureCount: failures.length,
-    servedBytes: events
-      .filter((event) => event.status === "served")
-      .reduce((total, event) => total + event.bytes, 0),
+    servedBytes,
     failedBytes: failures.reduce((total, event) => total + event.bytes, 0),
-    statusCounts: countBy(events, (event) => event.status),
-    accessModeCounts: countBy(events, (event) => event.accessMode),
+    statusCounts: Object.fromEntries(statuses),
+    accessModeCounts: Object.fromEntries(modes),
     recent: events.slice(0, 10),
     recentFailures: failures.slice(0, 10),
   };
@@ -3046,7 +3061,9 @@ export function assetDeliveryAuditEvent(log: AuditLog) {
     provider: stringFromRecord(after, "provider"),
     lifecycleStatus: stringFromRecord(after, "lifecycleStatus"),
     bytes,
-    createdAt: log.createdAt,
+    deliveryCount: status === "served" ? Math.trunc(numberFromRecord(after, "deliveryCount", 1, Number.MAX_SAFE_INTEGER) ?? 1) : 1,
+    totalBytes: status === "served" ? numberFromRecord(after, "totalBytes", 0, Number.MAX_SAFE_INTEGER) ?? bytes : bytes,
+    createdAt: auditActivityTime(log),
   };
 }
 
@@ -3588,8 +3605,16 @@ export function signedAssetCacheControl(expiresAt: string | undefined): string {
   return `public, max-age=${Math.min(remainingSeconds, 3600)}`;
 }
 
-export function safeDownloadFileName(name: string): string {
-  return basename(name).replace(/["\r\n]/g, "_") || "asset.bin";
+export function downloadDisposition(name: string): string {
+  // RFC 6266/8187. Keep HTTP field values ASCII even for non-Latin names
+  // and replace unpaired surrogates before passing them to encodeURIComponent.
+  const leaf = basename(name.replaceAll("\\", "/")).replace(/["\p{Cc}\p{Cs}\u202a-\u202e\u2066-\u2069]/gu, "_");
+  const file = !leaf || leaf === "." || leaf === ".." ? "asset.bin" : Array.from(leaf).slice(-255).join("");
+  const ascii = file.replace(/[^\x20-\x7e]/gu, "_");
+  const fallback = `attachment; filename="${ascii}"`;
+  if (ascii === file) return fallback;
+  const encoded = encodeURIComponent(file).replace(/['()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
+  return `${fallback}; filename*=UTF-8''${encoded}`;
 }
 
 export function safeDecodeURIComponent(value: string): string {

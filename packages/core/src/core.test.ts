@@ -1,6 +1,29 @@
 import { describe, expect, it } from "vitest";
 import { approveProposal, applyProposal, buildSmoothFogBrushPolygon, computeFogRevealPolygon, computeLightVisionPolygon, computeLightVisionPolygons, computeTokenVisionPolygon, computeTokenVisionPolygons, hasPermission, isPointInsideVisionPolygon, permissionsForRole, rejectProposal, seedState, tokenCenter } from "./index.js";
 
+describe("proposal geometry", () => {
+  it("charges all changes against the same board before publishing any of them", () => {
+    const state = seedState();
+    const scene = state.scenes[0]!;
+    scene.lights = [];
+    scene.walls = Array.from({ length: 320 }, (_, i) => ({
+      ...scene.walls[0]!, id: "wall-" + i, x1: 25, y1: 25, x2: 60, y2: 60,
+    }));
+    const token = { ...state.tokens[0]!, sceneId: scene.id, x: 12, y: 12, visionEnabled: true,
+      visionRadius: 120, senses: [], brightVisionRadius: 0 };
+    state.tokens = [token];
+    const proposal = {
+      id: "batch", campaignId: scene.campaignId, createdByType: "ai" as const,
+      title: "Roster", summary: "Add creatures", status: "approved" as const, approvalRequired: true,
+      changesJson: [1, 2].map(i => ({ entity: "token" as const, action: "create" as const, data: { ...token, id: "new-" + i } })),
+      diffJson: {}, createdAt: scene.createdAt, updatedAt: scene.updatedAt,
+    };
+    expect(() => applyProposal(state, proposal)).toThrow("vision geometry budget");
+    expect(state.tokens).toEqual([token]);
+    expect(applyProposal(state, { ...proposal, changesJson: proposal.changesJson.slice(0, 1) }).tokens).toHaveLength(2);
+  });
+});
+
 describe("core permissions", () => {
   it("gives owners full campaign authority and keeps observers read-only", () => {
     const state = seedState();

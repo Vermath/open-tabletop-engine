@@ -1,3 +1,4 @@
+import { dndSubclassChecks } from "@open-tabletop/api-contracts/dnd-subclasses";
 import { dnd5eDefenseStyleBonus, dnd5eHasFightingStyle, dnd5eInventoryItem, dnd5eInventoryMetadata, dnd5eInventoryWeapon } from "@open-tabletop/api-contracts/dnd-gear";
 import { dnd5eCantripScalingFormula, dnd5eSpellUsesAttack } from "@open-tabletop/api-contracts/dnd-spells";
 import { homebrewFeatureActions } from "@open-tabletop/api-contracts/dnd-homebrew";
@@ -196,6 +197,8 @@ const dnd5eSrdKnownActionKinds: Readonly<Record<string, ActorActionKind>> = {
   "feature-second-wind-healing": "bonusAction",
   "feature-action-surge": "free",
   "feature-sneak-attack-damage": "free",
+  "feature-hunters-mark-cast": "bonusAction",
+  "feature-hunters-mark-damage": "free",
   "feature-divine-smite-damage": "bonusAction",
   "feature-tactical-mind-bonus": "free",
   "feature-rage": "bonusAction",
@@ -281,7 +284,8 @@ export function actorActionOptions(actor: Actor, items: Item[], quickRolls?: Act
 
 export function dnd5eSrdActionOptions(actor: Actor, items: Item[], quickRolls?: ActorSheetQuickRoll[]): ActorActionOption[] {
   if (actor.data.familiarCannotAttack === true) return [];
-  const local = [...dnd5eSrdClassFeatureActionOptions(actor), ...dnd5eSrdSpeciesTraitActionOptions(actor), ...dnd5eSrdMonsterActionOptions(actor, quickRolls), ...dnd5eSrdItemActionOptions(actor, items)];
+  const hasMarkSpell = items.some((item) => item.actorId === actor.id && isHuntersMarkSpell(item) && dnd5eSrdItemActionIsAvailable(actor, item));
+  const local = [...dnd5eSrdClassFeatureActionOptions(actor, hasMarkSpell), ...dnd5eSrdSpeciesTraitActionOptions(actor), ...dnd5eSrdMonsterActionOptions(actor, quickRolls), ...dnd5eSrdItemActionOptions(actor, items)];
   const options = new Map(local.map((option) => [option.rollId, option]));
   for (const roll of homebrewFeatureActions(actor)) {
     const kind = roll.timing === "bonus" ? "bonusAction" : roll.timing;
@@ -385,7 +389,11 @@ export function dnd5eSrdMonsterActionEffectSummary(action: Record<string, unknow
 }
 
 
-export function dnd5eSrdClassFeatureActionOptions(actor: Actor): ActorActionOption[] {
+function isHuntersMarkSpell(item: Item) {
+  return item.type === "spell" && item.data.compendiumId === "hunters-mark" && !item.data.customContentKind;
+}
+
+export function dnd5eSrdClassFeatureActionOptions(actor: Actor, hasMarkSpell = false): ActorActionOption[] {
   const options: ActorActionOption[] = [];
   if (dnd5eSrdHasSecondWind(actor)) {
     const tacticalShift = dnd5eSrdHasTacticalShift(actor) ? `; Tactical Shift ${dnd5eSrdTacticalShiftMovement(actor)} ft without opportunity attacks` : "";
@@ -480,8 +488,9 @@ export function dnd5eSrdClassFeatureActionOptions(actor: Actor): ActorActionOpti
   if (dnd5eSrdHasDevotionHolyNimbus(actor)) {
     options.push({ rollId: "feature-devotion-holy-nimbus-damage", label: "Holy Nimbus", description: `Holy Nimbus Radiant Damage: ${dnd5eSrdDevotionHolyNimbusFormula(actor)} in your aura` });
   }
-  if (dnd5eSrdHasHuntersMark(actor)) {
-    options.push({ rollId: "feature-hunters-mark-damage", label: "Hunter's Mark", description: `Hunter's Mark Damage: ${dnd5eSrdHuntersMarkFormula(actor)} force; spends a spell slot or Favored Enemy` });
+  if (hasMarkSpell || dnd5eSrdHasHuntersMark(actor)) {
+    if (!hasMarkSpell) options.push({ rollId: "feature-hunters-mark-cast", label: "Cast Hunter's Mark", description: "Mark a target using Favored Enemy or a spell slot. Requires concentration." });
+    options.push({ rollId: "feature-hunters-mark-damage", label: "Hunter's Mark Damage", description: `After hitting the marked target, deal ${dnd5eSrdHuntersMarkFormula(actor)} force damage. No additional cost.` });
   }
   if (dnd5eSrdHasHunterLore(actor)) {
     options.push({ rollId: "feature-hunter-lore", label: "Hunter Lore", description: "Hunter's Lore: reveal immunities, resistances, and vulnerabilities on a Hunter's Mark target" });
@@ -877,58 +886,34 @@ export function dnd5eSrdHasChampionCritical(actor: Actor): boolean {
 }
 
 
-export function dnd5eSrdHasSelectedSubclassLevel(actor: Actor, className: string, minimumLevel: number, ...selections: string[]): boolean {
-  const classLevel = dnd5eSrdClassLevel(actor, className);
-  if (classLevel < minimumLevel) return false;
-  const subclasses = recordValue(actor.data.subclasses);
-  const stored = Object.entries(subclasses).find(([key]) => key.toLowerCase() === className.toLowerCase())?.[1];
-  const legacy = stringValue(actor.data.class)?.toLowerCase() === className.toLowerCase() ? actor.data.subclass : undefined;
-  const selected = stringValue(stored) ?? stringValue(legacy);
-  return Boolean(selected && selections.some((selection) => selection.toLowerCase() === selected.toLowerCase()));
-}
-
-
-export function dnd5eSrdLegacySubclassStateAllowed(actor: Actor, className: string): boolean {
-  const subclasses = recordValue(actor.data.subclasses);
-  const stored = Object.entries(subclasses).find(([key]) => key.toLowerCase() === className.toLowerCase())?.[1];
-  const legacy = stringValue(actor.data.class)?.toLowerCase() === className.toLowerCase() ? actor.data.subclass : undefined;
-  return (stringValue(stored) ?? stringValue(legacy)) === undefined;
-}
-
-
-export function dnd5eSrdHasChampionImprovedCritical(actor: Actor): boolean {
-  const features = Array.isArray(actor.data.features) ? actor.data.features : [];
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Fighter", 3, "champion")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Fighter") && features.includes("Improved Critical");
-}
-
-
-export function dnd5eSrdHasChampionRemarkableAthlete(actor: Actor): boolean {
-  const features = Array.isArray(actor.data.features) ? actor.data.features : [];
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Fighter", 3, "champion")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Fighter") && features.includes("Remarkable Athlete");
-}
-
-
-export function dnd5eSrdHasChampionHeroicWarrior(actor: Actor): boolean {
-  const features = Array.isArray(actor.data.features) ? actor.data.features : [];
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Fighter", 10, "champion")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Fighter") && features.includes("Heroic Warrior");
-}
-
-
-export function dnd5eSrdHasChampionSuperiorCritical(actor: Actor): boolean {
-  const features = Array.isArray(actor.data.features) ? actor.data.features : [];
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Fighter", 15, "champion")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Fighter") && features.includes("Superior Critical");
-}
-
-
-export function dnd5eSrdHasChampionSurvivor(actor: Actor): boolean {
-  const features = Array.isArray(actor.data.features) ? actor.data.features : [];
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Fighter", 18, "champion")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Fighter") && features.includes("Survivor");
-}
+export const {
+  dnd5eSrdHasSelectedSubclassLevel, dnd5eSrdLegacySubclassStateAllowed,
+  dnd5eSrdHasChampionImprovedCritical, dnd5eSrdHasChampionRemarkableAthlete,
+  dnd5eSrdHasChampionHeroicWarrior, dnd5eSrdHasChampionSuperiorCritical,
+  dnd5eSrdHasChampionSurvivor, dnd5eSrdHasLifeDisciple,
+  dnd5eSrdHasLifePreserveLife, dnd5eSrdHasLifeBlessedHealer,
+  dnd5eSrdHasLifeSupremeHealing, dnd5eSrdHasLoreCuttingWords,
+  dnd5eSrdHasLoreMagicalDiscoveries, dnd5eSrdHasLorePeerlessSkill,
+  dnd5eSrdHasDevotionSacredWeapon, dnd5eSrdHasDevotionAura,
+  dnd5eSrdHasDevotionSmiteProtection, dnd5eSrdHasDevotionHolyNimbus,
+  dnd5eSrdHasHunterLore, dnd5eSrdHasHunterPrey,
+  dnd5eSrdHasHunterDefensiveTactics, dnd5eSrdHasHunterSuperiorPrey,
+  dnd5eSrdHasHunterSuperiorDefense, dnd5eSrdHasOpenHandTechnique,
+  dnd5eSrdHasOpenHandWholeness, dnd5eSrdHasOpenHandFleetStep,
+  dnd5eSrdHasOpenHandQuiveringPalm, dnd5eSrdHasDraconicResilience,
+  dnd5eSrdHasDraconicElementalAffinity, dnd5eSrdHasDraconicWings,
+  dnd5eSrdHasDraconicCompanion, dnd5eSrdHasEvokerPotentCantrip,
+  dnd5eSrdHasEvokerSculptSpells, dnd5eSrdHasEvokerEmpoweredEvocation,
+  dnd5eSrdHasEvokerOverchannel, dnd5eSrdHasFiendDarkBlessing,
+  dnd5eSrdHasFiendDarkLuck, dnd5eSrdHasFiendResilience,
+  dnd5eSrdHasFiendHurlThroughHell, dnd5eSrdHasMoonCircleForms,
+  dnd5eSrdHasMoonImprovedCircleForms, dnd5eSrdHasMoonlightStep,
+  dnd5eSrdHasMoonLunarForm, dnd5eSrdHasThiefFastHands,
+  dnd5eSrdHasThiefSecondStoryWork, dnd5eSrdHasThiefSupremeSneak,
+  dnd5eSrdHasThiefUseMagicDevice, dnd5eSrdHasThiefReflexes,
+  dnd5eSrdHasBerserkerFrenzy, dnd5eSrdHasBerserkerMindlessRage,
+  dnd5eSrdHasBerserkerRetaliation, dnd5eSrdHasBerserkerIntimidatingPresence,
+} = dndSubclassChecks(dnd5eSrdClassLevel);
 
 
 export function dnd5eSrdHasClericChannelDivinity(actor: Actor): boolean {
@@ -943,30 +928,6 @@ export function dnd5eSrdHasSearUndead(actor: Actor): boolean {
 }
 
 
-export function dnd5eSrdHasLifeDisciple(actor: Actor): boolean {
-  const features = Array.isArray(actor.data.features) ? actor.data.features : [];
-  return dnd5eSrdClassLevel(actor, "Cleric") >= 3 || features.includes("Disciple of Life");
-}
-
-
-export function dnd5eSrdHasLifePreserveLife(actor: Actor): boolean {
-  const features = Array.isArray(actor.data.features) ? actor.data.features : [];
-  return dnd5eSrdClassLevel(actor, "Cleric") >= 3 || features.includes("Preserve Life");
-}
-
-
-export function dnd5eSrdHasLifeBlessedHealer(actor: Actor): boolean {
-  const features = Array.isArray(actor.data.features) ? actor.data.features : [];
-  return dnd5eSrdClassLevel(actor, "Cleric") >= 6 || features.includes("Blessed Healer");
-}
-
-
-export function dnd5eSrdHasLifeSupremeHealing(actor: Actor): boolean {
-  const features = Array.isArray(actor.data.features) ? actor.data.features : [];
-  return dnd5eSrdClassLevel(actor, "Cleric") >= 17 || features.includes("Supreme Healing");
-}
-
-
 export function dnd5eSrdHasBardicInspiration(actor: Actor): boolean {
   const features = Array.isArray(actor.data.features) ? actor.data.features : [];
   return dnd5eSrdClassLevel(actor, "Bard") >= 1 || features.includes("Bardic Inspiration") || "bardicInspiration" in recordValue(actor.data.resources);
@@ -976,24 +937,6 @@ export function dnd5eSrdHasBardicInspiration(actor: Actor): boolean {
 export function dnd5eSrdHasFontOfInspiration(actor: Actor): boolean {
   const features = Array.isArray(actor.data.features) ? actor.data.features : [];
   return dnd5eSrdClassLevel(actor, "Bard") >= 5 || features.includes("Font of Inspiration");
-}
-
-
-export function dnd5eSrdHasLoreCuttingWords(actor: Actor): boolean {
-  const features = Array.isArray(actor.data.features) ? actor.data.features : [];
-  return dnd5eSrdClassLevel(actor, "Bard") >= 3 || features.includes("College of Lore") || features.includes("Cutting Words");
-}
-
-
-export function dnd5eSrdHasLoreMagicalDiscoveries(actor: Actor): boolean {
-  const features = Array.isArray(actor.data.features) ? actor.data.features : [];
-  return dnd5eSrdClassLevel(actor, "Bard") >= 6 || features.includes("Magical Discoveries");
-}
-
-
-export function dnd5eSrdHasLorePeerlessSkill(actor: Actor): boolean {
-  const features = Array.isArray(actor.data.features) ? actor.data.features : [];
-  return dnd5eSrdClassLevel(actor, "Bard") >= 14 || features.includes("Peerless Skill");
 }
 
 
@@ -1015,63 +958,9 @@ export function dnd5eSrdHasFaithfulSteed(actor: Actor): boolean {
 }
 
 
-export function dnd5eSrdHasDevotionSacredWeapon(actor: Actor): boolean {
-  const features = Array.isArray(actor.data.features) ? actor.data.features : [];
-  return dnd5eSrdClassLevel(actor, "Paladin") >= 3 || features.includes("Oath of Devotion") || features.includes("Sacred Weapon");
-}
-
-
-export function dnd5eSrdHasDevotionAura(actor: Actor): boolean {
-  const features = Array.isArray(actor.data.features) ? actor.data.features : [];
-  return dnd5eSrdClassLevel(actor, "Paladin") >= 7 || features.includes("Aura of Devotion");
-}
-
-
-export function dnd5eSrdHasDevotionSmiteProtection(actor: Actor): boolean {
-  const features = Array.isArray(actor.data.features) ? actor.data.features : [];
-  return dnd5eSrdClassLevel(actor, "Paladin") >= 15 || features.includes("Smite of Protection");
-}
-
-
-export function dnd5eSrdHasDevotionHolyNimbus(actor: Actor): boolean {
-  const features = Array.isArray(actor.data.features) ? actor.data.features : [];
-  return dnd5eSrdClassLevel(actor, "Paladin") >= 20 || features.includes("Holy Nimbus") || "holyNimbus" in recordValue(actor.data.resources);
-}
-
-
 export function dnd5eSrdHasHuntersMark(actor: Actor): boolean {
   const features = Array.isArray(actor.data.features) ? actor.data.features : [];
   return dnd5eSrdClassLevel(actor, "Ranger") >= 1 || features.includes("Favored Enemy") || features.includes("Hunter's Mark") || "favoredEnemy" in recordValue(actor.data.resources);
-}
-
-
-export function dnd5eSrdHasHunterLore(actor: Actor): boolean {
-  const features = Array.isArray(actor.data.features) ? actor.data.features : [];
-  return dnd5eSrdClassLevel(actor, "Ranger") >= 3 || features.includes("Hunter") || features.includes("Hunter's Lore");
-}
-
-
-export function dnd5eSrdHasHunterPrey(actor: Actor): boolean {
-  const features = Array.isArray(actor.data.features) ? actor.data.features : [];
-  return dnd5eSrdClassLevel(actor, "Ranger") >= 3 || features.includes("Hunter's Prey");
-}
-
-
-export function dnd5eSrdHasHunterDefensiveTactics(actor: Actor): boolean {
-  const features = Array.isArray(actor.data.features) ? actor.data.features : [];
-  return dnd5eSrdClassLevel(actor, "Ranger") >= 7 || features.includes("Defensive Tactics");
-}
-
-
-export function dnd5eSrdHasHunterSuperiorPrey(actor: Actor): boolean {
-  const features = Array.isArray(actor.data.features) ? actor.data.features : [];
-  return dnd5eSrdClassLevel(actor, "Ranger") >= 11 || features.includes("Superior Hunter's Prey");
-}
-
-
-export function dnd5eSrdHasHunterSuperiorDefense(actor: Actor): boolean {
-  const features = Array.isArray(actor.data.features) ? actor.data.features : [];
-  return dnd5eSrdClassLevel(actor, "Ranger") >= 15 || features.includes("Superior Hunter's Defense");
 }
 
 
@@ -1099,36 +988,6 @@ export function dnd5eSrdHasStunningStrike(actor: Actor): boolean {
 }
 
 
-export function dnd5eSrdHasOpenHandTechnique(actor: Actor): boolean {
-  const features = Array.isArray(actor.data.features) ? actor.data.features : [];
-  return dnd5eSrdHasSelectedSubclassLevel(actor, "Monk", 3, "warrior-of-the-open-hand", "Warrior of the Open Hand")
-    || features.includes("Warrior of the Open Hand")
-    || features.includes("Open Hand Technique");
-}
-
-
-export function dnd5eSrdHasOpenHandWholeness(actor: Actor): boolean {
-  const features = Array.isArray(actor.data.features) ? actor.data.features : [];
-  return dnd5eSrdHasSelectedSubclassLevel(actor, "Monk", 6, "warrior-of-the-open-hand", "Warrior of the Open Hand")
-    || features.includes("Wholeness of Body")
-    || "wholenessOfBody" in recordValue(actor.data.resources);
-}
-
-
-export function dnd5eSrdHasOpenHandFleetStep(actor: Actor): boolean {
-  const features = Array.isArray(actor.data.features) ? actor.data.features : [];
-  return dnd5eSrdHasSelectedSubclassLevel(actor, "Monk", 11, "warrior-of-the-open-hand", "Warrior of the Open Hand")
-    || features.includes("Fleet Step");
-}
-
-
-export function dnd5eSrdHasOpenHandQuiveringPalm(actor: Actor): boolean {
-  const features = Array.isArray(actor.data.features) ? actor.data.features : [];
-  return dnd5eSrdHasSelectedSubclassLevel(actor, "Monk", 17, "warrior-of-the-open-hand", "Warrior of the Open Hand")
-    || features.includes("Quivering Palm");
-}
-
-
 export function dnd5eSrdHasInnateSorcery(actor: Actor): boolean {
   const features = Array.isArray(actor.data.features) ? actor.data.features : [];
   return dnd5eSrdClassLevel(actor, "Sorcerer") >= 1 || features.includes("Innate Sorcery") || "innateSorcery" in recordValue(actor.data.resources);
@@ -1147,58 +1006,6 @@ export function dnd5eSrdHasMetamagic(actor: Actor): boolean {
 }
 
 
-export function dnd5eSrdHasDraconicResilience(actor: Actor): boolean {
-  const features = Array.isArray(actor.data.features) ? actor.data.features : [];
-  return dnd5eSrdClassLevel(actor, "Sorcerer") >= 3 || features.includes("Draconic Sorcery") || features.includes("Draconic Resilience");
-}
-
-
-export function dnd5eSrdHasDraconicElementalAffinity(actor: Actor): boolean {
-  const features = Array.isArray(actor.data.features) ? actor.data.features : [];
-  return dnd5eSrdClassLevel(actor, "Sorcerer") >= 6 || features.includes("Elemental Affinity");
-}
-
-
-export function dnd5eSrdHasDraconicWings(actor: Actor): boolean {
-  const features = Array.isArray(actor.data.features) ? actor.data.features : [];
-  return dnd5eSrdClassLevel(actor, "Sorcerer") >= 14 || features.includes("Dragon Wings") || "dragonWings" in recordValue(actor.data.resources);
-}
-
-
-export function dnd5eSrdHasDraconicCompanion(actor: Actor): boolean {
-  const features = Array.isArray(actor.data.features) ? actor.data.features : [];
-  return dnd5eSrdClassLevel(actor, "Sorcerer") >= 18 || features.includes("Dragon Companion") || "dragonCompanion" in recordValue(actor.data.resources);
-}
-
-
-export function dnd5eSrdHasEvokerPotentCantrip(actor: Actor): boolean {
-  const features = Array.isArray(actor.data.features) ? actor.data.features : [];
-  return dnd5eSrdHasSelectedSubclassLevel(actor, "Wizard", 3, "evoker")
-    || (dnd5eSrdLegacySubclassStateAllowed(actor, "Wizard") && (features.includes("Evoker") || features.includes("Potent Cantrip")));
-}
-
-
-export function dnd5eSrdHasEvokerSculptSpells(actor: Actor): boolean {
-  const features = Array.isArray(actor.data.features) ? actor.data.features : [];
-  return dnd5eSrdHasSelectedSubclassLevel(actor, "Wizard", 6, "evoker")
-    || (dnd5eSrdLegacySubclassStateAllowed(actor, "Wizard") && features.includes("Sculpt Spells"));
-}
-
-
-export function dnd5eSrdHasEvokerEmpoweredEvocation(actor: Actor): boolean {
-  const features = Array.isArray(actor.data.features) ? actor.data.features : [];
-  return dnd5eSrdHasSelectedSubclassLevel(actor, "Wizard", 10, "evoker")
-    || (dnd5eSrdLegacySubclassStateAllowed(actor, "Wizard") && features.includes("Empowered Evocation"));
-}
-
-
-export function dnd5eSrdHasEvokerOverchannel(actor: Actor): boolean {
-  const features = Array.isArray(actor.data.features) ? actor.data.features : [];
-  return dnd5eSrdHasSelectedSubclassLevel(actor, "Wizard", 14, "evoker")
-    || (dnd5eSrdLegacySubclassStateAllowed(actor, "Wizard") && (features.includes("Overchannel") || "overchannel" in recordValue(actor.data.resources)));
-}
-
-
 export function dnd5eSrdHasEldritchInvocations(actor: Actor): boolean {
   const features = Array.isArray(actor.data.features) ? actor.data.features : [];
   return dnd5eSrdClassLevel(actor, "Warlock") >= 1 || features.includes("Eldritch Invocations");
@@ -1208,30 +1015,6 @@ export function dnd5eSrdHasEldritchInvocations(actor: Actor): boolean {
 export function dnd5eSrdHasMagicalCunning(actor: Actor): boolean {
   const features = Array.isArray(actor.data.features) ? actor.data.features : [];
   return dnd5eSrdClassLevel(actor, "Warlock") >= 2 || features.includes("Magical Cunning") || "magicalCunning" in recordValue(actor.data.resources);
-}
-
-
-export function dnd5eSrdHasFiendDarkBlessing(actor: Actor): boolean {
-  const features = Array.isArray(actor.data.features) ? actor.data.features : [];
-  return dnd5eSrdClassLevel(actor, "Warlock") >= 3 || features.includes("Fiend Patron") || features.includes("Dark One's Blessing");
-}
-
-
-export function dnd5eSrdHasFiendDarkLuck(actor: Actor): boolean {
-  const features = Array.isArray(actor.data.features) ? actor.data.features : [];
-  return dnd5eSrdClassLevel(actor, "Warlock") >= 6 || features.includes("Dark One's Own Luck") || "fiendLuck" in recordValue(actor.data.resources);
-}
-
-
-export function dnd5eSrdHasFiendResilience(actor: Actor): boolean {
-  const features = Array.isArray(actor.data.features) ? actor.data.features : [];
-  return dnd5eSrdClassLevel(actor, "Warlock") >= 10 || features.includes("Fiendish Resilience");
-}
-
-
-export function dnd5eSrdHasFiendHurlThroughHell(actor: Actor): boolean {
-  const features = Array.isArray(actor.data.features) ? actor.data.features : [];
-  return dnd5eSrdClassLevel(actor, "Warlock") >= 14 || features.includes("Hurl Through Hell") || "hurlThroughHell" in recordValue(actor.data.resources);
 }
 
 
@@ -1253,30 +1036,6 @@ export function dnd5eSrdHasWildResurgence(actor: Actor): boolean {
 }
 
 
-export function dnd5eSrdHasMoonCircleForms(actor: Actor): boolean {
-  const features = Array.isArray(actor.data.features) ? actor.data.features : [];
-  return dnd5eSrdClassLevel(actor, "Druid") >= 3 || features.includes("Circle of the Moon") || features.includes("Circle Forms");
-}
-
-
-export function dnd5eSrdHasMoonImprovedCircleForms(actor: Actor): boolean {
-  const features = Array.isArray(actor.data.features) ? actor.data.features : [];
-  return dnd5eSrdClassLevel(actor, "Druid") >= 6 || features.includes("Improved Circle Forms");
-}
-
-
-export function dnd5eSrdHasMoonlightStep(actor: Actor): boolean {
-  const features = Array.isArray(actor.data.features) ? actor.data.features : [];
-  return dnd5eSrdClassLevel(actor, "Druid") >= 10 || features.includes("Moonlight Step") || "moonlightStep" in recordValue(actor.data.resources);
-}
-
-
-export function dnd5eSrdHasMoonLunarForm(actor: Actor): boolean {
-  const features = Array.isArray(actor.data.features) ? actor.data.features : [];
-  return dnd5eSrdClassLevel(actor, "Druid") >= 14 || features.includes("Lunar Form");
-}
-
-
 export function dnd5eSrdHasSneakAttack(actor: Actor): boolean {
   const features = Array.isArray(actor.data.features) ? actor.data.features : [];
   return dnd5eSrdClassLevel(actor, "Rogue") >= 1 || features.includes("Sneak Attack");
@@ -1289,36 +1048,6 @@ export function dnd5eSrdHasCunningStrike(actor: Actor): boolean {
 }
 
 
-export function dnd5eSrdHasThiefFastHands(actor: Actor): boolean {
-  const features = Array.isArray(actor.data.features) ? actor.data.features : [];
-  return dnd5eSrdClassLevel(actor, "Rogue") >= 3 || features.includes("Fast Hands");
-}
-
-
-export function dnd5eSrdHasThiefSecondStoryWork(actor: Actor): boolean {
-  const features = Array.isArray(actor.data.features) ? actor.data.features : [];
-  return dnd5eSrdClassLevel(actor, "Rogue") >= 3 || features.includes("Second-Story Work");
-}
-
-
-export function dnd5eSrdHasThiefSupremeSneak(actor: Actor): boolean {
-  const features = Array.isArray(actor.data.features) ? actor.data.features : [];
-  return dnd5eSrdClassLevel(actor, "Rogue") >= 9 || features.includes("Supreme Sneak");
-}
-
-
-export function dnd5eSrdHasThiefUseMagicDevice(actor: Actor): boolean {
-  const features = Array.isArray(actor.data.features) ? actor.data.features : [];
-  return dnd5eSrdClassLevel(actor, "Rogue") >= 13 || features.includes("Use Magic Device");
-}
-
-
-export function dnd5eSrdHasThiefReflexes(actor: Actor): boolean {
-  const features = Array.isArray(actor.data.features) ? actor.data.features : [];
-  return dnd5eSrdClassLevel(actor, "Rogue") >= 17 || features.includes("Thief's Reflexes");
-}
-
-
 export function dnd5eSrdHasRage(actor: Actor): boolean {
   const features = Array.isArray(actor.data.features) ? actor.data.features : [];
   return dnd5eSrdClassLevel(actor, "Barbarian") >= 1 || features.includes("Rage") || "rage" in recordValue(actor.data.resources);
@@ -1328,30 +1057,6 @@ export function dnd5eSrdHasRage(actor: Actor): boolean {
 export function dnd5eSrdHasRecklessAttack(actor: Actor): boolean {
   const features = Array.isArray(actor.data.features) ? actor.data.features : [];
   return dnd5eSrdClassLevel(actor, "Barbarian") >= 2 || features.includes("Reckless Attack");
-}
-
-
-export function dnd5eSrdHasBerserkerFrenzy(actor: Actor): boolean {
-  const features = Array.isArray(actor.data.features) ? actor.data.features : [];
-  return dnd5eSrdClassLevel(actor, "Barbarian") >= 3 || features.includes("Frenzy");
-}
-
-
-export function dnd5eSrdHasBerserkerMindlessRage(actor: Actor): boolean {
-  const features = Array.isArray(actor.data.features) ? actor.data.features : [];
-  return dnd5eSrdClassLevel(actor, "Barbarian") >= 6 || features.includes("Mindless Rage");
-}
-
-
-export function dnd5eSrdHasBerserkerRetaliation(actor: Actor): boolean {
-  const features = Array.isArray(actor.data.features) ? actor.data.features : [];
-  return dnd5eSrdClassLevel(actor, "Barbarian") >= 10 || features.includes("Retaliation");
-}
-
-
-export function dnd5eSrdHasBerserkerIntimidatingPresence(actor: Actor): boolean {
-  const features = Array.isArray(actor.data.features) ? actor.data.features : [];
-  return dnd5eSrdClassLevel(actor, "Barbarian") >= 14 || features.includes("Intimidating Presence");
 }
 
 
@@ -1785,6 +1490,9 @@ export function genericFantasyActionOptions(actor: Actor, items: Item[]): ActorA
     }
     if (damage && ability) options.push({ rollId: `${prefix}-${item.id}-damage`, label: `${item.name} Damage`, description: `${item.name} Damage: ${appendActionFormulaBonus(damage, genericFantasyAttributeModifier(actor, ability))}`, ...(mixedDamageResolutionNote ? { resolutionNote: mixedDamageResolutionNote } : {}) });
     const scaling = spellcastingAbility && data.level === 0 ? dnd5eCantripScalingFormula(data, dnd5eSrdCharacterLevel(actor)) : undefined;
+    if (actor.systemId === "dnd-5e-srd" && isHuntersMarkSpell(item)) {
+      return [{ rollId: `spell-${item.id}-effect`, label: "Cast Hunter's Mark", description: "Mark a target and start concentration. Roll damage separately on each hit." }];
+    }
     const damageFormula = scaling ?? stringValue(data.damageFormula);
     if (damageFormula) options.push({ rollId: `${prefix}-${item.id}-damage`, label: `${item.name} Damage`, description: `${item.name} Damage: ${resolveGenericFantasyActionFormula(damageFormula, actor, spellcastingAbility)}`, ...(mixedDamageResolutionNote ? { resolutionNote: mixedDamageResolutionNote } : {}) });
     const secondaryDamageFormula = stringValue(data.secondaryDamageFormula);

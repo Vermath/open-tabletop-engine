@@ -1,9 +1,10 @@
 import { badRequest, notFound, conflict } from "./route-errors.js";
 import { isRecord } from "./route-input.js";
 import { validRunSteps } from "@open-tabletop/api-contracts";
+import { nextJournalHistory } from "./journal-history.js";
 import { sessionForUser } from "./session-privacy.js";
 import { sessionStepReferences } from "./session-step-references.js";
-import { createEvent, createTimestamped, normalizeJournalEntry, type CampaignSession, type EngineEvent, type JournalEntry, type JournalEntryRevision, type PermissionName, type Scene } from "@open-tabletop/core";
+import { createEvent, createTimestamped, normalizeJournalEntry, type CampaignSession, type EngineEvent, type JournalEntry, type PermissionName, type Scene } from "@open-tabletop/core";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { StateStore } from "./store.js";
 import { retireSharedDates } from "./table-schedule.js";
@@ -103,28 +104,12 @@ function synchronizeSessionReportJournals(
     if (entry.campaignId !== session.campaignId) continue;
     const update = synchronizedSessionReportBody(entry, session);
     if (!update) continue;
-    const current = normalizeJournalEntry(entry);
-    const previousRevision: JournalEntryRevision = {
-      id: `jrev_${current.id}_${current.revision ?? 1}`,
-      revision: current.revision ?? 1,
-      kind: current.kind ?? "entry",
-      parentId: current.parentId,
-      title: current.title,
-      body: current.body,
-      visibility: current.visibility,
-      visibleToUserIds: [...current.visibleToUserIds],
-      visibleToActorIds: [...current.visibleToActorIds],
-      tags: [...current.tags],
-      links: (current.links ?? []).map((link) => ({ ...link })),
-      canonStatus: current.canonStatus ?? "draft",
-      changedBy: userId,
-      createdAt: current.updatedAt,
-    };
+    const current = normalizeJournalEntry({ ...entry, revisions: undefined });
     const updatedAt = dependencies.nextRevisionTimestamp(current.updatedAt);
     Object.assign(entry, {
       body: update.body,
       revision: (current.revision ?? 1) + 1,
-      revisions: [...(current.revisions ?? []), previousRevision],
+      revisions: nextJournalHistory({ ...current, revisions: entry.revisions }, userId),
       canonStatus: "in_review" as const,
       canonReviewedBy: undefined,
       canonReviewedAt: undefined,

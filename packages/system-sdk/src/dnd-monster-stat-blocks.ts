@@ -8120,7 +8120,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     xp: 2300,
     proficiencyBonus: 3,
     abilities: { strength: 18, dexterity: 10, constitution: 18, intelligence: 6, wisdom: 11, charisma: 12 },
-    saves: { strength: 4, dexterity: 3, constitution: 4, intelligence: 2, wisdom: 3, charisma: 1 },
+    saves: { strength: 4, dexterity: 3, constitution: 4, intelligence: -2, wisdom: 3, charisma: 1 },
     skills: { perception: 6, stealth: 3 },
     senses: ["Blindsight 30 ft.", "Darkvision 120 ft.", "Passive Perception 16"],
     languages: ["Common", "Draconic"],
