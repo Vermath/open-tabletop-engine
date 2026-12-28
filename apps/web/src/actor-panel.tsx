@@ -251,7 +251,8 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
   const deviceSeat = props.deviceSeat?.userId === props.currentUserId && props.deviceSeat.campaignId === props.campaignId
     ? props.deviceSeat : undefined;
   const readableActor = props.sheetAccess === "readable" ? props.actor : undefined;
-  const { sheetView, setSheetView, loadoutFilter, setLoadoutFilter } = useActorSheetPreferences(deviceSeat, readableActor);
+  const { sheetView, setSheetView, loadoutFilter, setLoadoutFilter } = useActorSheetPreferences(deviceSeat, readableActor,
+    { itemId: props.focusItemId, items: props.items });
   const sheetPanelId = useId();
   const launch = useContext(PaletteLaunch);
   useEffect(() => {
@@ -520,10 +521,6 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
   useEffect(() => {
     setActorDeleteDialogOpen(false);
   }, [props.actor?.id]);
-  useEffect(() => {
-    const focusedItem = props.items.find((item) => item.id === props.focusItemId);
-    if (focusedItem && props.actor && (!focusedItem.actorId || focusedItem.actorId === props.actor.id)) setSheetView("loadout");
-  }, [props.actor?.id, props.focusItemId, props.items]);
   useEffect(() => {
     if (!fullSheetOpen) return;
     const closeOnEscape = (event: KeyboardEvent) => {

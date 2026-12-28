@@ -52,7 +52,8 @@ export function CampaignRulesProfilePanel(props: { campaign: Campaign; onSaved(c
   const [customKey, setCustomKey] = useState("");
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
-  const [notice, setNotice] = useState("");
+  const [savedRevision, setSavedRevision] = useState<{ id: string; updatedAt: string }>();
+  const showSaved = savedRevision?.id === props.campaign.id && savedRevision.updatedAt === props.campaign.updatedAt;
   const attemptRef = useRef<{ fingerprint: string; idempotencyKey: string } | undefined>(undefined);
   const preserveDraftAcrossRevisionRef = useRef(false);
   const campaignIdRef = useRef(props.campaign.id);
@@ -70,15 +71,18 @@ export function CampaignRulesProfilePanel(props: { campaign: Campaign; onSaved(c
     }
     setDraft(resolvedCampaignRulesProfile(props.campaign));
     setFailure("");
-    setNotice("");
+    setSavedRevision((revision) => revision?.id === props.campaign.id && revision.updatedAt === props.campaign.updatedAt ? revision : undefined);
     attemptRef.current = undefined;
   }, [props.campaign.id, props.campaign.updatedAt]);
 
-  const setToggle = (key: string, enabled: boolean) => {
-    setDraft((current) => ({ ...current, toggles: { ...current.toggles, [key]: enabled } }));
+  const editDraft = (change: (current: CampaignRulesProfile) => CampaignRulesProfile) => {
+    setDraft(change);
     setFailure("");
-    setNotice("");
+    setSavedRevision(undefined);
   };
+
+  const setToggle = (key: string, enabled: boolean) =>
+    editDraft((current) => ({ ...current, toggles: { ...current.toggles, [key]: enabled } }));
 
   const addCustomToggle = () => {
     const key = customKey.trim();
@@ -97,12 +101,12 @@ export function CampaignRulesProfilePanel(props: { campaign: Campaign; onSaved(c
     }
     setBusy(true);
     setFailure("");
-    setNotice("");
+    setSavedRevision(undefined);
     try {
       const updated = await saveCampaignRulesProfile(props.campaign, draft, attemptRef.current.idempotencyKey);
       attemptRef.current = undefined;
       props.onSaved(updated);
-      setNotice("Campaign rules profile saved. Automated and table-ruling-only choices remain clearly separated.");
+      setSavedRevision({ id: updated.id, updatedAt: updated.updatedAt });
     } catch (error) {
       if (isStaleWriteError(error)) {
         preserveDraftAcrossRevisionRef.current = true;
@@ -131,7 +135,7 @@ export function CampaignRulesProfilePanel(props: { campaign: Campaign; onSaved(c
         {customEntries.map(([key, enabled]) => (
           <div className="campaign-rule-row custom" key={key}>
             <label className="inline-check"><input type="checkbox" checked={enabled} disabled={busy} onChange={(event) => setToggle(key, event.target.checked)} /><span><strong>{titleCaseLabel(key)}</strong><small>Your own reminder</small></span></label>
-            <button className="icon-button" type="button" disabled={busy} aria-label={`Remove custom rule ${key}`} onClick={() => setDraft((current) => {
+            <button className="icon-button" type="button" disabled={busy} aria-label={`Remove custom rule ${key}`} onClick={() => editDraft((current) => {
               const toggles = { ...current.toggles };
               delete toggles[key];
               return { ...current, toggles };
@@ -145,11 +149,11 @@ export function CampaignRulesProfilePanel(props: { campaign: Campaign; onSaved(c
       </div>
       <details className="campaign-rules-version">
         <summary>Rulebook version</summary>
-        <label><span>Rule set</span><input aria-label="Campaign rules profile name" value={draft.profileId} disabled={busy} onChange={(event) => setDraft((current) => ({ ...current, profileId: event.target.value }))} /></label>
-        <label><span>Version</span><input aria-label="Campaign rules version" value={draft.rulesVersion} disabled={busy} onChange={(event) => setDraft((current) => ({ ...current, rulesVersion: event.target.value }))} /></label>
+        <label><span>Rule set</span><input aria-label="Campaign rules profile name" value={draft.profileId} disabled={busy} onChange={(event) => editDraft((current) => ({ ...current, profileId: event.target.value }))} /></label>
+        <label><span>Version</span><input aria-label="Campaign rules version" value={draft.rulesVersion} disabled={busy} onChange={(event) => editDraft((current) => ({ ...current, rulesVersion: event.target.value }))} /></label>
       </details>
       {failure && <div className="inline-error" role="alert"><strong>Rules were not saved.</strong><span>{failure}</span><button className="ghost-button small" type="button" disabled={busy} onClick={() => void save()}><RefreshCw size={13} /> Retry</button></div>}
-      {notice && <p className="panel-success" role="status">{notice}</p>}
+      {showSaved && <p className="panel-success" role="status">Campaign rules profile saved.</p>}
       <button className="primary-button" type="button" disabled={busy || !draft.profileId.trim() || !draft.rulesVersion.trim()} onClick={() => void save()}>{busy ? <RefreshCw className="spin" size={15} /> : <Check size={15} />} {busy ? "Saving rules..." : "Save table rules"}</button>
     </section>
   );

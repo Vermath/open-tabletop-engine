@@ -1,4 +1,4 @@
-import type { Encounter, JournalEntry, Scene, Token, WorldRecord, WorldRelation } from "@open-tabletop/core";
+import type { Actor, Campaign, Item, Encounter, JournalEntry, Scene, Token, WorldRecord, WorldRelation } from "@open-tabletop/core";
 import type { ComponentProps, ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -20,6 +20,7 @@ vi.mock("react", async () => {
     ...actual,
     useId: () => "draft-input",
     useContext: () => undefined, // Standalone editor with no pending opportunity review.
+    useDeferredValue: <T,>(value: T) => value,
     useCallback: <T,>(fn: T) => fn,
     useEffectEvent: <T,>(fn: T) => fn,
     useLayoutEffect: () => undefined,
@@ -64,6 +65,9 @@ vi.mock("./api.js", async () => ({
 
 import { ApiError, type CampaignMemberInfo, type CampaignSessionInfo } from "./api.js";
 import { localDraftKeyForSeat } from "./table-seat.js";
+import { useActorSheetPreferences } from "./actor-sheet-preferences.js";
+import { CompendiumPanel } from "./compendium-panel.js";
+import { CampaignRulesProfilePanel } from "./campaign-rules-profile.js";
 import { DeleteAction, useDeleteConfirmation } from "./delete-confirmation.js";
 import { createDeviceDraft } from "./use-device-draft.js";
 import { dnd5eSrdCharacterOrigins, dnd5eSrdCharacterTemplates } from "../../../packages/system-sdk/src/index.js";
@@ -237,6 +241,53 @@ beforeEach(() => {
 });
 
 afterEach(() => vi.unstubAllGlobals());
+
+it("opens loadout only for a new available search target and lets a user navigate away", () => {
+  const actor = { id: "actor", campaignId: member.campaignId, createdAt: oldRevision } as Actor;
+  let view!: ReturnType<typeof useActorSheetPreferences>;
+  const draw = (itemId: string, ids: string[]) => {
+    render(() => {
+      view = useActorSheetPreferences(member, { ...actor }, { itemId, items: ids.map((id) => ({ id, actorId: actor.id }) as Item) });
+      return null;
+    });
+    return view;
+  };
+  expect(draw("sword", []).sheetView).toBe("stats");
+  draw("sword", ["sword"]);
+  expect(draw("sword", ["sword"]).sheetView).toBe("loadout");
+  view.setSheetView("actions");
+  expect(draw("sword", ["sword", "bow"]).sheetView).toBe("actions");
+  draw("bow", ["sword", "bow"]);
+  expect(draw("bow", ["sword", "bow"]).sheetView).toBe("loadout");
+});
+
+it("keeps the chosen system and query on compendium refresh and honors new search links", () => {
+  hooks.apiGet.mockImplementation(() => new Promise(() => {}));
+  const draw = (initialSearch = "Longsword") => render(() => CompendiumPanel({
+    campaignId: member.campaignId, initialSystemId: "generic", initialSearch,
+    systems: ["generic", "other"].map(id => ({ id, name: id })) as ComponentProps<typeof CompendiumPanel>["systems"],
+    actors: [], items: [], canUpdateActor: () => false, onMutation: noop, onStatus: noop,
+  }));
+  const query = (root: ReactNode) => find(root, node => typeof node.props.onQuery === "function");
+  change(draw(), "System", "other");
+  call(query(draw()), "onQuery", "bow");
+  expect(field(draw(), "System").props.value).toBe("other");
+  expect(query(draw()).props.query).toBe("bow");
+  expect(query(draw("Ring")).props.query).toBe("Ring");
+});
+
+it("shows a rules save confirmation for the returned revision until the next edit", async () => {
+  let campaign = { id: member.campaignId, updatedAt: oldRevision } as Campaign;
+  const draw = () => render(() => CampaignRulesProfilePanel({
+    campaign, onSaved: updated => { campaign = updated; }, onRefresh: asyncNoop
+  }));
+  hooks.apiPatch.mockResolvedValue({ ...campaign, updatedAt: newRevision });
+  call(button(draw(), "Save table rules"), "onClick");
+  await vi.waitFor(() => expect(campaign.updatedAt).toBe(newRevision));
+  expect(text(draw())).toContain("Campaign rules profile saved.");
+  change(draw(), "Campaign rules version", "fresh");
+  expect(text(draw())).not.toContain("Campaign rules profile saved.");
+});
 
 function blockNextRemoval() {
   vi.spyOn(window.localStorage, "removeItem").mockImplementationOnce(() => { throw new Error("Blocked"); });
