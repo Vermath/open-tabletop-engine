@@ -96,6 +96,19 @@ test("he speaks a letter at a time, can be muted, and stands still when asked", 
   });
   const syllables = () => page.evaluate(() => (window as unknown as { syllables: number }).syllables);
   await tableSeat(page, "gm");
+  // An open mouth may only last 30 ms. Count transitions in the page so
+  // Playwright's polling interval cannot miss a complete speaking gesture.
+  const gestures = await page.evaluateHandle(() => {
+    let openings = 0;
+    const observer = new MutationObserver((records) => {
+      for (const { target } of records) {
+        if (target instanceof Element && target.matches('.setup-wizard-dialog[open] .wizard-figure[data-mood="greeting"][data-talking][data-mouth="open"]')) openings++;
+      }
+    });
+    observer.observe(document, { subtree: true, attributes: true, attributeFilter: ["data-mouth"] });
+    return () => openings;
+  });
+  const openings = () => gestures.evaluate((count) => count());
   const open = async () => {
     await page.keyboard.press("ControlOrMeta+k");
     await page.getByRole("combobox", { name: "Command palette search" }).fill("setup wizard");
@@ -104,14 +117,16 @@ test("he speaks a letter at a time, can be muted, and stands still when asked", 
   await open();
   const ai = wizard(page, "Turn on AI?");
   const figure = ai.locator(".wizard-figure");
-  await expect(figure).toHaveAttribute("data-mouth", "open");
+  await expect.poll(openings).toBeGreaterThan(1);
   await expect.poll(syllables).toBeGreaterThan(3);
   await expect(figure).not.toHaveAttribute("data-talking", "", { timeout: 15_000 });
 
   await ai.getByRole("button", { name: "Wizard voice" }).click();
   const before = await syllables();
+  const initialGestures = await openings();
   await ai.getByRole("button", { name: "Hear Thistlewick again" }).click();
-  await expect(figure).toHaveAttribute("data-mouth", "open");
+  await expect.poll(openings).toBeGreaterThan(initialGestures + 1);
+  await expect(figure).not.toHaveAttribute("data-talking", "", { timeout: 15_000 });
   expect(await syllables()).toBe(before);
   await page.keyboard.press("Escape");
   await expect(ai).toHaveCount(0);
