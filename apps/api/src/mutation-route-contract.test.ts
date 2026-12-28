@@ -138,7 +138,7 @@ const APPEND_ONLY_IDEMPOTENCY_RULES: readonly RegExp[] = [
   /^POST \/api\/v1\/campaigns\/:[^/]+\/plugins\/:[^/]+\/chat-command$/,
 ];
 
-const SPECIALIZED_ROUTE_EVIDENCE: ReadonlyArray<{ pattern: RegExp; helper?: string; hook?: RegExp; evidence: readonly string[] }> = [
+const SPECIALIZED_ROUTE_EVIDENCE: ReadonlyArray<{ pattern: RegExp; helper?: string; onRequest?: readonly string[]; evidence: readonly string[] }> = [
   {
     pattern: /^POST \/api\/v1\/campaigns\/:campaignId\/tokens\/:tokenId\/detection$/,
     evidence: ["idempotency-key", "resolve(request, reply)", "review.revision !== command.revision", "nextRevisionTimestamp"]
@@ -194,7 +194,13 @@ const SPECIALIZED_ROUTE_EVIDENCE: ReadonlyArray<{ pattern: RegExp; helper?: stri
     // The key is checked before the upload is parsed, in this route's onRequest hook.
     pattern: /^POST \/api\/v1\/import\/campaign\/stream$/,
     evidence: ["requireExpectedRevision", "findArchiveConflicts", "reject_conflicts", "skip_conflicts"],
-    hook: /request\.routeOptions\.url !== "\/api\/v1\/import\/campaign\/stream"\) return;[\s\S]{0,900}?if \(!opaqueHeaderText\(request\.headers\["idempotency-key"\]\)\) return badRequest/
+    onRequest: [
+      'const route = request.routeOptions.url;',
+      'if (request.method !== "POST" || !route) return;',
+      'const stream = route === "/api/v1/import/campaign/stream";',
+      'if (!stream) return;',
+      'if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest',
+    ],
   }
 ];
 
@@ -263,7 +269,22 @@ function appendOnlyRoute(route: SourceRoute): boolean {
 function specializedRouteGuards(route: SourceRoute, source: string): boolean {
   const key = `${route.method} ${route.path}`;
   const rule = SPECIALIZED_ROUTE_EVIDENCE.find((candidate) => candidate.pattern.test(key));
-  if (!rule || (rule.hook && !rule.hook.test(source))) return false;
+  if (!rule) return false;
+  const preconditions = rule.onRequest;
+  if (preconditions) {
+    // Require the route selection and guard in order in one pre-parse hook.
+    // An unrelated upload or a later handler checking the key is insufficient.
+    const hooks = source.match(/app\.addHook\("onRequest",[\s\S]*?\n  \}\);/g) ?? [];
+    if (!hooks.some((hook) => {
+      let cursor = 0;
+      return preconditions.every((part) => {
+        const at = hook.indexOf(part, cursor);
+        if (at < 0) return false;
+        cursor = at + part.length;
+        return true;
+      });
+    })) return false;
+  }
   if (!rule.helper) return rule.evidence.every((token) => route.handlerSource.includes(token));
   if (!route.handlerSource.includes(rule.helper)) return false;
   const helperStart = source.indexOf(`function ${rule.helper}`);
