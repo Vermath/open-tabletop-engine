@@ -207,7 +207,7 @@ import {
 import { combatPayloadForUser } from "./combat-payloads.js";
 import {
   archiveImportAssetRestoreSymbol, archiveImportStateSnapshotSymbol,
-  archiveStreamAuthenticatedUserSymbol, type BufferedEngineEvent, DurableMutationCoordinator, type MutationEventScope,
+  archiveStreamAuthenticatedUserSymbol, beyondUploadPath, type BufferedEngineEvent, DurableMutationCoordinator, type MutationEventScope,
   mutationEventScopes, mutationEventScopeSymbol, persistPhasedMutationState, type PreparedCampaignWebhookDispatch,
   type RateLimitConfig, rateLimitConfigFromEnv, readPreparedPreview, registerArchivedCampaignMutationGuard,
   registerDurableMutationFlush, registerIdempotencyReplay, registerPhasedMutationResponseGate, registerRateLimit,
@@ -905,18 +905,28 @@ async function buildAppWithStore(options: BuildAppOptions, store: StateStore, re
       return callback(null, false);
     },
   });
-  // Let CORS handle the browser's unauthenticated preflight. Check the actual
-  // upload before parsing a single frame, including on retries after review.
+  // Reject anonymous senders before buffering a file or queuing a write.
+  // This lookup never touches a session. Handlers still authenticate and
+  // check current permissions inside the commit boundary after delivery.
+  const userUploads = new Set([
+    "/api/v1/campaigns/:campaignId/assets/upload", "/api/v1/actors/:actorId/art",
+    "/api/v1/campaigns/:campaignId/content-imports/pdf/ai", beyondUploadPath,
+  ]);
   app.addHook("onRequest", async (request, reply) => {
-    if (request.method !== "POST" || request.routeOptions.url !== "/api/v1/import/campaign/stream") return;
-    if (workerAuthorizationRequested(request.headers)) {
+    const route = request.routeOptions.url;
+    if (request.method !== "POST" || !route) return;
+    const stream = route === "/api/v1/import/campaign/stream";
+    const archive = stream || route === "/api/v1/import/campaign";
+    if (!archive && !userUploads.has(route)) return;
+    if (archive && workerAuthorizationRequested(request.headers)) {
       const worker = authenticateWorkerPrincipal(request.headers);
       if (!worker.ok) return reply.code(worker.statusCode).send({ error: "worker_authentication_failed", message: worker.message });
     } else {
       const userId = currentUserIdWithoutSessionTouch(store, request.headers);
       if (!userId) return unauthorized(reply, "Bearer session required");
-      Reflect.set(request, archiveStreamAuthenticatedUserSymbol, userId);
+      if (stream) Reflect.set(request, archiveStreamAuthenticatedUserSymbol, userId);
     }
+    if (!stream) return;
     if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "Campaign import requires an Idempotency-Key header");
     const contentEncoding = opaqueHeaderText(request.headers["content-encoding"]);
     if (contentEncoding && contentEncoding.toLowerCase() !== "identity") {

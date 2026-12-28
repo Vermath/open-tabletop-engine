@@ -152,6 +152,29 @@ describe("draining HTTP requests before store disposal", () => {
     }
   });
 
+  it("rejects anonymous uploads before buffering a file or joining the write queue", async () => {
+    const { app } = await fixture();
+    const parsing = vi.fn();
+    app.addHook("preParsing", async (_request, _reply, payload) => { parsing(); return payload; });
+    try {
+      for (const [url, mime] of [
+        [campaign + "/assets/upload", "image/png"],
+        [campaign + "/content-imports/pdf/ai", "application/pdf"],
+        ["/api/v1/actors/act_valen/art", "image/webp"],
+        [campaign + "/dnd/beyond-copy/file", "application/json"],
+        ["/api/v1/import/campaign", "application/json"],
+      ] as const) {
+        const response = await app.inject({
+          method: "POST", url, headers: { "content-type": mime, "idempotency-key": randomUUID() }, payload: "{}",
+        });
+        expect(response.statusCode, url).toBe(401);
+        expect(parsing, url).not.toHaveBeenCalled();
+      }
+    } finally {
+      await app.close();
+    }
+  });
+
   it("admits a complete write while another sender has only started its body", async () => {
     const { app, store } = await fixture();
     const parsing = signal();
