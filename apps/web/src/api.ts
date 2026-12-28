@@ -383,7 +383,7 @@ export async function requestPasswordReset(email: string): Promise<{ ok: boolean
   return readApiJson<{ ok: boolean }>(response);
 }
 
-export async function confirmPasswordResetSession(input: { token: string; password: string }, options: { persist?: boolean; signal?: AbortSignal } = {}): Promise<SessionLoginInfo> {
+export async function confirmPasswordResetSession(input: { token: string; password: string; mfaCode?: string; recoveryCode?: string }, options: { persist?: boolean; signal?: AbortSignal } = {}): Promise<SessionLoginInfo> {
   const response = await apiFetch(`${baseUrl}/api/v1/auth/password-reset/confirm`, {
     method: "POST",
     headers: { "content-type": "application/json", ...(options.persist === false ? { "x-otte-defer-session-cookie": "1" } : {}) },

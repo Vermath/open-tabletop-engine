@@ -7497,6 +7497,7 @@ describe("api", () => {
         payload: { email: "GM@Example.Test" }
       });
       expect(requested.statusCode).toBe(200);
+      await waitForCondition(() => store.state.emailOutbox[0]?.status === "delivered", 5000);
       expect(store.state.passwordResetTokens).toHaveLength(1);
       expect(store.state.passwordResetTokens[0]!.tokenHash).toMatch(/^sha256:/);
       expect(store.state.emailOutbox).toHaveLength(1);
@@ -8706,7 +8707,7 @@ describe("api", () => {
         method: "POST",
         url: "/api/v1/auth/mfa/totp/confirm",
         headers,
-        payload: { code: testTotpCode(secret) }
+        payload: { code: testTotpCode(secret, Date.now() - 30_000) }
       });
       expect(confirmed.statusCode).toBe(200);
       expect(confirmed.json().recoveryCodes).toHaveLength(8);
@@ -8730,14 +8731,21 @@ describe("api", () => {
       });
       expect(wrongMfa.statusCode).toBe(401);
 
+      const freshCode = testTotpCode(secret);
       const mfaLogin = await app.inject({
         method: "POST",
         url: "/api/v1/auth/login",
-        payload: { email: "mfa.owner@example.test", password: "original password", mfaCode: testTotpCode(secret) }
+        payload: { email: "mfa.owner@example.test", password: "original password", mfaCode: freshCode }
       });
       expect(mfaLogin.statusCode).toBe(200);
       expect(mfaLogin.json().token).toMatch(/^ots_/);
       expect(mfaLogin.json().user.mfa).toMatchObject({ totpEnabled: true });
+      const replay = await app.inject({
+        method: "POST", url: "/api/v1/auth/login",
+        payload: { email: "mfa.owner@example.test", password: "original password", mfaCode: freshCode }
+      });
+      expect(replay.statusCode).toBe(401);
+      expect(mfaLogin.json().user.mfa).not.toHaveProperty("totpLastUsedStep");
 
       const recoveryCode = confirmed.json().recoveryCodes[0] as string;
       const recoveryLogin = await app.inject({
@@ -8759,7 +8767,7 @@ describe("api", () => {
         method: "DELETE",
         url: "/api/v1/auth/mfa/totp",
         headers: { authorization: `Bearer ${mfaLogin.json().token}` },
-        payload: { currentPassword: "original password", mfaCode: testTotpCode(secret) }
+        payload: { currentPassword: "original password", recoveryCode: confirmed.json().recoveryCodes[1] }
       });
       expect(disabled.statusCode).toBe(200);
       expect(disabled.json().mfa).toMatchObject({ totpEnabled: false, totpPending: false, recoveryCodeCount: 0 });
@@ -10449,7 +10457,7 @@ describe("api", () => {
         method: "POST",
         url: "/api/v1/auth/mfa/totp/confirm",
         headers: { authorization: `Bearer ${victim.json().token}` },
-        payload: { code: testTotpCode(secret) }
+        payload: { code: testTotpCode(secret, Date.now() - 30_000) }
       });
       expect(confirmed.statusCode).toBe(200);
 

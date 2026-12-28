@@ -445,7 +445,7 @@ function emailWebhookConfigured(options: EmailDeliveryOptions): boolean {
   return Boolean(options.webhookUrl ?? process.env.OTTE_EMAIL_WEBHOOK_URL?.trim());
 }
 
-function createPasswordResetRecords(
+export function createPasswordResetRecords(
   store: StateStore,
   user: User,
   requestedByUserId: string | undefined,

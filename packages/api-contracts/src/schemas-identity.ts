@@ -329,6 +329,8 @@ export const identitySchemas = {
     properties: {
       token: stringSchema,
       password: { type: "string", minLength: 8 },
+      mfaCode: stringSchema,
+      recoveryCode: stringSchema,
     },
   },
   PasswordChangeRequest: {

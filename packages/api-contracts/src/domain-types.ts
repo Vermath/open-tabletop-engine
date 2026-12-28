@@ -52,6 +52,8 @@ export interface UserPreferences {
 export interface UserMfaSettings {
   totpSecret?: string;
   totpPendingAt?: string;
+  /** Last accepted time step for this secret, never included in the public profile. */
+  totpLastUsedStep?: number;
   totpEnabledAt?: string;
   recoveryCodeHashes?: string[];
   recoveryCodesUpdatedAt?: string;
