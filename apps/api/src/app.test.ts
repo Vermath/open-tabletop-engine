@@ -24942,11 +24942,23 @@ registerCommand("/state", (input) => {
       expect(JSON.stringify(dryRunApprovedProposalReject.json())).not.toContain("Review me.");
       expect(store.state.proposals.find((item) => item.id === approvedAiProposal.id)?.status).toBe("approved");
 
+      const otherPending = { ...pendingAiProposal, id: "prop_pending_during_cleanup", status: "pending" as const, history: [] };
+      store.state.proposals.push(otherPending);
+      const previewFor = async (key: string, filters: Record<string, unknown>) => app.inject({
+        method: "POST", url: "/api/v1/admin/ai/proposals/stale/reject",
+        headers: { ...adminHeaders, "idempotency-key": "approved-cleanup-" + key },
+        payload: { dryRun: true, campaignId: "camp_demo", ...filters }
+      });
+      expect((await previewFor("legacy", { includeApproved: true })).json().matched).toBe(2);
+      expect((await previewFor("typo", { status: "approve" })).statusCode).toBe(400);
+      expect((await previewFor("ambiguous", { status: "pending", includeApproved: true })).statusCode).toBe(400);
+      const approvedOnly = await previewFor("only", { status: "approved" });
+      expect(approvedOnly.json()).toMatchObject({ matched: 1, status: "approved", proposals: [{ id: approvedAiProposal.id }] });
       const approvedProposalReject = await app.inject({
         method: "POST",
         url: "/api/v1/admin/ai/proposals/stale/reject",
         headers: { ...adminHeaders, "idempotency-key": "app-test-admin-ai-1876765" },
-        payload: { campaignId: "camp_demo", includeApproved: true, reason: "approved proposal cleanup", expectedTargetSetHash: dryRunApprovedProposalReject.json().targetSetHash }
+        payload: { campaignId: "camp_demo", status: "approved", reason: "approved proposal cleanup", expectedTargetSetHash: approvedOnly.json().targetSetHash }
       });
       expect(approvedProposalReject.statusCode).toBe(200);
       expect(approvedProposalReject.json()).toMatchObject({
@@ -24970,6 +24982,8 @@ registerCommand("/state", (input) => {
         after: { dryRun: false, campaignId: "camp_demo", includeApproved: true, matched: 1, updated: 1, reason: "approved proposal cleanup" }
       });
 
+      expect(store.state.proposals.find(proposal => proposal.id === otherPending.id)?.status).toBe("pending");
+      store.state.proposals = store.state.proposals.filter(proposal => proposal.id !== otherPending.id);
       const postApprovedProposalCleanupOperations = await app.inject({
         method: "GET",
         url: "/api/v1/admin/ai/operations",

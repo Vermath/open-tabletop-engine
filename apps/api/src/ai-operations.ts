@@ -184,9 +184,11 @@ function redactedAiProposalReviewInfo(proposal: Proposal, campaignById: Map<stri
   return { id: proposal.id, campaignId: proposal.campaignId, campaignName: campaignById.get(proposal.campaignId)?.name, title: proposal.title, status: proposal.status, createdByUserId: proposal.createdByUserId, sourceId: proposal.sourceId, changeCount: proposal.changesJson.length, entities: [...new Set(proposal.changesJson.map((change) => change.entity))], createdAt: proposal.createdAt, updatedAt: proposal.updatedAt, approvedByUserId: proposal.approvedByUserId };
 }
 
-export function rejectStaleAiProposals(store: StateStore, options: { dryRun?: boolean; campaignId?: string; limit?: number | string; reason?: string; includeApproved?: boolean; actorUserId?: string }) {
+export function rejectStaleAiProposals(store: StateStore, options: { dryRun?: boolean; campaignId?: string; limit?: number | string; reason?: string; includeApproved?: boolean; status?: "pending" | "approved"; actorUserId?: string }) {
   const dryRun = options.dryRun === true;
-  const includeApproved = options.includeApproved === true;
+  // Preserve the legacy inclusive flag for callers that explicitly want both queues.
+  const { status } = options;
+  const includeApproved = status === "approved" || (status === undefined && options.includeApproved === true);
   const campaignId = typeof options.campaignId === "string" && options.campaignId.trim() ? options.campaignId.trim() : undefined;
   const limit = normalizeAiThreadOperationLimit(options.limit);
   const reason = typeof options.reason === "string" && options.reason.trim() ? options.reason.trim().slice(0, 240) : "Rejected by server-admin stale AI proposal cleanup";
@@ -194,7 +196,7 @@ export function rejectStaleAiProposals(store: StateStore, options: { dryRun?: bo
   const campaignById = new Map(store.state.campaigns.map((campaign) => [campaign.id, campaign]));
   const staleProposals = store.state.proposals
     .filter((proposal) => proposal.createdByType === "ai")
-    .filter((proposal) => proposal.status === "pending" || (includeApproved && proposal.status === "approved" && proposal.approvalRequired))
+    .filter((proposal) => (status !== "approved" && proposal.status === "pending") || (includeApproved && proposal.status === "approved" && proposal.approvalRequired))
     .filter((proposal) => !campaignId || proposal.campaignId === campaignId)
     .map((proposal) => ({ proposal, previousStatus: proposal.status, ageMs: ageMs(proposal.status === "approved" ? proposal.updatedAt : proposal.createdAt) }))
     .filter((item) => item.ageMs >= AI_STALE_PROPOSAL_REVIEW_MS)
@@ -210,7 +212,7 @@ export function rejectStaleAiProposals(store: StateStore, options: { dryRun?: bo
     }
   }
 
-  return { dryRun, targetSetHash, campaignId, includeApproved, limit, reason, staleReviewThresholdMs: AI_STALE_PROPOSAL_REVIEW_MS, matched: staleProposals.length, updated: dryRun ? 0 : staleProposals.length, proposals: staleProposals.map(({ proposal, previousStatus, ageMs: proposalAgeMs }) => ({ ...redactedAiProposalReviewInfo(proposal, campaignById), previousStatus, status: dryRun ? proposal.status : "rejected", ageMs: proposalAgeMs })) };
+  return { dryRun, targetSetHash, campaignId, includeApproved, status, limit, reason, staleReviewThresholdMs: AI_STALE_PROPOSAL_REVIEW_MS, matched: staleProposals.length, updated: dryRun ? 0 : staleProposals.length, proposals: staleProposals.map(({ proposal, previousStatus, ageMs: proposalAgeMs }) => ({ ...redactedAiProposalReviewInfo(proposal, campaignById), previousStatus, status: dryRun ? proposal.status : "rejected", ageMs: proposalAgeMs })) };
 }
 
 function redactedAiProposalApplyFailureInfo(log: AuditLog, campaignById: Map<string, Campaign>) {
