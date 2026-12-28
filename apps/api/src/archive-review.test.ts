@@ -231,6 +231,26 @@ describe("reviewed campaign imports", () => {
     } finally { await app.close(); }
   });
 
+  it("rejects excessive vision geometry in both preview and application before replacing local records", async () => {
+    const store = new MemoryStateStore();
+    const app = await buildApp({ store });
+    try {
+      const archive = structuredClone(makeArchive(store.state, "camp_demo"));
+      const scene = archive.data.scenes[0]!;
+      const count = scene.walls.length;
+      scene.walls = Array.from({ length: 320 }, (_, i) => ({ ...scene.walls[0]!, id: "wall-" + i,
+        x1: 15, y1: 15, x2: 50, y2: 50 }));
+      scene.lights = Array.from({ length: 2 }, (_, i) => ({ ...scene.lights[0]!, id: "light-" + i, x: 32, y: 32, radius: 120, shadows: true }));
+      for (const options of [{ mode: "dry_run", reviewFor: "upsert" }, { mode: "upsert" }]) {
+        const result = await app.inject({ method: "POST", url: route, headers: headers(),
+          payload: { archive, ...options, expectedUpdatedAt: store.state.campaigns[0]!.updatedAt } });
+        expect(result.statusCode, result.body.slice(0, 200)).toBe(422);
+        expect(result.json().error).toBe("scene_vision_budget_exceeded");
+        expect(store.state.scenes[0]!.walls).toHaveLength(count);
+      }
+    } finally { await app.close(); }
+  });
+
   it("checks active scenes after conflict filtering and permits an exclusive switch or unchanged restore", async () => {
     const store = new MemoryStateStore();
     const app = await buildApp({ store });

@@ -192,8 +192,9 @@ describe("token visibility caching", () => {
         id: String(i), x1: 20, y1: 0, x2: 20, y2: 500, blocksVision: true,
       }));
       const limited = await app.inject({ method: "GET", url: snapshot, headers: playerHeaders });
-      expect(limited.statusCode).toBe(422);
-      expect(limited.json().error).toBe("scene_vision_budget_exceeded");
+      expect(limited.statusCode).toBe(200);
+      expect(limited.json().vision).toMatchObject({ fogActive: true, strictVisibility: true, polygons: [] });
+      expect(limited.json().tokens).toEqual([]);
       expect(await get("/api/v1/scenes/" + scene.id + "/tokens")).toEqual([]);
     } finally {
       await app.close();

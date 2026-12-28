@@ -1,3 +1,4 @@
+import { assertSceneVisionBudgetForChanges } from "./scene-vision-budget.js";
 import { nowIso } from "./ids.js";
 import { withoutRunSteps } from "./session-privacy.js";
 import type {
@@ -103,6 +104,19 @@ export function rejectProposal(
   };
 }
 
+// Proposal collections are copy-on-write. Check all touched boards together
+// before publishing the candidate, without charging an unrelated legacy map.
+function validateProposalVision(state: EngineState, next: EngineState) {
+  if (state.scenes === next.scenes && state.tokens === next.tokens) return;
+  const previousScenes = new Set(state.scenes);
+  const previousTokens = new Set(state.tokens);
+  assertSceneVisionBudgetForChanges(
+    next,
+    next.scenes.filter(scene => !previousScenes.has(scene)),
+    next.tokens.filter(token => !previousTokens.has(token)),
+  );
+}
+
 export function applyProposal(
   state: EngineState,
   proposal: Proposal,
@@ -138,6 +152,7 @@ export function applyProposal(
     }
     inverseChanges = [...inverse, ...inverseChanges];
   }
+  validateProposalVision(state, next);
   const revertGuards = proposalRevertGuards(
     next,
     inverseChanges,
@@ -227,6 +242,7 @@ export function revertProposal(
     );
   }
   followRestoredRecords(next, proposal, copiedCollections);
+  validateProposalVision(state, next);
   const proposalIndex = next.proposals.findIndex(
     (item) => item.id === proposal.id,
   );

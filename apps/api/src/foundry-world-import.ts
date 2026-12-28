@@ -1,3 +1,4 @@
+import { assertSceneVisionBudgetForChanges } from "./scene-vision-budget.js";
 import {
   canonicalSceneLight, checkFoundryDraft, createId, createTimestamped, existingFoundryNames, foundryAbilities, foundryAdapterId,
   foundryLimits, foundryNameKey, type Actor, type Campaign, type ContentImportAppliedRecord, type ContentImportEntity,
@@ -235,6 +236,7 @@ export function prepareFoundryWorld(
     if (matched.length) notes.push(`Installed SRD rules for ${matched.slice(0, 10).join(", ")}${matched.length > 10 ? " and " + (matched.length - 10) + " others" : ""}.`);
   }
 
+  assertSceneVisionBudgetForChanges(state, staged.scenes, staged.tokens);
   return {
     warnings,
     commit() {

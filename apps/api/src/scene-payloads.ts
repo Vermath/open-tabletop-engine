@@ -25,7 +25,7 @@ import { projectMapPins } from "./scene-map-pins.js";
 import { resetChangedSurface } from "./scene-memory.js";
 import { archiveHasSceneMix, canManageSceneMix, mixSourceError, reviewSceneMixImport } from "./scene-mix.js";
 import { canManageForeground, isTokenVisibleToUser, type TokenVisibilityCache, visibleTokensForUser } from "./scene-sight.js";
-import { exceedsSceneVisionBudget, SceneVisionBudgetError } from "./scene-vision-budget.js";
+import { assertSceneVisionBudgetForChanges, exceedsSceneVisionBudget, SceneVisionBudgetError } from "./scene-vision-budget.js";
 import { projectSecretDoors } from "./secret-doors.js";
 import type { StateStore } from "./store.js";
 import { canExportTableRules } from "./table-rules-preview.js";
@@ -137,6 +137,7 @@ export function reviewArchiveScenes(store: StateStore, reply: FastifyReply, user
   const mixIssue = reviewSceneMixImport(store, userId, archive);
   if (mixIssue === "forbidden") return forbidden(reply, "Ask a GM to restore prepared scene mixes.");
   if (mixIssue) return badRequest(reply, mixSourceError);
+  assertSceneVisionBudgetForChanges(store.state, archive.data.scenes, archive.data.tokens);
   return true;
 }
 

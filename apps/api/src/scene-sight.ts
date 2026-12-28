@@ -237,6 +237,16 @@ function liveSight(
   };
 }
 
+/** Keep the workspace available for repair while explicit geometry requests
+ * retain their 422 diagnostics. No computed sight is a closed mask for players. */
+export function campaignVisionForUser(store: StateStore, userId: string, campaignId: string, scene: Scene, cache: TokenVisibilityCache): VisionSnapshot {
+  if ("overBudget" in sceneVisibilityForCache(store, scene, cache)) {
+    const restricted = !canReadHiddenTokens(store, userId, campaignId);
+    return { sceneId: scene.id, userId, fogActive: restricted, strictVisibility: restricted, polygons: [] };
+  }
+  return visionSnapshotForUser(store, userId, campaignId, scene, cache);
+}
+
 export function visionSnapshotForUser(store: StateStore, userId: string, campaignId: string, scene: Scene, cache?: TokenVisibilityCache): VisionSnapshot {
   const visibility = sceneVisibilityForCache(store, scene, cache);
   if ("overBudget" in visibility) throw new SceneVisionBudgetError();

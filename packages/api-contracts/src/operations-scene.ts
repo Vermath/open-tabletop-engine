@@ -1,6 +1,6 @@
 import {
   arrayOf, dateTimeSchema, errorResponse, idempotencyKeyParameter, idSchema, jsonRequestBody, jsonResponse, type OpenApiOperation,
-  schemaRef, stringSchema,
+  schemaRef, stringSchema, visionBudgetErrorSchema,
 } from "./openapi-helpers.js";
 
 export const sceneOperations: Record<string, Partial<OpenApiOperation>> = {
@@ -530,6 +530,7 @@ export const sceneOperations: Record<string, Partial<OpenApiOperation>> = {
     requestBody: jsonRequestBody({ type: "object", additionalProperties: false, required: ["entryId", "x", "y", "expectedUpdatedAt"],
       properties: { entryId: idSchema, x: { type: "number" }, y: { type: "number" }, expectedUpdatedAt: dateTimeSchema } }),
     responses: {
+      "422": jsonResponse("Placement would exceed the scene vision budget", visionBudgetErrorSchema),
       "200": jsonResponse("Placed a compendium monster and its linked actor", schemaRef("CompendiumMonsterPlacement")),
       "400": jsonResponse("Invalid placement", schemaRef("ErrorResponse")),
       "403": jsonResponse("Missing placement permission", schemaRef("ErrorResponse")),
@@ -542,6 +543,7 @@ export const sceneOperations: Record<string, Partial<OpenApiOperation>> = {
     requestBody: jsonRequestBody({ type: "object", additionalProperties: false, required: ["direction", "expectedUpdatedAt"],
       properties: { direction: { type: "string", enum: ["undo", "redo"] }, expectedUpdatedAt: dateTimeSchema } }),
     responses: {
+      "422": jsonResponse("Placement would exceed the scene vision budget", visionBudgetErrorSchema),
       "200": jsonResponse("Undid or restored the original actor and token", { oneOf: [
         { type: "object", required: ["direction", "actorId", "tokenId", "scene"], properties: { direction: { const: "undo" }, actorId: idSchema, tokenId: idSchema, scene: schemaRef("Scene") } },
         { allOf: [schemaRef("CompendiumMonsterPlacement"), { type: "object", required: ["direction"], properties: { direction: { const: "redo" } } }] },

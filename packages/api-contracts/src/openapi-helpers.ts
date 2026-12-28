@@ -247,6 +247,11 @@ export const dateTimeSchema = {
   format: "date-time",
 };
 
+export const visionBudgetErrorSchema = {
+  type: "object", additionalProperties: false, required: ["error", "message"],
+  properties: { error: { type: "string", enum: ["scene_vision_budget_exceeded"] }, message: stringSchema },
+};
+
 export const operatorTargetSetHashSchema = {
   type: "string",
   pattern: "^sha256:[a-f0-9]{64}$",

@@ -42,7 +42,7 @@ import { badRequest, conflict, forbidden, notFound } from "./route-errors.js";
 import { opaqueHeaderText } from "./route-input.js";
 import { scenePayloadForUser } from "./scene-payloads.js";
 import {
-  createSceneReadCache, isTokenVisibleToUser, type TokenVisibilityCache, visibleTokensForUser, visionSnapshotForUser,
+  createSceneReadCache, isTokenVisibleToUser, type TokenVisibilityCache, visibleTokensForUser, campaignVisionForUser,
 } from "./scene-sight.js";
 import { appendServerAuditLog } from "./server-audit.js";
 import type { StateStore } from "./store.js";
@@ -226,7 +226,7 @@ export function buildCampaignSnapshot(store: StateStore, userId: string, campaig
   const tokens = canScene
     ? visibleTokensForUser(store, userId, campaignId, { sceneIds: campaignSceneIds }, visibilityCache)
     : [];
-  const vision = canScene && selectedScene ? visionSnapshotForUser(store, userId, campaignId, selectedScene, visibilityCache) : undefined;
+  const vision = canScene && selectedScene ? campaignVisionForUser(store, userId, campaignId, selectedScene, visibilityCache) : undefined;
   const readableAssetIds = canScene ? readableAssetIdsForUser(store, userId, campaignId, visibilityCache) : new Set<string>();
   const readableAssets = canScene ? store.state.assets.filter((asset) => asset.campaignId === campaignId && readableAssetIds.has(asset.id)) : [];
   const readableWorldRecords = canWorld ? store.state.worldRecords.filter((record) => record.campaignId === campaignId && (canManage || record.visibility === "public")) : [];
