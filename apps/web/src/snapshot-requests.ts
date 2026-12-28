@@ -19,12 +19,12 @@ export function createSnapshotRequests() {
   return {
     cancel() { request++; pending = undefined; },
     invalidate,
-    recordHistory(change: HistoryChange, sequence: unknown) {
+    recordHistory(change: HistoryChange, sequence: unknown, filteredFrom?: unknown) {
       if (!pending) return;
       if (typeof sequence !== "number" || !Number.isSafeInteger(sequence) || sequence <= 0 || pending.length >= realtimeHistoryLimit) {
         return invalidate();
       }
-      pending.push({ change, sequence });
+      pending.push({ change, sequence, filteredFrom });
     },
     start() {
       const id = ++request;

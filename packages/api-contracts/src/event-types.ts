@@ -111,6 +111,8 @@ export interface EngineEvent<TPayload = unknown> {
   timestamp: string;
   /** Monotonic per-campaign cursor for authoritative persisted state events. */
   sequence?: number;
+  /** First cursor in a contiguous range withheld from this socket immediately before this event. */
+  filteredFrom?: number;
   payload: TPayload;
   causationId?: ID;
   correlationId?: ID;

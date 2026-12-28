@@ -1,4 +1,5 @@
 import type { ChatMessage, DiceRoll } from "@open-tabletop/core";
+import { followsSequence } from "./realtime-sequence.js";
 import type { Snapshot } from "./api.js";
 import { realtimeHistoryLimit, removeRealtimeRecord, sameSnapshotValue, upsertBoundedRealtimeRecord } from "./realtime-snapshot-delta.js";
 import { activeTableSeat, seatStorageScope } from "./table-seat.js";
@@ -64,7 +65,7 @@ function sameReader(previous: Snapshot, next: Snapshot) {
     sameSnapshotValue(seatStorageScope(before), seatStorageScope(after)) && sameSnapshotValue(before.permissions, after.permissions);
 }
 
-export type HistoryEvent = { sequence: number; change: HistoryChange };
+export type HistoryEvent = { sequence: number; filteredFrom?: unknown; change: HistoryChange };
 
 /** Only replay the fully observed, authorized suffix after the server's cursor.
  * Never copy old history into a fresh projection or skip an unknown event. */
@@ -74,7 +75,8 @@ export function replayHistory(previous: Snapshot, next: Snapshot, latest: number
   let sequence = next.eventSequence;
   for (const event of events) {
     if (event.sequence <= next.eventSequence) continue;
-    if (event.sequence !== ++sequence) return;
+    if (!followsSequence(sequence, event.sequence, event.filteredFrom)) return;
+    sequence = event.sequence;
     next = applyHistoryChange(next, event.change);
   }
   return sequence === latest ? { ...next, eventSequence: sequence } : undefined;

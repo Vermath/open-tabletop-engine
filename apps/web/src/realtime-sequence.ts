@@ -29,6 +29,13 @@ export function isRealtimePresenceEnvelope(value: unknown): value is RealtimePre
   return record.type === "presence.snapshot" || record.type === "presence.joined" || record.type === "presence.updated" || record.type === "presence.left";
 }
 
+// The local snapshot can land anywhere inside a filtered range. A gap
+// before its start still indicates a missed public event.
+export function followsSequence(last: number, sequence: number, filteredFrom?: unknown): boolean {
+  return sequence === last + 1 || (typeof filteredFrom === "number" && Number.isSafeInteger(filteredFrom) &&
+    filteredFrom > 0 && filteredFrom <= last + 1 && sequence > last + 1);
+}
+
 export function realtimeSequenceDecision(data: unknown, lastSequence: number): RealtimeSequenceDecision {
   const event = parseRealtimePayload(data);
   if (isRealtimePresenceEnvelope(event)) {
@@ -44,7 +51,7 @@ export function realtimeSequenceDecision(data: unknown, lastSequence: number): R
   if (typeof sequence !== "number" || !Number.isSafeInteger(sequence) || sequence < 0) return { kind: "legacy", event };
   if (sequence <= lastSequence) return { kind: "duplicate", event, sequence };
   const expectedSequence = lastSequence + 1;
-  if (sequence === expectedSequence) return { kind: "contiguous", event, sequence };
+  if (followsSequence(lastSequence, sequence, record?.filteredFrom)) return { kind: "contiguous", event, sequence };
   return { kind: "gap", event, expectedSequence, sequence };
 }
 

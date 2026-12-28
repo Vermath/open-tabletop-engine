@@ -1123,7 +1123,8 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
         invalidateInFlightRefreshes();
         return "snapshot";
       }
-      snapshotRequests.recordHistory(change, recordValue(event).sequence);
+      const { sequence, filteredFrom } = recordValue(event);
+      snapshotRequests.recordHistory(change, sequence, filteredFrom);
       return "applied";
     }
     if (event.type === "item.created" || event.type === "item.updated") {

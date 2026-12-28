@@ -4169,6 +4169,7 @@ export type CampaignWebhookEventType =
   | "scene.updated"
   | "scene.deleted"
   | "scene.activated"
+  | "scene.levels.changed"
   | "token.created"
   | "token.updated"
   | "token.moved"

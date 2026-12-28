@@ -110,3 +110,35 @@ describe("RealtimeHub", () => {
     expect(hub.countMatching({ campaignId: "camp_test" })).toBe(1);
   });
 });
+
+it("accounts only for adjacent private cursors per socket and never sends private frames", () => {
+  const hub = new RealtimeHub();
+  const visible: string[] = [];
+  const privileged: string[] = [];
+  const campaignId = "camp_test";
+  const player = { campaignId, userId: "player", send: (s: string) => visible.push(s) };
+  hub.add(player);
+  hub.add({ campaignId, userId: "gm", send: (s) => privileged.push(s) });
+  const emit = (sequence?: number, hidden = false) => hub.broadcast(
+    createEvent({ campaignId, sequence, type: "chat.message.created", payload: { body: hidden ? "private" : "visible" } }),
+    (event, client) => hidden && client.userId === "player" ? undefined : event,
+  );
+  emit(4, true);
+  emit(5, true);
+  expect(visible).toHaveLength(0);
+  emit();
+  emit(6);
+  emit(7);
+  expect(visible.map((s) => JSON.parse(s).filteredFrom)).toEqual([undefined, 4, undefined]);
+  expect(visible.join("")).not.toContain("private");
+  expect(privileged.join("")).not.toContain("filteredFrom");
+  emit(8, true);
+  emit(10, true);
+  emit(11);
+  expect(JSON.parse(visible.at(-1)!)).toMatchObject({ filteredFrom: 10, sequence: 11 });
+  emit(12, true);
+  hub.remove(player);
+  hub.add(player);
+  emit(13);
+  expect(JSON.parse(visible.at(-1)!)).not.toHaveProperty("filteredFrom");
+});
