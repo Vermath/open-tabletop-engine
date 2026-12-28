@@ -246,9 +246,10 @@ export function hasPermission(input: {
   now?: Date;
 }): boolean {
   const member = input.members.find((item) => item.userId === input.userId && item.campaignId === input.campaignId);
-  const roleAllows = member ? rolePermissions[member.role].includes(input.permission) : false;
+  // Grants are additive. A role allowance cannot be revoked by a grant.
+  if (member && rolePermissions[member.role].includes(input.permission)) return true;
   const now = input.now ?? new Date();
-  const grantAllows = input.grants.some((grant) => {
+  return input.grants.some((grant) => {
     if (grant.campaignId !== input.campaignId) return false;
     if (grant.expiresAt) {
       const expiresAt = Date.parse(grant.expiresAt);
@@ -258,7 +259,6 @@ export function hasPermission(input: {
     if (member && grant.subjectType === "role" && grant.subjectId === member.role) return grant.permissions.includes(input.permission);
     return false;
   });
-  return roleAllows || grantAllows;
 }
 
 export function assertPermission(input: Parameters<typeof hasPermission>[0]): void {

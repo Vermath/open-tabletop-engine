@@ -12,7 +12,8 @@ async function read<T>(result: Promise<APIResponse>): Promise<T> {
   return response.json();
 }
 
-test("a Soldier keeps the higher Savage Attacker roll and spends the feat on one reviewed hit", async ({ page }, info) => {
+// Favor each outcome, while allowing a natural 1 or 20 to override AC. Cancelling a review holds the same dice.
+for (const armorClass of [5, 30]) test(`a Soldier spends Savage Attacker only on a hit against AC ${armorClass}`, async ({ page }, info) => {
   test.slow();
   const title = "Rook Pass";
   const table = await temporaryCampaign(page, title, "dnd-5e-srd");
@@ -37,7 +38,7 @@ test("a Soldier keeps the higher Savage Attacker roll and spends the feat on one
 
     const foe = await create<Actor>("/actors", {
       name: "Mire Hulk", type: "monster", systemId: "dnd-5e-srd", ownerUserId: "usr_demo_gm",
-      data: { hp: { current: 50, max: 50 }, attributes: { dexterity: 1 }, conditions: ["prone"] },
+      data: { armorClass, hp: { current: 50, max: 50 }, attributes: { dexterity: 1 }, conditions: ["prone"] },
     });
     const scene = (await read<Scene[]>(page.request.get(table.url + "/scenes"))).find(row => row.active)!;
     const combatants: Combat["combatants"] = [];
@@ -66,60 +67,69 @@ test("a Soldier keeps the higher Savage Attacker roll and spends the feat on one
     const review = page.getByRole("dialog", { name: /^Review / });
     const route = tableRoute(table.url + "/systems/dnd-5e-srd/actors/" + actor.id + "/roll");
 
-    // A prone adjacent target grants Advantage. Two natural ones still miss.
-    for (let attempt = 0; attempt < 4; attempt++) {
-      await preview.getByLabel("Roll damage on a hit").check();
-      await expect(savage).not.toBeChecked();
-      await savage.check();
-      const [response] = await Promise.all([
-        page.waitForResponse(r => route(r.url()) && r.request().method() === "POST" && r.request().postDataJSON().prepare === true),
-        button(preview, "Continue to final review for previewed action").click(),
-      ]);
-      expect(response.request().postDataJSON()).toMatchObject({ rollId, targetActorId: foe.id, strike: true, savageAttacker: true });
-      expect(response.ok(), (await response.text()).slice(0, 200)).toBe(true);
-      const { preparation, resolution, rolls } = await response.json();
-      const { metadata } = resolution.action;
-      if (metadata.criticalOutcomes[0].outcome === "miss") {
-        expect(metadata.savageAttacker).toBeUndefined();
-        await button(review, "Cancel").click();
-        await expect(review).toBeHidden();
-        continue;
-      }
-
+    await preview.getByLabel("Roll damage on a hit").check();
+    await expect(savage).not.toBeChecked();
+    await savage.check();
+    const [response] = await Promise.all([
+      page.waitForResponse(r => route(r.url()) && r.request().method() === "POST" && r.request().postDataJSON().prepare === true),
+      button(preview, "Continue to final review for previewed action").click(),
+    ]);
+    expect(response.request().postDataJSON()).toMatchObject({ rollId, targetActorId: foe.id, strike: true, savageAttacker: true });
+    expect(response.ok(), (await response.text()).slice(0, 200)).toBe(true);
+    const { preparation, resolution, rolls } = await response.json();
+    const { metadata } = resolution.action;
+    const [outcome] = metadata.criticalOutcomes;
+    expect(outcome.targetActorId).toBe(foe.id);
+    expect(rolls[0].total).toBe(outcome.naturalD20 + 5);
+    const missed = outcome.naturalD20 === 1 || (outcome.naturalD20 !== 20 && rolls[0].total < armorClass);
+    expect(outcome.outcome).toBe(missed ? "miss" : outcome.naturalD20 === 20 ? "critical-hit" : "hit");
+    await expect(review).toContainText(missed ? "Miss" : outcome.finalCritical ? "Critical hit" : "Hit");
+    await expect(review).not.toContainText("action-resolution");
+    const receipt = review.locator('dt:text-is("Savage Attacker") + dd');
+    let damage = 0;
+    if (missed) {
+      expect(metadata.savageAttacker).toBeUndefined();
+      expect(rolls).toHaveLength(1);
+      await expect(receipt).toHaveCount(0);
+      await expect(review).not.toContainText("Use Savage Attacker for this turn");
+    } else {
       const { totals, kept } = metadata.savageAttacker;
       expect(totals).toHaveLength(2);
       expect([0, 1]).toContain(kept);
-      const damage = Math.max(...totals);
+      damage = Math.max(...totals);
       expect(totals[kept]).toBe(damage);
       expect(rolls).toHaveLength(2);
       expect(rolls[1].total).toBe(damage);
-      const receipt = review.locator('dt:text-is("Savage Attacker") + dd');
       await expect(receipt).toContainText(totals.join(" or ") + " · kept " + damage);
       await expect(review).toContainText("Use Savage Attacker for this turn");
-      await expect(review).not.toContainText("action-resolution");
       await receipt.scrollIntoViewIfNeeded();
       await capture(page, info, "savage-attacker");
-      expect((await saved(foe.id)).data.hp).toMatchObject({ current: 50 });
+    }
+    expect((await saved(foe.id)).data.hp).toMatchObject({ current: 50 });
 
-      const [commit] = await Promise.all([
-        page.waitForResponse(r => route(r.url()) && r.request().method() === "POST" &&
-          r.request().postDataJSON().preparedPreviewKey === preparation.preparedPreviewKey),
-        button(review, "Commit exact action").click(),
-      ]);
-      expect(commit.ok(), (await commit.text()).slice(0, 200)).toBe(true);
-      const result = await commit.json();
-      expect(result.resolution.action.metadata.savageAttacker).toEqual(metadata.savageAttacker);
-      expect(result.rolls).toHaveLength(2);
+    const [commit] = await Promise.all([
+      page.waitForResponse(r => route(r.url()) && r.request().method() === "POST" &&
+        r.request().postDataJSON().preparedPreviewKey === preparation.preparedPreviewKey),
+      button(review, "Commit exact action").click(),
+    ]);
+    expect(commit.ok(), (await commit.text()).slice(0, 200)).toBe(true);
+    const result = await commit.json();
+    expect(result.resolution.action.metadata.savageAttacker).toEqual(metadata.savageAttacker);
+    expect(result.rolls).toHaveLength(rolls.length);
+    expect(result.rolls[0]).toMatchObject({ total: rolls[0].total, terms: rolls[0].terms });
+    if (missed) {
+      expect(result.resolution.effects).toEqual([]);
+    } else {
       expect(result.rolls[1]).toMatchObject({ total: damage, terms: rolls[1].terms });
       expect(result.resolution.effects).toMatchObject([{ type: "damage", damageType: "slashing", targetActorId: foe.id, amount: damage }]);
-      await expect(review).toBeHidden();
-      expect((await saved(foe.id)).data.hp).toMatchObject({ current: 50 - damage });
-      expect((await saved(actor.id)).data.rulesEngine).toMatchObject({
-        actionEconomy: { standardActions: { [combat.id]: { actionsUsed: 1, savageAttacker: true } } },
-      });
-      return;
     }
-    throw new Error("All four reviewed strikes missed");
+    await expect(review).toBeHidden();
+    expect((await saved(foe.id)).data.hp).toMatchObject({ current: 50 - damage });
+    const rules = (await saved(actor.id)).data.rulesEngine;
+    const turn = ["actionEconomy", "standardActions", combat.id];
+    expect(rules).toHaveProperty([...turn, "actionsUsed"], 1);
+    if (missed) expect(rules).not.toHaveProperty([...turn, "savageAttacker"], true);
+    else expect(rules).toHaveProperty([...turn, "savageAttacker"], true);
   } finally {
     await table.remove();
   }

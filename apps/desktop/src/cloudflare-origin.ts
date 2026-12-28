@@ -60,7 +60,7 @@ export async function openCloudflareOrigin() {
         chunks.push(chunk);
       }
       const result = await fetchMountedTable(
-        mount, path, method, { ...headers, "accept-encoding": "identity" },
+        mount, path, method, headers,
         bytes ? Buffer.concat(chunks) : undefined, signal
       );
       const outgoing = result.headers;

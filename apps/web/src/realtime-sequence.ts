@@ -1,3 +1,4 @@
+import type { RealtimeApplyResult } from "./realtime-refresh.js";
 import type { CampaignPresence, RealtimePresenceEnvelope } from "@open-tabletop/core";
 
 type RealtimeRecord = Record<string, unknown>;
@@ -101,4 +102,50 @@ export function applyPresenceEnvelope(current: readonly CampaignPresence[], enve
   const next = current.filter((candidate) => candidate.userId !== presence.userId);
   next.push(presence);
   return next.sort((left, right) => left.displayName.localeCompare(right.displayName) || left.userId.localeCompare(right.userId));
+}
+
+/** Keep at most 128 frames or 512K code units during a failed/slow read.
+ * Overflow discards the batch and forces a new authorized snapshot. */
+export function reconnectEvents() {
+  const frames: string[] = [];
+  let size = 0;
+  let overflow = false;
+  function clear() {
+    frames.length = 0;
+    size = 0;
+    overflow = false;
+  }
+  return {
+    clear,
+    receive(raw: unknown) {
+      if (overflow) return;
+      if (typeof raw !== "string" || frames.length >= 128 || raw.length + size > 512 * 1024) {
+        clear();
+        overflow = true;
+        return;
+      }
+      frames.push(raw);
+      size += raw.length;
+    },
+    drain(sequence: number, apply: (event: unknown) => RealtimeApplyResult) {
+      try {
+        if (overflow) return { sequence, needsRefresh: true };
+        for (const frame of frames) {
+          const decision = realtimeSequenceDecision(frame, sequence);
+          if (decision.kind === "duplicate") continue;
+          if (decision.kind === "gap" || decision.kind === "presence") return { sequence, needsRefresh: true };
+          const result = apply(decision.event);
+          // Never apply a suffix across an access change or advance past an
+          // unknown sequenced event. A fresh snapshot covers the whole suffix.
+          if (result === "snapshot" || (result === "ignored" && decision.kind === "contiguous")) {
+            return { sequence, needsRefresh: true };
+          }
+          if (decision.kind === "contiguous") sequence = decision.sequence;
+        }
+        return { sequence, needsRefresh: false };
+      } finally {
+        clear();
+      }
+    }
+  };
 }

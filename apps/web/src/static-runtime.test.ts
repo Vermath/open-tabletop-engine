@@ -1,4 +1,6 @@
-import { mkdirSync, mkdtempSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { request } from "node:http";
+import { brotliCompressSync, gzipSync } from "node:zlib";
+import { mkdirSync, mkdtempSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { connect, type Socket } from "node:net";
@@ -105,6 +107,57 @@ describe("web static runtime", () => {
     expect(() => configuredCallEmbedOrigin("https://{room}.example.test/")).toThrow("not in the host");
     expect(() => configuredCallEmbedOrigin("https://meet.example.test/{campaignId}")).toThrow("only the {room} placeholder");
     expect(() => createWebSecurityHeaders(undefined, "http://meet.example.test/{room}")).toThrow("must use HTTPS");
+  });
+
+  it("negotiates the exact precompressed bytes, respects exclusions and keeps HEAD consistent", async () => {
+    const root = mkdtempSync(join(tmpdir(), "otte-web-encoding-"));
+    const path = "/assets/table-ABCD_123.css";
+    const original = Buffer.from(".scene { color: red; }\n".repeat(100));
+    const br = brotliCompressSync(original);
+    const gzip = gzipSync(original);
+    mkdirSync(join(root, "assets"));
+    writeFileSync(join(root, "index.html"), "ok");
+    writeFileSync(join(root, path), original);
+    writeFileSync(join(root, path + ".br"), br);
+    writeFileSync(join(root, path + ".gz"), gzip);
+    const web = await startWebStaticRuntime({ host: "127.0.0.1", port: 0, root });
+    const fetchRaw = (accept: string, method = "GET", url = path) => new Promise<{
+      status?: number; headers: import("node:http").IncomingHttpHeaders; body: Buffer;
+    }>((resolve, reject) => {
+      request(web.url + url, { method, headers: { "accept-encoding": accept } }, (response) => {
+        const chunks: Buffer[] = [];
+        response.on("data", chunk => chunks.push(chunk));
+        response.on("error", reject);
+        response.on("end", () => resolve({ status: response.statusCode, headers: response.headers, body: Buffer.concat(chunks) }));
+      }).on("error", reject).end();
+    });
+    try {
+      for (const [accept, expected, encoding] of [
+        ["gzip, br", br, "br"], ["*", br, "br"], ["BR; q=0.8, GZIP", gzip, "gzip"],
+        ["br;q=0, *;q=0.4", gzip, "gzip"], ["identity", original, undefined],
+        ["br;q=0, gzip;q=0", original, undefined], ["identity;q=1, br;q=0.6", original, undefined]
+      ] as const) {
+        for (const method of ["GET", "HEAD"]) {
+          const result = await fetchRaw(accept, method);
+          expect(result.status).toBe(200);
+          expect(result.headers).toMatchObject({
+            vary: "Accept-Encoding", "content-type": "text/css; charset=utf-8",
+            "cache-control": "public, max-age=31536000, immutable", "content-length": String(expected.length)
+          });
+          expect(result.headers["content-encoding"]).toBe(encoding);
+          expect(result.body).toEqual(method === "GET" ? expected : Buffer.alloc(0));
+        }
+      }
+      expect((await fetchRaw("*;q=0")).status).toBe(406);
+      expect((await fetchRaw("br", "GET", path + ".br")).status).toBe(404);
+      unlinkSync(join(root, path + ".br"));
+      expect((await fetchRaw("br,gzip")).body).toEqual(gzip);
+      expect((await fetchRaw("br,identity;q=0")).status).toBe(406);
+      expect((await fetchRaw("br")).body).toEqual(original);
+    } finally {
+      await web.close();
+      rmSync(root, { recursive: true });
+    }
   });
 
   it("serves the built SPA and proxies API calls to the local API", async () => {

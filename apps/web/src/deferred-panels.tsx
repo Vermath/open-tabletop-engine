@@ -12,6 +12,8 @@ import { useInitialFocusRequest } from "./use-focus-after-render.js";
  * pulling every operator tool into the initial tabletop bundle.
  */
 export const deferredPanelImporters = {
+  campaignCall: () => import("./call-panel.js"),
+  chat: () => import("./chat-rail.js"),
   desktopHost: () => import("./desktop-host.js"),
   tactical: () => import("./tactical-map-aids.js"),
   search: () => import("./campaign-search-panel.js"),
@@ -131,6 +133,7 @@ export const LazyCombatDock = lazy(deferredPanelImporters.combatDock);
 export const LazyCombatSetupDialog = lazy(async () => ({ default: (await deferredPanelImporters.combatSetup()).CombatSetupDialog }));
 export const LazyDeviceStoragePanel = lazy(async () => ({ default: (await deferredPanelImporters.deviceStorage()).DeviceStoragePanel }));
 export const LazyEncounterBuilderDialog = lazy(async () => ({ default: (await deferredPanelImporters.encounters()).EncounterBuilderDialog }));
+export const LazyChatRail = lazy(async () => ({ default: (await deferredPanelImporters.chat()).MemoizedChatRail }));
 export const LazyCombatPanel = lazy(async () => ({ default: (await deferredPanelImporters.combat()).CombatPanel }));
 export const LazyTypedDamageCard = lazy(async () => ({ default: (await deferredPanelImporters.typedDamage()).TypedDamageCard }));
 export const LazyJournalPanel = lazy(async () => ({ default: (await deferredPanelImporters.journal()).JournalPanel }));
@@ -162,6 +165,7 @@ export const LazyUniversalVttImportPanel = lazy(async () => ({ default: (await d
 export const LazyControlledCreaturesPanel = lazy(async () => ({ default: (await deferredPanelImporters.controlledCreatures()).ControlledCreaturesPanel }));
 export const LazyCharacterImportDialog = lazy(async () => ({ default: (await deferredPanelImporters.characterImport()).CharacterImportDialog }));
 export const LazyCharacterCreatorDialog = lazy(async () => ({ default: (await deferredPanelImporters.characterCreator()).CharacterCreatorDialog }));
+export const LazyCampaignCall = lazy(async () => ({ default: (await deferredPanelImporters.campaignCall()).CampaignCallPanel }));
 export const LazyCharacterArtDialog = lazy(async () => ({ default: (await deferredPanelImporters.characterArt()).CharacterArtDialog }));
 export const LazyProfilePreferences = lazy(async () => ({ default: (await deferredPanelImporters.profile()).ProfilePreferences }));
 export const LazyAdvancementFlow = lazy(async () => ({ default: (await deferredPanelImporters.advancement()).AdvancementFlow }));

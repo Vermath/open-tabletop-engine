@@ -60,6 +60,14 @@ The client wraps the public session, workspace, campaign/member/session/search, 
 
 The reusable client intentionally excludes server-admin routes, SCIM bearer-provisioning routes, OIDC browser redirects, the websocket endpoint as a REST fetch wrapper, and raw asset blob delivery. Those surfaces either require privileged operator handling, browser redirects, direct media fetches, or the dedicated realtime helpers above.
 
+### Updating integrations
+
+- `deleteSession(sessionId)` resolves to `{ ok: true }`. Keep any session details you need before deletion.
+- Read `(await client.aiEvaluations(campaignId)).evaluations` to iterate over evaluation runs. The snapshot also includes counts.
+- Check `result.proposal.status` from `aiEncounterDesign` before offering a review. An `applied` proposal is already on the table. Use `result.proposal.id` for follow-up requests.
+- Show the `previewAiPrivacy` selection and counts before deletion. After confirmation, call `pruneAiPrivacy` with the returned `mode`, `before` and `limit`, plus `dryRun: false`, `confirmation: "CLEAR_AI_OPERATIONAL_HISTORY"` and `expectedTargetSetHash` from the preview’s `targetSetHash`. Pass `{ idempotencyKey }` as the final argument. A changed selection needs a fresh preview.
+- For `advanceSystemActor` with `"dnd-5e-srd"`, pass the prepared preview key and actor revision as `preparedPreviewKey` and `expectedUpdatedAt`. Supply `{ idempotencyKey }` as the final argument.
+
 ## Rules-system registration
 
 System registration, exact version binding, and campaign activation are separate operations. Registration requires server-admin authority, `campaign.update` for the explicit campaign context, and an idempotency key. Legacy manifests with schema path strings remain data-model metadata. Validated `declarative-v1` packages use bounded inline schemas and the trusted host adapter for actor sheets, quick rolls, and fixed resource costs. See the [declarative system guide](system-sdk/declarative-v1.md) for the executable package format, version binding, permissions, and current integration verification limits.

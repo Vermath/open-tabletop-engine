@@ -1,7 +1,11 @@
 import type { Actor, Item } from "@open-tabletop/api-contracts";
+import { dndSpellBoost, dndSpellBoostChoices } from "@open-tabletop/api-contracts/dnd-spell-effects";
 import { describe, expect, it } from "vitest";
 import { previewDnd5eSrdSpellPreparation } from "./dnd-spell-preparation.js";
-import { dnd5eSrdSheet, useDnd5eSrdAction } from "./index.js";
+import {
+  dnd5eSrdAdvancementSpells, dnd5eSrdApplyCharacterOrigins, dnd5eSrdCharacterTemplate, dnd5eSrdCompendiumEntry,
+  dnd5eSrdSheet, genericFantasyCompendiumEntry, useDnd5eSrdAction,
+} from "./index.js";
 
 const timestamp = "2026-07-13T00:00:00.000Z";
 
@@ -57,6 +61,37 @@ function classSpell(
 }
 
 describe("rules-aware D&D spell-preparation preview", () => {
+  it("resolves legacy Generic Fantasy actions on old sheets without changing custom provenance", () => {
+    const actor = wizard();
+    const legacy = ["field-prayer", "guardian-rally"].map(id => {
+      const entry = genericFantasyCompendiumEntry(id)!;
+      expect(dnd5eSrdCompendiumEntry(id)).toEqual(entry);
+      return { ...classSpell("itm_" + id, entry.name), type: entry.type, data: {
+        ...entry.data, compendiumId: id, source: "SRD 5.2.1", compendiumProvenance: { sourceKind: "srd" },
+      } };
+    });
+    const custom = { ...legacy[0]!, id: "custom", data: { ...legacy[0]!.data, compendiumProvenance: { sourceKind: "user" } } };
+    const sheet = dnd5eSrdSheet(actor, [...legacy, custom]);
+    for (const item of [...sheet.inventory, ...sheet.spells]) {
+      if (item.id === custom.id) expect(item.data).toEqual(custom.data);
+      else expect(item.data).toMatchObject({ source: "Generic Fantasy", compendiumProvenance: { sourceKind: "bundled", sourceName: "Generic Fantasy" } });
+    }
+    expect(legacy.every(item => item.data.source === "SRD 5.2.1")).toBe(true);
+  });
+
+  it("keeps ordinary class choices separate from the Chthonic Ray of Enfeeblement grant", () => {
+    const offers = (name: string) => dnd5eSrdAdvancementSpells(name, 2).some(spell => spell.id === "ray-of-enfeeblement");
+    expect(offers("Sorcerer")).toBe(false);
+    expect(offers("Warlock")).toBe(true);
+    expect(offers("Wizard")).toBe(true);
+    const template = dnd5eSrdApplyCharacterOrigins(dnd5eSrdCharacterTemplate("sorcerer")!, {
+      speciesId: "tiefling", tieflingLegacy: "chthonic", speciesSpellcastingAbility: "charisma",
+    });
+    expect(template.items.find(item => item.entryId === "ray-of-enfeeblement")?.data).toMatchObject({
+      minimumCharacterLevel: 5, speciesSpellResource: "tieflingLegacyLevel5", speciesSpell: true,
+    });
+  });
+
   it("shows the planner's actual class limits, timing and base checks on private sheets", () => {
     const actor = wizard({
       class: "Wizard", level: 6,
@@ -85,6 +120,34 @@ describe("rules-aware D&D spell-preparation preview", () => {
     spell.data.atWill = true;
     expect(() => useDnd5eSrdAction(actor, [spell], "spell-acid-arrow-damage", { spellSlotLevel: 3 })).toThrow(/at-will/);
     expect(actor.data.spellSlots).toMatchObject({ level1: { current: 4 }, level2: { current: 2 } });
+  });
+
+  it("resolves legacy Enlarge/Reduce references without double-counting one Wizard's spell", () => {
+    const actor = wizard({ level: 5, class: "Wizard", spellcasting: {
+      className: "Wizard", spellbookSpells: ["enlarge-reduce"], preparedSpellCapacity: 6, preparedSpellCapacityLevel: 5,
+    } });
+    const spells = ["enlarge-reduce", "enlargereduce"].map(id =>
+      classSpell("itm_" + id, "Enlarge/Reduce", { level: 2 }));
+    const species = classSpell("innate", "Enlarge/Reduce", {
+      compendiumId: "enlarge-reduce", classSpell: false, inSpellbook: false, level: 2,
+      alwaysPrepared: true, prepared: true, speciesSpell: true, spellcastingAbility: "charisma",
+    });
+    const preview = (selectedSpellIds: string[]) => previewDnd5eSrdSpellPreparation(actor, [...spells, species], {
+      selectedSpellIds, timing: "long-rest",
+    });
+    expect(dnd5eSrdCompendiumEntry("enlarge-reduce")).toEqual(dnd5eSrdCompendiumEntry("enlargereduce"));
+    expect(dnd5eSrdAdvancementSpells("Wizard", 2).filter(row => row.name === "Enlarge/Reduce")).toHaveLength(1);
+    expect(dndSpellBoostChoices("enlarge-reduce")).toEqual(["Enlarge", "Reduce"]);
+    expect(dndSpellBoost("enlarge-reduce", "Reduce")).toEqual(dndSpellBoost("enlargereduce", "Reduce"));
+    for (const spell of spells) {
+      expect(preview([spell.id])).toMatchObject({
+        status: "ready", capacity: { selected: 1, alwaysPrepared: 1 }, alwaysPreparedSpellIds: [species.id],
+      });
+    }
+    expect(preview(spells.map(spell => spell.id))).toMatchObject({
+      status: "blocked", capacity: { selected: 1, alwaysPrepared: 1 },
+      blockers: [{ code: "duplicate_selection", message: expect.stringMatching(/Enlarge\/Reduce.*already selected for Wizard/) }],
+    });
   });
 
   it("returns exact prepare and unprepare changes without mutating stored input", () => {

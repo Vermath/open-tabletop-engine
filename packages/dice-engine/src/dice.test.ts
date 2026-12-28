@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { composeFairnessSeed, parseFormula, probabilityRange, rollFormula, seededRng } from "./index.js";
+import { composeFairnessSeed, parseDiceMacro, parseFormula, probabilityRange, rollFormula, seededRng } from "./index.js";
 
 function sequenceRng(values: number[]): () => number {
   let index = 0;
@@ -238,5 +238,39 @@ describe("dice engine", () => {
     const withoutClient = rollFormula("20d20", { rng: seededRng(composeFairnessSeed("server-xyz")) });
 
     expect(withClient.total).not.toBe(withoutClient.total);
+  });
+});
+
+
+describe("dice input boundaries", () => {
+  it.each(["1d6 2", "1d6 + 2 3", "1 0d6", "1d20kh1 2", "1d6 + 4\t0"])("rejects separated digit runs in %s", formula => {
+    expect(() => rollFormula(formula)).toThrow(/Separate numbers/);
+    expect(() => parseDiceMacro(formula)).toThrow(/Separate numbers/);
+  });
+
+  it("keeps notation spacing, hyphenated names and explicit subtraction distinct", () => {
+    const options = { rng: () => 0, bindings: { level: 5, "str-mod": 3, "level-2": 10 } };
+    for (const [formula, total] of [
+      ["  /roll 1 d 6 + 2", 3], ["@level - 2", 3], ["@level- 2", 3], ["@level -2", 3],
+      ["@level-2", 10], ["@level - 1d6", 4], ["@level - @str-mod", 2],
+      ["@str-mod - 1", 2], ["1d6 - @str-mod - 2", -4], ["/r 1d20 + @level - 1", 5],
+      ["  /gmroll 2d6 >= 1 + 1.5", 3.5],
+    ] as const) expect(rollFormula(formula, options).total, formula).toBe(total);
+  });
+
+  it("checks the contribution and cumulative sum before later terms can hide overflow", () => {
+    const max = Number.MAX_SAFE_INTEGER;
+    for (const formula of [
+      "1d9007199254740992", "1d6+1e308+1e308", "1d6-9007199254740992",
+      `${max}+2-${max}+1d6`, `-${max}-2+${max}+1d6`, `-${max}+2d${max}`,
+    ]) {
+      expect(() => rollFormula(formula, { rng: () => 0.9 })).toThrow(/safe integer/);
+      expect(() => probabilityRange(formula)).toThrow(/safe integer/);
+    }
+    for (const level of [NaN, Infinity, -Infinity, max + 1]) {
+      expect(() => rollFormula("@level", { bindings: { level } })).toThrow(/safe integer/);
+    }
+    expect(rollFormula(`${max}-2`).total).toBe(max - 2);
+    expect(rollFormula("1d6+1.5", { rng: () => 0 }).total).toBe(2.5);
   });
 });

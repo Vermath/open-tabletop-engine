@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   boundedWebSocketCloseReason,
   chunkBufferForTunnel,
+  fetchMountedTable,
   localHttpRequestOptions,
   localRequestHeaders,
   localWebSocketClientOptions,
@@ -285,6 +286,31 @@ describe("desktop relay tunnel client", () => {
       headers: { authorization: "Bearer ott_host_secret" },
       maxPayload: relayHostFrameMaxBytes
     });
+  });
+
+  it("keeps relayed assets readable when local fetch decodes a compressed response", async () => {
+    const mount = { origin: "https://relay.example", path: "/t/sample", localOrigin: "http://localhost", cookiePrefix: "" };
+    const decoded = "export const table = true;";
+    const localFetch = vi.fn(async (_url: URL, init: RequestInit) => {
+      expect(new Headers(init.headers).get("accept-encoding")).toBe("identity");
+      return new Response(decoded, { headers: {
+        "content-encoding": "br", "content-length": "17", vary: "Accept-Encoding",
+        "content-type": "text/javascript", "cache-control": "public, max-age=31536000, immutable"
+      } });
+    });
+    vi.stubGlobal("fetch", localFetch);
+    try {
+      for (const encoding of ["identity", "gzip", "br"]) {
+        const result = await fetchMountedTable(mount, "/assets/table-ABCDEFGH.js", "GET",
+          { "accept-encoding": encoding }, undefined, new AbortController().signal);
+        expect(result.headers["content-encoding"]).toBeUndefined();
+        expect(result.headers["content-length"]).toBeUndefined();
+        expect(result.headers["cache-control"]).toContain("immutable");
+        expect(await result.response.text()).toBe(decoded);
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("returns local redirects to the browser instead of following them off origin", () => {

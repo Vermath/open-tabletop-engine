@@ -114,7 +114,8 @@ function RunCard(props: RunProps & { run: AiStudioRun }) {
     asset.id === savedSound.id && asset.campaignId === savedSound.campaignId && asset.url === savedSound.url && isLibrarySound(asset));
   const inTracks = sound && props.audioLibrary?.tracks.some(track => track.url === sound.url);
   const mapMissing = run.task === "encounter" && Boolean(run.encounter) && run.steps.some((step) => step.id === "map" && step.state !== "done");
-  const outcome = running ? t("Working")
+  const outcome = running ? (run.unconfirmed ? t("Checking status") : t("Working"))
+    : run.unconfirmed ? t("Completion uncertain")
     : run.status === "waiting" ? t("Waiting for sign-in")
     : waiting.length ? t("Ready to review")
     : applied.length ? run.task === "sound" ? t("Saved to your library") : t("On your table")
@@ -208,7 +209,7 @@ function RunCard(props: RunProps & { run: AiStudioRun }) {
           {/* Closing the sign-in screen leaves the job waiting, so it needs a way on. */}
           {run.status !== "done" && drafts.every((proposal) => proposal.status !== "rejected" && proposal.status !== "reverted")
             && <button className="ghost-button" type="button" disabled={run.task === "sound" && props.soundUnavailable(run.soundRenderer)}
-              onClick={() => studio.retry(run.id)}><RotateCcw size={15} /> {run.status === "waiting" ? t("Continue") : mapMissing ? t("Paint the map again") : t("Try again")}</button>}
+              onClick={() => studio.retry(run.id)}><RotateCcw size={15} /> {run.status === "waiting" ? t("Continue") : mapMissing && !run.unconfirmed ? t("Paint the map again") : t("Try again")}</button>}
           {undoable && <button className="ghost-button" type="button" disabled={busy || !props.canRevert} onClick={() => void undoAll()}><RotateCcw size={15} /> {t("Undo")}</button>}
         </div>
       )}

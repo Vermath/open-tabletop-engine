@@ -28,7 +28,8 @@ function sourceWork(walls: readonly WallGeometry[], x: number, y: number, radius
     segments++;
   }
   // Each polygon scans the walls once, then tests 128 base directions and up to
-  // six endpoint directions per remaining segment against every remaining segment.
+  // six directions per segment. Each in-range endpoint uses three rays.
+  // Out-of-range endpoints use one each, leaving room for circle crossings.
   return polygons * (walls.length + segments * (128 + 6 * segments));
 }
 

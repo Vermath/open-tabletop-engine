@@ -15,8 +15,8 @@ import { assetStoredBytes, campaignAssetStorageInfo } from "./asset-operations.j
 import { readableAssetIdsForUser } from "./asset-records.js";
 import type { AssetStorage } from "./asset-storage.js";
 import {
-  actorPayloadForUser, canAccessPreparedScenes, canCampaign, canReadActorPrivateData, canReadHandout, canReadJournalEntry,
-  characterAudienceChange, handoutPayloadForUser, journalPayloadForUser, readableScenesForUser, visibleChatHistory,
+  actorPayloadForUser, canAccessPreparedScenes, canCampaign, canReadActorPrivateData, canReadHandout,
+  characterAudienceChange, handoutPayloadForUser, visibleCampaignJournals, readableScenesForUser, visibleChatHistory,
   visibleEncountersForUser, visibleItemsForUser,
 } from "./campaign-record-access.js";
 import type { CampaignRouteDependencies } from "./campaign-route-types.js";
@@ -309,7 +309,7 @@ export function buildCampaignSnapshot(store: StateStore, userId: string, campaig
     characterPlans: canActor ? characterPlansForReader(store, campaignId, userId) : [],
     characterTransfers: canActor ? characterTransfersForReader(store, userId, campaignId) : [],
     items: canActor ? visibleItemsForUser(store, userId, campaignId) : [],
-    journals: canJournal ? store.state.journals.filter((entry) => entry.campaignId === campaignId && canReadJournalEntry(store, userId, entry)).map((entry) => journalPayloadForUser(store, userId, entry)) : [],
+    journals: canJournal ? visibleCampaignJournals(store, userId, campaignId) : [],
     handouts: canHandout ? store.state.handouts.filter((handout) => handout.campaignId === campaignId && canReadHandout(store, userId, handout)).map((handout) => handoutPayloadForUser(store, userId, handout)) : [],
     chat: history?.chat ?? [],
     rolls: history?.rolls ?? [],

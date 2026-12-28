@@ -122,6 +122,8 @@ import {
   LazyTacticalMapAids,
   LazySceneDelegationPanel,
   LazyEncounterBuilderDialog as EncounterBuilderDialog,
+  deferredPanelImporters,
+  LazyChatRail as ChatRail,
   LazyCombatPanel as CombatPanel,
   LazyJournalPanel as JournalPanel,
   useNotebookAccess,
@@ -143,7 +145,6 @@ import { sessionReportAllowed } from "./session-report.js";
 import { canPreviewPlayerScene, usePlayerPreview } from "./player-preview.js";
 import { LazyPlayerPreviewPanel as PlayerPreviewPanel, LazyCampaignSearchPanel as CampaignSearchPanel } from "./deferred-panels.js";
 import { beginSessionSwitch, sessionSwitchIsCurrent } from "./session-switch-guard.js";
-import { MemoizedChatRail as ChatRail } from "./chat-rail.js";
 import { useChatNavigation } from "./use-chat-navigation.js";
 import { rulesSystemLabel } from "./rules-system-label.js";
 import { errorMessage, formatNumber, recordValue, stringArrayValue } from "./sheet-format.js";
@@ -179,7 +180,7 @@ import { cardDeckEventUpdate } from "./card-deck-actions.js";
 import { LiveTableActions } from "./live-table-actions.js";
 import { AreaSpellTable } from "./area-spells/table.js";
 import { isTableToolsUpdate, withTableTools, type TableToolsUpdate } from "./table-tools-state.js";
-import { CampaignCallControl } from "./call-panel.js";
+import { CampaignCallControl } from "./campaign-call-control.js";
 import { NativeCallControl } from "./table-call/control.js";
 import { useStatusToasts } from "./status-toasts.js";
 import { mergeMapImportResult, type MapImportResult } from "./map-import-result.js";
@@ -452,6 +453,9 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const liveTable = snapshotReady && !blankCanvasDemoOpen && !playerPreview.open;
   const librarySeat = snapshotReady && !blankCanvasDemoOpen ? activeTableSeat(snapshot, campaignId, currentUserId, sessionTransportEpoch) : undefined;
   const deviceSeat = liveTable ? librarySeat : undefined;
+  // A seated player can lose connectivity before opening Chat. Warm its
+  // code after joining so drafts and the outbox are still reachable.
+  usePreparePanel(Boolean(deviceSeat), deferredPanelImporters.chat);
   const openPlayerPreview = librarySeat && !sceneSwitchTarget && selectedScene?.campaignId === campaignId
     && selectedScene.active && canPreviewPlayer && playerPreview.players.length > 0 ? playerPreview.show : undefined;
   const chatCorrections = useMemo(createChatCorrections, [
@@ -3290,7 +3294,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   const inspectorTabs = workspaceInspectorTabs[workspaceMode === "ai" ? "manage" : workspaceMode];
   const liveMember = !blankCanvasDemoOpen && !playerPreview.open && currentMember?.campaignId === campaignId &&
     snapshot.session?.user.id === currentUserId ? currentMember : undefined;
-  const chatElement = <ChatRail {...chatActions} destination={chatDestination}
+  const chatElement = <DeferredPanel label={t("Chat")}><ChatRail {...chatActions} destination={chatDestination}
     localDemo={blankCanvasDemoOpen} visible={chatPanelVisible}
     outbox={liveMember ? outbox : undefined}
     onExportHistory={liveMember?.permissions.includes("chat.read") ? exportChatHistory : undefined}
@@ -3308,7 +3312,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     tables={blankCanvasDemoOpen || currentMember?.campaignId !== campaignId || snapshot.session?.user.id !== currentUserId ? undefined : snapshot.rollableTables}
     canManageTables={hasPermission("campaign.update")} canAuditDice={Boolean(liveMember) && canManagePartyRolls && hasPermission("actor.readPrivate")} canWrite={hasPermission("chat.write")} canModerate={hasPermission("chat.moderate")} canRollDice={hasPermission("dice.roll")}
     dice3dEnabled={dice3dEnabled} onToggleDice3d={toggleDice3d} notificationPreference={playPreferences.chatNotifications}
-    connectionState={realtimeUiState} />;
+    connectionState={realtimeUiState} /></DeferredPanel>;
   const aiPanelElement = (
     <DeferredPanel label={t("AI Studio")}><LazyAiPanel
       campaignId={blankCanvasDemoOpen ? undefined : selectedCampaign?.id}
@@ -3855,6 +3859,14 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
               {layersShown && <div className="map-layer-content">
                 {compactMap && selectionStatus}
                 <LiveMapLayerStack visionStore={visionStore} vision={snapshot.vision} userId={currentUserId} scene={selectedScene} tokens={snapshot.tokens} activeTokenLayer={activeTokenLayer} visibleAnnotationLayers={visibleAnnotationLayers} onSelectTokenLayer={selectTokenLayer} onToggleAnnotationLayer={setAnnotationLayerVisible}
+                  onChooseLight={!playerPreview.open && !gridAlignment && !fogBrushMode && !annotationTool && hasPermission("scene.update")
+                    ? id => {
+                        clearTokenSelection();
+                        setSelectedOverlay({ type: "light", id });
+                        toggleMapDock();
+                        mapLayerToggleRef.current?.focus({ preventScroll: true });
+                      }
+                    : undefined}
                   showGeometry={geometry.shown} onToggleGeometry={geometry.toggle} onEditGeometry={geometry.open} />
                 {selectedScene && <DeferredPanel label={t("Map tools")} compact>
                   <LazyTacticalMapAids key={`tactical:${selectedScene.id}`} scene={selectedScene} tokens={snapshot.tokens}

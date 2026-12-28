@@ -3,11 +3,11 @@ import { AiModelPicker } from "./ai-model-picker.js";
 import { AiStudioCreate, type AiStudioCreateProps } from "./ai-studio-create.js";
 import { ProposalAssetPreview, proposalAssetPreview, proposalAssetPreviews } from "./proposal-asset-preview.js";
 import "./ai-studio.css";
-import { aiMemoryFactStatus, type AiCampaignPolicy, type AiContextScope, type AiMemoryFact, type AiThread, type AiToolCall, type Proposal } from "@open-tabletop/core";
+import { aiMemoryFactStatus, type AiCampaignPolicy, type AiPrivacyResult, type AiContextScope, type AiMemoryFact, type AiThread, type AiToolCall, type Proposal } from "@open-tabletop/core";
 import { Activity, Check, FileText, Map as MapIcon, RefreshCw, RotateCcw, Shield, Sparkles, X } from "lucide-react";
 import type React from "react";
 import { useEffect, useState } from "react";
-import { apiGet, apiPatch, apiPost, type AiUsageSummary, type Snapshot } from "./api.js";
+import { ApiError, apiGet, apiPatch, apiPost, type AiUsageSummary, type Snapshot } from "./api.js";
 import { aiPolicyChanged, aiStudioProviderActionAvailable, useAiStudioReadiness, type AiStudioReadinessPolicy } from "./ai-readiness.js";
 import { t } from "./i18n.js";
 import { aiToolCallErrorCode, retryableAiToolCalls } from "./admin-panel-utils.js";
@@ -247,7 +247,7 @@ export function AiPanel(props: AiPanelProps) {
             </section>
           )}
           {props.canPropose && <AiUsagePanel summary={props.aiUsage} threads={props.aiThreads} toolCalls={props.aiToolCalls} />}
-          {props.campaignId && <AiPolicyPanel campaignId={props.campaignId} canManage={props.canManagePolicy} />}
+          {props.campaignId && <AiPolicyPanel key={props.campaignId} campaignId={props.campaignId} canManage={props.canManagePolicy} />}
         </section>
       )}
     </div>
@@ -606,20 +606,13 @@ interface EffectiveAiPolicyView {
   provider?: AiStudioReadinessPolicy["provider"];
 }
 
-interface AiPrivacyView {
-  dryRun: boolean;
-  categories: { aiThreads: number; aiToolCalls: number; aiEvaluations: number };
-  preserved: { approvedCanonMemory: number; proposals: number; auditLogs: number };
-  providerDeletion: "not_requested_or_verified";
-}
-
 function AiPolicyPanel(props: { campaignId: string; canManage: boolean }) {
   const [policy, setPolicy] = useState<EffectiveAiPolicyView>();
   const [draft, setDraft] = useState<AiCampaignPolicy>();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [privacy, setPrivacy] = useState<AiPrivacyView>();
+  const [privacy, setPrivacy] = useState<AiPrivacyResult>();
   const [clearArmed, setClearArmed] = useState(false);
 
   const load = async (signal?: AbortSignal) => {
@@ -668,11 +661,17 @@ function AiPolicyPanel(props: { campaignId: string; canManage: boolean }) {
     }
   };
 
-  const previewPrivacy = async () => {
+  const previewPrivacy = async (changed = false) => {
     setSaving(true);
+    setPrivacy(undefined);
+    setClearArmed(false);
     setError("");
     try {
-      setPrivacy(await apiPost<AiPrivacyView>(`/api/v1/campaigns/${encodeURIComponent(props.campaignId)}/ai/privacy/preview`, { mode: "all", limit: 1000 }));
+      const selection = await apiPost<AiPrivacyResult>(`/api/v1/campaigns/${encodeURIComponent(props.campaignId)}/ai/privacy/preview`, { mode: "all", limit: 1000 });
+      if (!selection.dryRun || !selection.targetSetHash) throw new Error(t("AI retention preview failed."));
+      setPrivacy(selection);
+      setClearArmed(true);
+      if (changed) setError(t("AI history changed. Review the new counts before confirming."));
     } catch (previewError) {
       setError(previewError instanceof Error ? previewError.message : "AI retention preview failed.");
     } finally {
@@ -681,17 +680,25 @@ function AiPolicyPanel(props: { campaignId: string; canManage: boolean }) {
   };
 
   const clearLocalHistory = async () => {
-    if (!clearArmed) return;
+    if (!clearArmed || !privacy?.dryRun || !privacy.targetSetHash || !props.canManage) return;
     setSaving(true);
     setError("");
     try {
-      setPrivacy(await apiPost<AiPrivacyView>(
+      setPrivacy(await apiPost<AiPrivacyResult>(
         `/api/v1/campaigns/${encodeURIComponent(props.campaignId)}/ai/privacy/prune`,
-        { mode: "all", limit: 1000, dryRun: false, confirmation: "CLEAR_AI_OPERATIONAL_HISTORY" },
+        {
+          mode: privacy.mode, limit: privacy.limit, before: privacy.before,
+          dryRun: false, confirmation: "CLEAR_AI_OPERATIONAL_HISTORY",
+          expectedTargetSetHash: privacy.targetSetHash,
+        },
         { idempotencyKey: browserUuid() }
       ));
       setClearArmed(false);
     } catch (clearError) {
+      if (clearError instanceof ApiError && clearError.status === 409) {
+        await previewPrivacy(true);
+        return;
+      }
       setError(clearError instanceof Error ? clearError.message : "AI operational history could not be cleared.");
     } finally {
       setSaving(false);
@@ -743,7 +750,7 @@ function AiPolicyPanel(props: { campaignId: string; canManage: boolean }) {
                 <button className="ghost-button" type="button" disabled={saving} onClick={() => setClearArmed(false)}>{t("Cancel")}</button>
               </>
             ) : (
-              <button className="ghost-button" type="button" disabled={saving} onClick={() => { setClearArmed(true); void previewPrivacy(); }}>{t("Clear AI history…")}</button>
+              <button className="ghost-button" type="button" disabled={saving} onClick={() => void previewPrivacy()}>{t("Clear AI history…")}</button>
             )}
           </div>}
           {privacy && (clearArmed || !privacy.dryRun) && (

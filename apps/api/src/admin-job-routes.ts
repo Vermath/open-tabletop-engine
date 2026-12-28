@@ -30,6 +30,8 @@ import {
   transitionAdminJob
 } from "./admin-job-operations.js";
 import { normalizeOperatorDeliveryId } from "./operator-mutation.js";
+import type { AssetStorage } from "./asset-storage.js";
+import { workerExportCleanup } from "./worker-export.js";
 import type { AdminRouteDependencies } from "./admin-route-types.js";
 import { type WorkerJobExecution, appendWorkerAuditLog, authenticateWorkerRoute, authorizeWorkerLeaseRoute } from "./worker-route-access.js";
 
@@ -45,7 +47,8 @@ type JobWriter =
   | { ok: true; workerExecution: WorkerJobExecution; adminUserId?: never }
   | { ok: false; response: FastifyReply };
 
-export function registerAdminJobRoutes(app: FastifyInstance, dependencies: AdminRouteDependencies) {
+export function registerAdminJobRoutes(app: FastifyInstance, dependencies: AdminRouteDependencies & { assetStorage: AssetStorage }) {
+  const cleanupExports = workerExportCleanup(dependencies.assetStorage);
   const { store, requireServerAdmin, appendAudit, appendReadAudit } = dependencies;
   const getJob = (jobId: string) => store.state.jobs.find((item) => item.id === jobId);
 
@@ -131,6 +134,7 @@ export function registerAdminJobRoutes(app: FastifyInstance, dependencies: Admin
     const leaseRequestId = normalizeJobLeaseRequestId(body.leaseRequestId);
     if (!leaseRequestId) return badRequest(reply, "leaseRequestId is required and must be an opaque value of 160 characters or fewer");
     if (leaseRequestId !== idempotencyKey) return badRequest(reply, "leaseRequestId must exactly match the Idempotency-Key header");
+    if (await cleanupExports(store.state.jobs)) store.save();
     const leaseResult = leaseNextAdminJob(store.state.jobs, { workerId, leaseSeconds, leaseRequestId, leaseRequestHash: jobLeaseRequestHash({ workerId, leaseSeconds, types: typeFilter.value }), adminUserId, types: typeFilter.value });
     if (leaseResult.status === "idle") return reply.code(204).send();
     if (leaseResult.status === "conflict") return conflict(reply, leaseResult.error);

@@ -1,5 +1,5 @@
 import { routeOnce } from "./route-once.js";
-import { expectEmberTable, waitForTokenGlide } from "./table-seats.js";
+import { expectEmberTable, tableSeat, waitForTokenGlide } from "./table-seats.js";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
@@ -29,9 +29,7 @@ async function api<T>(page: Page, method: "GET" | "POST" | "PATCH", path: string
 
 async function login(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
-  await page.getByRole("button", { name: "Explore demo", exact: true }).click();
-  await expectEmberTable(page);
+  await tableSeat(page, "gm");
 }
 
 async function uploadMap(page: Page, scene: Scene) {
@@ -666,4 +664,85 @@ test("animated lights reuse their canvas during small pans and are edited on the
   expect(pan.canvasChanges).toBe(0);
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect(canvas).toBeHidden();
+});
+
+
+for (const touch of [false, true]) test.describe(touch ? "touch light controls" : "pointer light controls", () => {
+  test.use({ hasTouch: touch });
+  test("light and token on the same point remain independently selectable", async ({ page }) => {
+    await login(page);
+    const { scene, token } = await createMapScene(page, { withMap: false });
+    await api(page, "POST", `/api/v1/scenes/${scene.id}/lights`, {
+      x: token.x + token.width / 2, y: token.y + token.height / 2, radius: 125,
+      color: "#ffb335", intensity: 0.7, expectedUpdatedAt: scene.updatedAt,
+    });
+    const board = await openScene(page, scene);
+    if (touch) await page.setViewportSize({ width: 390, height: 844 });
+    const handles = board.getByRole("button", { name: "Select light", exact: true });
+    await expect(handles).toHaveCount(3);
+    const piece = board.getByRole("button", { name: /token Canvas scout$/ });
+    const layers = page.locator(".map-layer-dock-toggle");
+    const openLayers = async () => {
+      if (await layers.getAttribute("aria-expanded") !== "true") await layers.click();
+    };
+    const activate = (control: Locator) => touch ? control.tap() : control.click();
+    for (const zoom of [false, true]) {
+      if (zoom) {
+        await openLayers();
+        await page.getByRole("button", { name: "Zoom battle map in", exact: true }).click();
+        if (await layers.getAttribute("aria-expanded") === "true") await layers.click();
+      }
+      const light = handles.last();
+      // A resize or zoom can shift both controls between Playwright calls.
+      // Measure their centers in the same layout frame.
+      const marker = await light.evaluate((button, id) => {
+        const piece = button.closest(".scene-board")?.querySelector(`button[data-token-id="${CSS.escape(id)}"]`);
+        if (!piece) throw new Error("The light's overlapping token is missing");
+        const a = button.getBoundingClientRect();
+        const b = piece.getBoundingClientRect();
+        return {
+          width: a.width, height: a.height, dot: getComputedStyle(button, "::before").width,
+          dx: a.x + a.width / 2 - b.x - b.width / 2,
+          dy: a.y + a.height / 2 - b.y - b.height / 2,
+        };
+      }, token.id);
+      expect(marker.width).toBeGreaterThanOrEqual(touch ? 44 : 36);
+      expect(marker.height).toBe(marker.width);
+      expect(marker.dot).toBe("16px");
+      expect(Math.abs(marker.dx)).toBeLessThan(1);
+      expect(Math.abs(marker.dy)).toBeLessThan(1);
+      await activate(handles.first());
+      await expect(handles.first()).toHaveClass(/selected/);
+      await activate(piece);
+      await expect(piece).toHaveAttribute("aria-pressed", "true");
+      await openLayers();
+      const picker = page.getByRole("combobox", { name: "Choose light", exact: true });
+      await picker.selectOption({ index: 3 });
+      await expect(light).toHaveClass(/selected/);
+      await expect(piece).toHaveAttribute("aria-pressed", "false");
+      await handles.first().press("Enter");
+      await expect(handles.first()).toHaveClass(/selected/);
+      await light.press("Enter");
+      await expect(light).toHaveClass(/selected/);
+    }
+    if (touch) {
+      // Opening the inspector can move the token between pointerup and the
+      // compatibility click. Replay that click on the light now under the tap.
+      const retargeted = await handles.last().evaluateHandle(light => {
+        const result = { fired: false };
+        window.addEventListener("click", event => {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          result.fired = true;
+          light.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+        }, { once: true, capture: true });
+        return result;
+      });
+      await piece.tap();
+      await expect.poll(() => retargeted.evaluate(result => result.fired)).toBe(true);
+      await expect(piece).toHaveAttribute("aria-pressed", "true");
+      await handles.first().tap();
+      await expect(handles.first()).toHaveClass(/selected/);
+    }
+  });
 });

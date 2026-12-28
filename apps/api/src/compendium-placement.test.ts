@@ -50,6 +50,55 @@ describe("direct compendium monster placement", () => {
     expect(attack.body).toContain("1d20+9");
   });
 
+  it("persists published stats and uses the placed sheet for initiative, checks and saves after reload", async () => {
+    const { place, payload, store } = await setup();
+    const cases = [
+      ["commoner", { initiative: 0 }, { initiative: "1d20+0" }],
+      ["black-pudding", { initiative: -3 }, { initiative: "1d20-3" }],
+      ["glabrezu", { hitPoints: 189, hitDice: "18d10+90" }, { initiative: "1d20+6", "skill-deception": "1d20+7" }],
+      ["gladiator", { initiative: 5 }, { "skill-athletics": "1d20+10", "skill-performance": "1d20+5", "save-wisdom": "1d20+4" }],
+      ["gibbering-mouther", { alignment: "Chaotic Neutral", hitPoints: 52, hitDice: "7d8+21" }, {}],
+      ["gnoll-warrior", { hitPoints: 27, hitDice: "6d8" }, {}],
+      ["goblin-warrior", { abilities: { dexterity: 15 } }, {}],
+      ["gold-dragon-wyrmling", { saves: { dexterity: 4, wisdom: 2 } }, { "save-dexterity": "1d20+4", "save-wisdom": "1d20+2" }],
+      ["young-gold-dragon", { saves: { constitution: 5 } }, { "save-constitution": "1d20+5" }],
+      ["young-white-dragon", { saves: { intelligence: 2 } }, { "save-intelligence": "1d20+2" }],
+      ["winter-wolf", { senses: ["Passive Perception 15"] }, {}],
+    ] as const;
+    const actors: string[] = [];
+    for (const [id] of cases) {
+      const result = await place({ ...payload(), entryId: "srd-monster:" + id }, id);
+      expect(result.statusCode, result.body).toBe(200);
+      actors.push(result.json<CompendiumMonsterPlacement>().actor.id);
+    }
+
+    const saved = JSON.parse(JSON.stringify(store.state));
+    const custom = structuredClone(saved.actors.find((actor: { id: string }) => actor.id === actors[0]));
+    custom.id = "act_custom_commoner";
+    custom.data.monster.statBlock.initiative = 10;
+    saved.actors.push(custom);
+    const reloaded = await setup(new MemoryStateStore(saved));
+    const roll = async (actorId: string, rollId: string, formula: string) => {
+      const response = await reloaded.app.inject({
+        method: "POST", url: campaignPath + "/actors/" + actorId + "/roll",
+        headers: { ...gm, "idempotency-key": actorId + ":" + rollId }, payload: { rollId, visibility: "gm_only" },
+      });
+      expect(response.statusCode, response.body).toBe(200);
+      const { roll } = response.json();
+      expect(roll).toMatchObject({ actorId, formula });
+      expect(reloaded.store.state.chat.find(message => message.rollId === roll.id)).toMatchObject({
+        visibility: "gm_only", body: expect.stringContaining(formula),
+      });
+    };
+    for (const [index, [, stats, rolls]] of cases.entries()) {
+      const actor = reloaded.store.state.actors.find(actor => actor.id === actors[index])!;
+      expect(actor.data.monster).toMatchObject({ statBlock: stats });
+      if ("hitPoints" in stats) expect(actor.data.hp).toEqual({ current: stats.hitPoints, max: stats.hitPoints });
+      for (const [rollId, formula] of Object.entries(rolls)) await roll(actor.id, rollId, formula);
+    }
+    await roll(custom.id, "initiative", "1d20+10");
+  });
+
   it("undo removes exactly the placed pair; redo restores both original ids", async () => {
     const { store, counts, place, payload, history } = await setup();
     const initial = counts();

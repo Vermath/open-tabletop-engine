@@ -331,6 +331,55 @@ describe("AI Studio jobs", () => {
     expect(studio.sent().map(([, body]) => body.tokenId)).toEqual(["t1", "t2", "t2"]);
   });
 
+  it("recovers the exact original receipt across a lost response, revision change and approval switch", async () => {
+    const scene = { id: "scn_new", name: "Old bridge" };
+    for (const [result, begin] of [
+      [{ proposalId: "prop_1", proposalStatus: "applied" }, (studio: AiStudio) => studio.paintMap({ prompt: "Gate", scene })],
+      [{ proposalId: "prop_1", proposalStatus: "applied" }, (studio: AiStudio) => studio.paintTokens({ prompt: "Wolf", tokens: [{ id: "t1", name: "Wolf" }] })],
+      [{ proposalId: "prop_1", proposalStatus: "applied" }, (studio: AiStudio) => studio.generateSound({ kind: "sfx", prompt: "Rain", renderer: "synth", durationSeconds: 1 })],
+      [{ proposal: proposal("applied"), memories: [] }, (studio: AiStudio) => studio.recapSession("session")],
+      [{ memory: { id: "mem_1", approvedByUserId: "gm" } }, (studio: AiStudio) => studio.extractMemory("Notes")],
+      [{ ...draft, proposal: proposal("applied") }, (studio: AiStudio) => studio.draftEncounter({ ...request, withMap: false })],
+    ] as const) {
+      const mode = { auto: true };
+      const studio = table(mode);
+      studio.post.mockClear().mockRejectedValueOnce(new TypeError("Connection lost")).mockResolvedValueOnce(result);
+      await begin(studio.render());
+      const failed = studio.render().runs[0]!;
+      expect(failed.error).toContain("without starting another generation");
+      mode.auto = false;
+      studio.snapshotRef.current.campaigns[0]!.updatedAt = "changed";
+      studio.render().retry(failed.id);
+      await vi.waitFor(() => expect(studio.render().runs[0]!.status).toBe("done"));
+      const [initial, replay] = studio.post.mock.calls;
+      expect(studio.post).toHaveBeenCalledTimes(2);
+      expect(initial![1]).toMatchObject({ expectedUpdatedAt: "first", approvalMode: "auto" });
+      expect(replay!.slice(0, 2)).toEqual(initial!.slice(0, 2));
+      expect(replay![2]).toMatchObject({ idempotencyKey: initial![2]!.idempotencyKey, generation: true, replayOnly: true });
+      expect(studio.approveAndApply).not.toHaveBeenCalled();
+    }
+  });
+
+  it("isolates uncertain token receipts and never launches a replacement after an inconclusive check", async () => {
+    const studio = table();
+    const tokens = [{ id: "t1", name: "Kit" }, { id: "t2", name: "Wolf" }];
+    studio.post.mockResolvedValueOnce({ proposalId: "prop_1" })
+      .mockRejectedValueOnce(new TypeError("Network"))
+      .mockRejectedValueOnce(new api.ApiError("Check the library", 409, { error: "generation_unconfirmed" }, ""))
+      .mockResolvedValueOnce({ proposalId: "prop_2" });
+    await studio.render().paintTokens({ prompt: "", tokens });
+    const id = studio.render().runs[0]!.id;
+    studio.render().retry(id);
+    await vi.waitFor(() => expect(studio.render().runs[0]!.error).toBe("Check the library"));
+    studio.render().retry(id);
+    await vi.waitFor(() => expect(studio.render().runs[0]!.status).toBe("done"));
+    const options = studio.post.mock.calls.map(call => call[2]!);
+    expect(options[0]!.idempotencyKey).not.toBe(options[1]!.idempotencyKey);
+    expect(options.slice(1).every(item => item.idempotencyKey === options[1]!.idempotencyKey)).toBe(true);
+    expect(options.map(item => item.replayOnly)).toEqual([false, false, true, true]);
+    expect(studio.render().runs[0]!.proposalIds).toEqual(["prop_1", "prop_2"]);
+  });
+
   it("only refreshes when the work succeeded but the refresh failed", async () => {
     const scene = { id: "scn_new", name: "Old bridge" };
     for (const [result, reloadFailsAt, begin] of [
@@ -354,6 +403,34 @@ describe("AI Studio jobs", () => {
       expect(studio.post).toHaveBeenCalledTimes(paid);
       expect(studio.announce.mock.lastCall![0]).toBeTruthy();
     }
+  });
+
+  it("releases completed and evicted retries but keeps waiting and visible failed jobs", async () => {
+    const studio = table();
+    studio.handle.mockReturnValueOnce(true);
+    studio.post.mockRejectedValueOnce(new Error("Sign in"));
+    await studio.render().recapSession();
+    const waiting = studio.render().runs[0]!.id;
+    studio.post.mockRejectedValueOnce(new Error("busy"));
+    await studio.render().paintMap({ prompt: "Fog", scene: { id: "scn", name: "Gate" } });
+    const evicted = studio.render().runs[0]!.id;
+    studio.post.mockResolvedValue({ memory: { id: "mem" } });
+    for (let i = 0; i < 12; i++) await studio.render().extractMemory("Text");
+    const done = studio.render().runs[0]!.id;
+    expect(studio.render().runs.some(run => run.id === evicted)).toBe(false);
+    expect(studio.render().runs.find(run => run.id === waiting)?.status).toBe("waiting");
+    const paid = studio.post.mock.calls.length;
+    studio.render().retry(done);
+    studio.render().retry(evicted);
+    expect(studio.post).toHaveBeenCalledTimes(paid);
+    studio.post.mockRejectedValueOnce(new Error("busy")).mockResolvedValueOnce({ proposalId: "fresh" });
+    await studio.render().paintMap({ prompt: "Rain", scene: { id: "scn", name: "Gate" } });
+    const failed = studio.render().runs[0]!.id;
+    studio.render().retry(failed);
+    await vi.waitFor(() => expect(studio.render().runs[0]!.status).toBe("done"));
+    studio.render().dismiss(waiting);
+    studio.handle.mock.calls[0]![1]();
+    expect(studio.post).toHaveBeenCalledTimes(paid + 2);
   });
 
   it("keeps a slow job in the list while newer ones finish", async () => {

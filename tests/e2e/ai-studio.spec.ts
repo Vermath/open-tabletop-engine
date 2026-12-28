@@ -23,6 +23,96 @@ async function studioServer(page: Page) {
   return server;
 }
 
+test("a saved model survives a failed list refresh and retrying the read never edits the campaign", async ({ page }) => {
+  await signedInStudio(page);
+  const name = "Model picker " + randomUUID().slice(0, 8);
+  const campaign = await temporaryCampaign(page, name, "dnd-5e-srd");
+  try {
+    await page.goto(campaign.live);
+    await expectCurrentCampaign(page, name);
+    await page.getByRole("button", { name: "AI Studio", exact: true }).click();
+    const picker = page.locator(".ai-model-picker");
+    const model = picker.getByRole("combobox", { name: "AI model" });
+    await expect(model).toBeEnabled();
+    let writes = 0;
+    let reads = 0;
+    await page.route(url => url.pathname.endsWith("/campaigns/" + campaign.id), async route => {
+      if (route.request().method() !== "PATCH") return route.fallback();
+      if (++writes === 1) return route.fulfill({ status: 409, json: { message: "Review the latest campaign." } });
+      await route.continue();
+    });
+    await page.route(/\/ai\/models$/, async route => {
+      if (++reads === 1) return route.fulfill({ status: 503, json: { message: "Unavailable" } });
+      const campaignRow = await (await page.request.get(campaign.url)).json();
+      await route.fulfill({ json: { selectedModel: campaignRow.aiModel, activeModel: campaignRow.aiModel,
+        models: [{ id: "quick", name: "Quick", description: "Fast", isDefault: false }] } });
+    });
+    await model.selectOption("quick");
+    await expect(picker.getByRole("alert")).toContainText("wasn't changed");
+    await expect(model).toHaveValue("");
+    expect(reads).toBe(0);
+    await model.selectOption("quick");
+    await expect(picker.getByRole("alert")).toContainText("Model saved");
+    await expect(model).toHaveValue("quick");
+    expect((await (await page.request.get(campaign.url)).json()).aiModel).toBe("quick");
+    await picker.getByRole("button", { name: "Refresh models" }).click();
+    await expect(picker.getByRole("alert")).toHaveCount(0);
+    await expect(model).toHaveValue("quick");
+    await expect(picker).toContainText("Fast");
+    expect({ reads, writes }).toEqual({ reads: 2, writes: 2 });
+  } finally {
+    await campaign.remove();
+  }
+});
+
+for (const automatic of [false, true]) {
+  test(`a lost sound response is recovered without a second generation (auto-approve ${automatic})`, async ({ page }) => {
+    await signedInStudio(page);
+    const name = "Lost sound " + randomUUID().slice(0, 8);
+    const campaign = await temporaryCampaign(page, name, "dnd-5e-srd");
+    try {
+      await page.goto(campaign.live);
+      await expectCurrentCampaign(page, name);
+      await page.getByRole("button", { name: "AI Studio", exact: true }).click();
+      const stage = page.getByRole("region", { name: "AI Studio workspace" });
+      const mode = stage.getByRole("switch", { name: /^Auto-approve/ });
+      await mode.setChecked(automatic);
+      const calls: Array<{ key?: string; check?: string; body: string | null; result: { proposalId: string; assetId: string; proposalStatus: string } }> = [];
+      await page.route(/\/ai\/generate-audio-asset$/, async route => {
+        const request = route.request();
+        if (request.method() !== "POST") return route.continue();
+        const response = await route.fetch();
+        const headers = request.headers();
+        calls.push({ key: headers["idempotency-key"], check: headers["x-otte-replay-only"],
+          body: request.postData(), result: await response.json() });
+        if (calls.length === 1) await route.abort("failed");
+        else await route.fulfill({ response });
+      });
+      await stage.getByRole("button", { name: /^Sound\b/ }).click();
+      await stage.getByLabel("Sound name").fill("Single bell");
+      await stage.getByLabel("Sound description").fill("Strike a bronze bell once and let it fade.");
+      await stage.getByRole("button", { name: "Generate Sound" }).click();
+      const retry = stage.getByRole("button", { name: "Try again", exact: true }).first();
+      await expect(retry).toBeVisible();
+      await mode.setChecked(!automatic);
+      await retry.click();
+      await expect.poll(() => calls.length).toBe(2);
+      await expect(retry).toHaveCount(0);
+      expect(calls[0]!.key).toBeTruthy();
+      expect(calls[0]!.check).toBeUndefined();
+      expect(calls[0]!.result.proposalStatus).toBe(automatic ? "applied" : "pending");
+      expect(calls[1]).toEqual({ ...calls[0], check: "1" });
+      const proposals = await (await page.request.get(campaign.url + "/proposals")).json();
+      expect(proposals).toHaveLength(1);
+      expect(proposals[0].id).toBe(calls[0]!.result.proposalId);
+      const assets = await (await page.request.get(campaign.url + "/assets")).json();
+      expect(assets.filter((asset: { id: string }) => asset.id === calls[0]!.result.assetId)).toHaveLength(automatic ? 1 : 0);
+    } finally {
+      await campaign.remove();
+    }
+  });
+}
+
 test("Studio turns a sound design into a private, playable soundboard effect", async ({ page }) => {
   await signedInStudio(page);
   const name = "Sound stage " + randomUUID().slice(0, 8);
@@ -348,6 +438,35 @@ test("empty pages lead back to drafting, and the privacy choices save", async ({
       await expect(secrets).toBeChecked({ checked: next });
       await expect(privacy).toHaveAttribute("aria-busy", "false");
     }
+
+    // Simulate a changed selection on the first confirmation, then use the
+    // real API with the fresh preview. There must be no automatic deletion.
+    let submissions = 0;
+    await page.route(/\/ai\/privacy\/prune$/, async route => {
+      submissions++;
+      if (submissions === 1) {
+        await route.fulfill({ status: 409, json: { error: "conflict", code: "stale_target_set", message: "History changed." } });
+      } else await route.continue();
+    });
+    const preview = () => page.waitForResponse(response => response.url().endsWith("/ai/privacy/preview") && response.request().method() === "POST");
+    const first = preview();
+    await privacy.getByRole("button", { name: "Clear AI history…" }).click();
+    expect((await first).ok()).toBe(true);
+    const refresh = preview();
+    const confirm = privacy.getByRole("button", { name: "Yes, clear history" });
+    await confirm.click();
+    const receipt = await (await refresh).json();
+    await expect(privacy.getByRole("alert")).toContainText("Review the new counts");
+    expect(submissions).toBe(1);
+    const done = page.waitForResponse(response => response.url().endsWith("/ai/privacy/prune") && response.request().method() === "POST");
+    await confirm.click();
+    const result = await done;
+    expect(result.request().postDataJSON()).toMatchObject({
+      expectedTargetSetHash: receipt.targetSetHash, before: receipt.before, dryRun: false,
+    });
+    expect(result.ok()).toBe(true);
+    await expect(privacy.getByText(/History cleared/)).toBeVisible();
+    expect(submissions).toBe(2);
   } finally {
     await campaign.remove();
   }
@@ -711,6 +830,7 @@ test("a new Agent chat neither repeats a manual decision nor inherits its late r
     await page.route("**/api/v1/campaigns/" + campaign.id + "/snapshot*", async (route) => {
       if (!committed) return route.continue();
       const response = await route.fetch();
+      await expect(response).toBeOK();
       const snapshot = await response.json();
       // Mark the refresh so the final assertions wait for the UI to consume it.
       snapshot.scenes[0].name = "Refreshed after applying";
@@ -741,6 +861,8 @@ test("a new Agent chat neither repeats a manual decision nor inherits its late r
     // Don't start a write during campaign deletion if a pre-approval assertion failed.
     approve(false);
     refresh();
+    // A second realtime refresh can race cleanup. Finish its snapshot before removing the campaign.
+    await page.unrouteAll({ behavior: "wait" });
     await campaign.remove();
   }
 });

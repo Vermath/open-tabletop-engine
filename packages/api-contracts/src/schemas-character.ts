@@ -456,7 +456,7 @@ export const characterSchemas = {
       useFreeResource: { type: "boolean" },
       ritualCast: { type: "boolean", description: "Cast a prepared ritual or an eligible Wizard spellbook ritual at its base level without a slot. Incompatible with other casting resources." },
       usePactSlot: { type: "boolean", description: "Use a Warlock Pact Magic slot at its fixed level. Incompatible with other casting resources." },
-      effectChoice: stringSchema,
+      effectChoice: { ...stringSchema, description: "Selected effect choice. For Giant Goat Ram damage, 'charge' confirms a Large or smaller target and a straight approach of at least 20 feet toward it immediately before the hit. Omit for an ordinary hit." },
       saveOutcomes: {
         type: "object",
         additionalProperties: { type: "string", enum: ["success", "failure"] },

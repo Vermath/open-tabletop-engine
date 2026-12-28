@@ -1,5 +1,5 @@
 import { distributionForTerms, effectiveKeptCount, faceRange, type DiceDistribution } from "./probability.js";
-import { parseFormula, type ParsedDie } from "./parser.js";
+import { checkedRollValue, parseFormula, parseRecordedTerms, type ParsedDie, type ParsedTerm } from "./parser.js";
 export { parseFormula, type ParsedBinding, type ParsedDie, type ParsedModifier, type ParsedTerm } from "./parser.js";
 import { scoreKeptDice, type DiceSuccess } from "./pools.js";
 export { meetsDiceTarget, scoreKeptDice, type DiceSuccess } from "./pools.js";
@@ -44,8 +44,16 @@ const MAX_EXPLOSIONS_PER_DIE = 100;
 const MAX_REROLLS_PER_DIE = 100;
 
 export function rollFormula(formula: string, options: RollOptions = {}): RollResult {
+  return rollTerms(formula, parseFormula(formula), options, false);
+}
+
+/** Reproduce old arithmetic and tokenization only when checking an existing record. */
+export function replayHistoricalFormula(formula: string, rng: () => number): RollResult {
+  return rollTerms(formula, parseRecordedTerms(formula), { rng }, true);
+}
+
+function rollTerms(formula: string, parsed: ParsedTerm[], options: RollOptions, historical: boolean): RollResult {
   const rng = options.rng ?? Math.random;
-  const parsed = parseFormula(formula);
   const terms: RollTerm[] = [];
   let total = 0;
 
@@ -56,6 +64,7 @@ export function rollFormula(formula: string, options: RollOptions = {}): RollRes
     } else if (term.type === "binding") {
       const sign = term.sign === -1 ? -1 : 1;
       const value = (options.bindings?.[term.path] ?? 0) * sign;
+      if (!historical) checkedRollValue(value);
       terms.push(compactRollTerm({ type: "binding", path: term.path, value, sign: sign === -1 ? -1 : undefined }));
       total += value;
     } else {
@@ -80,8 +89,11 @@ export function rollFormula(formula: string, options: RollOptions = {}): RollRes
         results, kept, exploded, keep: term.keep, keepCount: term.keepCount,
         drop: term.drop, dropCount: term.dropCount, reroll: term.reroll, rerolled,
       }));
-      total += scoreKeptDice(kept, term.success, term.sign);
+      const score = scoreKeptDice(kept, term.success, term.sign);
+      if (!historical) checkedRollValue(score);
+      total += score;
     }
+    if (!historical) checkedRollValue(total);
   }
 
   return { formula, terms, total };
@@ -143,13 +155,17 @@ export function probabilityRange(formula: string): { min: number; max: number } 
   const terms = parseFormula(formula);
   return terms.reduce(
     (range, term) => {
-      if (term.type === "modifier") return { min: range.min + term.value, max: range.max + term.value };
+      if (term.type === "modifier") return { min: checkedRollValue(range.min + term.value), max: checkedRollValue(range.max + term.value) };
       if (term.type === "binding") return range;
       if (term.explode && term.reroll !== term.sides) throw new Error("Probability range is unbounded for exploding dice");
       const keptCount = effectiveKeptCount(term);
       const { low: faceMin, high: faceMax } = faceRange(term);
-      if (term.sign === -1) return { min: range.min - keptCount * faceMax, max: range.max - keptCount * faceMin };
-      return { min: range.min + keptCount * faceMin, max: range.max + keptCount * faceMax };
+      const low = checkedRollValue(keptCount * faceMin);
+      const high = checkedRollValue(keptCount * faceMax);
+      return {
+        min: checkedRollValue(range.min + (term.sign === -1 ? -high : low)),
+        max: checkedRollValue(range.max + (term.sign === -1 ? -low : high)),
+      };
     },
     { min: 0, max: 0 }
   );

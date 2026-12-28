@@ -1,4 +1,4 @@
-import { parseFormula } from "./parser.js";
+import { checkDigitSpacing, parseFormula } from "./parser.js";
 import { dicePerTermLimit } from "./pools.js";
 
 export type MacroD20 = "normal" | "advantage" | "disadvantage";
@@ -101,6 +101,7 @@ export function parseDiceMacro(input: string): MacroPlan {
   if (typeof input !== "string" || !input.trim()) throw new Error("Enter a dice formula.");
   if (input.length > macroLimits.length) throw new Error("Dice formula cannot exceed 4096 characters.");
   const command = input.trim();
+  checkDigitSpacing(command);
   const gmOnly = /^\/gmroll\s+/i.test(command);
   const formula = command.replace(/^\/(?:roll|r|gmroll)\s+/i, "").replace(/\s+/g, "")
     .replace(/@(str|dex|con|int|wis|cha)-mod(?=[+}-]|$)/gi, "@abilities.$1.mod");

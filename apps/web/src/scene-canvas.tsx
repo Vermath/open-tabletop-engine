@@ -255,7 +255,7 @@ function geometryShown(scene: Scene | undefined, preference?: boolean) {
   return preference ?? (!scene?.backgroundAssetId || scene.walls.length + scene.lights.length < 24);
 }
 
-export function MapLayerStack(props: { scene?: Scene; showGeometry?: boolean; onEditGeometry?(): void; onToggleGeometry?(visible: boolean): void; tokens: Token[]; activeTokenLayer: TokenLayer; fogActive: boolean; visibleAnnotationLayers: Record<SceneAnnotationLayer, boolean>; onSelectTokenLayer(layer: TokenLayer): void; onToggleAnnotationLayer(layer: SceneAnnotationLayer, visible: boolean): void }) {
+export function MapLayerStack(props: { scene?: Scene; onChooseLight?(id: string): void; showGeometry?: boolean; onEditGeometry?(): void; onToggleGeometry?(visible: boolean): void; tokens: Token[]; activeTokenLayer: TokenLayer; fogActive: boolean; visibleAnnotationLayers: Record<SceneAnnotationLayer, boolean>; onSelectTokenLayer(layer: TokenLayer): void; onToggleAnnotationLayer(layer: SceneAnnotationLayer, visible: boolean): void }) {
   const showGeometry = geometryShown(props.scene, props.showGeometry);
   const sceneTokens = props.scene ? props.tokens.filter((token) => token.sceneId === props.scene!.id) : [];
   const layerCounts = tokenLayers.reduce<Record<TokenLayer, number>>((counts, layer) => {
@@ -289,6 +289,18 @@ export function MapLayerStack(props: { scene?: Scene; showGeometry?: boolean; on
           title={t("Show or hide editing handles. Doors and windows remain usable.")} onClick={() => props.onToggleGeometry?.(!showGeometry)}>
           <span>{t("Wall & light handles")}</span><strong>{showGeometry ? t("Shown") : t("Hidden")}</strong>
         </button>
+      )}
+      {props.onChooseLight && props.scene && props.scene.lights.length > 0 && (
+        <select className="map-light-picker" aria-label={t("Choose light")} value=""
+          onChange={event => { if (event.currentTarget.value) props.onChooseLight?.(event.currentTarget.value); }}>
+          <option disabled value="">{t("Choose light")}</option>
+          {props.scene.lights.map((light, index) => (
+            <option key={light.id} value={light.id}>
+              {light.kind === "darkness" ? t("Darkness {0}", formatNumber(index + 1)) : t("Light {0}", formatNumber(index + 1))}
+              {" · "}{formatNumber(Math.round(light.x))}, {formatNumber(Math.round(light.y))}
+            </option>
+          ))}
+        </select>
       )}
       <details className="map-layer-row map-layer-details">
         <summary>
@@ -802,8 +814,17 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     void mutationAction.runAction("Place ping", () => props.onAnnotationCreate("ping", [point]));
   }
 
-  function guardPinchClick(event: React.MouseEvent<HTMLDivElement>) {
-    if (touches.shared && event.detail) {
+  function guardViewportClick(event: React.MouseEvent<HTMLDivElement>) {
+    // A token tap selects on pointerup. Opening its inspector can shift the
+    // board before the browser sends a click, landing it on a different control.
+    // A keyboard activation (detail 0) is always a separate action.
+    const selected = pointerSelectedTokenRef.current;
+    if (!event.detail) {
+      pointerSelectedTokenRef.current = null;
+      return;
+    }
+    if (touches.shared || (selected && (event.target as Element).closest<HTMLElement>("[data-token-id]")?.dataset.tokenId !== selected)) {
+      pointerSelectedTokenRef.current = null;
       event.preventDefault();
       event.stopPropagation();
     }
@@ -811,6 +832,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
 
   // Run before individual board controls so a pinch always takes precedence.
   function handleViewportPointerDownCapture(event: ReactPointerEvent<HTMLDivElement>) {
+    pointerSelectedTokenRef.current = null;
     if (props.tableSignals?.state().aim) { clearMapTouches(); return; }
     if (event.pointerType === "touch") {
       if (event.isPrimary) clearMapTouches();
@@ -1541,8 +1563,8 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
           }
         }
       }}
-      onClickCapture={guardPinchClick}
-      onDoubleClickCapture={guardPinchClick}
+      onClickCapture={guardViewportClick}
+      onDoubleClickCapture={guardViewportClick}
       onPointerDownCapture={handleViewportPointerDownCapture}
       onPointerMoveCapture={handleViewportPointerMoveCapture}
       onPointerUpCapture={(event) => handleViewportPointerEndCapture(event, false)}

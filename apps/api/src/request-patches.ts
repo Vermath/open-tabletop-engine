@@ -39,7 +39,7 @@ export type ScenePatchBody = { mapPin?: unknown; mapMemory?: SceneMemoryCommand;
 
 export type TokenPatchBody = TokenPatchInput & { expectedUpdatedAt?: unknown };
 
-export type ActorPatchBody = Partial<Pick<Actor, "systemId" | "ownerUserId" | "type" | "name" | "imageAssetId" | "data" | "permissions">> & { worldId?: string | null; expectedUpdatedAt?: unknown; manualOverrideReason?: unknown; endPotionEffect?: unknown };
+export type ActorPatchBody = Partial<Pick<Actor, "systemId" | "ownerUserId" | "type" | "name" | "imageAssetId" | "data" | "permissions">> & { worldId?: string | null; expectedUpdatedAt?: unknown; manualOverrideReason?: unknown; endPotionEffect?: unknown; refreshMonsterDefenses?: unknown };
 
 export type ItemPatchBody = Omit<Partial<Item>, "actorId" | "worldId"> & { actorId?: string | null; worldId?: string | null; expectedUpdatedAt?: unknown; manualOverrideReason?: unknown };
 

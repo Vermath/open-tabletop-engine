@@ -1,4 +1,4 @@
-import { offlineShell, staticImports, type BuildChunkBudgetInput } from "./web-bundle.js";
+import { compressAssets, offlineShell, staticImports, type BuildChunkBudgetInput } from "./web-bundle.js";
 export type { BuildChunkBudgetInput } from "./web-bundle.js";
 import react from "@vitejs/plugin-react";
 import { createHash, randomUUID } from "node:crypto";
@@ -433,7 +433,7 @@ export default defineConfig(({ mode, command }) => {
       // In bundled dev, the shared logo loads before either HTML entry's
       // React refresh preamble. Keep both entries startable on a cold load.
       react(bundledDev ? { refreshExclude: [/\/node_modules\//, /\/src\/wordmark\.tsx$/] } : {}),
-      copyDiceBoxAssets(), enforceEntryChunkBudget(), offlineShell(projectDir)
+      copyDiceBoxAssets(), enforceEntryChunkBudget(), offlineShell(projectDir), compressAssets(projectDir)
     ],
     // Desktop can serve the same bundle under a relay mount. Only the HTML
     // entry needs rebasing when fonts and lazy chunks resolve beside their importer.

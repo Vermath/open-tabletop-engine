@@ -1,3 +1,4 @@
+import type { EncounterPlan } from "@open-tabletop/api-contracts";
 import {
   DND_5E_SRD_BACKGROUNDS,
   DND_5E_SRD_SPECIES,
@@ -37,7 +38,7 @@ import {
 import { buildDnd5eSrdIndex, DND_5E_SRD_COMPENDIUM_PROVENANCE } from "./dnd-compendium-catalog.js";
 import { dnd5eSrdAdventuringGearCompendiumEntries, dnd5eSrdMagicItemCompendiumEntries, dnd5eSrdToolCompendiumEntries } from "./dnd-equipment-catalog.js";
 import { dnd5eAttackAmmunition, dnd5eGearStack, dnd5eGearUses, dnd5eInventoryApplyPatch, dnd5eInventoryItem, dnd5eInventoryMetadata } from "./dnd-inventory-commerce.js";
-import { dnd5eSrdEncounterThreat, encounterPlanThreats, monsterDamageComponents } from "./dnd-monster-catalog.js";
+import { dnd5eSrdEncounterThreat, encounterPlanThreats, monsterDamageComponents, monsterHitRule, stockMonsterDefenses } from "./dnd-monster-catalog.js";
 import { reviewedMonsterDamage } from "./dnd-monster-damage.js";
 import { buildDnd5eSrdCalculationExplanation, type Dnd5eSrdCalculationFlagInput, type Dnd5eSrdRollCalculationInput, type Dnd5eSrdScalarCalculationInput } from "./dnd-calculation-explanations.js";
 import {
@@ -45,6 +46,7 @@ import {
   dnd5eSrdFeatGrantAtClassLevel,
   dnd5eSrdSubclassFeatures,
   dnd5eSrdCriticalDamageFormula,
+  dnd5eSrdSizeRank,
   resolveDnd5eSrdDamageComponents,
   type Dnd5eSrdDamageComponent,
   type Dnd5eSrdDamageResolution,
@@ -91,7 +93,7 @@ import { normalizeDnd5eSrdCharacterImportFields } from "./dnd-character-import.j
 import { dnd5eSrdManagedEndTurnRepeatSaveSchedule } from "./dnd-advanced-mechanics.js";
 import { dnd5eSrdActorIsDead, dnd5eSrdExhaustionDeathData, normalizeConditionRecords, type NormalizedConditionRecord } from "./dnd-condition-lifecycle.js";
 import { consumableProblem } from "./dnd-consumable-use.js";
-import { dnd5eCantripScalingFormula, dnd5eSpellUsesAttack } from "@open-tabletop/api-contracts/dnd-spells";
+import { canonicalDndSpellId, dnd5eCantripScalingFormula, dnd5eSpellUsesAttack } from "@open-tabletop/api-contracts/dnd-spells";
 import { dnd5ePotionEffect, dnd5eTimedPotionId, dndPreferredStartingWeapon } from "@open-tabletop/api-contracts/dnd-gear";
 import { endDnd5eSrdPotionEffects } from "./dnd-effect-lifecycle.js";
 import * as dndRollIds from "./dnd-roll-identifiers.js";
@@ -103,7 +105,7 @@ import { homebrewPassives, homebrewResourcePools } from "./dnd-homebrew-abilitie
 import { aidMaximumIncrease, boostSpellId, spellAttackedModes, spellRollFormula, spellRollModes, spellRollTerms, withoutSpellHitPoints } from "./dnd-spell-boosts.js";
 import { dndSpellBoost, dndSpellBoostChoices, dndSpellEffect } from "@open-tabletop/api-contracts/dnd-spell-effects";
 export * from "./dnd-shield.js";
-import { dnd5eBlocks, dnd5eSpellAlreadyOut, dnd5eSpellOutLevel } from "./dnd-spell-riders.js";
+import { dnd5eBlocks, dnd5eNextTurnRound, dnd5eSpellAlreadyOut, dnd5eSpellOutLevel } from "./dnd-spell-riders.js";
 export * from "./dnd-spell-riders.js";
 export { dnd5eSrdResolvedAttacks };
 import { activeRuleModifiers, dndRuleDamageTypes as DND_5E_SRD_DAMAGE_TYPE_IDS } from "@open-tabletop/api-contracts/table-rules";
@@ -838,30 +840,7 @@ export interface EncounterThreatSelection {
   count?: number;
 }
 
-export interface EncounterPlanThreat {
-  id: string;
-  name: string;
-  role: string;
-  count: number;
-  budgetEach: number;
-  budgetTotal: number;
-  challengeRating?: string;
-  data?: Record<string, unknown>;
-}
-
-export interface EncounterPlan {
-  systemId: string;
-  partyRating: number;
-  threatBudget: number;
-  difficulty: "trivial" | "easy" | "standard" | "hard" | "deadly";
-  difficultyBudgets?: {
-    easy: number;
-    standard: number;
-    hard: number;
-  };
-  summary: string;
-  threats: EncounterPlanThreat[];
-}
+export type { EncounterPlan, EncounterPlanThreat } from "@open-tabletop/api-contracts";
 
 export type GenericFantasyCompendiumType = "item" | "spell" | "condition";
 export type RulesCompendiumType = GenericFantasyCompendiumType | StellarFrontiersCompendiumType | MysticNoirCompendiumType;
@@ -2475,6 +2454,13 @@ function dnd5eSrdEffectRoll(actor: Actor, item: Item, data: Record<string, unkno
   }
   const potionId = dnd5eTimedPotionId(item);
   if (potionId) metadata.srdPotionId = potionId;
+  const shiningSmite = item.type === "spell" && data.compendiumId === "shining-smite";
+  // Old copies stored the hit trigger in an ambiguous action label. The
+  // continuation validates the hit independently of the Bonus Action cost.
+  if (shiningSmite) {
+    metadata.shiningSmite = true;
+    if (metadata.action === "bonus reaction after hit") metadata.action = "bonus";
+  }
   const activation = stringValue(metadata.activation)?.toLowerCase();
   return {
     id: `${prefix}-${item.id}-effect`,
@@ -2486,7 +2472,9 @@ function dnd5eSrdEffectRoll(actor: Actor, item: Item, data: Record<string, unkno
       effectKind: "effect",
       sourceItemId: item.id,
       sourceItemType: item.type,
-      continuation: {
+      continuation: shiningSmite ? {
+        role: "feature", activation: "on-hit", ...dnd5eSrdContinuationTrigger("melee-weapon-or-unarmed-hit"),
+      } : {
         role: "effect",
         family: `${prefix}:${item.id}`,
         ...(activation === "on-hit" || activation === "follow-up" ? { activation } : {})
@@ -2762,7 +2750,10 @@ export function dnd5eSrdMonsterActionRolls(actor: Actor): QuickRoll[] {
     const damageFormula = stringValue(action.damageFormula);
     if (damageFormula) {
       const metadata = dnd5eSrdMonsterActionDamageMetadata(action, attackBound);
-      const parts = monsterDamageComponents(recordValue(actor.data.monster).threatId, action);
+      const threatId = recordValue(actor.data.monster).threatId;
+      const parts = monsterDamageComponents(threatId, action);
+      const hitRule = monsterHitRule(threatId, action);
+      if (hitRule) metadata.onHit = hitRule;
       if (parts) metadata.damageComponents = parts;
       const activation = stringValue(metadata.activation)?.toLowerCase();
       rolls.push({
@@ -2835,8 +2826,11 @@ function dnd5eSrdMonsterActionDamageMetadata(action: Record<string, unknown>, at
   if (condition) metadata.condition = condition;
   if (recharge) metadata.recharge = recharge;
   if (summary) metadata.summary = summary;
+  if (stringValue(action.area)) metadata.area = action.area;
+  if (stringValue(action.conditionDuration)) metadata.conditionDuration = action.conditionDuration;
   return metadata;
 }
+
 function dnd5eSrdMonsterStatBlockFromActor(actor: Actor): Record<string, unknown> | undefined {
   const monster = recordValue(actor.data.monster);
   const statBlock = recordValue(monster.statBlock);
@@ -4110,10 +4104,16 @@ export function genericFantasyCompendiumEntry(entryId: string): GenericFantasyCo
   return genericFantasyCompendium().find((entry) => entry.id === entryId);
 }
 
+// Only these shared records have corresponding SRD content and D&D rules.
+const sharedSrdEntries = new Set([
+  "longsword", "healing-word", "fire-bolt", "cure-wounds", "shield", "blessed", "poisoned", "restrained",
+]);
+const legacyFantasyEntries = new Set(["field-prayer", "guardian-rally"]);
+
 export function dnd5eSrdCompendium(): GenericFantasyCompendiumEntry[] {
   const conditions = structuredClone(DND_5E_SRD_CONDITION_ENTRIES);
   return withCompendiumProvenance<GenericFantasyCompendiumEntry>([
-    ...genericFantasyCompendium().map((entry) => {
+    ...genericFantasyCompendium().filter(entry => sharedSrdEntries.has(entry.id)).map((entry) => {
       const dndConditionOverride = conditions.find((condition) => condition.id === entry.id);
       const dndDataOverrides =
         entry.id === "healing-word"
@@ -4557,9 +4557,23 @@ function srdIndex() {
   return builtInSrdIndex ??= buildDnd5eSrdIndex(dnd5eSrdCompendium());
 }
 
-export function dnd5eSrdCompendiumEntry(entryId: string): GenericFantasyCompendiumEntry | undefined {
-  const entry = srdIndex().byId.get(entryId);
+/** Only offer current D&D entries when attaching new content to an actor. */
+export function dnd5eSrdCatalogEntry(entryId: string): GenericFantasyCompendiumEntry | undefined {
+  const entry = srdIndex().byId.get(canonicalDndSpellId(entryId));
   return entry && structuredClone(entry);
+}
+
+/** Older sheets can still resolve the two bundled Generic Fantasy actions. */
+export function dnd5eSrdCompendiumEntry(entryId: string): GenericFantasyCompendiumEntry | undefined {
+  return legacyFantasyEntries.has(entryId) ? genericFantasyCompendiumEntry(entryId) : dnd5eSrdCatalogEntry(entryId);
+}
+
+function legacyFantasySheetItem(item: Item): Item {
+  const id = item.data.compendiumId;
+  if (typeof id !== "string" || !legacyFantasyEntries.has(id)) return item;
+  const kind = recordValue(item.data.compendiumProvenance).sourceKind;
+  if (kind !== "srd" && (kind || item.data.source !== DND_5E_SRD_VERSION)) return item;
+  return { ...item, data: { ...item.data, source: "Generic Fantasy", compendiumProvenance: structuredClone(GENERIC_FANTASY_COMPENDIUM_PROVENANCE) } };
 }
 
 /** Levelled SRD spell choices, sorted for class advancement and safe to edit. */
@@ -7168,7 +7182,7 @@ export function genericFantasySheet(actor: Actor, items: Item[] = []): GenericFa
 }
 
 export function dnd5eSrdSheet(actor: Actor, items: Item[] = []): GenericFantasySheet {
-  items = items.map((item) => dnd5eSrdCurrentSpellGrant(actor, item));
+  items = items.map((item) => dnd5eSrdCurrentSpellGrant(actor, legacyFantasySheetItem(item)));
   const classes = dnd5eSrdPreparationClasses(actor);
   const bonus = classes.length ? dnd5eSrdEquippedItemNumericBonus(actor, items, "spellAttackBonus").total : 0;
   const spellClasses = classes.map((entry) => {
@@ -7187,8 +7201,9 @@ export function dnd5eSrdSheet(actor: Actor, items: Item[] = []): GenericFantasyS
   const hitDicePools = dnd5eSrdHitDicePools(actor);
   const hitDicePoolSummary = hitDicePools.length > 0 ? hitDicePools.map((pool) => `${pool.max}${pool.size}`).join(" + ") : undefined;
   const monsterMultiattack = monsterMultiattackSheet(actor.data);
+  const monsterDefenseUpdate = dnd5eSrdMonsterDefenseUpdate(actor);
   return fantasySheet(actor, items, {
-    data: { ...actor.data, ...armorClassData, ...(monsterMultiattack ? { monsterMultiattack } : {}), passivePerception: dnd5eSrdPerception(actor).passive,
+    data: { ...actor.data, ...armorClassData, ...(monsterDefenseUpdate ? { monsterDefenseUpdate } : {}), ...(monsterMultiattack ? { monsterMultiattack } : {}), passivePerception: dnd5eSrdPerception(actor).passive,
       effectiveSpeed: speedDetails.value, speedDetails, ...(hitDicePoolSummary ? { hitDicePoolSummary } : {}) },
     quickRolls: dnd5eSrdCastingRolls(actor, items, dnd5eSrdQuickRolls(actor, items)),
     ...(spellClasses.length ? { spellClasses } : {}),
@@ -7862,6 +7877,36 @@ export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): Rul
     }
   }
   if (!blocked) blocked = dnd5eSrdWeaponMasteryPreflight({ actor: input.actor, data: actorData, ...(requestedItem ? { item: requestedItem } : {}), roll: { id: input.roll.id, metadata }, targets: targetInputs.map((target) => ({ ...target, armorClass: dnd5eSrdTargetArmorClass(target, target.actor, input.combat), proneImmune: dnd5eSrdConditionImmunities(target.actor, target.items).includes("prone") })), combat: input.combat, options: options.weaponMastery });
+  // Confirm the unrecorded path and size at review. The current sheet, never
+  // the supplied quick roll, authorizes the rider and supplies its dice.
+  delete metadata.moutherBite;
+  delete metadata.chargeConfirmed;
+  if (!blocked && (input.roll.id === "monster-ram-damage" || input.roll.id === "monster-bite-damage")) {
+    const actions = dnd5eSrdMonsterStatBlockFromActor(input.actor)?.actions;
+    const name = input.roll.id === "monster-ram-damage" ? "Ram" : "Bite";
+    const action = Array.isArray(actions) && actions.map(recordValue).find((row) => row.name === name);
+    const rule = action && formula === action.damageFormula && !metadata.calculationOverride
+      ? monsterHitRule(recordValue(input.actor.data.monster).threatId, action) : undefined;
+    const target = targetInputs.length === 1 ? targetInputs[0]?.actor : undefined;
+    const size = target && (dnd5eSrdSizeRank(target.data.size) ?? dnd5eSrdSizeRank(dnd5eSrdMonsterStatBlockFromActor(target)?.size));
+    if (options.effectChoice === "charge") {
+      if (!rule?.charge || !target || target.id === input.actor.id || (size !== undefined && size > dnd5eSrdSizeRank(rule.maximumSize)!)) {
+        blocked = { code: "charge_ineligible", reason: "Select one Large or smaller target for the Giant Goat's charge." };
+      } else {
+        formula += "+" + rule.charge.extraDamageFormula;
+        metadata.condition = rule.condition;
+        metadata.chargeConfirmed = true;
+        warnings.push("Charge confirmed. Include the extra damage and Prone for a straight approach of at least " + rule.charge.distanceFt + " feet.");
+      }
+    } else if (rule && !rule.charge && target) {
+      if (size === undefined) warnings.push("Check the target's size. Apply Prone manually if it is Medium or smaller.");
+      else if (size <= dnd5eSrdSizeRank(rule.maximumSize)!) metadata.condition = rule.condition;
+      if (rule.killsAtZero) {
+        metadata.moutherBite = true;
+        warnings.push("A target reduced to 0 Hit Points by this Bite dies. Resolve absorption and equipment at the table.");
+      }
+    }
+  }
   const resolutionRoll = { ...input.roll, formula, metadata };
   const rolls = dnd5eSrdResolutionRolls(input.actor, targetInputs, resolutionRoll, options);
   if (input.roll.id.startsWith("monster-") && input.roll.id.endsWith("-damage") && metadata.damageComponents) {
@@ -8080,6 +8125,12 @@ export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): Rul
   if (options.applyEffect && !blocked) {
     for (const target of targetInputs) {
       const resolvedTarget = targetActorForResolution(target);
+      // Extra damage can be rolled separately after the weapon has already
+      // defeated this target. Consume the hit without changing the sheet again.
+      if (dnd5eSrdRollEffectType(resolutionRoll) === "damage" && dnd5eSrdActorIsDead(resolvedTarget)) {
+        warnings.push(`${resolvedTarget.name} is already dead or defeated. No additional damage applies.`);
+        continue;
+      }
       const criticalHit = authoritativeCriticalHitTargetActorIds === undefined ? options.criticalHit === true : authoritativeCriticalHitTargetActorIds.includes(target.actor.id);
       const targetOptions = { ...options, criticalHit };
       let total = target.rollTotal;
@@ -9071,8 +9122,17 @@ function dnd5eSrdDamageDefenseValues(data: Record<string, unknown>, keys: string
   }).map((value) => value.toLowerCase()));
 }
 
-function dnd5eSrdMonsterTraitDamageDefenses(actor: Actor): { resistance: string[]; immunity: string[]; vulnerability: string[] } {
+function dnd5eSrdMonsterDamageDefenses(actor: Actor): { resistance: string[]; immunity: string[]; vulnerability: string[] } {
   const statBlock = recordValue(recordValue(actor.data.monster).statBlock);
+  if (statBlock.damageDefenses && typeof statBlock.damageDefenses === "object" && !Array.isArray(statBlock.damageDefenses)) {
+    const defenses = recordValue(statBlock.damageDefenses);
+    return {
+      resistance: dnd5eSrdDamageDefenseValues(defenses, ["resistance"]),
+      immunity: dnd5eSrdDamageDefenseValues(defenses, ["immunity"]),
+      vulnerability: dnd5eSrdDamageDefenseValues(defenses, ["vulnerability"]),
+    };
+  }
+  // Preserve existing custom stat blocks and saved actors until their GM opts in.
   const traits = Array.isArray(statBlock.traits) ? statBlock.traits.map((trait) => recordValue(trait)) : [];
   const result = { resistance: [] as string[], immunity: [] as string[], vulnerability: [] as string[] };
   for (const trait of traits) {
@@ -9091,6 +9151,26 @@ function dnd5eSrdMonsterTraitDamageDefenses(actor: Actor): { resistance: string[
   };
 }
 
+/** Show a GM only changes to a legacy monster's own defenses. Never infer a
+ * migration from its display name or replace the rest of its saved block. */
+export function dnd5eSrdMonsterDefenseUpdate(actor: Actor) {
+  if (actor.systemId !== DND_5E_SRD_SYSTEM_ID || actor.type !== "monster") return;
+  const monster = recordValue(actor.data.monster);
+  const block = recordValue(monster.statBlock);
+  if (block.damageDefenses !== undefined || block.conditionImmunities !== undefined ||
+      block.conditionImmunity !== undefined || block.immunity !== undefined || block.immunities !== undefined) return;
+  const update = stockMonsterDefenses(monster.threatId, block);
+  if (!update) return;
+  if (!update.conditionImmunities?.length) {
+    const prior = dnd5eSrdMonsterDamageDefenses(actor);
+    if ((["resistance", "immunity", "vulnerability"] as const).every(kind => {
+      const current = update.damageDefenses[kind] ?? [];
+      return prior[kind].length === current.length && current.every(value => prior[kind].includes(value));
+    })) return;
+  }
+  return update;
+}
+
 export function dnd5eSrdActorDamageDefenses(actor: Actor, items: Item[] = []): { resistance: string[]; immunity: string[]; vulnerability: string[] } {
   const rules = dnd5eSrdRulesEngineState(actor.data);
   const activeEffects = Array.isArray(rules.activeEffects) ? rules.activeEffects.map((effect) => recordValue(effect)) : [];
@@ -9100,7 +9180,7 @@ export function dnd5eSrdActorDamageDefenses(actor: Actor, items: Item[] = []): {
     .filter((item) => item.data.equipped !== false && item.data.consumable !== true)
     .filter((item) => dnd5eSrdItemModifiersAreActive(actor, item))
     .map((item) => recordValue(item.data));
-  const monster = dnd5eSrdMonsterTraitDamageDefenses(actor);
+  const monster = dnd5eSrdMonsterDamageDefenses(actor);
   const passives = homebrewPassives(actor.data);
   return {
     resistance: uniqueStrings([
@@ -9233,7 +9313,7 @@ function dnd5eSrdApplyRollTotalEffectResolution(
         vulnerability: damageResolution.components.filter((component) => component.defense === "vulnerability" || component.defense === "resistance-and-vulnerability").map((component) => component.damageType)
       }
     : { amount: Math.max(0, Math.floor(adjustedTotal)), resistance: [] as string[], immunity: [] as string[], vulnerability: [] as string[] };
-  const targetIsDead = ["dead", "defeated"].includes(stringValue(target.data.lifeState)?.trim().toLowerCase() ?? "") || normalizeConditionRecords(target.data.conditions).some((entry) => entry.id === "dead");
+  const targetIsDead = dnd5eSrdActorIsDead(target);
   const revivesDead = type === "healing" && metadata.revivesDead === true;
   const reviveHitPoints = revivesDead ? Math.max(0, Math.floor(numericValue(metadata.reviveHitPoints, 0))) : 0;
   const amount = type === "healing" && dnd5eBlocks(target, "noHealing") ? 0 : type === "healing" && targetIsDead ? revivesDead ? Math.max(typedDamage.amount, reviveHitPoints) : 0 : typedDamage.amount;
@@ -9257,7 +9337,11 @@ function dnd5eSrdApplyRollTotalEffectResolution(
   let condition: RulesResolutionConditionChange | undefined;
   let auditEvent: RulesResolutionAuditEvent | undefined;
   let cleanup: Dnd5eSrdConcentrationCleanup | undefined;
-  if (type === "damage" && damageResolution && damageResolution.totalDamage > 0) {
+  if (type === "damage" && damageResolution && damageResolution.totalDamage > damageResolution.absorbedByTemporaryHitPoints) {
+    const lethalBite = metadata.moutherBite === true && pool === "hp" && current > 0 && after === 0;
+    if (lethalBite) {
+      damageResolution.lifecycle = { state: "dead", conditionIds: ["dead"], deathSaveSuccesses: 0, deathSaveFailures: 3, massiveDamage: false };
+    }
     const transient = new Set(["unconscious", "stable", "dead"]);
     const nextConditions = normalizeConditionRecords(data.conditions).filter((entry) => !transient.has(entry.id));
     for (const conditionId of damageResolution.lifecycle.conditionIds) nextConditions.push({ id: conditionId, appliedAt: now });
@@ -9278,7 +9362,7 @@ function dnd5eSrdApplyRollTotalEffectResolution(
         operation: "apply",
         conditionId,
         conditionName: titleCaseWords(conditionId),
-        reason: damageResolution.lifecycle.massiveDamage ? "Massive damage caused instant death" : `Damage reduced ${target.name} to 0 Hit Points`
+        reason: lethalBite ? "The Gibbering Mouther's Bite reduced the target to 0 Hit Points" : damageResolution.lifecycle.massiveDamage ? "Massive damage caused instant death" : `Damage reduced ${target.name} to 0 Hit Points`
       };
     }
   } else if (type === "healing" && after > 0 && (current === 0 || (targetIsDead && revivesDead))) {
@@ -9461,7 +9545,9 @@ function dnd5eSrdApplyTargetConditionResolution(
   const duration = stringValue(metadata.conditionDuration) ?? stringValue(metadata.duration);
   const durationRounds = dnd5eSrdDurationRounds(duration);
   const repeatSave = dnd5eSrdRepeatSaveTiming(metadata);
-  const expiresAtRound = durationRounds && combat ? combat.round + durationRounds : undefined;
+  const spittleEnd = roll.id === "monster-blinding-spittle-damage" && duration && combat?.active
+    ? dnd5eNextTurnRound(combat, sourceActorId) : undefined;
+  const expiresAtRound = spittleEnd ?? (durationRounds && combat ? combat.round + durationRounds : undefined);
   const managedSchedule = dnd5eSrdManagedEndTurnRepeatSaveSchedule({
     targetActorId: target.id,
     repeatSave,
@@ -9481,6 +9567,7 @@ function dnd5eSrdApplyTargetConditionResolution(
   // The same casting reaching someone again still owns what it put on them.
   const alreadyOwned = activeEffects.filter((effect) => stringValue(effect.id) === effectId).flatMap((effect) => normalizeStringArray(effect.ownedConditionIds));
   const ownedConditionIds = conditionIds.filter((id) => !existingConditionIds.includes(id) || alreadyOwned.includes(id) ||
+    (spittleEnd !== undefined && activeEffects.some(effect => effect.rollId === roll.id && normalizeStringArray(effect.ownedConditionIds).includes(id))) ||
     (id === "invisible" && activeEffects.some(effect => (invisibleDrink || effect.srdPotionId === "potion-of-invisibility") &&
       normalizeStringArray(effect.ownedConditionIds).includes(id))));
   const nextEffect = {
@@ -9500,6 +9587,7 @@ function dnd5eSrdApplyTargetConditionResolution(
     ...(expiresAtRound ? { expiresAtRound } : {}),
     ...(repeatSave ? { repeatSave } : {}),
     ...(managedSchedule ? { schedule: managedSchedule, managedLifecycle: "end-turn-repeat-save-v1" } : {}),
+    ...(spittleEnd !== undefined ? { schedule: { timing: "end_turn", anchorActorId: sourceActorId, nextRound: spittleEnd } } : {}),
     ...(saveAbility ? { saveAbility } : {}),
     ...(saveDc !== undefined ? { saveDc } : {}),
     ...(resolvedChoice ? { effectChoice: resolvedChoice.value, choiceKind: resolvedChoice.kind } : {})

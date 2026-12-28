@@ -1405,7 +1405,7 @@ export function registerAiRoutes(
       return reply.code(commitFailure.statusCode).send({ ...commitFailure.body, thread, events });
     }
     activeAiThreadIds.delete(thread.id);
-    return { proposal, encounter, scene, memory, thread, design, plan, providerOutput, events, fallbackUsed };
+    return { proposal, encounter, scene, memory, thread, design, plan, providerOutput, events, fallbackUsed } satisfies import("@open-tabletop/core").AiEncounterDesignResponse;
   });
 
   async function executeAiAssetProposalRoute(request: FastifyRequest<{ Params: { campaignId: string }; Body: unknown }>, reply: FastifyReply, toolName: "generate_map_asset" | "generate_token_asset" | "generate_audio_asset"): Promise<FastifyReply | unknown> {

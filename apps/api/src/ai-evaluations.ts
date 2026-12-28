@@ -1,5 +1,5 @@
 import {
-  type AiEvaluationCheck, type AiEvaluationRun, type AiThread, type AiToolCall, type Campaign, createTimestamped,
+  type AiEvaluationSnapshot, type AiEvaluationCheck, type AiEvaluationRun, type AiThread, type AiToolCall, type Campaign, createTimestamped,
   type EngineState, nowIso,
 } from "@open-tabletop/core";
 import type { Dnd5eSrdEffectScheduleEvaluation } from "@open-tabletop/system-sdk";
@@ -56,7 +56,7 @@ export function ensureAiEvaluations(store: StateStore): void {
   state.aiEvaluations ??= [];
 }
 
-export function aiEvaluationSnapshot(store: StateStore, campaignId: string, visibleThreadIds?: ReadonlySet<string>) {
+export function aiEvaluationSnapshot(store: StateStore, campaignId: string, visibleThreadIds?: ReadonlySet<string>): AiEvaluationSnapshot {
   ensureAiEvaluations(store);
   const evaluations = store.state.aiEvaluations
     .filter((evaluation) => evaluation.campaignId === campaignId && (!visibleThreadIds || visibleThreadIds.has(evaluation.threadId)))

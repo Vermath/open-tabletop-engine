@@ -96,7 +96,7 @@ export interface WorkerOptions {
   idempotencyKey?: string;
 }
 
-export interface WorkerLoopOptions extends WorkerOptions {
+export interface WorkerLoopOptions extends Omit<WorkerOptions, "leaseRequestId"> {
   pollIntervalMs?: number;
   maxIdlePolls?: number;
   maxJobs?: number;
@@ -127,6 +127,7 @@ export interface WorkerResult {
 export type WorkerLeaseResult =
   | WorkerResult
   | { status: "idle" }
+  | { id: string; type: WorkerJob["type"]; status: "unconfirmed"; error: string }
   | { status: "failed"; error: string }
   | { id: string; type: WorkerJob["type"]; status: "cancelled"; error: string }
   | { id: string; type: WorkerJob["type"]; status: "failed"; error: string };
@@ -213,6 +214,7 @@ export async function runLeasedWorkerJob(
     leaseAbortController.signal,
   );
   let heartbeatMonitor: WorkerHeartbeatMonitor | undefined;
+  let result: WorkerResult;
   try {
     await fetchJson(
       fetchImpl,
@@ -237,30 +239,14 @@ export async function runLeasedWorkerJob(
       fetchImpl,
       leaseAbortController,
     );
-    const result = await runWorkerJob(job, {
+    result = await runWorkerJob(job, {
       ...leaseOptions,
       fetch: fetchImpl,
       signal: dispatchSignal.signal,
     });
     await heartbeatMonitor.stop();
-    if (options.signal?.aborted)
-      return settleInterruptedWorkerJob(job, options, fetchImpl);
     if (leaseAbortController.signal.aborted)
       throw cancellationError(leaseAbortController);
-    await fetchJson(
-      fetchImpl,
-      { ...leaseOptions, idempotencyKey: workerOperationId("settle-success") },
-      "PATCH",
-      `/api/v1/admin/jobs/${encodeURIComponent(job.id)}`,
-      {
-        leaseRevision: job.leaseRevision,
-        status: "succeeded",
-        output: result.output,
-        progress: { percent: 100, message: "Worker dispatch completed" },
-        log: { level: "info", message: "Worker dispatch completed" },
-      },
-    );
-    return result;
   } catch (error) {
     await heartbeatMonitor?.stop();
     if (options.signal?.aborted)
@@ -297,6 +283,45 @@ export async function runLeasedWorkerJob(
     dispatchSignal.dispose();
     await heartbeatMonitor?.stop();
   }
+
+  // A successful dispatch is final. Losing its acknowledgement must never
+  // trigger a compensating failure PATCH, even during graceful shutdown.
+  const settlement = {
+    ...leaseOptions,
+    signal: undefined,
+    requestTimeoutMs: options.requestTimeoutMs ?? workerSettlementTimeoutMs,
+    idempotencyKey: workerOperationId("settle-success"),
+  };
+  const report = {
+    leaseRevision: job.leaseRevision,
+    status: "succeeded",
+    output: result.output,
+    progress: { percent: 100, message: "Worker dispatch completed" },
+    log: { level: "info", message: "Worker dispatch completed" },
+  };
+  const path = `/api/v1/admin/jobs/${encodeURIComponent(job.id)}`;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      await fetchJson(fetchImpl, settlement, "PATCH", path, report);
+      return result;
+    } catch (error) {
+      if (error instanceof WorkerResponseError && error.status < 500 &&
+          error.status !== 408 && error.status !== 429) break;
+      // Retry the same receipt, never the operation itself.
+    }
+  }
+  return {
+    id: job.id, type: job.type, status: "unconfirmed",
+    error: "Dispatch completed but settlement could not be confirmed. Check the job before retrying.",
+  };
+}
+
+class WorkerResponseError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
 }
 
 export async function runLeasedWorkerLoop(
@@ -325,7 +350,9 @@ export async function runLeasedWorkerLoop(
   ) {
     let result: WorkerLeaseResult;
     try {
-      result = await runLeasedWorkerJob(options);
+      // A loop starts a new lease request each time, even if an untyped caller
+      // passed an identity intended for retrying a single runLeasedWorkerJob.
+      result = await runLeasedWorkerJob({ ...options, leaseRequestId: undefined });
     } catch (error) {
       if (options.signal?.aborted) break;
       result = {
@@ -344,7 +371,7 @@ export async function runLeasedWorkerLoop(
     } else {
       if ("id" in result) jobsRun += 1;
       idlePolls = 0;
-      if (result.status === "failed") failures += 1;
+      if (result.status === "failed" || result.status === "unconfirmed") failures += 1;
     }
     if (jobsRun >= maxJobs || idlePolls >= maxIdlePolls) break;
     if (options.signal?.aborted) break;
@@ -393,8 +420,14 @@ export async function runWorkerCli(
           maxIdlePolls: envNumber(env.OTTE_WORKER_MAX_IDLE_POLLS),
           maxJobs: envNumber(env.OTTE_WORKER_MAX_JOBS),
           signal: shutdown.signal,
+          // Polling output is a service log. Job outputs and API errors can
+          // contain whole campaigns, provider responses or private notes.
+          maxRetainedResults: 0,
           onResult: (leaseResult) => {
-            stdout.write(`${JSON.stringify(leaseResult)}\n`);
+            const event = "id" in leaseResult
+              ? { id: leaseResult.id, type: leaseResult.type, status: leaseResult.status }
+              : { status: leaseResult.status };
+            stdout.write(`${JSON.stringify(event)}\n`);
           },
         }),
         shutdown.signal,
@@ -418,7 +451,7 @@ export async function runWorkerCli(
         shutdownTimeout,
       );
       stdout.write(`${JSON.stringify(result)}\n`);
-      return shutdown.signal.aborted ? 0 : result.status === "failed" ? 1 : 0;
+      return shutdown.signal.aborted ? 0 : result.status === "failed" || result.status === "unconfirmed" ? 1 : 0;
     }
     const job = parseWorkerJob(JSON.parse(await readAll(stdin)) as unknown);
     const result = await drainWorkerOnShutdown(
@@ -443,7 +476,9 @@ export async function runWorkerCli(
       );
       return 0;
     }
-    const message = error instanceof Error ? error.message : String(error);
+    const message = env.OTTE_WORKER_LEASE_POLL === "true"
+      ? "Worker polling stopped unexpectedly"
+      : error instanceof Error ? error.message : String(error);
     stderr.write(`${JSON.stringify({ status: "failed", error: message })}\n`);
     return 1;
   } finally {
@@ -463,6 +498,8 @@ async function dispatchJob(
         options,
         "GET",
         `/api/v1/campaigns/${encodeURIComponent(job.payload.campaignId)}/export`,
+        undefined,
+        options.workerToken && options.leaseRevision ? { "x-otte-export-delivery": "artifact" } : undefined,
       );
     case "campaign.import":
       return fetchJson(fetchImpl, options, "POST", "/api/v1/import/campaign", {
@@ -543,12 +580,14 @@ async function fetchJson(
   method: string,
   path: string,
   body?: unknown,
+  extraHeaders?: Record<string, string>,
 ): Promise<unknown> {
   const configuredTimeoutMs = options.requestTimeoutMs ?? 30_000;
   const timeoutMs = Number.isFinite(configuredTimeoutMs)
     ? Math.max(1, Math.floor(configuredTimeoutMs))
     : 30_000;
   const headers = workerHeaders(options, body !== undefined);
+  for (const [key, value] of Object.entries(extraHeaders ?? {})) headers.set(key, value);
   if (options.idempotencyKey && method !== "GET") {
     headers.set("idempotency-key", options.idempotencyKey);
   } else if (options.jobId && method !== "GET") {
@@ -622,7 +661,8 @@ async function fetchJson(
     if (!response.ok) {
       const detail =
         typeof payload === "string" ? payload : JSON.stringify(payload);
-      throw new Error(
+      throw new WorkerResponseError(
+        response.status,
         `Worker API request failed with ${response.status} ${method} ${path}: ${(detail ?? "").slice(0, 500)}`,
       );
     }

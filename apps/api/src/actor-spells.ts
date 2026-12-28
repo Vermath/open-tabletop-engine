@@ -1,3 +1,4 @@
+import { canonicalDndSpellId } from "@open-tabletop/api-contracts/dnd-spells";
 import { actorItems } from "./campaign-record-access.js";
 import { normalizeNonEmptyString } from "./route-input.js";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
@@ -9,7 +10,8 @@ export function actorSpellItems(store: StateStore, actor: Actor): Item[] {
 }
 
 export function spellCompendiumId(item?: Item): string | undefined {
-  return normalizeNonEmptyString(item?.data.compendiumId ?? item?.data.compendiumEntryId);
+  const id = normalizeNonEmptyString(item?.data.compendiumId ?? item?.data.compendiumEntryId);
+  return id && item?.systemId === "dnd-5e-srd" ? canonicalDndSpellId(id) : id;
 }
 
 /** Advance actor and spell records together, even when an owned spell changed more recently. */

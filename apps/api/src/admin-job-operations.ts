@@ -31,7 +31,7 @@ const ADMIN_JOB_MAX_LEASE_SECONDS = 3600;
 const ADMIN_JOB_STALE_HEARTBEAT_MS = 5 * 60 * 1000;
 const ADMIN_JOB_STALE_QUEUED_MS = 15 * 60 * 1000;
 
-export type PublicJobInfo = Omit<WorkerJobRecord, "payload" | "output"> & {
+export type PublicJobInfo = Omit<WorkerJobRecord, "payload" | "output" | "exportArtifacts"> & {
   payload: unknown;
   output?: unknown;
 };
@@ -160,8 +160,14 @@ export function adminJobOperations(jobs: WorkerJobRecord[]) {
   const runningJobs = jobs.filter((job) => job.status === "running");
   const failedJobs = jobs.filter((job) => job.status === "failed");
   const retryableJobs = jobs.filter((job) => (job.status === "failed" || job.status === "cancelled") && job.attempts < job.maxAttempts);
-  const exhaustedJobs = jobs.filter((job) => job.attempts >= job.maxAttempts && job.status !== "succeeded");
-  const expiredLeaseJobs = runningJobs.filter((job) => job.leaseExpiresAt !== undefined && Date.parse(job.leaseExpiresAt) <= nowMs);
+  const leaseExpired = (job: WorkerJobRecord) => job.leaseExpiresAt !== undefined && Date.parse(job.leaseExpiresAt) <= nowMs;
+  const expiredLeaseJobs = runningJobs.filter(leaseExpired);
+  const reclaimableJobs = expiredLeaseJobs.filter(job => job.attempts < job.maxAttempts);
+  const retryableFailures = failedJobs.filter(job => job.attempts < job.maxAttempts);
+  // A healthy worker can finish its last attempt. Operator cancellation
+  // resolves the alert, including after an expired final lease.
+  const exhaustedJobs = jobs.filter(job => job.attempts >= job.maxAttempts &&
+    (job.status === "failed" || job.status === "queued" || (job.status === "running" && leaseExpired(job))));
   const staleHeartbeatJobs = runningJobs.filter((job) => job.lastHeartbeatAt === undefined || nowMs - Date.parse(job.lastHeartbeatAt) > ADMIN_JOB_STALE_HEARTBEAT_MS);
   const staleQueuedJobs = queuedJobs.filter((job) => nowMs - Date.parse(job.queuedAt) > ADMIN_JOB_STALE_QUEUED_MS);
   const actionReasons = [
@@ -192,10 +198,10 @@ export function adminJobOperations(jobs: WorkerJobRecord[]) {
     return !latest || Date.parse(job.completedAt) > Date.parse(latest) ? job.completedAt : latest;
   }, undefined);
   const remediationQueue = [
-    failedJobs.length ? remediation("retry_or_inspect_failed_jobs", "error", "Inspect failed job errors, retry safe jobs, or cancel jobs that should not run.", failedJobs) : undefined,
-    expiredLeaseJobs.length ? remediation("reclaim_expired_job_leases", "error", "Start healthy workers or retry jobs whose worker lease has expired.", expiredLeaseJobs) : undefined,
+    retryableFailures.length ? remediation("retry_or_inspect_failed_jobs", "error", "Inspect the job and check for completed work before retrying.", retryableFailures) : undefined,
+    reclaimableJobs.length ? remediation("reclaim_expired_job_leases", "error", "Start a healthy worker to reclaim expired leases with attempts left.", reclaimableJobs) : undefined,
     staleHeartbeatJobs.length ? remediation("investigate_stale_job_workers", "warning", "Check worker processes whose running jobs have not heartbeated recently.", staleHeartbeatJobs) : undefined,
-    exhaustedJobs.length ? remediation("resolve_retry_exhausted_jobs", "error", "Inspect exhausted jobs before increasing attempts or recreating work.", exhaustedJobs) : undefined,
+    exhaustedJobs.length ? remediation("resolve_retry_exhausted_jobs", "error", "Check whether the work completed. Cancel expired final leases and create a new job only for work still needed.", exhaustedJobs) : undefined,
     staleQueuedJobs.length ? remediation("increase_job_worker_capacity", "warning", "Start workers or reduce queued work whose queue age exceeds the operations threshold.", staleQueuedJobs) : undefined
   ].filter((item): item is NonNullable<typeof item> => Boolean(item));
   return {
@@ -268,7 +274,7 @@ export function adminJobMetrics(jobs: WorkerJobRecord[]): string {
     "# HELP otte_admin_jobs_retryable Failed or cancelled jobs with attempts remaining.",
     "# TYPE otte_admin_jobs_retryable gauge",
     `otte_admin_jobs_retryable ${operations.totals.retryableCount}`,
-    "# HELP otte_admin_jobs_retry_exhausted Jobs that exhausted retry attempts before success.",
+    "# HELP otte_admin_jobs_retry_exhausted Unresolved jobs with no attempts left.",
     "# TYPE otte_admin_jobs_retry_exhausted gauge",
     `otte_admin_jobs_retry_exhausted ${operations.totals.exhaustedCount}`,
     "# HELP otte_admin_jobs_queue_max_age_seconds Age in seconds of the oldest queued job.",
@@ -347,7 +353,7 @@ export function jobAlertWebhookUrl(): string | undefined {
 }
 
 export function publicJobInfo(job: WorkerJobRecord): PublicJobInfo {
-  const { payload: _payload, output: _output, leaseRequestHash: _leaseRequestHash, ...rest } = job;
+  const { payload: _payload, output: _output, leaseRequestHash: _leaseRequestHash, exportArtifacts: _exportArtifacts, ...rest } = job;
   return {
     ...rest,
     payload: redactJobValue(job.payload),
@@ -356,7 +362,7 @@ export function publicJobInfo(job: WorkerJobRecord): PublicJobInfo {
 }
 
 export function leasedJobInfo(job: WorkerJobRecord): WorkerJobRecord {
-  const { leaseRequestHash: _leaseRequestHash, ...safe } = job;
+  const { leaseRequestHash: _leaseRequestHash, exportArtifacts: _exportArtifacts, ...safe } = job;
   return { ...safe, logs: job.logs.map((log) => ({ ...log, details: log.details ? { ...log.details } : undefined })) };
 }
 

@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { DiceRoll, DiceRollFairness } from "@open-tabletop/core";
-import { composeFairnessSeed, rollFormula, seededRng } from "@open-tabletop/dice-engine";
+import { composeFairnessSeed, replayHistoricalFormula, rollFormula, seededRng } from "@open-tabletop/dice-engine";
 import { applyHeroicInspirationReroll } from "./heroic-inspiration.js";
 
 export type DiceRollVerificationReason = "fairness_unavailable" | "unsupported_algorithm" | "seed_hash_mismatch" | "formula_unparseable" | "source_roll_unavailable" | "reroll_link_mismatch" | "result_mismatch";
@@ -67,7 +67,14 @@ export function verifyDiceRollRecord(
   let recomputed: ReturnType<typeof rollFormula>;
   try {
     const verificationFormula = roll.heroicInspiration?.kind === "reroll" ? "1d20" : roll.formula;
-    recomputed = rollFormula(verificationFormula, { rng: seededRng(composeFairnessSeed(fairness.serverSeed, fairness.clientSeed)) });
+    const seed = composeFairnessSeed(fairness.serverSeed, fairness.clientSeed);
+    try {
+      recomputed = rollFormula(verificationFormula, { rng: seededRng(seed) });
+    } catch {
+      // Old records may have merged spaced digits or rounded unsafe sums.
+      // Only verification can replay that behavior. Compare every term below.
+      recomputed = replayHistoricalFormula(verificationFormula, seededRng(seed));
+    }
   } catch {
     return { ...base, verified: false, reason: "formula_unparseable", fairness };
   }

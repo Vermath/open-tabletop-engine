@@ -97,6 +97,12 @@ If the tool returns only text, a download link, an incompatible receipt or an un
 
 The [generation endpoint](../api/rest.md#ai-audio-generation) uses ordinary campaign permissions, quota, scanning, private preview signing and undo. The browser tests use a fixed model response for a small bronze bell and run the real renderer and storage pipeline. They do not require a subscription or call a paid service.
 
+### If the connection drops
+
+When AI Studio shows **Completion uncertain**, choose **Try again** on that run. Studio checks whether the host finished the original step, including any sound that was still rendering. It keeps the original approval choice for that check. If the host cannot confirm the result, check the campaign, proposals and library before you start a new run. A new request can use more provider credits.
+
+[Studio status and cancellation](../api/rest.md#waiting-for-ai-studio-work) describes how clients check a receipt through a relay.
+
 ### Encounter drafts
 
 An encounter draft holds everything needed to run it: a scene, monsters with their full stat blocks, enemies placed on the map, the party's tokens when `partyActorIds` names them, and the encounter record that links them. The provider picks monsters from the campaign's rules system against the party's budget. Unknown monsters are dropped, and when none are left the server picks some that fit. `plan` says how hard the result is. The response's `design.mapPrompt` is ready for `generate-map-asset`: pass the draft's `proposalId` and the painted map joins the same draft, or a new one if the draft was applied meanwhile.

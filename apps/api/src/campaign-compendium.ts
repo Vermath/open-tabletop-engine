@@ -19,6 +19,7 @@ import {
 } from "@open-tabletop/system-sdk";
 import { rulebookStamp } from "./rulebook-stamp.js";
 import type { StateStore } from "./store.js";
+import { spellCompendiumId } from "./actor-spells.js";
 import { actorItems } from "./campaign-record-access.js";
 
 export function compendiumProvenanceFromValue(
@@ -290,7 +291,10 @@ export function currentCompendiumEntry(
   operation: "attach" | "purchase",
 ): { existingItem?: Item; entryConflict?: CompendiumConflict } {
   const condition = operation === "attach" && entry.type === "condition";
-  const existingItem = condition ? undefined : actorItems(store, actor).find((item) => item.data.compendiumId === entry.id);
+  const existingItem = condition ? undefined : actorItems(store, actor).find(item =>
+    entry.type === "spell" && actor.systemId === DND_5E_SRD_SYSTEM_ID
+      ? item.type === "spell" && spellCompendiumId(item) === entry.id
+      : item.data.compendiumId === entry.id);
   if (!existingItem && !(condition && actorHasCompendiumCondition(actor, entry.id))) return {};
   const provenance = existingItem
     ? compendiumProvenanceFromValue(existingItem.data.compendiumProvenance, existingItem.systemId)

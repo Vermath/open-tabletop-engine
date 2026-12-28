@@ -82,7 +82,6 @@ pair("ettercap brown-bear", "Bite", "Claw");
 pair("ettin", "Battleaxe", "Morningstar");
 pair("giant-crocodile tyrannosaurus-rex", "Bite", "Tail");
 twiceAnd("giant-scorpion", "Claw", "Sting");
-twiceAnd("gibbering-mouther", "Bite", "Blinding Spittle");
 twiceAnd("glabrezu", "Pincer", "Pummel", "Spellcasting");
 pair("grick", "Beak", "Tentacles");
 twiceAnd("otyugh", "Tentacle", "Bite");

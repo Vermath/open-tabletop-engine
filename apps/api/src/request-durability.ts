@@ -16,6 +16,7 @@ import { reviewedTablePost } from "./campaign-seat.js";
 import { cardDeckReplayBody } from "./card-deck-routes.js";
 import { combatPayloadForUser } from "./combat-payloads.js";
 import { controlledCreatureMutationPayload } from "./controlled-creature-routes.js";
+import { isStudioGeneration, prepareGenerationReceipt, runningGeneration, studioOperation } from "./studio-operations.js";
 import { supportsCreationCheck } from "./creation-identity.js";
 import { detectionReplayAllowed } from "./detection-routes.js";
 import { canStageEncounter } from "./encounter-staging.js";
@@ -235,6 +236,7 @@ export class StorageRecoveryMaintenanceGate {
 type IdempotencyRecord = EngineState["idempotencyRecords"][number];
 
 interface IdempotencyFlight {
+  generation?: ReturnType<typeof studioOperation>;
   context: IdempotencyContext;
   completion: Promise<IdempotencyRecord | undefined>;
   resolve: (record: IdempotencyRecord | undefined) => void;
@@ -260,7 +262,7 @@ export function registerRateLimit(app: FastifyInstance, store: StateStore, confi
   const buckets = new Map<string, RateLimitBucket>();
 
   app.addHook("onRequest", async (request, reply) => {
-    if (request.method === "OPTIONS") return;
+    if (request.method === "OPTIONS" || studioOperation(request)) return;
     const now = Date.now();
     pruneExpiredRateLimitBuckets(buckets, now, 64);
     const key = rateLimitKey(store, request);
@@ -1038,7 +1040,9 @@ export async function runPhasedAiMutation<T>(
       try {
         result = await operation();
         events?.prepare();
+        const accepted = prepareGenerationReceipt(request, store);
         persistPhasedMutationState(request, store);
+        accepted?.();
       } catch (error) {
         events?.discard();
         const saveScope = Reflect.get(request, idempotencySaveScopeSymbol) as IdempotencySaveScope | undefined;
@@ -1235,7 +1239,13 @@ export function registerIdempotencyReplay(app: FastifyInstance, store: StateStor
   };
 
   app.addHook("preHandler", async (request, reply) => {
-    if (request.headers["x-otte-replay-only"] !== undefined) {
+    const studio = isStudioGeneration(request) && !workerAuthorizationRequested(request.headers);
+    const lookup = request.headers["x-otte-replay-only"];
+    const cancel = request.headers["x-otte-cancel-generation"];
+    if (studio && lookup !== undefined && lookup !== "1") return badRequest(reply, "Invalid generation receipt check.");
+    if (cancel !== undefined && (!studio || cancel !== "1" || lookup !== undefined)) return badRequest(reply, "Invalid generation cancellation.");
+    const checkGeneration = studio && (lookup === "1" || cancel === "1");
+    if (!studio && lookup !== undefined) {
       // A receipt check must authorize against live state, never return a cached
       // deleted record or repopulate the normal replay ledger with a lookup.
       if (request.headers["x-otte-replay-only"] !== "1" || !supportsCreationCheck(request.method, request.routeOptions.url)) {
@@ -1251,7 +1261,7 @@ export function registerIdempotencyReplay(app: FastifyInstance, store: StateStor
     // A read-only reward review contains the private GM roster and must always reflect live XP and inventory.
     if (request.routeOptions.url === "/api/v1/combats/:combatId/dnd/settlement" && isRecord(request.body) && request.body.action === "preview") return;
     const key = opaqueHeaderText(request.headers["idempotency-key"]);
-    if (!key) return;
+    if (!key) return checkGeneration ? badRequest(reply, "Provide the original Idempotency-Key.") : undefined;
     if (key.length > IDEMPOTENCY_MAX_KEY_LENGTH) {
       return badRequest(reply, `Idempotency-Key must be ${IDEMPOTENCY_MAX_KEY_LENGTH} characters or fewer`);
     }
@@ -1262,13 +1272,21 @@ export function registerIdempotencyReplay(app: FastifyInstance, store: StateStor
     if (upload && !workerAuthorizationRequested(request.headers) && !scimIdempotencyIdentityFromHeaders(request.headers)) deferredSessionTouches.add(request);
     // Anonymous mutation responses include bootstrap, login, registration, invite,
     // password-reset, and OIDC credentials. They are deliberately never replayed.
-    if (!identity) return;
+    if (!identity) return checkGeneration ? forbidden(reply, "Sign in to check this generation.") : undefined;
+    if (checkGeneration) {
+      const { campaignId } = request.params as { campaignId: string };
+      if (!canCampaign(store, identity.userId, campaignId, "ai.proposeChanges")) return forbidden(reply, "Missing permission: ai.proposeChanges");
+    }
     const body = scimIdempotencyRequestRepresentation(routePath, request.body ?? null, request.headers);
     const context: IdempotencyContext = {
       key, method: request.method.toUpperCase(), path: request.url, userId: identity.userId,
       requestHash: requestBodyHash(body), authorizationHash: identity.authorizationHash,
     };
     const reservationKey = flightKey(context);
+    const unconfirmed = () => reply.code(409).send({
+      error: "generation_unconfirmed",
+      message: "Completion couldn't be confirmed. Check Studio, proposals and the library before starting a new generation."
+    });
     while (true) {
       const legacy = reviewedTablePost(store.state, identity.userId, request.routeOptions.url, body);
       if (legacy === false) return forbidden(reply, "The campaign seat changed. Reopen the table and review this action.");
@@ -1276,7 +1294,15 @@ export function registerIdempotencyReplay(app: FastifyInstance, store: StateStor
       if (existing) {
         if (existing.path !== context.path || (!matchesStoredBody(existing.requestHash, context.requestHash, body)
           && (!legacy || existing.requestHash !== requestBodyHash(legacy)))) return conflict(reply, "Idempotency-Key was already used for a different request");
+        if (studio && existing.authorizationHash !== context.authorizationHash) return forbidden(reply, "This generation belongs to another session or permission set.");
+        if (studio && existing.statusCode === 202) {
+          const generation = inFlight.get(reservationKey)?.generation;
+          if (!generation) return unconfirmed();
+          if (cancel) generation.controller.abort();
+          return runningGeneration(reply);
+        }
         if (replayRecord(request, reply, existing)) return reply;
+        if (studio) return unconfirmed();
         if (legacy) return conflict(reply, "This action has a receipt from an earlier session. Check the chat log before sending again.");
       }
       const activeFlight = inFlight.get(reservationKey);
@@ -1284,14 +1310,21 @@ export function registerIdempotencyReplay(app: FastifyInstance, store: StateStor
         if (activeFlight.context.path !== context.path || activeFlight.context.requestHash !== context.requestHash) {
           return conflict(reply, "Idempotency-Key is already in use for a different request");
         }
+        if (checkGeneration) {
+          if (cancel) activeFlight.generation?.controller.abort();
+          return runningGeneration(reply);
+        }
         const completed = await activeFlight.completion;
         if (legacy) continue;
         if (completed && replayRecord(request, reply, completed)) return reply;
         continue;
       }
+      // A status check must never fall through to the provider, even after
+      // receipt eviction, host restart, or a failed final persistence flush.
+      if (checkGeneration) return unconfirmed();
       let resolveFlight!: (record: IdempotencyRecord | undefined) => void;
       const flight: IdempotencyFlight = {
-        context,
+        context, generation: studioOperation(request),
         completion: new Promise((resolve) => {
           resolveFlight = resolve;
         }),
@@ -1312,7 +1345,9 @@ export function registerIdempotencyReplay(app: FastifyInstance, store: StateStor
     if (deferredSessionTouches.delete(request) && !Reflect.get(request, durableMutationFinalizedSymbol)) sessionFromRequest(store, undefined, request.headers);
     if (Reflect.get(request, idempotencyReplaySymbol)) return payload;
     const context = Reflect.get(request, idempotencyContextSymbol) as IdempotencyContext | undefined;
-    if (!context || reply.statusCode < 200 || reply.statusCode >= 300) return payload;
+    // A detached caller needs the terminal error as well as a success. Only
+    // provider work with a committed pending receipt gets this exception.
+    if (!context || reply.statusCode < 200 || (reply.statusCode >= 300 && !studioOperation(request)?.started)) return payload;
     const responseBody = typeof payload === "string" ? payload : Buffer.isBuffer(payload) ? payload.toString("utf8") : JSON.stringify(payload ?? null);
     if (Buffer.byteLength(responseBody, "utf8") > IDEMPOTENCY_MAX_RESPONSE_BYTES || idempotencyResponseContainsSecret(responseBody)) return payload;
     const authorizationHash = idempotencyAuthorizationHash(store, request.headers, context.userId);

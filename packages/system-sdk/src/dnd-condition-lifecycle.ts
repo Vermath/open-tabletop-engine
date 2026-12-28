@@ -1,4 +1,5 @@
 import type { Actor } from "@open-tabletop/api-contracts";
+import { dnd5eSrdIsDeadOrDefeated } from "./dnd-combat-vitals.js";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -28,8 +29,7 @@ export function normalizeConditionRecords(value: unknown): NormalizedConditionRe
 }
 
 export function dnd5eSrdActorIsDead(actor: Pick<Actor, "data">): boolean {
-  const lifeState = typeof actor.data.lifeState === "string" ? actor.data.lifeState.trim().toLowerCase() : "";
-  return lifeState === "dead" || lifeState === "defeated" || normalizeConditionRecords(actor.data.conditions).some((condition) => condition.id === "dead");
+  return dnd5eSrdIsDeadOrDefeated(actor.data);
 }
 
 export function dnd5eSrdExhaustionDeathData(

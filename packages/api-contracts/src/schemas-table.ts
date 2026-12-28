@@ -595,6 +595,12 @@ export const tableSchemas = {
     required: ["expectedUpdatedAt"],
     properties: {
       expectedUpdatedAt: { type: "string", format: "date-time" },
+      refreshMonsterDefenses: {
+        type: "object", additionalProperties: false,
+        description: "Apply only the offered SRD defense update to an older stock monster. Requires actor.update and private sheet access. Send alone with expectedUpdatedAt and an Idempotency-Key.",
+        required: ["expectedUserId", "confirm"],
+        properties: { expectedUserId: idSchema, confirm: { type: "boolean", enum: [true] } },
+      },
       endPotionEffect: {
         type: "object", additionalProperties: false,
         description: "End one active SRD drink or non-concentration spell effect. Send alone with expectedUpdatedAt and an Idempotency-Key. No dose or spell slot is refunded.",

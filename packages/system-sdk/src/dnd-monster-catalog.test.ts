@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { dndRuleConditions, dndRuleDamageTypes } from "@open-tabletop/api-contracts/table-rules";
+import { DND_5E_SRD_MONSTER_STAT_BLOCKS } from "./dnd-monster-stat-blocks.js";
 import {
   dnd5eSrdEncounterPlan,
   dnd5eSrdEncounterThreat,
@@ -8,6 +10,14 @@ import {
 } from "./index.js";
 
 describe("bundled SRD encounter threats", () => {
+  it("uses table damage types and recognized condition names in every defense", () => {
+    const conditions = new Set<string>([...dndRuleConditions, "exhaustion", "incapacitated", "paralyzed", "petrified", "stunned", "unconscious"]);
+    for (const [id, block] of Object.entries(DND_5E_SRD_MONSTER_STAT_BLOCKS)) {
+      for (const kind of Object.values(block.damageDefenses ?? {}).flat()) expect(dndRuleDamageTypes, id).toContain(kind);
+      for (const condition of block.conditionImmunities ?? []) expect(conditions.has(condition), id + "/" + condition).toBe(true);
+    }
+  });
+
   it("shares no mutable records or nested collections across aliases or callers", () => {
     const seen = new WeakSet<object>();
     function check(value: unknown, path: string) {

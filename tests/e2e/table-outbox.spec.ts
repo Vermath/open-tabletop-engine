@@ -51,78 +51,98 @@ test("an older tab queue needs approval for each action and a replaced seat stay
   expect(attempted).toEqual([first]);
 });
 
-test("a phone player can remove an offline draft and deliver a message and attack roll in order", async ({ page }, info) => {
+test("a phone player can remove an offline draft and deliver a message and attack roll in order", async ({ page: gm, browser }, info) => {
   test.setTimeout(90_000);
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await tableSeat(page, "player");
-  await expect(page.getByRole("button", { name: "Chat · full screen" })).toBeVisible();
-  await expect(page.locator(".session-pulse")).toHaveAttribute("data-connection-state", "connected");
-  const text = page.getByRole("textbox", { name: "Chat message" });
-  const message = "I loose an arrow " + randomUUID().slice(0, 6);
-  const formula = "1d20+17";
-  const stream = page.locator(".chat-rail-stream");
-  const attempts: string[] = [];
-  page.on("request", (request) => {
-    if (request.method() !== "POST") return;
-    if (request.url().endsWith("/chat/messages")) attempts.push(request.postDataJSON().body);
-    if (request.url().endsWith("/dice/roll")) attempts.push(request.postDataJSON().formula);
-  });
-  await page.context().setOffline(true);
+  const name = "Phone outbox " + randomUUID().slice(0, 8);
+  const campaign = await temporaryChat(gm, name);
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
   try {
-    // Chat has never been opened. A lost connection must not strand the outbox.
+    await campaign.invitePlayer(page);
+    await page.goto(campaign.live);
+    await expectCurrentCampaign(page, name);
+    await expect(page.getByRole("button", { name: "Chat · full screen" })).toBeVisible();
+    await expect(page.locator(".session-pulse")).toHaveAttribute("data-connection-state", "connected");
+    const text = page.getByRole("textbox", { name: "Chat message" });
+    const message = "I loose an arrow " + randomUUID().slice(0, 6);
+    const formula = "1d20+17";
+    const stream = page.locator(".chat-rail-stream");
+    const attempts: string[] = [];
+    page.on("request", (request) => {
+      if (request.method() !== "POST") return;
+      if (request.url().endsWith("/chat/messages")) attempts.push(request.postDataJSON().body);
+      if (request.url().endsWith("/dice/roll")) attempts.push(request.postDataJSON().formula);
+    });
+    await page.context().setOffline(true);
+    try {
+      // Chat has never been opened. A lost connection must not strand the outbox.
+      await page.getByRole("button", { name: "Chat · full screen" }).click();
+      await expect(page.getByRole("button", { name: "Outbox · Offline" })).toBeVisible();
+      for (const draft of ["Cancel this", message, "/roll " + formula]) {
+        await text.fill(draft);
+        await text.press("Enter");
+        await expect(text).toHaveValue("");
+      }
+      await page.getByRole("button", { name: "Outbox · 3 queued" }).click();
+      const dialog = page.getByRole("dialog", { name: "Table outbox" });
+      await expect(dialog.getByText(formula, { exact: true })).toBeVisible();
+      await dialog.getByRole("button", { name: "Remove queued action 1" }).click();
+      await expect(dialog.getByRole("listitem")).toHaveCount(2);
+      if (process.env.OTTE_E2E_EVIDENCE) await page.screenshot({ path: info.outputPath("phone-outbox.png") });
+      await dialog.getByRole("button", { name: "Close outbox" }).click();
+      expect(attempts).toEqual([]);
+      await expect(stream.getByText(message, { exact: true })).toHaveCount(0);
+    } finally { await page.context().setOffline(false); }
+    await expect(stream.getByText(message, { exact: true })).toHaveCount(1, { timeout: 15_000 });
+    await expect(stream.locator(".chat-roll-card").filter({ hasText: formula })).toHaveCount(1);
+    await expect(page.getByRole("button", { name: /Outbox ·/ })).toHaveCount(0);
+    expect(attempts).toEqual([message, formula]);
+    await page.reload();
     await page.getByRole("button", { name: "Chat · full screen" }).click();
-    await expect(page.getByRole("button", { name: "Outbox · Offline" })).toBeVisible();
-    for (const draft of ["Cancel this", message, "/roll " + formula]) {
-      await text.fill(draft);
-      await text.press("Enter");
-      await expect(text).toHaveValue("");
-    }
-    await page.getByRole("button", { name: "Outbox · 3 queued" }).click();
-    const dialog = page.getByRole("dialog", { name: "Table outbox" });
-    await expect(dialog.getByText(formula, { exact: true })).toBeVisible();
-    await dialog.getByRole("button", { name: "Remove queued action 1" }).click();
-    await expect(dialog.getByRole("listitem")).toHaveCount(2);
-    if (process.env.OTTE_E2E_EVIDENCE) await page.screenshot({ path: info.outputPath("phone-outbox.png") });
-    await dialog.getByRole("button", { name: "Close outbox" }).click();
-    expect(attempts).toEqual([]);
-    await expect(stream.getByText(message, { exact: true })).toHaveCount(0);
-  } finally { await page.context().setOffline(false); }
-  await expect(stream.getByText(message, { exact: true })).toHaveCount(1, { timeout: 15_000 });
-  await expect(stream.locator(".chat-roll-card").filter({ hasText: formula })).toHaveCount(1);
-  await expect(page.getByRole("button", { name: /Outbox ·/ })).toHaveCount(0);
-  expect(attempts).toEqual([message, formula]);
-  await page.reload();
-  await page.getByRole("button", { name: "Chat · full screen" }).click();
-  await expect(stream.getByText(message, { exact: true })).toHaveCount(1);
-  expect(attempts).toEqual([message, formula]);
+    await expect(stream.getByText(message, { exact: true })).toHaveCount(1);
+    expect(attempts).toEqual([message, formula]);
+  } finally {
+    await page.close();
+    await campaign.remove();
+  }
 });
 
 test("a lost roll response replays the server receipt without a second result", async ({ page }) => {
   test.setTimeout(90_000);
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await tableSeat(page, "gm");
-  await selectInspectorPanel(page, "Chat");
-  const keys: string[] = [];
-  const results: string[] = [];
-  await page.route("**/api/v1/dice/roll", async (route) => {
-    if (route.request().method() !== "POST") return route.continue();
-    keys.push(route.request().headers()["idempotency-key"]!);
-    const response = await route.fetch();
-    results.push((await response.json()).id);
-    if (keys.length === 1) return route.abort("failed");
-    await route.fulfill({ response });
-  });
-  const formula = "1d8+703";
-  await page.getByRole("textbox", { name: "Dice formula" }).fill(formula);
-  await page.getByRole("button", { name: "Roll dice" }).click();
-  await expect.poll(() => results.length, { timeout: 20_000 }).toBe(2);
-  expect(keys[0]).toBeTruthy();
-  expect(keys[0]).toBe(keys[1]);
-  expect(results[0]).toBeTruthy();
-  expect(results[0]).toBe(results[1]);
-  await expect(page.locator(".chat-roll-card").filter({ hasText: formula })).toHaveCount(1);
-  await expect(page.getByRole("button", { name: /Outbox ·/ })).toHaveCount(0);
+  const campaign = await temporaryChat(page, "Roll receipt " + randomUUID().slice(0, 8));
+  try {
+    await campaign.openPanel(page, "Chat");
+    // A service worker can handle the request before page.route sees it.
+    // Lose only the first acknowledgement, after the real API committed the roll.
+    const replies = await page.evaluateHandle(() => {
+      const receipts: { key: string | null; id: string }[] = [];
+      const send = window.fetch.bind(window);
+      window.fetch = async (...args) => {
+        const response = await send(...args);
+        if (args[1]?.method === "POST" && response.url.endsWith("/dice/roll")) {
+          const key = new Headers(args[1].headers).get("idempotency-key");
+          const { id } = await response.clone().json();
+          receipts.push({ key, id });
+          if (receipts.length === 1) throw new TypeError("Failed to fetch");
+        }
+        return response;
+      };
+      return receipts;
+    });
+    const formula = "1d8+703";
+    await page.getByRole("textbox", { name: "Dice formula" }).fill(formula);
+    await page.getByRole("button", { name: "Roll dice" }).click();
+    await expect.poll(() => replies.evaluate(rows => rows.length), { timeout: 20_000 }).toBe(2);
+    const [first, retry] = await replies.jsonValue();
+    expect(first?.key).toBeTruthy();
+    expect(first?.id).toBeTruthy();
+    expect(retry).toEqual(first);
+    await expect(page.locator(".chat-roll-card").filter({ hasText: formula })).toHaveCount(1);
+    await expect(page.getByRole("button", { name: /Outbox ·/ })).toHaveCount(0);
+    expect(await replies.jsonValue()).toHaveLength(2);
+  } finally {
+    await campaign.remove();
+  }
 });
 
 test("reloading during an online inline send leaves one reviewable receipt and no duplicate draft or roll", async ({ page, browser }) => {

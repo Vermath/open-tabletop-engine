@@ -1,8 +1,9 @@
-import { dnd5eIndependentSpellOrigin } from "@open-tabletop/api-contracts/dnd-spells";
+import { canonicalDndSpellId, dnd5eIndependentSpellOrigin } from "@open-tabletop/api-contracts/dnd-spells";
 import { dnd5eFightingStyleChoices, dnd5eLearnedFightingStyles } from "@open-tabletop/api-contracts/dnd-gear";
 import { dnd5eSrdAdvancementSkillPool } from "./dnd-advancement-skills.js";
 import { reviewAdvancementSkills, type AdvancementTrainingSelection, type AdvancementWizardBook } from "@open-tabletop/api-contracts/character-progression";
 import { dnd5eSrdActorClassLevels, dnd5eSrdClassLevel, dnd5eSrdCharacterLevel } from "./dnd-class-levels.js";
+import { dnd5eSrdActorIsDead } from "./dnd-condition-lifecycle.js";
 import { DND_5E_SRD_ABILITIES } from "./dnd-standard-array.js";
 import type { Actor, Dnd5eSrdConcentrationCheck, Item } from "@open-tabletop/api-contracts";
 import { dnd5eSrdAdvancementSpellGrants, dnd5eSrdSpellcastingClassProfile, type Dnd5eSrdSpellAcquisitionMode, type Dnd5eSrdSpellcastingAbility, type Dnd5eSrdSpellcastingClassName } from "./dnd-spell-grants.js";
@@ -935,7 +936,7 @@ function finalize(envelope: Dnd5eSrdRulesPreviewEnvelope): Dnd5eSrdRulesPreviewE
 }
 
 function normalizedSpellId(value: string): string {
-  return value.trim().toLowerCase();
+  return canonicalDndSpellId(value.trim().toLowerCase());
 }
 
 /** Match the proposed class's ability at the level being gained. A class
@@ -1441,19 +1442,22 @@ export function applyDnd5eSrdDamageComponents(
   const hp = isRecord(actor.data.hp) ? actor.data.hp : {};
   const temporaryKey = ["temporaryHitPoints", "temporaryHp", "tempHp"].find((key) => key in actor.data) ?? "temporaryHitPoints";
   const temporaryValue = actor.data[temporaryKey];
+  if (!result.totalDamage) return { result, damaged: actor.data };
+  const temporaryChange = result.absorbedByTemporaryHitPoints > 0 ? {
+    [temporaryKey]: isRecord(temporaryValue) ? { ...temporaryValue, current: result.temporaryHitPointsAfter } : result.temporaryHitPointsAfter,
+  } : {};
+  // Keep counters, condition timestamps and stability when only temporary HP changed.
+  if (result.totalDamage === result.absorbedByTemporaryHitPoints) {
+    return { result, damaged: { ...actor.data, ...temporaryChange } };
+  }
   const conditions = (Array.isArray(actor.data.conditions) ? actor.data.conditions : []).filter((condition) => {
     const id = typeof condition === "string" ? condition : isRecord(condition) && typeof condition.id === "string" ? condition.id : undefined;
     return id !== "unconscious" && id !== "stable" && id !== "dead";
   });
   for (const conditionId of result.lifecycle.conditionIds) conditions.push({ id: conditionId, appliedAt: options.now });
-  // A fully absorbed defense or a zero ruling leaves the current lifecycle alone.
-  // As with a single hit, temporary HP absorbs damage after defenses.
-  const damaged = result.totalDamage === 0 ? actor.data : {
-    ...actor.data,
+  const damaged = {
+    ...actor.data, ...temporaryChange,
     hp: { ...hp, current: result.hitPointsAfter },
-    ...(result.absorbedByTemporaryHitPoints > 0 ? {
-      [temporaryKey]: isRecord(temporaryValue) ? { ...temporaryValue, current: result.temporaryHitPointsAfter } : result.temporaryHitPointsAfter
-    } : {}),
     conditions,
     deathSaves: { successes: result.lifecycle.deathSaveSuccesses, failures: result.lifecycle.deathSaveFailures },
     lifeState: result.lifecycle.state,
@@ -1464,6 +1468,12 @@ export function applyDnd5eSrdDamageComponents(
 
 function previewTypedDamage(request: Dnd5eSrdTypedDamagePreviewRequest, envelope: Dnd5eSrdRulesPreviewEnvelope): Dnd5eSrdRulesPreviewEnvelope {
   if (envelope.blockers.length > 0) return finalize(envelope);
+  // A standalone damage request must have an eligible target, even when
+  // the amount still needs a roll. It has no prior hit to finish resolving.
+  if (dnd5eSrdActorIsDead(request.actor)) {
+    block(envelope, "", "rules.preview_rejected", "Exclude characters who are already dead or defeated before applying damage.");
+    return finalize(envelope);
+  }
   const rawCriticalHit = (request as unknown as Record<string, unknown>).criticalHit;
   if (rawCriticalHit !== undefined && typeof rawCriticalHit !== "boolean") {
     block(envelope, "/criticalHit", "schema.boolean", "Critical hit must be true or false.");

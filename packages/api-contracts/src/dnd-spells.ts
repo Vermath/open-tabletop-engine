@@ -1,6 +1,13 @@
 // Canonical public data contracts. See ../TYPE_CONTRACT_NOTICE.md.
 import type { Item } from "./domain-types.js";
 
+/** Compare stored SRD spell references without rewriting item IDs or grants. */
+export function canonicalDndSpellId(id: string): string;
+export function canonicalDndSpellId(id: unknown): unknown;
+export function canonicalDndSpellId(id: unknown): unknown {
+  return id === "enlarge-reduce" ? "enlargereduce" : id;
+}
+
 /** Some older catalog records identify the initial cast as an attack only
  * through attackType. Do not treat a later action (e.g. Produce Flame) as one. */
 export function dnd5eSpellUsesAttack(data: Item["data"]): boolean {

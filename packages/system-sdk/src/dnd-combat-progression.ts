@@ -1,3 +1,4 @@
+import { dnd5eSrdIsDeadOrDefeated } from "./dnd-combat-vitals.js";
 import type {
   Actor,
   Combat,
@@ -173,7 +174,7 @@ export function synchronizeDnd5eSrdActorCombatState(
     failures = 0;
     // Monsters die at 0 HP by default; the explicit per-instance knockout flag opts into unconsciousness.
     lifecycleConditions = dnd5eSrdMonsterZeroHpKnockout(actor.data) ? ["unconscious"] : ["dead"];
-  } else if (storedState === "dead" || failures >= 3 || combatant?.deathSaveOutcome === "dead") {
+  } else if (dnd5eSrdIsDeadOrDefeated(actor.data) || failures >= 3 || combatant?.deathSaveOutcome === "dead") {
     lifeState = "dead";
     failures = 3;
     lifecycleConditions = ["dead"];
@@ -322,7 +323,7 @@ export function dnd5eSrdDeathSaveEligibility(actor: Pick<Actor, "type" | "name">
   }
   const conditionIds = new Set((Array.isArray(actor.data.conditions) ? actor.data.conditions : []).map(normalizedConditionId).filter((id): id is string => Boolean(id)));
   const lifeState = typeof actor.data.lifeState === "string" ? actor.data.lifeState.trim().toLocaleLowerCase() : "";
-  if (lifeState === "dead" || conditionIds.has("dead")) {
+  if (dnd5eSrdIsDeadOrDefeated(actor.data) || conditionIds.has("dead")) {
     return notApplicable(`${actor.name} is dead; an authorized manual correction is required to change that state`);
   }
   const hp = recordValue(actor.data.hp);

@@ -80,7 +80,7 @@ describe("OpenTabletopClient campaign webhooks", () => {
       "POST /api/v1/campaigns/campaign%2Fone/webhooks",
       "PATCH /api/v1/campaigns/campaign%2Fone/webhooks/hook%3Fone",
       "POST /api/v1/campaigns/campaign%2Fone/webhooks/hook%3Fone/disable",
-      "DELETE /api/v1/campaigns/campaign%2Fone/webhooks/hook%3Fone",
+      "DELETE /api/v1/campaigns/campaign%2Fone/webhooks/hook%3Fone?expectedUpdatedAt=2026-07-13T12%3A03%3A00.000Z",
       "POST /api/v1/campaigns/campaign%2Fone/webhooks/hook%3Fone/rotate-secret",
       "GET /api/v1/campaigns/campaign%2Fone/webhooks/hook%3Fone/deliveries?limit=25",
       "POST /api/v1/campaigns/campaign%2Fone/webhooks/hook%3Fone/test",
@@ -105,9 +105,7 @@ describe("OpenTabletopClient campaign webhooks", () => {
         expectedCampaignUpdatedAt: "2026-07-13T12:00:00.000Z",
       }),
     );
-    expect(requests[4]?.body).toBe(
-      JSON.stringify({ expectedUpdatedAt: "2026-07-13T12:03:00.000Z" }),
-    );
+    expect(requests[4]?.body).toBeUndefined();
     expect(requests.every(({ headers }) => headers.get("authorization") === "Bearer session-token")).toBe(true);
   });
 });

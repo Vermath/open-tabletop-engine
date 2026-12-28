@@ -1,4 +1,5 @@
 import { createTimestamped, type Actor, type Combat, type Item } from "@open-tabletop/core";
+import { dnd5eSrdCompendiumEntry, grantDnd5eSrdContinuations } from "@open-tabletop/system-sdk";
 import { describe, expect, it } from "vitest";
 import { buildApp } from "./fixtures/legacy-build-app.js";
 import { MemoryStateStore } from "./store.js";
@@ -508,6 +509,77 @@ describe("reviewed class actions", () => {
       expect(unspent.json().message).toContain("spend one use");
       expect(actor.data.resources.secondWind.current).toBe(2);
       expect(actor.data).not.toHaveProperty("rulesEngine");
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("can prepare, commit and replay Sneak Attack when the weapon already defeated the target", async () => {
+    const store = new MemoryStateStore();
+    const { actor, combat } = fixtures(store);
+    const target: Actor = {
+      ...actor, id: "fallen-goblin", type: "monster", name: "Goblin",
+      data: { hp: { current: 0, max: 10 }, defeated: true, lifeState: "defeated", conditions: [{ id: "dead" }] },
+    };
+    store.state.actors.push(target);
+    const before = structuredClone(target);
+    const rollId = "feature-sneak-attack-damage";
+    const hit = grantDnd5eSrdContinuations({ ...actor.data, class: "Rogue", level: 3 }, actor.id, {
+      sourceRollId: "item-dagger-attack", sourceDamageType: "piercing", targetActorIds: [target.id],
+      allowances: [{ rollId, oncePerTurn: true, singleTargetIds: [target.id] }],
+    }, combat, actor.updatedAt);
+    Object.assign(actor.data, hit.data);
+    const app = await buildApp({ store });
+    const route = `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${actor.id}/roll`;
+    try {
+      const prepared = await prepare(app, route, "sneak", {
+        rollId, applyEffect: true, targetActorId: target.id, expectedUpdatedAt: actor.updatedAt,
+      });
+      expect(prepared.statusCode, prepared.body).toBe(200);
+      const committed = await commit(app, route, "sneak", prepared.json());
+      expect(committed.statusCode, committed.body).toBe(200);
+      expect(committed.json().resolution).toMatchObject({
+        action: { kind: "free", metadata: { damageType: "piercing" } }, effects: [],
+      });
+      const replay = await commit(app, route, "sneak", prepared.json());
+      expect(replay.headers["idempotency-replayed"]).toBe("true");
+      expect(replay.json().roll.id).toBe(committed.json().roll.id);
+      expect(store.state.actors.find(row => row.id === target.id)).toEqual(before);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("spends one Bonus Action for Shining Smite after an unarmed hit, including a replayed commit", async () => {
+    const store = new MemoryStateStore();
+    const { actor } = fixtures(store);
+    const target = { ...actor, id: "target-soldier", name: "Soldier", data: structuredClone(actor.data) };
+    store.state.actors.push(target);
+    Object.assign(actor.data, { class: "Paladin", spellSlots: { level2: { current: 2, max: 2, recovery: "long" } } });
+    const entry = dnd5eSrdCompendiumEntry("shining-smite")!;
+    const spell = createTimestamped("itm", {
+      campaignId: actor.campaignId, systemId: actor.systemId, actorId: actor.id, type: "spell", name: entry.name,
+      data: { ...entry.data, compendiumId: entry.id, prepared: true },
+    });
+    store.state.items.push(spell);
+    const app = await buildApp({ store });
+    const route = "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/" + actor.id + "/roll";
+    try {
+      const options = { rollId: "spell-" + spell.id + "-effect", consumeResources: true, spellSlotLevel: 2, targetActorId: target.id };
+      expect((await prepare(app, route, "shine-without-hit", options)).statusCode).toBe(409);
+      const unarmed = await prepare(app, route, "shine-unarmed", { rollId: "unarmed-strike", targetActorId: target.id });
+      expect(unarmed.statusCode, unarmed.body).toBe(200);
+      const hit = await commit(app, route, "shine-unarmed", unarmed.json());
+      const continuationId = hit.json().resolution.action.metadata.continuationId;
+      expect(continuationId).toBeTruthy();
+      const prepared = await prepare(app, route, "shine", { ...options, continuationId });
+      expect(prepared.statusCode, prepared.body).toBe(200);
+      expect(prepared.json().resolution.action.kind).toBe("bonusAction");
+      const committed = await commit(app, route, "shine", prepared.json());
+      expect(committed.statusCode, committed.body).toBe(200);
+      expect(committed.json().resolution.action.kind).toBe("bonusAction");
+      expect((await commit(app, route, "shine", prepared.json())).headers["idempotency-replayed"]).toBe("true");
+      expect(store.state.actors.find(row => row.id === actor.id)?.data.spellSlots).toMatchObject({ level2: { current: 1 } });
     } finally {
       await app.close();
     }

@@ -20,6 +20,7 @@ import { useStructurallyStable } from "./board-render-stability.js";
 import { ActorEntry, PrivateSheetNotice, type ActorEntryActions } from "./actor-entry.js";
 import { CharacterTools, type CharacterChangeActions } from "./character-tools.js";
 import { DetectionTools } from "./detection-tools.js";
+import { MonsterDefenseReview } from "./monster-defense-review.js";
 import { ActivePotions } from "./active-potions.js";
 import { DndHomebrewRules } from "./dnd-homebrew-rules.js";
 import { CharacterExportControl } from "./character-export-control.js";
@@ -38,7 +39,7 @@ import { TabButton, tokenLayer, tokenLayerLabel, tokenLayers } from "./scene-can
 import { actorActionDiceFormula, actorActionOptions, actorArmorClass, actorConcentrationLabel, actorRageStatus, itemDisplayLabel, type ActorActionOption, type ActorSheetQuickRoll, type RulesCompendiumEntry } from "./actor-sheet-data.js";
 import { actorActionSupportsEffect, actorCombatStateLabels, actorCoreStatistics, actorResourceControls, actorResourceLabels, actorResourceUpdate, actorSheetItems, isPointInsidePoints, passiveSkillIds, tokenPermissionPresetLabel, tokenPlayerOwnerIds, type ActorCoreStatistics } from "./actor-sheet-model.js";
 import { actorConditionLabels, formatActorConditions, parseActorConditions } from "./actor-conditions.js";
-import { formatNumber, stringValue, titleCaseLabel } from "./sheet-format.js";
+import { formatNumber, recordValue, stringValue, titleCaseLabel } from "./sheet-format.js";
 import { TokenSightEditor } from "./token-sight-editor.js";
 import type { TokenVisionPatch } from "./token-sight.js";
 import { RetryableActionNotice, useRetryableAction } from "./retryable-action.js";
@@ -323,7 +324,8 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
   const focusAction = useFocusAfterRender();
   const [preparationTrigger, setPreparationTrigger] = useState<HTMLButtonElement>();
   const [actionSaveOutcomes, setActionSaveOutcomes] = useState<Record<string, RulesSaveOutcome>>({});
-  const [actionEffectChoice, setActionEffectChoice] = useState("");
+  const [ordinaryEffectChoice, setActionEffectChoice] = useState("");
+  const [confirmedCharge, setConfirmedCharge] = useState("");
   const [preferredActionContinuationId, setPreferredActionContinuationId] = useState("");
   const [weaponMasteryDraft, setWeaponMasteryDraft] = useState(emptyWeaponMasteryDraft);
   const [actionPreviewState, dispatchActionPreview] = useReducer(
@@ -372,6 +374,13 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
   const costScope = (rollId?: string, continuationId?: string) => JSON.stringify([props.currentUserId, actionDraftScopeKey, rollId, continuationId]);
   const resourceScope = costScope(selectedPreviewAction?.rollId, selectedActionContinuationId);
   const selectedQuickRoll = actorQuickRolls?.find((roll) => roll.id === selectedPreviewAction?.rollId);
+  const canCharge = selectedQuickRoll?.id === "monster-ram-damage" && !!recordValue(selectedQuickRoll.metadata?.onHit).charge;
+  const chargeScope = canCharge && props.canUseAction && !actionContinuationSelectionRequired &&
+    selectedPreviewTarget && selectedPreviewTarget.id !== props.actor?.id && !secondaryPreviewTargetId
+    ? JSON.stringify([resourceScope, props.actor?.updatedAt, selectedPreviewTarget.id, selectedPreviewTarget.updatedAt,
+        props.combat?.id, props.combat?.updatedAt, props.combat?.round, props.combat?.turnIndex]) : "";
+  useEffect(() => { setConfirmedCharge(""); }, [chargeScope]);
+  const actionEffectChoice = canCharge ? (chargeScope && confirmedCharge === chargeScope ? "charge" : "") : ordinaryEffectChoice;
   const strike = showActionControls && props.canUseAction && !secondaryPreviewTargetId ?
     weaponStrikeOption(props.actor, selectedPreviewTarget, props.combat, selectedQuickRoll, previewActorItems, actorQuickRolls) : undefined;
   const strikeKey = strike && JSON.stringify([actionDraftScopeKey, strike.scope]);
@@ -1043,6 +1052,7 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
     if (previewContinuation.continuationId) setPreferredActionContinuationId(previewContinuation.continuationId);
     props.useActorAction(previewAction.rollId, oneStep ? { ...previewActionCommitOptions, oneStep } : previewActionCommitOptions);
     savage.clear();
+    setConfirmedCharge("");
   };
   const commitCurrentActionPreview = () => submitActionPreview(false);
   // A one-step request still opens review if the action needs a ruling.
@@ -1119,6 +1129,13 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
         onSelect={selectActionContinuation}
       />
       {actionContinuationSelectionRequired && <p className="admin-status">{t("Choose the exact committed attack before previewing this follow-up.")}</p>}
+      {chargeScope && <label className="inline-check">
+        <input type="checkbox" checked={actionEffectChoice === "charge"} onChange={(event) => {
+          invalidateActionPreview();
+          setConfirmedCharge(event.target.checked ? chargeScope : "");
+        }} />
+        {t("Charge (+2d4 and Prone) · The goat moved at least 20 feet straight toward this Large or smaller target immediately before the hit.")}
+      </label>}
       {savage.control}
       {recharge.control}
       {props.canUseAction && previewAction && <HitFeatures actor={props.actor} combat={props.combat}
@@ -1430,6 +1447,12 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
                 </section>
               </details>
             )}
+            {canManageActorRules && props.canUpdateActor && props.onActorUpdated && !props.onDemoCheck &&
+              props.actor.systemId === "dnd-5e-srd" && props.actor.type === "monster" &&
+              currentSheet?.kind === undefined && currentSheet?.data?.monsterDefenseUpdate != null && (
+                <MonsterDefenseReview key={JSON.stringify([actorSheetScope, viewer?.updatedAt, props.actor.updatedAt])}
+                  actor={props.actor} userId={props.currentUserId} update={currentSheet.data.monsterDefenseUpdate} onUpdated={props.onActorUpdated} />
+              )}
             <ActorConditionPicker entries={props.compendiumEntries} active={activeConditionIds}
               canUpdate={props.canUpdateActor} toggle={toggleCondition} />
             <details className="actor-maintenance-disclosure actor-condition-editor">

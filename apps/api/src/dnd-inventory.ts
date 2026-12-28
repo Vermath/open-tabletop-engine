@@ -21,6 +21,7 @@ import {
   DND5E_PARTY_STASH_ITEM_TYPE,
   dnd5eAmmunitionBundle,
   dnd5eAssertMerchantData,
+  dnd5eMerchantCatalogPrices,
   dnd5eGearStack,
   dnd5eSrdAttunementPrerequisite,
   dnd5eSrdAttunementState,
@@ -319,7 +320,7 @@ function normalizeDndMerchantCatalog(
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : "Invalid merchant catalog" };
   }
-  return { ok: true, value: catalog };
+  return { ok: true, value: catalog.map(dnd5eMerchantCatalogPrices) };
 }
 
 export function normalizeDndMerchantMutation(
@@ -377,13 +378,14 @@ export function dndMerchantCatalogItemData(
   merchant: Item,
   entry: Dnd5eMerchantCatalogEntry,
   quantity: number,
+  totalCopper: number,
 ): Record<string, unknown> {
   const stack = dnd5eGearStack(entry.data, quantity, entry.data.sellByBundle === true ? "bundles" : "items");
   return {
     ...stack,
     merchantId: merchant.id,
     merchantCatalogEntryId: entry.id,
-    purchasedForGp: (Math.round(entry.unitPriceGp * 100) * quantity) / 100,
+    purchasedForGp: totalCopper / 100,
     [DND5E_INVENTORY_METADATA_KEY]: {
       version: 1,
       quantity: stack.quantity,

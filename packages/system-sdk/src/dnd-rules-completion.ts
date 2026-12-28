@@ -1,4 +1,5 @@
 import type { Actor } from "@open-tabletop/api-contracts";
+import { applyDnd5eSrdCombatVitals, dnd5eSrdIsDeadOrDefeated } from "./dnd-combat-vitals.js";
 import { dnd5eSrdFormulaD20Mode } from "./dnd-roll-mode.js";
 
 export type Dnd5eSrdFeatGrant = "general" | "epic-boon";
@@ -143,6 +144,9 @@ export function resolveDnd5eSrdDamageComponents(input: {
   deathSaves?: { successes?: number; failures?: number };
   criticalHit?: boolean;
 }): Dnd5eSrdDamageResolution {
+  if (dnd5eSrdIsDeadOrDefeated(input.actor.data ?? {}) || boundedDeathSaves(input.deathSaves?.failures) >= 3) {
+    throw new Error("Exclude characters who are already dead or defeated before applying damage.");
+  }
   const resistance = normalizedSet(input.defenses?.resistance);
   const immunity = normalizedSet(input.defenses?.immunity);
   const vulnerability = normalizedSet(input.defenses?.vulnerability);
@@ -187,7 +191,13 @@ export function resolveDnd5eSrdDamageComponents(input: {
       : { state: "defeated", conditionIds: ["dead"], deathSaveSuccesses: 0, deathSaveFailures: 0, massiveDamage: false };
   } else if (massiveDamage) {
     lifecycle = { state: "dead", conditionIds: ["dead"], deathSaveSuccesses: 0, deathSaveFailures: 3, massiveDamage: true };
-  } else if (hitPointsBefore === 0 && hpDamage > 0) {
+  } else if (hitPointsBefore === 0 && hpDamage === 0) {
+    const stable = input.actor.data?.lifeState === "stable" || priorSuccesses >= 3;
+    lifecycle = {
+      state: stable ? "stable" : "unconscious", conditionIds: stable ? ["unconscious", "stable"] : ["unconscious"],
+      deathSaveSuccesses: priorSuccesses, deathSaveFailures: priorFailures, massiveDamage: false,
+    };
+  } else if (hitPointsBefore === 0) {
     const failures = Math.min(3, priorFailures + (input.criticalHit ? 2 : 1));
     lifecycle = failures >= 3
       ? { state: "dead", conditionIds: ["dead"], deathSaveSuccesses: priorSuccesses, deathSaveFailures: 3, massiveDamage: false }
@@ -198,27 +208,27 @@ export function resolveDnd5eSrdDamageComponents(input: {
   return { components, totalDamage, temporaryHitPointsBefore, temporaryHitPointsAfter, absorbedByTemporaryHitPoints, hitPointsBefore, hitPointsAfter, lifecycle };
 }
 
+function requireLivingActorAtZero(actor: Actor) {
+  if (dnd5eSrdIsDeadOrDefeated(actor.data)) throw new Error("A dead or defeated creature requires an explicit revival effect");
+  const hp = actor.data.hp as { current?: unknown; max?: unknown } | undefined;
+  if (hp?.current !== 0 || typeof hp.max !== "number" || !Number.isFinite(hp.max) || hp.max <= 0) {
+    throw new Error("Only a creature at 0 Hit Points with a positive maximum is eligible");
+  }
+}
+
 export function stabilizeDnd5eSrdActor(actor: Actor): Record<string, unknown> {
-  const hp = actor.data.hp && typeof actor.data.hp === "object" && !Array.isArray(actor.data.hp) ? actor.data.hp as Record<string, unknown> : {};
-  const current = typeof hp.current === "number" ? hp.current : 0;
-  if (current > 0) throw new Error("Only a creature at 0 Hit Points can be stabilized");
-  const conditions = (Array.isArray(actor.data.conditions) ? actor.data.conditions : [])
-    .filter((condition) => (typeof condition === "string" ? condition : (condition as { id?: unknown }).id) !== "dead");
-  if (!conditions.some((condition) => (typeof condition === "string" ? condition : (condition as { id?: unknown }).id) === "unconscious")) conditions.push({ id: "unconscious" });
-  return { ...actor.data, conditions, deathSaves: { successes: 0, failures: 0 }, lifeState: "stable" };
+  requireLivingActorAtZero(actor);
+  const conditions = Array.isArray(actor.data.conditions) ? [...actor.data.conditions] : [];
+  for (const id of ["unconscious", "stable"]) {
+    if (!conditions.some(condition => (typeof condition === "string" ? condition : condition?.id) === id)) conditions.push({ id });
+  }
+  return { ...actor.data, conditions, deathSaves: { successes: 0, failures: 0 }, lifeState: "stable", defeated: false };
 }
 
 export function healDnd5eSrdActorFromZero(actor: Actor, amount: number): Record<string, unknown> {
   if (!Number.isInteger(amount) || amount <= 0) throw new Error("Healing must be a positive whole number");
-  const hp = actor.data.hp && typeof actor.data.hp === "object" && !Array.isArray(actor.data.hp) ? actor.data.hp as Record<string, unknown> : {};
-  const current = typeof hp.current === "number" ? hp.current : 0;
-  const max = typeof hp.max === "number" ? hp.max : 0;
-  const next = Math.min(max, current + amount);
-  const conditions = (Array.isArray(actor.data.conditions) ? actor.data.conditions : []).filter((condition) => {
-    const id = typeof condition === "string" ? condition : (condition as { id?: unknown }).id;
-    return id !== "unconscious" && id !== "stable";
-  });
-  return { ...actor.data, hp: { ...hp, current: next }, conditions, deathSaves: { successes: 0, failures: 0 }, lifeState: next > 0 ? "conscious" : actor.data.lifeState };
+  requireLivingActorAtZero(actor);
+  return applyDnd5eSrdCombatVitals(actor, { kind: "healing", amount }).data;
 }
 
 export interface Dnd5eSrdOpportunityAttackInput {
@@ -259,10 +269,8 @@ export function dnd5eSrdMovementCost(segments: readonly Dnd5eSrdMovementSegment[
   for (const segment of segments) {
     if (!Number.isFinite(segment.distanceFt) || segment.distanceFt < 0) throw new Error("Movement distance must be non-negative");
     distanceFt += segment.distanceFt;
-    const difficultMultiplier = segment.difficultTerrain ? 2 : 1;
-    const modeMultiplier = (segment.crawl || ((segment.climb || segment.swim) && !segment.hasMatchingSpeed)) ? 2 : 1;
-    // Multiple extra-cost rules are not cumulative; each foot costs at most one extra foot.
-    movementCostFt += segment.distanceFt * Math.max(difficultMultiplier, modeMultiplier);
+    const extraMovement = segment.crawl || ((segment.climb || segment.swim) && !segment.hasMatchingSpeed);
+    movementCostFt += segment.distanceFt * (1 + (segment.difficultTerrain ? 1 : 0) + (extraMovement ? 1 : 0));
   }
   return { distanceFt, movementCostFt };
 }

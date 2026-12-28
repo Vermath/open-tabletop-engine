@@ -72,10 +72,6 @@ export function resolveDamageBatch(batch: Batch): { actors: Actor[]; combat?: Co
         typeof hp.max !== "number" || !Number.isSafeInteger(hp.max) || hp.max <= 0 || hp.current > hp.max) {
       throw new Error("Check the target's current and maximum hit points before applying damage.");
     }
-    if (actor.data.lifeState === "dead" || actor.data.lifeState === "defeated" ||
-        (Array.isArray(actor.data.conditions) && actor.data.conditions.some(row => row === "dead" || (isRecord(row) && row.id === "dead")))) {
-      throw new Error("Exclude characters who are already dead or defeated before applying damage.");
-    }
     const items = inventory.get(actor.id) ?? [];
     const { damaged, result } = applyDnd5eSrdDamageComponents(actor, items, hit.components, { criticalHit: hit.criticalHit, now });
     const { lifecycle, ...impact } = result;

@@ -1767,7 +1767,17 @@ describe("api", () => {
       expect(jsonResponseSchema(spec.paths["/api/v1/campaigns/{campaignId}/systems/{systemId}/actors/{actorId}/roll"]?.post)).toMatchObject({ $ref: "#/components/schemas/SystemActorRollResponse" });
       expect(jsonRequestSchema(spec.paths["/api/v1/campaigns/{campaignId}/content-imports/preview"]?.post)).toMatchObject({ $ref: "#/components/schemas/ContentImportPreviewRequest" });
       expect(jsonResponseSchema(spec.paths["/api/v1/campaigns/{campaignId}/content-imports/preview"]?.post)).toMatchObject({ $ref: "#/components/schemas/ContentImportBatch" });
-      expect(jsonResponseSchema(spec.paths["/api/v1/campaigns/{campaignId}/export"]?.get)).toMatchObject({ $ref: "#/components/schemas/CampaignArchive" });
+      const exportRequest = spec.paths["/api/v1/campaigns/{campaignId}/export"]?.get;
+      expect(jsonResponseSchema(exportRequest)).toMatchObject({
+        anyOf: [
+          { $ref: "#/components/schemas/CampaignArchive" },
+          { type: "object", additionalProperties: false, required: ["format", "sizeBytes", "expiresAt", "downloadPath"] },
+        ],
+      });
+      expect(exportRequest?.parameters).toContainEqual(expect.objectContaining({ name: "jobId", in: "query", required: false }));
+      expect(exportRequest?.parameters).toContainEqual(expect.objectContaining({
+        name: "x-otte-export-delivery", in: "header", required: false, schema: { type: "string", enum: ["artifact"] },
+      }));
       expect(spec.paths["/api/v1/campaigns/{campaignId}/export"]?.get?.parameters?.some((parameter) => parameter.name === "redaction" && parameter.in === "query")).toBe(true);
       expect(spec.paths["/api/v1/campaigns/{campaignId}/export"]?.get?.parameters?.some((parameter) => parameter.name === "scopeId" && parameter.in === "query")).toBe(true);
       expect(spec.paths["/api/v1/campaigns/{campaignId}/export"]?.get?.parameters?.some((parameter) => parameter.name === "collections" && parameter.in === "query")).toBe(true);
@@ -2007,7 +2017,10 @@ describe("api", () => {
         }
       });
       expect(operations.json().actionReasons).toEqual(expect.arrayContaining(["failed_jobs", "expired_job_leases", "stale_job_heartbeats", "retry_exhausted_jobs", "stale_queued_jobs"]));
-      expect(operations.json().remediationQueue.map((item: { code: string }) => item.code)).toEqual(expect.arrayContaining(["retry_or_inspect_failed_jobs", "reclaim_expired_job_leases", "investigate_stale_job_workers", "resolve_retry_exhausted_jobs", "increase_job_worker_capacity"]));
+      const jobActions = operations.json().remediationQueue.map((item: { code: string }) => item.code);
+      expect(jobActions).toEqual(expect.arrayContaining(["retry_or_inspect_failed_jobs", "investigate_stale_job_workers", "resolve_retry_exhausted_jobs", "increase_job_worker_capacity"]));
+      expect(jobActions).toHaveLength(4);
+      expect(jobActions).not.toContain("reclaim_expired_job_leases");
       expect(JSON.stringify(operations.json())).not.toContain("raw session notes must not appear");
       expect(JSON.stringify(operations.json())).not.toContain("raw transcript must not appear");
       expect(JSON.stringify(operations.json())).not.toContain("raw log detail must not appear");
@@ -2055,7 +2068,7 @@ describe("api", () => {
         deliveryId: "admin-job-alert-dry-run",
         configured: false,
         actionRequired: true,
-        remediationCount: 5,
+        remediationCount: jobActions.length,
         reason: "operator smoke"
       });
 
@@ -14439,14 +14452,14 @@ describe("api", () => {
         wallCount: 5,
         lightCount: 3,
         terrainWallCount: 2,
-        maxPolygonVertexCount: 138,
+        maxPolygonVertexCount: 140,
         issueCount: 15
       })
     );
     expect(diagnostics.json().complexity).toEqual(
       expect.objectContaining({
-        polygonVertexCount: expect.any(Number),
-        maxPolygonVertexCount: 138,
+        polygonVertexCount: 734,
+        maxPolygonVertexCount: 140,
         sourceCounts: expect.objectContaining({ fog: expect.any(Number), light: expect.any(Number), token: expect.any(Number) })
       })
     );
@@ -14470,7 +14483,7 @@ describe("api", () => {
         expect.objectContaining({ code: "fog_point_out_of_bounds", targetId: "fog_bad_polygon" }),
         expect.objectContaining({ code: "invalid_fog_radius", targetId: "fog_bad_radius_origin" }),
         expect.objectContaining({ code: "fog_origin_out_of_bounds", targetId: "fog_bad_radius_origin" }),
-        expect.objectContaining({ code: "large_vision_polygon", targetType: "scene", targetId: "rendering", maxPolygonVertexCount: 138 }),
+        expect.objectContaining({ code: "large_vision_polygon", targetType: "scene", targetId: "rendering", maxPolygonVertexCount: 140 }),
         expect.objectContaining({ code: "high_vision_vertex_count", targetType: "scene", targetId: "rendering", polygonVertexCount: expect.any(Number) }),
         expect.objectContaining({ code: "zero_length_wall", targetId: "wall_zero_length" }),
         expect.objectContaining({ code: "wall_out_of_bounds", targetId: "wall_outside_bounds" }),
@@ -14700,10 +14713,10 @@ describe("api", () => {
           budget: expect.objectContaining({
             maxPolygonVertexBudget: 96,
             totalPolygonVertexBudget: 512,
-            maxPolygonVertexCount: 137,
-            maxPolygonUsageRatio: 1.427,
-            polygonVertexCount: 998,
-            totalPolygonUsageRatio: 1.949,
+            maxPolygonVertexCount: 140,
+            maxPolygonUsageRatio: 1.458,
+            polygonVertexCount: 1005,
+            totalPolygonUsageRatio: 1.963,
             totalPolygonExceeded: true,
             scenesExceedingMaxPolygonBudget: 1,
             scenesExceedingTotalPolygonBudget: 1
@@ -14849,8 +14862,8 @@ describe("api", () => {
             campaignCount: 1,
             sceneActionRequiredCount: 2,
             issueCount: 20,
-            maxPolygonVertexCount: 137,
-            polygonVertexCount: 998,
+            maxPolygonVertexCount: 140,
+            polygonVertexCount: 1005,
             lightCount: 4,
             terrainWallCount: 2,
             degenerateWallCount: 2,
@@ -14954,7 +14967,7 @@ describe("api", () => {
               actionRequired: true,
               actionReasons: ["rendering_errors", "large_vision_polygon", "high_vision_vertex_count"],
               budget: expect.objectContaining({ maxPolygonVertexBudget: 96, totalPolygonVertexBudget: 512, maxPolygonExceeded: true, totalPolygonExceeded: true }),
-              counts: expect.objectContaining({ issueCount: 19, fogRegionCount: 4, wallCount: 6, lightCount: 4, maxPolygonVertexCount: 137, terrainWallCount: 2, degenerateWallCount: 1 }),
+              counts: expect.objectContaining({ issueCount: 19, fogRegionCount: 4, wallCount: 6, lightCount: 4, maxPolygonVertexCount: 140, terrainWallCount: 2, degenerateWallCount: 1 }),
               topIssues: expect.arrayContaining([
                 expect.objectContaining({ code: "fog_polygon_too_small", targetType: "fog", targetId: "fog_admin_bad_polygon" }),
                 expect.objectContaining({ code: "zero_length_wall", targetType: "wall", targetId: "wall_admin_zero_length" })
@@ -15003,7 +15016,7 @@ describe("api", () => {
               code: "large_vision_polygon",
               severity: "warning",
               message: expect.stringContaining("recommended vertex budget"),
-              details: expect.objectContaining({ maxPolygonVertexCount: 137, maxPolygonVertexBudget: 96 })
+              details: expect.objectContaining({ maxPolygonVertexCount: 140, maxPolygonVertexBudget: 96 })
             })
           })
         ])

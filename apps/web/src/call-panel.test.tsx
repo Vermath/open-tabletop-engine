@@ -12,9 +12,8 @@ import {
   hasCallConsent,
   nextCallStage,
   rememberCallConsent,
-  validatedCampaignCall,
-  type CampaignCall
 } from "./call-panel.js";
+import { validatedCampaignCall, type CampaignCall } from "./campaign-call-control.js";
 import { readUiSource } from "./source-text.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -136,7 +135,7 @@ describe("call controls", () => {
 });
 
 describe("how the call is wired", () => {
-  const panel = source("call-panel.tsx");
+  const panel = source("call-panel.tsx") + source("campaign-call-control.tsx");
 
   it("creates the frame only in the joined stage", () => {
     expect(panel).toContain("{props.closing ? null : joined ? <CallFrame call={props.call} /> : <CallConsentNotice");

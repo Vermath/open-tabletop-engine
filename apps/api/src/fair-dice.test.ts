@@ -98,3 +98,11 @@ describe("shared replay-verifiable dice", () => {
     expect(first.rolled).not.toEqual(second.rolled);
   });
 });
+
+
+it("can still verify a historical roll made before numeric spacing checks", () => {
+  const old = { ...rollRecord("1d62"), formula: "1d6 2" };
+  expect(() => rollFormulaWithFairness(old.formula)).toThrow();
+  expect(verifyDiceRollRecord(old).verified).toBe(true);
+  expect(verifyDiceRollRecord({ ...old, total: old.total + 1 }).verified).toBe(false);
+});

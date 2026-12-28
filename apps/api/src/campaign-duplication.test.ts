@@ -2,8 +2,10 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createTimestamped, type MapAsset } from "@open-tabletop/core";
+import { createTimestamped, emptyState, makeArchive, type JournalEntry, type MapAsset } from "@open-tabletop/core";
 import { afterEach, describe, expect, it } from "vitest";
+import { archiveWithRegeneratedIds, mergeArchive } from "./archive-operations.js";
+import { validateCampaignArchiveShape } from "./archive-validation.js";
 import { LocalAssetStorage } from "./asset-storage.js";
 import { buildApp } from "./fixtures/legacy-build-app.js";
 import { SqliteStateStore } from "./sqlite-store.js";
@@ -13,6 +15,45 @@ describe("campaign duplication durability", () => {
 
   afterEach(() => {
     for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
+  });
+
+  it.each([false, true])("keeps journal prose and local IDs through copy and reimport (independent %s)", (independent) => {
+    const source = emptyState();
+    const userId = "owner";
+    const campaignId = "campaign";
+    const worldId = "world";
+    const base = { campaignId, worldId };
+    source.campaigns.push({ ...createTimestamped("camp", { ownerUserId: userId, name: "Library", description: "",
+      visibility: "private" as const, defaultSystemId: "generic" }), id: campaignId });
+    source.worlds.push({ ...createTimestamped("world", { campaignId, name: "Woods", description: "" }), id: worldId });
+    source.actors.push({ ...createTimestamped("act", { ...base, name: "Bear", type: "character" as const, systemId: "generic",
+      data: {}, permissions: {} }), id: "actor" });
+    const prose = { title: campaignId, body: worldId, tags: ["actor", "folder"], canonReviewNote: "actor" };
+    const content = {
+      kind: "entry" as const, parentId: "folder", visibility: "specific_characters" as const,
+      visibleToUserIds: [], visibleToActorIds: ["actor"], canonStatus: "draft" as const,
+      links: [{ id: campaignId, targetType: "actor" as const, targetId: "actor", label: "actor" }]
+    };
+    const journal: JournalEntry = createTimestamped("jnl", {
+      ...base, ...prose, ...content, createdBy: userId, updatedBy: userId, revision: 2,
+      revisions: [{ ...content, id: "actor", title: "world", body: "actor", tags: ["campaign"],
+        revision: 1, changedBy: userId, createdAt: "2026-01-01T00:00:00.000Z" }]
+    });
+    source.journals.push({ ...journal, id: "folder", kind: "folder", parentId: undefined, links: [], revisions: [] }, journal);
+    const archive = makeArchive(source, campaignId);
+    const copy = archiveWithRegeneratedIds(archive, { userId, organizationId: "org", independent });
+    expect(validateCampaignArchiveShape(copy, { maxAssetBytes: 1_000_000 })).toMatchObject({ ok: true });
+    const restored = emptyState();
+    mergeArchive(restored, copy);
+    const actorId = restored.actors[0]!.id;
+    const [folder, entry] = restored.journals;
+    expect(actorId).not.toBe("actor");
+    expect(folder!.id).not.toBe("folder");
+    const references = { parentId: folder!.id, visibleToActorIds: [actorId],
+      links: [{ id: campaignId, targetType: "actor", targetId: actorId, label: "actor" }] };
+    expect(entry).toMatchObject({ ...prose, ...references, campaignId: restored.campaigns[0]!.id, worldId: restored.worlds[0]!.id });
+    expect(entry!.revisions).toMatchObject([{ ...references, id: "actor", title: "world", body: "actor", tags: ["campaign"] }]);
+    expect(archive.data.journals[1]).toMatchObject({ ...prose, ...content });
   });
 
   it("reopens an atomic copy with embedded assets and isolated owner permissions", async () => {

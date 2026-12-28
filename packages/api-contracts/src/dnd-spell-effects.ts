@@ -1,3 +1,4 @@
+import { canonicalDndSpellId } from "./dnd-spells.js";
 import { dnd5eAbilities, type Dnd5eAbility } from "./domain-types.js";
 import { homebrewRows } from "./dnd-homebrew-rows.js";
 import { readDndBoost, readDndPassive } from "./dnd-boosts.js";
@@ -98,11 +99,11 @@ const own = <T>(record: Record<string, T>, key: unknown): T | undefined =>
   typeof key === "string" && Object.hasOwn(record, key) ? record[key] : undefined;
 
 export function dndSpellBoostChoices(spellId: unknown): string[] {
-  return Object.keys(own(choices, spellId) ?? {});
+  return Object.keys(own(choices, canonicalDndSpellId(spellId)) ?? {});
 }
 
 export function dndSpellBoost(spellId: unknown, choice?: unknown): DndSpellBoost | undefined {
-  const options = own(choices, spellId);
+  const options = own(choices, canonicalDndSpellId(spellId));
   return options ? own(options, choice) : own(boosts, spellId);
 }
 

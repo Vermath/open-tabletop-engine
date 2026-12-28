@@ -99,3 +99,31 @@ it("rolls only an explicit message, saves and verifies one linked pair, and enfo
     await app.close();
   }
 });
+
+
+it("leaves chat and roll history untouched when ordinary or inline dice are unsafe or ambiguous", async () => {
+  const store = new MemoryStateStore();
+  const app = await buildApp({ store });
+  const counts = () => [store.state.rolls.length, store.state.chat.length];
+  const initial = counts();
+  const post = (target: string, data: Record<string, unknown>) => app.inject({
+    method: "POST", url: target, headers: { "x-user-id": gm, "idempotency-key": randomUUID() },
+    payload: { campaignId, ...data },
+  });
+  try {
+    for (const formula of [
+      "9007199254740991+2-9007199254740991+1d6", "-9007199254740991-2+9007199254740991+1d6",
+      "1d6+1e308+1e308", "1d6 2", "1d6 + 2 3", "1d9007199254740992",
+    ]) {
+      expect((await post("/api/v1/dice/roll", { formula })).statusCode, formula).toBe(400);
+      expect((await post(url, { inlineRoll: true, body: `Check [[${formula}]]` })).statusCode, formula).toBe(400);
+      expect(counts()).toEqual(initial);
+    }
+    const ok = await post("/api/v1/dice/roll", { formula: "  /roll 1 d 6 + 2" });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json().total).toBe(ok.json().terms[0].results[0] + 2);
+    expect(counts()).toEqual(initial.map(n => n + 1));
+  } finally {
+    await app.close();
+  }
+});

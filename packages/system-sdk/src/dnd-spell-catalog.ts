@@ -1471,7 +1471,7 @@ export function dnd5eSrdSpellEntries(): Array<Omit<GenericFantasyCompendiumEntry
       type: "spell",
       name: "Shining Smite",
       summary: "Level 2 transmutation smite that adds radiant damage and makes the target glow, granting advantage to attacks.",
-      data: { level: 2, school: "transmutation", action: "bonus reaction after hit", range: "self", classes: ["paladin"], concentration: true, duration: "up to 1 minute", trigger: "after hitting with a melee weapon or Unarmed Strike", extraDamageFormula: "2d6", upcastFormula: "1d6", damageType: "radiant", targetBrightLightFt: 5, attacksAgainstTarget: "advantage", blocksInvisibleBenefit: true, source: DND_5E_SRD_VERSION }
+      data: { level: 2, school: "transmutation", action: "bonus", range: "self", classes: ["paladin"], concentration: true, duration: "up to 1 minute", trigger: "after hitting with a melee weapon or Unarmed Strike", extraDamageFormula: "2d6", upcastFormula: "1d6", damageType: "radiant", targetBrightLightFt: 5, attacksAgainstTarget: "advantage", blocksInvisibleBenefit: true, source: DND_5E_SRD_VERSION }
     },
     {
       id: "shocking-grasp",
@@ -1869,8 +1869,8 @@ export function dnd5eSrdSpellEntries(): Array<Omit<GenericFantasyCompendiumEntry
       id: "dancing-lights",
       type: "spell",
       name: "Dancing Lights",
-      summary: "Evocation cantrip that creates up to four magical lights while concentration lasts.",
-      data: { level: 0, school: "evocation", action: "action", range: "120 ft", classes: ["bard", "sorcerer", "wizard"], concentration: true, duration: "up to 1 minute", effects: ["create up to four torch-sized lights", "combine into one glowing Medium or smaller form", "move the lights up to 60 feet as a Bonus Action"], source: DND_5E_SRD_VERSION }
+      summary: "Illusion cantrip that creates up to four magical lights while concentration lasts.",
+      data: { level: 0, school: "illusion", action: "action", range: "120 ft", classes: ["bard", "sorcerer", "wizard"], concentration: true, duration: "up to 1 minute", effects: ["create up to four torch-sized lights", "combine into one glowing Medium or smaller form", "move the lights up to 60 feet as a Bonus Action"], source: DND_5E_SRD_VERSION }
     },
     {
       id: "detect-magic",
@@ -2058,8 +2058,8 @@ export function dnd5eSrdSpellEntries(): Array<Omit<GenericFantasyCompendiumEntry
       id: "ray-of-enfeeblement",
       type: "spell",
       name: "Ray of Enfeeblement",
-      summary: "Level 2 necromancy spell that weakens a creature after a Constitution save.",
-      data: { level: 2, school: "necromancy", action: "action", range: "60 ft", classes: ["sorcerer", "warlock", "wizard"], concentration: true, duration: "up to 1 minute", save: { ability: "constitution" }, effects: ["disadvantage on Strength-based D20 Tests on a failed save", "subtracts 1d8 from damage rolls on a failed save", "disadvantage on next attack roll until start of your next turn on a successful save"], endsWhen: ["successful Constitution save at end of turn"], source: DND_5E_SRD_VERSION }
+      summary: "Level 2 Warlock and Wizard necromancy spell that weakens a creature after a Constitution save.",
+      data: { level: 2, school: "necromancy", action: "action", range: "60 ft", classes: ["warlock", "wizard"], concentration: true, duration: "up to 1 minute", save: { ability: "constitution" }, effects: ["disadvantage on Strength-based D20 Tests on a failed save", "subtracts 1d8 from damage rolls on a failed save", "disadvantage on next attack roll until start of your next turn on a successful save"], endsWhen: ["successful Constitution save at end of turn"], source: DND_5E_SRD_VERSION }
     },
     {
       id: "scorching-ray",
@@ -2186,13 +2186,6 @@ export function dnd5eSrdSpellEntries(): Array<Omit<GenericFantasyCompendiumEntry
       name: "Enhance Ability",
       summary: "Level 2 transmutation spell that grants advantage on checks with a chosen ability and targets more creatures when upcast.",
       data: { level: 2, school: "transmutation", action: "action", range: "touch", classes: ["bard", "cleric", "druid", "ranger", "sorcerer", "wizard"], concentration: true, duration: "up to 1 hour", advantageAbilityChecks: ["strength", "dexterity", "intelligence", "wisdom", "charisma"], upcastTargets: { base: 1, perSlotAbove: 1 }, source: DND_5E_SRD_VERSION }
-    },
-    {
-      id: "enlarge-reduce",
-      type: "spell",
-      name: "Enlarge/Reduce",
-      summary: "Level 2 transmutation spell that changes a creature or object's size and alters Strength tests and weapon damage.",
-      data: { level: 2, school: "transmutation", action: "action", range: "30 ft", classes: ["bard", "druid", "sorcerer", "wizard"], concentration: true, duration: "up to 1 minute", save: { ability: "constitution" }, sizeChange: "increase or decrease one size category", advantageAbilityChecks: ["strength"], advantageSavingThrows: ["strength"], disadvantageAbilityChecks: ["strength"], disadvantageSavingThrows: ["strength"], damageBonusFormula: "1d4", damagePenaltyFormula: "1d4", effects: ["Enlarge gives advantage on Strength checks and saves", "Reduce gives disadvantage on Strength checks and saves", "weapon and unarmed strike damage changes by 1d4, minimum 1"], source: DND_5E_SRD_VERSION }
     },
     {
       id: "enlargereduce",

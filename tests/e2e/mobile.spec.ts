@@ -309,58 +309,90 @@ test.describe("short phone viewport", () => {
     viewport: { width: 320, height: 568 }
   });
 
-  test("opens reachable campaign choices and switches campaigns on a short phone", async ({ page }) => {
-    await page.goto("/");
-    await page.getByRole("button", { name: "Explore demo", exact: true }).click();
-    const currentCampaign = page.getByLabel("Current campaign", { exact: true });
-    await expectEmberTable(page);
-    const campaignName = `Phone switch ${randomUUID().slice(0, 8)}`;
-    const headers = { "x-user-id": "usr_demo_gm" };
-    const create = await page.request.post(`${apiBaseUrl}/api/v1/campaigns`, {
-      headers: { ...headers, "idempotency-key": `e2e-mobile-campaign-create:${randomUUID()}` },
-      data: { name: campaignName },
-    });
-    expect(create.ok(), await create.text()).toBe(true);
-    const campaign = await create.json() as { id: string };
+  test.describe("campaign choices", () => {
+    test.use({ serviceWorkers: "block" });
+    for (const [count, wrapped] of [[2, false], [10, false], [10, true]] as const) {
+      test(`opens reachable campaign choices and switches campaigns on a short phone (${count} rows${wrapped ? ", larger type" : ""})`, async ({ page }) => {
+        await page.goto("/");
+        await page.getByRole("button", { name: "Explore demo", exact: true }).click();
+        const currentCampaign = page.getByLabel("Current campaign", { exact: true });
+        await expectEmberTable(page);
+        const campaignName = `Phone switch ${randomUUID().slice(0, 8)}`;
+        const headers = { "x-user-id": "usr_demo_gm" };
+        const create = await page.request.post(`${apiBaseUrl}/api/v1/campaigns`, {
+          headers: { ...headers, "idempotency-key": `e2e-mobile-campaign-create:${randomUUID()}` },
+          data: { name: campaignName },
+        });
+        expect(create.ok(), await create.text()).toBe(true);
+        const campaign = await create.json() as { id: string };
 
-    try {
-      await page.reload();
-      await expectEmberTable(page);
-      const switcher = page.locator("details.campaign-switcher");
-      const summary = switcher.locator(":scope > summary");
-      await expect(summary).toBeInViewport();
-      await summary.tap();
-      await expect(switcher).toHaveAttribute("open", "");
-      const choices = switcher.getByRole("navigation", { name: "Campaigns", exact: true });
-      for (const name of ["The Ember Vault", campaignName]) {
-        const choice = choices.getByRole("button", { name, exact: true });
-        await expect(choice).toBeVisible();
-        await choice.scrollIntoViewIfNeeded();
-        await expect(choice).toBeInViewport({ ratio: 1 });
-        expect(await choice.evaluate((element) => {
-          const box = element.getBoundingClientRect();
-          const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-          return box.width > 0 && box.height > 0
-            && box.left >= 0 && box.right <= window.innerWidth
-            && box.top >= 0 && box.bottom <= window.innerHeight
-            && Boolean(hit && (hit === element || element.contains(hit)));
-        }), `${name} must be a reachable touch target`).toBe(true);
-      }
-      await choices.getByRole("button", { name: campaignName, exact: true }).tap();
-      await expect(currentCampaign).toBeVisible();
-      await expect(currentCampaign).toHaveText(campaignName);
-      await expect(summary).toHaveAttribute("aria-label", `Switch campaign: ${campaignName}`);
-      if (!(await switcher.evaluate((element) => (element as HTMLDetailsElement).open))) await summary.tap();
-      await choices.getByRole("button", { name: "The Ember Vault", exact: true }).tap();
-      await expect(currentCampaign).toHaveText("The Ember Vault");
-    } finally {
-      const current = await page.request.get(`${apiBaseUrl}/api/v1/campaigns/${campaign.id}`, { headers });
-      expect(current.ok(), await current.text()).toBe(true);
-      const revision = await current.json() as { updatedAt: string };
-      const deleted = await page.request.delete(`${apiBaseUrl}/api/v1/campaigns/${campaign.id}?expectedUpdatedAt=${encodeURIComponent(revision.updatedAt)}`, {
-        headers: { ...headers, "idempotency-key": `e2e-mobile-campaign-delete:${randomUUID()}` },
+        try {
+          // Both endpoints are real campaigns. Fill the middle of the workspace
+          // list deterministically, independent of suite order.
+          await page.route("**/api/v1/auth/session?include=workspace", async route => {
+            if (route.request().method() !== "GET") return route.continue();
+            const response = await route.fetch();
+            const session = await response.json() as { workspaceResources: { campaigns: { id: string; name: string }[] } };
+            const rows = session.workspaceResources.campaigns;
+            const ember = rows.find(row => row.id === "camp_demo")!;
+            const target = rows.find(row => row.id === campaign.id)!;
+            const middle = Array.from({ length: count - 2 }, (_, i) => ({
+              ...ember, id: `switcher-fixture-${i}`,
+              name: wrapped ? `An expedition beyond the mountains and the lost kingdom ${i}` : `Choice ${i}`,
+            }));
+            session.workspaceResources.campaigns = [ember, ...middle, target];
+            await route.fulfill({ response, json: session });
+          });
+          await page.reload();
+          if (wrapped) await page.addStyleTag({ content: ".campaign-switcher .campaign-list .nav-item { font-size: 20px }" });
+          await expectEmberTable(page);
+          const switcher = page.locator("details.campaign-switcher");
+          const summary = switcher.locator(":scope > summary");
+          await expect(summary).toBeInViewport();
+          await summary.tap();
+          await expect(switcher).toHaveAttribute("open", "");
+          const choices = switcher.getByRole("navigation", { name: "Campaigns", exact: true });
+          await expect(choices.getByRole("button")).toHaveCount(count);
+          const sizes = await choices.evaluate(list => {
+            const label = list.querySelectorAll("button span")[1]!;
+            const range = document.createRange();
+            range.selectNodeContents(label);
+            return { overflow: list.scrollHeight > list.clientHeight, wrapped: range.getClientRects().length > 1 };
+          });
+          expect(sizes).toEqual({ overflow: count > 2, wrapped });
+          const reachable = async (name: string) => {
+            const choice = choices.getByRole("button", { name, exact: true });
+            await expect(choice).toBeVisible();
+            await choice.evaluate(element => element.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" }));
+            await expect(choice).toBeInViewport({ ratio: 1 });
+            expect(await choice.evaluate((element) => {
+              const box = element.getBoundingClientRect();
+              const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+              return box.width > 0 && box.height > 0
+                && box.left >= 0 && box.right <= window.innerWidth
+                && box.top >= 0 && box.bottom <= window.innerHeight
+                && Boolean(hit && (hit === element || element.contains(hit)));
+            }), `${name} must be a reachable touch target`).toBe(true);
+            return choice;
+          };
+          await reachable("The Ember Vault");
+          await (await reachable(campaignName)).tap();
+          await expect(currentCampaign).toBeVisible();
+          await expect(currentCampaign).toHaveText(campaignName);
+          await expect(summary).toHaveAttribute("aria-label", `Switch campaign: ${campaignName}`);
+          if (!(await switcher.evaluate((element) => (element as HTMLDetailsElement).open))) await summary.tap();
+          await (await reachable("The Ember Vault")).tap();
+          await expect(currentCampaign).toHaveText("The Ember Vault");
+        } finally {
+          const current = await page.request.get(`${apiBaseUrl}/api/v1/campaigns/${campaign.id}`, { headers });
+          expect(current.ok(), await current.text()).toBe(true);
+          const revision = await current.json() as { updatedAt: string };
+          const deleted = await page.request.delete(`${apiBaseUrl}/api/v1/campaigns/${campaign.id}?expectedUpdatedAt=${encodeURIComponent(revision.updatedAt)}`, {
+            headers: { ...headers, "idempotency-key": `e2e-mobile-campaign-delete:${randomUUID()}` },
+          });
+          expect(deleted.ok(), await deleted.text()).toBe(true);
+        }
       });
-      expect(deleted.ok(), await deleted.text()).toBe(true);
     }
   });
   test("keeps the Prep inspector reachable above the mobile rail", async ({ page }) => {

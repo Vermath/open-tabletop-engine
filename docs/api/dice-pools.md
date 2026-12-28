@@ -29,3 +29,10 @@ The chart counts exact outcomes for bounded rolls. A rerolled face is excluded w
 - A pool records `success` with `comparison` set to `atLeast` or `atMost` and an integer `target`. The `results` and `kept` arrays preserve actual faces. Count matching kept faces and apply the term’s sign.
 - A Fate term records `fate: true` and `sides: 3`. The face arrays already contain signed outcomes. An ordinary `d3` has no Fate marker and still rolls 1, 2 or 3.
 - `GET /api/v1/campaigns/:campaignId/rolls/:rollId/verify` recomputes the faces, scoring rule and total. A changed scoring rule fails verification even when the total happens to match. Replay checks consistency with the recorded seed. It does not establish a pre-roll host commitment.
+
+
+## Writing expressions
+
+Spaces around operators and dice notation are optional. Both `1 d 6 + 2` and `1d6+2` roll the same die. Separate numbers with an operator. The engine rejects `1d6 2`. For direct engine bindings, keep hyphens in names like `@str-mod` and space subtraction like `@level - 2`. The unspaced `@level-2` names one field.
+
+Die sizes, contributions and each running total must stay within the safe integer range. Ordinary rolls allow fractional modifiers with JavaScript floating-point precision. Exact probability charts require whole numbers. Verification can reproduce rolls recorded under the previous grammar.

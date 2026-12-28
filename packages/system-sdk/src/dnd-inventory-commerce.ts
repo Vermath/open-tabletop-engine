@@ -482,6 +482,24 @@ export function dnd5ePartyStashData(item: Item): Dnd5ePartyStashData | undefined
   return { version: 1, name, ...(capacityLb !== undefined ? { capacityLb } : {}), currency: dnd5eCurrencyFromCopper(dnd5eCurrencyToCopper(source.currency)) };
 }
 
+/** Catalog prices are per item or bundle, expressed to the nearest copper.
+ * Apply a buyback rate only once to the extended line, so half-price stacks
+ * keep their existing rounding. Compensate for decimal ties like 1.005 GP. */
+export function dnd5eMerchantLinePrice(priceGp: number, units: number, rate = 1) {
+  const scaled = priceGp * 100;
+  const copper = Math.round(scaled + scaled * Number.EPSILON);
+  const total = copper * units * rate;
+  return { unitPriceGp: copper * rate / 100, totalCopper: Math.round(total) };
+}
+
+export function dnd5eMerchantCatalogPrices(entry: Dnd5eMerchantCatalogEntry): Dnd5eMerchantCatalogEntry {
+  return {
+    ...entry,
+    unitPriceGp: dnd5eMerchantLinePrice(entry.unitPriceGp, 1).unitPriceGp,
+    ...(entry.sellPriceGp === undefined ? {} : { sellPriceGp: dnd5eMerchantLinePrice(entry.sellPriceGp, 1).unitPriceGp }),
+  };
+}
+
 export function dnd5eMerchantData(item: Item): Dnd5eMerchantData | undefined {
   if (item.type !== DND5E_MERCHANT_ITEM_TYPE || item.systemId !== DND5E_SYSTEM_ID || item.actorId) return undefined;
   const source = recordValue(item.data[DND5E_MERCHANT_DATA_KEY]);
@@ -501,7 +519,7 @@ export function dnd5eMerchantData(item: Item): Dnd5eMerchantData | undefined {
     const availableQuantity = entry.availableQuantity === undefined ? undefined : nonNegativeNumber(entry.availableQuantity);
     if (!id || ids.has(id) || !entryName || !type || unitPriceGp === undefined || (availableQuantity !== undefined && !Number.isInteger(availableQuantity))) return undefined;
     ids.add(id);
-    catalog.push({
+    catalog.push(dnd5eMerchantCatalogPrices({
       id,
       name: entryName,
       type,
@@ -510,7 +528,7 @@ export function dnd5eMerchantData(item: Item): Dnd5eMerchantData | undefined {
       ...(availableQuantity !== undefined ? { availableQuantity } : {}),
       ...(nonEmptyString(entry.compendiumEntryId) ? { compendiumEntryId: nonEmptyString(entry.compendiumEntryId)! } : {}),
       data: recordValue(entry.data)
-    });
+    }));
   }
   return {
     version: 1,

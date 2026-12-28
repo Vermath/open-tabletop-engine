@@ -3,7 +3,7 @@ import type { Snapshot } from "./api.js";
 import type { usePlayerPresentation } from "./presentation.js";
 import { realtimeReconnectDelayMs, startRealtimeConnection, type RealtimeUiState } from "./realtime-connection.js";
 import { createRealtimeHandlers, type RealtimeApplyResult, type RealtimeReconcileScope } from "./realtime-refresh.js";
-import { openingRealtime, parseRealtimePayload, realtimeSequenceDecision, updatePresenceRoster } from "./realtime-sequence.js";
+import { openingRealtime, parseRealtimePayload, realtimeSequenceDecision, reconnectEvents, updatePresenceRoster } from "./realtime-sequence.js";
 import { errorMessage, formatDuration } from "./sheet-format.js";
 import { tableCallLink } from "./table-call/link.js";
 import { createTableSignals } from "./table-signals.js";
@@ -50,11 +50,13 @@ export function useLiveConnection(options: LiveConnectionOptions) {
       setStatus((current) => current.startsWith("Realtime") ? "Choose or create a campaign to open a live table" : current);
       return;
     }
+    const key = connectionKey;
     let cancelled = false;
     let generation = 0;
     let retryTimer: number | undefined;
     let resyncing = false;
-    const queuedMessages: unknown[] = [];
+    const pendingEvents = reconnectEvents();
+    let presenceSequence = 0;
     setRealtimeUiState("connecting");
     const realtimeHandlers = createRealtimeHandlers({
       refresh, reconcile, handleBoardCaptureEvent, applyRealtimeEvent, setStatus: report,
@@ -66,7 +68,8 @@ export function useLiveConnection(options: LiveConnectionOptions) {
       if (retryTimer !== undefined) window.clearTimeout(retryTimer);
       retryTimer = undefined;
       generation += 1;
-      queuedMessages.length = 0;
+      pendingEvents.clear();
+      presenceSequence = 0;
       resyncing = false;
     }
 
@@ -88,23 +91,26 @@ export function useLiveConnection(options: LiveConnectionOptions) {
       void realtimeHandlers.onOpen(false);
     }
 
-    function dispatch(message: unknown, replaying = false) {
+    function dispatch(message: unknown, raw: unknown) {
       const decision = realtimeSequenceDecision(message, sequence.current);
       if (decision.kind === "presence") {
         const { envelope } = decision;
         if (envelope.campaignId === selection.current.campaignId) {
           setSnapshot((current) => updatePresenceRoster(current, envelope));
-          if (decision.needsRefresh && !resyncing) beginSync("Catching up on changes made while opening the table");
+          if (decision.needsRefresh) {
+            if (resyncing) presenceSequence = Math.max(presenceSequence, envelope.eventSequence!);
+            else beginSync("Catching up on changes made while opening the table");
+          }
         }
         return;
       }
       if (decision.kind === "duplicate") return;
-      if (resyncing && !replaying) {
-        queuedMessages.push(message);
+      if (resyncing) {
+        pendingEvents.receive(raw);
         return;
       }
       if (decision.kind === "gap") {
-        if (!replaying) beginSync(`Realtime event gap detected (${decision.expectedSequence}-${decision.sequence - 1}) - refreshing shared table state`);
+        beginSync(`Realtime event gap detected (${decision.expectedSequence}-${decision.sequence - 1}) - refreshing shared table state`);
         return;
       }
       if (decision.kind === "contiguous") sequence.current = decision.sequence;
@@ -113,13 +119,16 @@ export function useLiveConnection(options: LiveConnectionOptions) {
 
     async function sync(run: number, attempt: number): Promise<void> {
       try {
-        // Events can arrive while refreshing. Apply fast paths and take one
-        // more authoritative snapshot after each batch that raced the request.
+        // A busy table doesn't need a quiet interval. Only a missing event,
+        // invalidated projection or overflow needs a second full read.
         for (;;) {
           await realtimeHandlers.onOpen(true);
-          if (cancelled || generation !== run) return;
-          if (!queuedMessages.length) break;
-          for (const message of queuedMessages.splice(0)) dispatch(message, true);
+          if (cancelled || generation !== run || phase(key) === "stale") return;
+          const caughtUp = pendingEvents.drain(sequence.current, realtimeHandlers.onMessage);
+          sequence.current = caughtUp.sequence;
+          const needsRefresh = caughtUp.needsRefresh || presenceSequence > caughtUp.sequence;
+          presenceSequence = 0;
+          if (!needsRefresh) break;
         }
         resyncing = false;
         setRealtimeUiState("connected");
@@ -136,21 +145,21 @@ export function useLiveConnection(options: LiveConnectionOptions) {
       apiBase, origin: window.location.origin, campaignId, sessionToken,
       activeSceneId: () => selection.current.sceneId || undefined,
       onOpen: ({ reconnected, dismissPresentation, sendSignal, sendCall }) => {
-        if (cancelled || phase(connectionKey) === "stale") return;
+        if (cancelled || phase(key) === "stale") return;
         presentation.connect(dismissPresentation);
         tableSignals.connect(sendSignal);
         callLink.connect(sendCall);
-        if (phase(connectionKey) === "ready") return finishOpen(reconnected);
+        if (phase(key) === "ready") return finishOpen(reconnected);
         const pending = openingRealtime(campaignId);
         opening.current = { receive: pending.receive, resume: () => finishOpen(reconnected, pending) };
         setRealtimeUiState("syncing");
       },
       onMessage: (data) => {
-        if (cancelled || phase(connectionKey) === "stale") return;
+        if (cancelled || phase(key) === "stale") return;
         const message = parseRealtimePayload(data);
         if (callLink.receive(message) || tableSignals.receive(message, resyncing || !!opening.current) || receivePresentation(message)) return;
         if (opening.current) return opening.current.receive(message);
-        dispatch(message);
+        dispatch(message, data);
       },
       onUnavailable: () => {
         if (cancelled) return;

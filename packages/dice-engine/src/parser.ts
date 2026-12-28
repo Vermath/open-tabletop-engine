@@ -35,18 +35,40 @@ const MAX_TERMS = 100;
 const MAX_TOTAL_DICE = 10_000;
 
 export function parseFormula(formula: string): ParsedTerm[] {
+  return parseTerms(formula, false);
+}
+
+/** The pre-validation grammar is only for reproducing already recorded rolls. */
+export function parseRecordedTerms(formula: string): ParsedTerm[] {
+  return parseTerms(formula, true);
+}
+
+export function checkDigitSpacing(formula: string): void {
+  if (/\d\s+\d/.test(formula)) throw new Error("Separate numbers with + or -.");
+}
+
+export function checkedRollValue(value: number): number {
+  if (!Number.isFinite(value) || Math.abs(value) > Number.MAX_SAFE_INTEGER) {
+    throw new RangeError("Dice values and running totals must stay within the safe integer range.");
+  }
+  return value;
+}
+
+function parseTerms(formula: string, historical: boolean): ParsedTerm[] {
   if (formula.length > MAX_FORMULA_LENGTH) throw new Error(`Dice formula cannot exceed ${MAX_FORMULA_LENGTH} characters`);
-  const normalized = formula.replace(/^\/(?:roll|r|gmroll)\s+/i, "").replace(/\s+/g, "");
+  const expression = (historical ? formula : formula.trim()).replace(/^\/(?:roll|r|gmroll)\s+/i, "");
+  if (!historical) checkDigitSpacing(expression);
+  const normalized = historical ? expression.replace(/\s+/g, "") : expression;
   if (!normalized) throw new Error("Dice formula is empty");
   const tokens = tokenizeFormula(normalized);
   if (tokens.length > MAX_TERMS) throw new Error(`Dice formula cannot exceed ${MAX_TERMS} terms`);
-  const terms = tokens.map(parseToken);
+  const terms = tokens.map(token => parseToken(token.replace(/\s+/g, ""), historical));
   const totalDice = terms.reduce((total, term) => total + (term.type === "die" ? term.count : 0), 0);
   if (totalDice > MAX_TOTAL_DICE) throw new Error(`Dice formula cannot exceed ${MAX_TOTAL_DICE} dice`);
   return terms;
 }
 
-function parseToken(rawToken: string): ParsedTerm {
+function parseToken(rawToken: string, historical: boolean): ParsedTerm {
   const sign = rawToken.startsWith("-") ? -1 : 1;
   const token = rawToken.replace(/^[+-]/, "");
   if (!token) throw new Error(`Unsupported dice token: ${rawToken}`);
@@ -72,6 +94,7 @@ function parseToken(rawToken: string): ParsedTerm {
     }
     const sides = fate ? 3 : dieMatch[2] === "%" ? 100 : Number(dieMatch[2]);
     if (!Number.isInteger(sides) || sides < 2) throw new Error(`Die sides must be at least 2: ${sides}`);
+    if (!historical) checkedRollValue(sides);
     const success: DiceSuccess | undefined = dieMatch[7] ? {
       comparison: dieMatch[7] === ">=" || dieMatch[7] === "≥" ? "atLeast" : "atMost", target: Number(dieMatch[8]),
     } : undefined;
@@ -87,6 +110,10 @@ function parseToken(rawToken: string): ParsedTerm {
     if (keepCount !== undefined && (!Number.isInteger(keepCount) || keepCount < 0)) throw new Error(`Keep count must be zero or greater: ${keepCount}`);
     if (dropCount !== undefined && (!Number.isInteger(dropCount) || dropCount < 0)) throw new Error(`Drop count must be zero or greater: ${dropCount}`);
     if (reroll !== undefined && (!Number.isInteger(reroll) || reroll < 1 || reroll > sides)) throw new Error(`Reroll face must be between 1 and ${sides}: ${reroll}`);
+    if (!historical) {
+      if (keepCount !== undefined) checkedRollValue(keepCount);
+      if (dropCount !== undefined) checkedRollValue(dropCount);
+    }
     return compactParsedDie({
       type: "die",
       sign: sign === -1 ? -1 : undefined,
@@ -106,7 +133,7 @@ function parseToken(rawToken: string): ParsedTerm {
   const bindingMatch = token.match(bindingPattern);
   if (bindingMatch?.[1]) return sign === -1 ? { type: "binding", path: bindingMatch[1], sign: -1 } : { type: "binding", path: bindingMatch[1] };
   const numeric = Number(token);
-  if (Number.isFinite(numeric)) return { type: "modifier", value: sign * numeric };
+  if (Number.isFinite(numeric)) return { type: "modifier", value: sign * (historical ? numeric : checkedRollValue(numeric)) };
   throw new Error(`Unsupported dice token: ${rawToken}`);
 }
 
@@ -117,7 +144,9 @@ function tokenizeFormula(normalized: string): string[] {
   for (let index = 0; index < normalized.length; index += 1) {
     const char = normalized[index];
     if ((char === "+" || char === "-") && index > tokenStart) {
-      if (char === "-" && tokenStartsWithBinding(normalized, tokenStart)) continue;
+      // In a field name an unspaced hyphen is literal, e.g. @str-mod.
+      if (char === "-" && !/\s/.test(normalized[index - 1]!) &&
+          !/[\s@]/.test(normalized[index + 1] ?? "") && tokenStartsWithBinding(normalized, tokenStart)) continue;
       tokens.push(normalized.slice(tokenStart, index));
       tokenStart = index;
     }
@@ -129,7 +158,8 @@ function tokenizeFormula(normalized: string): string[] {
 
 function tokenStartsWithBinding(formula: string, tokenStart: number): boolean {
   const first = formula[tokenStart];
-  const bodyStart = first === "+" || first === "-" ? tokenStart + 1 : tokenStart;
+  let bodyStart = first === "+" || first === "-" ? tokenStart + 1 : tokenStart;
+  while (bodyStart < formula.length && /\s/.test(formula[bodyStart]!)) bodyStart++;
   return formula[bodyStart] === "@";
 }
 

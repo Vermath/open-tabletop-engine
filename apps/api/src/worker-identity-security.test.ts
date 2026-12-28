@@ -2,11 +2,13 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AiProvider } from "@open-tabletop/ai-core";
-import { makeArchive } from "@open-tabletop/core";
+import { createTimestamped, makeArchive } from "@open-tabletop/core";
 import { buildApp } from "./app.js";
-import { restoreStateRevision } from "./sqlite-store.js";
+import { restoreStateRevision, SqliteStateStore } from "./sqlite-store.js";
+import { LocalAssetStorage } from "./asset-storage.js";
+import { readWorkerExport, saveWorkerExport, workerExportCleanup } from "./worker-export.js";
 import { MemoryStateStore } from "./store.js";
 import {
   activeWorkerLeaseError,
@@ -752,6 +754,122 @@ describe("scoped worker identity", () => {
       ).toBeGreaterThanOrEqual(4);
     } finally {
       await app.close();
+    }
+  });
+
+  it("can reopen an export after restart and refuses a receipt that expires during a read", async () => {
+    const root = mkdtempSync(join(tmpdir(), "export-restart-"));
+    const path = join(root, "table.sqlite");
+    const storage = new LocalAssetStorage(join(root, "assets"));
+    let store = new SqliteStateStore(path, { seedDemo: true });
+    try {
+      const current = job();
+      store.state.jobs.push(current);
+      const archive = makeArchive(store.state, "camp_demo");
+      const saved = await saveWorkerExport(store, storage, current.id, 1, archive);
+      expect(saved).toMatchObject({ format: "ottx" });
+      current.status = "succeeded";
+      store.save();
+      store.flush();
+      store.close();
+      store = new SqliteStateStore(path, { seedDemo: false });
+      const load = () => readWorkerExport(store, storage, current.id, "camp_demo", "usr_demo_gm");
+      expect(await load()).toEqual(JSON.parse(JSON.stringify(archive)));
+      const read = storage.read.bind(storage);
+      vi.spyOn(storage, "read").mockImplementationOnce(async asset => {
+        const bytes = await read(asset);
+        store.state.jobs.find(entry => entry.id === current.id)!.exportArtifacts![0]!.expiresAt = new Date(0).toISOString();
+        return bytes;
+      });
+      expect(await load()).toBeUndefined();
+    } finally {
+      store.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("continues expired export cleanup after eight failed deletes, then retries them", async () => {
+    const storage = new LocalAssetStorage(tmpdir());
+    const remove = vi.spyOn(storage, "delete").mockImplementation(async asset => {
+      if (asset.name === "blocked") throw new Error("Storage unavailable");
+      return true;
+    });
+    const jobs = Array.from({ length: 9 }, (_, index) => job({
+      id: "job-" + index, status: "succeeded", exportArtifacts: [{
+        leaseRevision: 1, expiresAt: new Date(0).toISOString(),
+        asset: createTimestamped("export", {
+          campaignId: "camp_demo", name: index < 8 ? "blocked" : "ready", sizeBytes: 1, url: "",
+          mimeType: "application/json", storage: { provider: "local" as const, key: "file-" + index },
+        }),
+      }],
+    }));
+    const cleanup = workerExportCleanup(storage);
+    expect(await cleanup(jobs, 1)).toBe(false);
+    expect(await cleanup(jobs, 2)).toBe(false);
+    expect(remove).toHaveBeenCalledTimes(8);
+    expect(await cleanup(jobs, 60_001)).toBe(true);
+    expect(jobs[8]!.exportArtifacts).toBeUndefined();
+    expect(jobs.filter(entry => entry.exportArtifacts)).toHaveLength(8);
+    remove.mockResolvedValue(true);
+    expect(await cleanup(jobs, 120_001)).toBe(true);
+    expect(jobs.some(entry => entry.exportArtifacts)).toBe(false);
+  });
+
+  it.each([4, 400_000])("delivers a private, expiring export receipt for %i multibyte characters", async count => {
+    configureWorker();
+    const store = new MemoryStateStore();
+    const uploadDir = mkdtempSync(join(tmpdir(), "worker-export-"));
+    const description = "🎲".repeat(count);
+    const campaign = store.state.campaigns.find(entry => entry.id === "camp_demo")!;
+    campaign.description = description;
+    store.state.jobs.push(job());
+    const app = await buildApp({ store, uploadDir });
+    const headers = workerHeaders("worker-secret", "worker-a", "job-a");
+    const download = (url: string, user = "usr_demo_gm") =>
+      app.inject({ method: "GET", url, headers: { "x-user-id": user } });
+    try {
+      const dispatch = await app.inject({
+        method: "GET", url: "/api/v1/campaigns/camp_demo/export",
+        headers: { ...headers, "x-otte-export-delivery": "artifact" },
+      });
+      expect(dispatch.statusCode).toBe(200);
+      const receipt = dispatch.json();
+      expect(receipt).toMatchObject({ format: "ottx", downloadPath: "/api/v1/campaigns/camp_demo/export?jobId=job-a" });
+      expect(dispatch.rawPayload.length).toBeLessThan(512);
+      expect((await download(receipt.downloadPath)).statusCode).toBe(404);
+      const settle = () => app.inject({
+        method: "PATCH", url: "/api/v1/admin/jobs/job-a",
+        headers: { ...headers, "idempotency-key": "settle-export-a" },
+        payload: { status: "succeeded", leaseRevision: 1, output: receipt },
+      });
+      const settled = await settle();
+      expect(settled.statusCode).toBe(200);
+      expect(settled.json()).not.toHaveProperty("exportArtifacts");
+      expect((await settle()).statusCode).toBe(200);
+      const completed = store.state.jobs.find(entry => entry.id === "job-a")!;
+      expect(completed.exportArtifacts).toHaveLength(1);
+      const asset = completed.exportArtifacts![0]!.asset;
+      expect(store.state.assets.some(entry => entry.id === asset.id)).toBe(false);
+      campaign.description = "Later changes";
+      const opened = await download(receipt.downloadPath);
+      expect(opened.statusCode).toBe(200);
+      expect(opened.rawPayload.length).toBe(receipt.sizeBytes);
+      expect(opened.json().data.campaigns[0].description).toBe(description);
+      expect((await download(receipt.downloadPath, "usr_demo_player")).statusCode).not.toBe(200);
+      completed.createdByUserId = "another-admin";
+      expect((await download(receipt.downloadPath)).statusCode).toBe(404);
+      completed.createdByUserId = "usr_demo_gm";
+      completed.exportArtifacts![0]!.expiresAt = new Date(0).toISOString();
+      expect((await download(receipt.downloadPath)).statusCode).toBe(404);
+      await app.inject({
+        method: "POST", url: "/api/v1/admin/jobs/lease",
+        headers: { ...workerHeaders(), "idempotency-key": "cleanup-export" },
+        payload: { workerId: "worker-a", leaseSeconds: 30, leaseRequestId: "cleanup-export" },
+      });
+      expect(completed.exportArtifacts).toBeUndefined();
+    } finally {
+      await app.close();
+      rmSync(uploadDir, { recursive: true, force: true });
     }
   });
 

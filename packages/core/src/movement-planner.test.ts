@@ -106,6 +106,30 @@ describe("movement cost and reach", () => {
     }
   });
 
+  it.each(["square", "hex-flat", "hex-pointy", "dimetric", "isometric", "gridless"] as const)(
+    "only paints selectable %s destinations before, during and after a waypoint", (gridType) => {
+      const map = { ...scene, gridType };
+      const center = gridType === "gridless" ? target : gridCellCenter(map, gridCellAt(map, target));
+      const mover = { ...token, x: center.x - 25, y: center.y - 25 };
+      const budget = gridType === "gridless" ? 120 : 15;
+      const range = (via: VisionPoint[]) => movementRange(map, mover, { ...options, budget, via });
+      const initial = range([]);
+      const stop = initial.reachable.find(step => step.center.x > center.x && step.cost <= budget / 2)!.center;
+      const restored = range([]);
+      for (const field of [initial, range([stop]), restored]) {
+        expect(field.issue).toBeUndefined();
+        expect(field.routeTo(center)).toBeUndefined();
+        expect(field.reachable.length).toBeGreaterThan(0);
+        for (const step of field.reachable) {
+          const route = field.routeTo(step.center);
+          expect(route?.points.at(-1)).toEqual(step.center);
+          expect(route?.cost).toBe(step.cost);
+        }
+      }
+      expect(restored.reachable).toEqual(initial.reachable);
+    },
+  );
+
   it.each([[2, 2], [2, 1], [3, 2]])("aligns the edges of %i × %i square-grid footprints through exact-width passages", (cols, rows) => {
     const origin = { x: -12.25, y: 9.5 };
     const size = 39.5;

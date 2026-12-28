@@ -21,6 +21,39 @@ function fixture() {
 }
 
 describe("dynamic player visibility boundary", () => {
+  for (const [radius, eyeY, targetX] of [[1200, 275, 1675], [1500, 125, 1925], [2400, 175, 2625]] as const) {
+    it.each(["edge", "interior", "parallel", "blocked"])(
+      "matches player samples, token lists and GM visibility near a %s boundary at range " + radius, async (mode) => {
+        const { store, scene, owned } = fixture();
+        const lift = mode === "edge" ? 0 : 500;
+        const parallel = { id: "parallel", x1: 0, y1: 500, x2: 4000, y2: 500, blocksVision: true, blocksMovement: true };
+        const blocker = { ...parallel, id: "blocker", x1: 995, x2: 995, y1: 0, y2: 2400 };
+        Object.assign(scene, { width: 4000, height: 2400, daylight: "day", lights: [],
+          walls: mode === "parallel" ? [parallel] : mode === "blocked" ? [blocker] : [] } satisfies Partial<Scene>);
+        Object.assign(owned, { x: 500, y: eyeY + lift - 25, visionRadius: radius });
+        const target = { ...owned, id: "guard", x: targetX - 25, y: lift, ownerUserIds: [], visionEnabled: false };
+        store.state.tokens = [owned, target];
+        store.save();
+        store.flush();
+        const app = await buildApp({ store });
+        try {
+          const base = "/api/v1/scenes/" + sceneId;
+          const visible = mode !== "blocked";
+          const sample = await app.inject({ method: "GET", url: base + "/vision/sample?x=" + targetX + "&y=" + (25 + lift), headers: player });
+          expect(sample.statusCode).toBe(200);
+          expect(sample.json().visible).toBe(visible);
+          for (const headers of [player, gm]) {
+            const tokens = await app.inject({ method: "GET", url: base + "/tokens", headers });
+            expect(tokens.statusCode).toBe(200);
+            expect(tokens.json<Token[]>().some(token => token.id === target.id)).toBe(headers === gm || visible);
+          }
+        } finally {
+          await app.close();
+        }
+      },
+    );
+  }
+
   it("filters token APIs, snapshots and GM player preview by light and live door state", async () => {
     const { store, scene } = fixture();
     const app = await buildApp({ store });

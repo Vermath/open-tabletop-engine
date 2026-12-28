@@ -228,6 +228,28 @@ describe("table audio playback", () => {
     manager.close();
   });
 
+  it.each([
+    { track: music, from: true, to: false, expected: false },
+    { track: music, from: false, to: true, expected: true },
+    { track: effect, from: false, to: true, expected: false }
+  ])("applies the latest loop and gain as a buffering $track.kind loads ($from to $to)", async ({ track, from, to, expected }) => {
+    let finish!: (resource: SoundResource) => void;
+    const delayed = new Promise<SoundResource>((resolve) => { finish = resolve; });
+    const manager = setup({ load: () => delayed });
+    manager.sync([], preferences);
+    manager.sync([{ ...track, loop: from }], preferences);
+    manager.sync([{ ...track, loop: to, volume: 0.25 }], preferences);
+    finish({ url: "blob:buffered", release: manager.release });
+    await tick();
+    expect(manager.load).toHaveBeenCalledOnce();
+    expect(manager.play).toHaveBeenCalledOnce();
+    expect(manager.elements[0]).toMatchObject({ loop: expected, volume: 0.2 });
+    manager.sync([], preferences);
+    expect(manager.elements[0]!.pause).toHaveBeenCalledOnce();
+    expect(manager.release).toHaveBeenCalledOnce();
+    manager.close();
+  });
+
   it("cancels a delayed load on account exit and releases a result that resolves late", async () => {
     let finish!: (resource: SoundResource) => void;
     const delayed = new Promise<SoundResource>((resolve) => { finish = resolve; });

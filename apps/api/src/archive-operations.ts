@@ -1401,7 +1401,22 @@ export function archiveWithRegeneratedIds(archive: CampaignArchive, options: {
     }
   }
 
-  const remappedData = remapArchiveReferences(data, idMap) as EngineState;
+  const remappedData = remapArchiveReferences({ ...data, journals: [] }, idMap) as EngineState;
+  // Link and revision IDs are local, and prose can itself look like an ID.
+  // Preserve the source IDs for tables and rules that resolve journal links later.
+  const copiedId = (id: string) => idMap.get(id) ?? id;
+  const copyContent = <T extends Pick<JournalEntry, "parentId" | "visibleToActorIds" | "links">>(content: T): T => ({
+    ...content,
+    ...(content.parentId ? { parentId: copiedId(content.parentId) } : {}),
+    visibleToActorIds: content.visibleToActorIds.map(copiedId),
+    ...(content.links ? { links: content.links.map(link => typeof link?.targetId === "string"
+      ? { ...link, targetId: copiedId(link.targetId) } : link) } : {}),
+  });
+  remappedData.journals = data.journals.map(journal => ({
+    ...copyContent(journal), id: copiedId(journal.id), campaignId: copiedId(journal.campaignId),
+    ...(journal.worldId ? { worldId: copiedId(journal.worldId) } : {}),
+    ...(journal.revisions ? { revisions: journal.revisions.map(copyContent) } : {}),
+  }));
   // Step IDs, roll keys and prose are local to the plan. Never rewrite text
   // matching a record ID, or carry a previous campaign's audience into a copy.
   for (const [index, session] of data.campaignSessions.entries()) {

@@ -25,7 +25,7 @@ export interface ResolvedMultiattack {
 // Only these uses can affect multiple targets as one choice. Every attack
 // requires a new roll and review, even against the same target.
 const groups = new Set([
-  "monster-fire-breath-damage", "monster-unsettling-visage-effect", "monster-blinding-spittle-effect",
+  "monster-fire-breath-damage", "monster-unsettling-visage-effect",
   "monster-holy-burst-damage", "monster-weakening-breath-effect", "monster-sleep-breath-effect",
   "monster-slowing-breath-effect", "monster-paralyzing-breath-effect", "monster-repulsion-breath-effect",
   "monster-reel-effect", "monster-fling-damage", "monster-breath-weapon-damage",

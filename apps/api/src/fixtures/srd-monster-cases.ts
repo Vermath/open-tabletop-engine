@@ -639,7 +639,7 @@ export const srdMonsterCases: readonly SrdMonsterCase[] = [
     stats: { hp: { current: 19, max: 19 }, armorClass: 11, challengeRating: "1/2", xp: 100, skillProficiencies: ["perception"] },
     rolls: [
       ["monster-ram-attack", "Ram Attack", "1d20+5"],
-      ["monster-ram-damage", "Ram Damage", "1d6+3+2d4", { condition: "Prone" }],
+      ["monster-ram-damage", "Ram Damage", "1d6+3", { damageType: "bludgeoning" }],
     ]
   },
   {
@@ -827,16 +827,16 @@ export const srdMonsterCases: readonly SrdMonsterCase[] = [
   },
   {
     threatId: "gibbering-mouther", name: "SRD Gibbering Mouther",
-    stats: { hp: { current: 67, max: 67 }, armorClass: 9, challengeRating: "2", xp: 450 },
+    stats: { hp: { current: 52, max: 52 }, armorClass: 9, challengeRating: "2", xp: 450 },
     rolls: [
       ["monster-bite-attack", "Bite Attack", "1d20+2"],
-      ["monster-bite-damage", "Bite Damage", "4d6"],
-      ["monster-blinding-spittle-effect", "Blinding Spittle Effect", "0", { condition: "Blinded", recharge: "5-6" }],
+      ["monster-bite-damage", "Bite Damage", "2d6"],
+      ["monster-blinding-spittle-damage", "Blinding Spittle Damage", "2d6", { condition: "Blinded", recharge: "5-6" }],
     ]
   },
   {
     threatId: "glabrezu", name: "SRD Glabrezu",
-    stats: { hp: { current: 157, max: 157 }, armorClass: 17, challengeRating: "9", xp: 5000, skillProficiencies: ["perception"] },
+    stats: { hp: { current: 189, max: 189 }, armorClass: 17, challengeRating: "9", xp: 5000, skillProficiencies: ["deception", "perception"] },
     rolls: [
       ["monster-pincer-attack", "Pincer Attack", "1d20+9"],
       ["monster-pincer-damage", "Pincer Damage", "2d10+5", { damageType: "slashing" }],
@@ -846,7 +846,7 @@ export const srdMonsterCases: readonly SrdMonsterCase[] = [
   },
   {
     threatId: "gladiator", name: "SRD Gladiator",
-    stats: { hp: { current: 112, max: 112 }, armorClass: 16, challengeRating: "5", xp: 1800, skillProficiencies: ["athletics", "intimidation"] },
+    stats: { hp: { current: 112, max: 112 }, armorClass: 16, challengeRating: "5", xp: 1800, skillProficiencies: ["athletics", "intimidation", "performance"] },
     rolls: [
       ["monster-spear-attack", "Spear Attack", "1d20+7"],
       ["monster-spear-damage", "Spear Damage", "2d6+4"],
@@ -856,7 +856,7 @@ export const srdMonsterCases: readonly SrdMonsterCase[] = [
   },
   {
     threatId: "gnoll-warrior", name: "SRD Gnoll Warrior",
-    stats: { hp: { current: 22, max: 22 }, armorClass: 15, challengeRating: "1/2", xp: 100 },
+    stats: { hp: { current: 27, max: 27 }, armorClass: 15, challengeRating: "1/2", xp: 100 },
     rolls: [
       ["monster-rend-attack", "Rend Attack", "1d20+4"],
       ["monster-rend-damage", "Rend Damage", "1d6+2"],

@@ -80,6 +80,40 @@ describe("abortable API requests", () => {
     for (const [, init] of fetchMock.mock.calls) expect(init?.signal).toBe(controller.signal);
   });
 
+  it("polls a running generation with the identical body and key and cancels with a separate signal", async () => {
+    vi.useFakeTimers();
+    const pending = () => new Response('{"status":"running"}', { status: 202, headers: { "retry-after": "1" } });
+    const fetchMock = vi.fn().mockResolvedValueOnce(pending()).mockResolvedValueOnce(jsonResponse({ proposalId: "one" }))
+      .mockResolvedValueOnce(pending()).mockResolvedValueOnce(jsonResponse({ status: "running" }));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const path = "/api/v1/campaigns/c/ai/generate-token-asset";
+      const payload = { prompt: "A beacon" };
+      const options = { idempotencyKey: "key", generation: true, onAccepted: vi.fn() };
+      const first = apiPost(path, payload, options);
+      await vi.advanceTimersByTimeAsync(999);
+      expect(fetchMock).toHaveBeenCalledOnce();
+      expect(options.onAccepted).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await first).toEqual({ proposalId: "one" });
+      const controller = new AbortController();
+      const second = apiPost(path, payload, { ...options, idempotencyKey: "stop", signal: controller.signal });
+      await vi.advanceTimersByTimeAsync(1);
+      controller.abort();
+      await expect(second).rejects.toMatchObject({ name: "AbortError" });
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(fetchMock).toHaveBeenCalledTimes(4);
+      const [start, check, startSecond, stop] = fetchMock.mock.calls.map(([, init]) => init);
+      expect(start.headers.prefer).toContain("respond-async");
+      expect(check).toMatchObject({ body: start.body, headers: { "idempotency-key": "key", "x-otte-replay-only": "1" } });
+      expect(check.headers.prefer).toBeUndefined();
+      expect(stop).toMatchObject({ body: startSecond.body, headers: { "idempotency-key": "stop", "x-otte-cancel-generation": "1" } });
+      expect(stop.signal.aborted).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("forwards idempotency keys on authenticated mutations", async () => {
     const fetchMock = vi.fn(async (_path: RequestInfo | URL, _init?: RequestInit) => jsonResponse({ ok: true }));
     vi.stubGlobal("fetch", fetchMock);

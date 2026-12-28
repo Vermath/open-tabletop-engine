@@ -947,8 +947,6 @@ describe("OpenTabletopClient", () => {
         campaignId,
         actorId,
         {
-          optionId: "level-up",
-          hitPointMode: "fixed",
           preparedPreviewKey: "advancement-preview-1",
           expectedUpdatedAt: "2026-07-13T00:00:00.000Z",
         },
@@ -1171,6 +1169,33 @@ describe("OpenTabletopClient", () => {
     );
   });
 
+  it("keeps retry keys in headers and revisions in queries for bodyless deletes", async () => {
+    const requests: { path: string; key: string | null }[] = [];
+    const client = new OpenTabletopClient("http://api.test", {
+      fetch: async (url, init) => {
+        expect(init?.method).toBe("DELETE");
+        expect(init?.body).toBeUndefined();
+        const headers = new Headers(init?.headers);
+        expect(headers.has("content-type")).toBe(false);
+        requests.push({ path: new URL(url.toString()).search, key: headers.get("Idempotency-Key") });
+        return Response.json({ ok: true });
+      },
+    });
+    await client.deleteBookReading("camp", "reading", "reading");
+    await client.stopBeyondCopy("camp", "stop");
+    await client.deleteBeyondCopy("camp", "delete");
+    await client.deleteCampaignWebhook("camp", "webhook", "2026-07-13T00:00:00+01:00", "webhook");
+    const result = await client.deleteSession("session");
+    expectTypeOf(result).toEqualTypeOf<{ ok: true }>();
+    expect(requests).toEqual([
+      { path: "", key: "reading" },
+      { path: "", key: "stop" },
+      { path: "", key: "delete" },
+      { path: "?expectedUpdatedAt=2026-07-13T00%3A00%3A00%2B01%3A00", key: "webhook" },
+      { path: "", key: null },
+    ]);
+  });
+
   it("sends advanced combat mechanics revisions, outcomes, and replay keys", async () => {
     const captured: Array<{ url: string; init?: RequestInit }> = [];
     const client = new OpenTabletopClient("http://api.test", {
@@ -1261,7 +1286,7 @@ describe("OpenTabletopClient", () => {
       ],
       [
         "DELETE",
-        "http://api.test/api/v1/combats/cmb_client/environment-mechanics/mechanic%2Fone",
+        "http://api.test/api/v1/combats/cmb_client/environment-mechanics/mechanic%2Fone?expectedUpdatedAt=2026-07-13T00%3A00%3A00.000Z",
       ],
       [
         "POST",
@@ -1289,9 +1314,7 @@ describe("OpenTabletopClient", () => {
     expect(new Headers(captured[5]?.init?.headers).get("Idempotency-Key")).toBe(
       "effects-advance-1",
     );
-    expect(captured[2]?.init?.body).toBe(
-      JSON.stringify({ expectedUpdatedAt: revision }),
-    );
+    expect(captured[2]?.init?.body).toBeUndefined();
     expect(new Headers(captured[4]?.init?.headers).get("Idempotency-Key")).toBe(
       "effects-preview-1",
     );
@@ -1676,8 +1699,6 @@ describe("OpenTabletopClient", () => {
       systemId,
       actorId,
       {
-        optionId: "level-up",
-        hitPointMode: "fixed",
         preparedPreviewKey: "advancement-preview-client-1",
         expectedUpdatedAt: "rev-1",
       },
@@ -2312,7 +2333,6 @@ describe("OpenTabletopClient", () => {
         annotationId,
         {
           label: "Updated annotation",
-          templateShape: "line",
           expectedUpdatedAt: "2026-07-13T00:00:00.000Z",
         },
         "annotation-update-client",
@@ -3446,7 +3466,6 @@ describe("OpenTabletopClient", () => {
         systemId,
         actorId,
         {
-          optionId: "hp",
           preparedPreviewKey: "advancement-preview-client",
           expectedUpdatedAt: "2026-07-13T00:00:00.000Z",
         },

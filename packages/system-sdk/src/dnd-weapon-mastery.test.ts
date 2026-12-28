@@ -111,6 +111,14 @@ describe("SRD 5.2.1 Weapon Mastery", () => {
     expect(result.resolution?.attackOutcome).toBe(natural === 1 ? "miss" : natural === 20 ? "critical-hit" : total >= 15 ? "hit" : "miss");
   });
 
+  it("leaves a defeated target untouched when Graze would deal damage", () => {
+    const fallen = actor("target", { hp: { current: 0, max: 20 }, deathSaves: { failures: 3 } });
+    const result = resolve("graze", {}, [target(fallen, 2, 1)]);
+    expect(result.resolution).toMatchObject({ status: "not-triggered", message: expect.stringContaining("dead or defeated") });
+    expect(result.effects).toEqual([]);
+    expect(result.targetData).toEqual([]);
+  });
+
   it("applies Graze damage only on a miss and only from the attack ability modifier", () => {
     const targetActor = actor("target");
     const source = actor("source");
