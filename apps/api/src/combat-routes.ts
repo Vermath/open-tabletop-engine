@@ -450,6 +450,9 @@ export function registerCombatRoutes(
       return staleWriteConflict(reply, { resourceType: "combat", resourceId: combat.id, expectedUpdatedAt: request.body.expectedUpdatedAt, currentUpdatedAt: combat.updatedAt, current: combatPayloadForUser(store, userId, combat) });
     }
     const mutablePatch = combatPatchFromBody(request.body);
+    if (mutablePatch.active && store.state.combats.some((other) =>
+      other.campaignId === combat.campaignId && other.id !== combat.id && other.active
+    )) return conflict(reply, "End the current combat before resuming another one.");
     const campaign = store.state.campaigns.find((candidate) => candidate.id === combat.campaignId)!;
     if (mutablePatch.combatants) {
       const surpriseValidation = validateCombatantSurpriseInputs(campaign, mutablePatch.combatants);

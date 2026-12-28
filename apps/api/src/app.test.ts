@@ -32782,14 +32782,14 @@ registerCommand("/state", (input) => {
       headers: playerOneHeaders
     });
     expect(combat.statusCode).toBe(200);
+    expect(combat.body).not.toContain("tok_beta_hidden_scout");
     expect(combat.json()).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           id: "cmb_beta_warden",
           round: 3,
           combatants: expect.arrayContaining([
-            expect.objectContaining({ tokenId: "tok_beta_valen", initiative: 18 }),
-            expect.objectContaining({ tokenId: "tok_beta_hidden_scout", initiative: 9 })
+            expect.objectContaining({ tokenId: "tok_beta_valen", initiative: 18 })
           ])
         })
       ])
