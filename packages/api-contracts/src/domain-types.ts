@@ -475,12 +475,19 @@ type ScenePatchFields = Omit<WriteFields<Scene, SceneWriteKey>, "worldId" | "wea
   daylight?: Scene["daylight"] | null;
   backgroundAssetId?: string | null;
 };
+export interface SceneMoveCommand {
+  direction: "up" | "down";
+  neighborId: string;
+  expectedNeighborUpdatedAt: string;
+}
+
 export type SceneUpdateInput = { expectedUpdatedAt: string } & (
-  | (ScenePatchFields & { mapPin?: never; foregroundTile?: never; mapMemory?: never })
+  | (ScenePatchFields & { mapPin?: never; foregroundTile?: never; mapMemory?: never; move?: never })
   | ({ [K in keyof Scene]?: never } & (
-    | { mapPin: SceneMapPin | { remove: string }; foregroundTile?: never; mapMemory?: never }
-    | { foregroundTile: SceneForegroundCommand; mapPin?: never; mapMemory?: never }
-    | { mapMemory: SceneMemoryCommand; mapPin?: never; foregroundTile?: never }
+    | { mapPin: SceneMapPin | { remove: string }; foregroundTile?: never; mapMemory?: never; move?: never }
+    | { foregroundTile: SceneForegroundCommand; mapPin?: never; mapMemory?: never; move?: never }
+    | { mapMemory: SceneMemoryCommand; mapPin?: never; foregroundTile?: never; move?: never }
+    | { move: SceneMoveCommand; mapPin?: never; foregroundTile?: never; mapMemory?: never }
   ))
 );
 

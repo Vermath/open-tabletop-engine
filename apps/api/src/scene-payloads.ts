@@ -335,6 +335,30 @@ export function sceneReplayAllowed(store: StateStore, request: FastifyRequest, u
   return true;
 }
 
+/** Keep the actual ranks across gaps. Older archives can also have duplicate
+ * ranks. Split just the tied block, preserving the order of all other rows. */
+export function adjacentSceneMove(ordered: Scene[], first: number): Array<{ scene: Scene; sortOrder: number }> {
+  const low = ordered[first]!;
+  const high = ordered[first + 1]!;
+  const swapped = ordered.slice();
+  swapped[first] = high;
+  swapped[first + 1] = low;
+  let start = first, end = first + 2;
+  while (start && ordered[start - 1]!.sortOrder === low.sortOrder) start--;
+  while (end < ordered.length && ordered[end]!.sortOrder === high.sortOrder) end++;
+  if (start === first && end === first + 2 && low.sortOrder !== high.sortOrder) {
+    return [{ scene: high, sortOrder: low.sortOrder }, { scene: low, sortOrder: high.sortOrder }];
+  }
+  const next = ordered[end]?.sortOrder ?? high.sortOrder + end - start;
+  const step = (next - low.sortOrder) / (end - start);
+  const plan = swapped.slice(start, end).map((scene, i) => ({ scene, sortOrder: low.sortOrder + step * i }));
+  // Adjacent floating point values may leave no representable rank in between.
+  if (plan.some(({ sortOrder }, i) => !Number.isFinite(sortOrder) || sortOrder >= next || (i > 0 && sortOrder <= plan[i - 1]!.sortOrder))) {
+    return swapped.map((scene, i) => ({ scene, sortOrder: i + 1 }));
+  }
+  return plan;
+}
+
 export function compareScenesForDisplay(left: Scene, right: Scene): number {
   return left.sortOrder - right.sortOrder || left.createdAt.localeCompare(right.createdAt) || left.name.localeCompare(right.name);
 }

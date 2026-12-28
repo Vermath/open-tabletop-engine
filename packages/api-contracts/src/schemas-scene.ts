@@ -340,6 +340,15 @@ export const sceneSchemas = {
     additionalProperties: false,
     properties: {
       expectedUpdatedAt: dateTimeSchema,
+      move: {
+        description: "Swap a scene with its adjacent neighbor in display order. Send only move and expectedUpdatedAt with an Idempotency-Key. Requires scene.update on affected scenes.",
+        type: "object", additionalProperties: false, required: ["direction", "neighborId", "expectedNeighborUpdatedAt"],
+        properties: {
+          direction: { type: "string", enum: ["up", "down"] },
+          neighborId: idSchema,
+          expectedNeighborUpdatedAt: dateTimeSchema,
+        },
+      },
       mapMemory: {
         description: "GM only. Configure or reset exploration for this table. Send only mapMemory and expectedUpdatedAt with an Idempotency-Key. A change of mode clears discoveries.",
         oneOf: [

@@ -192,14 +192,14 @@ export function useSceneEditor(options: SceneEditorOptions) {
     const targetIndex = direction === "up" ? currentIndex - 1 : currentIndex + 1;
     const targetScene = orderedScenes[targetIndex];
     if (currentIndex < 0 || !targetScene) return;
-    const targetPayload = { sortOrder: currentIndex + 1, expectedUpdatedAt: targetScene.updatedAt };
-    const selectedPayload = { sortOrder: targetIndex + 1, expectedUpdatedAt: selectedScene.updatedAt };
-    await runWorkspaceBoundAction(async (request) => {
-      const { signal } = request.controller;
-      await apiPatch<Scene>(`/api/v1/scenes/${targetScene.id}`, targetPayload, { signal, idempotencyKey: sharedMutationIdempotencyKey(`scene:sort:${targetScene.id}`, targetScene.updatedAt, targetPayload) });
-      if (!workspaceBoundRequestIsCurrent(request)) return;
-      return apiPatch<Scene>(`/api/v1/scenes/${selectedScene.id}`, selectedPayload, { signal, idempotencyKey: sharedMutationIdempotencyKey(`scene:sort:${selectedScene.id}`, selectedScene.updatedAt, selectedPayload) });
-    }, async (scene) => {
+    const payload = {
+      move: { direction, neighborId: targetScene.id, expectedNeighborUpdatedAt: targetScene.updatedAt },
+      expectedUpdatedAt: selectedScene.updatedAt
+    };
+    await runWorkspaceBoundAction(({ controller }) => apiPatch<Scene>(`/api/v1/scenes/${selectedScene.id}`, payload, {
+      signal: controller.signal,
+      idempotencyKey: sharedMutationIdempotencyKey(`scene:sort:${selectedScene.id}`, selectedScene.updatedAt, payload)
+    }), async (scene) => {
       if (!scene) return;
       setStatus(`${scene.name} moved ${direction}`);
       await refresh(campaignId, scene.id, { syncStatus: false });

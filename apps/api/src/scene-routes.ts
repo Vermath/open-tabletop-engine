@@ -40,7 +40,7 @@ import { editMapPin } from "./scene-map-pins.js";
 import { canManageMemory, configureMemory, resetChangedSurface } from "./scene-memory.js";
 import { canManageSceneMix, mixError, mixSourceError, sceneMixAvailable } from "./scene-mix.js";
 import {
-  activateSceneForCampaignSession, canManageLevels, canReadMapPinTarget, canSetSceneBackground, captureSceneEditSnapshot,
+  activateSceneForCampaignSession, adjacentSceneMove, canManageLevels, canReadMapPinTarget, canSetSceneBackground, captureSceneEditSnapshot,
   compareScenesForDisplay, publicSceneEditHistory, requireSceneTacticalMutationGuard, resetSceneMapCalibration,
   SCENE_EDIT_HISTORY_LIMIT, SCENE_EDITABLE_PATCH_FIELDS, sceneAnnotationIsPublic, scenePayloadForUser, undoSceneEdit,
   withoutSceneEditHistory,
@@ -126,7 +126,7 @@ export function registerSceneRoutes(
         }
       }
     }
-    const scene = createTimestamped("scn", { campaignId: request.params.campaignId, worldId, name: request.body.name ?? "New Scene", width: request.body.width ?? 1200, height: request.body.height ?? 800, gridType: request.body.gridType ?? "square", gridSize: request.body.gridSize ?? 50, gridOrigin: gridFields.value.gridOrigin, visibilityMode: gridFields.value.visibilityMode, backgroundAssetId: request.body.backgroundAssetId, weather: request.body.weather, daylight: request.body.daylight, soundZones: request.body.soundZones?.length ? request.body.soundZones : undefined, sceneMix: request.body.sceneMix?.length ? request.body.sceneMix : undefined, folder: normalizeAssetFolder(request.body.folder), active: shouldActivate, sortOrder: request.body.sortOrder ?? store.state.scenes.filter((item) => item.campaignId === request.params.campaignId).length + 1, fog: request.body.fog ?? [], fogHistory: [], walls: request.body.walls ?? [], lights: request.body.lights ?? [], annotations: request.body.annotations ?? [], difficultTerrain: request.body.difficultTerrain ?? [], coverOverrides: request.body.coverOverrides ?? [], metadata: request.body.metadata ?? {} }) satisfies Scene;
+    const scene = createTimestamped("scn", { campaignId: request.params.campaignId, worldId, name: request.body.name ?? "New Scene", width: request.body.width ?? 1200, height: request.body.height ?? 800, gridType: request.body.gridType ?? "square", gridSize: request.body.gridSize ?? 50, gridOrigin: gridFields.value.gridOrigin, visibilityMode: gridFields.value.visibilityMode, backgroundAssetId: request.body.backgroundAssetId, weather: request.body.weather, daylight: request.body.daylight, soundZones: request.body.soundZones?.length ? request.body.soundZones : undefined, sceneMix: request.body.sceneMix?.length ? request.body.sceneMix : undefined, folder: normalizeAssetFolder(request.body.folder), active: shouldActivate, sortOrder: request.body.sortOrder ?? campaignScenes.reduce((max, item) => Math.max(max, item.sortOrder), 0) + 1, fog: request.body.fog ?? [], fogHistory: [], walls: request.body.walls ?? [], lights: request.body.lights ?? [], annotations: request.body.annotations ?? [], difficultTerrain: request.body.difficultTerrain ?? [], coverOverrides: request.body.coverOverrides ?? [], metadata: request.body.metadata ?? {} }) satisfies Scene;
     if (scene.active) {
       appendSceneActivationHistory(scene, { activatedAt, activatedByUserId: userId, previousActiveSceneId: deactivatedSceneIds[0], deactivatedSceneIds, source: "create" });
     }
@@ -328,6 +328,40 @@ export function registerSceneRoutes(
     const scene = store.state.scenes.find((item) => item.id === request.params.sceneId)!;
     const allowed = requireScenePermission(store, reply, request.headers, scene, "scene.update");
     if (allowed !== true) return allowed;
+    if (isRecord(request.body) && "move" in request.body) {
+      const move = request.body.move;
+      if (Object.keys(request.body).some((key) => key !== "move" && key !== "expectedUpdatedAt") ||
+        !isRecord(move) || Object.keys(move).some(key => !["direction", "neighborId", "expectedNeighborUpdatedAt"].includes(key)) ||
+        (move.direction !== "up" && move.direction !== "down") || typeof move.neighborId !== "string" || !move.neighborId) {
+        return badRequest(reply, "Move one scene up or down separately from other edits");
+      }
+      const ordered = store.state.scenes.filter(item => item.campaignId === campaignId).sort(compareScenesForDisplay);
+      const index = ordered.indexOf(scene);
+      const target = index + (move.direction === "up" ? -1 : 1);
+      const neighbor = ordered[target];
+      if (!neighbor || neighbor.id !== move.neighborId) return conflict(reply, "Scene order changed. Refresh the list and retry.");
+      const plan = adjacentSceneMove(ordered, Math.min(index, target))
+        .filter(item => item.scene === scene || item.scene === neighbor || item.scene.sortOrder !== item.sortOrder);
+      for (const item of plan) {
+        const permission = requireScenePermission(store, reply, request.headers, item.scene, "scene.update");
+        if (permission !== true) return permission;
+      }
+      for (const [record, revision] of [[scene, request.body.expectedUpdatedAt], [neighbor, move.expectedNeighborUpdatedAt]] as const) {
+        const guarded = requireSceneTacticalMutationGuard(request, reply, record, revision, "Moving a scene");
+        if (guarded !== true) return guarded;
+      }
+      for (const { scene: record, sortOrder } of plan) {
+        appendServerAuditLog(store, userId!, { campaignId, action: "scene.reorder", targetType: "scene",
+          targetId: record.id, before: { sortOrder: record.sortOrder }, after: { sortOrder } });
+        record.sortOrder = sortOrder;
+        record.updatedAt = nextRevisionTimestamp(record.updatedAt);
+      }
+      store.save();
+      for (const { scene: record } of plan) {
+        broadcast(createEvent({ campaignId, type: "scene.updated", actorUserId: userId, targetId: record.id, payload: record }));
+      }
+      return scenePayloadForUser(store, userId!, scene);
+    }
     if (isRecord(request.body) && "mapMemory" in request.body) {
       if (!canManageMemory(store, userId!, campaignId)) return forbidden(reply, "Only a GM can configure map memory");
       if (Object.keys(request.body).some((key) => key !== "mapMemory" && key !== "expectedUpdatedAt")) return badRequest(reply, "Change map memory separately from other scene settings");
