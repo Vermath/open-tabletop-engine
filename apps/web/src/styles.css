@@ -10240,8 +10240,8 @@ a:focus-visible {
 .structure-handle.light-handle {
   display: grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
+  width: 36px;
+  height: 36px;
   padding: 0;
   border: 0;
   background: transparent;

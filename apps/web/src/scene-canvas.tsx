@@ -814,8 +814,17 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
     void mutationAction.runAction("Place ping", () => props.onAnnotationCreate("ping", [point]));
   }
 
-  function guardPinchClick(event: React.MouseEvent<HTMLDivElement>) {
-    if (touches.shared && event.detail) {
+  function guardViewportClick(event: React.MouseEvent<HTMLDivElement>) {
+    // A token tap selects on pointerup. Opening its inspector can shift the
+    // board before the browser sends a click, landing it on a different control.
+    // A keyboard activation (detail 0) is always a separate action.
+    const selected = pointerSelectedTokenRef.current;
+    if (!event.detail) {
+      pointerSelectedTokenRef.current = null;
+      return;
+    }
+    if (touches.shared || (selected && (event.target as Element).closest<HTMLElement>("[data-token-id]")?.dataset.tokenId !== selected)) {
+      pointerSelectedTokenRef.current = null;
       event.preventDefault();
       event.stopPropagation();
     }
@@ -823,6 +832,7 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
 
   // Run before individual board controls so a pinch always takes precedence.
   function handleViewportPointerDownCapture(event: ReactPointerEvent<HTMLDivElement>) {
+    pointerSelectedTokenRef.current = null;
     if (props.tableSignals?.state().aim) { clearMapTouches(); return; }
     if (event.pointerType === "touch") {
       if (event.isPrimary) clearMapTouches();
@@ -1553,8 +1563,8 @@ export function SceneCanvas(props: ScenePinProps & SceneForegroundProps & SceneL
           }
         }
       }}
-      onClickCapture={guardPinchClick}
-      onDoubleClickCapture={guardPinchClick}
+      onClickCapture={guardViewportClick}
+      onDoubleClickCapture={guardViewportClick}
       onPointerDownCapture={handleViewportPointerDownCapture}
       onPointerMoveCapture={handleViewportPointerMoveCapture}
       onPointerUpCapture={(event) => handleViewportPointerEndCapture(event, false)}
