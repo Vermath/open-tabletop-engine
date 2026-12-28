@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { buildApp } from "./app.js";
 import { assetDeliveryRuntimeOperationsSummary } from "./asset-operations.js";
 import { assetDeliveryAudit, createAssetReadAudit } from "./asset-read-audit.js";
+import { createUserSession } from "./request-access.js";
 import { MemoryStateStore } from "./store.js";
 
 function asset(): MapAsset {
@@ -107,6 +108,32 @@ describe("asset delivery read audit", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it.each(["audit-logs", "assets/storage"])("drains pending reads while refreshing an idle admin session for %s", async (path) => {
+    const store = new MemoryStateStore();
+    const map = asset();
+    store.state.assets.push(map);
+    const gm = store.state.users.find((user) => user.id === "usr_demo_gm")!;
+    gm.serverAdmin = true;
+    const { token, session } = createUserSession(store, gm.id);
+    const before = new Date(Date.now() - 90_000).toISOString();
+    session.lastSeenAt = before;
+    store.save();
+    store.flush();
+    const app = await buildApp({ store });
+    try {
+      const headers = { authorization: "Bearer " + token };
+      expect((await app.inject({ url: "/api/v1/assets/" + map.id + "/blob" })).statusCode).toBe(401);
+      const response = await app.inject({ url: "/api/v1/admin/" + path, headers });
+      expect(response.statusCode, response.body.slice(0, 100)).toBe(200);
+      expect(store.state.auditLogs.some((log) => log.targetId === map.id && log.action === "asset.delivery")).toBe(true);
+      expect(session.lastSeenAt).not.toBe(before);
+      const write = await app.inject({ method: "POST", url: "/api/v1/campaigns/camp_demo/scenes",
+        headers: { ...headers, "idempotency-key": "after-session-refresh" },
+        payload: { name: "Ready", expectedUpdatedAt: store.state.campaigns[0]!.updatedAt } });
+      expect(write.statusCode).toBe(200);
+    } finally { await app.close(); }
   });
 
   it("makes pending reads visible to audit exports and drains the last requests on close", async () => {

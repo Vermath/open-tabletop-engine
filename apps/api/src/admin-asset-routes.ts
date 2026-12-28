@@ -125,7 +125,8 @@ export function registerAdminAssetRoutes<TWorkerExecution>(
   app.get("/api/v1/admin/assets/storage", async (request, reply) => {
     const adminUserId = requireServerAdmin(reply, request.headers);
     if (typeof adminUserId !== "string") return adminUserId;
-    await dependencies.flushAssetReadAudit();
+    await outsideWriter(request, store, () => dependencies.flushAssetReadAudit());
+    if (requireServerAdmin(reply, request.headers) !== adminUserId) return reply;
     const storage = globalAssetStorageInfo(
       store,
       assetStorage,
