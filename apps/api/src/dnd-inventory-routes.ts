@@ -955,8 +955,8 @@ export function registerDndInventoryRoutes(app: FastifyInstance, dependencies: C
         ...(merchantData.currency ? { currency: dnd5eCurrencyAdd(merchantData.currency, -totalCopper) } : {}),
         catalog: catalogEntry
           ? merchantData.catalog.map((entry) =>
-              entry.id === catalogEntry.id
-                ? { ...entry, availableQuantity: (entry.availableQuantity ?? 0) + soldUnits }
+              entry.id === catalogEntry.id && entry.availableQuantity !== undefined
+                ? { ...entry, availableQuantity: entry.availableQuantity + soldUnits }
                 : entry,
             )
           : [...merchantData.catalog, { ...resaleEntry, availableQuantity: soldUnits }],

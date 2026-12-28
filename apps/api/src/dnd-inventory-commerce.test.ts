@@ -123,16 +123,16 @@ describe("strict D&D inventory and commerce API", () => {
       method: "POST", url, headers: { ...gmHeaders, "idempotency-key": "copper-" + seq++ }, payload,
     });
     try {
-      for (const [price, quantity, rate, paid, returned, bundle] of [
+      for (const [price, quantity, rate, paid, returned, bundle, unlimited] of [
         [0.014, 10, 1, 10, 10, 1], [0.016, 10, 1, 20, 20, 1], [0.004, 10, 0.5, 0, 0, 1],
         [0.075, 10, 1, 80, 80, 1], [1.005, 2, 1, 202, 202, 1], [0.05, 5, 0.5, 25, 13, 1],
-        [0.016, 3, 1, 6, 6, 20],
+        [0.016, 3, 1, 6, 6, 20], [0.016, 3, 1, 6, 6, 20, true], [0.05, 5, 0.5, 25, 13, 1, true],
       ] as const) {
         const initial = dnd5eCurrencyToCopper(actor.data.currency);
         const product = bundle > 1 ? { compendiumEntryId: "arrows", data: { sellByBundle: true } } : { name: "Chalk", type: "gear" };
         const create = await post(base, {
           name: "Rounding " + seq, currency: { gp: 50 }, buybackRate: rate,
-          catalog: [{ id: "stock", ...product, unitPriceGp: price, availableQuantity: 40 }],
+          catalog: [{ id: "stock", ...product, unitPriceGp: price, ...(unlimited ? {} : { availableQuantity: 40 }) }],
           expectedCampaignUpdatedAt: store.state.campaigns.find(row => row.id === actor.campaignId)!.updatedAt,
         });
         expect(create.statusCode, create.body).toBe(201);
@@ -153,7 +153,8 @@ describe("strict D&D inventory and commerce API", () => {
         expect(sale.statusCode, sale.body).toBe(200);
         expect(sale.json().sale.totalPriceGp).toBe(returned / 100);
         expect(balances()).toEqual([initial - paid + returned, 5000 + paid - returned]);
-        expect(dnd5eMerchantData(merchant)?.catalog[0]?.availableQuantity).toBe(40);
+        expect(dnd5eMerchantData(merchant)?.catalog).toHaveLength(1);
+        expect(dnd5eMerchantData(merchant)?.catalog[0]?.availableQuantity).toBe(unlimited ? undefined : 40);
       }
     } finally {
       await app.close();
