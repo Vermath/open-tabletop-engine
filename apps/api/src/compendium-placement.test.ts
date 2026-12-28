@@ -85,7 +85,7 @@ describe("direct compendium monster placement", () => {
       ["goblin-warrior", { abilities: { dexterity: 15 } }, {}],
       ["gold-dragon-wyrmling", { saves: { dexterity: 4, wisdom: 2 } }, { "save-dexterity": "1d20+4", "save-wisdom": "1d20+2" }],
       ["young-gold-dragon", { saves: { constitution: 5 } }, { "save-constitution": "1d20+5" }],
-      ["young-white-dragon", { saves: { intelligence: 2 } }, { "save-intelligence": "1d20+2" }],
+      ["young-white-dragon", { saves: { intelligence: -2 } }, { "save-intelligence": "1d20-2" }],
       ["winter-wolf", { senses: ["Passive Perception 15"] }, {}],
     ] as const;
     const actors: string[] = [];
