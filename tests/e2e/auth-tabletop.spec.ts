@@ -2577,7 +2577,10 @@ test("GM can run the browser combat tracker lifecycle", async ({ page }) => {
   await page.getByRole("textbox", { name: "Token name" }).fill("Goblin Minion");
   await page.getByRole("combobox", { name: "Token actor" }).selectOption({ label: "Goblin Minion" });
   await page.getByRole("combobox", { name: "Token disposition" }).selectOption("hostile");
+  const createdMinion = page.waitForResponse((response) => response.request().method() === "POST" &&
+    /\/api\/v1\/scenes\/[^/]+\/tokens$/.test(new URL(response.url()).pathname) && response.ok());
   await page.getByRole("button", { name: "Token", exact: true }).click();
+  expect(await (await createdMinion).json()).toMatchObject({ actorId: expect.any(String), disposition: "hostile" });
   await expect(statusMessage(page, "Goblin Minion created")).toBeVisible();
   await expect(page.getByRole("button", { name: "Token Goblin Minion" }).first()).toBeVisible();
 
@@ -2595,6 +2598,11 @@ test("GM can run the browser combat tracker lifecycle", async ({ page }) => {
   await expect(combatAudit).toContainText("combat.started");
 
   const valenCombatant = combatPanel.locator(".combatant-row", { hasText: "Valen Ash" }).first();
+  const initiativeBox = valenCombatant.getByRole("spinbutton", { name: "Valen Ash initiative" });
+  const initialInitiative = await initiativeBox.inputValue();
+  await initiativeBox.clear();
+  await initiativeBox.blur();
+  await expect(initiativeBox).toHaveValue(initialInitiative);
   const valenDetails = valenCombatant.getByRole("button", { name: "Valen Ash details" });
   await valenDetails.click();
   async function reopenValenDetails() {
@@ -2880,7 +2888,12 @@ test("player combat action requires GM confirmation and completes the browser fl
   const roster = combatPanel.locator('details[aria-label="Combat roster controls"]');
   await openDetails(roster);
   await roster.getByRole("combobox", { name: "Token to add to combat" }).selectOption(targetToken.id);
-  await roster.getByRole("spinbutton", { name: "New combatant initiative" }).fill("7");
+  const newInitiative = roster.getByRole("spinbutton", { name: "New combatant initiative" });
+  await newInitiative.clear();
+  await expect(roster.getByRole("button", { name: "Add to combat", exact: true })).toBeDisabled();
+  await newInitiative.fill("0");
+  await expect(roster.getByRole("button", { name: "Add to combat", exact: true })).toBeEnabled();
+  await newInitiative.fill("7");
   const addedResponse = gmPage.waitForResponse((response) => response.request().method() === "PATCH" && /\/api\/v1\/combats\/[^/]+$/.test(new URL(response.url()).pathname) && response.ok());
   await roster.getByRole("button", { name: "Add to combat", exact: true }).click();
   await expectJsonResponse(await addedResponse);

@@ -612,7 +612,7 @@ export function CombatRosterControls(props: {
   const add = async () => {
     const parsedInitiative = Number(initiative);
     if (!props.canManage || !selectedToken || pending) return;
-    if (!Number.isFinite(parsedInitiative)) {
+    if (!initiative.trim() || !Number.isFinite(parsedInitiative)) {
       setError("Initiative must be a number.");
       return;
     }
@@ -635,8 +635,8 @@ export function CombatRosterControls(props: {
       <summary><Plus size={14} /> {t("Add combatant")} <strong>{t("{0} available", formatNumber(props.tokens.length))}</strong></summary>
       <form className="rest-choice-grid" onSubmit={(event) => { event.preventDefault(); void add(); }}>
         <label><span>{t("Scene token")}</span><select aria-label={t("Token to add to combat")} value={selectedToken?.id ?? ""} disabled={!props.canManage || pending || props.tokens.length === 0} onChange={(event) => setSelectedTokenId(event.target.value)}>{props.tokens.length === 0 ? <option value="">{t("No eligible scene tokens")}</option> : props.tokens.map((token) => <option key={token.id} value={token.id}>{token.name}</option>)}</select></label>
-        <label><span>{t("Initiative")}</span><input aria-label={t("New combatant initiative")} type="number" value={initiative} disabled={!props.canManage || pending || !selectedToken} onChange={(event) => setInitiative(event.target.value)} /></label>
-        <button className="ghost-button" type="submit" disabled={!props.canManage || pending || !selectedToken} title={props.canManage ? t("Add this token without changing the active turn") : props.disabledReason}><Plus size={14} /> {pending ? t("Adding…") : t("Add to combat")}</button>
+        <label><span>{t("Initiative")}</span><input aria-label={t("New combatant initiative")} type="number" required value={initiative} disabled={!props.canManage || pending || !selectedToken} onChange={(event) => setInitiative(event.target.value)} /></label>
+        <button className="ghost-button" type="submit" disabled={!props.canManage || pending || !selectedToken || !initiative.trim()} title={props.canManage ? t("Add this token without changing the active turn") : props.disabledReason}><Plus size={14} /> {pending ? t("Adding…") : t("Add to combat")}</button>
       </form>
       {!props.canManage && <p className="account-summary">{props.disabledReason}</p>}
       {error && <p className="creator-error" role="alert">{t("Roster update failed: {0}", error)}</p>}
@@ -671,7 +671,7 @@ function CombatantDraftInput(props: {
 
   const commit = async () => {
     if (pendingRef.current || draft === props.value) return;
-    if (props.type === "number" && !Number.isFinite(Number(draft))) {
+    if (props.type === "number" && (!draft.trim() || !Number.isFinite(Number(draft)))) {
       setDraft(props.value);
       return;
     }

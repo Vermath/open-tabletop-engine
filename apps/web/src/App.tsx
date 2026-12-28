@@ -1906,7 +1906,9 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     const position = tokenCoordinatesFromCenter(targetScene, width, height, centerX, centerY);
     const layer = options.layer ?? activeTokenLayer;
     const tokenName = options.name?.trim() || actor?.name || newTokenName.trim() || "New Token";
-    const disposition = options.disposition ?? (actor ? "friendly" : newTokenDisposition);
+    // The quick-create selector also applies to linked actors. Only a
+    // direct actor drop with no disposition has the friendly default.
+    const disposition = options.disposition ?? (options.actorId && actor ? "friendly" : newTokenDisposition);
     if (blankCanvasDemoOpen) {
       const timestamp = new Date().toISOString();
       const token: Token = {
