@@ -1,4 +1,5 @@
 import Fastify from "fastify";
+import { runningGeneration } from "./studio-operations.js";
 import { describe, expect, it } from "vitest";
 import { openApiRuntimeValidationCoverage, registerOpenApiRuntimeValidation } from "./openapi-runtime-validation.js";
 
@@ -128,11 +129,11 @@ describe("OpenAPI runtime request validation", () => {
     });
     app.post("/api/v1/campaigns/:campaignId/ai/encounter-design", async (_request, reply) => {
       handled += 1;
-      return reply.code(202).send({ accepted: true });
+      return runningGeneration(reply);
     });
     app.post("/api/v1/campaigns/:campaignId/ai/generate-map-asset", async (_request, reply) => {
       handled += 1;
-      return reply.code(202).send({ accepted: true });
+      return runningGeneration(reply);
     });
     try {
       const malformed = await app.inject({ method: "POST", url: "/api/v1/campaigns/camp_demo/ai/threads", payload: { deliberately: "not a published field" } });
@@ -144,16 +145,20 @@ describe("OpenAPI runtime request validation", () => {
       expect(valid.statusCode).toBe(202);
       expect(handled).toBe(1);
 
-      const validEncounter = await app.inject({ method: "POST", url: "/api/v1/campaigns/camp_demo/ai/encounter-design", headers: { "idempotency-key": "runtime-ai-encounter" }, payload: { prompt: "Draft a room", sceneName: "Vault", sceneWidth: 1200, sceneHeight: 800, gridSize: 50, partyActorIds: ["act_valen"], expectedUpdatedAt } });
+      const validEncounter = await app.inject({ method: "POST", url: "/api/v1/campaigns/camp_demo/ai/encounter-design", headers: { "idempotency-key": "runtime-ai-encounter", prefer: "respond-async" }, payload: { prompt: "Draft a room", sceneName: "Vault", sceneWidth: 1200, sceneHeight: 800, gridSize: 50, partyActorIds: ["act_valen"], expectedUpdatedAt } });
       expect(validEncounter.statusCode).toBe(202);
+      expect(validEncounter.json()).toEqual({ status: "running" });
+      expect(validEncounter.headers["retry-after"]).toBe("2");
       expect(handled).toBe(2);
 
       const malformedAsset = await app.inject({ method: "POST", url: "/api/v1/campaigns/camp_demo/ai/generate-map-asset", payload: { prompt: "Map", outputFormat: "svg" } });
       expect(malformedAsset.statusCode).toBe(400);
       expect(handled).toBe(2);
 
-      const validAsset = await app.inject({ method: "POST", url: "/api/v1/campaigns/camp_demo/ai/generate-map-asset", headers: { "idempotency-key": "runtime-ai-map" }, payload: { prompt: "Map", sceneId: "scn_vault_entry", outputFormat: "png", expectedUpdatedAt } });
+      const validAsset = await app.inject({ method: "POST", url: "/api/v1/campaigns/camp_demo/ai/generate-map-asset", headers: { "idempotency-key": "runtime-ai-map", prefer: "respond-async, wait=5" }, payload: { prompt: "Map", sceneId: "scn_vault_entry", outputFormat: "png", expectedUpdatedAt } });
       expect(validAsset.statusCode).toBe(202);
+      expect(validAsset.json()).toEqual({ status: "running" });
+      expect(validAsset.headers["cache-control"]).toBe("no-store");
       expect(handled).toBe(3);
     } finally {
       await app.close();
