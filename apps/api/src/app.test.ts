@@ -2017,7 +2017,10 @@ describe("api", () => {
         }
       });
       expect(operations.json().actionReasons).toEqual(expect.arrayContaining(["failed_jobs", "expired_job_leases", "stale_job_heartbeats", "retry_exhausted_jobs", "stale_queued_jobs"]));
-      expect(operations.json().remediationQueue.map((item: { code: string }) => item.code)).toEqual(expect.arrayContaining(["retry_or_inspect_failed_jobs", "reclaim_expired_job_leases", "investigate_stale_job_workers", "resolve_retry_exhausted_jobs", "increase_job_worker_capacity"]));
+      const jobActions = operations.json().remediationQueue.map((item: { code: string }) => item.code);
+      expect(jobActions).toEqual(expect.arrayContaining(["retry_or_inspect_failed_jobs", "investigate_stale_job_workers", "resolve_retry_exhausted_jobs", "increase_job_worker_capacity"]));
+      expect(jobActions).toHaveLength(4);
+      expect(jobActions).not.toContain("reclaim_expired_job_leases");
       expect(JSON.stringify(operations.json())).not.toContain("raw session notes must not appear");
       expect(JSON.stringify(operations.json())).not.toContain("raw transcript must not appear");
       expect(JSON.stringify(operations.json())).not.toContain("raw log detail must not appear");
@@ -2065,7 +2068,7 @@ describe("api", () => {
         deliveryId: "admin-job-alert-dry-run",
         configured: false,
         actionRequired: true,
-        remediationCount: 5,
+        remediationCount: jobActions.length,
         reason: "operator smoke"
       });
 

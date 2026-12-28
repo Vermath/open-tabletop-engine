@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { adminJobOperations } from "./admin-job-operations.js";
+import { adminJobMetrics, adminJobOperations } from "./admin-job-operations.js";
 import { buildApp } from "./app.js";
 import { MemoryStateStore } from "./store.js";
 
@@ -294,7 +294,7 @@ describe("admin job mutation concurrency", () => {
   });
 });
 
-it("only reports an exhausted final lease once it expires or ends unsuccessfully", async () => {
+it("recommends recovery only for actionable leases and clears the alert after cancellation", async () => {
   const store = new MemoryStateStore();
   const app = await buildApp({ store });
   try {
@@ -309,8 +309,28 @@ it("only reports an exhausted final lease once it expires or ends unsuccessfully
     expect(adminJobOperations([job])).toMatchObject({ actionRequired: false, totals: { exhaustedCount: 0 } });
     const expired = { ...job, leaseExpiresAt: new Date(0).toISOString() };
     expect(adminJobOperations([expired]).actionReasons).toEqual(expect.arrayContaining(["expired_job_leases", "retry_exhausted_jobs"]));
+    const retryable = { ...expired, id: "can-reclaim", maxAttempts: job.maxAttempts + 1 };
+    const { remediationQueue } = adminJobOperations([expired, retryable]);
+    expect(remediationQueue.find(row => row.code === "reclaim_expired_job_leases")).toMatchObject({
+      affectedCount: 1, samples: [{ id: retryable.id }],
+    });
+    expect(remediationQueue.find(row => row.code === "resolve_retry_exhausted_jobs")).toMatchObject({
+      affectedCount: 1, samples: [{ id: expired.id }], action: expect.stringMatching(/cancel/i),
+    });
     for (const status of ["failed", "cancelled", "succeeded"] as const) {
-      expect(adminJobOperations([{ ...job, status }]).totals.exhaustedCount).toBe(status === "succeeded" ? 0 : 1);
+      const terminal = { ...job, status };
+      const summary = adminJobOperations([terminal]);
+      expect(summary.actionRequired).toBe(status === "failed");
+      expect(summary.totals.exhaustedCount).toBe(status === "failed" ? 1 : 0);
+      expect(adminJobMetrics([terminal])).toContain("otte_admin_jobs_retry_exhausted " + (status === "failed" ? 1 : 0));
+      expect(summary.remediationQueue.some(item => item.code === "retry_or_inspect_failed_jobs")).toBe(false);
     }
+    // A final expired job cannot be reclaimed. After checking the outcome the
+    // operator can cancel it without leaving a permanent error in the ledger.
+    job.leaseExpiresAt = expired.leaseExpiresAt;
+    const cancelled = await app.inject({ method: "POST", url: "/api/v1/admin/jobs/" + job.id + "/cancel",
+      headers: adminHeaders("checked-final-lease"), payload: { expectedUpdatedAt: job.updatedAt } });
+    expect(cancelled.statusCode, cancelled.body).toBe(200);
+    expect(adminJobOperations(store.state.jobs)).toMatchObject({ actionRequired: false, remediationQueue: [] });
   } finally { await app.close(); }
 });

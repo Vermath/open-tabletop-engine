@@ -39,6 +39,12 @@ describe("server health", () => {
     expect(adminReasonText(["failed_threads", "provider_failed_threads", "failed_jobs"])).toBe("Some AI chats failed. Some background work failed");
   });
 
+  it("directs operators to check expired work before cancelling a final lease", () => {
+    expect(adminReason("expired_job_leases").fix).toMatch(/attempts left/i);
+    expect(adminReason("retry_exhausted_jobs").fix).toMatch(/check.*cancel/i);
+    expect(adminReason("retry_exhausted_jobs").fix).not.toMatch(/retry/i);
+  });
+
   it("explains the warnings the server raises by name", () => {
     const api = join(import.meta.dirname, "../../api/src");
     const raised = readdirSync(api).filter((name) => /^(admin-|sqlite-store|plugin-).*\.ts$/.test(name) && !name.includes(".test."))

@@ -341,6 +341,8 @@ Server-admin jobs are persisted in the engine state as an operational ledger. Ev
 
 The leased worker requests `x-otte-export-delivery: artifact` when dispatching a campaign export. The API saves a private copy in the configured asset store and returns `format`, `sizeBytes`, `expiresAt`, and `downloadPath`. After successful settlement the original requester can use that path with their session for 24 hours. The server checks the current campaign and linked content permissions again. Downloads expire even if polling stops. Authenticated lease polls remove expired copies in batches, retrying temporary cleanup failures. Direct exports keep returning the archive.
 
+A running job can finish its last attempt normally. If the lease expires with attempts left, a worker can reclaim it. When the last lease expires, check the job log and campaign state for completed work, then cancel the expired job with its current revision. Create a replacement only for work still needed. Cancellation clears the exhausted-job alert.
+
 Polling logs contain the job ID, type and status. If a dispatch succeeds and the completion response is lost, the worker retries the identical settlement once. An `unconfirmed` result calls for checking the job ledger before running the work again.
 
 The SQLite JSON-record model is the supported single-writer self-hosting store for v1 hardening work. Its tables are internal implementation details, not a public SQL integration contract. External integrations should use REST, realtime, SDKs, and `.ottx` campaign archives; SQLite backup files are operational recovery artifacts for the same deployment family. File and memory stores remain development/test stores and report unsupported storage operations.

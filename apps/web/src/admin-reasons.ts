@@ -32,11 +32,11 @@ const reasons: Record<string, AdminReason> = {
   failed_email_delivery: { title: "Some emails were not delivered", fix: "Check the email settings, then use Retry all." },
   pending_email_delivery: { title: "Some emails are waiting to be sent", fix: "If they stay here, email delivery is probably not set up." },
 
-  failed_jobs: { title: "Some background work failed", fix: "Open it to see why, then retry or cancel it." },
-  retry_exhausted_jobs: { title: "Some background work failed every time it was tried", fix: "Fix the cause shown on the job, then retry it once." },
+  failed_jobs: { title: "Some background work failed", fix: "Check what completed. Retry only if it is safe and an attempt remains." },
+  retry_exhausted_jobs: { title: "Some jobs have no attempts left", fix: "Check whether the work completed. Cancel any expired final lease. Create a new job only if needed." },
   stale_queued_jobs: { title: "Background work is waiting and nothing is picking it up", fix: "Check that the worker service is running." },
-  stale_job_heartbeats: { title: "Background work seems to have stopped halfway", fix: "Restart the worker service, then retry the job." },
-  expired_job_leases: { title: "Background work was dropped before it finished", fix: "Retry the job. If it happens again, restart the worker service." },
+  stale_job_heartbeats: { title: "Background work seems to have stopped halfway", fix: "Check the worker service and the last heartbeat before intervening." },
+  expired_job_leases: { title: "A worker lease expired", fix: "A worker can reclaim a job with attempts left. At the limit, check the result before cancelling the job." },
 
   delivery_configuration_warnings: { title: "File delivery is using default settings", fix: "Fine for one group. For a public server, set a signing secret and a file address of its own.", optional: true },
   asset_delivery_warning: { title: "File delivery is using default settings", fix: "Fine for one group. For a public server, set a signing secret and a file address of its own.", optional: true },
