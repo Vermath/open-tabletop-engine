@@ -869,7 +869,7 @@ describe("dnd 5.5e srd rules", () => {
     expect(dnd5eSrdCompendiumEntry("fire-shield")?.data).toEqual(expect.objectContaining({ level: 4, shieldOptions: expect.arrayContaining([expect.objectContaining({ name: "warm", resistance: ["cold"] })]) }));
     expect(dnd5eSrdCompendiumEntry("fire-storm")?.data).toEqual(expect.objectContaining({ level: 7, damageFormula: "7d10", cubeCount: 10 }));
     expect(dnd5eSrdCompendiumEntry("flame-blade")?.data).toEqual(expect.objectContaining({ level: 2, spellAttack: true, damageFormula: "3d6+@spellcasting", upcastFormula: "1d6" }));
-    expect(dnd5eSrdCompendiumEntry("flame-strike")?.data).toEqual(expect.objectContaining({ level: 5, damageBreakdown: { fire: "5d6", radiant: "5d6" }, upcastFormula: "1d6 fire + 1d6 radiant" }));
+    expect(dnd5eSrdCompendiumEntry("flame-strike")?.data).toEqual(expect.objectContaining({ level: 5, damageBreakdown: { fire: "5d6", radiant: "5d6" }, upcastFormula: "2d6", upcastDamageBreakdown: { fire: "1d6", radiant: "1d6" } }));
     expect(dnd5eSrdCompendiumEntry("flaming-sphere")?.data).toEqual(expect.objectContaining({ level: 2, damageFormula: "2d6", moveAction: "bonus", brightLightFt: 20 }));
     expect(dnd5eSrdCompendiumEntry("flesh-to-stone")?.data).toEqual(expect.objectContaining({ level: 6, condition: "Restrained", finalCondition: "Petrified", failuresToPetrify: 3 }));
     expect(dnd5eSrdCompendiumEntry("floating-disk")?.data).toEqual(expect.objectContaining({ level: 1, ritual: true, carryingCapacityPounds: 500 }));

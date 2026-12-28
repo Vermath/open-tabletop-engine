@@ -7761,6 +7761,20 @@ function prepareDnd5eSrdItemUse(
     // temporary Hit Points are never bypassed by that presentation shortcut.
     if (storedDamageType) metadata.damageType = storedDamageType;
   }
+  if (requestedItem?.type === "spell" && input.roll.id === `spell-${requestedItem.id}-damage` && metadata.damageBreakdown) {
+    const data = requestedItem.data;
+    const level = numericValue(data.level, 0);
+    const extra = (dnd5eSrdSpellActionSlotLevel(input.actor, items, input.roll.id, options) ?? level) - level;
+    const scaling = recordValue(spellDamageScaling(data).upcastDamageBreakdown);
+    if (level > 0 && extra > 0 && extra <= 9 && Object.keys(scaling).length) {
+      const parts = cloneJsonRecord(recordValue(data.damageBreakdown));
+      for (const [type, increment] of Object.entries(scaling)) {
+        const base = stringValue(parts[type]);
+        if (base && typeof increment === "string") parts[type] = appendFormulaTerm(base, scaleDiceFormula(increment, extra));
+      }
+      metadata.damageBreakdown = parts;
+    }
+  }
   let blocked = consumableProblem(input, requestedItem) ?? dnd5eSrdCastingProblem(input.actor, requestedItem, input.roll.id, options) ?? (
     requestedItem && dnd5eSrdItemRequiresAttunement(requestedItem) && !dnd5eSrdItemModifiersAreActive(input.actor, requestedItem)
     ? { code: "attunement_required", reason: `${requestedItem.name} requires active attunement before its actions can be used.` }
@@ -11244,12 +11258,23 @@ function maximizeDiceTerms(formula: string): string {
   return formula.replace(/\b(\d*)d(\d+)\b/gi, (_match, count: string, sides: string) => String(numericValue(count ? Number(count) : 1, 1) * numericValue(Number(sides), 0)));
 }
 
+// Older characters carry a snapshot of the catalog. Translate only the three
+// exact legacy descriptors, never strip arbitrary text from a custom formula.
+function spellDamageScaling(data: Record<string, unknown>): Record<string, unknown> {
+  switch (data.upcastFormula) {
+    case "1d6 fire + 1d6 radiant": return { upcastFormula: "2d6", upcastDamageBreakdown: { fire: "1d6", radiant: "1d6" } };
+    case "1d10 bludgeoning": return { upcastFormula: "1d10", upcastDamageBreakdown: { bludgeoning: "1d10" } };
+    case "2d6 initial and 1d6 secondary": return { upcastFormula: "2d6", secondaryUpcastFormula: data.secondaryUpcastFormula ?? "1d6" };
+    default: return data;
+  }
+}
+
 function genericFantasyDamageFormula(actor: Actor, data: Record<string, unknown>, spellSlotLevel?: number, formulaKey = "damageFormula", upcastKey = "upcastFormula"): string {
   const baseFormula = resolveGenericFantasyFormulaTokens(stringValue(data[formulaKey]) ?? "0", actor, data);
   const spellLevel = Math.floor(numericValue(data.level, 0));
   const scaledBaseFormula = formulaKey === "damageFormula" && spellLevel <= 0 ? genericFantasyCantripDamageFormula(actor, data, baseFormula) : baseFormula;
   const slotLevel = spellActionSlotLevel(spellLevel, spellSlotLevel);
-  const upcastFormula = stringValue(data[upcastKey]);
+  const upcastFormula = stringValue(spellDamageScaling(data)[upcastKey]);
   let formula = spellLevel <= 0 || slotLevel <= spellLevel || !upcastFormula ? scaledBaseFormula : appendFormulaTerm(scaledBaseFormula, scaleDiceFormula(resolveGenericFantasyFormulaTokens(upcastFormula, actor, data), slotLevel - spellLevel));
   const bonus = formulaKey === "damageFormula" && dnd5eSrdEmpoweredEvocationBonusForSpell(actor, data);
   return bonus ? appendFormulaTerm(formula, String(bonus)) : formula;

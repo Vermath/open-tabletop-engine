@@ -687,7 +687,7 @@ export function dnd5eSrdSpellEntries(): Array<Omit<GenericFantasyCompendiumEntry
       type: "spell",
       name: "Flame Strike",
       summary: "Level 5 evocation spell that deals fire and radiant damage in a cylinder.",
-      data: { level: 5, school: "evocation", action: "action", range: "60 ft", classes: ["cleric"], duration: "instantaneous", damageFormula: "5d6+5d6", damageTypes: ["fire", "radiant"], damageBreakdown: { fire: "5d6", radiant: "5d6" }, upcastFormula: "1d6 fire + 1d6 radiant", save: { ability: "dexterity", success: "half" }, area: "10-foot-radius, 40-foot-high cylinder", source: DND_5E_SRD_VERSION }
+      data: { level: 5, school: "evocation", action: "action", range: "60 ft", classes: ["cleric"], duration: "instantaneous", damageFormula: "5d6+5d6", damageTypes: ["fire", "radiant"], damageBreakdown: { fire: "5d6", radiant: "5d6" }, upcastFormula: "2d6", upcastDamageBreakdown: { fire: "1d6", radiant: "1d6" }, save: { ability: "dexterity", success: "half" }, area: "10-foot-radius, 40-foot-high cylinder", source: DND_5E_SRD_VERSION }
     },
     {
       id: "flaming-sphere",
@@ -932,7 +932,7 @@ export function dnd5eSrdSpellEntries(): Array<Omit<GenericFantasyCompendiumEntry
       type: "spell",
       name: "Ice Storm",
       summary: "Level 4 evocation spell that deals bludgeoning and cold damage in a cylinder and leaves difficult terrain.",
-      data: { level: 4, school: "evocation", action: "action", range: "300 ft", classes: ["druid", "sorcerer", "wizard"], duration: "instantaneous", damageFormula: "2d10+4d6", damageTypes: ["bludgeoning", "cold"], damageBreakdown: { bludgeoning: "2d10", cold: "4d6" }, upcastFormula: "1d10 bludgeoning", save: { ability: "dexterity", success: "half" }, area: "20-foot-radius, 40-foot-high cylinder", terrain: "Difficult Terrain", terrainDuration: "until end of caster's next turn", source: DND_5E_SRD_VERSION }
+      data: { level: 4, school: "evocation", action: "action", range: "300 ft", classes: ["druid", "sorcerer", "wizard"], duration: "instantaneous", damageFormula: "2d10+4d6", damageTypes: ["bludgeoning", "cold"], damageBreakdown: { bludgeoning: "2d10", cold: "4d6" }, upcastFormula: "1d10", upcastDamageBreakdown: { bludgeoning: "1d10" }, save: { ability: "dexterity", success: "half" }, area: "20-foot-radius, 40-foot-high cylinder", terrain: "Difficult Terrain", terrainDuration: "until end of caster's next turn", source: DND_5E_SRD_VERSION }
     },
     {
       id: "illusory-script",
@@ -1716,7 +1716,7 @@ export function dnd5eSrdSpellEntries(): Array<Omit<GenericFantasyCompendiumEntry
       type: "spell",
       name: "Wall of Ice",
       summary: "Level 6 evocation spell that creates a damaging, breachable ice wall, dome, or globe.",
-      data: { level: 6, school: "evocation", action: "action", range: "120 ft", classes: ["wizard"], concentration: true, duration: "up to 10 minutes", forms: ["flat panels", "hemispherical dome", "globe"], panelCount: 10, panelSizeFt: 10, domeOrGlobeRadiusFt: 10, thicknessFt: 1, damageFormula: "10d6", secondaryDamageFormula: "5d6", upcastFormula: "2d6 initial and 1d6 secondary", damageType: "cold", save: { ability: "dexterity", success: "half" }, wallAc: 12, hpPerSection: 30, immunity: ["Cold", "Poison", "Psychic"], vulnerability: ["Fire"], frigidAirAfterDestroyed: true, source: DND_5E_SRD_VERSION }
+      data: { level: 6, school: "evocation", action: "action", range: "120 ft", classes: ["wizard"], concentration: true, duration: "up to 10 minutes", forms: ["flat panels", "hemispherical dome", "globe"], panelCount: 10, panelSizeFt: 10, domeOrGlobeRadiusFt: 10, thicknessFt: 1, damageFormula: "10d6", secondaryDamageFormula: "5d6", upcastFormula: "2d6", secondaryUpcastFormula: "1d6", damageType: "cold", save: { ability: "dexterity", success: "half" }, wallAc: 12, hpPerSection: 30, immunity: ["Cold", "Poison", "Psychic"], vulnerability: ["Fire"], frigidAirAfterDestroyed: true, source: DND_5E_SRD_VERSION }
     },
     {
       id: "wall-of-stone",
