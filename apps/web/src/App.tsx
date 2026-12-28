@@ -179,7 +179,7 @@ import { cardDeckEventUpdate } from "./card-deck-actions.js";
 import { LiveTableActions } from "./live-table-actions.js";
 import { AreaSpellTable } from "./area-spells/table.js";
 import { isTableToolsUpdate, withTableTools, type TableToolsUpdate } from "./table-tools-state.js";
-import { CampaignCallControl } from "./call-panel.js";
+import { CampaignCallControl } from "./campaign-call-control.js";
 import { NativeCallControl } from "./table-call/control.js";
 import { useStatusToasts } from "./status-toasts.js";
 import { mergeMapImportResult, type MapImportResult } from "./map-import-result.js";
