@@ -1266,3 +1266,43 @@ describe("proposal domain semantics", () => {
     expect(reverted.encounters.find((item) => item.id === encounter.id)?.partyActorIds).toEqual([actor.id]);
   });
 });
+
+describe("proposal token and scene deletion", () => {
+  it.each(["scene", "token"] as const)("preserves the current turn and unrelated empty combats for %s", (entity) => {
+    const state = seedState();
+    const base = state.tokens[0]!;
+    const scene = { ...state.scenes[0]!, id: "side", active: false };
+    const victim = { ...base, id: "victim", sceneId: scene.id };
+    const current = { ...base, id: "current" };
+    const campaignId = scene.campaignId;
+    state.scenes.push(scene);
+    state.tokens.push(victim, current);
+    const combat = createTimestamped("cmb", {
+      campaignId, active: true, turnIndex: 1, round: 2,
+      combatants: [victim, current, base].map(({ id }) => ({ id, tokenId: id, name: id, initiative: 1, defeated: false })),
+    });
+    const unrelated = { ...combat, id: "unrelated", campaignId: "elsewhere", turnIndex: 0, combatants: [] };
+    state.combats = [combat, unrelated];
+    const proposal = approvedProposal(campaignId, [{ entity, action: "delete", id: entity === "scene" ? scene.id : victim.id, data: {} }]);
+    state.proposals.push(proposal);
+    const applied = applyProposal(state, proposal);
+    expect(applied.combats).toEqual([expect.objectContaining({ turnIndex: 0 }), unrelated]);
+    expect(applied.combats[0]!.combatants[0]!.id).toBe("current");
+    expect(combat.turnIndex).toBe(1);
+    const restored = revertProposal(applied, applied.proposals.find((row) => row.id === proposal.id)!);
+    expect(restored.combats[0]).toMatchObject({ turnIndex: 1, combatants: combat.combatants });
+  });
+
+  it("validates the actor link against the completed proposal, including same-batch creations", () => {
+    const state = seedState();
+    const campaignId = state.campaigns[0]!.id;
+    const token = { ...state.tokens[0]!, id: "placed", actorId: "later" };
+    const actor = { ...state.actors[0]!, id: "later" };
+    const create = { entity: "token", action: "create", data: token } as const;
+    expect(() => applyProposal(state, approvedProposal(campaignId, [create]))).toThrow(/actor in this campaign/);
+    const applied = applyProposal(state, approvedProposal(campaignId, [create, { entity: "actor", action: "create", data: actor }]));
+    expect(applied.tokens.at(-1)?.actorId).toBe("later");
+    state.actors.push({ ...actor, campaignId: "other" });
+    expect(() => applyProposal(state, approvedProposal(campaignId, [create]))).toThrow(/actor in this campaign/);
+  });
+});

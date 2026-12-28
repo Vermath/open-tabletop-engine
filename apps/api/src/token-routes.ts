@@ -1,6 +1,6 @@
 /** Token placement, movement, targeting and removal. */
 import {
-  createEvent, createTimestamped, type EngineEvent, isTokenLamp, nowIso, type PermissionName, type Token, type TokenFace,
+  createEvent, createTimestamped, detachTokenReferences, type EngineEvent, isTokenLamp, nowIso, type PermissionName, type Token, type TokenFace,
   type TokenMoveBatchRequest,
 } from "@open-tabletop/core";
 import type { FastifyInstance } from "fastify";
@@ -63,6 +63,7 @@ export function registerTokenRoutes(
     if (scene.levels && !canReadSceneRecord(store, userId, scene)) return notFound(reply, "Scene not found");
     const campaign = store.state.campaigns.find((item) => item.id === campaignId)!;
     const linkedActor = typeof request.body.actorId === "string" ? store.state.actors.find((actor) => actor.id === request.body.actorId && actor.campaignId === campaignId) : undefined;
+    if (request.body.actorId !== undefined && !linkedActor) return badRequest(reply, "Choose an actor in this campaign");
     if (linkedActor && !dndCharacterIsApproved(campaign, linkedActor, actorItems(store, linkedActor))) {
       return reply.code(409).send({ error: "conflict", code: "character_approval_required", message: `${linkedActor.name} must have a current DM approval before a token can be placed while character approval is required.`, actorId: linkedActor.id });
     }
@@ -315,27 +316,7 @@ export function registerTokenRoutes(
     const userId = currentUserId(store, request.headers)!;
     if (!isTokenVisibleToUser(store, userId, campaignId, store.state.tokens[index]!)) return notFound(reply, "Token not found");
     const deleted = store.state.tokens.splice(index, 1)[0]!;
-    store.state.detectionChecks = store.state.detectionChecks.filter((row) => row.tokenId !== deleted.id);
-    store.state.tokenFaceSets = store.state.tokenFaceSets.filter((set) => set.tokenId !== deleted.id);
-    let encounterReferences = 0;
-    let combatantReferences = 0;
-    let removedCombats = 0;
-    store.state.encounters = store.state.encounters.map((encounter) => {
-      if (encounter.campaignId !== campaignId || !encounter.tokenIds.includes(deleted.id)) return encounter;
-      encounterReferences += 1;
-      return { ...encounter, tokenIds: encounter.tokenIds.filter((tokenId) => tokenId !== deleted.id), updatedAt: nowIso() };
-    });
-    store.state.combats = store.state.combats
-      .map((combat) => {
-        if (combat.campaignId !== campaignId || !combat.combatants.some((combatant) => combatant.tokenId === deleted.id)) return combat;
-        combatantReferences += combat.combatants.filter((combatant) => combatant.tokenId === deleted.id).length;
-        return { ...combat, combatants: combat.combatants.filter((combatant) => combatant.tokenId !== deleted.id), updatedAt: nowIso() };
-      })
-      .filter((combat) => {
-        if (combat.campaignId !== campaignId || combat.combatants.length > 0) return true;
-        removedCombats += 1;
-        return false;
-      });
+    const detachedReferences = detachTokenReferences(store.state, campaignId, new Set([deleted.id]), nowIso());
     const scene = store.state.scenes.find((item) => item.id === deleted.sceneId);
     if (scene?.levels?.arrivals?.includes(deleted.id)) {
       scene.levels.arrivals = scene.levels.arrivals.filter((id) => id !== deleted.id);
@@ -343,7 +324,7 @@ export function registerTokenRoutes(
     }
     const detached = scene && detachMapReferences(scene, new Set([deleted.id]), nextRevisionTimestamp(scene.updatedAt));
     appendServerAuditLog(store, userId, { campaignId, action: "token.delete", targetType: "token", targetId: deleted.id, before: deleted,
-      after: { deleted: true, detachedEncounters: encounterReferences, detachedCombatants: combatantReferences, removedEmptyCombats: removedCombats,
+      after: { deleted: true, ...detachedReferences,
         detachedCoverOverrides: detached?.removedCovers ?? 0, ...(detached?.removedTargets && { detachedTemplateTargets: detached.removedTargets }) } });
     store.save();
     if (scene) broadcast(createEvent({ campaignId: scene.campaignId, type: "token.deleted", targetId: deleted.id, payload: deleted }));

@@ -1,7 +1,7 @@
 /** Scene records, levels, edit history and fog presets. */
 import { validSceneMix } from "@open-tabletop/api-contracts/audio-cue";
 import {
-  appendSceneActivationHistory, createEvent, createTimestamped, type EngineEvent, type FogPreset, fogPresetFitsScene,
+  appendSceneActivationHistory, createEvent, createTimestamped, detachTokenReferences, TURN_MOVEMENT_KEY, type EngineEvent, type FogPreset, fogPresetFitsScene,
   type FogRegion, isSceneDaylight, isSceneWeather, type LightSource, nowIso, type PermissionName, type Scene,
   type SceneAnnotation, type SceneDuplicationRequest, type SceneDuplicationResult, type SceneLevelCommand, type Token,
   validSoundZones, validWallSight, type Wall,
@@ -34,7 +34,7 @@ import {
 } from "./scene-duplication.js";
 import { reviewFogUndo } from "./scene-fog-undo.js";
 import { foregroundFitsScene, prepareForegroundEdit } from "./scene-foreground.js";
-import { applyLevelCommand } from "./scene-level-mutations.js";
+import { applyLevelCommand, detachMapReferences } from "./scene-level-mutations.js";
 import { fitsLevelArea } from "./scene-levels.js";
 import { editMapPin } from "./scene-map-pins.js";
 import { canManageMemory, configureMemory, resetChangedSurface } from "./scene-memory.js";
@@ -539,6 +539,14 @@ export function registerSceneRoutes(
       const tokenAllowed = requireCampaignPermission(store, reply, request.headers, targetScene.campaignId, "token.create");
       if (tokenAllowed !== true) return tokenAllowed;
     }
+    if (targetTokens.length) {
+      const allowed = requireCampaignPermission(store, reply, request.headers, targetScene.campaignId, "token.delete");
+      if (allowed !== true) return allowed;
+    }
+    const actors = new Set(store.state.actors.filter((actor) => actor.campaignId === targetScene.campaignId).map((actor) => actor.id));
+    if (sourceTokens.some((token) => token.actorId !== undefined && !actors.has(token.actorId))) {
+      return badRequest(reply, "Choose an actor in this campaign");
+    }
     const retainedTokens = store.state.tokens.filter((token) => token.sceneId === targetScene.id && token.metadata.aiEditSourceSceneId !== aiEditScene.id);
     if (exceedsSceneVisionBudget(aiEditScene.walls.length ? aiEditScene.walls : targetScene.walls, aiEditScene.lights.length ? aiEditScene.lights : targetScene.lights, retainedTokens, targetScene.id, sourceTokens)) throw new SceneVisionBudgetError();
     const appliedAt = nowIso();
@@ -552,22 +560,42 @@ export function registerSceneRoutes(
     targetScene.metadata = { ...targetScene.metadata, aiEditAppliedSceneId: aiEditScene.id, aiEditAppliedAt: appliedAt };
     targetScene.updatedAt = appliedAt;
 
-    let replacedTokenCount = 0;
-    const replacedTokens: Token[] = [];
-    store.state.tokens = store.state.tokens.filter((token) => {
-      const replace = token.sceneId === targetScene.id && token.metadata.aiEditSourceSceneId === aiEditScene.id;
-      if (replace) {
-        replacedTokenCount += 1;
-        replacedTokens.push(token);
+    const replacedTokenCount = targetTokens.length;
+    const bySource = new Map(targetTokens.map((token) => [token.metadata.aiEditSourceTokenId, token]));
+    const reused = new Set<string>();
+    const copiedTokens = sourceTokens.map((source): Token => {
+      const token: Token = createTimestamped("tok", {
+        sceneId: targetScene.id, actorId: source.actorId, name: source.name,
+        x: source.x, y: source.y, width: source.width, height: source.height, rotation: source.rotation,
+        elevation: source.elevation, layer: source.layer, hidden: source.hidden, locked: source.locked,
+        visionEnabled: source.visionEnabled, visionRadius: source.visionRadius, brightVisionRadius: source.brightVisionRadius,
+        dimVisionRadius: source.dimVisionRadius, senses: structuredClone(source.senses ?? []),
+        visionCone: source.visionCone && { ...source.visionCone }, lamp: source.lamp && { ...source.lamp },
+        disposition: source.disposition, imageAssetId: source.imageAssetId, ownerUserIds: source.ownerUserIds?.slice(),
+        notes: source.notes, conditions: structuredClone(source.conditions ?? []), auras: structuredClone(source.auras ?? []),
+        targetedByUserIds: [], metadata: { ...source.metadata, aiEditSourceSceneId: aiEditScene.id, aiEditSourceTokenId: source.id },
+      });
+      const previous = bySource.get(source.id);
+      delete token.metadata[TURN_MOVEMENT_KEY];
+      if (previous && previous.actorId === source.actorId) {
+        // Reapplying a placement should keep the same combatant, encounter
+        // references, and movement already spent by that creature.
+        reused.add(previous.id);
+        token.id = previous.id;
+        token.createdAt = previous.createdAt;
+        token.updatedAt = nextRevisionTimestamp(previous.updatedAt);
+        if (previous.metadata[TURN_MOVEMENT_KEY]) token.metadata[TURN_MOVEMENT_KEY] = previous.metadata[TURN_MOVEMENT_KEY];
       }
-      return !replace;
+      return token;
     });
-    const copiedTokens = sourceTokens.map((source) => createTimestamped("tok", { sceneId: targetScene.id, actorId: source.actorId, name: source.name, x: source.x, y: source.y, width: source.width, height: source.height, rotation: source.rotation, elevation: source.elevation, layer: source.layer, hidden: source.hidden, locked: source.locked, visionEnabled: source.visionEnabled, visionRadius: source.visionRadius, brightVisionRadius: source.brightVisionRadius, dimVisionRadius: source.dimVisionRadius, senses: cloneJsonValue(source.senses ?? []) as Token["senses"], ...(source.lamp ? { lamp: { ...source.lamp } } : {}), disposition: source.disposition, imageAssetId: source.imageAssetId, ownerUserIds: source.ownerUserIds, notes: source.notes, conditions: cloneJsonValue(source.conditions ?? []) as Token["conditions"], auras: cloneJsonValue(source.auras ?? []) as Token["auras"], targetedByUserIds: [], metadata: { ...source.metadata, aiEditSourceSceneId: aiEditScene.id, aiEditSourceTokenId: source.id } }) satisfies Token);
-    if (replacedTokens.length) {
-      const removed = new Set(replacedTokens.map((token) => token.id));
-      store.state.tokenFaceSets = store.state.tokenFaceSets.filter((set) => !removed.has(set.tokenId));
-      store.state.detectionChecks = store.state.detectionChecks.filter((row) => !removed.has(row.tokenId));
+    const replacedTokens = targetTokens.filter((row) => !reused.has(row.id));
+    const removed = new Set(replacedTokens.map((row) => row.id));
+    if (removed.size) {
+      detachTokenReferences(store.state, targetScene.campaignId, removed, appliedAt);
+      detachMapReferences(targetScene, removed, appliedAt);
+      if (targetScene.levels?.arrivals) targetScene.levels.arrivals = targetScene.levels.arrivals.filter((id) => !removed.has(id));
     }
+    store.state.tokens = store.state.tokens.filter((row) => !removed.has(row.id) && !reused.has(row.id));
     store.state.tokens.push(...copiedTokens);
     appendServerAuditLog(store, userId, { campaignId: targetScene.campaignId, action: "ai.edit_layer.applied", targetType: "scene", targetId: targetScene.id, before, after: { aiEditSceneId: aiEditScene.id, backgroundAssetId: targetScene.backgroundAssetId, copiedTokenCount: copiedTokens.length, replacedTokenCount } });
     store.save();
@@ -576,7 +604,7 @@ export function registerSceneRoutes(
       broadcast(createEvent({ campaignId: targetScene.campaignId, type: "token.deleted", targetId: token.id, payload: token }));
     }
     for (const token of copiedTokens) {
-      broadcast(createEvent({ campaignId: targetScene.campaignId, type: "token.created", targetId: token.id, payload: token }));
+      broadcast(createEvent({ campaignId: targetScene.campaignId, type: reused.has(token.id) ? "token.updated" : "token.created", targetId: token.id, payload: token }));
     }
     return { aiEditSceneId: aiEditScene.id, targetSceneId: targetScene.id, backgroundAssetId: targetScene.backgroundAssetId, copiedTokenCount: copiedTokens.length, replacedTokenCount };
   });

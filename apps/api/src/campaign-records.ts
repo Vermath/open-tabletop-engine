@@ -1,6 +1,6 @@
 import {
   type Campaign, type CampaignArchive, type CampaignArchiveSystemRequirement, type EngineState, makeArchive, nowIso,
-  permissionsForRole, type Scene,
+  detachTokenReferences, permissionsForRole, type Scene,
 } from "@open-tabletop/core";
 import type { StoredBookReading } from "@open-tabletop/api-contracts";
 import type { FastifyReply } from "fastify";
@@ -112,6 +112,8 @@ export function removeCampaignRecords(store: StateStore, campaignId: string): vo
 }
 
 export function removeSceneRecords(store: StateStore, sceneId: string): void {
+  const campaignId = campaignIdForScene(store, sceneId);
+  if (!campaignId) return;
   const removedAt = nowIso();
   const tokenIds = new Set(store.state.tokens.filter((token) => token.sceneId === sceneId).map((token) => token.id));
 
@@ -121,7 +123,7 @@ export function removeSceneRecords(store: StateStore, sceneId: string): void {
   store.state.tokens = store.state.tokens.filter((item) => item.sceneId !== sceneId);
   store.state.detectionChecks = store.state.detectionChecks.filter((row) => row.sceneId !== sceneId);
   store.state.combatZones = store.state.combatZones.filter((row) => row.sceneId !== sceneId);
-  store.state.tokenFaceSets = store.state.tokenFaceSets.filter((set) => !tokenIds.has(set.tokenId));
+  detachTokenReferences(store.state, campaignId, tokenIds, removedAt);
   // A named preset owns its regions even when its source is later removed.
   for (const preset of store.state.fogPresets) {
     if (preset.sourceSceneId !== sceneId) continue;
@@ -129,16 +131,6 @@ export function removeSceneRecords(store: StateStore, sceneId: string): void {
     preset.updatedAt = nextRevisionTimestamp(preset.updatedAt);
   }
   store.state.campaignSessions = store.state.campaignSessions.map((session) => (session.sceneIds.includes(sceneId) ? { ...session, sceneIds: session.sceneIds.filter((id) => id !== sceneId), updatedAt: removedAt } : session));
-  store.state.encounters = store.state.encounters.map((encounter) => {
-    const tokenIdsAfterDelete = encounter.tokenIds.filter((tokenId) => !tokenIds.has(tokenId));
-    return tokenIdsAfterDelete.length === encounter.tokenIds.length ? encounter : { ...encounter, tokenIds: tokenIdsAfterDelete, updatedAt: removedAt };
-  });
-  store.state.combats = store.state.combats
-    .map((combat) => {
-      const combatants = combat.combatants.filter((combatant) => !tokenIds.has(combatant.tokenId));
-      return combatants.length === combat.combatants.length ? combat : { ...combat, combatants, updatedAt: removedAt };
-    })
-    .filter((combat) => combat.combatants.length > 0);
 }
 
 export function campaignIdForToken(store: StateStore, tokenId: string): string | undefined {
