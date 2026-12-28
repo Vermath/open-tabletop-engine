@@ -88,6 +88,17 @@ const entry = html.match(/<script\b[^>]*\bsrc="([^"]+)"/i);
 assert.ok(entry, "Packaged frontend must serve a script entry point");
 const script = await get(web, entry[1]);
 assert.match(script.headers.get("content-type") ?? "", /javascript/);
+assert.match(script.headers.get("cache-control") ?? "", /max-age=31536000, immutable/);
+assert.match(script.headers.get("vary") ?? "", /accept-encoding/i);
+assert.equal(script.headers.get("content-encoding"), "gzip");
+assert.ok(script.headers.has("content-security-policy"));
+const identity = await fetch(new URL(entry[1], web), { headers: { "Accept-Encoding": "identity" } });
+assert.equal(identity.status, 200);
+assert.equal(identity.headers.get("content-encoding"), null);
+assert.equal(await identity.text(), await script.text());
+const missing = await fetch(new URL("/assets/missing-12345678.js", web));
+assert.equal(missing.status, 404);
+assert.doesNotMatch(missing.headers.get("cache-control") ?? "", /immutable/);
 // Check copied public assets as well as the generated JS. A fallback HTML
 // page can also return 200 when a manifest or icon is missing.
 for (const file of readdirSync("apps/web/public", { withFileTypes: true })) {

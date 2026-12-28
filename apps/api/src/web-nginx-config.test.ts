@@ -11,6 +11,23 @@ import { describe, expect, it } from "vitest";
 const script = fileURLToPath(new URL("../../../infra/docker/render-web-nginx-config.sh", import.meta.url));
 const hasShell = process.platform !== "win32" && spawnSync("sh", ["-c", "exit 0"]).status === 0;
 
+it("negotiates precompressed assets and limits immutable caching to fingerprinted outputs", () => {
+  const config = readFileSync(new URL("../../../infra/docker/nginx.conf", import.meta.url), "utf8");
+  expect(config).toContain("gzip_static on;");
+  expect(config).toContain("gzip_vary on;");
+  expect(config).toContain("gzip_proxied any;");
+  expect(config).toContain("add_header Cache-Control $otte_asset_cache_control;");
+  const cachePattern = config.match(/"~([^"]+)" "public, max-age=31536000, immutable";/)![1]!;
+  const pattern = new RegExp(cachePattern.replaceAll("\\\\", "\\"));
+  for (const path of ["/assets/index-77777777.js", "/assets/pdf.worker-C3df5Wd_.mjs", "/assets/style-aAbBcC12.css"]) {
+    expect(path).toMatch(pattern);
+  }
+  for (const path of ["/index.html", "/table-worker.js", "/assets/index.js", "/assets/THIRD_PARTY_NOTICES.txt",
+    "/assets/user/image-12345678.png", "/api/assets/index-77777777.js", "/assets/chunk.js.gz"]) {
+    expect(path).not.toMatch(pattern);
+  }
+});
+
 it("revalidates the SPA and offline entries without routing missing chunks to HTML", () => {
   const config = readFileSync(new URL("../../../infra/docker/nginx.conf", import.meta.url), "utf8");
   const entries = config.match(/location ~ (\S+) \{\s*expires -1;\s*try_files \$uri =404;\s*\}/);
