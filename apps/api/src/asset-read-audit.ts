@@ -60,7 +60,12 @@ export function createAssetReadAudit(
   let draining = Promise.resolve();
   // A state restore, campaign removal or archive merge replaces the log array.
   const indexes = new WeakMap<AuditLog[], Map<string, number>>();
-  function writeBatch(batch: AuditLog[]) {
+  function writeBatch(pendingBatch: AuditLog[]) {
+    // A campaign deletion can commit while this batch is waiting for the
+    // writer. Do not recreate records the deletion just removed.
+    const campaigns = new Set(store.state.campaigns.map((campaign) => campaign.id));
+    const batch = pendingBatch.filter((log) => log.campaignId && campaigns.has(log.campaignId));
+    if (!batch.length) return;
     const logs = store.state.auditLogs;
     let index = indexes.get(logs);
     if (!index) {

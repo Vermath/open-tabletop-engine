@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { buildApp } from "./app.js";
 import { assetDeliveryRuntimeOperationsSummary } from "./asset-operations.js";
 import { assetDeliveryAudit, createAssetReadAudit } from "./asset-read-audit.js";
+import { removeCampaignRecords } from "./campaign-records.js";
 import { createUserSession } from "./request-access.js";
 import { MemoryStateStore } from "./store.js";
 
@@ -66,6 +67,25 @@ describe("asset delivery read audit", () => {
       totalCount: 207, servedCount: 204, deniedCount: 3, servedBytes: 6508,
       statusCounts: { served: 204, denied: 3 }, accessModeCounts: { signed: 1, session: 206 },
     });
+  });
+
+  it("cannot restore a deleted campaign's audit rows from a queued delivery batch", async () => {
+    const store = new MemoryStateStore();
+    const retained = { ...store.state.campaigns[0]!, id: "retained" };
+    store.state.campaigns.push(retained);
+    const audit = createAssetReadAudit(store, { runExclusive: async operation => operation() }, error => { throw error; });
+    const map = asset();
+    audit.record(map, served);
+    audit.record(map, { status: "denied", accessMode: "session" });
+    audit.record({ ...asset(), campaignId: retained.id }, served);
+    const flushing = audit.flush();
+    removeCampaignRecords(store, map.campaignId);
+    store.save();
+    store.flush();
+    await flushing;
+    store.restoreDurableState();
+    const deliveries = store.state.auditLogs.filter(row => row.action === "asset.delivery");
+    expect(deliveries.map(row => row.campaignId)).toEqual([retained.id]);
   });
 
   it("rolls back the aggregate and new rows on a failed flush", async () => {
