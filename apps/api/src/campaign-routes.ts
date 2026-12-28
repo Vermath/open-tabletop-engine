@@ -19,7 +19,7 @@ import {
 } from "./archive-stream.js";
 import { archiveDestinationDigest } from "./archive-review.js";
 import { checkAssetDestinations, reserveArchiveDestinations } from "./asset-reservations.js";
-import { archiveActivationIssue } from "./archive-validation.js";
+import { archiveActivationIssue, archiveCombatIssue } from "./archive-validation.js";
 import { downloadDisposition } from "./asset-operations.js";
 import type { AssetStorage } from "./asset-storage.js";
 import {
@@ -221,7 +221,7 @@ export function registerCampaignRoutes(
     let archive: CampaignArchive;
     try {
       if (!canExportLinkedSceneContent(store, userId, original)) return forbidden(reply, "Copying requires access to all included campaign records. Ask your GM to make the copy.");
-      const activationIssue = archiveActivationIssue(original.data.scenes);
+      const activationIssue = archiveActivationIssue(original.data.scenes) ?? archiveCombatIssue(original.data.combats);
       if (activationIssue) return badRequest(reply, activationIssue);
       checkAssetDestinations(store, original.data.assets.map((asset) => asset.id));
       archive = await outsideWriter(request, store, () => withArchivedAssetFiles(original, assetStorage));

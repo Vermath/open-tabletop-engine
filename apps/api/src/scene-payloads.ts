@@ -3,7 +3,7 @@ import {
   mapVideoLimits, nowIso, type Scene, type SceneAnnotation, type SceneEditableState, type SceneEditSnapshot, type Token,
 } from "@open-tabletop/core";
 import type { FastifyReply, FastifyRequest } from "fastify";
-import { archiveActivationIssue, archiveLevelIssue } from "./archive-validation.js";
+import { archiveActivationIssue, archiveCombatIssue, archiveLevelIssue } from "./archive-validation.js";
 import { isAssetDeliverable } from "./asset-operations.js";
 import { canReadAssetRecord, validTokenArt } from "./asset-records.js";
 import { isTokenOwnedByUser } from "./board-seat.js";
@@ -133,7 +133,8 @@ export function reviewArchiveScenes(store: StateStore, reply: FastifyReply, user
   const levelIssue = archiveLevelIssue(archive.data, { state: store.state, canManage: (id) => canManageLevels(store, userId, id) });
   if (levelIssue === "forbidden") return forbidden(reply, "Ask a GM to restore linked floors.");
   if (levelIssue) return badRequest(reply, levelIssue + ". Restore the connected floors and travellers together or import a separate copy.");
-  const activationIssue = archiveActivationIssue(archive.data.scenes, store.state.scenes);
+  const activationIssue = archiveActivationIssue(archive.data.scenes, store.state.scenes) ??
+    archiveCombatIssue(archive.data.combats, store.state.combats);
   if (activationIssue) return badRequest(reply, activationIssue);
   const mixIssue = reviewSceneMixImport(store, userId, archive);
   if (mixIssue === "forbidden") return forbidden(reply, "Ask a GM to restore prepared scene mixes.");

@@ -1315,6 +1315,27 @@ describe("proposal token and scene deletion", () => {
     expect(restored.combats[0]).toMatchObject({ turnIndex: 1, combatants: combat.combatants });
   });
 
+  it("checks the final initiative roster on apply and undo, including a later fight", () => {
+    const state = seedState();
+    const campaignId = state.campaigns[0]!.id;
+    const first = createTimestamped("cmb", { campaignId, active: true, round: 1, turnIndex: 0, combatants: [] });
+    const next = { ...first, id: "next", active: false };
+    state.combats = [first, next];
+    const start = { entity: "combat", action: "update", id: next.id, data: { active: true } } as const;
+    const end = { entity: "combat", action: "update", id: first.id, data: { active: false } } as const;
+    expect(() => applyProposal(state, approvedProposal(campaignId, [start]))).toThrow(/active combat/);
+    expect(next.active).toBe(false);
+    const swap = approvedProposal(campaignId, [start, end]);
+    state.proposals.push(swap);
+    expect(applyProposal(state, swap).combats.map((row) => row.active)).toEqual([false, true]);
+    const stop = approvedProposal(campaignId, [end]);
+    state.proposals.push(stop);
+    const stopped = applyProposal(state, stop);
+    stopped.combats.push({ ...first, id: "later" });
+    expect(() => revertProposal(stopped, stopped.proposals.find((row) => row.id === stop.id)!)).toThrow(/active combat/);
+    expect(stopped.combats.map((row) => row.active)).toEqual([false, false, true]);
+  });
+
   it("validates the actor link against the completed proposal, including same-batch creations", () => {
     const state = seedState();
     const campaignId = state.campaigns[0]!.id;

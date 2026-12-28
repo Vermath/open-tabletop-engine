@@ -266,6 +266,34 @@ describe("reviewed campaign imports", () => {
     } finally { await app.close(); }
   });
 
+  it("prevents a second active combat in an archive or a merge with a retained fight", async () => {
+    const store = new MemoryStateStore();
+    const app = await buildApp({ store });
+    const campaign = store.state.campaigns[0]!;
+    const active = { id: "fight", campaignId: campaign.id, active: true, round: 1, turnIndex: 0,
+      combatants: [], createdAt: campaign.updatedAt, updatedAt: campaign.updatedAt };
+    store.state.combats = [active];
+    const archive = structuredClone(makeArchive(store.state, campaign.id));
+    const other = { ...active, id: "another" };
+    const restore = (options: object) => app.inject({ method: "POST", url: route, headers: headers(),
+      payload: { archive, expectedUpdatedAt: campaign.updatedAt, ...options } });
+    try {
+      for (const fights of [[active, other], [other]]) {
+        archive.data.combats = fights;
+        for (const options of [{ mode: "dry_run", reviewFor: "upsert" }, { mode: "upsert" }]) {
+          const result = await restore(options);
+          expect(result.statusCode, result.body.slice(0, 200)).toBe(400);
+          expect(result.json().message).toContain("multiple active combats");
+          expect(store.state.combats).toEqual([active]);
+        }
+      }
+      archive.data.combats = [{ ...active, active: false }, other];
+      const result = await restore({ mode: "upsert" });
+      expect(result.statusCode, result.body.slice(0, 200)).toBe(200);
+      expect(store.state.combats.filter((row) => row.active).map((row) => row.id)).toEqual([other.id]);
+    } finally { await app.close(); }
+  });
+
   it("checks active scenes after conflict filtering and permits an exclusive switch or unchanged restore", async () => {
     const store = new MemoryStateStore();
     const app = await buildApp({ store });

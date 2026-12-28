@@ -238,20 +238,35 @@ const archiveRecordRules: Partial<Record<keyof EngineState, FieldRule[]>> = {
   fogPresets: [id("campaignId"), name("name"), array("regions"), object("metadata")]
 };
 
-/** Each campaign has one shared player map. Occupied linked floors use
- * arrivals instead. Evaluate only the scenes this operation will write. */
-export function archiveActivationIssue(incoming: readonly Scene[], current: readonly Scene[] = []) {
+type ActiveRecord = Pick<Scene, "id" | "campaignId" | "active">;
+
+/** Check only the rows being written, but include retained active records
+ * when projecting an import with skipped conflicts or partial collections. */
+function activationOverlap(incoming: readonly ActiveRecord[], current: readonly ActiveRecord[]) {
   const activating = new Set<string>();
-  for (const scene of incoming) {
-    if (!scene.active) continue;
-    if (activating.has(scene.campaignId)) {
-      return "The source has multiple active scenes. In Manage → Scenes, select the active map to keep and choose Save. Export or duplicate the campaign again.";
-    }
-    activating.add(scene.campaignId);
+  for (const record of incoming) {
+    if (!record.active) continue;
+    if (activating.has(record.campaignId)) return "source";
+    activating.add(record.campaignId);
   }
   if (!activating.size || !current.length) return;
-  const replacing = new Set(incoming.map((scene) => scene.id));
-  if (current.some((scene) => scene.active && activating.has(scene.campaignId) && !replacing.has(scene.id))) {
+  const replacing = new Set(incoming.map((record) => record.id));
+  if (current.some((record) => record.active && activating.has(record.campaignId) && !replacing.has(record.id))) return "merge";
+}
+
+export function archiveCombatIssue(incoming: readonly ActiveRecord[], current: readonly ActiveRecord[] = []) {
+  const issue = activationOverlap(incoming, current);
+  if (issue === "source") return "The source has multiple active combats. End all but one before exporting or copying the campaign.";
+  if (issue === "merge") return "This import would leave multiple active combats. End the current combat first or import a separate copy.";
+}
+
+/** Each campaign has one shared player map. Occupied linked floors use arrivals instead. */
+export function archiveActivationIssue(incoming: readonly Scene[], current: readonly Scene[] = []) {
+  const issue = activationOverlap(incoming, current);
+  if (issue === "source") {
+    return "The source has multiple active scenes. In Manage → Scenes, select the active map to keep and choose Save. Export or duplicate the campaign again.";
+  }
+  if (issue === "merge") {
     return "This import would leave multiple active scenes. In Manage → Scenes, activate the map from the archive first, or choose Save if it is already active. For a full archive you can also choose New independent campaign.";
   }
 }

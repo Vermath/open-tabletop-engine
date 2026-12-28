@@ -109,7 +109,18 @@ export function rejectProposal(
 
 // Proposal collections are copy-on-write. Check all touched boards together
 // before publishing the candidate, without charging an unrelated legacy map.
-function validateProposalBoards(state: EngineState, next: EngineState) {
+function validateProposalBoards(state: EngineState, next: EngineState, campaignId: string) {
+  if (state.combats !== next.combats) {
+    const active = next.combats.filter((combat) => combat.campaignId === campaignId && combat.active);
+    if (active.length > 1) {
+      // Existing duplicates may still be edited to resolve them. A batch can
+      // end one combat and start the next in either order.
+      const previous = new Set(state.combats.filter((row) => row.campaignId === campaignId && row.active).map((row) => row.id));
+      if (active.some((row) => !previous.has(row.id))) {
+        throw new Error("End the active combat before starting another");
+      }
+    }
+  }
   if (state.scenes === next.scenes && state.tokens === next.tokens) return;
   const previousScenes = new Set(state.scenes);
   const previousTokens = new Set(state.tokens);
@@ -168,7 +179,7 @@ export function applyProposal(
     }
     inverseChanges = [...inverse, ...inverseChanges];
   }
-  validateProposalBoards(state, next);
+  validateProposalBoards(state, next, proposal.campaignId);
   const revertGuards = proposalRevertGuards(
     next,
     inverseChanges,
@@ -292,7 +303,7 @@ export function revertProposal(
     assertEntityInProposalCampaign(next, collection, record, proposal.campaignId);
   }
   followRestoredRecords(next, proposal, copiedCollections);
-  validateProposalBoards(state, next);
+  validateProposalBoards(state, next, proposal.campaignId);
   const proposalIndex = next.proposals.findIndex(
     (item) => item.id === proposal.id,
   );
