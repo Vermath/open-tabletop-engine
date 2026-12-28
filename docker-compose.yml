@@ -84,6 +84,8 @@ services:
       OTTE_ALLOW_LEGACY_USER_HEADER: ${OTTE_ALLOW_LEGACY_USER_HEADER:-false}
       OTTE_PUBLIC_REGISTRATION: ${OTTE_PUBLIC_REGISTRATION:-false}
       OTTE_WEB_ORIGIN: ${OTTE_WEB_ORIGIN:-http://localhost:5173}
+      OTTE_PUBLIC_URL: ${OTTE_PUBLIC_URL:-}
+      OTTE_MCP_OAUTH_CLIENTS: ${OTTE_MCP_OAUTH_CLIENTS:-}
       OTTE_CORS_ALLOWED_ORIGINS: ${OTTE_CORS_ALLOWED_ORIGINS:-http://localhost:5173}
       OTTE_TRUSTED_PROXY_HOPS: ${OTTE_TRUSTED_PROXY_HOPS:-1}
       # The default stack is loopback-only HTTP. Hosted TLS deployments must use Secure cookies.

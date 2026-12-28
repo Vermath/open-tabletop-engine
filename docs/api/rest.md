@@ -1,5 +1,7 @@
 # REST API
 
+See [MCP and WebMCP](mcp.md) for client setup, delegated access, tools, resources and prompts.
+
 The API is served from `apps/api` and exposes:
 
 First-party browsers authenticate with the `HttpOnly` session cookie set by login, registration, bootstrap, invite acceptance, password reset, password change, or OIDC. Browser requests must include credentials; cookie-authenticated mutations also require valid same-origin evidence. REST, automation, and CLI clients may continue to send the opaque `ots_` token as `Authorization: Bearer <token>`. Login-family responses retain that token for non-browser compatibility, but browser code must not persist or expose it. Password-backed users authenticate by email and password. The seeded local users are `usr_demo_gm` and `usr_demo_player`; they remain passwordless for local test compatibility.
@@ -759,6 +761,8 @@ OIDC environment variables:
 | `OTTE_OIDC_DISPLAY_NAME` | no | Human label returned by the config endpoint and shown in clients. |
 | `OTTE_OIDC_TOKEN_AUTH` | no | `client_secret_basic`, `client_secret_post`, or `none`; defaults to `client_secret_basic` when a secret is present, otherwise `none`. |
 | `OTTE_WEB_ORIGIN` | no | Primary allowed browser return origin. |
+| `OTTE_PUBLIC_URL` | no | Public origin for API links and signed media. MCP OAuth falls back to `OTTE_WEB_ORIGIN` when unset. |
+| `OTTE_MCP_OAUTH_CLIENTS` | no | Approved public clients and exact callbacks for [MCP OAuth](mcp.md). |
 | `OTTE_OIDC_ALLOWED_RETURN_ORIGINS` | no | Comma-separated extra allowed return origins. |
 
 Auth operations expose redacted OIDC runtime posture in `GET /api/v1/admin/auth/operations`: whether issuer/client/secret/redirect settings are configured, invalid or insecure OIDC env variable names, token-auth mode, and whether production has no usable OIDC provider. `POST /api/v1/admin/auth/test-connection` adds redacted OIDC discovery and SCIM bearer-endpoint readiness checks for server admins. These responses never include the issuer URL, client id, client secret, redirect URI, allowed return origins, or SCIM bearer token.

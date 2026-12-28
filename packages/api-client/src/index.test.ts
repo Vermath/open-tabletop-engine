@@ -85,6 +85,38 @@ const delegatedUserId = "usr_delegated_client";
 const archiveImportOperationId = "arcimp_client";
 
 describe("OpenTabletopClient", () => {
+  it("isolates public MCP discovery and PKCE exchange from the user's normal session", async () => {
+    const sent: RequestInit[] = [];
+    const client = new OpenTabletopClient("https://api.test", {
+      token: "signed-in", userId: "player",
+      fetch: async (_url, init) => {
+        sent.push(init!);
+        return Response.json({});
+      },
+    });
+    const capture = async (request: Promise<unknown>) => {
+      await request;
+      return sent.at(-1)!;
+    };
+    for (const init of [
+      await capture(client.mcpAuthorizationMetadata()),
+      await capture(client.mcpResourceMetadata()),
+      await capture(client.registerMcpClient(["https://client.test/callback"])),
+      await capture(client.exchangeMcpCode({
+        code: "one-time", code_verifier: "secret", client_id: "desktop",
+        redirect_uri: "https://client.test/callback", resource: "https://api.test/api/v1/mcp",
+      })),
+    ]) {
+      expect(init.credentials).toBe("omit");
+      expect(new Headers(init.headers).has("authorization")).toBe(false);
+      expect(new Headers(init.headers).has("x-user-id")).toBe(false);
+    }
+    expect(sent.at(-1)?.redirect).toBe("error");
+    expect(new URLSearchParams(String(sent.at(-1)?.body)).get("code_verifier")).toBe("secret");
+    const consent = await capture(client.previewMcpConsent({ client_id: "desktop" }));
+    expect(new Headers(consent.headers).get("authorization")).toBe("Bearer signed-in");
+  });
+
   it("keeps legacy invitation payloads and requires email and password for an explicit account choice", async () => {
     type Input = Parameters<OpenTabletopClient["acceptInvite"]>[0];
     type Explicit = { token: string; expectedUpdatedAt: string; accountMode: "new" | "existing" };
@@ -2908,6 +2940,15 @@ describe("OpenTabletopClient", () => {
       client.aiGenerateMapAsset(campaignId, { prompt: "Map", sceneId, expectedUpdatedAt: "2026-07-13T00:00:00.000Z" }, { idempotencyKey: "ai-map-asset-client" }),
       client.aiGenerateAudioAsset(campaignId, { prompt: "Iron bell", expectedUpdatedAt: "2026-07-13T00:00:00.000Z" }, { idempotencyKey: "ai-audio-asset-client" }),
       client.aiGenerateTokenAsset(campaignId, { prompt: "Token", tokenId, expectedUpdatedAt: "2026-07-13T00:00:00.000Z" }, { idempotencyKey: "ai-token-asset-client" }),
+      client.mcpResourceMetadata(),
+      client.mcpAuthorizationMetadata(),
+      client.registerMcpClient(["https://client.test/callback"]),
+      client.previewMcpConsent({ client_id: "desktop" }),
+      client.decideMcpConsent({ decision: "deny", parameters: { client_id: "desktop" }, expectedSessionId: "session", expectedOrganizationId: "workspace" }),
+      client.exchangeMcpCode({ code: "code", code_verifier: "verifier", client_id: "desktop", redirect_uri: "https://client.test/callback", resource: "https://api.test/api/v1/mcp" }),
+      client.listMcpGrants(),
+      client.createMcpGrant({ name: "Test client", lifetimeHours: 24, expectedSessionId: "sess_client" }),
+      client.revokeMcpGrant("grant_client"),
       client.mcp({
         jsonrpc: "2.0",
         id: "mcp_client",
@@ -3560,6 +3601,7 @@ function isExcludedRoute(route: string): boolean {
   return (
     path === "/api/v1/openapi.json" ||
     path === "/api/v1/realtime" ||
+    route === "GET /api/v1/mcp" || // A method-not-allowed response, not an API operation.
     path === "/api/v1/assets/{assetId}/blob" ||
     route === "GET /api/v1/agent/board-captures/{captureHandle}" ||
     path === "/api/v1/auth/oidc/callback" ||
@@ -3570,6 +3612,7 @@ function isExcludedRoute(route: string): boolean {
 
 function normalizeCall(call: string): string {
   return call
+    .replace("grant_client", "{grantId}")
     .replace(campaignId, "{campaignId}")
     .replace(sceneId, "{sceneId}")
     .replace(placementId, "{placementId}")

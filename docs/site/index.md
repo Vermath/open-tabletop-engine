@@ -19,6 +19,7 @@ This page is the Markdown source for the public documentation site. `pnpm docs:s
 - [The Bell at Low Water and twelve editable character plans](../demo/low-water.md)
 - [From a new character to the first encounter](../dogfood/character-to-combat.md)
 - [Try the Ember Vault with two seats](../dogfood/ember-vault-tour.md)
+- [Connect an agent with MCP or WebMCP](../api/mcp.md)
 - [What stays on this device](../api/device-storage.md)
 - [Run a two-floor encounter](../dogfood/gm-map-guide.md)
 - [First-run GM guide](../dogfood/first-run-gm-guide.md)

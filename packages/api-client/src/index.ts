@@ -5,6 +5,7 @@ import {
   dnd5eSrdRageActionRollIds,
   routes,
 } from "@open-tabletop/api-contracts";
+import type { McpConsentPreview, McpConsentRequest, McpGrant, McpGrantRequest } from "@open-tabletop/api-contracts";
 import type { Dnd5eSrdRageActionKind } from "@open-tabletop/api-contracts";
 import type { DndWeaponTargetingInput } from "@open-tabletop/api-contracts";
 export type { DndWeaponTargetingInput } from "@open-tabletop/api-contracts";
@@ -4828,8 +4829,67 @@ export class OpenTabletopClient {
     return this.post(routes.aiThreads(campaignId), input, { "Idempotency-Key": options.idempotencyKey });
   }
 
-  async mcp(input: McpJsonRpcRequest): Promise<McpJsonRpcResponse> {
-    return this.post(routes.mcp, input);
+  async mcpResourceMetadata(): Promise<{
+    resource: string; authorization_servers: string[]; scopes_supported: string[]; bearer_methods_supported: string[];
+  }> {
+    return this.request("GET", routes.mcpResourceMetadata, undefined, {}, "omit", false);
+  }
+
+  async mcpAuthorizationMetadata(): Promise<{
+    issuer: string; authorization_endpoint: string; token_endpoint: string; registration_endpoint: string;
+    scopes_supported: string[]; code_challenge_methods_supported: string[];
+  }> {
+    return this.request("GET", routes.mcpAuthorizationMetadata, undefined, {}, "omit", false);
+  }
+
+  async registerMcpClient(redirectUris: string[]): Promise<{
+    client_id: string; client_name: string; redirect_uris: string[]; token_endpoint_auth_method: "none";
+  }> {
+    return this.request("POST", routes.mcpRegister, {
+      redirect_uris: redirectUris, token_endpoint_auth_method: "none",
+    }, {}, "omit", false);
+  }
+
+  async previewMcpConsent(parameters: Record<string, string>): Promise<McpConsentPreview> {
+    return this.post(routes.mcpAuthorize, { parameters, decision: "preview" });
+  }
+
+  async decideMcpConsent(input: McpConsentRequest & {
+    decision: "approve" | "deny"; expectedSessionId: string; expectedOrganizationId: string;
+  }): Promise<{ redirect: string }> {
+    return this.post(routes.mcpAuthorize, input);
+  }
+
+  async exchangeMcpCode(input: {
+    client_id: string; code: string; code_verifier: string; redirect_uri: string; resource: string;
+  }): Promise<{ access_token: string; token_type: "Bearer"; expires_in: number; scope: string }> {
+    // A public client proves possession with PKCE. Never attach the user's
+    // configured browser session or forward the verifier across a redirect.
+    const response = await this.fetchImpl(this.baseUrl + routes.mcpToken, {
+      method: "POST", credentials: "omit", redirect: "error",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ ...input, grant_type: "authorization_code" }).toString(),
+    });
+    if (!response.ok) throw new Error(await response.text());
+    return response.json();
+  }
+
+  async listMcpGrants(): Promise<McpGrant[]> {
+    return this.get(routes.mcpGrants);
+  }
+
+  async createMcpGrant(input: McpGrantRequest): Promise<{ grant: McpGrant; token: string }> {
+    return this.post(routes.mcpGrants, input);
+  }
+
+  async revokeMcpGrant(id: string): Promise<McpGrant> {
+    return this.delete(routes.mcpGrant(id));
+  }
+
+  async mcp(input: McpJsonRpcRequest & { method: `notifications/${string}`; id?: never }): Promise<void>;
+  async mcp(input: McpJsonRpcRequest): Promise<McpJsonRpcResponse>;
+  async mcp(input: McpJsonRpcRequest): Promise<McpJsonRpcResponse | void> {
+    return this.post(routes.mcp, input, { accept: "application/json, text/event-stream" });
   }
 
   async submitBoardCapture(
@@ -6959,6 +7019,7 @@ export class OpenTabletopClient {
       credentials: credentials ?? this.cookieSessionCredentials(),
     });
     if (!response.ok) throw new Error(await response.text());
+    if (path === routes.mcp && response.status === 202) return undefined as T;
     return response.json() as Promise<T>;
   }
 

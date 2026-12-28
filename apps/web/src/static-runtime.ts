@@ -247,7 +247,9 @@ async function handleStaticRequest(
   sockets: Set<Socket>,
   securityHeaders: Record<string, string>,
 ): Promise<void> {
-  if (options.apiBaseUrl && request.url?.startsWith("/api/")) {
+  const discovery = request.url?.split("?")[0];
+  if (options.apiBaseUrl && (request.url?.startsWith("/api/") ||
+      discovery === "/.well-known/oauth-protected-resource/api/v1/mcp" || discovery === "/.well-known/oauth-authorization-server")) {
     proxyApiRequest(options.apiBaseUrl, request, response, sockets, securityHeaders);
     return;
   }

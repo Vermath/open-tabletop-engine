@@ -1,0 +1,13 @@
+.mcp-consent p { margin: 0; font-size: var(--type-body); line-height: 1.55; }
+.mcp-consent code { color: var(--accent-strong); user-select: all; }
+.mcp-consent .account-summary {
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--surface-2);
+}
+.mcp-consent label { display: grid; gap: 6px; }
+.mcp-consent label.mcp-privilege { display: flex; gap: 12px; min-height: 44px; align-items: center; cursor: pointer; }
+.mcp-consent .mcp-privilege input { width: 20px; height: 20px; flex: none; margin: 0; accent-color: var(--accent-strong); }
+.mcp-consent .mcp-decisions { display: grid; grid-template-columns: 1fr 1.5fr; gap: 10px; }
+.mcp-consent .mcp-decisions button { min-height: 48px; }

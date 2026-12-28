@@ -476,6 +476,8 @@ export default defineConfig(({ mode, command }) => {
       allowedHosts,
       port: 5173,
       proxy: {
+        "/.well-known/oauth-protected-resource/api/v1/mcp": { target: apiProxyTarget },
+        "/.well-known/oauth-authorization-server": { target: apiProxyTarget },
         "/api": {
           target: apiProxyTarget,
           ws: true

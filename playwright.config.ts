@@ -49,6 +49,9 @@ export function tabletopTests(builtWeb = false) {
           OTTE_E2E_API_PORT: String(apiPort),
           OTTE_CORS_ALLOWED_ORIGINS: webBaseUrl,
           OTTE_WEB_ORIGIN: webBaseUrl,
+          OTTE_MCP_OAUTH_CLIENTS: JSON.stringify([{
+            client_id: "test-client", client_name: "Campaign companion", redirect_uris: [webBaseUrl + "/client-return"],
+          }]),
         },
       },
       useBuiltClient ? {

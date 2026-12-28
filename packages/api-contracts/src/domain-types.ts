@@ -82,7 +82,56 @@ export interface ScimGroupRoleMapping extends Timestamps {
   role: ScimAssignableRole;
 }
 
+/** Only the creation response contains the raw agent credential. */
+export interface McpGrant {
+  administration?: "workspace" | "server";
+  id: ID;
+  name: string;
+  organizationId?: ID;
+  createdAt: string;
+  expiresAt: string;
+}
+
+export interface McpGrantRequest {
+  administration?: McpGrant["administration"];
+  name: string;
+  lifetimeHours: number;
+  expectedSessionId: string;
+  expectedOrganizationId?: string;
+}
+
+export interface McpConsentRequest {
+  decision: "preview" | "approve" | "deny";
+  parameters: Record<string, string>;
+  expectedSessionId?: string;
+  expectedOrganizationId?: string;
+  lifetimeHours?: number;
+  administration?: McpGrant["administration"];
+}
+
+export interface McpConsentPreview {
+  sessionId: string;
+  userName: string;
+  organizationId: string;
+  organizationName?: string;
+  clientName: string;
+  redirectUri: string;
+  administration?: McpGrant["administration"];
+  sessionExpiresAt: string;
+}
+
 export interface UserSession extends Timestamps {
+  /** Short-lived OAuth codes. Only the digest is stored. */
+  mcpAuthorizations?: Array<{
+    codeHash: string;
+    challenge: string;
+    clientId: string;
+    redirectUri: string;
+    resource: string;
+    expiresAt: string;
+    grant: McpGrantRequest;
+  }>;
+  mcpGrants?: Array<McpGrant & { tokenHash: string }>;
   id: ID;
   userId: ID;
   tokenHash: string;
