@@ -26,7 +26,7 @@ Use **Revoke** next to the connection to disconnect it. You can do this from ano
 
 ### Use a desktop client with stdio
 
-For a client that launches a local process, use the repository’s Node.js version and the standalone [stdio launcher](../../scripts/mcp-stdio.mjs). It requires no package installation. Set the command to `node`, give it the absolute path to `scripts/mcp-stdio.mjs` as its only argument and pass two environment variables through the client’s secret settings.
+For a client that launches a local process, use the repository’s Node.js version and the standalone [stdio launcher](https://github.com/Vermath/open-tabletop-engine/blob/main/scripts/mcp-stdio.mjs). It requires no package installation. Set the command to `node`, give it the absolute path to `scripts/mcp-stdio.mjs` as its only argument and pass two environment variables through the client’s secret settings.
 
 | Variable | Value |
 | --- | --- |
