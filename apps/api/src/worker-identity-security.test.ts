@@ -755,6 +755,64 @@ describe("scoped worker identity", () => {
     }
   });
 
+  it.each([4, 400_000])("delivers a private, expiring export receipt for %i multibyte characters", async count => {
+    configureWorker();
+    const store = new MemoryStateStore();
+    const uploadDir = mkdtempSync(join(tmpdir(), "worker-export-"));
+    const description = "🎲".repeat(count);
+    const campaign = store.state.campaigns.find(entry => entry.id === "camp_demo")!;
+    campaign.description = description;
+    store.state.jobs.push(job());
+    const app = await buildApp({ store, uploadDir });
+    const headers = workerHeaders("worker-secret", "worker-a", "job-a");
+    const download = (url: string, user = "usr_demo_gm") =>
+      app.inject({ method: "GET", url, headers: { "x-user-id": user } });
+    try {
+      const dispatch = await app.inject({
+        method: "GET", url: "/api/v1/campaigns/camp_demo/export",
+        headers: { ...headers, "x-otte-export-delivery": "artifact" },
+      });
+      expect(dispatch.statusCode).toBe(200);
+      const receipt = dispatch.json();
+      expect(receipt).toMatchObject({ format: "ottx", downloadPath: "/api/v1/campaigns/camp_demo/export?jobId=job-a" });
+      expect(dispatch.rawPayload.length).toBeLessThan(512);
+      expect((await download(receipt.downloadPath)).statusCode).toBe(404);
+      const settle = () => app.inject({
+        method: "PATCH", url: "/api/v1/admin/jobs/job-a",
+        headers: { ...headers, "idempotency-key": "settle-export-a" },
+        payload: { status: "succeeded", leaseRevision: 1, output: receipt },
+      });
+      const settled = await settle();
+      expect(settled.statusCode).toBe(200);
+      expect(settled.json()).not.toHaveProperty("exportArtifacts");
+      expect((await settle()).statusCode).toBe(200);
+      const completed = store.state.jobs.find(entry => entry.id === "job-a")!;
+      expect(completed.exportArtifacts).toHaveLength(1);
+      const asset = completed.exportArtifacts![0]!.asset;
+      expect(store.state.assets.some(entry => entry.id === asset.id)).toBe(false);
+      campaign.description = "Later changes";
+      const opened = await download(receipt.downloadPath);
+      expect(opened.statusCode).toBe(200);
+      expect(opened.rawPayload.length).toBe(receipt.sizeBytes);
+      expect(opened.json().data.campaigns[0].description).toBe(description);
+      expect((await download(receipt.downloadPath, "usr_demo_player")).statusCode).not.toBe(200);
+      completed.createdByUserId = "another-admin";
+      expect((await download(receipt.downloadPath)).statusCode).toBe(404);
+      completed.createdByUserId = "usr_demo_gm";
+      completed.exportArtifacts![0]!.expiresAt = new Date(0).toISOString();
+      expect((await download(receipt.downloadPath)).statusCode).toBe(404);
+      await app.inject({
+        method: "POST", url: "/api/v1/admin/jobs/lease",
+        headers: { ...workerHeaders(), "idempotency-key": "cleanup-export" },
+        payload: { workerId: "worker-a", leaseSeconds: 30, leaseRequestId: "cleanup-export" },
+      });
+      expect(completed.exportArtifacts).toBeUndefined();
+    } finally {
+      await app.close();
+      rmSync(uploadDir, { recursive: true, force: true });
+    }
+  });
+
   it("rejects missing, mismatched, expired, cancelled, replayed, cross-job, and cross-campaign execution", async () => {
     configureWorker();
     const store = new MemoryStateStore();

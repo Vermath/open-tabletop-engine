@@ -8,6 +8,15 @@ export const archiveContentOperations: Record<string, Partial<OpenApiOperation>>
   "GET /api/v1/campaigns/{campaignId}/export": {
     parameters: [
       {
+        name: "jobId", in: "query", required: false, schema: idSchema,
+        description: "Download your completed export within 24 hours. Requires current export permissions and cannot be combined with other options.",
+      },
+      {
+        name: "x-otte-export-delivery", in: "header", required: false,
+        schema: { type: "string", enum: ["artifact"] },
+        description: "A leased export worker may request a private server-side artifact receipt.",
+      },
+      {
         name: "scope",
         in: "query",
         required: false,
@@ -50,10 +59,22 @@ export const archiveContentOperations: Record<string, Partial<OpenApiOperation>>
       },
     ],
     responses: {
-      "200": jsonResponse(
-        "Campaign archive export",
-        schemaRef("CampaignArchive"),
-      ),
+      "200": jsonResponse("Campaign archive or a leased worker's private download receipt", {
+        anyOf: [
+          schemaRef("CampaignArchive"),
+          {
+            type: "object",
+            additionalProperties: false,
+            required: ["format", "sizeBytes", "expiresAt", "downloadPath"],
+            properties: {
+              format: { type: "string", enum: ["ottx"] },
+              sizeBytes: { type: "integer", minimum: 1 },
+              expiresAt: dateTimeSchema,
+              downloadPath: { type: "string" },
+            },
+          },
+        ],
+      }),
     },
   },
   "GET /api/v1/campaigns/{campaignId}/export/stream": {

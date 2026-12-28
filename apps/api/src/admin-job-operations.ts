@@ -31,7 +31,7 @@ const ADMIN_JOB_MAX_LEASE_SECONDS = 3600;
 const ADMIN_JOB_STALE_HEARTBEAT_MS = 5 * 60 * 1000;
 const ADMIN_JOB_STALE_QUEUED_MS = 15 * 60 * 1000;
 
-export type PublicJobInfo = Omit<WorkerJobRecord, "payload" | "output"> & {
+export type PublicJobInfo = Omit<WorkerJobRecord, "payload" | "output" | "exportArtifacts"> & {
   payload: unknown;
   output?: unknown;
 };
@@ -351,7 +351,7 @@ export function jobAlertWebhookUrl(): string | undefined {
 }
 
 export function publicJobInfo(job: WorkerJobRecord): PublicJobInfo {
-  const { payload: _payload, output: _output, leaseRequestHash: _leaseRequestHash, ...rest } = job;
+  const { payload: _payload, output: _output, leaseRequestHash: _leaseRequestHash, exportArtifacts: _exportArtifacts, ...rest } = job;
   return {
     ...rest,
     payload: redactJobValue(job.payload),
@@ -360,7 +360,7 @@ export function publicJobInfo(job: WorkerJobRecord): PublicJobInfo {
 }
 
 export function leasedJobInfo(job: WorkerJobRecord): WorkerJobRecord {
-  const { leaseRequestHash: _leaseRequestHash, ...safe } = job;
+  const { leaseRequestHash: _leaseRequestHash, exportArtifacts: _exportArtifacts, ...safe } = job;
   return { ...safe, logs: job.logs.map((log) => ({ ...log, details: log.details ? { ...log.details } : undefined })) };
 }
 

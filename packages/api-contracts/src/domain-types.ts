@@ -4311,6 +4311,8 @@ export interface WorkerJobRecord extends Timestamps {
   leaseExpiresAt?: string;
   lastHeartbeatAt?: string;
   dispatchStartedAt?: string;
+  /** Private, short-lived worker output. Never serialized into a public job or a lease. */
+  exportArtifacts?: { asset: MapAsset; leaseRevision: number; expiresAt: string }[];
   createdByUserId?: ID;
   updatedByUserId?: ID;
   logs: JobLogEntry[];

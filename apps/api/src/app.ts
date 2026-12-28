@@ -1067,7 +1067,7 @@ async function buildAppWithStore(options: BuildAppOptions, store: StateStore, re
     persistPhase: (request) => persistPhasedMutationState(request, store)
   });
 
-  registerAdminJobRoutes(app, adminRoutes);
+  registerAdminJobRoutes(app, { ...adminRoutes, assetStorage });
 
   registerAdminAiRoutes(app, { store, aiProvider, assetStorage, uploadDir, broadcast, broadcastAiThreadState, aiToolRuntime, durableMutations });
 

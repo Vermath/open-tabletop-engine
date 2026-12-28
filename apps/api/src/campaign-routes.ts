@@ -60,6 +60,7 @@ import { appendServerAuditLog } from "./server-audit.js";
 import { boundCampaignSnapshotHistory } from "./snapshot-history.js";
 import type { StateStore } from "./store.js";
 import { hasSystemRuntimeCapability } from "./system-catalog.js";
+import { readWorkerExport, saveWorkerExport } from "./worker-export.js";
 import { workerAuthorizationRequested } from "./worker-identity.js";
 import { authorizeWorkerDispatchRoute } from "./worker-route-access.js";
 
@@ -299,13 +300,25 @@ export function registerCampaignRoutes(
     return deleted;
   });
 
-  app.get<{ Params: { campaignId: string }; Querystring: { scope?: string; scopeId?: string; collections?: string; version?: string; redaction?: string } }>("/api/v1/campaigns/:campaignId/export", async (request, reply) => {
+  app.get<{ Params: { campaignId: string }; Querystring: { scope?: string; scopeId?: string; collections?: string; version?: string; redaction?: string; jobId?: string } }>("/api/v1/campaigns/:campaignId/export", async (request, reply) => {
+    let delivery: { jobId: string; leaseRevision: number } | undefined;
     if (workerAuthorizationRequested(request.headers)) {
       const authorization = authorizeWorkerDispatchRoute(store, reply, request.headers, { method: "GET", path: request.url });
       if (!authorization.ok) return authorization.response;
+      if (request.headers["x-otte-export-delivery"] === "artifact") {
+        delivery = { jobId: authorization.execution.job.id, leaseRevision: authorization.execution.job.leaseRevision! };
+      }
     } else {
       const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "campaign.update");
       if (allowed !== true) return allowed;
+      if (request.query.jobId !== undefined) {
+        if (typeof request.query.jobId !== "string" || Object.keys(request.query).length !== 1) return badRequest(reply, "Expected only an export job ID");
+        const userId = currentUserId(store, request.headers)!;
+        const saved = await readWorkerExport(store, assetStorage, request.query.jobId, request.params.campaignId, userId);
+        if (!saved) return notFound(reply, "Export unavailable");
+        if (!canExportLinkedSceneContent(store, userId, saved)) return forbidden(reply, "Archive contains restricted campaign content");
+        return reply.header("Cache-Control", "private, no-store").send(saved);
+      }
     }
     const exportOptions = normalizeCampaignArchiveExportOptions(request.query);
     if (!exportOptions.ok) return badRequest(reply, exportOptions.error);
@@ -323,7 +336,10 @@ export function registerCampaignRoutes(
     archive.manifest.compatibilityNotes = campaignArchiveCompatibilityNotes(exportOptions.value);
     if (!workerAuthorizationRequested(request.headers) && !canExportLinkedSceneContent(store, currentUserId(store, request.headers)!, archive)) return forbidden(reply, "Archive contains restricted campaign content");
     try {
-      return await withArchivedAssetFiles(archive, assetStorage);
+      const complete = await withArchivedAssetFiles(archive, assetStorage);
+      if (!delivery) return complete;
+      const saved = await saveWorkerExport(store, assetStorage, delivery.jobId, delivery.leaseRevision, complete);
+      return saved ?? forbidden(reply, "Export lease expired");
     } catch (error) {
       if (error instanceof CampaignArchiveExportSizeError) {
         return reply.code(413).send({ error: "campaign_archive_too_large", message: error.message });

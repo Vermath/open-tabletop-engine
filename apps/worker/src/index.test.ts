@@ -1366,3 +1366,31 @@ it.each([200, 500])("keeps private job data out of poll output on HTTP %i", asyn
     vi.unstubAllGlobals();
   }
 });
+
+it.each(["before", "after", "always"])("retries only the success receipt when lost %s commit", async (loss) => {
+  let dispatched = 0;
+  const patches: { key: string | null; payload: string }[] = [];
+  const committed = new Set<string | null>();
+  const result = await runLeasedWorkerJob({
+    apiBaseUrl: "http://api.test", workerId: "worker-a", workerToken: "test-token",
+    fetch: async (url, init) => {
+      const path = String(url);
+      if (path.endsWith("/lease")) return Response.json({ id: "job", type: "campaign.export", leaseRevision: 7, payload: { campaignId: "demo" } });
+      if (path.endsWith("/heartbeat")) return Response.json({ ok: true });
+      if (path.endsWith("/export")) { dispatched++; return Response.json({ format: "ottx" }); }
+      const key = new Headers(init?.headers).get("idempotency-key");
+      patches.push({ key, payload: String(init?.body) });
+      if (loss === "before" && patches.length === 1) throw new Error("offline");
+      committed.add(key);
+      if (loss === "always" || patches.length === 1) throw new Error("response lost");
+      return Response.json({ status: "succeeded" });
+    },
+  });
+  expect(result.status).toBe(loss === "always" ? "unconfirmed" : "succeeded");
+  expect(dispatched).toBe(1);
+  expect(patches).toHaveLength(2);
+  expect(patches[0]).toEqual(patches[1]);
+  expect(patches[0]?.key).toBeTruthy();
+  expect(JSON.parse(patches[0]!.payload)).toMatchObject({ leaseRevision: 7, status: "succeeded" });
+  expect(committed.size).toBe(1);
+});
