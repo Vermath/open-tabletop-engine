@@ -66,7 +66,7 @@ function managerFixture(permissions: PermissionName[], mode: "prep" | "manage" =
     });
     creation = useSceneCreation({
       selectedCampaignId: campaignId, sceneId, orderedScenes: snapshot.scenes, snapshotRef,
-      sceneEditDirty, requests, refresh, blankCanvasDemoOpen: true, createDemoScene, onCreated, setStatus
+      sceneEditDirty, canActivate: hasPermission("scene.activate"), requests, refresh, blankCanvasDemoOpen: true, createDemoScene, onCreated, setStatus
     });
     controls = (
       <>
@@ -116,7 +116,11 @@ describe("scene management", () => {
     // Bulk actions wait for a selection. A map already chosen for players has nothing to show.
     expect(manager.html).toContain('aria-label="Select visible scenes"');
     expect(manager.html).not.toContain('aria-label="Move selected scenes"');
-    expect(manager.html).toContain("Show to players");
+    expect(manager.html).not.toContain("Show to players");
+    expect(manager.html).not.toContain("Activate for players on save");
+    const authorized = managerFixture(["scene.update", "scene.activate"]);
+    expect(authorized.html).toContain("Show to players");
+    expect(authorized.html).toContain("Activate for players on save");
     expect(manager.html).not.toContain("Duplicate Scene");
     expect(manager.html).not.toContain("Confirm scene delete");
   });
@@ -140,6 +144,14 @@ describe("scene management", () => {
     expect(refresh).toHaveBeenCalledExactlyOnceWith(campaignId, "draft", { syncStatus: false });
   });
 
+  it("keeps new scenes in prep when the creator cannot activate scenes", async () => {
+    const { creation, onCreated, selectedScene } = managerFixture(["scene.create"]);
+    await creation.createScene({ active: true });
+    expect(onCreated).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ active: false }));
+    expect(renderToStaticMarkup(creation.renderSceneCreation([], vi.fn()))).not.toContain("Activate for players");
+    expect(selectedScene.active).toBe(false);
+  });
+
   it("keeps the named confirmation when refreshing after Add Scene", async () => {
     const { creation, setStatus, refresh, campaignId } = managerFixture(["scene.create"]);
     await creation.createScene({ source: "form" });
@@ -148,7 +160,7 @@ describe("scene management", () => {
   });
 
   it("ignores a late activation after switching accounts in the same campaign", async () => {
-    const manager = managerFixture(["scene.update"]);
+    const manager = managerFixture(["scene.update", "scene.activate"]);
     const patch = vi.spyOn(api, "apiPatch").mockResolvedValue({ ...manager.selectedScene, active: true });
     const pending = manager.click("Show to players");
     manager.selection.current.userId = "another-gm";
@@ -162,7 +174,7 @@ describe("scene management", () => {
   });
 
   it("applies activation in the current campaign without taking back a newer scene selection", async () => {
-    const manager = managerFixture(["scene.update"]);
+    const manager = managerFixture(["scene.update", "scene.activate"]);
     const activated = { ...manager.selectedScene, active: true };
     vi.spyOn(api, "apiPatch").mockResolvedValue(activated);
     const pending = manager.click("Show to players");
@@ -174,7 +186,7 @@ describe("scene management", () => {
     expect(manager.refresh).toHaveBeenCalledExactlyOnceWith(manager.campaignId, activated.id, { syncStatus: false });
   });
 
-  it.each(["Move Up", "Move visible scenes"])("stops %s before the next write after a workspace reset", async (button) => {
+  it.each(["Move Up", "Move visible scenes"])("cancels %s when the workspace resets", async (button) => {
     const manager = managerFixture(["scene.update"], button === "Move Up" ? "manage" : "prep", false, undefined, "all");
     const patch = vi.spyOn(api, "apiPatch").mockResolvedValue(manager.activeScene);
     const pending = manager.click(button);
@@ -187,15 +199,30 @@ describe("scene management", () => {
     expect(manager.reportError).not.toHaveBeenCalled();
   });
 
-  it.each(["Move Up", "Move visible scenes"])("finishes both writes for %s when only the selected scene changes", async (button) => {
-    const manager = managerFixture(["scene.update"], button === "Move Up" ? "manage" : "prep", false, undefined, "all");
+  it("submits one conditional move and respects a newer scene selection", async () => {
+    const manager = managerFixture(["scene.update"], "manage", false, undefined, "all");
+    const patch = vi.spyOn(api, "apiPatch").mockResolvedValue(manager.selectedScene);
+    const pending = manager.click("Move Up");
+    manager.selection.current.sceneId = manager.activeScene.id;
+    await pending;
+    expect(patch).toHaveBeenCalledExactlyOnceWith(`/api/v1/scenes/${manager.selectedScene.id}`, {
+      expectedUpdatedAt: manager.selectedScene.updatedAt,
+      move: { direction: "up", neighborId: manager.activeScene.id, expectedNeighborUpdatedAt: manager.activeScene.updatedAt }
+    }, expect.objectContaining({ signal: expect.any(AbortSignal), idempotencyKey: expect.any(String) }));
+    expect(manager.setSceneId).not.toHaveBeenCalled();
+    expect(manager.setStatus).toHaveBeenCalledExactlyOnceWith("Castle moved up");
+    expect(manager.refresh).toHaveBeenCalledExactlyOnceWith(manager.campaignId, manager.selectedScene.id, { syncStatus: false });
+  });
+
+  it("finishes both folder moves when only the selected scene changes", async () => {
+    const manager = managerFixture(["scene.update"], "prep", false, undefined, "all");
     const patch = vi.spyOn(api, "apiPatch").mockResolvedValueOnce(manager.activeScene).mockResolvedValueOnce(manager.selectedScene);
-    const pending = manager.click(button);
+    const pending = manager.click("Move visible scenes");
     manager.selection.current.sceneId = manager.activeScene.id;
     await pending;
     expect(patch.mock.calls.map(([path]) => path)).toEqual([manager.activeScene, manager.selectedScene].map((scene) => `/api/v1/scenes/${scene.id}`));
     expect(manager.setSceneId).not.toHaveBeenCalled();
-    expect(manager.setStatus).toHaveBeenCalledExactlyOnceWith(button === "Move Up" ? "Castle moved up" : "Moved 2 visible scenes to Unfiled");
+    expect(manager.setStatus).toHaveBeenCalledExactlyOnceWith("Moved 2 visible scenes to Unfiled");
     expect(manager.refresh).toHaveBeenCalledExactlyOnceWith(manager.campaignId, manager.selectedScene.id, { syncStatus: false });
   });
 

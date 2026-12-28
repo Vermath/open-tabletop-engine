@@ -73,6 +73,7 @@ export function useSceneEditor(options: SceneEditorOptions) {
     library, blankCanvasDemoOpen, sceneMapPreparation, createDemoScene, hasPermission, applySceneToSnapshot,
     finishSceneBackgroundChange, onGridless, setSceneId, setStatus
   } = options;
+  const canActivate = hasPermission("scene.activate");
   const { beginAppendMutation, completeAppendMutation, runWorkspaceBoundAction, workspaceBoundRequestIsCurrent } = requests;
   const { sceneDuplicationBusy, runSceneDuplication, removeFromSelection } = library;
   const draftKey = blankCanvasDemoOpen ? undefined : settingsDraftKey(selectedScene, options.editingSeat);
@@ -151,7 +152,7 @@ export function useSceneEditor(options: SceneEditorOptions) {
           ...(draftGridType !== "gridless" ? { gridSize: normalizedDraftGridSize } : {}),
           ...(gridOrigin ? { gridOrigin } : {}),
           backgroundAssetId: draftBackgroundAssetId || null,
-          active: draftActive,
+          ...(canActivate ? { active: draftActive } : {}),
           metadata: sceneMapConfigurationMetadata(targetScene, mapConfiguration, draftGridOverlayVisible),
           expectedUpdatedAt: targetScene.updatedAt
         };
@@ -207,7 +208,7 @@ export function useSceneEditor(options: SceneEditorOptions) {
   }
 
   async function activateSelectedScene() {
-    if (!selectedScene) return;
+    if (!selectedScene || !canActivate) return;
     const payload = { active: true, expectedUpdatedAt: selectedScene.updatedAt };
     await runWorkspaceBoundAction(
       ({ controller }) => apiPatch<Scene>(`/api/v1/scenes/${selectedScene.id}`, payload, { signal: controller.signal, idempotencyKey: sharedMutationIdempotencyKey(`scene:activate:${selectedScene.id}`, selectedScene.updatedAt, payload) }),
@@ -371,7 +372,7 @@ export function useSceneEditor(options: SceneEditorOptions) {
           <div className="admin-form-grid scene-field-grid">
             <SceneVisibilityField mode="edit" value={draft.visibilityMode} onChange={(mode) => updateDraft({ visibilityMode: mode })} />
           </div>
-          <label className="inline-check">
+          {canActivate && <label className="inline-check">
             <input
               type="checkbox"
               name="sceneEditActive"
@@ -381,10 +382,10 @@ export function useSceneEditor(options: SceneEditorOptions) {
               onChange={(event) => updateDraft({ active: event.target.checked })}
             />
             <span>{selectedScene.active ? "Active player scene; activate another scene to change" : "Activate for players on save"}</span>
-          </label>
+          </label>}
           {!selectedScene.active && (
             <small className="mini-form-meta" id={activationHint} aria-live="polite">
-              {draft.active ? "Saving will switch the player map to this scene." : "Selected scene is prep-only until activated."}
+              {canActivate && draft.active ? "Saving will switch the player map to this scene." : "Selected scene is prep-only until activated."}
             </small>
           )}
         </section>
@@ -413,7 +414,7 @@ export function useSceneEditor(options: SceneEditorOptions) {
               </button>
             </div>
           )}
-          {hasPermission("scene.delete") && (
+          {hasPermission("scene.delete") && (!selectedScene.active || orderedScenes.length === 1 || canActivate) && (
             <div className="danger-zone">
               <p className="account-summary">
                 Deleting this scene is permanent. It removes {listCounts([
@@ -441,7 +442,7 @@ export function useSceneEditor(options: SceneEditorOptions) {
           <button className="ghost-button" type="button" disabled={!sceneEditDirty} onClick={discardSceneEdits}>
             <RotateCcw size={16} /> {t("Discard")}
           </button>
-          {!selectedScene.active && <button className="ghost-button scene-show" type="button" disabled={sceneEditDirty} onClick={() => activateSelectedScene().catch((error) => reportError(error))}>
+          {canActivate && !selectedScene.active && <button className="ghost-button scene-show" type="button" disabled={sceneEditDirty} onClick={() => activateSelectedScene().catch((error) => reportError(error))}>
             <Eye size={16} /> {t("Show to players")}
           </button>}
         </div>

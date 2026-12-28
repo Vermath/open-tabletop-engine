@@ -1676,6 +1676,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
   }
 
   const { createScene, renderSceneCreation } = useSceneCreation({
+    canActivate: hasPermission("scene.activate"),
     selectedCampaignId: selectedCampaign?.id, seat: deviceSeat, sceneId, orderedScenes, snapshotRef, sceneEditDirty,
     requests, refresh, blankCanvasDemoOpen, createDemoScene, setStatus,
     onCreated(scene) {
