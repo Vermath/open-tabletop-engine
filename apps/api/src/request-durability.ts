@@ -16,7 +16,7 @@ import { reviewedTablePost } from "./campaign-seat.js";
 import { cardDeckReplayBody } from "./card-deck-routes.js";
 import { combatPayloadForUser } from "./combat-payloads.js";
 import { controlledCreatureMutationPayload } from "./controlled-creature-routes.js";
-import { isStudioGeneration, prepareGenerationReceipt, runningGeneration, studioOperation } from "./studio-operations.js";
+import { isStudioGeneration, prepareGenerationReceipt, runningGeneration, studioCompletionReceipt, studioOperation } from "./studio-operations.js";
 import { supportsCreationCheck } from "./creation-identity.js";
 import { detectionReplayAllowed } from "./detection-routes.js";
 import { canStageEncounter } from "./encounter-staging.js";
@@ -1417,8 +1417,12 @@ export function registerIdempotencyReplay(app: FastifyInstance, store: StateStor
     // A detached caller needs the terminal error as well as a success. Only
     // provider work with a committed pending receipt gets this exception.
     if (!context || reply.statusCode < 200 || (reply.statusCode >= 300 && !studioOperation(request)?.started)) return payload;
-    const responseBody = typeof payload === "string" ? payload : Buffer.isBuffer(payload) ? payload.toString("utf8") : JSON.stringify(payload ?? null);
-    if (Buffer.byteLength(responseBody, "utf8") > IDEMPOTENCY_MAX_RESPONSE_BYTES || idempotencyResponseContainsSecret(responseBody)) return payload;
+    let responseBody = typeof payload === "string" ? payload : Buffer.isBuffer(payload) ? payload.toString("utf8") : JSON.stringify(payload ?? null);
+    if (Buffer.byteLength(responseBody, "utf8") > IDEMPOTENCY_MAX_RESPONSE_BYTES || idempotencyResponseContainsSecret(responseBody)) {
+      if (!isStudioGeneration(request) || workerAuthorizationRequested(request.headers)) return payload;
+      responseBody = studioCompletionReceipt(responseBody, reply.statusCode, idempotencyValueContainsSecret);
+      if (Buffer.byteLength(responseBody, "utf8") > IDEMPOTENCY_MAX_RESPONSE_BYTES || idempotencyResponseContainsSecret(responseBody)) return payload;
+    }
     const authorizationHash = idempotencyAuthorizationHash(store, request.headers, context.userId);
     if (!authorizationHash) return payload;
     const now = nowIso();

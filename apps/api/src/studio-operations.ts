@@ -4,6 +4,7 @@ import { nowIso } from "@open-tabletop/core";
 import { rememberIdempotencyRecord } from "./recent-history.js";
 import { idempotencyContextSymbol, type IdempotencyContext } from "./request-body-identity.js";
 import { workerAuthorizationRequested } from "./worker-identity.js";
+import { isRecord } from "./route-input.js";
 import type { StateStore } from "./store.js";
 
 const routes = new Set(["generate-audio-asset", "generate-map-asset", "generate-token-asset",
@@ -26,6 +27,43 @@ export const studioOperation = (request: FastifyRequest) => operations.get(reque
 export function runningGeneration(reply: FastifyReply) {
   return reply.code(202).header("Retry-After", "2").header("Cache-Control", "no-store")
     .send({ status: "running" });
+}
+
+/** Keep a terminal receipt even when a provider transcript or a signed link
+ * prevents replaying the raw answer. Studio reloads the authoritative records
+ * by ID. Retain only the fields it needs to finish an encounter's art steps. */
+export function studioCompletionReceipt(response: string, status: number, sensitive: (value: unknown) => boolean): string {
+  if (status >= 300) return JSON.stringify(status === 499
+    ? { error: "ai_turn_cancelled", message: "Agent turn stopped by the user." }
+    : { error: "ai_provider_error", message: "Generation failed. Review the provider status before retrying." });
+  const body: unknown = JSON.parse(response);
+  if (!isRecord(body)) throw new Error("Expected a Studio generation response");
+  const text = (value: unknown, max = 256, fallback?: string) =>
+    typeof value === "string" && value.length <= max && !sensitive(value) ? value : fallback;
+  const summary = (value: unknown) => isRecord(value) && text(value.id)
+    ? { id: value.id, status: text(value.status), updatedAt: text(value.updatedAt) } : undefined;
+  const safeDetails = (value: unknown) => value && JSON.stringify(value).length <= 32_768 && !sensitive(value) ? value : undefined;
+  const design = isRecord(body.design) ? body.design : undefined;
+  return JSON.stringify({
+    receiptKind: "studio_summary", status: "completed",
+    proposalId: text(body.proposalId), proposalStatus: text(body.proposalStatus),
+    assetId: text(body.assetId), sceneId: text(body.sceneId), tokenId: text(body.tokenId),
+    proposal: summary(body.proposal), thread: summary(body.thread), memory: summary(body.memory),
+    memories: Array.isArray(body.memories) ? body.memories.map(summary).filter(Boolean) : undefined,
+    encounter: isRecord(body.encounter) ? {
+      id: text(body.encounter.id), name: text(body.encounter.name, 256, "Encounter"),
+      summary: text(body.encounter.summary, 4_096, ""),
+    } : undefined,
+    scene: isRecord(body.scene) ? { id: text(body.scene.id), name: text(body.scene.name, 256, "Scene") } : undefined,
+    design: design ? {
+      mapPrompt: text(design.mapPrompt, 8_192, "A top-down battle map for the encounter"),
+      objectives: Array.isArray(design.objectives) ? design.objectives.map(item => text(item, 1024)).filter(Boolean) : [],
+      monsters: Array.isArray(design.monsters) ? design.monsters.flatMap(item =>
+        isRecord(item) && text(item.id) && typeof item.count === "number" ? [{ id: item.id, count: item.count }] : []) : [],
+      rehearsal: safeDetails(design.rehearsal), monstersBefore: safeDetails(design.monstersBefore),
+    } : undefined,
+    plan: safeDetails(body.plan),
+  });
 }
 
 /** Bind a pending receipt to the first durable provider phase. Do not acknowledge it until the flush succeeds. */

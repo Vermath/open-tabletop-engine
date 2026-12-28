@@ -1050,6 +1050,7 @@ A client that can poll may send `Prefer: respond-async, wait=5` with its origina
 
 - To check after a `202` or a lost reply, repeat the original POST with the same session, URL, body and key and add `x-otte-replay-only: 1`. Keep the original revision and approval mode. A check can return another `202` or the recorded result, including a terminal error.
 - To request cancellation, send that same POST with `x-otte-cancel-generation: 1` in place of the check header. Cancellation is best effort. An operation that already finished can return its saved result.
+- If a successful answer exceeds 512 KiB or contains a credential-like link, a replay returns HTTP 200 with `receiptKind: "studio_summary"`, `status: "completed"` and result IDs in place of the full response. Refresh the campaign to load the saved proposal, memory or asset. Studio retains safe encounter details needed to finish requested map and token art.
 - A check never submits generation work. If the server returns `409 generation_unconfirmed`, inspect the campaign before creating a new request. A host restart or an expired receipt can leave a result unconfirmed.
 
 ### AI audio generation

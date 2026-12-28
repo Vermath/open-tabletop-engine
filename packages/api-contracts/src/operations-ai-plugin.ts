@@ -133,7 +133,7 @@ export const aiPluginOperations: Record<string, Partial<OpenApiOperation>> = {
       ...generationResponses,
       "200": jsonResponse(
         "Extracted memory through the configured AI provider",
-        schemaRef("AiMemoryExtractResponse"),
+        { anyOf: [schemaRef("AiMemoryExtractResponse"), schemaRef("AiStudioCompletionReceipt")] },
       ),
       "428": jsonResponse("Codex app-server ChatGPT sign-in required", schemaRef("AiThreadAuthRequiredResponse")),
     },
@@ -180,7 +180,7 @@ export const aiPluginOperations: Record<string, Partial<OpenApiOperation>> = {
       ...generationResponses,
       "200": jsonResponse(
         "Created session recap proposal and memory",
-        schemaRef("AiSessionRecapResponse"),
+        { anyOf: [schemaRef("AiSessionRecapResponse"), schemaRef("AiStudioCompletionReceipt")] },
       ),
       "428": jsonResponse("Codex app-server ChatGPT sign-in required", schemaRef("AiThreadAuthRequiredResponse")),
     },
@@ -192,7 +192,7 @@ export const aiPluginOperations: Record<string, Partial<OpenApiOperation>> = {
       ...generationResponses,
       "200": jsonResponse(
         "Created encounter design proposal",
-        schemaRef("AiEncounterDesignResponse"),
+        { anyOf: [schemaRef("AiEncounterDesignResponse"), schemaRef("AiStudioCompletionReceipt")] },
       ),
       "428": jsonResponse("Codex app-server ChatGPT sign-in required", schemaRef("AiThreadAuthRequiredResponse")),
     },
@@ -202,7 +202,7 @@ export const aiPluginOperations: Record<string, Partial<OpenApiOperation>> = {
     requestBody: jsonRequestBody(schemaRef("AiGenerateMapAssetRequest")),
     responses: {
       ...generationResponses,
-      "200": jsonResponse("Generated a stored map asset proposal", schemaRef("AiGeneratedAssetProposalResponse")),
+      "200": jsonResponse("Generated a stored map asset proposal", { anyOf: [schemaRef("AiGeneratedAssetProposalResponse"), schemaRef("AiStudioCompletionReceipt")] }),
       "400": jsonResponse("Invalid map generation request", schemaRef("ErrorResponse")),
       "502": jsonResponse("Image generation provider failed", schemaRef("ErrorResponse")),
       "428": jsonResponse("Codex app-server ChatGPT sign-in required", schemaRef("AiAuthRequiredResponse")),
@@ -213,7 +213,7 @@ export const aiPluginOperations: Record<string, Partial<OpenApiOperation>> = {
     requestBody: jsonRequestBody(schemaRef("AiGenerateAudioAssetRequest")),
     responses: {
       ...generationResponses,
-      "200": jsonResponse("Generated an audio asset proposal", schemaRef("AiGeneratedAssetProposalResponse")),
+      "200": jsonResponse("Generated an audio asset proposal", { anyOf: [schemaRef("AiGeneratedAssetProposalResponse"), schemaRef("AiStudioCompletionReceipt")] }),
       "400": jsonResponse("Invalid sound request", schemaRef("ErrorResponse")),
       "413": jsonResponse("Audio file or storage allowance exceeded", schemaRef("ErrorResponse")),
       "428": jsonResponse("Codex app-server ChatGPT sign-in required", schemaRef("AiAuthRequiredResponse")),
@@ -225,7 +225,7 @@ export const aiPluginOperations: Record<string, Partial<OpenApiOperation>> = {
     requestBody: jsonRequestBody(schemaRef("AiGenerateTokenAssetRequest")),
     responses: {
       ...generationResponses,
-      "200": jsonResponse("Generated a stored token asset proposal", schemaRef("AiGeneratedAssetProposalResponse")),
+      "200": jsonResponse("Generated a stored token asset proposal", { anyOf: [schemaRef("AiGeneratedAssetProposalResponse"), schemaRef("AiStudioCompletionReceipt")] }),
       "400": jsonResponse("Invalid token generation request", schemaRef("ErrorResponse")),
       "502": jsonResponse("Image generation provider failed", schemaRef("ErrorResponse")),
       "428": jsonResponse("Codex app-server ChatGPT sign-in required", schemaRef("AiAuthRequiredResponse")),
