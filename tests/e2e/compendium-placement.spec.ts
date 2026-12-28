@@ -68,7 +68,12 @@ test("place a compendium monster by keyboard and drag, retry a lost response, an
   const tokenIds = (await sceneTokens.json() as Array<{ id: string }>).map((token) => token.id);
   expect(tokenIds).toContain(first.sceneToken.id);
   expect(tokenIds).not.toContain(second.sceneToken.id);
+  // The HTTP response can arrive before the client has applied the undo.
+  // A second shortcut while that placement is still busy is intentionally ignored.
+  await expect(board.locator(`[data-token-id="${second.sceneToken.id}"]`)).toHaveCount(0);
+  await expect(board.locator(`[data-token-id="${first.sceneToken.id}"]`)).toHaveCount(1);
   const removeFirst = page.waitForResponse((r) => r.url().endsWith(first.placementId + "/history") && r.request().method() === "POST");
   await page.keyboard.press("Control+z");
   expect((await removeFirst).ok()).toBe(true);
+  await expect(board.locator(`[data-token-id="${first.sceneToken.id}"]`)).toHaveCount(0);
 });
