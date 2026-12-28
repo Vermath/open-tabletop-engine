@@ -59,11 +59,11 @@ assert.equal(proxied.buildFingerprint, direct.buildFingerprint);
 // Send just the headers. The API can reject an unsupported media type or
 // missing credentials immediately, even for a large declared request. A
 // buffering proxy would wait for the body and hit the timeout instead.
-function importStatus(path, size, type) {
+function importStatus(path, size, type, headers = {}) {
   return new Promise((resolve, reject) => {
     const probe = request(new URL(path, web), {
       method: "POST", agent: false, signal: AbortSignal.timeout(10_000),
-      headers: { "Content-Type": type, "Content-Length": size },
+      headers: { ...headers, "Content-Type": type, "Content-Length": size },
     }, (response) => {
       resolve(response.statusCode);
       probe.destroy();
@@ -74,13 +74,20 @@ function importStatus(path, size, type) {
 }
 const MiB = 1024 * 1024;
 const campaign = "/api/v1/import/campaign";
-for (const [path, limit, type, status] of [
-  [campaign, 64 * MiB, "application/x-unsupported", 415],
-  [campaign + "/stream?mode=dry_run", 738 * MiB, "application/vnd.open-tabletop.ottx-stream", 401],
+// Both imports authenticate before parsing. A valid worker lets us check
+// media-type rejection separately, still without sending a request body.
+for (const [path, limit, type] of [
+  [campaign, 64 * MiB, "application/json"],
+  [campaign + "/stream?mode=dry_run", 738 * MiB, "application/vnd.open-tabletop.ottx-stream"],
 ]) {
-  assert.equal(await importStatus(path, limit, type), status, path);
+  assert.equal(await importStatus(path, limit, type), 401, path);
   assert.equal(await importStatus(path, limit + 1, type), 413, path);
 }
+assert.equal(await importStatus(campaign, 64 * MiB, "application/x-unsupported"), 401);
+assert.equal(await importStatus(campaign, 64 * MiB, "application/x-unsupported", {
+  authorization: `Worker ${process.env.OTTE_WORKER_TOKEN}`,
+  "x-otte-worker-id": process.env.OTTE_WORKER_ID,
+}), 415);
 assert.equal(await importStatus(campaign + "/other", 26 * MiB + 1, "application/json"), 413);
 
 const html = await (await get(web, "/")).text();
