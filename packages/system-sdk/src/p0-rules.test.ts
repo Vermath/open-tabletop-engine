@@ -20,6 +20,7 @@ import {
   dnd5eSrdConcentrationCleanupActorUpdates,
   dnd5eSrdMonsterActorData,
   dnd5eSrdQuickRolls,
+  dnd5eSrdRollEffectType,
   dnd5eSrdRechargeProfile,
   dnd5eSrdRecoverRechargeState,
   dnd5eSrdSheet,
@@ -264,6 +265,9 @@ describe("D&D SRD P0 rules regressions", () => {
 
   it("spends only explicitly selected Short Rest dice and restores all dice on a Long Rest", () => {
     const wounded: Actor = { ...fighter, data: { ...fighter.data, hp: { current: 3, max: 12 } } };
+    const frail = { ...wounded, data: { ...wounded.data, attributes: { constitution: 6 } } };
+    expect(applyDnd5eSrdRest(frail, "short", { hitDice: [{ roll: 1 }] }).recovered.hp).toBe(1);
+    expect(applyDnd5eSrdRest(fighter, "short", { hitDice: [{ roll: 1 }] }).recovered).not.toHaveProperty("hitDiceSpent");
     const noSpend = applyDnd5eSrdRest(wounded, "short");
     expect(noSpend.data).toEqual(expect.objectContaining({ hp: { current: 3, max: 12 }, hitDice: { current: 1, max: 1, size: "d10" } }));
     expect(noSpend.recovered).not.toHaveProperty("hitDiceSpent");
@@ -431,6 +435,33 @@ describe("D&D SRD P0 rules regressions", () => {
     // Characters keep the death-save exception rather than dying outright.
     const character = resolveDnd5eSrdDamageComponents({ actor: { type: "character" }, ...base });
     expect(character.lifecycle).toMatchObject({ state: "unconscious", conditionIds: ["unconscious"] });
+  });
+
+  it("keeps explicit effect kinds authoritative even if an item name or ID suggests the opposite", () => {
+    expect(dnd5eSrdRollEffectType({ id: "test-healing", metadata: { effectKind: "damage" } })).toBe("damage");
+    expect(dnd5eSrdRollEffectType({ id: "feature-healing", metadata: { effectKind: "attack" } })).toBeUndefined();
+    expect(dnd5eSrdRollEffectType({ id: "homebrew-fake-damage" })).toBeUndefined();
+    expect(dnd5eSrdRollEffectType({ id: "feature-second-wind-healing" })).toBe("healing");
+    const roll = { id: "item-mace-damage", label: "Mace of Healing Damage", formula: "1d6", metadata: { damageType: "bludgeoning" } };
+    const result = resolveDnd5eSrdAction({
+      actor: fighter, roll, targets: [{ actor: damageTarget({ hp: { current: 12, max: 20 } }), rollTotal: 4 }],
+      options: { applyEffect: true },
+    });
+    expect(result.actorUpdates).toContainEqual(expect.objectContaining({ actorId: "act_target", after: expect.objectContaining({ hp: { current: 8, max: 20 } }) }));
+  });
+
+  it("retains the attacking roll's own sources without map data and cancels opposed sources", () => {
+    for (const [high, low, mode, die] of [
+      [["Training"], [], "advantage", "2d20kh1"], [[], ["Wound"], "disadvantage", "2d20kl1"],
+      [["Training"], ["Wound"], "normal", "1d20"],
+    ] as const) {
+      const result = resolveDnd5eSrdAction({
+        actor: fighter, targets: [{ actor: damageTarget({}) }],
+        roll: { id: "item-sword-attack", label: "Test", formula: "1d20+5",
+          metadata: { advantageSources: high, disadvantageSources: low } },
+      });
+      expect(result.rolls[0]).toMatchObject({ d20Mode: mode, formula: die + "+5", advantageSources: high, disadvantageSources: low });
+    }
   });
 
   it("resolves ordinary weapon rolls as typed damage without requiring duplicate quick-roll metadata", () => {

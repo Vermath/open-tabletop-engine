@@ -3119,7 +3119,7 @@ export function dnd5eSrdUnarmedOpportunity(actor: Actor, items: Item[]) {
   const d20 = dnd5eSrdD20Automation(actor, "attack-roll");
   const attack: QuickRoll = {
     id: "unarmed-opportunity-attack", label: "Unarmed Strike",
-    formula: d20.d20 + formatSignedNumber(modifier + dnd5eSrdProficiencyBonus(actor) + d20.modifier),
+    formula: d20.d20 + formatSignedNumber(modifier + dnd5eSrdProficiencyBonus(actor) + d20.modifier) + spellRollFormula(actor, "attack-roll"),
     metadata: { ...d20.metadata, attackType: "unarmed", ability, effectKind: "attack", action: "reaction" },
   };
   const rage = ability === "strength" ? dnd5eSrdRageDamageBonusForRoll(actor, [], DND_5E_SRD_UNARMED_STRIKE_ROLL_ID) : 0;
@@ -6997,7 +6997,7 @@ function dnd5eSrdApplyRestHitDice(
         throw new Error(`${pool.className} ${pool.size} result must be a whole number from 1 to ${faces}`);
       }
       pool.current -= 1;
-      const healed = Math.min(hp.max - currentHp, Math.max(0, selection.roll + constitutionModifier));
+      const healed = Math.min(Math.max(0, hp.max - currentHp), Math.max(1, selection.roll + constitutionModifier));
       currentHp += healed;
       spent.push({ className: pool.className, size: pool.size, roll: selection.roll, modifier: constitutionModifier, healed });
     }
@@ -8505,9 +8505,16 @@ function dnd5eSrdTargetAwareRoll(actor: Actor, target: Actor | undefined, roll: 
   // Preserve training, feature and table rule modifiers already on the
   // owned roll. Being seen cancels the Invisible attack benefit.
   const revealed = !!dnd5eBlocks(actor, "noInvisibility");
-  const advantageSources = map ? normalizeStringArray(roll.metadata?.advantageSources)
-    .filter(label => !(map.targetCanSeeSource || revealed) || label !== dnd5eSrdD20SourceLabel("invisible")) : [];
-  const disadvantageSources = map ? normalizeStringArray(roll.metadata?.disadvantageSources) : [];
+  const originalAdvantages = normalizeStringArray(roll.metadata?.advantageSources);
+  const advantageSources = originalAdvantages
+    .filter(label => !(map?.targetCanSeeSource || revealed) || label !== dnd5eSrdD20SourceLabel("invisible"));
+  const disadvantageSources = normalizeStringArray(roll.metadata?.disadvantageSources);
+  // Legacy or custom rolls can carry a mode in their die without named sources.
+  if (!originalAdvantages.length && !disadvantageSources.length) {
+    const mode = roll.metadata?.d20Mode ?? dnd5eSrdFormulaD20Mode(roll.formula);
+    if (mode === "advantage") advantageSources.push(roll.label);
+    if (mode === "disadvantage") disadvantageSources.push(roll.label);
+  }
   const masterySources = dnd5eSrdWeaponMasteryRollModeSources(actor, target);
   advantageSources.push(...masterySources.advantageSources);
   disadvantageSources.push(...masterySources.disadvantageSources);
@@ -9423,15 +9430,18 @@ function dnd5eSrdApplyRollTotalEffectResolution(
   };
 }
 
-function dnd5eSrdRollEffectType(roll: QuickRoll): "damage" | "healing" | undefined {
-  if (roll.id.startsWith("homebrew-")) {
-    const kind = roll.metadata?.effectKind;
+/** Names are user-editable. Older built-in actions predate effectKind and
+ * identify the effect with a stable action ID instead. */
+export function dnd5eSrdRollEffectType(roll: { id: string; metadata?: Record<string, unknown> }): "damage" | "healing" | undefined {
+  const kind = roll.metadata?.effectKind;
+  if (kind !== undefined || roll.id.startsWith("homebrew-")) {
     return kind === "damage" || kind === "healing" ? kind : undefined;
   }
   const id = roll.id.toLowerCase();
-  const label = roll.label.toLowerCase();
-  if (id.endsWith("-healing") || /\bhealing\b/.test(label)) return "healing";
-  if (id.endsWith("-damage") || /\bdamage\b/.test(label)) return "damage";
+  if (id === DND_5E_SRD_LIFE_SUPREME_HEALING_ROLL_ID) return undefined;
+  if (id.endsWith("-healing")) return "healing";
+  if (id.endsWith("-damage") || id === DND_5E_SRD_UNARMED_STRIKE_ROLL_ID ||
+      id === "improvised-weapon" || id === DND_5E_SRD_RAGE_DAMAGE_ROLL_ID) return "damage";
   return undefined;
 }
 
@@ -11248,7 +11258,7 @@ function genericFantasyHealingFormula(actor: Actor, item: Item, options: SystemA
   if (dndSpell && spellLevel > 0 && !slotless && data.healing !== "temporaryHitPoints" && dnd5eSrdHasLifeDisciple(actor)) {
     formula = appendFormulaTerm(formula, dnd5eSrdLifeSlotBonusFormula(slotLevel));
   }
-  if (actor.systemId === DND_5E_SRD_SYSTEM_ID && dnd5eSrdHasLifeSupremeHealing(actor)) {
+  if (dndSpell && data.healing !== "temporaryHitPoints" && dnd5eSrdHasLifeSupremeHealing(actor)) {
     formula = maximizeDiceTerms(formula);
   }
   return formula;
@@ -13509,8 +13519,10 @@ function dnd5eSrdWeaponMatchesProficiency(proficiencies: ReadonlySet<string>, da
 
 function dnd5eSrdIsMonkWeapon(data: Record<string, unknown>): boolean {
   if (stringValue(data.category) !== "weapon" && stringValue(data.equipmentCategory) !== "weapon") return false;
-  const properties = normalizeStringArray(data.properties).map((property) => property.toLowerCase());
-  return properties.includes("light") || properties.includes("thrown") || properties.includes("versatile") || stringValue(data.compendiumId) === "spear";
+  if (stringValue(data.weaponKind)?.toLowerCase() !== "melee") return false;
+  const category = stringValue(data.weaponCategory)?.toLowerCase();
+  return category === "simple" || (category === "martial" &&
+    normalizeStringArray(data.properties).some((property) => property.toLowerCase() === "light"));
 }
 
 function dnd5eSrdLargerDamageDie(left: string | undefined, right: string): string {
