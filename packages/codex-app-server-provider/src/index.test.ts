@@ -124,12 +124,14 @@ describe("CodexAppServerWebSocketTransport", () => {
       approvalPolicy: "never",
       dynamicTools: [
         expect.objectContaining({
-          namespace: "open_tabletop",
           name: "generate_map_asset",
           inputSchema: baseRequest.tools[0]!.parameters
         })
       ]
     });
+    // The bundled app server rejects namespaces on isolated dynamic catalogs.
+    const setup = socket?.sent.find((message) => message.method === "thread/start")?.params;
+    expect(setup).not.toHaveProperty("dynamicTools.0.namespace");
     expect(socket?.toolResponse).toMatchObject({
       id: 1,
       result: {
@@ -400,7 +402,7 @@ describe("CodexAppServerWebSocketTransport", () => {
         requestTimeoutMs: 1000,
         turnTimeoutMs: 1000,
         webSocketFactory: () => {
-          socket = new FakeCodexSocket({ toolCallParams: { namespace: "open_tabletop", tool: "generate_map_asset", arguments: { prompt: "a rope bridge", name: "Bridge" } } });
+          socket = new FakeCodexSocket({ toolCallParams: { namespace: null, tool: "generate_map_asset", arguments: { prompt: "a rope bridge", name: "Bridge" } } });
           return socket;
         }
       })
@@ -416,7 +418,7 @@ describe("CodexAppServerWebSocketTransport", () => {
     ] } });
   });
 
-  it("rejects dynamic tool requests outside the OpenTabletop namespace", async () => {
+  it.each(["other_namespace", "open_tabletop", "", 7])("rejects unadvertised tool namespaces including %j", async (namespace) => {
     let socket: FakeCodexSocket | undefined;
     let executed = false;
     const provider = new CodexAppServerProvider({
@@ -427,7 +429,7 @@ describe("CodexAppServerWebSocketTransport", () => {
         webSocketFactory: () => {
           socket = new FakeCodexSocket({
             toolCallParams: {
-              namespace: "other_namespace",
+              namespace,
               tool: "generate_map_asset",
               arguments: { prompt: "ember vault tactical battlemap", name: "Ember Vault Map" }
             }
@@ -464,7 +466,6 @@ describe("CodexAppServerWebSocketTransport", () => {
         webSocketFactory: () => {
           socket = new FakeCodexSocket({
             toolCallParams: {
-              namespace: "open_tabletop",
               tool: "delete_campaign",
               arguments: { campaignId: "camp_demo" }
             }
@@ -1288,7 +1289,6 @@ class FakeCodexSocket {
           threadId: "codex_thread",
           turnId: "codex_turn",
           callId: "call_1",
-          namespace: "open_tabletop",
           tool: "generate_map_asset",
           arguments: { prompt: "ember vault tactical battlemap", name: "Ember Vault Map", sceneId: "scn_vault" },
           ...this.options.toolCallParams
@@ -1513,7 +1513,6 @@ class SlowCompletionCodexSocket {
           threadId: "codex_thread",
           turnId: "codex_turn",
           callId: "call_1",
-          namespace: "open_tabletop",
           tool: "generate_map_asset",
           arguments: { prompt: "ember vault tactical battlemap", name: "Ember Vault Map", sceneId: "scn_vault" }
         }
