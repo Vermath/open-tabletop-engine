@@ -119,6 +119,9 @@ describe("CodexAppServerWebSocketTransport", () => {
     expect(optOutMethods).toContain("item/reasoning/textDelta");
     expect(socket?.sent.find((message) => message.method === "thread/start")?.params).toMatchObject({
       baseInstructions: expect.stringContaining("create missing actor/token records"),
+      isolatedDynamicTools: true,
+      environments: [],
+      approvalPolicy: "never",
       dynamicTools: [
         expect.objectContaining({
           namespace: "open_tabletop",
@@ -765,18 +768,30 @@ describe("CodexAppServerWebSocketTransport", () => {
     const home = join(root, "storage", "codex");
     const before = process.env.CODEX_HOME;
     process.env.CODEX_HOME = home;
+    vi.stubEnv("OTTE_TEST_DATABASE_PASSWORD", "private");
+    vi.stubEnv("OTTE_CODEX_APP_SERVER_FORWARD_ENV", "CUSTOM_PROVIDER_TOKEN");
+    vi.stubEnv("CUSTOM_PROVIDER_TOKEN", "forwarded");
+    let environment: NodeJS.ProcessEnv | undefined;
     let existed: boolean | undefined;
     const child = new FakeCodexChildProcess({ pid: 45_993 });
     try {
       await startLocalCodexAppServer({ url: "ws://127.0.0.1:45993", command: "codex", timeoutMs: 1000 }, {
         platform: "linux",
         fetch: async () => new Response(null, { status: existed === undefined ? 503 : 200 }),
-        spawn: (() => { existed = existsSync(home); return child; }) as unknown as CodexAppServerStartDependencies["spawn"],
+        spawn: ((_command: string, _args: string[], options: { env?: NodeJS.ProcessEnv }) => {
+          existed = existsSync(home);
+          environment = options.env;
+          return child;
+        }) as unknown as CodexAppServerStartDependencies["spawn"],
       });
       expect(existed).toBe(true);
+      expect(environment).toMatchObject({ CODEX_HOME: home, CUSTOM_PROVIDER_TOKEN: "forwarded" });
+      expect(environment).not.toHaveProperty("OTTE_TEST_DATABASE_PASSWORD");
+      expect(environment).not.toHaveProperty("OTTE_CODEX_APP_SERVER_FORWARD_ENV");
       expect(statSync(home).mode & 0o077).toBe(0);
     } finally {
       child.kill();
+      vi.unstubAllEnvs();
       if (before === undefined) delete process.env.CODEX_HOME;
       else process.env.CODEX_HOME = before;
       rmSync(root, { recursive: true, force: true });

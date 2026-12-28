@@ -567,9 +567,10 @@ export class CodexAppServerWebSocketTransport implements JsonRpcTransport {
         modelProvider: this.options.modelProvider ?? null,
         serviceName: this.options.serviceName ?? "open-tabletop-engine",
         ephemeral: true,
-        // Design is a separate data-only turn, including when invoked by the Agent.
-        // The host itself synthesizes audio and handles the proposal.
-        ...(designingSound ? { isolatedDynamicTools: true, environments: [] } : {}),
+        // Only expose the host's permission-checked tools. Native rendering has
+        // its own thread and is never available to a campaign agent directly.
+        isolatedDynamicTools: true,
+        environments: [],
         baseInstructions: designingSound
           ? "You design sound effects for a local synthesizer. Return a single JSON object with a layers array. Do not use any tools."
           : codexBaseInstructions(input.context),
@@ -792,6 +793,22 @@ async function spawnAndWaitForCodexAppServer(
   throw new Error(`Unable to start Codex app-server. Tried ${candidates.map((candidate) => candidate.command).join(", ")}.${formatStartupErrors(errors)}`);
 }
 
+const launcherVariables = new Set([
+  "PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "COMSPEC", "HOME", "USER", "USERNAME", "USERPROFILE",
+  "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "PROGRAMFILES", "TEMP", "TMP", "TMPDIR",
+  "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS",
+  "LANG", "LC_ALL", "LC_CTYPE", "TZ", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY",
+  "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS", "CODEX_CA_CERTIFICATE",
+  "CODEX_HOME", "CODEX_API_KEY", "OPENAI_API_KEY", "OPENAI_BASE_URL"
+]);
+
+function codexLauncherEnvironment(): NodeJS.ProcessEnv {
+  const extra = new Set(process.env.OTTE_CODEX_APP_SERVER_FORWARD_ENV?.split(",").map((key) => key.trim()));
+  return Object.fromEntries(Object.entries(process.env).filter(([key]) =>
+    launcherVariables.has(key.toUpperCase()) || extra.has(key)
+  ));
+}
+
 async function spawnCodexAppServerCandidate(
   listenUrl: string,
   timeoutMs: number,
@@ -805,6 +822,7 @@ async function spawnCodexAppServerCandidate(
   const codexHome = process.env.CODEX_HOME?.trim();
   if (codexHome) await (await import("node:fs/promises")).mkdir(codexHome, { recursive: true, mode: 0o700 });
   const child = spawn(candidate.command, ["app-server", "--listen", listenUrl], {
+    env: codexLauncherEnvironment(),
     stdio: ["ignore", "pipe", "pipe"],
     windowsHide: true,
     shell: candidate.shell
