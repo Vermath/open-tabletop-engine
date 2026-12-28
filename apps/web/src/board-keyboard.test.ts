@@ -24,6 +24,23 @@ describe("boardKeyboardAction", () => {
     expect(boardKeyboardAction(event({ key: "z", ctrlKey: true, shiftKey: true }), { selectedCount: 0, canDelete: true, undoCount: 0, redoCount: 1 })).toBe("redo");
   });
 
+  it("keeps empty redo history separate from undo and preserves native page copy", async () => {
+    const state = { previewOpen: false, selectedCount: 1, canDelete: true, canCopy: true, undoCount: 2, redoCount: 0 };
+    expect(boardKeyboardAction(event({ key: "Z", metaKey: true, shiftKey: true }), state)).toBeNull();
+    expect(boardKeyboardAction(event({ key: "Unidentified", code: "KeyZ", ctrlKey: true, shiftKey: true }), state)).toBeNull();
+    const command = vi.fn(async () => undefined);
+    const preventDefault = vi.fn();
+    vi.stubGlobal("document", { getSelection: () => ({ toString: () => "selected player text" }) });
+    try {
+      await dispatchBoardShortcut({ ...event({ key: "c", ctrlKey: true }), preventDefault }, state,
+        { undo: command, redo: command, copy: command, paste: command, "delete-selected": command });
+      expect(command).not.toHaveBeenCalled();
+      expect(preventDefault).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("maps copy and paste shortcuts for selected board tokens", () => {
     expect(boardKeyboardAction(event({ key: "c", ctrlKey: true }), { selectedCount: 2, canDelete: true, canCopy: true, canPaste: false, undoCount: 0, redoCount: 0 })).toBe("copy");
     expect(boardKeyboardAction(event({ key: "v", ctrlKey: true }), { selectedCount: 0, canDelete: true, canCopy: false, canPaste: true, undoCount: 0, redoCount: 0 })).toBe("paste");
