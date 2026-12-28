@@ -3855,6 +3855,14 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
               {layersShown && <div className="map-layer-content">
                 {compactMap && selectionStatus}
                 <LiveMapLayerStack visionStore={visionStore} vision={snapshot.vision} userId={currentUserId} scene={selectedScene} tokens={snapshot.tokens} activeTokenLayer={activeTokenLayer} visibleAnnotationLayers={visibleAnnotationLayers} onSelectTokenLayer={selectTokenLayer} onToggleAnnotationLayer={setAnnotationLayerVisible}
+                  onChooseLight={!playerPreview.open && !gridAlignment && !fogBrushMode && !annotationTool && hasPermission("scene.update")
+                    ? id => {
+                        clearTokenSelection();
+                        setSelectedOverlay({ type: "light", id });
+                        toggleMapDock();
+                        mapLayerToggleRef.current?.focus({ preventScroll: true });
+                      }
+                    : undefined}
                   showGeometry={geometry.shown} onToggleGeometry={geometry.toggle} onEditGeometry={geometry.open} />
                 {selectedScene && <DeferredPanel label={t("Map tools")} compact>
                   <LazyTacticalMapAids key={`tactical:${selectedScene.id}`} scene={selectedScene} tokens={snapshot.tokens}

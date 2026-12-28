@@ -667,3 +667,53 @@ test("animated lights reuse their canvas during small pans and are edited on the
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect(canvas).toBeHidden();
 });
+
+
+for (const touch of [false, true]) test.describe(touch ? "touch light controls" : "pointer light controls", () => {
+  test.use({ hasTouch: touch });
+  test("light and token on the same point remain independently selectable", async ({ page }) => {
+    await login(page);
+    const { scene, token } = await createMapScene(page, { withMap: false });
+    await api(page, "POST", `/api/v1/scenes/${scene.id}/lights`, {
+      x: token.x + token.width / 2, y: token.y + token.height / 2, radius: 125,
+      color: "#ffb335", intensity: 0.7, expectedUpdatedAt: scene.updatedAt,
+    });
+    const board = await openScene(page, scene);
+    if (touch) await page.setViewportSize({ width: 390, height: 844 });
+    const handles = board.getByRole("button", { name: "Select light", exact: true });
+    await expect(handles).toHaveCount(3);
+    const piece = board.getByRole("button", { name: /token Canvas scout$/ });
+    const layers = page.locator(".map-layer-dock-toggle");
+    const openLayers = async () => {
+      if (await layers.getAttribute("aria-expanded") !== "true") await layers.click();
+    };
+    const activate = (control: Locator) => touch ? control.tap() : control.click();
+    for (const zoom of [false, true]) {
+      if (zoom) {
+        await openLayers();
+        await page.getByRole("button", { name: "Zoom battle map in", exact: true }).click();
+        if (await layers.getAttribute("aria-expanded") === "true") await layers.click();
+      }
+      const light = handles.last();
+      const marker = await light.boundingBox();
+      const tokenBounds = await piece.boundingBox();
+      expect(marker!.width).toBeGreaterThanOrEqual(touch ? 44 : 24);
+      expect(marker!.height).toBe(marker!.width);
+      expect(Math.abs(marker!.x + marker!.width / 2 - tokenBounds!.x - tokenBounds!.width / 2)).toBeLessThan(1);
+      expect(Math.abs(marker!.y + marker!.height / 2 - tokenBounds!.y - tokenBounds!.height / 2)).toBeLessThan(1);
+      await activate(handles.first());
+      await expect(handles.first()).toHaveClass(/selected/);
+      await activate(piece);
+      await expect(piece).toHaveAttribute("aria-pressed", "true");
+      await openLayers();
+      const picker = page.getByRole("combobox", { name: "Choose light", exact: true });
+      await picker.selectOption({ index: 3 });
+      await expect(light).toHaveClass(/selected/);
+      await expect(piece).toHaveAttribute("aria-pressed", "false");
+      await handles.first().press("Enter");
+      await expect(handles.first()).toHaveClass(/selected/);
+      await light.press("Enter");
+      await expect(light).toHaveClass(/selected/);
+    }
+  });
+});
