@@ -315,8 +315,8 @@ export function computeVisibilityPolygon(scene: Pick<Scene, "width" | "height" |
     const segment = { a: { x: wall.x1, y: wall.y1 }, b: { x: wall.x2, y: wall.y2 } };
     if (segmentWithinRadius(origin, radius, segment)) segments.push(segment);
   }
-  const angles = candidateAngles(origin, segments);
   const lines = segments.map((segment) => prepareLine(origin, segment));
+  const angles = candidateAngles(lines, radius);
   const bins = indexLines(lines, radius);
   let points = compactPolygon(angles.map((angle) =>
     clampPoint(castRay(origin, radius, angle, bins?.[directionBin(angle)] ?? lines), scene.width, scene.height)));
@@ -375,17 +375,36 @@ function computePolygonRegion(scene: Pick<Scene, "width" | "height">, points: Vi
   return compactPolygon(points.map((point) => clampPoint(point, scene.width, scene.height)));
 }
 
-function candidateAngles(origin: VisionPoint, segments: Segment[]): number[] {
+function candidateAngles(lines: ReturnType<typeof prepareLine>[], radius: number): number[] {
   const angles = new Map<number, number>();
   for (let index = 0; index < DEFAULT_RAY_COUNT; index += 1) {
     addAngle(angles, (index / DEFAULT_RAY_COUNT) * FULL_CIRCLE);
   }
-  for (const segment of segments) {
-    for (const point of [segment.a, segment.b]) {
-      const angle = Math.atan2(point.y - origin.y, point.x - origin.x);
-      addAngle(angles, angle - ANGLE_EPSILON);
-      addAngle(angles, angle);
-      addAngle(angles, angle + ANGLE_EPSILON);
+  const radiusSquared = radius * radius;
+  function endpoint(x: number, y: number) {
+    const angle = Math.atan2(y, x);
+    addAngle(angles, angle);
+    // Side rays resolve the jump in sight behind an endpoint. An endpoint
+    // outside the disk cannot cast that shadow, freeing room in the ray budget.
+    if (x * x + y * y > radiusSquared) return false;
+    addAngle(angles, angle - ANGLE_EPSILON);
+    addAngle(angles, angle + ANGLE_EPSILON);
+    return true;
+  }
+  for (const { ax, ay, dx, dy, numerator } of lines) {
+    const aInside = endpoint(ax, ay);
+    const bInside = endpoint(ax + dx, ay + dy);
+    if (aInside && bInside) continue;
+
+    // A long wall or map edge can meet the sight circle between base rays.
+    // Cast at each crossing so a chord never cuts off the visible corner.
+    const lengthSquared = dx * dx + dy * dy;
+    const discriminant = radiusSquared * lengthSquared - numerator * numerator;
+    if (!lengthSquared || discriminant < 0) continue;
+    const projection = -(ax * dx + ay * dy);
+    const offset = Math.sqrt(discriminant);
+    for (const t of [(projection - offset) / lengthSquared, (projection + offset) / lengthSquared]) {
+      if (t > 0 && t < 1) addAngle(angles, Math.atan2(ay + t * dy, ax + t * dx));
     }
   }
   return [...angles.values()].sort((a, b) => a - b);
