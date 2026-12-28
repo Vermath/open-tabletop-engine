@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { hostname } from "node:os";
+import { setTimeout as delay } from "node:timers/promises";
 import type { Readable, Writable } from "node:stream";
 
 export type WorkerJob = (
@@ -216,28 +217,12 @@ export async function runLeasedWorkerJob(
   let heartbeatMonitor: WorkerHeartbeatMonitor | undefined;
   let result: WorkerResult;
   try {
-    await fetchJson(
-      fetchImpl,
-      {
-        ...leaseOptions,
-        idempotencyKey: workerOperationId("heartbeat-start"),
-        signal: dispatchSignal.signal,
-      },
-      "POST",
-      `/api/v1/admin/jobs/${encodeURIComponent(job.id)}/heartbeat`,
-      {
-        workerId: workerId(options),
-        leaseRevision: job.leaseRevision,
-        leaseSeconds: options.leaseSeconds,
-        progress: { percent: 0, message: "Worker dispatch started" },
-        log: { level: "info", message: "Worker dispatch started" },
-      },
+    const expiresAt = await renewWorkerLease(
+      job, { ...leaseOptions, signal: dispatchSignal.signal }, fetchImpl,
+      performance.now() + leaseDurationMs(options), true,
     );
     heartbeatMonitor = startLeasedJobHeartbeatMonitor(
-      job,
-      leaseOptions,
-      fetchImpl,
-      leaseAbortController,
+      job, leaseOptions, fetchImpl, leaseAbortController, expiresAt,
     );
     result = await runWorkerJob(job, {
       ...leaseOptions,
@@ -412,7 +397,7 @@ export async function runWorkerCli(
         runLeasedWorkerLoop({
           apiBaseUrl:
             env.OTTE_API_URL ?? env.API_URL ?? "http://127.0.0.1:4000",
-          ...workerCredentialOptions(env),
+          ...workerRuntimeOptions(env),
           userId: env.OTTE_USER_ID,
           workerId: env.OTTE_WORKER_ID,
           leaseSeconds: envNumber(env.OTTE_WORKER_LEASE_SECONDS),
@@ -441,7 +426,7 @@ export async function runWorkerCli(
         runLeasedWorkerJob({
           apiBaseUrl:
             env.OTTE_API_URL ?? env.API_URL ?? "http://127.0.0.1:4000",
-          ...workerCredentialOptions(env),
+          ...workerRuntimeOptions(env),
           userId: env.OTTE_USER_ID,
           workerId: env.OTTE_WORKER_ID,
           leaseSeconds: envNumber(env.OTTE_WORKER_LEASE_SECONDS),
@@ -457,7 +442,7 @@ export async function runWorkerCli(
     const result = await drainWorkerOnShutdown(
       runWorkerJob(job, {
         apiBaseUrl: env.OTTE_API_URL ?? env.API_URL ?? "http://127.0.0.1:4000",
-        ...workerCredentialOptions(env),
+        ...workerRuntimeOptions(env),
         userId: env.OTTE_USER_ID,
         signal: shutdown.signal,
       }),
@@ -584,7 +569,7 @@ async function fetchJson(
 ): Promise<unknown> {
   const configuredTimeoutMs = options.requestTimeoutMs ?? 30_000;
   const timeoutMs = Number.isFinite(configuredTimeoutMs)
-    ? Math.max(1, Math.floor(configuredTimeoutMs))
+    ? Math.min(2_147_483_647, Math.max(1, Math.floor(configuredTimeoutMs)))
     : 30_000;
   const headers = workerHeaders(options, body !== undefined);
   for (const [key, value] of Object.entries(extraHeaders ?? {})) headers.set(key, value);
@@ -678,64 +663,84 @@ async function fetchJson(
   }
 }
 
+function leaseDurationMs(options: WorkerOptions): number {
+  return (options.leaseSeconds ?? 120) * 1000;
+}
+
+async function renewWorkerLease(
+  job: WorkerJob,
+  options: WorkerOptions,
+  fetchImpl: typeof fetch,
+  expiresAt: number,
+  initial: boolean,
+): Promise<number> {
+  const idempotencyKey = workerOperationId(initial ? "heartbeat-start" : "heartbeat");
+  const message = initial ? "Worker dispatch started" : "Worker dispatch heartbeat";
+  // Use the first send time, even when the reply is replayed after a retry.
+  // This avoids extending the local lease past the server's actual grant.
+  const renewedUntil = performance.now() + leaseDurationMs(options);
+  for (let attempt = 0; ; attempt++) {
+    options.signal?.throwIfAborted();
+    const remaining = expiresAt - performance.now();
+    if (remaining <= 0) throw new Error("Worker lease expired before renewal");
+    try {
+      await fetchJson(
+        fetchImpl,
+        {
+          ...options, jobId: job.id, idempotencyKey,
+          requestTimeoutMs: Math.min(options.requestTimeoutMs ?? 30_000, remaining / 2),
+        },
+        "POST",
+        `/api/v1/admin/jobs/${encodeURIComponent(job.id)}/heartbeat`,
+        {
+          workerId: workerId(options),
+          leaseRevision: job.leaseRevision,
+          leaseSeconds: options.leaseSeconds,
+          progress: initial ? { percent: 0, message } : { message },
+          log: { level: "info", message },
+        },
+      );
+      if (performance.now() >= expiresAt) throw new Error("Worker lease expired during renewal");
+      return renewedUntil;
+    } catch (error) {
+      options.signal?.throwIfAborted();
+      // A cancelled/reassigned lease or a denied credential is definitive.
+      if (error instanceof WorkerResponseError && error.status < 500 &&
+          error.status !== 408 && error.status !== 429) throw error;
+      const budget = expiresAt - performance.now();
+      if (budget <= 0) throw error;
+      await delay(Math.min(100 * 2 ** Math.min(attempt, 5), budget), undefined, { signal: options.signal });
+    }
+  }
+}
+
 function startLeasedJobHeartbeatMonitor(
   job: WorkerJob,
   options: WorkerOptions,
   fetchImpl: typeof fetch,
   abortController: AbortController,
+  firstExpiry: number,
 ): WorkerHeartbeatMonitor {
-  const heartbeatIntervalMs = Math.max(
-    1,
-    options.heartbeatIntervalMs ??
-      Math.floor((options.leaseSeconds ?? 120) * 500),
-  );
-  const requestAbortController = new AbortController();
-  let active: Promise<void> | undefined;
-  let stopped = false;
-  const timer = setInterval(() => {
-    if (stopped || active || abortController.signal.aborted) return;
-    const heartbeat = fetchJson(
-      fetchImpl,
-      {
-        ...options,
-        jobId: job.id,
-        idempotencyKey: workerOperationId("heartbeat"),
-        signal: requestAbortController.signal,
-      },
-      "POST",
-      `/api/v1/admin/jobs/${encodeURIComponent(job.id)}/heartbeat`,
-      {
-        workerId: workerId(options),
-        leaseRevision: job.leaseRevision,
-        leaseSeconds: options.leaseSeconds,
-        progress: { message: "Worker dispatch heartbeat" },
-        log: { level: "info", message: "Worker dispatch heartbeat" },
-      },
-    )
-      .then(() => undefined)
-      .catch((error) => {
-        if (!stopped)
-          abortController.abort(
-            new Error(
-              `Worker job cancelled or heartbeat rejected: ${error instanceof Error ? error.message : String(error)}`,
-            ),
-          );
-      })
-      .finally(() => {
-        if (active === heartbeat) active = undefined;
-      });
-    active = heartbeat;
-  }, heartbeatIntervalMs);
-  timer.unref?.();
+  const requests = new AbortController();
+  const active = (async () => {
+    let expiresAt = firstExpiry;
+    while (!requests.signal.aborted) {
+      const interval = Math.min(options.heartbeatIntervalMs ?? Infinity, (expiresAt - performance.now()) / 2);
+      await delay(Math.max(1, interval), undefined, { signal: requests.signal, ref: false });
+      expiresAt = await renewWorkerLease(
+        job, { ...options, signal: requests.signal }, fetchImpl, expiresAt, false,
+      );
+    }
+  })().catch((error) => {
+    if (!requests.signal.aborted) {
+      abortController.abort(new Error(
+        `Worker job cancelled or heartbeat rejected: ${error instanceof Error ? error.message : String(error)}`,
+      ));
+    }
+  });
   return {
     async stop(): Promise<void> {
-      if (!stopped) {
-        stopped = true;
-        clearInterval(timer);
-        requestAbortController.abort(
-          new Error("Worker heartbeat monitor stopped"),
-        );
-      }
+      requests.abort(new Error("Worker heartbeat monitor stopped"));
       await active;
     },
   };
@@ -981,13 +986,14 @@ function requireWorkerCredential(options: WorkerOptions): {
   throw new Error("Worker API token is required");
 }
 
-function workerCredentialOptions(
+function workerRuntimeOptions(
   env: Record<string, string | undefined>,
 ): Pick<
   WorkerOptions,
-  "workerToken" | "sessionToken" | "allowLegacySessionToken" | "environment"
+  "workerToken" | "sessionToken" | "allowLegacySessionToken" | "environment" | "requestTimeoutMs"
 > {
   return {
+    requestTimeoutMs: envNumber(env.OTTE_WORKER_REQUEST_TIMEOUT_MS),
     workerToken: env.OTTE_WORKER_TOKEN,
     sessionToken: env.OTTE_WORKER_SESSION_TOKEN ?? env.OTTE_SESSION_TOKEN,
     allowLegacySessionToken:
@@ -1063,6 +1069,7 @@ function parseWorkerJob(value: unknown): WorkerJob {
         payload: {
           campaignId: optionalString(value.payload, "campaignId"),
           assetIds: optionalStringArray(value.payload, "assetIds"),
+          expectedTargetSetHash: optionalString(value.payload, "expectedTargetSetHash"),
           dryRun: optionalBoolean(value.payload, "dryRun"),
           includeDeleted: optionalBoolean(value.payload, "includeDeleted"),
           overwrite: optionalBoolean(value.payload, "overwrite"),
@@ -1075,6 +1082,7 @@ function parseWorkerJob(value: unknown): WorkerJob {
         payload: {
           campaignId: optionalString(value.payload, "campaignId"),
           assetIds: optionalStringArray(value.payload, "assetIds"),
+          expectedTargetSetHash: optionalString(value.payload, "expectedTargetSetHash"),
           dryRun: optionalBoolean(value.payload, "dryRun"),
           includeDeleted: optionalBoolean(value.payload, "includeDeleted"),
           includeExpired: optionalBoolean(value.payload, "includeExpired"),

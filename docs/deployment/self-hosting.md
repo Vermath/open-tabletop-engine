@@ -170,6 +170,7 @@ Capacity guidance:
 
 - Use one worker for ordinary small self-hosted campaigns and scheduled backups.
 - Use two or three workers when imports, exports, AI recap/memory jobs, storage backup/restore drills, or asset migration/cleanup jobs routinely queue for more than one polling interval.
+- Set `OTTE_WORKER_REQUEST_TIMEOUT_MS` (default `30000`) to allow longer dispatches. The worker retries temporary heartbeat failures within the remaining lease and stops on definitive rejection or expiry.
 - Keep `OTTE_WORKER_LEASE_SECONDS` comfortably longer than expected heartbeat gaps; the default `120` seconds fits local Compose. Lower it only when you need faster recovery from crashed workers.
 - Keep `OTTE_WORKER_POLL_INTERVAL_MS` at `5000` for low-noise hosting. Reduce it for bursty maintenance windows, then restore it after the backlog drains.
 - Set `OTTE_WORKER_MAX_JOBS` or `OTTE_WORKER_MAX_IDLE_POLLS` for one-off maintenance windows so temporary replicas exit after the queue is drained.
