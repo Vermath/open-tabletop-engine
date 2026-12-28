@@ -8,6 +8,7 @@ import { actorReviewReplayDenial, dndUndoPayloadForUser } from "./actor-review-a
 import { decodePathPart, hashSessionToken } from "./app-values.js";
 import type { ArchiveAssetRestoreTransaction } from "./archive-asset-restore.js";
 import { normalizeArchiveImportError } from "./archive-operations.js";
+import { releaseArchiveDestinations } from "./asset-reservations.js";
 import { legacyUserHeaderEnabled } from "./auth-runtime-config.js";
 import { isTokenOwnedByUser } from "./board-seat.js";
 import { calculationOverrideReplayAllowed } from "./calculation-override-routes.js";
@@ -806,6 +807,7 @@ export function registerDurableMutationFlush(app: FastifyInstance, store: StateS
   const drains = new Set<() => void>();
   function finishRequest(request: FastifyRequest) {
     releaseDurableMutation(request);
+    releaseArchiveDestinations(request);
     preparingObjects.get(request)?.();
     preparingObjects.delete(request);
     requestWriters.delete(request);

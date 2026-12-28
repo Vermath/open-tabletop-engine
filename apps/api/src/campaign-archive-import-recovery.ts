@@ -1,3 +1,4 @@
+import { checkAssetDestinations } from "./asset-reservations.js";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -265,6 +266,7 @@ export async function rollbackCampaignArchiveImportOperation(input: {
   const stateBeforeRollback = input.store.state;
   const operation = stateBeforeRollback.campaignArchiveImportOperations.find((candidate) => candidate.id === input.operationId && candidate.campaignIds.includes(input.campaignId));
   if (!operation) throw new CampaignArchiveImportRecoveryError("archive_import_operation_not_found", 404);
+  checkAssetDestinations(input.store, operation.assetSteps.map((step) => step.assetId));
   const plan = await campaignArchiveImportRollbackPlan(stateBeforeRollback, input.assetStorage, operation);
   const appliedAt = nowIso();
   const nextState = stateForCampaignArchiveImportRollback(stateBeforeRollback, operation, plan, appliedAt, input.userId);

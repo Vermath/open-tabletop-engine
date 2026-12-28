@@ -7,6 +7,7 @@ import { errorMessage } from "./route-errors.js";
 import { maintenanceSchedule } from "./maintenance-schedule.js";
 import type { ExclusiveMutationCoordinator } from "./storage-backup.js";
 import { countBy } from "./collection-counts.js";
+import { checkAssetDestinations } from "./asset-reservations.js";
 import { appendServerAuditLog } from "./server-audit.js";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { basename, extname } from "node:path";
@@ -933,6 +934,7 @@ export async function migrateStoredAssets(
   options: AssetMigrationOptions,
 ): Promise<Record<string, unknown>> {
   const assets = selectAssetOperationTargets(store, options);
+  checkAssetDestinations(store, assets.map((asset) => asset.id));
   const targetSetHash = assetOperationTargetSetHash(assets, undefined, {
     operation: "migrate",
     targetProvider: targetStorage.provider,
@@ -1074,6 +1076,7 @@ export async function cleanupStoredAssets(
   adminUserId: string,
 ): Promise<Record<string, unknown>> {
   const assets = selectAssetOperationTargets(store, options);
+  checkAssetDestinations(store, assets.map((asset) => asset.id));
   const graceDays = assetCleanupGraceDays(options.graceDays);
   const cutoffMs = Date.now() - graceDays * 24 * 60 * 60 * 1000;
   const cleanupReasons = new Map(
@@ -1194,6 +1197,7 @@ export function quarantineAssetIntegrityFailures(
       .map((item) => [item.assetId, item]),
   );
   const assets = selectAssetOperationTargets(store, options);
+  checkAssetDestinations(store, assets.map((asset) => asset.id));
   const reason =
     sanitizeAssetQuarantineReason(options.reason) ?? "asset_integrity_failure";
   const targetSetHash = assetOperationTargetSetHash(

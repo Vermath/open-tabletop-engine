@@ -89,9 +89,7 @@ import { createAssetStorage, type AssetStorage } from "./asset-storage.js";
 import { runtimeApiBuildFingerprint } from "./build-fingerprint.js";
 import { mapVideoLimits } from "@open-tabletop/core";
 import { starterRenditions } from "./starter-renditions.js";
-import {
-  ArchiveAssetRestoreError, restoreArchivedAssetFiles, restoreStagedArchivedAssetFiles, type ArchiveAssetRestoreTransaction,
-} from "./archive-asset-restore.js";
+import { stageCampaignArchive } from "./archive-import-staging.js";
 import { registerDndMonsterVariantRoutes } from "./dnd-monster-variant-routes.js";
 import type { CampaignArchiveReviewOptions } from "@open-tabletop/api-contracts";
 import { checkArchiveReview } from "./archive-review.js";
@@ -142,8 +140,7 @@ import {
   stateForArchiveMerge,
 } from "./archive-operations.js";
 import {
-  createCampaignArchiveImportOperation, deleteCampaignArchiveImportInverseObjects, prepareCampaignArchiveImportAssetSteps,
-  publicCampaignArchiveImportOperation, withCampaignArchiveImportRecoveryCleanup,
+  createCampaignArchiveImportOperation, publicCampaignArchiveImportOperation,
 } from "./campaign-archive-import-recovery.js";
 import { boundCampaignSnapshotHistory } from "./snapshot-history.js";
 import { registerPlayerPreviewRoutes } from "./player-preview-routes.js";
@@ -209,7 +206,7 @@ import {
 } from "./scene-payloads.js";
 import { combatPayloadForUser } from "./combat-payloads.js";
 import {
-  archiveImportAbortControllerSymbol, archiveImportAssetRestoreSymbol, archiveImportStateSnapshotSymbol,
+  archiveImportAssetRestoreSymbol, archiveImportStateSnapshotSymbol,
   archiveStreamAuthenticatedUserSymbol, type BufferedEngineEvent, DurableMutationCoordinator, type MutationEventScope,
   mutationEventScopes, mutationEventScopeSymbol, persistPhasedMutationState, type PreparedCampaignWebhookDispatch,
   type RateLimitConfig, rateLimitConfigFromEnv, readPreparedPreview, registerArchivedCampaignMutationGuard,
@@ -224,7 +221,7 @@ import {
   apiBaseUrlForInternalAgent, createConfiguredAiProvider, createConfiguredImageAssetGenerator, type ImageAssetGenerator,
   pngDataUrlBuffer,
 } from "./ai-providers.js";
-import { makeDogfoodReportBundle, preflightArchiveSystemDependencies } from "./campaign-records.js";
+import { makeDogfoodReportBundle } from "./campaign-records.js";
 import {
   type AiToolRuntime, type BoardCaptureRequest, boardCaptureRequestTimeoutMs, boardCaptureTtlMs, createAiToolContext,
   type PendingBoardCapture, type StoredBoardCapture,
@@ -1870,28 +1867,13 @@ async function buildAppWithStore(options: BuildAppOptions, store: StateStore, re
     const scenesAllowed = reviewArchiveScenes(store, reply, userId, archiveToMerge);
     if (scenesAllowed !== true) return scenesAllowed;
     const operationId = createId("arcimp");
+    const staged = await stageCampaignArchive(request, reply, store, assetStorage, {
+      archive: archiveToRestore, scopedArchive, archiveToMerge, protectedCampaignIds, userId, operationId,
+      dryRun: mode === "dry_run", requireResolvedReferences: scope === "all", workerExecution,
+    });
+    if (!staged) return reply;
+    const { assetRestore, assetInverseSteps } = staged;
     const stateBeforeImport = store.state;
-    preflightArchiveSystemDependencies(stateBeforeImport, archiveToRestore);
-    const assetInverseSteps = mode === "dry_run" ? [] : await prepareCampaignArchiveImportAssetSteps(assetStorage, stateBeforeImport, archiveToMerge, operationId);
-    let assetRestore: ArchiveAssetRestoreTransaction;
-    const archiveRestoreAbort = new AbortController();
-    Reflect.set(request, archiveImportAbortControllerSymbol, archiveRestoreAbort);
-    try {
-      assetRestore = await restoreArchivedAssetFiles(assetStorage, archiveToRestore, {
-        dryRun: mode === "dry_run",
-        signal: archiveRestoreAbort.signal,
-        onTransaction: (transaction) => {
-          // Expose the compensation journal before the first object write so
-          // onRequestAbort can roll back a restore that is still in flight.
-          Reflect.set(request, archiveImportAssetRestoreSymbol, withCampaignArchiveImportRecoveryCleanup(transaction, assetStorage, assetInverseSteps));
-        },
-      });
-      assetRestore = withCampaignArchiveImportRecoveryCleanup(assetRestore, assetStorage, assetInverseSteps);
-    } catch (error) {
-      await deleteCampaignArchiveImportInverseObjects(assetStorage, assetInverseSteps);
-      if (!(error instanceof ArchiveAssetRestoreError)) throw error;
-      return badRequest(reply, `Archive asset file restore failed: ${errorMessage(error)}`);
-    }
     const restoredAssetFiles = assetRestore.restoredFiles;
     if (mode === "dry_run") {
       return { importedCampaignIds: scopedArchive.data.campaigns.map((item) => item.id), counts: countArchiveRecords(scopedArchive), conflicts, assetFiles: restoredAssetFiles, dryRun: true, importScope: scope, importCollections: selectedCollections.value, importWarnings, review: reviewed.review };
@@ -2018,26 +2000,13 @@ async function buildAppWithStore(options: BuildAppOptions, store: StateStore, re
       const scenesAllowed = reviewArchiveScenes(store, reply, userId, archiveToMerge);
       if (scenesAllowed !== true) return scenesAllowed;
       const operationId = createId("arcimp");
+      const staged = await stageCampaignArchive(request, reply, store, assetStorage, {
+        archive: archiveToRestore, scopedArchive, archiveToMerge, protectedCampaignIds, userId, operationId,
+        dryRun: mode === "dry_run", requireResolvedReferences: scope === "all", workerExecution, parsed,
+      });
+      if (!staged) return reply;
+      const { assetRestore, assetInverseSteps } = staged;
       const stateBeforeImport = store.state;
-      preflightArchiveSystemDependencies(stateBeforeImport, archiveToRestore);
-      const assetInverseSteps = mode === "dry_run" ? [] : await prepareCampaignArchiveImportAssetSteps(assetStorage, stateBeforeImport, archiveToMerge, operationId);
-      let assetRestore: ArchiveAssetRestoreTransaction;
-      const archiveRestoreAbort = new AbortController();
-      Reflect.set(request, archiveImportAbortControllerSymbol, archiveRestoreAbort);
-      try {
-        assetRestore = await restoreStagedArchivedAssetFiles(assetStorage, archiveToRestore, parsed.claimStagedFiles(), {
-          dryRun: mode === "dry_run",
-          signal: archiveRestoreAbort.signal,
-          onTransaction: (transaction) => {
-            Reflect.set(request, archiveImportAssetRestoreSymbol, withCampaignArchiveImportRecoveryCleanup(transaction, assetStorage, assetInverseSteps));
-          },
-        });
-        assetRestore = withCampaignArchiveImportRecoveryCleanup(assetRestore, assetStorage, assetInverseSteps);
-      } catch (error) {
-        await deleteCampaignArchiveImportInverseObjects(assetStorage, assetInverseSteps);
-        if (!(error instanceof ArchiveAssetRestoreError)) throw error;
-        return badRequest(reply, `Archive asset file restore failed: ${errorMessage(error)}`);
-      }
       const restoredAssetFiles = assetRestore.restoredFiles;
       if (mode === "dry_run") {
         return { importedCampaignIds: scopedArchive.data.campaigns.map((item) => item.id), counts: countArchiveRecords(scopedArchive), conflicts, assetFiles: restoredAssetFiles, dryRun: true, importScope: scope, importCollections: selectedCollections.value, importWarnings, review: reviewed.review };
@@ -2048,7 +2017,7 @@ async function buildAppWithStore(options: BuildAppOptions, store: StateStore, re
       try {
         const nextState = stateForArchiveMerge(stateBeforeImport, archiveToMerge);
         const counts = mergeArchive(nextState, archiveToMerge);
-      advanceImportedDeclarativeBindingRevisions(stateBeforeImport, nextState, nextRevisionTimestamp);
+        advanceImportedDeclarativeBindingRevisions(stateBeforeImport, nextState, nextRevisionTimestamp);
         migrateDnd5eSrdStoredArmorClassIntent(nextState, { initiatedByUserId: userId });
         for (const campaignId of protectedCampaignIds) {
           const previous = stateBeforeImport.campaigns.find((campaign) => campaign.id === campaignId);

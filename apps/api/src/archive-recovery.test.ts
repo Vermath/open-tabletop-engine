@@ -271,6 +271,59 @@ describe("campaign archive recovery", () => {
     }
   });
 
+  it.each([false, true])("preserves an intervening scene edit during a file write (overlap = %s)", async (overlap) => {
+    const store = new MemoryStateStore();
+    const storage = new FaultInjectingAssetStorage();
+    const fixture = archiveAtomicityFixture(store);
+    storage.seed(fixture.existingAsset, fixture.existingBytes);
+    const scene = store.state.scenes.find((row) => row.id === "scn_vault_entry")!;
+    if (overlap) fixture.archive.data.scenes.push({ ...structuredClone(scene), name: "Imported" });
+    let resume!: () => void;
+    const wait = new Promise<void>((resolve) => { resume = resolve; });
+    let notify!: () => void;
+    const entered = new Promise<void>((resolve) => { notify = resolve; });
+    const put = storage.put.bind(storage);
+    storage.put = async (target, body) => {
+      const ref = await put(target, body);
+      if (target.id === fixture.existingAsset.id) {
+        notify();
+        await wait;
+      }
+      return ref;
+    };
+    const app = await buildApp({ store, assetStorage: storage });
+    const restore = (key: string) => app.inject({
+      method: "POST", url: "/api/v1/import/campaign",
+      headers: { ...authHeaders, "idempotency-key": key },
+      payload: { archive: fixture.archive, expectedUpdatedAt: store.state.campaigns.find((row) => row.id === "camp_demo")!.updatedAt },
+    }).then((response) => response);
+    try {
+      const pending = restore("archive-first-upload");
+      await entered;
+      const overlappingRestore = await restore("archive-competing-upload");
+      expect(overlappingRestore.statusCode, overlappingRestore.body).toBe(409);
+      const edit = await app.inject({
+        method: "PATCH", url: "/api/v1/scenes/" + scene.id, headers: { ...authHeaders, "idempotency-key": "edit-during-import" },
+        payload: { name: "Edited during restore", expectedUpdatedAt: scene.updatedAt },
+      });
+      expect(edit.statusCode, edit.body).toBe(200);
+      resume();
+      const response = await pending;
+      expect(response.statusCode, response.body).toBe(overlap ? 409 : 200);
+      expect(store.state.scenes.find((row) => row.id === scene.id)?.name).toBe("Edited during restore");
+      expect(store.state.actors.some((row) => row.id === fixture.importedActorId)).toBe(!overlap);
+      if (overlap) {
+        expect(storage.readSeeded(fixture.existingAsset)).toEqual(fixture.existingBytes);
+        expect(storage.objectCount).toBe(1);
+      } else {
+        expect(storage.readSeeded(fixture.existingAsset)).toEqual(Buffer.from("replacement-object-bytes"));
+      }
+    } finally {
+      resume();
+      await app.close();
+    }
+  }, 12_000);
+
   it("rolls back near-limit staged objects when the second provider write fails", async () => {
     const previousEmbeddedLimit = process.env.OTTE_CAMPAIGN_ARCHIVE_EMBEDDED_ASSET_MAX_BYTES;
     process.env.OTTE_CAMPAIGN_ARCHIVE_EMBEDDED_ASSET_MAX_BYTES = String(2 * 1024 * 1024);

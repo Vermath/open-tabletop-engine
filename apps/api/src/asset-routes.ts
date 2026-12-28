@@ -19,6 +19,7 @@ import {
   assetRecordForRendition, assetUnavailable, canReadAssetRecord, draftAssetForReview, stageUploadedMapAsset, readableAssetIdsForUser,
   reusableUploadedAsset,
 } from "./asset-records.js";
+import { assetBeingRestored } from "./asset-reservations.js";
 import { stageNewAssets } from "./asset-staging.js";
 import type { AssetStorage } from "./asset-storage.js";
 import { canAccessPreparedScenes } from "./campaign-record-access.js";
@@ -370,6 +371,9 @@ export function registerAssetRoutes(
         assetReadAudit.record(asset, { status: "denied", accessMode, reason: "asset_not_visible" });
         return notFound(reply, "Asset not found");
       }
+    }
+    if (assetBeingRestored(store, asset.id)) {
+      return reply.header("Cache-Control", "no-store").header("Retry-After", "1").code(503).send({ error: "asset_restoring" });
     }
     const cacheControl = tableDisplay || request.query.presentationId ? "private, no-store" : signedAccess ? signedAssetCacheControl(request.query.expiresAt) : "private, max-age=60";
     const contentDisposition = request.query.disposition === "attachment" ? downloadDisposition(asset.name) : undefined;

@@ -17,6 +17,8 @@ import {
   assertCampaignArchiveStreamExportSize, CAMPAIGN_ARCHIVE_STREAM_CONTENT_TYPE, CampaignArchiveStreamError,
   createCampaignArchiveStream,
 } from "./archive-stream.js";
+import { archiveDestinationDigest } from "./archive-review.js";
+import { checkAssetDestinations, reserveArchiveDestinations } from "./asset-reservations.js";
 import { archiveActivationIssue } from "./archive-validation.js";
 import { downloadDisposition } from "./asset-operations.js";
 import type { AssetStorage } from "./asset-storage.js";
@@ -52,7 +54,7 @@ import {
 import { type CampaignPatchBody, normalizeCampaignPatch } from "./request-patches.js";
 import { requireExpectedRevision } from "./resource-revision.js";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
-import { badRequest, errorMessage, forbidden, notFound } from "./route-errors.js";
+import { badRequest, conflict, errorMessage, forbidden, notFound } from "./route-errors.js";
 import { normalizeBoundedText, normalizeNonEmptyString, opaqueHeaderText } from "./route-input.js";
 import { canExportLinkedSceneContent } from "./scene-payloads.js";
 import type { TokenVisibilityCache } from "./scene-sight.js";
@@ -210,13 +212,20 @@ export function registerCampaignRoutes(
     const requestedName = request.body?.name === undefined ? undefined : normalizeBoundedText(request.body.name, 160);
     if (request.body?.name !== undefined && !requestedName) return badRequest(reply, "Campaign copy name must be 1-160 characters");
     const workspace = organizationWorkspaceRecordForRequest(store, userId, request.headers);
+    const original = structuredClone(makeArchive(store.state, source.id));
+    const accessIsCurrent = mutationAccessCheck(request, store);
+    const sourceIds = new Set([source.id]);
+    const snapshot = archiveDestinationDigest(store.state, original, sourceIds);
+    const unchanged = () => accessIsCurrent() && canExportLinkedSceneContent(store, userId, original) &&
+      snapshot === archiveDestinationDigest(store.state, original, sourceIds);
     let archive: CampaignArchive;
     try {
-      const original = makeArchive(store.state, source.id);
       if (!canExportLinkedSceneContent(store, userId, original)) return forbidden(reply, "Copying requires access to all included campaign records. Ask your GM to make the copy.");
       const activationIssue = archiveActivationIssue(original.data.scenes);
       if (activationIssue) return badRequest(reply, activationIssue);
-      archive = await withArchivedAssetFiles(original, assetStorage);
+      checkAssetDestinations(store, original.data.assets.map((asset) => asset.id));
+      archive = await outsideWriter(request, store, () => withArchivedAssetFiles(original, assetStorage));
+      if (!unchanged()) return conflict(reply, "The source changed while copying files. Review the campaign again.");
     } catch (error) {
       if (error instanceof CampaignArchiveExportSizeError) return reply.code(413).send({ error: "campaign_archive_too_large", message: error.message });
       throw error;
@@ -236,7 +245,12 @@ export function registerCampaignRoutes(
     Reflect.set(request, archiveImportAbortControllerSymbol, abortController);
     let assetRestore: ArchiveAssetRestoreTransaction;
     try {
-      assetRestore = await restoreArchivedAssetFiles(assetStorage, portable, { signal: abortController.signal, onTransaction: (transaction) => Reflect.set(request, archiveImportAssetRestoreSymbol, transaction) });
+      reserveArchiveDestinations(store, request, (portable.files ?? []).map((file) => file.assetId));
+      assetRestore = await outsideWriter(request, store, () => restoreArchivedAssetFiles(assetStorage, portable, {
+        signal: abortController.signal, onTransaction: (transaction) => Reflect.set(request, archiveImportAssetRestoreSymbol, transaction),
+      }), { stageObjects: true });
+      if (!unchanged()) return conflict(reply, "The source changed while copying files. Review the campaign again.");
+      preflightArchiveSystemDependencies(store.state, portable);
     } catch (error) {
       if (error instanceof ArchiveAssetRestoreError) return badRequest(reply, `Campaign copy asset restore failed: ${errorMessage(error)}`);
       throw error;
