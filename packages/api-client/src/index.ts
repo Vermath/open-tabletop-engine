@@ -53,6 +53,7 @@ import type {
   AiCampaignPolicy,
   AiContextScope,
   AiEvaluationRun,
+  AiEncounterDesignResponse, AiEvaluationSnapshot, AiPrivacyRequest, AiPrivacyResult, AiPrivacySelection,
   AiMemoryFact,
   AiThread,
   AiToolCall,
@@ -171,7 +172,7 @@ import type {
   JournalEntityLink,
   JournalEntry,
   JournalEntryRevision,
-  LightSource,
+  SceneCreateInput, SceneUpdateInput, SceneAnnotationUpdateInput, LightSourceInput, PluginChatCommandInput, SystemActorAdvanceInput, Dnd5eSrdAdvancementCommitInput,
   MapAsset,
   OrganizationMember,
   OrganizationWorkspace,
@@ -185,8 +186,6 @@ import type {
   SceneCreationReceipt,
   SceneLevelCommand,
   SceneLevelResult,
-  SceneMemoryCommand,
-  SceneAnnotation,
   SceneAnnotationGroupRequest,
   SceneAnnotationKind,
   SceneDuplicationRequest,
@@ -984,29 +983,7 @@ export interface AiPolicyUpdateInput {
   retentionDays: number;
 }
 
-export interface AiPrivacyRequest {
-  mode?: "expired" | "all";
-  before?: string;
-  limit?: number;
-  dryRun?: boolean;
-  confirmation?: "CLEAR_AI_OPERATIONAL_HISTORY";
-}
-
-export interface AiPrivacyResult {
-  localOperationalHistoryOnly: true;
-  providerDeletion: "not_requested_or_verified";
-  mode: "expired" | "all";
-  before: string;
-  limit: number;
-  dryRun: boolean;
-  categories: { aiThreads: number; aiToolCalls: number; aiEvaluations: number };
-  preserved: {
-    approvedCanonMemory: number;
-    candidateMemory: number;
-    proposals: number;
-    auditLogs: number;
-  };
-}
+export type { AiEncounterDesignResponse, AiEvaluationSnapshot, AiPrivacyRequest, AiPrivacyResult, AiPrivacySelection } from "@open-tabletop/api-contracts";
 
 export interface McpJsonRpcRequest {
   jsonrpc?: "2.0";
@@ -2050,17 +2027,7 @@ export interface CompendiumConflictResponse {
   entry: CompendiumCatalogEntry;
 }
 
-export interface SystemActorAdvanceInput {
-  optionId?: string;
-  featId?: string;
-  abilityChoices?: Record<string, number>;
-  multiclassInto?: string;
-  subclassId?: string;
-  weaponMasteryChoices?: string[];
-  hitPointMode?: "fixed" | "roll";
-  expectedUpdatedAt?: string;
-  preparedPreviewKey?: string;
-}
+export type { SceneCreateInput, SceneUpdateInput, SceneAnnotationUpdateInput, LightSourceInput, PluginChatCommandInput, SystemActorAdvanceInput, Dnd5eSrdAdvancementCommitInput } from "@open-tabletop/api-contracts";
 
 export interface SystemActorAdvanceResult {
   advancement: Record<string, unknown>;
@@ -2068,11 +2035,6 @@ export interface SystemActorAdvanceResult {
   actor: Actor;
   sheet?: Record<string, unknown>;
 }
-
-export type Dnd5eSrdAdvancementCommitInput = SystemActorAdvanceInput & {
-  preparedPreviewKey: string;
-  expectedUpdatedAt: string;
-};
 
 export interface SystemActorRestInput {
   restType?: "short" | "long";
@@ -3393,7 +3355,7 @@ export class OpenTabletopClient {
 
   async createScene(
     campaignId: string,
-    input: Partial<Scene> & { expectedUpdatedAt: string },
+    input: SceneCreateInput,
     idempotencyKey: string,
   ): Promise<SceneCreationReceipt> {
     return this.post(routes.scenes(campaignId), input, {
@@ -3568,16 +3530,7 @@ export class OpenTabletopClient {
 
   async updateScene(
     sceneId: string,
-    input: Omit<Partial<Scene>, "worldId" | "mapPins" | "foregroundTiles" | "levels" | "occupiedLevel" | "weather" | "daylight" | "backgroundAssetId"> & {
-      worldId?: string | null;
-      weather?: Scene["weather"] | null;
-      daylight?: Scene["daylight"] | null;
-      backgroundAssetId?: string | null;
-      mapPin?: NonNullable<Scene["mapPins"]>[number] | { remove: string };
-      foregroundTile?: NonNullable<Scene["foregroundTiles"]>[number] | { remove: string };
-      mapMemory?: SceneMemoryCommand;
-      expectedUpdatedAt: string;
-    },
+    input: SceneUpdateInput,
     idempotencyKey: string,
   ): Promise<Scene> {
     return this.patch(routes.scene(sceneId), input, {
@@ -3629,26 +3582,7 @@ export class OpenTabletopClient {
   async updateSceneAnnotation(
     sceneId: string,
     annotationId: string,
-    input: Partial<
-      Pick<
-        SceneAnnotation,
-        | "label"
-        | "visibility"
-        | "color"
-        | "layer"
-        | "groupId"
-        | "groupLabel"
-        | "sortOrder"
-        | "templateShape"
-        | "templateSaveAbility"
-        | "templateSaveDc"
-        | "templateDamageFormula"
-        | "templateDamageType"
-        | "snapToGrid"
-        | "points"
-        | "radius"
-      >
-    > & { expiresInSeconds?: number; expectedUpdatedAt: string },
+    input: SceneAnnotationUpdateInput,
     idempotencyKey: string,
   ): Promise<Scene> {
     return this.patch(routes.sceneAnnotation(sceneId, annotationId), input, {
@@ -3830,7 +3764,7 @@ export class OpenTabletopClient {
 
   async createLight(
     sceneId: string,
-    input: Partial<LightSource> & { expectedUpdatedAt: string },
+    input: LightSourceInput,
     idempotencyKey: string,
   ): Promise<Scene> {
     return this.post(routes.sceneLights(sceneId), input, {
@@ -3841,7 +3775,7 @@ export class OpenTabletopClient {
   async updateLight(
     sceneId: string,
     lightId: string,
-    input: Partial<LightSource> & { expectedUpdatedAt: string },
+    input: LightSourceInput,
     idempotencyKey: string,
   ): Promise<Scene> {
     return this.patch(routes.sceneLight(sceneId, lightId), input, {
@@ -4862,7 +4796,7 @@ export class OpenTabletopClient {
 
   async previewAiPrivacy(
     campaignId: string,
-    input: AiPrivacyRequest = {},
+    input: AiPrivacySelection & { dryRun?: true } = {},
   ): Promise<AiPrivacyResult> {
     return this.post(routes.aiPrivacyPreview(campaignId), input);
   }
@@ -4870,9 +4804,9 @@ export class OpenTabletopClient {
   async pruneAiPrivacy(
     campaignId: string,
     input: AiPrivacyRequest,
-    options: MutationRequestOptions = {},
+    options: PreparedMutationRequestOptions,
   ): Promise<AiPrivacyResult> {
-    if (!options.idempotencyKey)
+    if (!options?.idempotencyKey?.trim())
       throw new Error("AI privacy pruning requires an Idempotency-Key");
     return this.post(routes.aiPrivacyPrune(campaignId), input, {
       "Idempotency-Key": options.idempotencyKey,
@@ -4907,7 +4841,8 @@ export class OpenTabletopClient {
     return this.get(routes.aiUsage(campaignId));
   }
 
-  async aiEvaluations(campaignId: string): Promise<AiEvaluationRun[]> {
+  /** Read evaluationCount for the visible total and iterate over snapshot.evaluations. */
+  async aiEvaluations(campaignId: string): Promise<AiEvaluationSnapshot> {
     return this.get(routes.aiEvaluations(campaignId));
   }
 
@@ -5038,6 +4973,7 @@ export class OpenTabletopClient {
     );
   }
 
+  /** Read result.proposal.id and result.proposal.status to distinguish drafts from applied work. */
   async aiEncounterDesign(
     campaignId: string,
     input: {
@@ -5053,7 +4989,7 @@ export class OpenTabletopClient {
       expectedUpdatedAt: string;
     },
     options: PreparedMutationRequestOptions,
-  ): Promise<Proposal> {
+  ): Promise<AiEncounterDesignResponse> {
     return this.post(
       routes.aiEncounterDesign(campaignId),
       input,
@@ -5246,13 +5182,7 @@ export class OpenTabletopClient {
   async runPluginChatCommand(
     campaignId: string,
     pluginId: string,
-    input: {
-      command: string;
-      args?: string;
-      sceneId?: string;
-      actorId?: string;
-      tokenId?: string;
-    },
+    input: PluginChatCommandInput,
     idempotencyKey: string,
   ): Promise<unknown> {
     return this.post(routes.pluginChatCommand(campaignId, pluginId), input, {
@@ -6295,13 +6225,14 @@ export class OpenTabletopClient {
     });
   }
 
-  async advanceSystemActor(
+  async advanceSystemActor<SystemId extends string>(
     campaignId: string,
-    systemId: string,
+    systemId: SystemId,
     actorId: string,
-    input: SystemActorAdvanceInput,
-    options: MutationRequestOptions = {},
+    input: SystemId extends "dnd-5e-srd" ? Dnd5eSrdAdvancementCommitInput : SystemActorAdvanceInput,
+    ...args: SystemId extends "dnd-5e-srd" ? [options: PreparedMutationRequestOptions] : [options?: MutationRequestOptions]
   ): Promise<SystemActorAdvanceResult> {
+    const options: MutationRequestOptions = args[0] ?? {};
     if (systemId === "dnd-5e-srd") {
       if (
         !input.preparedPreviewKey?.trim() ||

@@ -348,6 +348,35 @@ test("empty pages lead back to drafting, and the privacy choices save", async ({
       await expect(secrets).toBeChecked({ checked: next });
       await expect(privacy).toHaveAttribute("aria-busy", "false");
     }
+
+    // Simulate a changed selection on the first confirmation, then use the
+    // real API with the fresh preview. There must be no automatic deletion.
+    let submissions = 0;
+    await page.route(/\/ai\/privacy\/prune$/, async route => {
+      submissions++;
+      if (submissions === 1) {
+        await route.fulfill({ status: 409, json: { error: "conflict", code: "stale_target_set", message: "History changed." } });
+      } else await route.continue();
+    });
+    const preview = () => page.waitForResponse(response => response.url().endsWith("/ai/privacy/preview") && response.request().method() === "POST");
+    const first = preview();
+    await privacy.getByRole("button", { name: "Clear AI history…" }).click();
+    expect((await first).ok()).toBe(true);
+    const refresh = preview();
+    const confirm = privacy.getByRole("button", { name: "Yes, clear history" });
+    await confirm.click();
+    const receipt = await (await refresh).json();
+    await expect(privacy.getByRole("alert")).toContainText("Review the new counts");
+    expect(submissions).toBe(1);
+    const done = page.waitForResponse(response => response.url().endsWith("/ai/privacy/prune") && response.request().method() === "POST");
+    await confirm.click();
+    const result = await done;
+    expect(result.request().postDataJSON()).toMatchObject({
+      expectedTargetSetHash: receipt.targetSetHash, before: receipt.before, dryRun: false,
+    });
+    expect(result.ok()).toBe(true);
+    await expect(privacy.getByText(/History cleared/)).toBeVisible();
+    expect(submissions).toBe(2);
   } finally {
     await campaign.remove();
   }

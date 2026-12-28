@@ -387,6 +387,7 @@ export type {
   AiCampaignPolicy,
   AiThreadAdvertisedTool,
   AiEvaluationRun,
+  AiEncounterDesignResponse, AiEvaluationSnapshot, AiPrivacyRequest, AiPrivacyResult, AiPrivacySelection,
   AiEvaluationCheck,
   AiUsageMetrics,
   AiMemoryFactType,

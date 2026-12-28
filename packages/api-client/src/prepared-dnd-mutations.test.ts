@@ -134,7 +134,6 @@ describe("prepared D&D mutation client", () => {
     const { client, requests } = captureClient();
 
     await client.commitDnd5eSrdAdvancement(campaignId, actorId, {
-      optionId: "level-up",
       preparedPreviewKey: "advancement-preview-1",
       expectedUpdatedAt: revision,
     }, { idempotencyKey: "advancement-commit-1" });
@@ -184,6 +183,7 @@ describe("prepared D&D mutation client", () => {
       rollId: "longsword",
       applyEffect: true,
     })).rejects.toThrow("must be prepared before commit");
+    // @ts-expect-error Unprepared JavaScript callers are also rejected at runtime.
     await expect(client.advanceSystemActor(campaignId, "dnd-5e-srd", actorId, {
       optionId: "level-up",
     })).rejects.toThrow("preparedPreviewKey and expectedUpdatedAt");

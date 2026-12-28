@@ -1,3 +1,4 @@
+import type { EncounterPlan } from "@open-tabletop/api-contracts";
 import {
   DND_5E_SRD_BACKGROUNDS,
   DND_5E_SRD_SPECIES,
@@ -838,30 +839,7 @@ export interface EncounterThreatSelection {
   count?: number;
 }
 
-export interface EncounterPlanThreat {
-  id: string;
-  name: string;
-  role: string;
-  count: number;
-  budgetEach: number;
-  budgetTotal: number;
-  challengeRating?: string;
-  data?: Record<string, unknown>;
-}
-
-export interface EncounterPlan {
-  systemId: string;
-  partyRating: number;
-  threatBudget: number;
-  difficulty: "trivial" | "easy" | "standard" | "hard" | "deadly";
-  difficultyBudgets?: {
-    easy: number;
-    standard: number;
-    hard: number;
-  };
-  summary: string;
-  threats: EncounterPlanThreat[];
-}
+export type { EncounterPlan, EncounterPlanThreat } from "@open-tabletop/api-contracts";
 
 export type GenericFantasyCompendiumType = "item" | "spell" | "condition";
 export type RulesCompendiumType = GenericFantasyCompendiumType | StellarFrontiersCompendiumType | MysticNoirCompendiumType;

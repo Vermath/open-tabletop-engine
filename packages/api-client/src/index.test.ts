@@ -947,8 +947,6 @@ describe("OpenTabletopClient", () => {
         campaignId,
         actorId,
         {
-          optionId: "level-up",
-          hitPointMode: "fixed",
           preparedPreviewKey: "advancement-preview-1",
           expectedUpdatedAt: "2026-07-13T00:00:00.000Z",
         },
@@ -1701,8 +1699,6 @@ describe("OpenTabletopClient", () => {
       systemId,
       actorId,
       {
-        optionId: "level-up",
-        hitPointMode: "fixed",
         preparedPreviewKey: "advancement-preview-client-1",
         expectedUpdatedAt: "rev-1",
       },
@@ -2337,7 +2333,6 @@ describe("OpenTabletopClient", () => {
         annotationId,
         {
           label: "Updated annotation",
-          templateShape: "line",
           expectedUpdatedAt: "2026-07-13T00:00:00.000Z",
         },
         "annotation-update-client",
@@ -3471,7 +3466,6 @@ describe("OpenTabletopClient", () => {
         systemId,
         actorId,
         {
-          optionId: "hp",
           preparedPreviewKey: "advancement-preview-client",
           expectedUpdatedAt: "2026-07-13T00:00:00.000Z",
         },

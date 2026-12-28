@@ -452,6 +452,74 @@ export interface Scene extends Timestamps {
   sceneEditHistory?: SceneEditSnapshot[];
 }
 
+// Use explicit write fields. A read model may contain server-managed state,
+// even when it is supplied by spreading a value instead of an object literal.
+type WriteFields<T, K extends keyof T> =
+  Partial<Pick<T, K>> & { [P in Exclude<keyof T, K>]?: never };
+
+type SceneWriteKey =
+  | "worldId" | "name" | "width" | "height" | "gridType" | "gridSize" | "gridOrigin"
+  | "visibilityMode" | "backgroundAssetId" | "weather" | "daylight" | "soundZones"
+  | "sceneMix" | "folder" | "active" | "sortOrder" | "fog" | "walls" | "lights"
+  | "annotations" | "metadata";
+
+export type SceneCreateInput = WriteFields<Scene, SceneWriteKey | "difficultTerrain" | "coverOverrides"> & {
+  expectedUpdatedAt: string;
+};
+
+type ScenePatchFields = Omit<WriteFields<Scene, SceneWriteKey>, "worldId" | "weather" | "daylight" | "backgroundAssetId"> & {
+  worldId?: string | null;
+  weather?: Scene["weather"] | null;
+  daylight?: Scene["daylight"] | null;
+  backgroundAssetId?: string | null;
+};
+export type SceneUpdateInput = { expectedUpdatedAt: string } & (
+  | (ScenePatchFields & { mapPin?: never; foregroundTile?: never; mapMemory?: never })
+  | ({ [K in keyof Scene]?: never } & (
+    | { mapPin: SceneMapPin | { remove: string }; foregroundTile?: never; mapMemory?: never }
+    | { foregroundTile: SceneForegroundCommand; mapPin?: never; mapMemory?: never }
+    | { mapMemory: SceneMemoryCommand; mapPin?: never; foregroundTile?: never }
+  ))
+);
+
+export type SceneAnnotationUpdateInput = WriteFields<SceneAnnotation,
+  | "label" | "visibility" | "color" | "layer" | "groupId" | "groupLabel"
+  | "sortOrder" | "templateSaveAbility" | "templateSaveDc" | "templateDamageFormula"
+  | "templateDamageType" | "snapToGrid" | "points" | "radius"
+> & { expiresInSeconds?: number; expectedUpdatedAt: string };
+
+export type LightSourceInput = WriteFields<LightSource,
+  | "x" | "y" | "radius" | "brightRadius" | "dimRadius" | "color"
+  | "intensity" | "kind" | "magical" | "animation"
+> & { expectedUpdatedAt: string };
+
+export interface PluginChatCommandInput {
+  command: string;
+  args?: string;
+  sceneId?: never;
+  actorId?: never;
+  tokenId?: never;
+}
+
+export interface SystemActorAdvanceInput {
+  optionId?: string;
+  featId?: string;
+  abilityChoices?: Record<string, number>;
+  multiclassInto?: string;
+  subclassId?: never;
+  weaponMasteryChoices?: never;
+  hitPointMode?: "fixed" | "roll";
+  expectedUpdatedAt?: string;
+  preparedPreviewKey?: string;
+}
+
+export type Dnd5eSrdAdvancementCommitInput = {
+  [K in Exclude<keyof SystemActorAdvanceInput, "preparedPreviewKey" | "expectedUpdatedAt">]?: never;
+} & {
+  preparedPreviewKey: string;
+  expectedUpdatedAt: string;
+};
+
 /** Returned by scene creation. Older hosts may return the scene alone. */
 export interface SceneCreationReceipt extends Scene {
   /** Campaign revision after creation, separate from the new scene's updatedAt. */
@@ -3462,6 +3530,94 @@ export interface AiThreadAdvertisedTool {
   name: string;
   requiredPermissions: string[];
   permissionSafe?: boolean;
+}
+
+export interface EncounterPlanThreat {
+  id: string;
+  name: string;
+  role: string;
+  count: number;
+  budgetEach: number;
+  budgetTotal: number;
+  challengeRating?: string;
+  data?: Record<string, unknown>;
+}
+
+export interface EncounterPlan {
+  systemId: string;
+  partyRating: number;
+  threatBudget: number;
+  difficulty: "trivial" | "easy" | "standard" | "hard" | "deadly";
+  difficultyBudgets?: {
+    easy: number;
+    standard: number;
+    hard: number;
+  };
+  summary: string;
+  threats: EncounterPlanThreat[];
+}
+
+export interface AiEncounterDesignResponse {
+  proposal: Proposal;
+  encounter: Encounter;
+  scene: Scene;
+  memory: AiMemoryFact;
+  thread: AiThread;
+  design: {
+    name: string;
+    summary: string;
+    difficulty: string;
+    sceneName: string;
+    objectives: string[];
+    complications: string[];
+    monsters: { id: string; count: number }[];
+    mapPrompt: string;
+    mapSize: "standard" | "large";
+    rehearsal?: { simulation: unknown; verdict: "fair" | "too_hard" | "too_easy" };
+    monstersBefore?: { id: string; count: number }[];
+  };
+  plan?: EncounterPlan;
+  providerOutput: string;
+  events: { type: string; [key: string]: unknown }[];
+  fallbackUsed: boolean;
+}
+
+export interface AiEvaluationSnapshot {
+  campaignId: ID;
+  evaluationCount: number;
+  passedEvaluationCount: number;
+  failedEvaluationCount: number;
+  averageScore: number;
+  failedChecks: { name: string; count: number }[];
+  evaluations: AiEvaluationRun[];
+}
+
+export interface AiPrivacySelection {
+  mode?: "expired" | "all";
+  before?: string;
+  limit?: number;
+}
+
+export type AiPrivacyRequest = AiPrivacySelection & (
+  | { dryRun?: true; expectedTargetSetHash?: string }
+  | { dryRun: false; confirmation: "CLEAR_AI_OPERATIONAL_HISTORY"; expectedTargetSetHash: string }
+);
+
+export interface AiPrivacyResult {
+  targetSetHash: string;
+  localOperationalHistoryOnly: true;
+  providerDeletion: "not_requested_or_verified";
+  mode: "expired" | "all";
+  before: string;
+  limit: number;
+  dryRun: boolean;
+  categories: { aiThreads: number; aiToolCalls: number; aiEvaluations: number };
+  preserved: {
+    approvedCanonMemory: number;
+    candidateMemory: number;
+    proposals: number;
+    auditLogs: number;
+  };
 }
 
 export interface AiEvaluationRun extends Timestamps {

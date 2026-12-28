@@ -235,9 +235,18 @@ export const aiSchemas = {
   AiEvaluationSnapshot: {
     type: "object",
     additionalProperties: true,
+    required: ["campaignId", "evaluationCount", "passedEvaluationCount", "failedEvaluationCount", "averageScore", "failedChecks", "evaluations"],
     properties: {
       campaignId: idSchema,
-      exportedAt: { type: "string", format: "date-time" },
+      evaluationCount: { type: "integer", minimum: 0 },
+      passedEvaluationCount: { type: "integer", minimum: 0 },
+      failedEvaluationCount: { type: "integer", minimum: 0 },
+      averageScore: { type: "number" },
+      failedChecks: arrayOf({
+        type: "object",
+        required: ["name", "count"],
+        properties: { name: stringSchema, count: { type: "integer", minimum: 1 } },
+      }),
       evaluations: arrayOf(schemaRef("AiEvaluationRun")),
     },
   },
@@ -673,8 +682,12 @@ export const aiSchemas = {
   AiEncounterDesignResponse: {
     type: "object",
     additionalProperties: true,
-    required: ["proposal", "encounter"],
+    required: ["proposal", "encounter", "scene", "memory", "thread", "design", "providerOutput", "events", "fallbackUsed"],
     properties: {
+      thread: schemaRef("AiThread"),
+      providerOutput: stringSchema,
+      events: arrayOf({ type: "object", additionalProperties: true }),
+      fallbackUsed: { type: "boolean" },
       proposal: schemaRef("Proposal"),
       encounter: schemaRef("Encounter"),
       scene: schemaRef("Scene"),
