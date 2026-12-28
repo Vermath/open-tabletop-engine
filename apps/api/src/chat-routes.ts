@@ -263,7 +263,7 @@ const CHAT_MESSAGE_BODY_MAX_LENGTH = apiContractPolicy.chat.messageBodyMaxLength
 
 const CHAT_MESSAGE_BODY_VALIDATION_MESSAGE = `Chat message body must be a non-empty string up to ${CHAT_MESSAGE_BODY_MAX_LENGTH} characters`;
 
-const CHAT_MESSAGE_TYPES = ["plain", "emote", "whisper", "roll", "system", "gm", "ooc", "ai", "plugin"] as const satisfies readonly MessageType[];
+const CHAT_MESSAGE_TYPES = ["plain", "emote", "whisper", "gm", "ooc"] as const satisfies readonly MessageType[];
 
 const CHAT_MESSAGE_VISIBILITIES = ["public", "gm_only", "whisper"] as const satisfies readonly ChatMessage["visibility"][];
 
@@ -292,6 +292,9 @@ function parseChatMessageCreateBody(input: unknown, reply: FastifyReply): { ok: 
   if (input.visibility !== undefined) {
     if (!isChatVisibility(input.visibility)) return { ok: false, reply: badRequest(reply, "Chat visibility must be public, gm_only, or whisper") };
     body.visibility = input.visibility;
+  }
+  if (body.type === "gm" && body.visibility !== "gm_only") {
+    return { ok: false, reply: badRequest(reply, "Messages to the GM must use GM-only visibility.") };
   }
   if (input.recipientUserIds !== undefined) {
     if (!Array.isArray(input.recipientUserIds) || input.recipientUserIds.some((recipientId) => typeof recipientId !== "string")) {

@@ -327,7 +327,7 @@ export function createAiToolContext(
     sendChatMessage: async ({ body, sceneId, type, visibility, recipientUserIds }) => {
       if (sceneId && !store.state.scenes.some((scene) => scene.id === sceneId && scene.campaignId === campaignId)) return toolError("not_found", { entity: "scene", id: sceneId });
       const messageType = type === "emote" || type === "ooc" || type === "gm" || type === "whisper" ? type : "plain";
-      const resolvedVisibility = messageType === "whisper" ? "whisper" : visibility;
+      const resolvedVisibility = messageType === "whisper" ? "whisper" : messageType === "gm" ? "gm_only" : visibility;
       if (resolvedVisibility === "whisper") {
         const campaignUserIds = new Set(store.state.members.filter((member) => member.campaignId === campaignId).map((member) => member.userId));
         const invalidRecipient = recipientUserIds.find((recipientId) => !campaignUserIds.has(recipientId));
