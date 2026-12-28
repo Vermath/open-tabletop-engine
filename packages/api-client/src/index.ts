@@ -4838,6 +4838,7 @@ export class OpenTabletopClient {
   async mcpAuthorizationMetadata(): Promise<{
     issuer: string; authorization_endpoint: string; token_endpoint: string; registration_endpoint: string;
     scopes_supported: string[]; code_challenge_methods_supported: string[];
+    authorization_response_iss_parameter_supported?: boolean;
   }> {
     return this.request("GET", routes.mcpAuthorizationMetadata, undefined, {}, "omit", false);
   }

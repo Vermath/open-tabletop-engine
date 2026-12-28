@@ -2126,6 +2126,8 @@ export const es: Readonly<Record<string, string>> = {
   "Showing {0} of {1} actors.": "Se muestran {0} de {1} personajes.",
   "Shown": "A la vista",
   "Sign In": "Iniciar sesión",
+  "Sign in to connect an agent": "Inicia sesión para conectar un agente",
+  "You’ll review the agent’s access before it can use your account.": "Podrás revisar los permisos del agente antes de que pueda usar tu cuenta.",
   "Sign in or use an invite link to join the beta": "Inicia sesión o usa un enlace de invitación para unirte a la beta",
   "Sign in required": "Hay que iniciar sesión",
   "Signed in": "Sesión iniciada",

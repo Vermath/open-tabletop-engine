@@ -2,6 +2,7 @@ import type { McpGrant } from "@open-tabletop/api-contracts";
 import { Cable, Copy, Unplug } from "lucide-react";
 import { useEffect, useState } from "react";
 import { apiDelete, apiGet, apiPost, baseUrl } from "./api.js";
+import { tableMount } from "./table-path.js";
 import type { useWebMcp } from "./use-webmcp.js";
 import "./mcp-panel.css";
 
@@ -16,6 +17,18 @@ interface Props {
 
 const grantsPath = "/api/v1/auth/mcp-grants";
 
+async function oauthEndpoint(endpoint: string, signal: AbortSignal) {
+  const response = await fetch(baseUrl + "/.well-known/oauth-protected-resource/api/v1/mcp", {
+    signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]), credentials: "omit",
+    cache: "no-store", redirect: "error", headers: { accept: "application/json" },
+  });
+  if (!response.ok) return null;
+  const metadata: { resource?: unknown } = await response.json();
+  // The public resource can use the web proxy when the API runs separately.
+  const proxy = window.location.origin + tableMount + "/api/v1/mcp";
+  return metadata.resource === endpoint || metadata.resource === proxy ? metadata.resource : null;
+}
+
 export function McpPanel({ sessionId, organizationId, campaignName, workspaceName, browser, administration }: Props) {
   const [open, setOpen] = useState(false);
   const [grants, setGrants] = useState<McpGrant[]>([]);
@@ -28,20 +41,47 @@ export function McpPanel({ sessionId, organizationId, campaignName, workspaceNam
   const [issued, setIssued] = useState<{ grant: McpGrant; token: string }>();
   const [notice, setNotice] = useState("");
   const endpoint = new URL(baseUrl + "/api/v1/mcp", window.location.origin).href;
+  const [oauth, setOAuth] = useState<string | null>();
+  const [manual, setManual] = useState(false);
 
   useEffect(() => {
-    if (!open) { setIssued(undefined); setExternalAdmin(false); return; }
+    if (!open) {
+      setIssued(undefined);
+      setExternalAdmin(false);
+      setOAuth(undefined);
+      setManual(false);
+      return;
+    }
     const controller = new AbortController();
     const { signal } = controller;
     setPending(true);
     setNotice("");
+    void oauthEndpoint(endpoint, signal).catch(() => null).then(url => {
+      if (!signal.aborted) setOAuth(url);
+    });
     void apiGet<McpGrant[]>(grantsPath, { signal }).then(rows => {
       if (!signal.aborted) setGrants(rows);
     }).catch(() => {
       if (!signal.aborted) setNotice("Couldn’t load agent connections. Reopen this panel to retry.");
     }).finally(() => { if (!signal.aborted) setPending(false); });
     return () => controller.abort();
-  }, [open]);
+  }, [open, endpoint]);
+
+  // Browser authorization usually completes in another tab.
+  useEffect(() => {
+    if (!open || pending) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    function refresh() {
+      void apiGet<McpGrant[]>(grantsPath, { signal }).then(rows => {
+        if (!signal.aborted) setGrants(rows);
+      }).catch(() => {
+        if (!signal.aborted) setNotice("Couldn’t refresh connections. Reopen this panel to retry.");
+      });
+    }
+    window.addEventListener("focus", refresh);
+    return () => { controller.abort(); window.removeEventListener("focus", refresh); };
+  }, [open, pending]);
 
   async function create() {
     setPending(true);
@@ -100,14 +140,22 @@ export function McpPanel({ sessionId, organizationId, campaignName, workspaceNam
       </> : <p>{campaignName ? "WebMCP needs a supported browser in a secure, top-level tab." : "Open a campaign to use WebMCP."}</p>}
 
       <h3>External MCP client</h3>
-      <p>Only connect agents you trust. A token lets an agent act as you across your campaigns in <strong>{workspaceName || "this workspace"}</strong>, including changing or deleting records you control. Signing out ends access.</p>
-      <label>Server URL <input readOnly value={endpoint} onFocus={event => event.target.select()} /></label>
+      {oauth && <p>Paste the server URL into your MCP client and choose <strong>OAuth</strong>. Sign in to Open Tabletop Engine, review the request and select <strong>Allow access</strong>. You don’t need an API key.</p>}
+      <p>Only connect agents you trust. An agent can act as you across your campaigns in <strong>{workspaceName || "this workspace"}</strong>, including changing or deleting records you control. Signing out ends access.</p>
+      {oauth === undefined ? <p role="status">Checking sign-in options…</p> : <>
+        <label>Server URL <input readOnly value={oauth || endpoint} onFocus={event => event.target.select()} /></label>
+        <button type="button" className="ghost-button" onClick={() => void copy(oauth || endpoint)}><Copy size={16} /> Copy server URL</button>
+        {oauth && !issued && <button type="button" className="ghost-button mcp-alternate" aria-expanded={manual}
+          disabled={pending} onClick={() => { setManual(!manual); setExternalAdmin(false); }}>
+          {manual ? "Hide token settings" : "Use a bearer token instead"}
+        </button>}
+      </>}
       {issued ? <div className="mcp-secret">
         <label>Bearer token for {issued.grant.name}<input readOnly type="password" autoComplete="off" value={issued.token} onFocus={event => event.target.select()} /></label>
         <p>Copy this token into your MCP client now. You won’t be able to retrieve it later.</p>
         <div><button type="button" className="ghost-button" onClick={() => void copy(issued.token)}><Copy size={16} /> Copy token</button>
           <button type="button" className="primary-button" onClick={() => { setIssued(undefined); setNotice(""); }}>Done</button></div>
-      </div> : <form onSubmit={event => { event.preventDefault(); if (name.trim() && !pending) void create(); }}>
+      </div> : (oauth === null || manual) && <form onSubmit={event => { event.preventDefault(); if (name.trim() && !pending) void create(); }}>
         <label>Agent name<input required maxLength={80} value={name} onChange={event => setName(event.target.value)} placeholder="My game assistant" /></label>
         <label>Expires after<select value={hours} onChange={event => setHours(Number(event.target.value))}>
           <option value="1">1 hour</option><option value="24">1 day</option><option value="168">7 days</option><option value="720">30 days</option>

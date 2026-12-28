@@ -51,6 +51,8 @@ export function tabletopTests(builtWeb = false) {
           OTTE_WEB_ORIGIN: webBaseUrl,
           OTTE_MCP_OAUTH_CLIENTS: JSON.stringify([{
             client_id: "test-client", client_name: "Campaign companion", redirect_uris: [webBaseUrl + "/client-return"],
+          }, {
+            client_id: "otte-codex", client_name: "Codex on this device", redirect_uris: ["http://127.0.0.1/callback"],
           }]),
         },
       },

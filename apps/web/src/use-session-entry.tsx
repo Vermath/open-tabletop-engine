@@ -667,11 +667,12 @@ export function useSessionEntry() {
     );
 
     if (authRequired || resumeLaunch) {
-      const welcome = !hostSetup && !joinFormOpen;
+      const welcome = !hostSetup && !joinFormOpen && !connectingAgent;
       const login = authMode === "login" || !publicRegistration;
       const heading = joinFormOpen ? t("Accept Invite")
         : hostSetup === "ember-vault" ? t("Run The Ember Vault with friends")
         : hostSetup ? t("Start a campaign")
+        : connectingAgent && login ? t("Sign in to connect an agent")
         : login ? t("Sign In") : t("Register");
       const recovery = <button ref={forgotButton} className="entry-link" type="button" onClick={() => {
         cancelAccountAttempt();
@@ -701,6 +702,9 @@ export function useSessionEntry() {
                   </div>
                 )}
               </div>
+              {connectingAgent && !joinFormOpen && <div className="account-summary">
+                <span>{t("You’ll review the agent’s access before it can use your account.")}</span>
+              </div>}
               {hostSetup && canHost && (
                 <div className="account-summary" role="status">
                   <span>{publicRegistration ? t("Sign in or create an account to open campaign setup.") : t("Sign in as a host to open campaign setup.")}</span>
