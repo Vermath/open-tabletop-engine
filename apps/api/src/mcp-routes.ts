@@ -72,8 +72,18 @@ export function registerMcpRoutes(
     const session = findSessionFromCredential(store, credential);
     const userId = currentUserIdWithoutSessionTouch(store, request.headers);
     const challenge = () => {
-      reply.header("www-authenticate", bearerChallenge(oauth));
-      return unauthorized(reply, "Sign in or supply an active MCP bearer.");
+      const discovery = bearerChallenge(oauth);
+      const message = "Sign in to Open Tabletop Engine to connect this agent.";
+      const reconnect = discovery + ', error="invalid_token", error_description="' + message + '"';
+      reply.header("www-authenticate", oauth && request.headers.authorization ? reconnect : discovery);
+      // Keep the HTTP challenge for MCP transports and provide the tool-level
+      // challenge for clients that already cached this tool before expiry.
+      if (oauth && method === "tools/call") {
+        return reply.code(401).send(mcpResult(id, {
+          isError: true, content: [{ type: "text", text: message }], _meta: { "mcp/www_authenticate": [reconnect] },
+        }));
+      }
+      return unauthorized(reply, oauth ? message : "Sign in or supply an active MCP bearer.");
     };
     if (oauth && !userId) return challenge();
     if (method === "initialize") {
@@ -121,7 +131,11 @@ export function registerMcpRoutes(
         return [{ name, description, inputSchema: actionInputs(action),
           annotations: { readOnlyHint: action.method === "GET", destructiveHint: action.method !== "GET" } }];
       }) : [];
-      return mcpResult(id, { tools: [...table, ...workspace] });
+      const entries = [...table, ...workspace];
+      const securitySchemes = [{ type: "oauth2", scopes: ["table"] }];
+      return mcpResult(id, { tools: oauth
+        ? entries.map(tool => ({ ...tool, securitySchemes, _meta: { securitySchemes } }))
+        : entries });
     }
     if (method === "prompts/list" || method === "prompts/get") return campaignPrompts(id, method, params, seats);
     if (method.startsWith("resources/")) {

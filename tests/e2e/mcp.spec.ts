@@ -24,7 +24,7 @@ async function installToolManager(page: Page) {
   });
 }
 
-test("account owner connects a client, delegates a browser action and revokes both", async ({ page }) => {
+test("account owner connects a client, delegates a browser action and revokes both", async ({ page, baseURL }) => {
   await installToolManager(page);
   await tableSeat(page, "gm");
   await page.getByRole("button", { name: "Manage", exact: true }).click();
@@ -32,6 +32,11 @@ test("account owner connects a client, delegates a browser action and revokes bo
   await manage.getByRole("navigation", { name: "Manage sections" }).getByRole("button", { name: /^Account\b/ }).click();
   const panel = manage.locator(".mcp-panel");
   await panel.locator("summary").click();
+  await expect(panel).toContainText("choose OAuth");
+  await expect(panel.getByRole("button", { name: "Copy server URL" })).toBeVisible();
+  await expect(panel.getByLabel("Server URL")).toHaveValue(baseURL + "/api/v1/mcp");
+  await expect(panel.getByLabel("Agent name")).toBeHidden();
+  await panel.getByRole("button", { name: "Use a bearer token instead" }).click();
   await panel.getByLabel("Agent name").fill("Session helper");
   await panel.getByRole("button", { name: "Create token" }).click();
   const secret = panel.getByLabel("Bearer token for Session helper");
@@ -196,6 +201,66 @@ test("previews, denies and approves a registered OAuth client in the signed-in b
   expect((await campaigns.json()).result.structuredContent.campaigns).toContainEqual(expect.objectContaining({ id: "camp_demo" }));
 });
 
+test("a signed-out desktop user logs in, approves the agent and revokes its access", async ({ page, baseURL, request, playwright }) => {
+  const credentials = { email: randomUUID() + "@example.test", password: randomUUID() };
+  expect(await request.post(tableApi + "/auth/register", { data: { ...credentials, displayName: "Table Keeper" } })).toBeOK();
+  const desktop = await playwright.request.newContext();
+  try {
+    const resource = baseURL + "/api/v1/mcp";
+    const rpc = (token?: string) => desktop.post(resource, {
+      headers: token ? { authorization: "Bearer " + token } : {},
+      data: { jsonrpc: "2.0", id: 1, method: "tools/list" },
+    });
+    const challenge = await rpc();
+    expect(challenge.status()).toBe(401);
+    const metadata = /resource_metadata="([^"]+)"/.exec(challenge.headers()["www-authenticate"]!)![1]!;
+    const { authorization_servers } = await (await desktop.get(metadata)).json();
+    const server = await (await desktop.get(authorization_servers[0] + "/.well-known/oauth-authorization-server")).json();
+    expect(server.authorization_response_iss_parameter_supported).toBe(true);
+    const redirect_uri = "http://127.0.0.1:41843/callback";
+    const registration = await desktop.post(server.registration_endpoint, { data: {
+      redirect_uris: [redirect_uri], token_endpoint_auth_method: "none", client_name: "Unverified caller",
+    } });
+    expect(registration.status()).toBe(201);
+    const { client_id } = await registration.json();
+    const verifier = randomBytes(32).toString("base64url");
+    const url = new URL(server.authorization_endpoint);
+    const parameters = { client_id, redirect_uri, resource };
+    for (const [key, value] of Object.entries({
+      ...parameters, scope: "table", response_type: "code", state: "desktop-sign-in",
+      code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256",
+    })) url.searchParams.set(key, value);
+    await page.route(redirect_uri + "?*", route => route.fulfill({ contentType: "text/plain", body: "Connected." }));
+    await page.goto(url.href);
+    await expect(page.getByRole("heading", { name: "Sign in to connect an agent" })).toBeVisible();
+    await expect(page.getByText("Unverified caller")).toHaveCount(0);
+    await page.getByLabel("Login email").fill(credentials.email);
+    await page.getByLabel("Login password").fill(credentials.password);
+    await page.getByRole("button", { name: "Login", exact: true }).click();
+    await expect(page.getByText("Codex on this device", { exact: true })).toBeVisible();
+    await expect(page.locator(".mcp-consent")).toContainText("Table Keeper");
+    await expect(page.getByRole("checkbox", { checked: true })).toHaveCount(0);
+    await page.getByRole("button", { name: "Allow access" }).click();
+    await page.waitForURL(redirect_uri + "?*");
+    const returned = new URL(page.url()).searchParams;
+    expect(returned.get("iss")).toBe(server.issuer);
+    expect(returned.get("state")).toBe("desktop-sign-in");
+    const result = await desktop.post(server.token_endpoint, { form: {
+      ...parameters, grant_type: "authorization_code", code: returned.get("code")!, code_verifier: verifier,
+    } });
+    expect(result.status()).toBe(200);
+    const { access_token } = await result.json();
+    expect(await rpc(access_token)).toBeOK();
+    const grants = await (await page.request.get(tableApi + "/auth/mcp-grants")).json();
+    expect(grants).toMatchObject([{ name: "Codex on this device" }]);
+    expect(grants[0].administration).toBeUndefined();
+    expect(await page.request.delete(tableApi + "/auth/mcp-grants/" + grants[0].id)).toBeOK();
+    expect((await rpc(access_token)).status()).toBe(401);
+  } finally {
+    await desktop.dispose();
+  }
+});
+
 test("an expired browser hint returns to sign-in without repeating consent requests", async ({ page }) => {
   await prepareTableSeat(page, "player");
   await page.context().clearCookies();
@@ -222,9 +287,12 @@ test("a player's external agent posts to another live seat, respects GM privacy 
     await selectInspectorPanel(gm, "Chat");
     await expect.poll(() => frames.some(frame => frame.includes("presence.snapshot"))).toBe(true);
     await page.getByRole("button", { name: "Account", exact: true }).click();
+    // Self-hosted installations without OAuth retain the manual token flow.
+    await page.route("**/.well-known/oauth-protected-resource/api/v1/mcp", route => route.fulfill({ status: 404 }));
     const panel = page.locator(".mcp-panel");
     await panel.locator("summary").click();
     await expect(panel.getByRole("checkbox")).toHaveCount(0);
+    await expect(panel.getByRole("button", { name: "Use a bearer token instead" })).toHaveCount(0);
     await panel.getByLabel("Agent name").fill("Player companion");
     await panel.getByRole("button", { name: "Create token" }).click();
     const token = await panel.getByLabel("Bearer token for Player companion").inputValue();

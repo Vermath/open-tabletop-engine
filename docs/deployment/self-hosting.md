@@ -104,7 +104,7 @@ SQLite v1 support boundary:
 - File and memory stores are development/test stores and intentionally report unsupported storage operations for production readiness.
 - Multi-node or multi-writer database access is outside the v1 SQLite support boundary. Use one API process per SQLite file and host-level volume snapshots for disaster recovery.
 
-For agent access, see [MCP and WebMCP](../api/mcp.md) for per-user grants, browser tools and optional OAuth client registration.
+For agent access, see [MCP and WebMCP](../api/mcp.md) for per-user grants and browser tools. To let users sign in from ChatGPT or Codex, [configure the OAuth callbacks](../api/mcp.md#enable-oauth-on-a-hosted-server) in `OTTE_MCP_OAUTH_CLIENTS` on the API service.
 
 OIDC SSO is optional. Set `OTTE_OIDC_ISSUER`, `OTTE_OIDC_CLIENT_ID`, optional `OTTE_OIDC_CLIENT_SECRET`, and an externally reachable `OTTE_OIDC_REDIRECT_URI` ending in `/api/v1/auth/oidc/callback`. Set `OTTE_WEB_ORIGIN` or `OTTE_OIDC_ALLOWED_RETURN_ORIGINS` to the browser origin that should receive the callback token. Production auth operations flag missing, invalid, or insecure OIDC posture by env variable name without exposing provider URLs, client ids, secrets, redirect URIs, or return origins. Provider-specific Okta, Microsoft Entra ID, Google Workspace, and generic OIDC/SCIM setup notes live in [Identity Provider Setup](./identity-providers.md) and are summarized in the browser Admin Auth Setup panel.
 

@@ -4,7 +4,7 @@ import { nowIso } from "@open-tabletop/core";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { hashSessionToken } from "./app-values.js";
 import { issueMcpGrant } from "./mcp-grant-routes.js";
-import type { McpOAuthConfig } from "./mcp-oauth.js";
+import { acceptsMcpRedirect, type McpOAuthConfig } from "./mcp-oauth.js";
 import { canManageOrganization } from "./organizations.js";
 import { activeOrganizationIdForUser, isActiveUserId, isServerAdminUser, requireSessionUser } from "./request-access.js";
 import { conflict, notFound } from "./route-errors.js";
@@ -30,19 +30,20 @@ export function registerMcpOAuthRoutes(app: FastifyInstance, store: StateStore, 
       token_endpoint: issuer + routes.mcpToken, registration_endpoint: issuer + routes.mcpRegister,
       scopes_supported: ["table"], response_types_supported: ["code"], grant_types_supported: ["authorization_code"],
       token_endpoint_auth_methods_supported: ["none"], code_challenge_methods_supported: ["S256"],
+      authorization_response_iss_parameter_supported: true,
     };
   });
 
   // Public clients can discover their configured ID via RFC 7591. The operator
-  // owns the name and exact redirect URIs. Registration creates no authority.
+  // owns the name and allowed callbacks. Registration creates no authority.
   app.post<{ Body: Record<string, unknown> }>("/api/v1/auth/mcp/register", { bodyLimit: 16_384 }, async (request, reply) => {
     if (!config) return disabled(reply);
-    const { redirect_uris, token_endpoint_auth_method } = request.body;
+    const { redirect_uris, token_endpoint_auth_method } = request.body ?? {};
     if (!Array.isArray(redirect_uris) || !redirect_uris.length || !redirect_uris.every(uri => typeof uri === "string")) {
       return invalid(reply, "invalid_redirect_uri");
     }
     if (token_endpoint_auth_method !== undefined && token_endpoint_auth_method !== "none") return invalid(reply, "invalid_client_metadata");
-    const client = config.clients.find(entry => redirect_uris.every(uri => entry.redirect_uris.includes(uri)));
+    const client = config.clients.find(entry => redirect_uris.every(uri => acceptsMcpRedirect(entry, uri)));
     if (!client) return invalid(reply, "invalid_redirect_uri");
     return reply.header("cache-control", "no-store").code(201).send({
       ...client, redirect_uris, token_endpoint_auth_method: "none",
@@ -59,7 +60,7 @@ export function registerMcpOAuthRoutes(app: FastifyInstance, store: StateStore, 
     const { parameters, decision, administration, expectedSessionId, expectedOrganizationId, lifetimeHours = 24 } = request.body;
     const { client_id, redirect_uri, code_challenge, state } = parameters;
     const client = config.clients.find(entry => entry.client_id === client_id);
-    if (!client || !redirect_uri || !client.redirect_uris.includes(redirect_uri)) return invalid(reply);
+    if (!client || !redirect_uri || !acceptsMcpRedirect(client, redirect_uri)) return invalid(reply);
     if (parameters.resource !== config.resource) return invalid(reply, "invalid_target");
     if (parameters.scope && parameters.scope !== "table") return invalid(reply, "invalid_scope");
     if (parameters.response_type !== "code" || parameters.code_challenge_method !== "S256" ||
@@ -121,7 +122,7 @@ export function registerMcpOAuthRoutes(app: FastifyInstance, store: StateStore, 
       const pending = session?.mcpAuthorizations?.find(item => item.codeHash === hash);
       if (!session || !pending || Date.parse(pending.expiresAt) <= now || !isActiveUserId(store, session.userId) ||
           pending.clientId !== form.get("client_id") || pending.redirectUri !== form.get("redirect_uri") ||
-          pending.resource !== config.resource || !config.clients.some(client => client.client_id === pending.clientId && client.redirect_uris.includes(pending.redirectUri)) ||
+          pending.resource !== config.resource || !config.clients.some(client => client.client_id === pending.clientId && acceptsMcpRedirect(client, pending.redirectUri)) ||
           pending.challenge !== createHash("sha256").update(verifier).digest("base64url")) return invalid(reply, "invalid_grant");
       const org = activeOrganizationIdForUser(store, session.userId, session.activeOrganizationId);
       if ((org ?? "") !== pending.grant.expectedOrganizationId) return invalid(reply, "invalid_grant");

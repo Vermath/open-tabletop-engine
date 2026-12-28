@@ -4,13 +4,28 @@ An external MCP client can work while the table is closed. A WebMCP agent works 
 
 ## Connect an external client
 
-Give the client the URL from **Account → Agent connections**. If the server has [OAuth enabled](#enable-oauth-on-a-hosted-server), choose the client's browser sign-in option. Check the client name, callback, user and workspace in the browser. Select a lifetime, then **Allow access** or **Deny**. Only approve a request you started. Sign out of the issuing session or use **Revoke** to disconnect.
+### Sign in with OAuth
+
+1. In **Account → Agent connections**, choose **Copy server URL**. GMs can reach Account from **Manage**. If the panel only offers a token, ask the operator to [enable OAuth](#enable-oauth-on-a-hosted-server) for your client.
+2. Add the URL to your MCP client and choose **OAuth**. No API key or client secret is needed. Always start in the client so it can receive the browser response.
+3. Sign in to the engine if asked. Check the client, callback, account and workspace. Only approve a request you started. Select a lifetime and choose **Allow access** or **Deny**. Leave administration unchecked for ordinary play.
+4. Back in your client, ask it to list your campaigns. The engine checks your current permissions on every action. To disconnect, choose **Revoke** in Agent connections or sign out of the issuing session.
+
+**ChatGPT.** If your workspace supports custom apps, add the server URL in the app settings and select OAuth. Choose dynamic client registration (DCR) if prompted. Each person signs in with their own Open Tabletop Engine account.
+
+**Codex.** Replace the example URL with the one you copied.
+
+```sh
+codex mcp add open_tabletop --url https://table.example.org/api/v1/mcp
+```
+
+Follow the browser prompt. If it doesn’t open, run `codex mcp login open_tabletop`. For an existing URL-based entry, remove `bearer_token_env_var` and any fixed Authorization header from that entry before signing in. Reconnect when the grant expires.
 
 ### Use a bearer token
 
 1. Sign in to the intended workspace. Open **Account → Agent connections**. GMs can reach Account from **Manage**.
 2. Copy the server URL. It ends in `/api/v1/mcp`. Use HTTPS for remote access. A localhost address works only on the host.
-3. Give the connection a recognizable name, choose its lifetime and select **Create token**. Leave administration unchecked for ordinary play.
+3. If the server offers OAuth, choose **Use a bearer token instead**. Give the connection a recognizable name, choose its lifetime and select **Create token**. Leave administration unchecked for ordinary play.
 4. Paste the token into the client's bearer-token field or secret store. Select **Done**. The engine only shows the token once.
 5. Ask the client to list your campaigns and read the active board. Check the campaign before authorizing a write.
 
@@ -50,14 +65,16 @@ Operators can enable browser authorization for public clients that use an author
 
 ```dotenv
 OTTE_WEB_ORIGIN=https://table.example.org
-OTTE_MCP_OAUTH_CLIENTS='[{"client_id":"table-helper","client_name":"Table helper","redirect_uris":["http://127.0.0.1:9444/callback"]}]'
+OTTE_MCP_OAUTH_CLIENTS='[{"client_id":"otte-chatgpt","client_name":"ChatGPT","redirect_uris":["https://chatgpt.com/connector_platform_oauth_redirect"]},{"client_id":"otte-codex","client_name":"Codex on this device","redirect_uris":["http://127.0.0.1/callback"]}]'
 ```
 
-Replace the example with your client's exact callback, including any port and path. Use HTTPS except on loopback. Configure one stable port for a native client. Each client ID and callback belongs to one entry. The operator supplies the name shown on the consent screen. Restart the API after updating configuration. Leaving `OTTE_MCP_OAUTH_CLIENTS` unset disables OAuth and keeps token-based connections available.
+This example enables the [ChatGPT stable callback](https://developers.openai.com/apps-sdk/build/auth/) and [Codex’s default desktop callback](https://developers.openai.com/codex/mcp/). In a hosting dashboard, paste the JSON array without the surrounding shell quotes. Keep only the clients you intend to support. Restart the API after updating configuration. Leaving `OTTE_MCP_OAUTH_CLIENTS` unset disables OAuth and keeps token-based connections available.
 
+- Each public client has a unique ID, an operator-supplied display name and its own approved callbacks. Use the exact HTTPS callback shown by your hosted client. The server advertises RFC 9207 issuer identification and returns the same `iss` on approval and denial.
+- For a native app, a portless HTTP callback on `127.0.0.1` or `[::1]` allows the app to choose its listener port per login under [RFC 8252 §7.3](https://www.rfc-editor.org/rfc/rfc8252#section-7.3). The host, path and query must still match exactly. An explicit port stays fixed. A loopback address identifies a local listener, so approve only requests you just started on that device.
 - Route `/.well-known/oauth-protected-resource/api/v1/mcp` and `/.well-known/oauth-authorization-server` to the API. The bundled static server, Vite and Docker proxy already do this.
-- A 401 challenge points clients at resource metadata. Use the advertised `authorization_endpoint`, `token_endpoint` and scope `table`. Use the exact `resource` value on both requests. Registration at `/api/v1/auth/mcp/register` returns the configured public client ID for approved callbacks. The only token endpoint authentication method is `none`.
-- The browser asks for consent under the active session. The code is single use, expires in 60 seconds and is bound to the callback, client, resource and S256 verifier. The access token has the chosen lifetime capped by the issuing session. Clients sign in again on expiry. There is no refresh token.
+- A 401 challenge points clients at resource metadata. Tool descriptions also declare the OAuth scope. Expired tool calls include a reconnect challenge in `_meta["mcp/www_authenticate"]`. Use the advertised `authorization_endpoint`, `token_endpoint` and scope `table`. Use the exact `resource` value on both requests. Registration at `/api/v1/auth/mcp/register` returns the configured public client ID for approved callbacks. The only token endpoint authentication method is `none`.
+- The browser asks for consent under the active session. The code is single use, expires in 60 seconds and is bound to the exact callback including its port, client, resource and S256 verifier. The access token has the chosen lifetime capped by the issuing session. Clients sign in again on expiry. There is no refresh token.
 - Revoke existing grants in Account when retiring a client. Removing a client from configuration blocks new authorizations.
 
 ## Use WebMCP
