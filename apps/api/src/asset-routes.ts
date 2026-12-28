@@ -19,7 +19,7 @@ import {
   assetRecordForRendition, assetUnavailable, canReadAssetRecord, draftAssetForReview, stageUploadedMapAsset, readableAssetIdsForUser,
   reusableUploadedAsset,
 } from "./asset-records.js";
-import { assetBeingRestored, checkAssetDestinations } from "./asset-reservations.js";
+import { assetBeingRestored, checkAssetDestinations, reserveAssetResponse } from "./asset-reservations.js";
 import { stageNewAssets } from "./asset-staging.js";
 import type { AssetStorage } from "./asset-storage.js";
 import { canAccessPreparedScenes } from "./campaign-record-access.js";
@@ -390,6 +390,7 @@ export function registerAssetRoutes(
       assetReadAudit.record(asset, { status: "missing_bytes", accessMode: signedAccess ? "signed" : "session", reason: "asset_storage_reference_missing" });
       return notFound(reply, "Asset file not found");
     }
+    reserveAssetResponse(store, [asset.id], reply);
     let deliveryStorage = sourceStorageForAsset(deliveryAsset, assetStorage, uploadDir);
     const stream = await deliveryStorage.stream?.(deliveryAsset);
     // Apply to originals, rendition fallbacks and previously stored assets.

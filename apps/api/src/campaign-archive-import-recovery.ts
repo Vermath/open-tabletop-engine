@@ -1,4 +1,4 @@
-import { checkAssetDestinations } from "./asset-reservations.js";
+import { checkAssetDestinations, reserveAssets } from "./asset-reservations.js";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -274,6 +274,7 @@ export async function rollbackCampaignArchiveImportOperation(input: {
   const appliedAt = nowIso();
   const nextState = stateForCampaignArchiveImportRollback(stateBeforeRollback, operation, plan, appliedAt, input.userId);
   const assetWrites = plan.assets.filter((decision) => decision.outcome === "apply");
+  const release = reserveAssets(input.store, assetWrites.map(({ step }) => step.assetId), "restore");
   const attemptedAssetWrites: AssetDecision[] = [];
   try {
     for (const decision of assetWrites) {
@@ -309,6 +310,8 @@ export async function rollbackCampaignArchiveImportOperation(input: {
     }
     if (failures.length > 0) throw new Error(`Campaign archive rollback failed and compensation was incomplete: ${failures.map((failure) => failure.message).join("; ")}`, { cause: error });
     throw error;
+  } finally {
+    release();
   }
 
   const nextOperation = nextState.campaignArchiveImportOperations.find((candidate) => candidate.id === operation.id)!;

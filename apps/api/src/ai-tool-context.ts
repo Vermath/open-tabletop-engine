@@ -1,3 +1,4 @@
+import { readAssetFiles } from "./asset-reservations.js";
 import type { AiBoardCaptureResult, AiProvider, AiToolContext, PermissionFilteredContext } from "@open-tabletop/ai-core";
 import {
   type Actor, type AiMemoryFact, applyProposal, type ChatMessage, createEvent, createTimestamped, type DiceRoll, type EngineEvent,
@@ -164,6 +165,7 @@ export function createAiToolContext(
     return created.proposalId;
   };
 
+  const readFile = (asset: MapAsset) => readAssetFiles(store, [asset.id], () => runtime.assetStorage.read(asset));
   const context: OpenTabletopAiToolContext = {
     campaignId,
     userId,
@@ -172,18 +174,18 @@ export function createAiToolContext(
     signal,
     sourceImageDataUrlForAsset: async (asset) => {
       if (!asset.mimeType.startsWith("image/")) return undefined;
-      const body = await runtime.assetStorage.read(asset);
+      const body = await readFile(asset);
       if (!body) return undefined;
       return `data:${asset.mimeType};base64,${body.toString("base64")}`;
     },
-    assetBytes: async (asset) => await runtime.assetStorage.read(asset) ?? undefined,
+    assetBytes: async (asset) => await readFile(asset) ?? undefined,
     readMap: async (scene, asset) => {
       const saved = savedMapReading({ ...scene, backgroundAssetId: asset.id });
       if (saved) return saved;
       const key = [asset.id, scene.width, scene.height, scene.gridSize, scene.gridOrigin?.x, scene.gridOrigin?.y].join(":");
       const known = mapReadings.get(key);
       if (known) return rememberMapReading(key, known);
-      const map = asset.mimeType.startsWith("image/") ? await runtime.assetStorage.read(asset) : undefined;
+      const map = asset.mimeType.startsWith("image/") ? await readFile(asset) : undefined;
       if (!map) return undefined;
       const reading = await readMapWithAi({ provider: runtime.aiProvider, scene, assetId: asset.id, map, model: aiModelForCampaign(store.state.campaigns.find((item) => item.id === campaignId)), signal });
       return reading && rememberMapReading(key, reading);

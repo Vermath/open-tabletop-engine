@@ -18,7 +18,7 @@ import {
   createCampaignArchiveStream,
 } from "./archive-stream.js";
 import { archiveDestinationDigest } from "./archive-review.js";
-import { checkAssetDestinations, reserveArchiveDestinations } from "./asset-reservations.js";
+import { checkAssetDestinations, readAssetFiles, reserveArchiveDestinations, reserveAssetResponse } from "./asset-reservations.js";
 import { archiveActivationIssue, archiveCombatIssue } from "./archive-validation.js";
 import { downloadDisposition } from "./asset-operations.js";
 import type { AssetStorage } from "./asset-storage.js";
@@ -224,7 +224,8 @@ export function registerCampaignRoutes(
       const activationIssue = archiveActivationIssue(original.data.scenes) ?? archiveCombatIssue(original.data.combats);
       if (activationIssue) return badRequest(reply, activationIssue);
       checkAssetDestinations(store, original.data.assets.map((asset) => asset.id));
-      archive = await outsideWriter(request, store, () => withArchivedAssetFiles(original, assetStorage));
+      archive = await outsideWriter(request, store, () => readAssetFiles(store, original.data.assets.map((asset) => asset.id),
+        () => withArchivedAssetFiles(original, assetStorage)));
       if (!unchanged()) return conflict(reply, "The source changed while copying files. Review the campaign again.");
     } catch (error) {
       if (error instanceof CampaignArchiveExportSizeError) return reply.code(413).send({ error: "campaign_archive_too_large", message: error.message });
@@ -383,7 +384,8 @@ export function registerCampaignRoutes(
     archive.manifest.compatibilityNotes = campaignArchiveCompatibilityNotes(exportOptions.value);
     if (!workerAuthorizationRequested(request.headers) && !canExportLinkedSceneContent(store, currentUserId(store, request.headers)!, archive)) return forbidden(reply, "Archive contains restricted campaign content");
     try {
-      const complete = await withArchivedAssetFiles(archive, assetStorage);
+      const complete = await readAssetFiles(store, archive.data.assets.map((asset) => asset.id),
+        () => withArchivedAssetFiles(archive, assetStorage));
       if (!delivery) return complete;
       const saved = await saveWorkerExport(store, assetStorage, delivery.jobId, delivery.leaseRevision, complete,
         (operation) => runDurablePhase(request, store, durableMutations, operation));
@@ -427,6 +429,7 @@ export function registerCampaignRoutes(
       }
       throw error;
     }
+    reserveAssetResponse(store, archive.data.assets.map((asset) => asset.id), reply);
     if (!assetStorage.stream) return reply.code(503).send({
       error: "campaign_archive_streaming_unavailable",
       message: "The configured asset provider does not support bounded campaign archive streaming",

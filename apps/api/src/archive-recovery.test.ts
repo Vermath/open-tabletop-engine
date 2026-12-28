@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { Readable } from "node:stream";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { emptyState, type AssetStorageRef, type CampaignArchive, type EngineState, type MapAsset } from "@open-tabletop/core";
@@ -271,6 +272,55 @@ describe("campaign archive recovery", () => {
     }
   });
 
+  it.each(["json", "stream"] as const)("protects active %s readers only until their file transfers finish", async (kind) => {
+    const store = new MemoryStateStore();
+    const storage = new FaultInjectingAssetStorage();
+    const { archive, existingAsset, existingBytes } = archiveAtomicityFixture(store);
+    storage.seed(existingAsset, existingBytes);
+    let resume!: () => void;
+    let notify!: () => void;
+    const wait = new Promise<void>((resolve) => { resume = resolve; });
+    const entered = new Promise<void>((resolve) => { notify = resolve; });
+    const read = storage.read.bind(storage);
+    storage.read = async (asset) => {
+      if (asset.id === existingAsset.id) {
+        notify();
+        await wait;
+      }
+      return read(asset);
+    };
+    if (kind === "stream") Object.assign(storage, {
+      async stream(asset: MapAsset) {
+        const bytes = await storage.read(asset);
+        return bytes && Readable.from([bytes]);
+      },
+    });
+    const app = await buildApp({ store, assetStorage: storage });
+    const restore = (key: string) => app.inject({
+      method: "POST", url: "/api/v1/import/campaign",
+      headers: { ...authHeaders, "idempotency-key": key },
+      payload: { archive, expectedUpdatedAt: store.state.campaigns.find((row) => row.id === "camp_demo")!.updatedAt },
+    });
+    try {
+      const url = "/api/v1/campaigns/camp_demo/export" + (kind === "stream" ? "/stream" : "");
+      const first = app.inject({ url, headers: authHeaders }).then((response) => response);
+      await entered;
+      const blocked = await restore("overlap-with-reader");
+      expect(blocked.statusCode).toBe(409);
+      expect(storage.putAttempts).toBe(0);
+      resume();
+      const snapshot = await first;
+      expect(snapshot.statusCode).toBe(200);
+      if (kind === "json") expect(snapshot.body.includes(existingBytes.toString("base64"))).toBe(true);
+      else expect(snapshot.rawPayload.includes(existingBytes)).toBe(true);
+      const ok = await restore("after-reader-finished");
+      expect(ok.statusCode, ok.body.slice(0, 100)).toBe(200);
+    } finally {
+      resume();
+      await app.close();
+    }
+  });
+
   it.each([false, true])("preserves an intervening scene edit during a file write (overlap = %s)", async (overlap) => {
     const store = new MemoryStateStore();
     const storage = new FaultInjectingAssetStorage();
@@ -300,6 +350,13 @@ describe("campaign archive recovery", () => {
     try {
       const pending = restore("archive-first-upload");
       await entered;
+      const blob = await app.inject({ url: fixture.existingAsset.url, headers: authHeaders });
+      expect(blob.statusCode).toBe(503);
+      for (const suffix of ["", "/stream"]) {
+        const outgoing = await app.inject({ url: "/api/v1/campaigns/camp_demo/export" + suffix, headers: authHeaders });
+        expect(outgoing.body.includes(Buffer.from("replacement-object-bytes").toString("base64"))).toBe(false);
+        expect(outgoing.statusCode).toBe(409);
+      }
       const overlappingRestore = await restore("archive-competing-upload");
       expect(overlappingRestore.statusCode, overlappingRestore.body).toBe(409);
       const edit = await app.inject({
