@@ -1039,6 +1039,14 @@ Send `POST /api/v1/campaigns/{campaignId}/audio/cue` with an `Idempotency-Key` a
 
 The result contains `playing` (a count), `activated` and `weatherChanged`. Standard audio and scene events update listeners. The [soundboard guide](../dogfood/soundboard.md) covers private previews, linked media and device preferences.
 
+### Waiting for AI Studio work
+
+A client that can poll may send `Prefer: respond-async, wait=5` with its original `Idempotency-Key` on the campaign AI routes for `generate-audio-asset`, `generate-map-asset`, `generate-token-asset`, `encounter-design`, `session-recap` and `memory/extract`. Short requests can still finish in the first response. For a longer request, the host saves a receipt before returning `202` with `{"status":"running"}` and `Retry-After` in seconds. Omitting the preference keeps the synchronous flow.
+
+- To check after a `202` or a lost reply, repeat the original POST with the same session, URL, body and key and add `x-otte-replay-only: 1`. Keep the original revision and approval mode. A check can return another `202` or the recorded result, including a terminal error.
+- To request cancellation, send that same POST with `x-otte-cancel-generation: 1` in place of the check header. Cancellation is best effort. An operation that already finished can return its saved result.
+- A check never submits generation work. If the server returns `409 generation_unconfirmed`, inspect the campaign before creating a new request. A host restart or an expired receipt can leave a result unconfirmed.
+
 ### AI audio generation
 
 `POST /api/v1/campaigns/{campaignId}/ai/generate-audio-asset` requires `ai.use`, `ai.proposeChanges` and `scene.create`. Include an `Idempotency-Key` header for the logical operation and the campaign's current `expectedUpdatedAt`. A replay with the same key and body returns the saved result. The server checks installation and campaign AI policy before generation and again on commit.

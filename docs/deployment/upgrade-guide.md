@@ -33,6 +33,9 @@
 
 ## Operational Notes
 
+- Upgrade the API and worker together. [Leased campaign exports](../api/rest.md) now return a private download receipt. Download the file before its 24-hour expiry. Keep the worker polling so it can remove expired files.
+- Older polling logs may contain complete campaign exports. Review access, retention and backup copies under your data policy. Upgrading only changes future log entries.
+- Existing monster sheets keep their stats. A GM can [review stock defenses](../api/dnd-gm-combat.md#check-a-monster-from-an-older-campaign) individually.
 - Campaign archives intentionally omit operational auth/session material such as login sessions, identity provider state, password reset tokens, and email outbox records.
 - Plugin reviews remain server-local operations data and are not imported from campaign archives.
 - Deleted content import previews are omitted from new campaign exports; applied or rolled-back preview records remain campaign-local evidence until deleted.

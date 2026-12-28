@@ -10,6 +10,12 @@ Try a level 1 Rogue with Dexterity 17 and the Criminal background. Alert adds pr
 - The host posts the dice and total in chat. Rolls for hidden tokens, the GM layer and scenes with linked floors stay GM-only. The tracker continues to respect each seat’s view of the floor. Rolling NPC initiative again leaves character totals unchanged.
 - Starting a combat still requires any character approvals configured for this campaign. A GM rolling for a character needs sheet access and permission to roll dice.
 
+## Check a monster from an older campaign
+
+New placements use the updated SRD 5.2.1 stats. Existing actors keep their sheets. When **Review SRD defenses** appears on a stock monster, expand it to compare the proposed immunities, resistances and vulnerabilities with the sheet. Choose **Update defenses** to apply just those entries. Current hit points, conditions, equipment and other edits stay in place. Monsters with custom defenses need a manual comparison.
+
+For a Giant Goat, use **Charge** only when it moved at least 20 feet straight toward a Large or smaller target immediately before the hit. Confirm this for each target. An ordinary Ram deals `1d6 + 3`. A qualifying charge adds `2d4` and Prone.
+
 ## Let the AI run the monsters
 
 Turn on **Let the AI play the monsters** while starting a fight, switch them on later in **Combat**, or ask the AI agent to start one. The server then plays every D&D creature that has no player: it moves into range, attacks, rolls saves, takes opportunity attacks and ends the turn. It also confirms what players do, so nobody waits for the GM. Monsters never walk out of the reach of a hero who still has a Reaction, so the fight doesn’t stop for an opportunity attack. One that is surrounded and wants to flee Disengages. Take the monsters back whenever you like. It needs a map with a grid, because it has to measure distances.
