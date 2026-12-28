@@ -647,7 +647,15 @@ function requestUsesPhasedMutation(request: FastifyRequest): boolean {
   return isLiveCapture(request) || requestUsesPhasedAiMutation(request) || requestUsesPhasedAuthMutation(request) || requestUsesPhasedStorageMutation(request) || requestUsesPhasedPluginRegistryMutation(request);
 }
 
+function isWorkerReadDispatch(request: FastifyRequest): boolean {
+  return (request.method === "GET" || request.method === "HEAD") &&
+    ["/api/v1/campaigns/:campaignId/export", "/api/v1/campaigns/:campaignId/export/stream",
+      "/api/v1/campaigns/:campaignId/dogfood-report-bundle"].includes(request.routeOptions.url ?? "") &&
+    workerAuthorizationRequested(request.headers);
+}
+
 function requestUsesPhasedStorageMutation(request: FastifyRequest): boolean {
+  if (isWorkerReadDispatch(request)) return true;
   if (request.method.toUpperCase() !== "POST") return false;
   return ["/api/v1/admin/storage/backup", "/api/v1/admin/storage/restore-drill"].includes(request.routeOptions.url ?? "");
 }
@@ -671,7 +679,7 @@ function releasePhasedMutationResponse(request: FastifyRequest): void {
 function requestMayMutateDuringStorageRecovery(request: FastifyRequest): boolean {
   const method = request.method.toUpperCase();
   if (method !== "GET" && method !== "HEAD" && method !== "OPTIONS") return true;
-  return requestUsesPhasedAuthMutation(request);
+  return requestUsesPhasedAuthMutation(request) || isWorkerReadDispatch(request);
 }
 
 export function registerStorageRecoveryMaintenanceGate(app: FastifyInstance, gate: StorageRecoveryMaintenanceGate): void {
@@ -1053,13 +1061,8 @@ export function persistPhasedMutationState(request: FastifyRequest, store: State
   }
 }
 
-/**
- * Authentication routes intentionally perform expensive password or provider
- * work outside the global mutation gate. Each short commit phase still needs
- * its own snapshot so a failed durable flush cannot leave a partially-created
- * account, session, workspace, or campaign in live memory.
- */
-export async function runPhasedAuthMutation<T>(
+/** Each short commit needs its own rollback boundary after slow work outside the writer. */
+export async function runDurablePhase<T>(
   request: FastifyRequest,
   store: StateStore,
   coordinator: DurableMutationCoordinator,
@@ -1087,6 +1090,8 @@ export async function runPhasedAuthMutation<T>(
     }
   }, request);
 }
+
+export const runPhasedAuthMutation = runDurablePhase;
 
 export async function runPhasedAiMutation<T>(
   request: FastifyRequest,

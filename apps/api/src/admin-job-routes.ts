@@ -31,6 +31,7 @@ import {
 } from "./admin-job-operations.js";
 import { normalizeOperatorDeliveryId } from "./operator-mutation.js";
 import type { AssetStorage } from "./asset-storage.js";
+import { type DurableMutationCoordinator, runDurablePhase, persistPhasedMutationState } from "./request-durability.js";
 import { workerExportCleanup } from "./worker-export.js";
 import type { AdminRouteDependencies } from "./admin-route-types.js";
 import { type WorkerJobExecution, appendWorkerAuditLog, authenticateWorkerRoute, authorizeWorkerLeaseRoute } from "./worker-route-access.js";
@@ -47,9 +48,12 @@ type JobWriter =
   | { ok: true; workerExecution: WorkerJobExecution; adminUserId?: never }
   | { ok: false; response: FastifyReply };
 
-export function registerAdminJobRoutes(app: FastifyInstance, dependencies: AdminRouteDependencies & { assetStorage: AssetStorage }) {
+export function registerAdminJobRoutes(app: FastifyInstance, dependencies: AdminRouteDependencies & { assetStorage: AssetStorage; durableMutations: DurableMutationCoordinator }) {
   const cleanupExports = workerExportCleanup(dependencies.assetStorage);
-  const { store, requireServerAdmin, appendAudit, appendReadAudit } = dependencies;
+  const { store, requireServerAdmin, appendAudit, appendReadAudit, durableMutations } = dependencies;
+  const cleanups = new WeakMap<FastifyRequest, NonNullable<ReturnType<typeof cleanupExports>>>();
+  const pending = new Set<Promise<void>>();
+  app.addHook("onClose", async () => { await Promise.all(pending); });
   const getJob = (jobId: string) => store.state.jobs.find((item) => item.id === jobId);
 
   function authorizeJobWrite(reply: FastifyReply, headers: FastifyRequest["headers"], jobId: string): JobWriter {
@@ -107,7 +111,17 @@ export function registerAdminJobRoutes(app: FastifyInstance, dependencies: Admin
     return reply.code(201).send(created);
   });
 
-  app.post("/api/v1/admin/jobs/lease", async (request, reply) => {
+  app.post("/api/v1/admin/jobs/lease", {
+    onResponse: async (request, reply) => {
+      const cleanup = cleanups.get(request);
+      if (!cleanup || reply.statusCode >= 400) return;
+      const task = cleanup((remove) => runDurablePhase(request, store, durableMutations, () => {
+        if (remove(store.state.jobs)) persistPhasedMutationState(request, store);
+      })).catch(() => { app.log.warn("Export cleanup could not save its result. A later pass will retry."); });
+      pending.add(task);
+      void task.finally(() => pending.delete(task));
+    },
+  }, async (request, reply) => {
     let adminUserId: string | undefined;
     let workerPrincipal: WorkerPrincipal | undefined;
     if (workerAuthorizationRequested(request.headers)) {
@@ -134,7 +148,8 @@ export function registerAdminJobRoutes(app: FastifyInstance, dependencies: Admin
     const leaseRequestId = normalizeJobLeaseRequestId(body.leaseRequestId);
     if (!leaseRequestId) return badRequest(reply, "leaseRequestId is required and must be an opaque value of 160 characters or fewer");
     if (leaseRequestId !== idempotencyKey) return badRequest(reply, "leaseRequestId must exactly match the Idempotency-Key header");
-    if (await cleanupExports(store.state.jobs)) store.save();
+    const cleanup = cleanupExports(store.state.jobs);
+    if (cleanup) cleanups.set(request, cleanup);
     const leaseResult = leaseNextAdminJob(store.state.jobs, { workerId, leaseSeconds, leaseRequestId, leaseRequestHash: jobLeaseRequestHash({ workerId, leaseSeconds, types: typeFilter.value }), adminUserId, types: typeFilter.value });
     if (leaseResult.status === "idle") return reply.code(204).send();
     if (leaseResult.status === "conflict") return conflict(reply, leaseResult.error);

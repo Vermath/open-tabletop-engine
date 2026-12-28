@@ -60,11 +60,13 @@ import { appendServerAuditLog } from "./server-audit.js";
 import { boundCampaignSnapshotHistory } from "./snapshot-history.js";
 import type { StateStore } from "./store.js";
 import { hasSystemRuntimeCapability } from "./system-catalog.js";
+import { type DurableMutationCoordinator, runDurablePhase } from "./request-durability.js";
 import { readWorkerExport, saveWorkerExport } from "./worker-export.js";
 import { workerAuthorizationRequested } from "./worker-identity.js";
-import { authorizeWorkerDispatchRoute } from "./worker-route-access.js";
+import { authorizePhasedWorkerDispatch } from "./worker-route-access.js";
 
 export interface CampaignRouteDependencies {
+  durableMutations: DurableMutationCoordinator;
   store: StateStore;
   assetStorage: AssetStorage;
   ingestVaultAsset: (target: StateStore, writer: Pick<AssetStorage, "put">, campaignId: string, sourceName: string, body: Buffer, kind: "demo" | "starter") => Promise<MapAsset>;
@@ -77,7 +79,7 @@ export interface CampaignRouteDependencies {
 
 export function registerCampaignRoutes(
   app: FastifyInstance,
-  { store, assetStorage, ingestVaultAsset, broadcast, sendSceneRead, pluginRegistry, campaignPresence, campaignArchiveStreamLimits }: CampaignRouteDependencies,
+  { store, durableMutations, assetStorage, ingestVaultAsset, broadcast, sendSceneRead, pluginRegistry, campaignPresence, campaignArchiveStreamLimits }: CampaignRouteDependencies,
 ): void {
   app.get("/api/v1/campaigns", async (request, reply) => {
     const userId = requireUser(store, reply, request.headers);
@@ -303,7 +305,7 @@ export function registerCampaignRoutes(
   app.get<{ Params: { campaignId: string }; Querystring: { scope?: string; scopeId?: string; collections?: string; version?: string; redaction?: string; jobId?: string } }>("/api/v1/campaigns/:campaignId/export", async (request, reply) => {
     let delivery: { jobId: string; leaseRevision: number } | undefined;
     if (workerAuthorizationRequested(request.headers)) {
-      const authorization = authorizeWorkerDispatchRoute(store, reply, request.headers, { method: "GET", path: request.url });
+      const authorization = await authorizePhasedWorkerDispatch(store, durableMutations, request, reply, { method: "GET", path: request.url });
       if (!authorization.ok) return authorization.response;
       if (request.headers["x-otte-export-delivery"] === "artifact") {
         delivery = { jobId: authorization.execution.job.id, leaseRevision: authorization.execution.job.leaseRevision! };
@@ -324,9 +326,13 @@ export function registerCampaignRoutes(
     }
     const exportOptions = normalizeCampaignArchiveExportOptions(request.query);
     if (!exportOptions.ok) return badRequest(reply, exportOptions.error);
-    flushStore(store);
-    let archive = makeArchive(store.state, request.params.campaignId);
-    archive.manifest.systemRequirements = systemRequirementsForCampaign(store, request.params.campaignId);
+    const capture = () => {
+      flushStore(store);
+      const archive = makeArchive(store.state, request.params.campaignId);
+      archive.manifest.systemRequirements = systemRequirementsForCampaign(store, request.params.campaignId);
+      return archive;
+    };
+    let archive = delivery ? await durableMutations.runExclusive(capture, request) : capture();
     const scoped = archiveForExportScope(archive, exportOptions.value);
     if (!scoped.ok) return scoped.notFound ? notFound(reply, scoped.error) : badRequest(reply, scoped.error);
     archive = scoped.archive;
@@ -340,7 +346,8 @@ export function registerCampaignRoutes(
     try {
       const complete = await withArchivedAssetFiles(archive, assetStorage);
       if (!delivery) return complete;
-      const saved = await saveWorkerExport(store, assetStorage, delivery.jobId, delivery.leaseRevision, complete);
+      const saved = await saveWorkerExport(store, assetStorage, delivery.jobId, delivery.leaseRevision, complete,
+        (operation) => runDurablePhase(request, store, durableMutations, operation));
       return saved ?? forbidden(reply, "Export lease expired");
     } catch (error) {
       if (error instanceof CampaignArchiveExportSizeError) {
@@ -352,7 +359,7 @@ export function registerCampaignRoutes(
 
   app.get<{ Params: { campaignId: string }; Querystring: { scope?: string; scopeId?: string; collections?: string; version?: string; redaction?: string } }>("/api/v1/campaigns/:campaignId/export/stream", async (request, reply) => {
     if (workerAuthorizationRequested(request.headers)) {
-      const authorization = authorizeWorkerDispatchRoute(store, reply, request.headers, { method: "GET", path: request.url });
+      const authorization = await authorizePhasedWorkerDispatch(store, durableMutations, request, reply, { method: "GET", path: request.url });
       if (!authorization.ok) return authorization.response;
     } else {
       const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "campaign.update");

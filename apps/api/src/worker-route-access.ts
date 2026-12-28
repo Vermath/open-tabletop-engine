@@ -1,7 +1,7 @@
-import { forbidden } from "./route-errors.js";
+import { type DurableMutationCoordinator, persistPhasedMutationState, runDurablePhase } from "./request-durability.js";
 import type { ServerAuditLogInput } from "./server-audit.js";
 import { createTimestamped, nowIso, type AuditLog, type WorkerJobRecord } from "@open-tabletop/core";
-import type { FastifyReply } from "fastify";
+import type { FastifyReply, FastifyRequest } from "fastify";
 import type { StateStore } from "./store.js";
 import {
   activeWorkerLeaseError,
@@ -32,24 +32,53 @@ export function authenticateWorkerRoute(reply: FastifyReply, headers: Record<str
   return { ok: false, response: reply.code(result.statusCode).send({ error: result.statusCode === 401 ? "unauthorized" : "forbidden", message: result.message }) };
 }
 
-export function authorizeWorkerLeaseRoute(store: StateStore, reply: FastifyReply, headers: Record<string, string | string[] | undefined>, jobId: string): WorkerRouteAuthorization {
-  const authentication = authenticateWorkerRoute(reply, headers);
+type LeaseCheck = { ok: true; execution: WorkerJobExecution } | { ok: false; statusCode: 401 | 403; message: string };
+
+function leaseResult(reply: FastifyReply, result: LeaseCheck): WorkerRouteAuthorization {
+  if (result.ok) return result;
+  return { ok: false, response: reply.code(result.statusCode).send({ error: result.statusCode === 401 ? "unauthorized" : "forbidden", message: result.message }) };
+}
+
+function checkLease(store: StateStore, headers: FastifyRequest["headers"], jobId: string): LeaseCheck {
+  const authentication = authenticateWorkerPrincipal(headers);
   if (!authentication.ok) return authentication;
   const job = store.state.jobs.find((candidate) => candidate.id === jobId);
   if (!job || activeWorkerLeaseError(job, authentication.principal, workerJobIdFromHeaders(headers), workerLeaseRevisionFromHeaders(headers))) {
-    return { ok: false, response: forbidden(reply, "Worker job lease rejected") };
+    return { ok: false, statusCode: 403, message: "Worker job lease rejected" };
   }
   return { ok: true, execution: { ...authentication.principal, job } };
 }
 
-export function authorizeWorkerDispatchRoute(store: StateStore, reply: FastifyReply, headers: Record<string, string | string[] | undefined>, request: WorkerDispatchRequest): WorkerRouteAuthorization {
+export function authorizeWorkerLeaseRoute(store: StateStore, reply: FastifyReply, headers: FastifyRequest["headers"], jobId: string): WorkerRouteAuthorization {
+  return leaseResult(reply, checkLease(store, headers, jobId));
+}
+
+export function authorizeWorkerDispatchRoute(store: StateStore, reply: FastifyReply, headers: FastifyRequest["headers"], request: WorkerDispatchRequest): WorkerRouteAuthorization {
+  return leaseResult(reply, claimDispatch(store, headers, request));
+}
+
+// A dispatch claim is itself a durable mutation, even on a GET. Send any
+// rejection after releasing the gate so onSend can safely acquire it.
+export async function authorizePhasedWorkerDispatch(
+  store: StateStore, coordinator: DurableMutationCoordinator, request: FastifyRequest, reply: FastifyReply, dispatch: WorkerDispatchRequest,
+): Promise<WorkerRouteAuthorization> {
+  if (request.method !== dispatch.method) return leaseResult(reply, { ok: false, statusCode: 403, message: "Worker method mismatch" });
+  const result = await runDurablePhase(request, store, coordinator, () => {
+    const access = claimDispatch(store, request.headers, dispatch);
+    if (access.ok) persistPhasedMutationState(request, store);
+    return access;
+  });
+  return leaseResult(reply, result);
+}
+
+function claimDispatch(store: StateStore, headers: FastifyRequest["headers"], request: WorkerDispatchRequest): LeaseCheck {
   const jobId = workerJobIdFromHeaders(headers);
-  if (!jobId) return { ok: false, response: forbidden(reply, "Worker job lease rejected") };
-  const authorization = authorizeWorkerLeaseRoute(store, reply, headers, jobId);
+  if (!jobId) return { ok: false, statusCode: 403, message: "Worker job lease rejected" };
+  const authorization = checkLease(store, headers, jobId);
   if (!authorization.ok) return authorization;
   const { execution } = authorization;
   if (execution.job.dispatchStartedAt || !workerDispatchMatches(execution.job, request)) {
-    return { ok: false, response: forbidden(reply, "Worker operation is not authorized by this job lease") };
+    return { ok: false, statusCode: 403, message: "Worker operation is not authorized by this job lease" };
   }
   const now = nowIso();
   execution.job.dispatchStartedAt = now;

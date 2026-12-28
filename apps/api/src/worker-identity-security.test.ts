@@ -766,7 +766,7 @@ describe("scoped worker identity", () => {
       const current = job();
       store.state.jobs.push(current);
       const archive = makeArchive(store.state, "camp_demo");
-      const saved = await saveWorkerExport(store, storage, current.id, 1, archive);
+      const saved = await saveWorkerExport(store, storage, current.id, 1, archive, async (operation) => operation());
       expect(saved).toMatchObject({ format: "ottx" });
       current.status = "succeeded";
       store.save();
@@ -788,6 +788,72 @@ describe("scoped worker identity", () => {
     }
   });
 
+  it("rolls back a failed export reference commit and removes the unowned file", async () => {
+    configureWorker();
+    const store = new MemoryStateStore();
+    store.state.jobs.push(job());
+    store.save();
+    store.flush();
+    const assetStorage = new LocalAssetStorage(tmpdir());
+    vi.spyOn(assetStorage, "put").mockResolvedValue({ provider: "local", key: "test-receipt" });
+    const remove = vi.spyOn(assetStorage, "delete").mockResolvedValue(true);
+    const app = await buildApp({ store, assetStorage });
+    try {
+      const flush = store.flush.bind(store);
+      vi.spyOn(store, "flush").mockImplementation(() => {
+        if (store.state.jobs[0]?.exportArtifacts?.length) throw new Error("cannot persist export");
+        flush();
+      });
+      const response = await app.inject({
+        method: "GET", url: "/api/v1/campaigns/camp_demo/export",
+        headers: { ...workerHeaders("worker-secret", "worker-a", "job-a"), "x-otte-export-delivery": "artifact" },
+      });
+      expect(response.statusCode).toBeGreaterThanOrEqual(500);
+      expect(store.state.jobs[0]?.exportArtifacts).toBeUndefined();
+      expect(remove).toHaveBeenCalledTimes(1);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("allows writes while cleanup waits on storage and updates the latest jobs after rollback", async () => {
+    configureWorker();
+    const store = new MemoryStateStore();
+    store.state.jobs.push(job({ status: "succeeded", exportArtifacts: [{
+      leaseRevision: 1, expiresAt: new Date(0).toISOString(),
+      asset: createTimestamped("export", {
+        campaignId: "camp_demo", name: "expired", sizeBytes: 1, url: "",
+        mimeType: "application/json", storage: { provider: "local" as const, key: "test-expired" },
+      }),
+    }] }));
+    store.save();
+    store.flush();
+    const assetStorage = new LocalAssetStorage(tmpdir());
+    let release!: () => void;
+    const stalled = new Promise<void>((resolve) => { release = resolve; });
+    const remove = vi.spyOn(assetStorage, "delete").mockImplementation(async () => { await stalled; return true; });
+    const app = await buildApp({ store, assetStorage });
+    const poll = (id: string) => app.inject({
+      method: "POST", url: "/api/v1/admin/jobs/lease",
+      headers: { ...workerHeaders(), "idempotency-key": id },
+      payload: { workerId: "worker-a", leaseSeconds: 30, leaseRequestId: id },
+    });
+    try {
+      expect((await poll("first")).statusCode).toBe(204);
+      await vi.waitFor(() => expect(remove).toHaveBeenCalledTimes(1));
+      expect((await poll("second")).statusCode).toBe(204);
+      store.restoreDurableState();
+      expect(store.state.jobs[0]?.exportArtifacts).toHaveLength(1);
+      release();
+      await vi.waitFor(() => expect(store.state.jobs[0]?.exportArtifacts).toBeUndefined());
+      store.restoreDurableState();
+      expect(store.state.jobs[0]?.exportArtifacts).toBeUndefined();
+    } finally {
+      release();
+      await app.close();
+    }
+  });
+
   it("continues expired export cleanup after eight failed deletes, then retries them", async () => {
     const storage = new LocalAssetStorage(tmpdir());
     const remove = vi.spyOn(storage, "delete").mockImplementation(async asset => {
@@ -803,7 +869,12 @@ describe("scoped worker identity", () => {
         }),
       }],
     }));
-    const cleanup = workerExportCleanup(storage);
+    const select = workerExportCleanup(storage);
+    const cleanup = async (current: WorkerJobRecord[], now: number) => {
+      let changed = false;
+      await select(current, now)?.(async (remove) => { changed = remove(current); });
+      return changed;
+    };
     expect(await cleanup(jobs, 1)).toBe(false);
     expect(await cleanup(jobs, 2)).toBe(false);
     expect(remove).toHaveBeenCalledTimes(8);
@@ -866,7 +937,7 @@ describe("scoped worker identity", () => {
         headers: { ...workerHeaders(), "idempotency-key": "cleanup-export" },
         payload: { workerId: "worker-a", leaseSeconds: 30, leaseRequestId: "cleanup-export" },
       });
-      expect(completed.exportArtifacts).toBeUndefined();
+      await vi.waitFor(() => expect(completed.exportArtifacts).toBeUndefined());
     } finally {
       await app.close();
       rmSync(uploadDir, { recursive: true, force: true });

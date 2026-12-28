@@ -39,7 +39,7 @@ import { envText } from "./runtime-settings.js";
 import { createStorageBackupScheduler } from "./storage-backup-scheduler.js";
 import { registerAdminStorageRoutes } from "./admin-storage-routes.js";
 import type { AdminRouteDependencies } from "./admin-route-types.js";
-import { type WorkerJobExecution, appendWorkerAuditLog, authorizeWorkerDispatchRoute } from "./worker-route-access.js";
+import { type WorkerJobExecution, appendWorkerAuditLog, authorizeWorkerDispatchRoute, authorizePhasedWorkerDispatch } from "./worker-route-access.js";
 import { registerAdminJobRoutes } from "./admin-job-routes.js";
 import { registerDiceRoutes, registerDiceMacroRoutes } from "./dice-routes.js";
 import { registerRollableTableRoutes } from "./rollable-table-routes.js";
@@ -1085,7 +1085,7 @@ async function buildAppWithStore(options: BuildAppOptions, store: StateStore, re
     persistPhase: (request) => persistPhasedMutationState(request, store)
   });
 
-  registerAdminJobRoutes(app, { ...adminRoutes, assetStorage });
+  registerAdminJobRoutes(app, { ...adminRoutes, assetStorage, durableMutations });
 
   registerAdminAiRoutes(app, { store, aiProvider, assetStorage, uploadDir, broadcast, broadcastAiThreadState, aiToolRuntime, durableMutations });
 
@@ -1771,7 +1771,7 @@ async function buildAppWithStore(options: BuildAppOptions, store: StateStore, re
 
   app.get<{ Params: { campaignId: string } }>("/api/v1/campaigns/:campaignId/dogfood-report-bundle", async (request, reply) => {
     if (workerAuthorizationRequested(request.headers)) {
-      const authorization = authorizeWorkerDispatchRoute(store, reply, request.headers, { method: "GET", path: request.url });
+      const authorization = await authorizePhasedWorkerDispatch(store, durableMutations, request, reply, { method: "GET", path: request.url });
       if (!authorization.ok) return authorization.response;
     } else {
       const userId = requireUser(store, reply, request.headers);
@@ -1785,7 +1785,7 @@ async function buildAppWithStore(options: BuildAppOptions, store: StateStore, re
     return makeDogfoodReportBundle(store.state, request.params.campaignId);
   });
 
-  registerCampaignRoutes(app, { store, assetStorage, ingestVaultAsset, broadcast, sendSceneRead, pluginRegistry, campaignPresence, campaignArchiveStreamLimits });
+  registerCampaignRoutes(app, { store, durableMutations, assetStorage, ingestVaultAsset, broadcast, sendSceneRead, pluginRegistry, campaignPresence, campaignArchiveStreamLimits });
 
   app.post<{ Body: CampaignImportPayload }>("/api/v1/import/campaign", { bodyLimit: campaignArchiveImportMaxBytes() }, async (request, reply) => {
     let workerExecution: WorkerJobExecution | undefined;
