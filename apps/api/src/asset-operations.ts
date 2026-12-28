@@ -1,3 +1,4 @@
+import { isPassiveSvg, svgMediaType } from "./asset-svg.js";
 import { ratio, sortTimestampsDesc } from "./operation-summary.js";
 import { envBoolean, envNumber, envText } from "./runtime-settings.js";
 import { isRecord } from "./route-input.js";
@@ -111,6 +112,8 @@ export const externalAssetSecurityScanner = "external-asset-scanner";
 export const eicarSignature = "EICAR-STANDARD-ANTIVIRUS-TEST-FILE";
 export const disallowedAssetMimeTypes = new Set([
   "text/html",
+  "text/xml",
+  "application/xml",
   "application/xhtml+xml",
   "application/javascript",
   "text/javascript",
@@ -124,6 +127,7 @@ export const disallowedAssetMimeTypes = new Set([
 export const disallowedAssetExtensions = new Set([
   ".html",
   ".htm",
+  ".svgz",
   ".js",
   ".mjs",
   ".exe",
@@ -194,9 +198,6 @@ export function scanUploadedAssetBuiltIn(
     .toString("utf8")
     .toLowerCase();
   const svgUpload = isSvgUpload(mimeType, extension, prefixLowerText);
-  const lowerText = svgUpload
-    ? body.toString("utf8").toLowerCase()
-    : prefixLowerText;
 
   if (body.includes(Buffer.from(eicarSignature, "ascii"))) {
     findings.push({
@@ -209,7 +210,7 @@ export function scanUploadedAssetBuiltIn(
   if (
     disallowedAssetMimeTypes.has(mimeType) ||
     disallowedAssetExtensions.has(extension) ||
-    looksLikeExecutableMarkup(lowerText)
+    looksLikeExecutableMarkup(prefixLowerText)
   ) {
     findings.push({
       code: "disallowed_asset_type",
@@ -219,12 +220,12 @@ export function scanUploadedAssetBuiltIn(
     });
   }
 
-  if (svgUpload && hasActiveSvgContent(lowerText)) {
+  if (svgUpload && !isPassiveSvg(body)) {
     findings.push({
       code: "active_svg_content",
       severity: "high",
       message:
-        "SVG uploads cannot contain scripts, event handlers, javascript URLs, or foreignObject content",
+        "Use a static UTF-8 SVG with local references, or export a PNG. Scripts, animation, external references and embedded documents are disabled.",
     });
   }
 
@@ -615,18 +616,9 @@ export function isSvgUpload(
   lowerText: string,
 ): boolean {
   return (
-    mimeType === "image/svg+xml" ||
+    svgMediaType(mimeType) ||
     extension === ".svg" ||
     lowerText.includes("<svg")
-  );
-}
-
-export function hasActiveSvgContent(lowerText: string): boolean {
-  return (
-    lowerText.includes("<script") ||
-    /\son[a-z]+\s*=/.test(lowerText) ||
-    lowerText.includes("javascript:") ||
-    lowerText.includes("<foreignobject")
   );
 }
 

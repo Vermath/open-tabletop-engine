@@ -363,6 +363,9 @@ export function registerAssetRoutes(
     }
     let deliveryStorage = sourceStorageForAsset(deliveryAsset, assetStorage, uploadDir);
     const stream = await deliveryStorage.stream?.(deliveryAsset);
+    // Apply to originals, rendition fallbacks and previously stored assets.
+    reply.header("x-content-type-options", "nosniff");
+    reply.header("content-security-policy", "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'");
     if (contentDisposition) reply.header("content-disposition", contentDisposition);
     if (stream) {
       assetReadAudit.record(asset, { status: "served", accessMode: signedAccess ? "signed" : "session", bytes: deliveryAsset.sizeBytes, cacheControl, variant: requestedRendition?.kind });
