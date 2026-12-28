@@ -1,6 +1,6 @@
 import type { CampaignPresence, RealtimePresenceEnvelope } from "@open-tabletop/core";
 import { describe, expect, it } from "vitest";
-import { applyPresenceEnvelope, openingRealtime, realtimeSequenceDecision, updatePresenceRoster } from "./realtime-sequence.js";
+import { applyPresenceEnvelope, openingRealtime, reconnectEvents, realtimeSequenceDecision, updatePresenceRoster } from "./realtime-sequence.js";
 
 const presence = (userId: string, displayName = userId): CampaignPresence => ({
   campaignId: "campaign-one",
@@ -130,5 +130,54 @@ describe("updatePresenceRoster", () => {
     expect(updatePresenceRoster(current, { ...heartbeat, type: "presence.joined" }).presences).toEqual(snapshot.presences);
     expect(updatePresenceRoster({ presences: [] as CampaignPresence[] }, heartbeat).presences).toEqual(snapshot.presences);
     expect(updatePresenceRoster(current, { ...heartbeat, type: "presence.left" }).presences).toEqual([]);
+  });
+});
+
+
+describe("events received while a reconnect snapshot is pending", () => {
+  const wire = (sequence: number, type = "chat.message.created") => JSON.stringify({ sequence, type });
+
+  it("drains only the contiguous suffix once, including moves that need a separate vision update", () => {
+    const pending = reconnectEvents();
+    const seen: number[] = [];
+    for (const n of [7, 8, 8, 9, 10, 10, 11]) pending.receive(wire(n, n === 10 ? "token.moved" : undefined));
+    const replay = (data: unknown) => {
+      const event = data as { sequence: number; type: string };
+      seen.push(event.sequence);
+      return event.type === "token.moved" ? "vision" as const : "applied" as const;
+    };
+    expect(pending.drain(8, replay)).toEqual({ sequence: 11, needsRefresh: false });
+    expect(pending.drain(11, replay)).toEqual({ sequence: 11, needsRefresh: false });
+    expect(seen).toEqual([9, 10, 11]);
+  });
+
+  it.each(["gap", "snapshot", "ignored"] as const)("stops before an unsafe suffix after %s", reason => {
+    const pending = reconnectEvents();
+    pending.receive(wire(7));
+    if (reason !== "gap") pending.receive(wire(8, "membership.changed"));
+    pending.receive(wire(9));
+    const seen: number[] = [];
+    const outcome = pending.drain(6, value => {
+      const { sequence } = value as { sequence: number };
+      seen.push(sequence);
+      return sequence === 8 && reason !== "gap" ? reason : "applied";
+    });
+    expect(seen).toEqual(reason === "gap" ? [7] : [7, 8]);
+    expect(outcome).toEqual({ sequence: 7, needsRefresh: true });
+    expect(pending.drain(9, () => "applied")).toEqual({ sequence: 9, needsRefresh: false });
+  });
+
+  it("bounds retained data during failed reads and clears a batch on a new connection", () => {
+    const pending = reconnectEvents();
+    const unexpected = () => { throw new Error("A partial batch was replayed"); };
+    for (let i = 1; i <= 10_000; i++) pending.receive(wire(i));
+    expect(pending.drain(0, unexpected).needsRefresh).toBe(true);
+    pending.receive("x".repeat(512 * 1024 + 1));
+    expect(pending.drain(0, unexpected).needsRefresh).toBe(true);
+    pending.receive(wire(1));
+    pending.clear();
+    expect(pending.drain(0, unexpected)).toEqual({ sequence: 0, needsRefresh: false });
+    pending.receive(wire(1));
+    expect(pending.drain(0, () => "applied")).toEqual({ sequence: 1, needsRefresh: false });
   });
 });

@@ -39,7 +39,7 @@ interface RealtimeHandlersInput {
 
 interface RealtimeHandlers {
   onOpen: (reconnected?: boolean) => Promise<void>;
-  onMessage: (data: unknown) => void;
+  onMessage: (data: unknown) => RealtimeApplyResult;
   onError: () => void;
   dispose: () => void;
 }
@@ -83,9 +83,10 @@ export function createRealtimeHandlers(input: RealtimeHandlersInput): RealtimeHa
       input.setStatus((current) => (current === "Loading campaign" || current.toLowerCase().includes("realtime") || current.startsWith("API offline") ? "Realtime connected" : current));
     },
     onMessage: (data) => {
-      if (input.handleBoardCaptureEvent(data)) return;
+      if (input.handleBoardCaptureEvent(data)) return "applied";
       const result = input.applyRealtimeEvent?.(data) ?? "snapshot";
       if (result === "vision" || result === "lore" || result === "snapshot") scheduleReconcile(result);
+      return result;
     },
     onError: () => input.setStatus("Realtime unavailable"),
     dispose: clearRefreshTimer
