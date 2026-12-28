@@ -20,7 +20,7 @@ import { serverAdminRuntimePosture } from "./auth-runtime-config.js";
 import { BoundedPasswordVerifier, LoginAttemptThrottle } from "./auth-security.js";
 import type { CampaignRouteDependencies } from "./campaign-routes.js";
 import { stageEmberVaultStarter } from "./demo-presentation.js";
-import { deliverEmailMessage, emailDeliveryConfigured } from "./email-outbox.js";
+import { deliverEmailMessage, emailDeliveryConfigured, reserveEmailDeliveries } from "./email-outbox.js";
 import { oidcProviderConfig } from "./oidc-provider.js";
 import {
   organizationCampaigns, organizationInviteInfos, organizationMemberInfos, organizationWorkspaceForRequest,
@@ -260,26 +260,31 @@ export function registerAccountRoutes(
       if (!email) return;
       const commit = <T>(operation: () => T) => runPhasedAuthMutation(request, store, durableMutations, operation);
       const task = (async () => {
-        const message = await commit(() => {
+        const delivery = await commit(() => {
           const user = store.state.users.find(item => normalizeEmail(item.email) === email && !isDisabledUser(item));
           if (!user) return;
           const issued = createPasswordResetRecords(store, user, undefined, request.body.returnTo, {});
           store.save();
           flushStore(store);
-          return structuredClone(issued.email);
+          if (issued.email.provider !== "webhook") return;
+          return { message: structuredClone(issued.email), release: reserveEmailDeliveries(store, [issued.email]) };
         });
-        if (message?.provider !== "webhook") return;
-        const version = message.updatedAt;
-        await deliverEmailMessage(message);
-        await commit(() => {
-          const current = store.state.emailOutbox.find(row => row.id === message.id);
-          // A retry, prune or recovery may have replaced the original attempt.
-          if (!current || current.updatedAt !== version || current.status !== "pending" ||
-              current.deliveryId !== message.deliveryId || current.deliveryAttempts) return;
-          Object.assign(current, message);
-          store.save();
-          flushStore(store);
-        });
+        if (!delivery) return;
+        const { message, release } = delivery;
+        try {
+          const version = message.updatedAt;
+          await deliverEmailMessage(message);
+          await commit(() => {
+            const current = store.state.emailOutbox.find(row => row.id === message.id);
+            if (!current || current.updatedAt !== version || current.status !== "pending" ||
+                current.deliveryId !== message.deliveryId || current.deliveryAttempts) return;
+            Object.assign(current, message);
+            store.save();
+            flushStore(store);
+          });
+        } finally {
+          release();
+        }
       })().catch(() => request.log.error("Unable to persist password reset delivery"));
       pendingResets.add(task);
       void task.finally(() => pendingResets.delete(task));

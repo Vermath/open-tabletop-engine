@@ -31,7 +31,7 @@ import {
 } from "./admin-job-operations.js";
 import { normalizeOperatorDeliveryId } from "./operator-mutation.js";
 import type { AssetStorage } from "./asset-storage.js";
-import { type DurableMutationCoordinator, runDurablePhase, persistPhasedMutationState } from "./request-durability.js";
+import { type DurableMutationCoordinator, outsideWriter, runDurablePhase, persistPhasedMutationState } from "./request-durability.js";
 import { workerExportCleanup } from "./worker-export.js";
 import type { AdminRouteDependencies } from "./admin-route-types.js";
 import { type WorkerJobExecution, appendWorkerAuditLog, authenticateWorkerRoute, authorizeWorkerLeaseRoute } from "./worker-route-access.js";
@@ -192,9 +192,11 @@ export function registerAdminJobRoutes(app: FastifyInstance, dependencies: Admin
     const reason = typeof body.reason === "string" ? body.reason.slice(0, 240) : undefined;
     const operations = adminJobOperations(store.state.jobs);
     const before = { configured: Boolean(jobAlertWebhookUrl()), dryRun, force, actionRequired: operations.actionRequired, actionReasons: operations.actionReasons };
-    const result = await deliverJobAlert(operations, { dryRun, force, reason, adminUserId, deliveryId });
+    const result = await outsideWriter(request, store, () =>
+      deliverJobAlert(operations, { dryRun, force, reason, adminUserId, deliveryId }));
     appendAudit(adminUserId, { action: "admin.jobs.alerts.deliver", targetType: "job_operations", before, after: { status: result.status, deliveryId, configured: result.configured, actionRequired: result.actionRequired, actionReasons: result.actionReasons, ...("webhookStatus" in result ? { webhookStatus: result.webhookStatus } : {}), ...("error" in result ? { error: result.error } : {}) } });
     store.save();
+    if (requireServerAdmin(reply, request.headers) !== adminUserId) return reply;
     if (result.status === "failed") return reply.code(502).send(result);
     return result;
   });

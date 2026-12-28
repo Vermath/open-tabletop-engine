@@ -22,7 +22,7 @@ import {
   normalizeOperatorDeliveryId,
   normalizeOperatorTargetSetHash,
 } from "./operator-mutation.js";
-import { mutationAccessCheck, outsideWriter } from "./request-durability.js";
+import { outsideWriter } from "./request-durability.js";
 import type { StateStore } from "./store.js";
 
 type RequestHeaders = Record<string, string | string[] | undefined>;
@@ -178,9 +178,8 @@ export function registerAdminAssetRoutes<TWorkerExecution>(
       includeDeleted,
       includeExpired,
     };
-    const accessIsCurrent = mutationAccessCheck(request, store);
     const integrity = await outsideWriter(request, store, () => auditStoredAssetIntegrity(store, assetStorage, uploadDir, options));
-    if (!accessIsCurrent()) return reply.code(403).send({ error: "forbidden", message: "Your permissions changed during inspection." });
+    if (requireServerAdmin(reply, request.headers) !== adminUserId) return reply;
     appendReadAudit(adminUserId, {
       action: "admin.assets.integrityInspect",
       targetType: "asset_storage",
@@ -219,13 +218,12 @@ export function registerAdminAssetRoutes<TWorkerExecution>(
       );
       if (!options) return reply;
       try {
-        const accessIsCurrent = mutationAccessCheck(request, store);
         const targetHash = () => assetOperationTargetSetHash(selectAssetOperationTargets(store, options));
         const initial = targetHash();
         const integrity = await outsideWriter(request, store, () => auditStoredAssetIntegrity(store, assetStorage, uploadDir, {
           campaignId: options.campaignId, assetIds: options.assetIds, includeDeleted: false, includeExpired: false,
         }));
-        if (!accessIsCurrent()) return reply.code(403).send({ error: "forbidden", message: "Your permissions changed during inspection." });
+        if (requireServerAdmin(reply, request.headers) !== adminUserId) return reply;
         if (initial !== targetHash()) return reply.code(409).send({ error: "stale_target_set", message: "Assets changed during inspection. Review the quarantine again." });
         const result = quarantineAssetIntegrityFailures(store, assetStorage, options, adminUserId, integrity);
         appendAudit(adminUserId, {
@@ -367,7 +365,6 @@ export function registerAdminAssetRoutes<TWorkerExecution>(
           currentUpdatedAt: asset.updatedAt,
         });
       }
-      const accessIsCurrent = mutationAccessCheck(request, store);
       const target = structuredClone(asset);
       const { result, after } = await outsideWriter(request, store, () => purgeAssetCdnCache(
         target,
@@ -385,7 +382,7 @@ export function registerAdminAssetRoutes<TWorkerExecution>(
         after,
       });
       store.save();
-      if (!accessIsCurrent()) return reply.code(403).send({ error: "forbidden", message: "Your permissions changed during delivery." });
+      if (requireServerAdmin(reply, request.headers) !== adminUserId) return reply;
       if (result.status === "not_configured")
         return reply.code(400).send(result);
       if (result.status === "failed") return reply.code(502).send(result);

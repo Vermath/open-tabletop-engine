@@ -1,7 +1,8 @@
 import type { AdminRouteDependencies } from "./admin-route-types.js";
 import { adminUserSummary, indexSessionUsers } from "./admin-user-summary.js";
 import { publicUser } from "./user-profile.js";
-import type { FastifyInstance, FastifyReply } from "fastify";
+import { outsideWriter, persistPhasedMutationState } from "./request-durability.js";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import {
   AdminIdentityMutationError,
   adminSessionRiskReport,
@@ -41,6 +42,18 @@ export interface RegisterAdminIdentityRoutesOptions extends AdminRouteDependenci
 export function registerAdminIdentityRoutes(app: FastifyInstance, options: RegisterAdminIdentityRoutesOptions): void {
   const { store, requireServerAdmin: admin } = options;
 
+  function emailOptions(request: FastifyRequest, reply: FastifyReply, userId: string): EmailDeliveryOptions {
+    return {
+      ...options.emailDeliveryOptions,
+      async runDelivery(work) {
+        // A batch can outlive the operator's session. Check it for each send.
+        if (admin(reply, request.headers) !== userId) throw new EmailOperatorMutationError(403, "forbidden", "Delivery permission changed.");
+        persistPhasedMutationState(request, store);
+        await outsideWriter(request, store, work);
+      },
+    };
+  }
+
   app.get("/api/v1/admin/users", async (request, reply) => {
     const adminUserId = admin(reply, request.headers);
     if (typeof adminUserId !== "string") return adminUserId;
@@ -76,7 +89,7 @@ export function registerAdminIdentityRoutes(app: FastifyInstance, options: Regis
     const user = store.state.users.find((candidate) => candidate.id === request.params.userId);
     if (!user) return reply.code(404).send({ error: "not_found", message: "User not found" });
     try {
-      const issued = await issueAdminPasswordReset(store, user, request.body ?? {}, { actorUserId: adminUserId, idempotencyKey: key }, options.emailDeliveryOptions);
+      const issued = await issueAdminPasswordReset(store, user, request.body ?? {}, { actorUserId: adminUserId, idempotencyKey: key }, emailOptions(request, reply, adminUserId));
       options.appendAudit(adminUserId, {
         action: "admin.user.passwordReset",
         targetType: "user",
@@ -90,6 +103,7 @@ export function registerAdminIdentityRoutes(app: FastifyInstance, options: Regis
         },
       });
       store.save();
+      if (admin(reply, request.headers) !== adminUserId) return reply;
       if (issued.deduplicated) reply.header("X-Open-Tabletop-Operation-Deduplicated", "true");
       return { reset: publicPasswordResetToken(issued.reset), email: publicEmailOutboxMessage(issued.email) };
     } catch (error) {
@@ -240,9 +254,10 @@ export function registerAdminIdentityRoutes(app: FastifyInstance, options: Regis
       return reply.code(400).send({ error: "bad_request", message: "Email webhook is not configured" });
     }
     try {
-      const result = await retryEmailOutboxMessages(store, request.body ?? {}, { actorUserId: adminUserId, idempotencyKey: key }, options.emailDeliveryOptions);
+      const result = await retryEmailOutboxMessages(store, request.body ?? {}, { actorUserId: adminUserId, idempotencyKey: key }, emailOptions(request, reply, adminUserId));
       options.appendAudit(adminUserId, { action: "admin.emailOutbox.retryAll", targetType: "email_outbox", after: result });
       store.save();
+      if (admin(reply, request.headers) !== adminUserId) return reply;
       if (result.deduplicated) reply.header("X-Open-Tabletop-Operation-Deduplicated", "true");
       return result;
     } catch (error) {
@@ -264,17 +279,18 @@ export function registerAdminIdentityRoutes(app: FastifyInstance, options: Regis
         actorUserId: adminUserId,
         idempotencyKey: key,
         expectedUpdatedAt: request.body?.expectedUpdatedAt,
-      }, options.emailDeliveryOptions);
+      }, emailOptions(request, reply, adminUserId));
       options.appendAudit(adminUserId, {
         action: "admin.emailOutbox.retry",
         targetType: "email_outbox",
         targetId: message.id,
         before,
-        after: { ...publicEmailOutboxMessage(message), deduplicated: result.deduplicated },
+        after: { ...publicEmailOutboxMessage(result.message), deduplicated: result.deduplicated },
       });
       store.save();
+      if (admin(reply, request.headers) !== adminUserId) return reply;
       if (result.deduplicated) reply.header("X-Open-Tabletop-Operation-Deduplicated", "true");
-      return publicEmailOutboxMessage(message);
+      return publicEmailOutboxMessage(result.message);
     } catch (error) {
       return sendOperatorError(reply, error);
     }
@@ -296,6 +312,7 @@ function requireIdempotencyKey(headers: Record<string, string | string[] | undef
 }
 
 function sendOperatorError(reply: FastifyReply, error: unknown): FastifyReply {
+  if (reply.sent) return reply;
   if (error instanceof AdminIdentityMutationError || error instanceof EmailOperatorMutationError) {
     return reply.code(error.statusCode).send(error.response());
   }
