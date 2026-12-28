@@ -129,10 +129,14 @@ test("clean deployment routes to owner bootstrap and opens the starter campaign"
   await managePanel.getByRole("button", { name: "Enable MFA", exact: true }).click();
   await expect(page.getByText("Scan or enter the TOTP secret")).toBeVisible();
   const mfaSecret = await managePanel.getByLabel("MFA secret").inputValue();
-  await managePanel.getByLabel("MFA code").fill(totpCode(mfaSecret));
+  const enrollmentCode = totpCode(mfaSecret);
+  await managePanel.getByLabel("MFA code").fill(enrollmentCode);
   await managePanel.getByRole("button", { name: "Confirm MFA", exact: true }).click();
   await expect(page.locator(".status", { hasText: /^MFA enabled$/ })).toBeVisible();
-  await expect(managePanel.getByLabel("MFA recovery codes")).toContainText("-");
+  const codes = managePanel.getByLabel("MFA recovery codes");
+  await expect(codes).toContainText("-");
+  const recovery = (await codes.inputValue()).trim().split(/\s+/);
+  expect(new Set(recovery).size).toBeGreaterThanOrEqual(3);
 
   await managePanel.getByRole("button", { name: "Logout", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Sign In" })).toBeVisible();
@@ -140,15 +144,16 @@ test("clean deployment routes to owner bootstrap and opens the starter campaign"
   await page.getByLabel("Login password").fill("updated horse");
   await page.locator("form").filter({ has: page.getByLabel("Login password") }).getByRole("button", { name: "Login" }).click();
   await expect(page.getByText(/mfa_required|MFA code required/)).toBeVisible();
-  await page.getByLabel("Login MFA code").fill(totpCode(mfaSecret));
+  // Enrollment consumes this time step. An immediate login needs a fresh
+  // credential, independent of which side of a 30-second boundary we hit.
+  const loginCode = page.getByLabel("Login MFA code");
+  await loginCode.fill(enrollmentCode);
+  const rejection = page.waitForResponse("**/api/v1/auth/login");
+  await page.locator("form").filter({ has: page.getByLabel("Login password") }).getByRole("button", { name: "Login" }).click();
+  expect((await rejection).status()).toBe(401);
+  await loginCode.fill(recovery[0]!);
   await page.locator("form").filter({ has: page.getByLabel("Login password") }).getByRole("button", { name: "Login" }).click();
   await expectCurrentCampaign(page, "Bootstrap E2E Campaign");
-  managePanel = await openManageCategory(page, "Account");
-  await managePanel.getByLabel("MFA password").fill("updated horse");
-  await managePanel.getByLabel("MFA code").fill(totpCode(mfaSecret));
-  await managePanel.getByRole("button", { name: "Disable MFA", exact: true }).click();
-  await expect(page.locator(".status", { hasText: /^MFA disabled$/ })).toBeVisible();
-
   const resetToken = await page.evaluate(
     async ({ apiBaseUrl }) => {
       const userId = localStorage.getItem("otte:userId");
@@ -181,10 +186,22 @@ test("clean deployment routes to owner bootstrap and opens the starter campaign"
   await expect(page.getByRole("heading", { name: "Reset Password" })).toBeVisible();
   await page.getByLabel("New password").fill("reset horse");
   await page.getByLabel("Confirm password").fill("reset horse");
-  await page.getByRole("button", { name: "Reset", exact: true }).click();
+  const confirm = page.getByRole("button", { name: "Reset", exact: true });
+  await confirm.click();
+  const resetCode = page.getByLabel("MFA or Recovery Code", { exact: true });
+  await expect(resetCode).toBeVisible();
+  await resetCode.fill(recovery[0]!);
+  await confirm.click();
+  await expect(resetCode).toHaveValue("");
+  await resetCode.fill(recovery[1]!);
+  await confirm.click();
   await expectCurrentCampaign(page, "Bootstrap E2E Campaign");
 
   managePanel = await openManageCategory(page, "Account");
+  await managePanel.getByLabel("MFA password").fill("reset horse");
+  await managePanel.getByLabel("MFA code or recovery code").fill(recovery[2]!);
+  await managePanel.getByRole("button", { name: "Disable MFA", exact: true }).click();
+  await expect(page.locator(".status", { hasText: /^MFA disabled$/ })).toBeVisible();
   let workspaceSelector = managePanel.getByLabel("Active organization workspace");
   await expect(workspaceSelector).toContainText("Bootstrap Owner's Workspace");
   await expect(managePanel.locator(".mini-form-meta")).toContainText("Owner - 1 campaigns");
@@ -464,9 +481,13 @@ test("clean deployment routes to owner bootstrap and opens the starter campaign"
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ targetSetHash: staleAiTargetSetHash, matched: 1, updated: requestBody.dryRun ? 0 : 1 }) });
   });
   await page.route("**/api/v1/admin/ai/proposals/stale/reject", async (route) => {
-    const requestBody = route.request().postDataJSON() as { dryRun?: boolean; includeApproved?: boolean };
+    const requestBody = route.request().postDataJSON() as { dryRun: boolean; status: string; expectedTargetSetHash?: string };
+    expect(requestBody).not.toHaveProperty("includeApproved");
+    expect(["approved", "pending"]).toContain(requestBody.status);
+    const targetSetHash = requestBody.status === "approved" ? staleAiTargetSetHash : `sha256:${"b".repeat(64)}`;
     if (!requestBody.dryRun) {
-      if (requestBody.includeApproved) {
+      expect(requestBody.expectedTargetSetHash).toBe(targetSetHash);
+      if (requestBody.status === "approved") {
         staleAiApprovedProposalRecoveryRequests += 1;
         staleAiApprovedProposalsCleared = true;
       } else {
@@ -474,7 +495,7 @@ test("clean deployment routes to owner bootstrap and opens the starter campaign"
         staleAiProposalsCleared = true;
       }
     }
-    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ targetSetHash: staleAiTargetSetHash, matched: 1, updated: requestBody.dryRun ? 0 : 1 }) });
+    await route.fulfill({ json: { status: requestBody.status, targetSetHash, matched: 1, updated: requestBody.dryRun ? 0 : 1 } });
   });
   let pluginRegistrySyncRequests = 0;
   await page.route("**/api/v1/admin/plugins/operations", async (route) => {
@@ -830,14 +851,15 @@ test("clean deployment routes to owner bootstrap and opens the starter campaign"
   await adminAiOperations.getByRole("button", { name: "Fail stale tools" }).click();
   await expect.poll(() => staleAiToolRecoveryRequests).toBe(1);
   await expect(adminAiOperations.getByRole("button", { name: "Fail stale tools" })).toBeDisabled();
-  await expect(adminAiOperations.getByRole("button", { name: "Reject stale pending" })).toBeEnabled();
-  await adminAiOperations.getByRole("button", { name: "Reject stale pending" }).click();
-  await expect.poll(() => staleAiProposalRecoveryRequests).toBe(1);
-  await expect(adminAiOperations.getByRole("button", { name: "Reject stale pending" })).toBeDisabled();
   await expect(adminAiOperations.getByRole("button", { name: "Reject stale approved" })).toBeEnabled();
   await adminAiOperations.getByRole("button", { name: "Reject stale approved" }).click();
   await expect.poll(() => staleAiApprovedProposalRecoveryRequests).toBe(1);
   await expect(adminAiOperations.getByRole("button", { name: "Reject stale approved" })).toBeDisabled();
+  expect(staleAiProposalRecoveryRequests).toBe(0);
+  await expect(adminAiOperations.getByRole("button", { name: "Reject stale pending" })).toBeEnabled();
+  await adminAiOperations.getByRole("button", { name: "Reject stale pending" }).click();
+  await expect.poll(() => staleAiProposalRecoveryRequests).toBe(1);
+  await expect(adminAiOperations.getByRole("button", { name: "Reject stale pending" })).toBeDisabled();
   const pluginOperations = page.getByRole("region", { name: "Plugin operations" });
   await area("Plugins");
   await expect(pluginOperations).toBeVisible();
