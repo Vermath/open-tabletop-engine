@@ -356,6 +356,34 @@ describe("AI Studio jobs", () => {
     }
   });
 
+  it("releases completed and evicted retries but keeps waiting and visible failed jobs", async () => {
+    const studio = table();
+    studio.handle.mockReturnValueOnce(true);
+    studio.post.mockRejectedValueOnce(new Error("Sign in"));
+    await studio.render().recapSession();
+    const waiting = studio.render().runs[0]!.id;
+    studio.post.mockRejectedValueOnce(new Error("busy"));
+    await studio.render().paintMap({ prompt: "Fog", scene: { id: "scn", name: "Gate" } });
+    const evicted = studio.render().runs[0]!.id;
+    studio.post.mockResolvedValue({ memory: { id: "mem" } });
+    for (let i = 0; i < 12; i++) await studio.render().extractMemory("Text");
+    const done = studio.render().runs[0]!.id;
+    expect(studio.render().runs.some(run => run.id === evicted)).toBe(false);
+    expect(studio.render().runs.find(run => run.id === waiting)?.status).toBe("waiting");
+    const paid = studio.post.mock.calls.length;
+    studio.render().retry(done);
+    studio.render().retry(evicted);
+    expect(studio.post).toHaveBeenCalledTimes(paid);
+    studio.post.mockRejectedValueOnce(new Error("busy")).mockResolvedValueOnce({ proposalId: "fresh" });
+    await studio.render().paintMap({ prompt: "Rain", scene: { id: "scn", name: "Gate" } });
+    const failed = studio.render().runs[0]!.id;
+    studio.render().retry(failed);
+    await vi.waitFor(() => expect(studio.render().runs[0]!.status).toBe("done"));
+    studio.render().dismiss(waiting);
+    studio.handle.mock.calls[0]![1]();
+    expect(studio.post).toHaveBeenCalledTimes(paid + 2);
+  });
+
   it("keeps a slow job in the list while newer ones finish", async () => {
     const studio = table();
     let finish!: (value: unknown) => void;

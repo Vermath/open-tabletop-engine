@@ -23,6 +23,48 @@ async function studioServer(page: Page) {
   return server;
 }
 
+test("a saved model survives a failed list refresh and retrying the read never edits the campaign", async ({ page }) => {
+  await signedInStudio(page);
+  const name = "Model picker " + randomUUID().slice(0, 8);
+  const campaign = await temporaryCampaign(page, name, "dnd-5e-srd");
+  try {
+    await page.goto(campaign.live);
+    await expectCurrentCampaign(page, name);
+    await page.getByRole("button", { name: "AI Studio", exact: true }).click();
+    const picker = page.locator(".ai-model-picker");
+    const model = picker.getByRole("combobox", { name: "AI model" });
+    await expect(model).toBeEnabled();
+    let writes = 0;
+    let reads = 0;
+    await page.route(url => url.pathname.endsWith("/campaigns/" + campaign.id), async route => {
+      if (route.request().method() !== "PATCH") return route.fallback();
+      if (++writes === 1) return route.fulfill({ status: 409, json: { message: "Review the latest campaign." } });
+      await route.continue();
+    });
+    await page.route(/\/ai\/models$/, async route => {
+      if (++reads === 1) return route.fulfill({ status: 503, json: { message: "Unavailable" } });
+      const campaignRow = await (await page.request.get(campaign.url)).json();
+      await route.fulfill({ json: { selectedModel: campaignRow.aiModel, activeModel: campaignRow.aiModel,
+        models: [{ id: "quick", name: "Quick", description: "Fast", isDefault: false }] } });
+    });
+    await model.selectOption("quick");
+    await expect(picker.getByRole("alert")).toContainText("wasn't changed");
+    await expect(model).toHaveValue("");
+    expect(reads).toBe(0);
+    await model.selectOption("quick");
+    await expect(picker.getByRole("alert")).toContainText("Model saved");
+    await expect(model).toHaveValue("quick");
+    expect((await (await page.request.get(campaign.url)).json()).aiModel).toBe("quick");
+    await picker.getByRole("button", { name: "Refresh models" }).click();
+    await expect(picker.getByRole("alert")).toHaveCount(0);
+    await expect(model).toHaveValue("quick");
+    await expect(picker).toContainText("Fast");
+    expect({ reads, writes }).toEqual({ reads: 2, writes: 2 });
+  } finally {
+    await campaign.remove();
+  }
+});
+
 test("Studio turns a sound design into a private, playable soundboard effect", async ({ page }) => {
   await signedInStudio(page);
   const name = "Sound stage " + randomUUID().slice(0, 8);

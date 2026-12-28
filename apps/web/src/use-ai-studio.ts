@@ -160,8 +160,20 @@ export function useAiStudio(context: AiStudioContext) {
   const locks = useRef(new Set<AiStudioTask>());
   const controllers = useRef(new Map<string, AbortController>());
   const jobs = useRef(new Map<string, Job>());
+  const history = useRef<AiStudioRun[]>([]);
 
-  const change = (id: string, patch: (run: AiStudioRun) => AiStudioRun) => setRuns((current) => current.map((run) => run.id === id ? patch(run) : run));
+  // Steps can settle in parallel before the next render. Keep the retry registry
+  // aligned with the published history without side effects in a React updater.
+  function publish(update: (current: AiStudioRun[]) => AiStudioRun[]) {
+    const next = update(history.current);
+    history.current = next;
+    for (const id of jobs.current.keys()) {
+      if (!next.some(run => run.id === id && run.status !== "done")) jobs.current.delete(id);
+    }
+    setRuns(next);
+  }
+
+  const change = (id: string, patch: (run: AiStudioRun) => AiStudioRun) => publish((current) => current.map((run) => run.id === id ? patch(run) : run));
   const settle = (id: string, status: AiStudioRun["status"], error?: string) => change(id, (run) => ({
     ...run, status, error, finishedAt: Date.now(),
     steps: run.steps.map((step) => step.state === "active" ? { ...step, state: status === "failed" ? "failed" : status === "done" ? "done" : "stopped" } : step),
@@ -177,7 +189,7 @@ export function useAiStudio(context: AiStudioContext) {
     const request = begin();
     jobs.current.set(id, job);
     controllers.current.set(id, request.controller);
-    setRuns((current) => {
+    publish((current) => {
       const before = current.find((run) => run.id === id);
       const run: AiStudioRun = {
         proposalIds: [], memoryIds: [], title: job.title, ...before, id, task: job.task, autoApprove, status: "running", startedAt: Date.now(), finishedAt: undefined, error: undefined,
@@ -210,7 +222,7 @@ export function useAiStudio(context: AiStudioContext) {
       else latest.current.announce(done);
     } catch (error) {
       if (!isCurrent(request)) return;
-      if (latest.current.aiSignIn.handle(error, () => void start(job, id))) {
+      if (latest.current.aiSignIn.handle(error, () => retry(id))) {
         settle(id, "waiting");
         latest.current.announce(t("Sign in to OpenAI to continue"));
       } else {
@@ -239,16 +251,14 @@ export function useAiStudio(context: AiStudioContext) {
   }
 
   function dismiss(id: string) {
-    jobs.current.delete(id);
-    setRuns((current) => current.filter((run) => run.id !== id || run.status === "running"));
+    publish((current) => current.filter((run) => run.id !== id || run.status === "running"));
   }
 
   /** The workspace already aborted the requests. Their results belong to another campaign or seat. */
   function reset() {
     locks.current.clear();
     controllers.current.clear();
-    jobs.current.clear();
-    setRuns([]);
+    publish(() => []);
     setDraft(emptyDraft);
   }
 
