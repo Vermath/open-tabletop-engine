@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { brotliCompressSync, constants, gzipSync } from "node:zlib";
+import { isCompressibleAsset, precompressionMinBytes } from "./src/static-encoding.js";
 import type { Plugin } from "vite";
 
 const assetNotice = "assets/THIRD_PARTY_NOTICES.txt";
@@ -54,6 +56,27 @@ export function offlineFiles(chunks: BuildChunkBudgetInput[], html: string) {
     if (/^assets\/(?:figtree|alegreya)-[\w.-]+\.woff2$/.test(fileName)) files.add(fileName);
   }
   return Array.from(files).sort();
+}
+
+/** Use the finalized bytes on disk, leaving URLs, integrity hashes and chunk budgets unchanged. */
+export function compressAssets(projectDir: string): Plugin {
+  return {
+    name: "tabletop-precompress-assets",
+    apply: "build",
+    writeBundle({ dir }, bundle) {
+      const root = resolve(projectDir, dir ?? "dist");
+      for (const { fileName } of Object.values(bundle)) {
+        if (!isCompressibleAsset(fileName)) continue;
+        const path = resolve(root, fileName);
+        const data = readFileSync(path);
+        if (data.length < precompressionMinBytes) continue;
+        const br = brotliCompressSync(data, { params: { [constants.BROTLI_PARAM_QUALITY]: 5 } });
+        const gzip = gzipSync(data);
+        if (br.length < data.length) writeFileSync(path + ".br", br);
+        if (gzip.length < data.length) writeFileSync(path + ".gz", gzip);
+      }
+    }
+  };
 }
 
 export function offlineShell(projectDir: string): Plugin {

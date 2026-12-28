@@ -2,7 +2,8 @@ import { createServer, request as upstreamRequest, type IncomingMessage } from "
 import type { Socket } from "node:net";
 import { expect, test } from "@playwright/test";
 import { observePlayback, playback } from "../e2e/audio-fixture.js";
-import { isRelayAppShell, mountedAppShell, mountedRequestHeaders, mountedResponseHeaders, verifiedRelayMount } from "../../apps/desktop/src/relay-mount.js";
+import { fetchMountedTable } from "../../apps/desktop/src/tunnel-client.js";
+import { mountedRequestHeaders, verifiedRelayMount } from "../../apps/desktop/src/relay-mount.js";
 
 const publications = ["tbl_synthetic_public_table_A", "tbl_synthetic_public_table_B"] as const;
 
@@ -42,18 +43,15 @@ async function publishedTables(localWebBaseUrl: string) {
     const route = destination(request);
     if (!route) return reply.writeHead(403).end();
     try {
-      const { mount, path, target, headers } = route;
+      const { mount, path, headers } = route;
       const data: Buffer[] = [];
       for await (const chunk of request) data.push(chunk);
-      const response = await fetch(target, {
-        method: request.method, headers, redirect: "manual", body: data.length ? Buffer.concat(data) : undefined
-      });
-      const output = mountedResponseHeaders(mount, response);
-      const body = isRelayAppShell(path, response)
-        ? mountedAppShell(mount, await response.text())
-        : Buffer.from(await response.arrayBuffer());
-      for (const key of ["content-length", "content-encoding", "transfer-encoding"]) delete output[key];
-      reply.writeHead(response.status, output).end(body);
+      const { response, headers: output } = await fetchMountedTable(
+        mount, path, request.method ?? "GET", headers, data.length ? Buffer.concat(data) : undefined,
+        AbortSignal.timeout(30_000)
+      );
+      delete output["transfer-encoding"];
+      reply.writeHead(response.status, output).end(Buffer.from(await response.arrayBuffer()));
     } catch { reply.writeHead(502).end(); }
   });
   server.on("upgrade", (request, client, head) => {
@@ -84,6 +82,44 @@ async function publishedTables(localWebBaseUrl: string) {
     }
   };
 }
+
+test("the built host compresses immutable scripts and styles and the desktop mount serves the same bytes", async ({ page, baseURL }) => {
+  const tables = await publishedTables(baseURL!);
+  try {
+    await page.goto("/");
+    await expect(page.getByRole("heading", { name: "Sign In" })).toBeVisible();
+    const resources = () => page.evaluate(() => performance.getEntriesByType("resource")
+      .filter((item): item is PerformanceResourceTiming => item instanceof PerformanceResourceTiming)
+      .filter(item => /\/assets\/.+-[\w-]{8,}\.(?:js|css)$/.test(item.name) && item.decodedBodySize > 10_000)
+      .map(item => ({ path: new URL(item.name).pathname, encoded: item.encodedBodySize, decoded: item.decodedBodySize, transfer: item.transferSize })));
+    const cold = await resources();
+    expect(cold.reduce((total, item) => total + item.encoded, 0)).toBeLessThan(cold.reduce((total, item) => total + item.decoded, 0));
+    for (const extension of [".js", ".css"]) {
+      const asset = cold.find(row => row.path.endsWith(extension))!;
+      expect(asset).toBeDefined();
+      const original = await fetch(baseURL + asset.path, { headers: { "Accept-Encoding": "identity" } });
+      const bytes = Buffer.from(await original.arrayBuffer());
+      expect(bytes.length).toBe(asset.decoded);
+      for (const coding of ["identity", "gzip", "br"]) {
+        const headers = { "Accept-Encoding": coding };
+        const direct = await fetch(baseURL + asset.path, { headers });
+        expect(direct.headers.get("content-encoding") ?? "identity").toBe(coding);
+        expect(direct.headers.get("vary")).toBe("Accept-Encoding");
+        expect(Buffer.from(await direct.arrayBuffer()).equals(bytes)).toBe(true);
+        const mounted = await fetch(tables.origin + "/t/" + publications[0] + asset.path, { headers });
+        expect(mounted.headers.get("content-encoding")).toBeNull();
+        expect(mounted.headers.get("cache-control")).toContain("immutable");
+        expect(Buffer.from(await mounted.arrayBuffer()).equals(bytes)).toBe(true);
+      }
+    }
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "Sign In" })).toBeVisible();
+    const warm = await resources();
+    for (const asset of cold) expect(warm.find(row => row.path === asset.path)?.transfer).toBe(0);
+  } finally {
+    await tables.close();
+  }
+});
 
 test("published desktop links keep login, navigation, media and realtime on their own table", async ({ browser, baseURL }) => {
   test.setTimeout(90_000);

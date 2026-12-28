@@ -716,8 +716,17 @@ export async function fetchMountedTable(
   mount: RelayMount, path: string, method: string, incoming: TunnelHeaders,
   body: BodyInit | undefined, signal: AbortSignal
 ) {
-  let response = await fetch(new URL(path, mount.localOrigin), localHttpRequestOptions(method, incoming, body, signal));
+  // Node fetch decodes compressed bodies but retains the wire headers. Keep the
+  // loopback hop uncompressed and let the public host negotiate with the browser.
+  const options = localHttpRequestOptions(method, incoming, body, signal);
+  const requestHeaders = new Headers(options.headers);
+  requestHeaders.set("accept-encoding", "identity");
+  let response = await fetch(new URL(path, mount.localOrigin), { ...options, headers: requestHeaders });
   const headers = mountedResponseHeaders(mount, response);
+  if (headers["content-encoding"] && method !== "HEAD") {
+    delete headers["content-encoding"];
+    delete headers["content-length"];
+  }
   if (method === "GET" && response.ok && isRelayAppShell(path, response)) {
     const source: Buffer[] = [];
     await streamResponseBodyChunks(response, (chunk) => { source.push(chunk); }, 256 * 1024, signal);

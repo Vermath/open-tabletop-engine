@@ -10,6 +10,7 @@ import https from "node:https";
 import type { Socket } from "node:net";
 import { extname, join, normalize, relative, sep } from "node:path";
 import type { Duplex } from "node:stream";
+import { acceptedEncodings, isCompressibleAsset, precompressionMinBytes } from "./static-encoding.js";
 
 export interface WebStaticRuntimeOptions {
   host?: string;
@@ -256,23 +257,37 @@ async function handleStaticRequest(
     return;
   }
   const url = new URL(request.url ?? "/", "http://localhost");
-  const filePath = await resolveStaticPath(options.root, url.pathname);
-  if (!filePath) {
+  const file = await resolveStaticPath(options.root, url.pathname);
+  if (!file) {
     response.writeHead(404, { ...securityHeaders, "cache-control": "no-store" });
     response.end();
     return;
   }
-  response.writeHead(200, {
-    ...securityHeaders,
-    "content-type":
-      contentTypes.get(extname(filePath)) ?? "application/octet-stream",
-    "cache-control": staticCacheControl(options.root, filePath),
-  });
-  if (request.method === "HEAD") {
-    response.end();
+  const compressible = file.size >= precompressionMinBytes && isCompressibleAsset(relative(options.root, file.path).split(sep).join("/"));
+  const variants = acceptedEncodings(request.headers["accept-encoding"]);
+  for (const encoding of variants) {
+    if (encoding !== "identity" && !compressible) continue;
+    const selected = encoding === "identity" ? file : await staticFile(file.path + (encoding === "br" ? ".br" : ".gz"));
+    if (!selected) continue;
+    response.writeHead(200, {
+      ...securityHeaders,
+      "content-type": contentTypes.get(extname(file.path)) ?? "application/octet-stream",
+      "cache-control": staticCacheControl(options.root, file.path),
+      "content-length": selected.size,
+      ...(compressible ? { vary: "Accept-Encoding" } : {}),
+      ...(encoding !== "identity" ? { "content-encoding": encoding } : {}),
+    });
+    if (request.method === "HEAD") {
+      response.end();
+    } else {
+      const stream = createReadStream(selected.path);
+      response.once("close", () => stream.destroy());
+      stream.once("error", (error) => response.destroy(error)).pipe(response);
+    }
     return;
   }
-  createReadStream(filePath).pipe(response);
+  response.writeHead(406, { ...securityHeaders, vary: "Accept-Encoding", "cache-control": "no-store" });
+  response.end();
 }
 
 export function staticCacheControl(root: string, filePath: string): string {
@@ -286,33 +301,40 @@ export function staticCacheControl(root: string, filePath: string): string {
   return isFingerprinted ? "public, max-age=31536000, immutable" : "no-cache";
 }
 
+async function staticFile(path: string) {
+  try {
+    const candidate = await stat(path);
+    if (candidate.isFile()) return { path, size: candidate.size };
+  } catch {
+    // Missing compressed variants fall back to the next acceptable encoding.
+  }
+  return undefined;
+}
+
 async function resolveStaticPath(
   root: string,
   pathname: string,
-): Promise<string | undefined> {
+) {
   let decoded = "/";
   try {
     decoded = decodeURIComponent(pathname);
   } catch {
-    return pathname.startsWith("/assets/") ? undefined : join(root, "index.html");
+    return pathname.startsWith("/assets/") ? undefined : staticFile(join(root, "index.html"));
   }
   const normalized = normalize(decoded)
     .replace(/^[/\\]+/, "")
     .replace(/^(\.\.[/\\])+/, "");
+  if (/\.(?:m?js|css)\.(?:br|gz)$/i.test(normalized)) return;
   const requested = join(root, normalized);
   if (requested.startsWith(root)) {
-    try {
-      const candidate = await stat(requested);
-      if (candidate.isFile()) return requested;
-    } catch {
-      // Only application routes can fall back to the index.
-    }
+    const file = await staticFile(requested);
+    if (file) return file;
   }
   if (
     normalized.startsWith("assets" + sep) ||
     /^(?:index\.html|offline\.html|table-worker\.js|tabletop\.webmanifest|favicon\.svg|tabletop-(?:192|512)\.png)$/.test(normalized)
   ) return;
-  return join(root, "index.html");
+  return staticFile(join(root, "index.html"));
 }
 
 function proxyApiRequest(
