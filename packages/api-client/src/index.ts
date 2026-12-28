@@ -2695,7 +2695,7 @@ export class OpenTabletopClient {
     return this.get(routes.authSessions);
   }
 
-  async deleteSession(sessionId: string): Promise<UserSession> {
+  async deleteSession(sessionId: string): Promise<{ ok: true }> {
     return this.delete(routes.authSession(sessionId));
   }
 
@@ -3118,8 +3118,8 @@ export class OpenTabletopClient {
     idempotencyKey: string,
   ): Promise<{ webhook: CampaignWebhookInfo; deleted: true }> {
     return this.delete(
-      routes.campaignWebhook(campaignId, webhookId),
-      { expectedUpdatedAt },
+      routes.campaignWebhook(campaignId, webhookId) + "?expectedUpdatedAt=" + encodeURIComponent(expectedUpdatedAt),
+      undefined,
       { "Idempotency-Key": idempotencyKey },
     );
   }
@@ -4574,8 +4574,8 @@ export class OpenTabletopClient {
     idempotencyKey: string,
   ): Promise<Combat> {
     return this.delete(
-      routes.combatEnvironmentMechanic(combatId, mechanicId),
-      { expectedUpdatedAt },
+      routes.combatEnvironmentMechanic(combatId, mechanicId) + "?expectedUpdatedAt=" + encodeURIComponent(expectedUpdatedAt),
+      undefined,
       { "Idempotency-Key": idempotencyKey },
     );
   }
@@ -5519,7 +5519,7 @@ export class OpenTabletopClient {
   }
 
   async deleteBookReading(campaignId: string, readingId: string, idempotencyKey: string): Promise<{ deleted: true }> {
-    return this.delete(routes.dndBookReading(campaignId, readingId), { "Idempotency-Key": idempotencyKey });
+    return this.delete(routes.dndBookReading(campaignId, readingId), undefined, { "Idempotency-Key": idempotencyKey });
   }
 
   /** Save the reviewed entries as a book and turn it on in this campaign. */
@@ -5539,11 +5539,11 @@ export class OpenTabletopClient {
 
   /** Stop a running copy. The saved one stays as it is. */
   async stopBeyondCopy(campaignId: string, idempotencyKey: string): Promise<BeyondCopyInfo> {
-    return this.delete(routes.dndBeyondCopyRun(campaignId), { "Idempotency-Key": idempotencyKey });
+    return this.delete(routes.dndBeyondCopyRun(campaignId), undefined, { "Idempotency-Key": idempotencyKey });
   }
 
   async deleteBeyondCopy(campaignId: string, idempotencyKey: string): Promise<BeyondCopyInfo> {
-    return this.delete(routes.dndBeyondCopy(campaignId), { "Idempotency-Key": idempotencyKey });
+    return this.delete(routes.dndBeyondCopy(campaignId), undefined, { "Idempotency-Key": idempotencyKey });
   }
 
   async beyondCopyFile(campaignId: string): Promise<BeyondCopyFile> {
