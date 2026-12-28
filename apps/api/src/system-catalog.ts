@@ -28,7 +28,7 @@ const catalogs = {
     characterTemplates: sdk.dnd5eSrdCharacterTemplates,
     characterImport: sdk.dnd5eSrdCharacterImport,
     compendium: sdk.dnd5eSrdCompendium,
-    compendiumEntry: sdk.dnd5eSrdCompendiumEntry,
+    compendiumEntry: sdk.dnd5eSrdCatalogEntry,
     encounterThreats: sdk.dnd5eSrdEncounterThreats,
     encounterPlan: sdk.dnd5eSrdEncounterPlan,
     sheet: sdk.dnd5eSrdSheet,

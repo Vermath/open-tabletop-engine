@@ -4089,10 +4089,16 @@ export function genericFantasyCompendiumEntry(entryId: string): GenericFantasyCo
   return genericFantasyCompendium().find((entry) => entry.id === entryId);
 }
 
+// Only these shared records have corresponding SRD content and D&D rules.
+const sharedSrdEntries = new Set([
+  "longsword", "healing-word", "fire-bolt", "cure-wounds", "shield", "blessed", "poisoned", "restrained",
+]);
+const legacyFantasyEntries = new Set(["field-prayer", "guardian-rally"]);
+
 export function dnd5eSrdCompendium(): GenericFantasyCompendiumEntry[] {
   const conditions = structuredClone(DND_5E_SRD_CONDITION_ENTRIES);
   return withCompendiumProvenance<GenericFantasyCompendiumEntry>([
-    ...genericFantasyCompendium().map((entry) => {
+    ...genericFantasyCompendium().filter(entry => sharedSrdEntries.has(entry.id)).map((entry) => {
       const dndConditionOverride = conditions.find((condition) => condition.id === entry.id);
       const dndDataOverrides =
         entry.id === "healing-word"
@@ -4536,9 +4542,23 @@ function srdIndex() {
   return builtInSrdIndex ??= buildDnd5eSrdIndex(dnd5eSrdCompendium());
 }
 
-export function dnd5eSrdCompendiumEntry(entryId: string): GenericFantasyCompendiumEntry | undefined {
+/** Only offer current D&D entries when attaching new content to an actor. */
+export function dnd5eSrdCatalogEntry(entryId: string): GenericFantasyCompendiumEntry | undefined {
   const entry = srdIndex().byId.get(entryId);
   return entry && structuredClone(entry);
+}
+
+/** Older sheets can still resolve the two bundled Generic Fantasy actions. */
+export function dnd5eSrdCompendiumEntry(entryId: string): GenericFantasyCompendiumEntry | undefined {
+  return legacyFantasyEntries.has(entryId) ? genericFantasyCompendiumEntry(entryId) : dnd5eSrdCatalogEntry(entryId);
+}
+
+function legacyFantasySheetItem(item: Item): Item {
+  const id = item.data.compendiumId;
+  if (typeof id !== "string" || !legacyFantasyEntries.has(id)) return item;
+  const kind = recordValue(item.data.compendiumProvenance).sourceKind;
+  if (kind !== "srd" && (kind || item.data.source !== DND_5E_SRD_VERSION)) return item;
+  return { ...item, data: { ...item.data, source: "Generic Fantasy", compendiumProvenance: structuredClone(GENERIC_FANTASY_COMPENDIUM_PROVENANCE) } };
 }
 
 /** Levelled SRD spell choices, sorted for class advancement and safe to edit. */
@@ -7147,7 +7167,7 @@ export function genericFantasySheet(actor: Actor, items: Item[] = []): GenericFa
 }
 
 export function dnd5eSrdSheet(actor: Actor, items: Item[] = []): GenericFantasySheet {
-  items = items.map((item) => dnd5eSrdCurrentSpellGrant(actor, item));
+  items = items.map((item) => dnd5eSrdCurrentSpellGrant(actor, legacyFantasySheetItem(item)));
   const classes = dnd5eSrdPreparationClasses(actor);
   const bonus = classes.length ? dnd5eSrdEquippedItemNumericBonus(actor, items, "spellAttackBonus").total : 0;
   const spellClasses = classes.map((entry) => {

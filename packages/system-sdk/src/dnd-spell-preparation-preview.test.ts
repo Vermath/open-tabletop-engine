@@ -1,7 +1,10 @@
 import type { Actor, Item } from "@open-tabletop/api-contracts";
 import { describe, expect, it } from "vitest";
 import { previewDnd5eSrdSpellPreparation } from "./dnd-spell-preparation.js";
-import { dnd5eSrdSheet, useDnd5eSrdAction } from "./index.js";
+import {
+  dnd5eSrdAdvancementSpells, dnd5eSrdApplyCharacterOrigins, dnd5eSrdCharacterTemplate, dnd5eSrdCompendiumEntry,
+  dnd5eSrdSheet, genericFantasyCompendiumEntry, useDnd5eSrdAction,
+} from "./index.js";
 
 const timestamp = "2026-07-13T00:00:00.000Z";
 
@@ -57,6 +60,37 @@ function classSpell(
 }
 
 describe("rules-aware D&D spell-preparation preview", () => {
+  it("resolves legacy Generic Fantasy actions on old sheets without changing custom provenance", () => {
+    const actor = wizard();
+    const legacy = ["field-prayer", "guardian-rally"].map(id => {
+      const entry = genericFantasyCompendiumEntry(id)!;
+      expect(dnd5eSrdCompendiumEntry(id)).toEqual(entry);
+      return { ...classSpell("itm_" + id, entry.name), type: entry.type, data: {
+        ...entry.data, compendiumId: id, source: "SRD 5.2.1", compendiumProvenance: { sourceKind: "srd" },
+      } };
+    });
+    const custom = { ...legacy[0]!, id: "custom", data: { ...legacy[0]!.data, compendiumProvenance: { sourceKind: "user" } } };
+    const sheet = dnd5eSrdSheet(actor, [...legacy, custom]);
+    for (const item of [...sheet.inventory, ...sheet.spells]) {
+      if (item.id === custom.id) expect(item.data).toEqual(custom.data);
+      else expect(item.data).toMatchObject({ source: "Generic Fantasy", compendiumProvenance: { sourceKind: "bundled", sourceName: "Generic Fantasy" } });
+    }
+    expect(legacy.every(item => item.data.source === "SRD 5.2.1")).toBe(true);
+  });
+
+  it("keeps ordinary class choices separate from the Chthonic Ray of Enfeeblement grant", () => {
+    const offers = (name: string) => dnd5eSrdAdvancementSpells(name, 2).some(spell => spell.id === "ray-of-enfeeblement");
+    expect(offers("Sorcerer")).toBe(false);
+    expect(offers("Warlock")).toBe(true);
+    expect(offers("Wizard")).toBe(true);
+    const template = dnd5eSrdApplyCharacterOrigins(dnd5eSrdCharacterTemplate("sorcerer")!, {
+      speciesId: "tiefling", tieflingLegacy: "chthonic", speciesSpellcastingAbility: "charisma",
+    });
+    expect(template.items.find(item => item.entryId === "ray-of-enfeeblement")?.data).toMatchObject({
+      minimumCharacterLevel: 5, speciesSpellResource: "tieflingLegacyLevel5", speciesSpell: true,
+    });
+  });
+
   it("shows the planner's actual class limits, timing and base checks on private sheets", () => {
     const actor = wizard({
       class: "Wizard", level: 6,

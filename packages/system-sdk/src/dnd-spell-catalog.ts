@@ -1869,8 +1869,8 @@ export function dnd5eSrdSpellEntries(): Array<Omit<GenericFantasyCompendiumEntry
       id: "dancing-lights",
       type: "spell",
       name: "Dancing Lights",
-      summary: "Evocation cantrip that creates up to four magical lights while concentration lasts.",
-      data: { level: 0, school: "evocation", action: "action", range: "120 ft", classes: ["bard", "sorcerer", "wizard"], concentration: true, duration: "up to 1 minute", effects: ["create up to four torch-sized lights", "combine into one glowing Medium or smaller form", "move the lights up to 60 feet as a Bonus Action"], source: DND_5E_SRD_VERSION }
+      summary: "Illusion cantrip that creates up to four magical lights while concentration lasts.",
+      data: { level: 0, school: "illusion", action: "action", range: "120 ft", classes: ["bard", "sorcerer", "wizard"], concentration: true, duration: "up to 1 minute", effects: ["create up to four torch-sized lights", "combine into one glowing Medium or smaller form", "move the lights up to 60 feet as a Bonus Action"], source: DND_5E_SRD_VERSION }
     },
     {
       id: "detect-magic",
@@ -2058,8 +2058,8 @@ export function dnd5eSrdSpellEntries(): Array<Omit<GenericFantasyCompendiumEntry
       id: "ray-of-enfeeblement",
       type: "spell",
       name: "Ray of Enfeeblement",
-      summary: "Level 2 necromancy spell that weakens a creature after a Constitution save.",
-      data: { level: 2, school: "necromancy", action: "action", range: "60 ft", classes: ["sorcerer", "warlock", "wizard"], concentration: true, duration: "up to 1 minute", save: { ability: "constitution" }, effects: ["disadvantage on Strength-based D20 Tests on a failed save", "subtracts 1d8 from damage rolls on a failed save", "disadvantage on next attack roll until start of your next turn on a successful save"], endsWhen: ["successful Constitution save at end of turn"], source: DND_5E_SRD_VERSION }
+      summary: "Level 2 Warlock and Wizard necromancy spell that weakens a creature after a Constitution save.",
+      data: { level: 2, school: "necromancy", action: "action", range: "60 ft", classes: ["warlock", "wizard"], concentration: true, duration: "up to 1 minute", save: { ability: "constitution" }, effects: ["disadvantage on Strength-based D20 Tests on a failed save", "subtracts 1d8 from damage rolls on a failed save", "disadvantage on next attack roll until start of your next turn on a successful save"], endsWhen: ["successful Constitution save at end of turn"], source: DND_5E_SRD_VERSION }
     },
     {
       id: "scorching-ray",

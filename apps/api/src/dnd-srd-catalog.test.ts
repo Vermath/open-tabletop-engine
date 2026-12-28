@@ -9,6 +9,25 @@ beforeEach(async () => { app = await buildApp(); });
 afterEach(async () => { await app?.close(); });
 
 describe("D&D SRD catalogs", () => {
+  it("separates bundled example actions from SRD spells in both system searches", async () => {
+    const search = async (system: string, name: string) => {
+      const response = await app.inject({
+        method: "GET", headers: authHeaders,
+        url: "/api/v1/campaigns/camp_demo/systems/" + system + "/compendium?q=" + encodeURIComponent(name),
+      });
+      expect(response.statusCode).toBe(200);
+      return response.json().entries.filter((entry: { name: string }) => entry.name === name);
+    };
+    for (const name of ["Field Prayer", "Guardian Rally"]) {
+      expect(await search("generic-fantasy", name)).toMatchObject([{ provenance: { sourceKind: "bundled", sourceName: "Generic Fantasy" } }]);
+      expect(await search("dnd-5e-srd", name)).toEqual([]);
+    }
+    expect(await search("dnd-5e-srd", "Dancing Lights")).toMatchObject([{
+      data: { school: "illusion" }, summary: expect.stringMatching(/Illusion/), provenance: { sourceKind: "srd" },
+    }]);
+    expect(await search("dnd-5e-srd", "Ray of Enfeeblement")).toMatchObject([{ data: { classes: ["warlock", "wizard"] } }]);
+  });
+
   it("exposes compendium entries with SRD rule metadata", async () => {
     expect(compendiumEntries).toHaveLength(506);
     expect(compendiumRules).toHaveLength(30);
