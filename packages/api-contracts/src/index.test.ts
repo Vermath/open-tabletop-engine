@@ -1084,6 +1084,7 @@ describe("api contracts", () => {
     expect(openApiSpec.paths["/api/v1/mcp"]?.post?.security).toEqual([
       {},
       { BearerAuth: [] },
+      { SessionCookie: [] },
     ]);
     expect(
       openApiSpec.paths["/api/v1/auth/session"]?.get?.security,

@@ -55,6 +55,11 @@ function isMutatingMethod(method: HttpMethod): boolean {
 
 const publicOperations = new Set([
   `GET ${routes.health}`,
+  `GET ${routes.mcp}`,
+  `GET ${routes.mcpResourceMetadata}`,
+  `GET ${routes.mcpAuthorizationMetadata}`,
+  `POST ${routes.mcpRegister}`,
+  `POST ${routes.mcpToken}`,
   `GET ${routes.openApi}`,
   "GET /api/v1/agent/board-captures/{captureHandle}",
   `GET ${routes.bootstrap}`,
@@ -78,7 +83,7 @@ function operationSecurity(
   if (method === "POST" && path === routes.acceptInvite)
     return [{}, { BearerAuth: [] }, { SessionCookie: [] }];
   if (method === "POST" && path === routes.mcp)
-    return [{}, { BearerAuth: [] }];
+    return [{}, { BearerAuth: [] }, { SessionCookie: [] }];
   return undefined;
 }
 

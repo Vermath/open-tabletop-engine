@@ -36,6 +36,7 @@ export const deferredPanelImporters = {
   worlds: () => import("./world-atlas-panel.js"),
   handouts: () => import("./handout-library-panel.js"),
   sessions: () => import("./session-desk-panel.js"),
+  mcp: () => import("./mcp-panel.js"),
   deviceStorage: () => import("./device-storage-panel.js"),
   transfers: () => import("./character-transfer-panel.js"),
   archives: () => import("./archive-wizards.js"),
@@ -131,6 +132,7 @@ export const LazySceneDelegationPanel = lazy(async () => ({ default: (await defe
 export const LazySetupWizard = lazy(deferredPanelImporters.setupWizard);
 export const LazyCombatDock = lazy(deferredPanelImporters.combatDock);
 export const LazyCombatSetupDialog = lazy(async () => ({ default: (await deferredPanelImporters.combatSetup()).CombatSetupDialog }));
+export const LazyMcpPanel = lazy(async () => ({ default: (await deferredPanelImporters.mcp()).McpPanel }));
 export const LazyDeviceStoragePanel = lazy(async () => ({ default: (await deferredPanelImporters.deviceStorage()).DeviceStoragePanel }));
 export const LazyEncounterBuilderDialog = lazy(async () => ({ default: (await deferredPanelImporters.encounters()).EncounterBuilderDialog }));
 export const LazyChatRail = lazy(async () => ({ default: (await deferredPanelImporters.chat()).MemoizedChatRail }));

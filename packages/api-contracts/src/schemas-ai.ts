@@ -280,6 +280,45 @@ export const aiSchemas = {
       expectedUpdatedAt: dateTimeSchema,
     },
   },
+  McpConsentRequest: {
+    type: "object", additionalProperties: false, required: ["parameters", "decision"],
+    properties: {
+      parameters: { type: "object", additionalProperties: { type: "string" } },
+      decision: { type: "string", enum: ["preview", "approve", "deny"] },
+      expectedSessionId: stringSchema, expectedOrganizationId: stringSchema,
+      lifetimeHours: { type: "integer", minimum: 1, maximum: 720 },
+      administration: { type: "string", enum: ["workspace", "server"] },
+    },
+  },
+  McpConsentPreview: {
+    type: "object", additionalProperties: false,
+    required: ["sessionId", "userName", "organizationId", "clientName", "redirectUri", "sessionExpiresAt"],
+    properties: {
+      sessionId: stringSchema, userName: stringSchema, organizationId: stringSchema, organizationName: stringSchema,
+      clientName: stringSchema, redirectUri: stringSchema, sessionExpiresAt: dateTimeSchema,
+      administration: { type: "string", enum: ["workspace", "server"] },
+    },
+  },
+  McpGrant: {
+    type: "object", additionalProperties: false, required: ["id", "name", "createdAt", "expiresAt"],
+    properties: {
+      id: stringSchema, name: stringSchema, organizationId: stringSchema, createdAt: dateTimeSchema, expiresAt: dateTimeSchema,
+      administration: { type: "string", enum: ["workspace", "server"] },
+    },
+  },
+  McpGrantRequest: {
+    type: "object", additionalProperties: false, required: ["name", "lifetimeHours", "expectedSessionId"],
+    properties: {
+      name: { type: "string", minLength: 1, maxLength: 80 },
+      lifetimeHours: { type: "integer", minimum: 1, maximum: 720 },
+      administration: { type: "string", enum: ["workspace", "server"] },
+      expectedSessionId: stringSchema, expectedOrganizationId: stringSchema,
+    },
+  },
+  McpGrantCreated: {
+    type: "object", additionalProperties: false, required: ["grant", "token"],
+    properties: { grant: schemaRef("McpGrant"), token: stringSchema },
+  },
   McpJsonRpcRequest: {
     type: "object",
     additionalProperties: true,

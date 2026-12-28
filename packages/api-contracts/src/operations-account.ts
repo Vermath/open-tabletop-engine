@@ -1,5 +1,5 @@
 import {
-  arrayOf, dateTimeSchema, idempotencyKeyParameter, jsonRequestBody, jsonResponse, type OpenApiOperation, requiredInviteKeyParameter, schemaRef,
+  arrayOf, dateTimeSchema, idempotencyKeyParameter, jsonRequestBody, jsonResponse, type OpenApiOperation, looseObjectSchema, requiredInviteKeyParameter, schemaRef,
   sessionCookieResponseHeaders, stringSchema,
 } from "./openapi-helpers.js";
 
@@ -17,6 +17,48 @@ export const accountOperations: Record<string, Partial<OpenApiOperation>> = {
       "200": jsonResponse("API health status", schemaRef("HealthStatus")),
       "503": jsonResponse("API readiness configuration is incomplete", schemaRef("HealthStatus")),
     },
+  },
+  "GET /.well-known/oauth-protected-resource/api/v1/mcp": {
+    responses: { "200": jsonResponse("RFC 9728 MCP resource metadata", looseObjectSchema) },
+  },
+  "GET /.well-known/oauth-authorization-server": {
+    responses: { "200": jsonResponse("RFC 8414 OAuth authorization server metadata", looseObjectSchema) },
+  },
+  "POST /api/v1/auth/mcp/register": {
+    requestBody: jsonRequestBody(looseObjectSchema),
+    responses: { "201": jsonResponse("Public client for a registered callback URI", looseObjectSchema) },
+  },
+  "POST /api/v1/auth/mcp/authorize": {
+    requestBody: jsonRequestBody(schemaRef("McpConsentRequest")),
+    responses: { "200": jsonResponse("Review the consent or follow the approved redirect", {
+      oneOf: [schemaRef("McpConsentPreview"), { type: "object", required: ["redirect"], properties: { redirect: stringSchema } }],
+    }) },
+  },
+  "POST /api/v1/auth/mcp/token": {
+    requestBody: { required: true, content: { "application/x-www-form-urlencoded": { schema: {
+      type: "object", required: ["grant_type", "client_id", "code", "redirect_uri", "code_verifier", "resource"],
+      properties: {
+        grant_type: { type: "string", enum: ["authorization_code"] }, client_id: stringSchema,
+        code: stringSchema, redirect_uri: stringSchema, code_verifier: stringSchema, resource: stringSchema,
+      },
+    } } } },
+    responses: { "200": jsonResponse("Session-bound OAuth bearer", {
+      type: "object", required: ["access_token", "token_type", "expires_in", "scope"],
+      properties: { access_token: stringSchema, token_type: stringSchema, expires_in: { type: "integer" }, scope: stringSchema },
+    }) },
+  },
+  "GET /api/v1/auth/mcp-grants": {
+    responses: { "200": jsonResponse("Active MCP grants owned by this user", arrayOf(schemaRef("McpGrant"))) },
+  },
+  "POST /api/v1/auth/mcp-grants": {
+    requestBody: jsonRequestBody(schemaRef("McpGrantRequest")),
+    responses: { "201": jsonResponse("MCP grant with one-time bearer token", schemaRef("McpGrantCreated")) },
+  },
+  "DELETE /api/v1/auth/mcp-grants/{grantId}": {
+    responses: { "200": jsonResponse("Revoked MCP grant", schemaRef("McpGrant")) },
+  },
+  "GET /api/v1/mcp": {
+    responses: { "405": { description: "Stateless transport. Send JSON-RPC messages via POST." } },
   },
   "POST /api/v1/mcp": {
     requestBody: jsonRequestBody(schemaRef("McpJsonRpcRequest")),

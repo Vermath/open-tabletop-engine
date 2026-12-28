@@ -282,10 +282,20 @@ function sessionFromCredential(store: StateStore, credential: SessionCredential)
   return session;
 }
 
+// Only the MCP transport enters this scope. Internal API calls inherit it,
+// while the same bearer on a public REST route can never resolve a session.
+export const mcpBearerScope = new AsyncLocalStorage<string>();
+
 export function findSessionFromCredential(store: StateStore, credential: SessionCredential): UserSession | undefined {
   if (credential.status !== "valid") return undefined;
   const tokenHash = hashSessionToken(credential.token);
   const now = Date.now();
+  if (credential.token.startsWith("otm_")) {
+    if (credential.source !== "authorization" || mcpBearerScope.getStore() !== tokenHash) return undefined;
+    return store.state.sessions.find(session => Date.parse(session.expiresAt) > now &&
+      session.mcpGrants?.some(grant => grant.tokenHash === tokenHash && Date.parse(grant.expiresAt) > now &&
+        grant.organizationId === activeOrganizationIdForUser(store, session.userId, session.activeOrganizationId)));
+  }
   return store.state.sessions.find((item) => Date.parse(item.expiresAt) > now && item.tokenHash === tokenHash);
 }
 

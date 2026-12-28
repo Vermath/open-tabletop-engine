@@ -47,7 +47,7 @@ export function registerOpenApiRuntimeValidation(app: FastifyInstance): void {
   installLocationAwareValidatorCompiler(app, published);
   app.addHook("onRoute", (routeOptions) => {
     const openApiPath = fastifyPathToOpenApiPath(routeOptions.url);
-    if (isRuntimeValidationException(openApiPath)) return;
+    if (isRuntimeValidationException(openApiPath, routeOptions.method)) return;
     const operation = operationForRoute(openApiPath, routeOptions.method);
     if (!operation) return;
     const runtimeSchema = runtimeSchemaForOperation(operation);
@@ -60,7 +60,7 @@ export function registerOpenApiRuntimeValidation(app: FastifyInstance): void {
   app.addHook("onSend", async (request, reply, payload) => {
     if (Reflect.get(request, responseValidationFailureSymbol)) return payload;
     const openApiPath = fastifyPathToOpenApiPath(request.routeOptions.url ?? request.url.split("?")[0] ?? request.url);
-    if (isRuntimeValidationException(openApiPath)) return payload;
+    if (isRuntimeValidationException(openApiPath, request.method)) return payload;
     const operation = operationForRoute(openApiPath, request.method);
     const responseSchema = jsonResponseSchema(operation, reply.statusCode, reply.getHeader("content-type"));
     if (!responseSchema || reply.statusCode === 204 || reply.statusCode === 304 || payload === null) return payload;
@@ -118,7 +118,7 @@ function installLocationAwareValidatorCompiler(app: FastifyInstance, published: 
   }
   app.setValidatorCompiler((route) => {
     const path = fastifyPathToOpenApiPath(route.url);
-    if (isRuntimeValidationException(path)) return defaultCompiler(route);
+    if (isRuntimeValidationException(path, route.method)) return defaultCompiler(route);
     const validate = compile(route);
     if (route.httpPart !== "body") return validate;
     const operation = operationForRoute(path, route.method);
@@ -154,10 +154,10 @@ export function openApiRuntimeValidationCoverage(): {
   let operationsWithExecutableJsonResponseContract = 0;
   let documentedJsonResponseContracts = 0;
   for (const [path, pathItem] of Object.entries(operations)) {
-    for (const operation of Object.values(pathItem)) {
+    for (const [method, operation] of Object.entries(pathItem)) {
       if (!operation) continue;
       totalOperations += 1;
-      if (isRuntimeValidationException(path)) {
+      if (isRuntimeValidationException(path, method)) {
         deliberateExceptionOperations += 1;
         continue;
       }
@@ -295,11 +295,11 @@ function fastifyPathToOpenApiPath(path: string): string {
   return path.replace(/:([A-Za-z0-9_]+)/g, "{$1}");
 }
 
-function isRuntimeValidationException(path: string): boolean {
+function isRuntimeValidationException(path: string, method: string | string[]): boolean {
   // MCP is an evolving JSON-RPC transport whose method-specific params/result
   // unions are validated by the MCP dispatcher. Stable AI and agent REST
   // resources use the same executable OpenAPI boundary as every other v1 API.
-  return path === "/api/v1/mcp";
+  return path === "/api/v1/mcp" && [method].flat().some(value => value.toUpperCase() === "POST");
 }
 
 function isRecord(value: unknown): value is JsonSchema {

@@ -45,13 +45,6 @@ export interface AgentThreadBody {
   messages?: Array<{ role?: string; content?: string }>;
 }
 
-export interface McpJsonRpcRequest {
-  jsonrpc?: string;
-  id?: string | number | null;
-  method?: string;
-  params?: unknown;
-}
-
 export interface CampaignCreateBody extends Partial<Campaign> {
   permissionTemplate?: unknown;
   starterContent?: unknown;
@@ -170,17 +163,6 @@ export function mcpResult(id: string | number | null, result: unknown): Record<s
 
 export function mcpError(id: string | number | null, code: number, message: string): Record<string, unknown> {
   return { jsonrpc: "2.0", id, error: { code, message } };
-}
-
-export function campaignIdFromMcpParams(params: unknown): string | undefined {
-  if (!isRecord(params)) return undefined;
-  return typeof params.campaignId === "string" ? params.campaignId : undefined;
-}
-
-export function mcpToolCallFromParams(params: unknown): { campaignId?: string; name?: string; arguments?: unknown } {
-  if (!isRecord(params)) return {};
-  const args = isRecord(params.arguments) ? params.arguments : {};
-  return { campaignId: typeof params.campaignId === "string" ? params.campaignId : typeof args.campaignId === "string" ? args.campaignId : undefined, name: typeof params.name === "string" ? params.name : undefined, arguments: params.arguments };
 }
 
 export function toolInputWithAgentDefaults(toolName: string, input: unknown, body: AgentThreadBody | undefined): unknown {

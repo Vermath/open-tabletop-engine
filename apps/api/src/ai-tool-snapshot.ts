@@ -31,7 +31,7 @@ export function aiToolStateSnapshot(state: EngineState, campaignId: string, user
       user.id === userId
         ? { ...user, mfa: mfa && { totpEnabledAt: mfa.totpEnabledAt, recoveryCodeHashes: mfa.recoveryCodeHashes?.map(() => "") } }
         : { id: user.id, displayName: user.displayName, createdAt: user.createdAt, updatedAt: user.updatedAt }),
-    sessions: state.sessions.filter((session) => session.userId === userId).map((session) => ({ ...session, tokenHash: "" })),
+    sessions: state.sessions.filter((session) => session.userId === userId).map(({ mcpGrants, mcpAuthorizations, ...session }) => ({ ...session, tokenHash: "" })),
     identities: state.identities.filter((identity) => identity.userId === userId),
     invites: state.invites.filter(inCampaign).map((invite) => ({ ...invite, tokenHash: "" })),
     worlds: state.worlds.filter(inCampaign),

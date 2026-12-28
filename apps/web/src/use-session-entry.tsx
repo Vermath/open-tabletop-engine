@@ -98,6 +98,7 @@ export function useSessionEntry() {
   const [isAcceptingInvite, setIsAcceptingInvite] = useState(false);
   const [ssoEnabled, setSsoEnabled] = useState(false);
   const [authRequired, setAuthRequired] = useState(false);
+  const connectingAgent = new URLSearchParams(window.location.search).get("mcp-authorize") === "1";
   const [authMode, setAuthMode] = useState<"login" | "register">("login");
   const accountAttempt = useRef<number>(undefined);
   const [accountBusy, setAccountBusy] = useState(false);
@@ -214,7 +215,9 @@ export function useSessionEntry() {
         if (ssoUserId) syncSessionTransportState();
         // A different tab may have signed in during local play. A deliberate
         // handoff still needs a host choice before leaving this setup screen.
-        if (!ssoUserId && (hostSetup || !getSessionToken())) {
+        // If consent found an expired cookie, stay on sign-in even when
+        // the browser still has its local session hint.
+        if (!ssoUserId && (hostSetup || !getSessionToken() || (connectingAgent && authRequired))) {
           setAuthRequired(true);
           setStatus(t("Sign in required"));
           setAuthStatus(bootstrap.publicRegistration ? "" : t("Sign in or use an invite link to join the beta"));
@@ -289,7 +292,8 @@ export function useSessionEntry() {
     const queue = sessionCredentialCommitQueueRef.current;
     const ticket = queue.begin();
     try {
-      const login = await startOidcLogin();
+      const location = window.location;
+      const login = await startOidcLogin(connectingAgent ? location.origin + location.pathname + location.search : undefined);
       if (!queue.isCurrent(ticket)) return;
       rememberSsoSetup(hostSetup);
       window.location.href = login.authorizationUrl;
@@ -859,7 +863,7 @@ export function useSessionEntry() {
   }
 
   return {
-    authRequired, setAuthRequired, setAuthMode, setAuthStatus, setBootstrapRequired, publicRegistration,
+    authRequired, connectingAgent, setAuthRequired, setAuthMode, setAuthStatus, setBootstrapRequired, publicRegistration,
     credentials, launch, status, setStatus, screen: renderSessionEntry(),
     localRun, restartVault: () => startLocalDemo("vault"), leaveLocalDemo, canHost,
     ssoEnabled, startSso, cancelInviteAcceptance, renderJoinDrawer

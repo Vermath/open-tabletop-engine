@@ -93,6 +93,8 @@ async function loginDemoUser(app: Awaited<ReturnType<typeof buildApp>>, store: M
   return response;
 }
 
+// This matrix covers the shared AI thread tools published over MCP.
+// Direct delegated operations have a separate opt-in catalog in mcp-actions.ts.
 function uncoveredMcpRouteSurfaces(toolNames: Set<string>): string[] {
   const gaps: string[] = [];
   for (const [path, pathItem] of Object.entries(openApiSpec.paths)) {
@@ -114,6 +116,7 @@ function uncoveredMcpRouteSurfaces(toolNames: Set<string>): string[] {
 function classifyMcpRouteSurface(method: string, path: string): { tools?: string[]; excluded?: string } | undefined {
   if (path.startsWith("/api/v1/admin/") || path.startsWith("/api/v1/scim/")) return { excluded: "server_admin_or_scim" };
   if (path === "/api/v1/health" || path === "/api/v1/openapi.json") return { excluded: "public_diagnostics" };
+  if (path.startsWith("/.well-known/oauth-")) return { excluded: "mcp_authorization" };
   if (path === "/api/v1/mcp") return { excluded: "mcp_transport" };
   if (path === "/api/v1/campaigns/{campaignId}/presentations") return { excluded: "human_live_seat_presentation" };
   if (path.startsWith("/api/v1/agent/board-captures/")) return { tools: ["capture_board_view"] };
@@ -12152,6 +12155,10 @@ describe("api", () => {
       { method: "POST", url: "/api/v1/auth/mfa/totp/enroll", payload: { currentPassword: "password-123" } },
       { method: "POST", url: "/api/v1/auth/mfa/totp/confirm", payload: { code: "123456" } },
       { method: "DELETE", url: "/api/v1/auth/mfa/totp", payload: { currentPassword: "password-123" } },
+      { method: "POST", url: "/api/v1/auth/mcp/authorize", payload: { decision: "preview", parameters: {} } },
+      { method: "GET", url: "/api/v1/auth/mcp-grants" },
+      { method: "POST", url: "/api/v1/auth/mcp-grants", payload: { name: "Test", lifetimeHours: 1, expectedSessionId: "session" } },
+      { method: "DELETE", url: "/api/v1/auth/mcp-grants/grant" },
       { method: "GET", url: "/api/v1/auth/sessions" },
       { method: "DELETE", url: "/api/v1/auth/sessions/sess_auth_matrix" },
       { method: "GET", url: "/api/v1/organizations" },
@@ -12696,6 +12703,11 @@ describe("api", () => {
       ["GET /api/v1/auth/oidc/callback", "provider callback"],
       ["GET /api/v1/invites/preview", "public invite preview"],
       ["POST /api/v1/invites/accept", "public invite acceptance"],
+      ["GET /.well-known/oauth-protected-resource/api/v1/mcp", "public resource metadata"],
+      ["GET /.well-known/oauth-authorization-server", "public authorization metadata"],
+      ["POST /api/v1/auth/mcp/register", "configured public OAuth client registration"],
+      ["POST /api/v1/auth/mcp/token", "PKCE code exchange"],
+      ["GET /api/v1/mcp", "stateless transport rejects SSE with 405"],
       ["POST /api/v1/mcp", "MCP initialize is public and tool methods have method-specific auth checks"],
       ["GET /api/v1/agent/board-captures/{captureHandle}", "short-lived signed board capture delivery"],
       ["POST /api/v1/agent/board-captures/{captureHandle}", "unguessable live-client board capture submission"],
@@ -12741,6 +12753,9 @@ describe("api", () => {
       ["POST /api/v1/notifications/push", "self-service browser notification address"],
       ["DELETE /api/v1/notifications/push/{subscriptionId}", "self-service browser notification removal"],
       ["POST /api/v1/notifications/push/{subscriptionId}/test", "self-service browser notification test"],
+      ["POST /api/v1/auth/mcp/authorize", "caller session consent"],
+      ["POST /api/v1/auth/mcp-grants", "caller session delegation"],
+      ["DELETE /api/v1/auth/mcp-grants/{grantId}", "caller delegation revocation"],
       ["POST /api/v1/auth/logout", "self-service session lifecycle"],
       ["POST /api/v1/auth/session/upgrade-cookie", "browser-only self-service credential transport; authenticated and stale-user cases are covered by focused integration tests"],
       ["POST /api/v1/auth/session/upgrade-cookie/confirm", "browser-only self-service credential transport; authenticated and stale-user cases are covered by focused integration tests"],
@@ -12792,6 +12807,7 @@ describe("api", () => {
     }
 
     const observerReadOutcomeExceptions = new Map<string, string>([
+      ["GET /api/v1/auth/mcp-grants", "requires a real session, covered by MCP delegation integration tests"],
       ["GET /api/v1/auth/session", "self-service bearer-session inspection"],
       ["GET /api/v1/auth/profile", "self-service profile inspection"],
       ["GET /api/v1/auth/mfa", "self-service bearer-session MFA state"],

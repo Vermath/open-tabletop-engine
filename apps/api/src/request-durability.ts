@@ -21,6 +21,7 @@ import { isStudioGeneration, prepareGenerationReceipt, runningGeneration, studio
 import { supportsCreationCheck } from "./creation-identity.js";
 import { detectionReplayAllowed } from "./detection-routes.js";
 import { canStageEncounter } from "./encounter-staging.js";
+import { delegatesToApi, readOnlyTools } from "./mcp-catalog.js";
 import { OperationsObservability } from "./operations-observability.js";
 import { canManageOrganization } from "./organizations.js";
 import { partyRestReplayAllowed } from "./party-rest-scope.js";
@@ -30,7 +31,7 @@ import { packReceiptBody, receiptBody } from "./receipt-body.js";
 import { rememberIdempotencyRecord } from "./recent-history.js";
 import {
   activeOrganizationIdForUser, authenticationClientIp, currentUserId, currentUserIdWithoutSessionTouch, findSessionFromCredential, isActiveUserId,
-  isServerAdminUser, SESSION_LAST_SEEN_PERSIST_INTERVAL_MS, sessionFromRequest, sessionTokenFromRequest,
+  isServerAdminUser, SESSION_LAST_SEEN_PERSIST_INTERVAL_MS, sessionFromRequest,
 } from "./request-access.js";
 import { type IdempotencyContext, idempotencyContextSymbol, matchesStoredBody, requestBodyHash } from "./request-body-identity.js";
 import { editsTokenLinks, tokenMoveOnlyPatch, type TokenPatchBody } from "./request-patches.js";
@@ -584,7 +585,7 @@ function archivedCampaignMutationIsExempt(request: FastifyRequest): boolean {
   return false;
 }
 
-function campaignIdForMutationRequest(store: StateStore, request: FastifyRequest): string | undefined {
+export function campaignIdForMutationRequest(store: StateStore, request: FastifyRequest): string | undefined {
   const params = isRecord(request.params) ? request.params : {};
   const body = isRecord(request.body) ? request.body : {};
   const directCampaignId = normalizeNonEmptyString(params.campaignId);
@@ -601,6 +602,7 @@ function campaignIdForMutationRequest(store: StateStore, request: FastifyRequest
     recordCampaignId("worldId", store.state.worlds) ?? recordCampaignId("sceneId", store.state.scenes) ?? recordCampaignId("assetId", store.state.assets) ?? recordCampaignId("actorId", store.state.actors) ?? recordCampaignId("itemId", store.state.items) ?? recordCampaignId("entryId", store.state.journals) ?? recordCampaignId("handoutId", store.state.handouts) ?? recordCampaignId("messageId", store.state.chat) ?? recordCampaignId("rollId", store.state.rolls) ?? recordCampaignId("macroId", store.state.diceMacros) ?? recordCampaignId("trackId", store.state.audioTracks) ?? recordCampaignId("encounterId", store.state.encounters) ?? recordCampaignId("combatId", store.state.combats) ?? recordCampaignId("proposalId", store.state.proposals) ?? recordCampaignId("importId", store.state.contentImports) ?? recordCampaignId("factId", store.state.aiMemory) ?? recordCampaignId("threadId", store.state.aiThreads);
   if (directRecordCampaignId) return directRecordCampaignId;
 
+  if (path.startsWith("/api/v1/calculation-overrides/")) return recordCampaignId("overrideId", store.state.calculationOverrides);
   const tokenId = normalizeNonEmptyString(params.tokenId);
   if (tokenId) {
     const token = store.state.tokens.find((candidate) => candidate.id === tokenId);
@@ -630,6 +632,13 @@ function campaignIdForMutationRequest(store: StateStore, request: FastifyRequest
   }
   // Body hints must never override a routed entity's real campaign.
   return normalizeNonEmptyString(body.campaignId);
+}
+
+// An injected API request owns its own writer and replay record. Holding
+// either in the transport while awaiting that request would deadlock it.
+function isMcpDispatch(request: FastifyRequest): boolean {
+  return request.routeOptions.url === "/api/v1/mcp" && isRecord(request.body) &&
+    request.body.method === "tools/call" && isRecord(request.body.params) && delegatesToApi(request.body.params.name);
 }
 
 function isLiveCapture(request: FastifyRequest): boolean {
@@ -670,7 +679,7 @@ function requestUsesPhasedAuthMutation(request: FastifyRequest): boolean {
 }
 
 function requestUsesPhasedMutation(request: FastifyRequest): boolean {
-  return isLiveCapture(request) || requestUsesPhasedAiMutation(request) || requestUsesPhasedAuthMutation(request) || requestUsesPhasedStorageMutation(request) || requestUsesPhasedPluginRegistryMutation(request);
+  return isLiveCapture(request) || isMcpDispatch(request) || requestUsesPhasedAiMutation(request) || requestUsesPhasedAuthMutation(request) || requestUsesPhasedStorageMutation(request) || requestUsesPhasedPluginRegistryMutation(request);
 }
 
 function isWorkerReadDispatch(request: FastifyRequest): boolean {
@@ -886,6 +895,7 @@ export function registerDurableMutationFlush(app: FastifyInstance, store: StateS
     requestWriters.set(request, coordinator);
     parsing.add(request);
     if (request.ws || (request.method !== "POST" && request.method !== "DELETE")) return;
+    if (request.routeOptions.url === "/api/v1/mcp") return;
     const copy = request.routeOptions.url?.startsWith(beyondCopyPath) === true;
     const key = opaqueHeaderText(request.headers["idempotency-key"]);
     const phased = (!flush && !copy) || requestUsesPhasedMutation(request);
@@ -1103,11 +1113,8 @@ function durableMutationSnapshotRequired(store: StateStore, request: FastifyRequ
   const method = request.method.toUpperCase();
   if (requestUsesPhasedMutation(request)) return false;
   if (!["GET", "HEAD", "OPTIONS"].includes(method)) return true;
-  const token = sessionTokenFromRequest(request.url, request.headers);
-  if (!token) return false;
   const now = Date.now();
-  const tokenHash = hashSessionToken(token);
-  const session = store.state.sessions.find((candidate) => Date.parse(candidate.expiresAt) > now && candidate.tokenHash === tokenHash);
+  const session = findSessionFromCredential(store, sessionCredentialFromRequest(request.url, request.headers));
   if (!session) return false;
   const previousLastSeenAt = Date.parse(session.lastSeenAt);
   return !Number.isFinite(previousLastSeenAt) || now - previousLastSeenAt >= SESSION_LAST_SEEN_PERSIST_INTERVAL_MS;
@@ -1389,7 +1396,13 @@ export function registerIdempotencyReplay(app: FastifyInstance, store: StateStor
       return;
     }
     // One-shot pictures contain private, expiring capabilities.
-    if (!isIdempotentReplayCandidate(request.method) || isLiveCapture(request)) return;
+    if (!isIdempotentReplayCandidate(request.method) || isLiveCapture(request) || isMcpDispatch(request)) return;
+    // Discovery and resource reads must always reflect live authorization.
+    if (request.routeOptions.url === "/api/v1/mcp") {
+      const body = request.body;
+      if (!isRecord(body) || body.method !== "tools/call" || !isRecord(body.params) ||
+          typeof body.params.name !== "string" || readOnlyTools.has(body.params.name)) return;
+    }
     const routePath = matchedPath(request);
     if (!idempotencyPathIsEligible(routePath)) return;
     // A read-only reward review contains the private GM roster and must always reflect live XP and inventory.

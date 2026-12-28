@@ -4,6 +4,8 @@ All notable OpenTabletop Engine release-track changes are recorded here. Release
 
 ## Unreleased
 
+- [Connect trusted agents with MCP and WebMCP](docs/api/mcp.md). Issue and revoke tokens or enable browser tools for the active table. Agents can read and act with your current permissions.
+
 - [The Ember Vault heroes have voices](docs/dogfood/soundboard.md#give-the-ember-vault-heroes-a-voice). Choose from eight English lines for Mira and Valen. Preview a line in private or play it for the group. New sound effects follow dice, movement, spell launches and impacts.
 - [AI Studio can make sound effects and ambient loops](docs/ai/overview.md#sound-effects-and-ambience). Describe a sound, listen to the result and add it to the soundboard. Auto-approve saves it immediately. You decide when to play it.
 - Desktop hosts can [share a temporary Cloudflare Tunnel link](docs/deployment/desktop-hosting.md#share-a-game-from-the-desktop) or keep using the default relay. Copying a link uses the current campaign invitation.

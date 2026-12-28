@@ -223,14 +223,16 @@ import {
 } from "./ai-providers.js";
 import { makeDogfoodReportBundle } from "./campaign-records.js";
 import {
-  type AiToolRuntime, type BoardCaptureRequest, boardCaptureRequestTimeoutMs, boardCaptureTtlMs, createAiToolContext,
+  type AiToolRuntime, type BoardCaptureRequest, boardCaptureRequestTimeoutMs, boardCaptureTtlMs,
   type PendingBoardCapture, type StoredBoardCapture,
 } from "./ai-tool-context.js";
-import { aiToolAvailableToCaller, executeAiTool } from "./ai-tool-execution.js";
-import { createAiThreadTools } from "./ai-thread-tools.js";
+import { mcpOAuthConfig } from "./mcp-oauth.js";
+import { registerMcpOAuthRoutes } from "./mcp-oauth-routes.js";
+import { registerMcpGrantRoutes } from "./mcp-grant-routes.js";
+import { registerMcpGuards } from "./mcp-dispatch.js";
+import { registerMcpRoutes } from "./mcp-routes.js";
 import {
-  campaignIdFromMcpParams, type CampaignImportPayload, isPresentationImage, mcpError, type McpJsonRpcRequest, mcpResult,
-  mcpToolCallFromParams, pdfContentImportMaxBytes, repairLegacyMemoryExtractionThreads,
+  type CampaignImportPayload, isPresentationImage, pdfContentImportMaxBytes, repairLegacyMemoryExtractionThreads,
 } from "./ai-threads.js";
 import { buildCampaignSnapshot } from "./campaign-snapshot.js";
 import {
@@ -899,7 +901,7 @@ async function buildAppWithStore(options: BuildAppOptions, store: StateStore, re
     // still go through origin, authentication and campaign access checks.
     maxAge: 60,
     methods: ["GET", "HEAD", "PUT", "PATCH", "POST", "DELETE"],
-    exposedHeaders: ["x-otte-session-transport", "idempotency-replayed"],
+    exposedHeaders: ["x-otte-session-transport", "idempotency-replayed", "www-authenticate"],
     origin(origin, callback) {
       if (!origin || browserAllowedOrigins.includes(origin)) return callback(null, true);
       return callback(null, false);
@@ -953,6 +955,7 @@ async function buildAppWithStore(options: BuildAppOptions, store: StateStore, re
       reason: decision.reason,
     });
   });
+  registerMcpGuards(app, store);
   registerStudioOperations(app);
   registerRateLimit(app, store, { ...rateLimitConfigFromEnv(), ...options.rateLimit });
   registerStorageRecoveryMaintenanceGate(app, storageRecoveryMaintenance);
@@ -1029,52 +1032,10 @@ async function buildAppWithStore(options: BuildAppOptions, store: StateStore, re
     return result;
   });
 
-  const readOnlyMcpTools = new Set([
-    "list_proposals", "get_proposal", "search_campaign", "search_memory", "capture_board_view", "look_at_scene",
-    "read_account", "read_workspace", "read_campaign", "read_world", "read_handout", "read_campaign_session",
-    "read_ai_activity", "read_dice_macro", "read_fog_preset", "read_systems", "read_plugins", "read_content_imports",
-    "read_chat", "read_roll", "read_journal", "read_board_state", "read_scene", "read_token", "read_asset",
-    "read_combat", "read_encounter", "read_actor", "read_compendium", "simulate_encounter",
-  ]);
-  app.post<{ Body: McpJsonRpcRequest }>("/api/v1/mcp", async (request, reply) => {
-    const id = request.body?.id ?? null;
-    const method = request.body?.method;
-    if (method === "notifications/initialized" && request.body.id === undefined) return reply.code(202).send();
-    if (method === "initialize") {
-      return mcpResult(id, { protocolVersion: "2025-11-25", capabilities: { tools: {} }, serverInfo: { name: "open-tabletop-engine", version: "0.3.0" } });
-    }
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
-    if (method === "tools/list") {
-      const campaignId = campaignIdFromMcpParams(request.body?.params);
-      if (!campaignId) return mcpError(id, -32602, "tools/list requires params.campaignId.");
-      const allowed = requireCampaignPermission(store, reply, request.headers, campaignId, "campaign.read");
-      if (allowed !== true) return allowed;
-      const permissions = permissionsForUser(store, userId, campaignId);
-      const tools = createAiThreadTools()
-        .filter((tool) => aiToolAvailableToCaller(tool, permissions))
-        .map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.parameters ?? { type: "object", properties: {}, additionalProperties: true } }));
-      return mcpResult(id, { tools });
-    }
-    if (method === "tools/call") {
-      const call = mcpToolCallFromParams(request.body?.params);
-      if (!call.campaignId || !call.name) return mcpError(id, -32602, "tools/call requires params.campaignId and params.name.");
-      const allowed = requireCampaignPermission(store, reply, request.headers, call.campaignId, "campaign.read");
-      if (allowed !== true) return allowed;
-      const campaign = store.state.campaigns.find(row => row.id === call.campaignId);
-      if (campaign?.archivedAt && !readOnlyMcpTools.has(call.name)) {
-        return reply.code(409).send({ error: "campaign_archived", code: "campaign_read_only", campaignId: campaign.id,
-          archivedAt: campaign.archivedAt, message: "Archived campaigns are read-only. Restore the campaign before making changes." });
-      }
-      const permissions = permissionsForUser(store, userId, call.campaignId);
-      const tools = createAiThreadTools();
-      const toolContext = createAiToolContext(store, call.campaignId, userId, permissions, aiToolRuntime);
-      const result = await executeAiTool(tools, call.name, call.arguments ?? {}, toolContext);
-      if (call.name !== "capture_board_view") store.save();
-      return mcpResult(id, { content: [{ type: "text", text: JSON.stringify(result.output) }], isError: result.failed });
-    }
-    return mcpError(id, -32601, `Unsupported MCP method: ${method ?? "missing"}`);
-  });
+  const oauth = mcpOAuthConfig();
+  registerMcpGrantRoutes(app, store);
+  registerMcpOAuthRoutes(app, store, oauth);
+  registerMcpRoutes(app, store, aiToolRuntime, appendSerializedReadAudit, oauth);
 
   const adminRoutes: AdminRouteDependencies = {
     store,

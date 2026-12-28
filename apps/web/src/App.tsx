@@ -27,6 +27,7 @@ import { SceneMapUpload } from "./scene-manager-fields.js";
 import { useCampaignSettings } from "./use-campaign-settings.js";
 import { useCampaignSetup } from "./use-campaign-setup.js";
 import { useCampaignPeople } from "./use-campaign-people.js";
+import { useWebMcp } from "./use-webmcp.js";
 import { useAccountSettings } from "./use-account-settings.js";
 import { apiOfflineStatus, type SessionEntry, type SessionLaunch } from "./use-session-entry.js";
 import { useCampaignArchives } from "./use-campaign-archives.js";
@@ -39,10 +40,10 @@ import { WorkspaceLoading, canCommitSceneSwitch, preloadWorkspaceScene, retrySce
 import { boardRenderCounts } from "./board-render-counts.js";
 import { applySceneVision, hasSceneVision, workspaceScene } from "./player-scene-visibility.js";
 import type { Actor, AiMemoryFact, AiThread, AiToolCall, Combat, Encounter, EncounterMonsterPlacementBatchInput, EncounterMonsterPlacementBatchResult, Item, JournalEntry, PermissionName, Proposal, Scene, SceneAnnotation, SceneCreationReceipt, Token, TokenLayer, VisionPoint } from "@open-tabletop/core";
-import { Bot, Sparkles, Boxes, ChevronDown, ChevronUp, Crosshair, Download, Eye, Flame, Layers, MapPin, Maximize2, Minimize2, Moon, AudioLines, LogOut, Volume2, VolumeX, Plus, RotateCcw, Search, Shield, Swords, Upload, UserCog, UserPlus, X } from "lucide-react";
+import { Bot, Cable, Sparkles, Boxes, ChevronDown, ChevronUp, Crosshair, Download, Eye, Flame, Layers, MapPin, Maximize2, Minimize2, Moon, AudioLines, LogOut, Volume2, VolumeX, Plus, RotateCcw, Search, Shield, Swords, Upload, UserCog, UserPlus, X } from "lucide-react";
 import { Suspense, startTransition, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { PhotoMapLauncher } from "./photo-map/control.js";
-import { LazyCombatDock, LazyCombatSetupDialog, LazySetupWizard, LazyDeviceStoragePanel, LazyFirstSessionSetupChecklist, LazyUniversalVttImportPanel } from "./deferred-panels.js";
+import { LazyCombatDock, LazyCombatSetupDialog, LazySetupWizard, LazyMcpPanel, LazyDeviceStoragePanel, LazyFirstSessionSetupChecklist, LazyUniversalVttImportPanel } from "./deferred-panels.js";
 import { ApiError, apiDelete, apiGet, apiPatch, apiPost, apiUploadAsset, clearSession, getSessionTransportEpoch, getSessionUserId, createEmptySnapshot, loadSnapshot, loginSession, logoutSession, setStatelessDemoApiMode, type CampaignSessionInfo, type Snapshot } from "./api.js";
 import { actorForSelection, actorRoster, campaignParty, canReadActorSheet } from "./actor-rails.js";
 import { TableRoster } from "./table-roster.js";
@@ -1682,6 +1683,14 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     onCreated(scene) {
       if (selectCreatedScene(scene) && (workspaceMode === "prep" || shortPhone)) showScene();
     }
+  });
+
+  const agentSessionId = !authRequired && !sessionEntry && liveTable && snapshot.session?.user.id === currentUserId
+    ? snapshot.session.session?.id : undefined;
+  const webMcp = useWebMcp({
+    sessionId: agentSessionId, epoch: sessionTransportEpoch, campaignId, organizationId: activeOrganizationId,
+    seatId: deviceSeat?.id, permissions: deviceSeat?.permissions, archived: Boolean(selectedCampaign?.archivedAt),
+    refresh: () => refresh(campaignId, sceneId, { syncStatus: false }),
   });
 
   const { clearAccountSecurityState, renderAccountSettings } = useAccountSettings({
@@ -3384,8 +3393,12 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       </select>
     </label>
   );
+  const disconnectAgent = webMcp.count === null ? "Clear WebMCP registration error"
+    : webMcp.administration ? "Disconnect WebMCP with " + webMcp.administration + " administration" : "Disconnect WebMCP";
   const quickActions = (
     <div className="rail-quick-actions">
+      {webMcp.enabled && <button className="icon-button mcp-disconnect" type="button" aria-label={disconnectAgent}
+        title={disconnectAgent} onClick={() => webMcp.toggle()}><Cable size={17} aria-hidden="true" /></button>}
       {snapshot.session?.user && <button className="icon-button" type="button" aria-label={interfaceSounds.enabled ? t("Mute interface sounds") : t("Unmute interface sounds")} title={interfaceSounds.enabled ? t("Mute interface sounds") : t("Unmute interface sounds")} aria-pressed={interfaceSounds.enabled} onClick={toggleInterfaceSounds}>
         {interfaceSounds.enabled ? <Volume2 size={18} aria-hidden="true" /> : <VolumeX size={18} aria-hidden="true" />}</button>}
       <button className="icon-button" type="button" title={themeTitle} aria-label={t("Switch color theme")} onClick={toggleTheme}>
@@ -3535,6 +3548,11 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                 {accountOpen && !blankCanvasDemoOpen && !canManagePeople && renderJoinDrawer(reportError, personalNotes.temporaryNotebook)}
                 {profileUser && <DeferredPanel label={t("preferences")}><ProfilePreferences key={profileUser.id} user={profileUser} sync={syncPreferences} localDemo={blankCanvasDemoOpen} onSave={saveProfilePreferences} /></DeferredPanel>}
                 {profileUser && !blankCanvasDemoOpen && <PushNotifications key={"push:" + profileUser.id} push={pushDevice} />}
+                {accountOpen && agentSessionId && <DeferredPanel label="Agent connections">
+                  <LazyMcpPanel key={JSON.stringify([agentSessionId, sessionTransportEpoch, activeOrganizationId, campaignId])}
+                    administration={snapshot.session?.serverAdmin ? "server" : activeOrganization?.role === "owner" || activeOrganization?.role === "admin" ? "workspace" : undefined}
+                    sessionId={agentSessionId} organizationId={activeOrganizationId} campaignName={selectedCampaign?.name} workspaceName={activeOrganization?.name} browser={webMcp} />
+                </DeferredPanel>}
                 {deviceSeat && <DeferredPanel label={t("device storage")}>
                   <LazyDeviceStoragePanel key={JSON.stringify([campaignId, currentUserId, deviceSeat.id, deviceSeat.role, deviceSeat.createdAt])}
                     seat={deviceSeat} apiBase={apiBase} campaignName={selectedCampaign?.name ?? "this campaign"} />
