@@ -9,7 +9,7 @@ body:
     id: campaign
     attributes:
       label: Campaign id
-      description: Example: camp_beta_ember_vault
+      description: "Example: camp_beta_ember_vault"
     validations:
       required: true
   - type: dropdown
