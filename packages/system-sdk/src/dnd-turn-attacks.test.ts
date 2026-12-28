@@ -375,6 +375,34 @@ describe("hit-bound class features", () => {
     resources: { paladinsSmite: { current: 1, max: 1, recovery: "long" } },
     spellSlots: { level1: { current: 4, max: 4 }, level2: { current: 2, max: 2 } },
     pactSlots: { level2: { current: 2, max: 2, recovery: "short" } } } };
+  it.each(["bonus", "bonus reaction after hit"])("uses a Bonus Action after a qualifying hit for Shining Smite (%s)", action => {
+    const source = gear("shining-smite");
+    expect(source.data.action).toBe("bonus");
+    const spell = { ...source, type: "spell", data: { ...source.data, action, prepared: true } };
+    const items = [sword, gear("longbow"), spell];
+    const rolls = dnd5eSrdQuickRolls(paladin, items);
+    const roll = rolls.find(candidate => candidate.id === "spell-shining-smite-effect")!;
+    expect(roll.metadata).toMatchObject({ action: "bonus", trigger: expect.stringMatching(/hitting/i) });
+    const cast = (actor: Actor) => strike(actor, { items, roll, options: { consumeResources: true } });
+    const reaction = (actor: Actor) => strike(actor, { items, roll: { id: "reaction", label: "Reaction", formula: "0", metadata: { action: "reaction" } } });
+    expect(cast(paladin).blocked?.code).toBe("continuation_missing");
+    const missed = after(paladin, strike(paladin, { items, targets: [{ ...hit, naturalD20: 1, rollTotal: 5 }] }));
+    expect(cast(missed).blocked?.code).toBe("continuation_missing");
+    const ranged = after(paladin, strike(paladin, { items, roll: rolls.find(candidate => candidate.id === "item-longbow-attack")! }));
+    expect(cast(ranged).blocked?.code).toBe("continuation_missing");
+    for (const priorReaction of [false, true]) {
+      const ready = priorReaction ? after(paladin, reaction(paladin)) : paladin;
+      const armed = after(ready, strike(ready, { items }));
+      expect(strike(armed, { items, roll, targets: [] }).blocked?.code).toBe("single_hit_required");
+      const use = cast(armed);
+      const next = after(armed, use);
+      expect(use.action.kind).toBe("bonusAction");
+      expect(next.data.spellSlots).toMatchObject({ level2: { current: 1 } });
+      expect(strike(next, { items, roll: { id: "another", label: "Bonus", formula: "0", metadata: { action: "bonus" } } }).blocked?.code).toBe("bonus_action_already_used");
+      expect(reaction(next).blocked?.code).toBe(priorReaction ? "reaction_already_used" : undefined);
+    }
+  });
+
   const spell = { ...gear("divine-smite"), type: "spell" };
   const items = [sword, spell];
   const smites = dnd5eSrdQuickRolls(paladin, items);

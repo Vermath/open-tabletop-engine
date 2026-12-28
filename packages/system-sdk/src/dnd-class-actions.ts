@@ -42,7 +42,10 @@ export function applySmiteBonus(roll: QuickRoll, target?: Actor): QuickRoll {
   return { ...roll, formula: roll.formula + "+1d8" };
 }
 
-export function classActionProblem({ actor, roll, targets = [], options = {} }: Dnd5eSrdActionResolutionInput) {
+export function classActionProblem({ actor, roll, combat, targets = [], options = {} }: Dnd5eSrdActionResolutionInput) {
+  if (roll.metadata?.shiningSmite && combat && targets.length !== 1) {
+    return { code: "single_hit_required", reason: "Choose the creature you hit with a melee weapon or Unarmed Strike." };
+  }
   if (roll.id === DND_5E_SRD_ACTION_SURGE_ROLL_ID && !options.consumeResources) {
     return { code: "action_surge_spend_required", reason: "Enable Resources to spend one use of Action Surge." };
   }

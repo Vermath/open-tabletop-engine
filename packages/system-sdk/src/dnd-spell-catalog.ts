@@ -1471,7 +1471,7 @@ export function dnd5eSrdSpellEntries(): Array<Omit<GenericFantasyCompendiumEntry
       type: "spell",
       name: "Shining Smite",
       summary: "Level 2 transmutation smite that adds radiant damage and makes the target glow, granting advantage to attacks.",
-      data: { level: 2, school: "transmutation", action: "bonus reaction after hit", range: "self", classes: ["paladin"], concentration: true, duration: "up to 1 minute", trigger: "after hitting with a melee weapon or Unarmed Strike", extraDamageFormula: "2d6", upcastFormula: "1d6", damageType: "radiant", targetBrightLightFt: 5, attacksAgainstTarget: "advantage", blocksInvisibleBenefit: true, source: DND_5E_SRD_VERSION }
+      data: { level: 2, school: "transmutation", action: "bonus", range: "self", classes: ["paladin"], concentration: true, duration: "up to 1 minute", trigger: "after hitting with a melee weapon or Unarmed Strike", extraDamageFormula: "2d6", upcastFormula: "1d6", damageType: "radiant", targetBrightLightFt: 5, attacksAgainstTarget: "advantage", blocksInvisibleBenefit: true, source: DND_5E_SRD_VERSION }
     },
     {
       id: "shocking-grasp",

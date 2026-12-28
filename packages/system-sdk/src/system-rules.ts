@@ -2454,6 +2454,13 @@ function dnd5eSrdEffectRoll(actor: Actor, item: Item, data: Record<string, unkno
   }
   const potionId = dnd5eTimedPotionId(item);
   if (potionId) metadata.srdPotionId = potionId;
+  const shiningSmite = item.type === "spell" && data.compendiumId === "shining-smite";
+  // Old copies stored the hit trigger in an ambiguous action label. The
+  // continuation validates the hit independently of the Bonus Action cost.
+  if (shiningSmite) {
+    metadata.shiningSmite = true;
+    if (metadata.action === "bonus reaction after hit") metadata.action = "bonus";
+  }
   const activation = stringValue(metadata.activation)?.toLowerCase();
   return {
     id: `${prefix}-${item.id}-effect`,
@@ -2465,7 +2472,9 @@ function dnd5eSrdEffectRoll(actor: Actor, item: Item, data: Record<string, unkno
       effectKind: "effect",
       sourceItemId: item.id,
       sourceItemType: item.type,
-      continuation: {
+      continuation: shiningSmite ? {
+        role: "feature", activation: "on-hit", ...dnd5eSrdContinuationTrigger("melee-weapon-or-unarmed-hit"),
+      } : {
         role: "effect",
         family: `${prefix}:${item.id}`,
         ...(activation === "on-hit" || activation === "follow-up" ? { activation } : {})
