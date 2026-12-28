@@ -229,16 +229,19 @@ export function movementRange(
       source = next;
     }
     const field = search(source);
+    // A leg may cross the token's starting point, but ending there is a no-op.
+    const selectable = (node: SearchNode) => node !== source && !same(node.center, start);
     return {
       grid,
-      reachable: [...field.reached.values()].filter((node) => node !== source).map(({ center, cost, difficult }) => ({ center, cost: rounded(cost), difficult })),
+      reachable: [...field.reached.values()].filter(selectable)
+        .map(({ center, cost, difficult }) => ({ center, cost: rounded(cost), difficult })),
       allowance,
       prefix: route(source),
       routeTo(point) {
         geometry.beginPreview();
         try {
           const node = field.destination(point);
-          return node && !same(node.center, start) ? route(node) : undefined;
+          return node && selectable(node) ? route(node) : undefined;
         } catch (error) {
           if (error instanceof MovementComplexityLimit) return;
           throw error;
