@@ -47,6 +47,15 @@ describe("measuring weapon attacks", () => {
     const map = { ...grid, gridType, gridOrigin: { x: 38, y: 13 } };
     const start = gridCellCenter(map, { q: 1, r: 0 }), end = gridCellCenter(map, { q: 8, r: 0 });
     expect(weaponDistance(map, piece("a", start.x, start.y), piece("b", end.x, end.y))).toBe(35);
+    const giant = { ...piece("a", start.x, start.y), x: start.x - 75, y: start.y - 75, width: 150, height: 150 };
+    const small = piece("b", end.x, end.y);
+    expect(weaponDistance(map, giant, small)).toBe(30);
+    expect(weaponDistance(map, small, giant)).toBe(30);
+    expect(weaponDistance(map, giant, { ...giant, x: end.x - 75, y: end.y - 75 })).toBe(25);
+    const adjacent = gridCellCenter(map, { q: 3, r: 0 });
+    expect(weaponDistance(map, giant, small, adjacent)).toBe(5);
+    expect(weaponDistance(map, giant, { ...small, elevation: 15 }, adjacent)).toBe(15);
+    expect(weaponDistance(map, giant, small, start)).toBe(0);
   });
 
   it("derives AC from unobstructed paths, distinguishing transparent walls, fog walls and pair-specific rulings", () => {

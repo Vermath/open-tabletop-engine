@@ -61,7 +61,10 @@ export function weaponDistance(scene: Grid, source: Token, target: Token, point:
     cells = Math.max(Math.abs(center.x - point.x) - offset(source.width, target.width),
       Math.abs(center.y - point.y) - offset(source.height, target.height)) / cell;
   } else {
-    cells = gridStepCount(scene, gridCellAt(scene, center), gridCellAt(scene, point));
+    // Match projected spell zones. A token already occupies its centre
+    // cell, so only its footprint beyond that cell extends its reach.
+    const occupied = offset(Math.max(source.width, source.height), Math.max(target.width, target.height));
+    cells = Math.max(0, gridStepCount(scene, gridCellAt(scene, center), gridCellAt(scene, point)) - occupied / cell);
   }
   const ft = Math.max(cells * FEET_PER_CELL, Math.abs(tokenElevation(target) - tokenElevation(source)));
   return Math.round(ft * 1e6) / 1e6;
