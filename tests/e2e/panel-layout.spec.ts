@@ -142,7 +142,8 @@ test("desktop panel preferences survive rotation and a keyboard reset restores t
   await button(soundboard, "Close soundboard").click();
 
   await page.setViewportSize(desktop);
-  await page.getByRole("region", { name: "Party" }).getByRole("button", { name: /^Valen Ash\b/ }).click();
+  await page.getByRole("region", { name: "Party" }).getByRole("button")
+    .filter({ has: page.getByText("Valen Ash", { exact: true }) }).click();
   await button(page, "Sheet").click();
   const sheet = page.getByRole("dialog", { name: "Valen Ash" });
   await expect(sheet).toBeVisible();

@@ -125,7 +125,14 @@ export function observeMapFrame(area: HTMLElement | null) {
   };
   sizes.observe(area);
   sizes.observe(surface);
-  const children = new MutationObserver(connect);
+  const children = new MutationObserver(records => {
+    // Saving adds and removes an absolutely positioned live region. It
+    // doesn't change the frame. Keep alert controls and mixed batches live.
+    if (records.every(record => record.type === "childList" && record.target === surface &&
+      [...record.addedNodes, ...record.removedNodes].every(node =>
+        node instanceof Element && node.matches('.scene-action-failure[role="status"]')))) return;
+    connect();
+  });
   if (banner) children.observe(banner, { childList: true, attributes: true, attributeFilter: ["data-minimized"] });
   children.observe(area, { childList: true });
   children.observe(surface, { childList: true });
