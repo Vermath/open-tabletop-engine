@@ -16,7 +16,7 @@ import { type AudioToolContext, generateAudioAsset } from "./ai-audio.js";
 import { aiModelForCampaign, type ImageAssetGenerator, rasterMimeTypeForGeneratedImage } from "./ai-providers.js";
 import { normalizeActionLookup, resolveSystemActionRoll } from "./ai-tool-outputs.js";
 import { missingPermissionToolOutput, toolError, type ToolErrorOutput } from "./ai-tool-results.js";
-import { deepFreeze } from "./app-values.js";
+import { aiToolStateSnapshot } from "./ai-tool-snapshot.js";
 import { checksumForBuffer } from "./archive-operations.js";
 import { type AssetSecurityScanOptions, assetQuotaExceeded, defaultAssetLifecycle } from "./asset-operations.js";
 import { adoptAiGeneratedAssets, normalizeGeneratedAssetName, registerAiGeneratedAssetForRollback } from "./asset-records.js";
@@ -168,7 +168,7 @@ export function createAiToolContext(
     campaignId,
     userId,
     permissions,
-    state: aiToolStateSnapshot(store.state),
+    state: aiToolStateSnapshot(store.state, campaignId, userId),
     signal,
     sourceImageDataUrlForAsset: async (asset) => {
       if (!asset.mimeType.startsWith("image/")) return undefined;
@@ -507,12 +507,8 @@ export function createAiToolContext(
   return context;
 }
 
-function aiToolStateSnapshot(state: EngineState): EngineState {
-  return deepFreeze(structuredClone(state) as EngineState);
-}
-
 export function refreshAiToolContextState(context: AiToolContext, state: EngineState): void {
-  context.state = aiToolStateSnapshot(state);
+  context.state = aiToolStateSnapshot(state, context.campaignId, context.userId);
 }
 
 export function enrichAiContextWithSystemActions(context: PermissionFilteredContext, store: StateStore): PermissionFilteredContext {

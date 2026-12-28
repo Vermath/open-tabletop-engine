@@ -1,5 +1,5 @@
 import { Socket } from "node:net";
-import { createTimestamped, type EngineEvent } from "@open-tabletop/core";
+import { createTimestamped, type EngineEvent, type Scene } from "@open-tabletop/core";
 import { describe, expect, it, vi } from "vitest";
 import { buildApp } from "./app.js";
 import { wsUpgradeContext } from "./fixtures/websocket-upgrade.js";
@@ -52,7 +52,7 @@ describe("live board authorization and transport", () => {
     const app = await buildApp({ store });
     try {
       const original = store.state.scenes.find(row => row.active)!;
-      const prep = { ...original, id: "side", name: "Side", active: false, permissions: { [player]: ["scene.read", "scene.update"] } };
+      const prep: Scene = { ...original, id: "side", name: "Side", active: false, permissions: { [player]: ["scene.read", "scene.update"] } };
       store.state.scenes.push(prep);
       const attempt = await app.inject({ method: "PATCH", url: "/api/v1/scenes/side", headers: auth(player, "delegate-activate"),
         payload: { active: true, expectedUpdatedAt: prep.updatedAt } });
