@@ -1,3 +1,4 @@
+import { areaSpellProfile } from "@open-tabletop/core";
 import type { AreaSpellRulings } from "@open-tabletop/api-contracts";
 import { describe, expect, it } from "vitest";
 import { apply, campaign, gm, health, player, roll, table, version } from "./fixtures/area-spells.js";
@@ -115,6 +116,23 @@ describe("typed spell areas", () => {
     const slots = t.caster.data.spellSlots as Record<string, { current: number }>;
     expect(slots["level" + level]!.current).toBe(0);
     expect(Object.values(slots).filter(row => row.current === 0)).toHaveLength(1);
+  });
+
+  it.each([
+    ["ice-storm", "1d10 bludgeoning", 6, "4d10+4d6"],
+    ["flame-strike", "1d6 fire + 1d6 radiant", 7, "7d6+7d6"],
+  ] as const)("accepts existing %s sheets without trusting incorrect typed increments", async (id, legacy, level, formula) => {
+    const t = await table();
+    highSlots(t);
+    const item = t.learn(t.caster, id);
+    const modern = areaSpellProfile(item);
+    expect(modern).toBeDefined();
+    item.data.upcastDamageBreakdown = { cold: item.data.upcastFormula };
+    expect(areaSpellProfile(item)).toBeUndefined();
+    delete item.data.upcastDamageBreakdown;
+    item.data.upcastFormula = legacy;
+    expect(areaSpellProfile(item)).toEqual(modern);
+    expect((await t.start(player, t.aim(level, item))).review?.formula).toBe(formula);
   });
 
   it("applies one Intelligence modifier across shared types only for a Wizard Evocation", async () => {
