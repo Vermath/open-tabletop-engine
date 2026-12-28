@@ -44,6 +44,36 @@ function send(payload: object, key?: string, headers = gm) {
 }
 
 describe("soundboard cues", () => {
+  it("reconciles a live layer change for both listeners without retriggering or stopping unrelated tracks", async () => {
+    const patch = async (id: string, changes: Partial<AudioTrack>) => {
+      const expectedUpdatedAt = store.state.audioTracks.find(row => row.id === id)!.updatedAt;
+      const response = await app.inject({ method: "PATCH", url: "/api/v1/audio/" + id,
+        headers: { ...gm, "idempotency-key": crypto.randomUUID() }, payload: { ...changes, expectedUpdatedAt } });
+      expect(response.statusCode, response.body).toBe(200);
+      return response.json<AudioTrack>();
+    };
+    const first = await patch(music.id, { playing: true });
+    await patch(other.id, { kind: "ambient" });
+    await patch(other.id, { kind: "music" });
+    expect(tracks().map(row => row.id)).toEqual([music.id]);
+    const live = await patch(other.id, { kind: "ambient", playing: true });
+    expect(tracks()).toHaveLength(2);
+    const moved = await patch(other.id, { kind: "music" });
+    expect(moved.startedAt).toBe(live.startedAt);
+    expect(tracks().map(row => row.id)).toEqual([other.id]);
+    const stopped = store.state.audioTracks.find(row => row.id === music.id)!;
+    expect(stopped.startedAt).toBeUndefined();
+    expect(stopped.updatedAt).not.toBe(first.updatedAt);
+    for (const headers of [gm, player]) {
+      const list = await app.inject({ method: "GET", url, headers });
+      expect(list.json<AudioTrack[]>().filter(track => track.playing).map(track => track.id)).toEqual([other.id]);
+    }
+    await patch(music.id, { kind: "sfx", playing: true });
+    await patch(other.id, { kind: "sfx" });
+    expect(tracks()).toHaveLength(2);
+    expect(store.state.audioTracks.find(row => row.id === "elsewhere")!.playing).toBe(true);
+  });
+
   it("rejects unauthorized, malformed, missing or stale references before touching the live scene", async () => {
     const scene = { sceneId: destination.id, expectedUpdatedAt: destination.updatedAt, expectedActiveSceneId: base.id, activate: true };
     const valid = { mode: "mix", layers, expectedPlaying: [], scene };

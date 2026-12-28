@@ -126,10 +126,11 @@ export function createAudioPlayer(environment: PlaybackEnvironment) {
   async function start(voice: Voice, state: DesiredAudioState) {
     const { element, controller, track } = voice;
     try {
+      // A newer sync can change loop while this resource is still loading.
+      element.loop = state.loop;
       const resource = await environment.load(state, controller.signal);
       if (controller.signal.aborted) { resource.release?.(); return; }
       voice.resource = resource;
-      element.loop = state.loop;
       element.volume = voice.gain;
       element.onloadedmetadata = () => {
         if (!element.loop || !track.startedAt || !Number.isFinite(element.duration) || element.duration <= 0) return;

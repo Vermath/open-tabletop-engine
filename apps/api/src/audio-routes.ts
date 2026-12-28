@@ -138,7 +138,9 @@ export function registerAudioRoutes(app: FastifyInstance, dependencies: AudioRou
     if (tableSoundFromUrl(track.url) && ["name", "url", "kind", "loop"].some((key) => key in request.body)) {
       return badRequest(reply, "Built-in sounds have fixed sources and names.");
     }
-    if (request.body.kind !== undefined && normalizeAudioTrackKind(request.body.kind) !== track.kind && sceneMixUsesTrack(store, track)) {
+    const kind = request.body.kind === undefined ? track.kind : normalizeAudioTrackKind(request.body.kind);
+    const layerChanged = kind !== track.kind;
+    if (layerChanged && sceneMixUsesTrack(store, track)) {
       return conflict(reply, "A GM must remove this track from prepared mixes before changing its layer.");
     }
     const source = request.body.url === undefined ? track.url : normalizeAudioTrackUrl(request.body.url);
@@ -152,7 +154,7 @@ export function registerAudioRoutes(app: FastifyInstance, dependencies: AudioRou
       track.name = name.slice(0, 120);
     }
     if (source) track.url = source;
-    if (request.body.kind !== undefined) track.kind = normalizeAudioTrackKind(request.body.kind);
+    track.kind = kind;
     if (typeof request.body.loop === "boolean") track.loop = request.body.loop;
     if (request.body.volume !== undefined) track.volume = normalizeAudioVolume(request.body.volume);
     if (typeof request.body.playing === "boolean") {
@@ -160,20 +162,24 @@ export function registerAudioRoutes(app: FastifyInstance, dependencies: AudioRou
       track.playing = request.body.playing;
       if (track.playing && !wasPlaying) track.startedAt = nowIso();
       if (!track.playing) track.startedAt = undefined;
-      if (track.playing && track.kind !== "sfx") {
-        for (const other of store.state.audioTracks) {
-          if (other.id !== track.id && other.campaignId === track.campaignId && other.kind === track.kind && other.playing) {
-            other.playing = false;
-            other.startedAt = undefined;
-            other.updatedAt = nextRevisionTimestamp(other.updatedAt);
-            broadcast(createEvent({ campaignId: other.campaignId, type: "audio.updated", actorUserId: userId, targetId: other.id, payload: other }));
-          }
-        }
+    }
+    // Moving a live track to a different bed replaces its occupant, just as Play does.
+    const changes: AudioTrack[] = [];
+    if (track.playing && kind !== "sfx" && (layerChanged || request.body.playing === true)) {
+      for (const other of store.state.audioTracks) {
+        if (other.id === track.id || other.campaignId !== track.campaignId || other.kind !== kind || !other.playing) continue;
+        other.playing = false;
+        other.startedAt = undefined;
+        other.updatedAt = nextRevisionTimestamp(other.updatedAt);
+        changes.push(other);
       }
     }
     track.updatedAt = nextRevisionTimestamp(track.updatedAt);
+    changes.push(track);
     store.save();
-    broadcast(createEvent({ campaignId: track.campaignId, type: "audio.updated", actorUserId: userId, targetId: track.id, payload: track }));
+    for (const changed of changes) {
+      broadcast(createEvent({ campaignId: changed.campaignId, type: "audio.updated", actorUserId: userId, targetId: changed.id, payload: changed }));
+    }
     return track;
   });
 
