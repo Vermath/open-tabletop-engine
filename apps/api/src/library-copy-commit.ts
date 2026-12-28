@@ -145,17 +145,19 @@ export async function commitLibraryCopy(
   dependencies: ImageImportDependencies, request: FastifyRequest, plan: LibraryPlan, verifyReview: () => void,
 ) {
   const { store, broadcast } = dependencies;
-  const { before, upload, rollback } = beginImageImport(dependencies, request);
+  const { stage, upload, rollback } = beginImageImport(dependencies, request);
   const assets = new Map<string, MapAsset>();
   let storedBytes = 0;
   try {
-    for (const { item, source, name } of plan.entries) {
-      if (source.kind !== "image") continue;
-      if (request.raw.aborted) throw new Error("Copy cancelled before staging an image.");
-      const asset = await copyImage(upload, plan.destinationId, source.row, name, storedBytes);
-      assets.set(libraryKey(item), asset);
-      storedBytes += asset.sizeBytes + (asset.renditions ?? []).reduce((sum, rendition) => sum + rendition.sizeBytes, 0);
-    }
+    const { before } = await stage(plan.destinationId, async () => {
+      for (const { item, source, name } of plan.entries) {
+        if (source.kind !== "image") continue;
+        if (request.raw.aborted) throw new Error("Copy cancelled before staging an image.");
+        const asset = await copyImage(upload, plan.destinationId, source.row, name, storedBytes);
+        assets.set(libraryKey(item), asset);
+        storedBytes += asset.sizeBytes + (asset.renditions ?? []).reduce((sum, rendition) => sum + rendition.sizeBytes, 0);
+      }
+    });
     if (request.raw.aborted) throw new Error("Copy cancelled before commit.");
     if (assets.size) verifyReview();
     const { next, campaign, receipt } = makeCopies(before, plan, assets, storedBytes);

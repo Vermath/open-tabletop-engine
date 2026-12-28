@@ -60,7 +60,7 @@ import { appendServerAuditLog } from "./server-audit.js";
 import { boundCampaignSnapshotHistory } from "./snapshot-history.js";
 import type { StateStore } from "./store.js";
 import { hasSystemRuntimeCapability } from "./system-catalog.js";
-import { type DurableMutationCoordinator, runDurablePhase } from "./request-durability.js";
+import { type DurableMutationCoordinator, mutationAccessCheck, outsideWriter, runDurablePhase } from "./request-durability.js";
 import { readWorkerExport, saveWorkerExport } from "./worker-export.js";
 import { workerAuthorizationRequested } from "./worker-identity.js";
 import { authorizePhasedWorkerDispatch } from "./worker-route-access.js";
@@ -106,7 +106,15 @@ export function registerCampaignRoutes(
     if (body.starterAdventure === "ember-vault") {
       if (campaign.defaultSystemId !== DND_5E_SRD_SYSTEM_ID) return badRequest(reply, "Ember Vault requires the D&D 5.5e SRD rules system");
       // Request finalization rolls back staged files and domain records on failure or disconnect.
-      const adventure = await stageEmberVaultStarter(assetStorage, campaign, userId, ingestVaultAsset, (transaction) => Reflect.set(request, archiveImportAssetRestoreSymbol, transaction));
+      const accessIsCurrent = mutationAccessCheck(request, store);
+      const version = selectedSystem.version;
+      const adventure = await outsideWriter(request, store, () =>
+        stageEmberVaultStarter(assetStorage, campaign, userId, ingestVaultAsset, (transaction) => Reflect.set(request, archiveImportAssetRestoreSymbol, transaction)),
+      { stageObjects: true });
+      if (!accessIsCurrent()) return forbidden(reply, "Your workspace changed while preparing the adventure.");
+      if (findRegisteredSystem(store.state, campaign.defaultSystemId)?.version !== version) {
+        return reply.code(409).send({ error: "system_changed", message: "The rules system changed. Create the adventure again." });
+      }
       adventure.publish(store);
       const { scene } = adventure;
       starterEvents.push(createEvent({ campaignId: campaign.id, type: "scene.created", targetId: scene.id, payload: scene }));

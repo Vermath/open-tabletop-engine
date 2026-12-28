@@ -790,12 +790,11 @@ export type AssetIntegrityReport = Record<string, unknown> & {
 };
 
 export async function purgeAssetCdnCache(
-  store: StateStore,
   asset: MapAsset,
   adminUserId: string,
   options: AssetCdnPurgeOptions,
   providedTransport?: CampaignWebhookTransport,
-): Promise<Record<string, unknown> & { status: AssetCdnPurgeStatus }> {
+): Promise<{ result: Record<string, unknown> & { status: AssetCdnPurgeStatus }; after: Record<string, unknown> }> {
   const webhookUrl = envText("OTTE_ASSET_CDN_PURGE_WEBHOOK_URL");
   const cdnUrl = assetCdnBlobUrl(asset);
   const reason = sanitizeAssetCdnPurgeReason(options.reason);
@@ -807,64 +806,26 @@ export async function purgeAssetCdnCache(
     reason,
     deliveryId: options.deliveryId,
   };
+  const deliveryId = options.deliveryId;
   if (!webhookUrl) {
-    appendServerAuditLog(store, adminUserId, {
-      campaignId: asset.campaignId,
-      action: "admin.asset.cdnPurge",
-      targetType: "asset",
-      targetId: asset.id,
-      after: {
-        status: "not_configured",
-        cdnConfigured: Boolean(envText("OTTE_ASSET_CDN_BASE_URL")),
-        deliveryId: options.deliveryId,
-      },
-    });
     return {
-      ...base,
-      status: "not_configured",
-      error: "asset_cdn_purge_not_configured",
+      result: { ...base, status: "not_configured", error: "asset_cdn_purge_not_configured" },
+      after: { status: "not_configured", cdnConfigured: Boolean(envText("OTTE_ASSET_CDN_BASE_URL")), deliveryId },
     };
   }
 
   try {
-    await postAssetCdnPurgeWebhook(
-      webhookUrl,
-      asset,
-      adminUserId,
-      reason,
-      cdnUrl,
-      options.deliveryId,
-      providedTransport,
-    );
-    appendServerAuditLog(store, adminUserId, {
-      campaignId: asset.campaignId,
-      action: "admin.asset.cdnPurge",
-      targetType: "asset",
-      targetId: asset.id,
-      after: {
-        status: "purged",
-        cdnUrl,
-        reason,
-        deliveryId: options.deliveryId,
-      },
-    });
-    return { ...base, status: "purged", purgedAt: nowIso() };
+    await postAssetCdnPurgeWebhook(webhookUrl, asset, adminUserId, reason, cdnUrl, deliveryId, providedTransport);
+    return {
+      result: { ...base, status: "purged", purgedAt: nowIso() },
+      after: { status: "purged", cdnUrl, reason, deliveryId },
+    };
   } catch (error) {
     const message = errorMessage(error).slice(0, 500);
-    appendServerAuditLog(store, adminUserId, {
-      campaignId: asset.campaignId,
-      action: "admin.asset.cdnPurge",
-      targetType: "asset",
-      targetId: asset.id,
-      after: {
-        status: "failed",
-        cdnUrl,
-        reason,
-        deliveryId: options.deliveryId,
-        error: message,
-      },
-    });
-    return { ...base, status: "failed", error: message };
+    return {
+      result: { ...base, status: "failed", error: message },
+      after: { status: "failed", cdnUrl, reason, deliveryId, error: message },
+    };
   }
 }
 
@@ -1218,24 +1179,13 @@ export async function cleanupStoredAssets(
   };
 }
 
-export async function quarantineAssetIntegrityFailures(
+export function quarantineAssetIntegrityFailures(
   store: StateStore,
   activeStorage: AssetStorage,
-  uploadDir: string,
   options: AssetOperationOptions & { reason?: string },
   adminUserId: string,
-): Promise<Record<string, unknown>> {
-  const integrity = await auditStoredAssetIntegrity(
-    store,
-    activeStorage,
-    uploadDir,
-    {
-      campaignId: options.campaignId,
-      assetIds: options.assetIds,
-      includeDeleted: false,
-      includeExpired: false,
-    },
-  );
+  integrity: AssetIntegrityReport,
+): Record<string, unknown> {
   const actionable = new Map(
     integrity.results
       .filter(
@@ -1363,7 +1313,7 @@ export async function auditStoredAssetIntegrity(
   uploadDir: string,
   options: AssetIntegrityOptions,
 ): Promise<AssetIntegrityReport> {
-  const assets = selectAssetOperationTargets(store, options);
+  const assets = structuredClone(selectAssetOperationTargets(store, options));
   const results: AssetIntegrityItem[] = [];
   const cutoffMs = Date.now();
   let verified = 0;

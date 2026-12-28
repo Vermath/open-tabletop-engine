@@ -2,34 +2,13 @@ import { readFile } from "node:fs/promises";
 import { appendSceneActivationHistory, createId, createTimestamped, emptyState, emberVaultGeometry, emberVaultId, emberVaultLayout, normalizeHandout, nowIso, type Actor, type Campaign, type Encounter, type Handout, type Item, type MapAsset, type Scene, type Token } from "@open-tabletop/core";
 import { dnd5eSrdCharacterTemplate, dnd5eSrdMonsterActorData, type CharacterTemplate } from "@open-tabletop/system-sdk";
 import type { ArchiveAssetRestoreTransaction } from "./archive-asset-restore.js";
+import { stageNewAssets } from "./asset-staging.js";
 import type { AssetStorage } from "./asset-storage.js";
 import { createTemplateItems } from "./character-portability.js";
 import { migrateDnd5eSrdStoredArmorClassIntent } from "./dnd-armor-class-intent.js";
 import { MemoryStateStore, type StateStore } from "./store.js";
 
 type IngestDemoAsset = (campaignId: string, name: string, bytes: Buffer) => Promise<MapAsset>;
-
-/** Originals and renditions may have been written even if the provider throws. */
-export function stageVaultAssets(storage: Pick<AssetStorage, "put" | "delete">) {
-  const attempted: MapAsset[] = [];
-  const writer: Pick<AssetStorage, "put"> = {
-    put: async (asset, bytes) => {
-      attempted.push(asset);
-      asset.storage = await storage.put(asset, bytes);
-      return asset.storage;
-    },
-  };
-  const transaction: ArchiveAssetRestoreTransaction = {
-    get restoredFiles() { return attempted.length; },
-    commit: async () => {},
-    rollback: async () => {
-      const results = await Promise.allSettled(attempted.map((asset) => storage.delete(asset)));
-      const failures = results.filter((result) => result.status === "rejected");
-      if (failures.length) throw new AggregateError(failures.map((failure) => failure.reason), "Failed to remove staged Ember Vault assets");
-    },
-  };
-  return { writer, transaction };
-}
 
 const { width, height, gridSize, visionRadius, heroes: [valenStart, miraStart] } = emberVaultLayout;
 const threats = { sentry: "animated-armor", scout: "goblin-warrior", elemental: "magma-mephit" };
@@ -108,7 +87,7 @@ export async function stageEmberVaultStarter(
   onTransaction: (transaction: ArchiveAssetRestoreTransaction) => void,
 ) {
   const staged = new MemoryStateStore(emptyState());
-  const { writer, transaction } = stageVaultAssets(storage);
+  const { writer, transaction } = stageNewAssets(storage);
   onTransaction(transaction);
   const scene = await buildEmberVaultStarter(staged, campaign, (id, name, bytes) => ingest(staged, writer, id, name, bytes, "starter"), createTemplateItems);
   appendSceneActivationHistory(scene, { activatedAt: scene.createdAt, activatedByUserId: userId, deactivatedSceneIds: [], source: "create" });

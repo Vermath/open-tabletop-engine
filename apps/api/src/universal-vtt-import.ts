@@ -106,15 +106,18 @@ export function registerUniversalVttImportRoute(app: FastifyInstance, dependenci
       if (error instanceof UniversalVttError) return invalid(reply, error.message, error.path);
       throw error;
     }
-    const { before, upload, rollback } = beginImageImport(dependencies, request);
+    const { stage, upload, rollback } = beginImageImport(dependencies, request);
     try {
       const { settings, width, height, gridOrigin } = layout;
-      const prepared = await prepareUploadedAsset({
+      const { before, result: prepared } = await stage(campaign.id, () => prepareUploadedAsset({
         ...upload,
         campaignId: campaign.id, name: `${input.name.trim()}.${plan.image.contentType === "image/png" ? "png" : "webp"}`,
         mimeType: plan.image.contentType, body: Buffer.from(plan.image.dataBase64, "base64"), requiredImageDimensions: { width, height },
         transform: settings.rotation || width !== plan.width || height !== plan.height ? { rotation: settings.rotation } : undefined,
-      });
+      }));
+      if (prepared.deduplicated && (!before.assets.includes(prepared.asset) || prepared.duplicateRevision !== prepared.asset.updatedAt)) {
+        throw new AssetUploadError(409, { error: "stale_write", message: "The shared image changed during import. Try again." });
+      }
       const scene: Scene = createTimestamped("scn", {
         id: `scn_${randomUUID()}`, campaignId: campaign.id, name: input.name.trim(), width, height, gridType: settings.gridType, gridSize: settings.gridSize,
         ...(gridOrigin ? { gridOrigin } : {}), visibilityMode: settings.visibilityMode, backgroundAssetId: prepared.asset.id,

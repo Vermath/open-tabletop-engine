@@ -7,6 +7,8 @@ import sharp from "sharp";
 import { checksumForBuffer } from "./archive-operations.js";
 import { assetQuotaExceeded, defaultAssetLifecycle, isAssetDeliverable, scanUploadedAsset } from "./asset-operations.js";
 import { buildAssetImageRenditions, type AssetRenditionBuildWarning } from "./asset-renditions.js";
+import { stageNewAssets } from "./asset-staging.js";
+import { mutationAccessCheck, outsideWriter } from "./request-durability.js";
 import type { AssetStorage } from "./asset-storage.js";
 import type { CampaignWebhookTransport } from "./campaign-webhooks.js";
 import type { StateStore } from "./store.js";
@@ -29,31 +31,38 @@ export interface ImageImportDependencies extends CampaignRouteDependencies {
  * owns commit and restores the original campaign if persistence fails. */
 export function beginImageImport(dependencies: ImageImportDependencies, request: FastifyRequest) {
   const { store, assetStorage } = dependencies;
-  const before = store.state;
-  const written: Array<Parameters<AssetStorage["delete"]>[0]> = [];
-  let settled = false;
-  const transaction: ArchiveAssetRestoreTransaction = {
-    get restoredFiles() { return written.length; },
-    async commit() { settled = true; written.length = 0; },
-    async rollback() {
-      if (settled) return;
-      const failures: unknown[] = [];
-      for (const object of [...written].reverse()) {
-        try { await assetStorage.delete(object); } catch (error) { failures.push(error); }
-      }
-      if (failures.length) throw new AggregateError(failures, "Image cleanup failed after a rolled-back import.");
-      settled = true;
-      written.length = 0;
-    },
-  };
-  dependencies.attachAssetTransaction(request, transaction, before);
+  const accessIsCurrent = mutationAccessCheck(request, store);
+  const { attempted, track, transaction } = stageNewAssets(assetStorage);
+  let before: EngineState | undefined;
   return {
-    before,
     upload: {
       store, storage: assetStorage, maxAssetBytes: dependencies.maxAssetBytes, scannerTransport: dependencies.scannerTransport,
-      beforeObjectWrite: (asset: MapAsset) => written.push(asset),
+      beforeObjectWrite: track,
     },
-    async rollback() { store.state = before; await transaction.rollback(); },
+    async stage<T>(campaignId: string, work: () => Promise<T>) {
+      const revision = store.state.campaigns.find((row) => row.id === campaignId)?.updatedAt;
+      const result = await outsideWriter(request, store, work, { stageObjects: true });
+      const current = store.state.campaigns.find((row) => row.id === campaignId);
+      if (!accessIsCurrent()) throw new AssetUploadError(403, { error: "forbidden", message: "Your permissions changed during import." });
+      if (!current || current.archivedAt || current.updatedAt !== revision) {
+        throw new AssetUploadError(409, { error: "stale_write", message: "The campaign changed during import. Review your changes and try again." });
+      }
+      if (attempted.length) {
+        const quota = assetQuotaExceeded(store, campaignId, attempted.reduce((bytes, asset) => bytes + asset.sizeBytes, 0));
+        if (quota) throw new AssetUploadError(413, quota);
+      }
+      // This is the first state the rollback may restore. An earlier snapshot
+      // would erase unrelated requests that committed during image processing.
+      before = store.state;
+      dependencies.attachAssetTransaction(request, transaction, before);
+      return { before, result };
+    },
+    async rollback() {
+      if (before) {
+        store.state = before;
+        await transaction.rollback();
+      } else if (attempted.length) await outsideWriter(request, store, () => transaction.rollback());
+    },
   };
 }
 
@@ -75,7 +84,7 @@ export async function prepareUploadedAsset(input: {
   /** Other assets staged by this same transaction, before store.replace. */
   reservedBytes?: number;
   beforeObjectWrite(asset: MapAsset): void;
-}): Promise<{ asset: MapAsset; deduplicated: boolean; renditionWarnings: AssetRenditionBuildWarning[] }> {
+}): Promise<{ asset: MapAsset; deduplicated: boolean; duplicateRevision?: string; renditionWarnings: AssetRenditionBuildWarning[] }> {
   const { store, storage, campaignId, name, mimeType } = input;
   const { width, height } = input.requiredImageDimensions;
   async function inspect(body: Buffer) {
@@ -115,8 +124,9 @@ export async function prepareUploadedAsset(input: {
   }
   const { checksum, duplicate, scan } = await inspect(body);
   if (duplicate) {
+    const revision = duplicate.updatedAt;
     const original = await storage.read(duplicate);
-    if (original?.equals(body)) return { asset: duplicate, deduplicated: true, renditionWarnings: [] };
+    if (original?.equals(body)) return { asset: duplicate, deduplicated: true, duplicateRevision: revision, renditionWarnings: [] };
   }
   const built = await buildAssetImageRenditions({ mimeType, name }, body);
   if (!built.image || !built.renditions.length || built.image.animated || built.image.width !== input.requiredImageDimensions.width || built.image.height !== input.requiredImageDimensions.height) {

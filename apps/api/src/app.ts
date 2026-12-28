@@ -119,7 +119,8 @@ import { deliverMoment, freezeMoment, type ShowMoment } from "./map-moments.js";
 import { receiveTableSignal } from "./table-signals.js";
 import { createRequestLoggerOptions, type RequestLogStream } from "./request-logging.js";
 import { FileStateStore, MemoryStateStore, claimFreshDemoState, createStoreDisposer, demoSeedEnabled, type StateStore } from "./store.js";
-import { seedDemoPresentation, stageVaultAssets } from "./demo-presentation.js";
+import { seedDemoPresentation } from "./demo-presentation.js";
+import { stageNewAssets } from "./asset-staging.js";
 import { linkEncounterToLiveSession, resolveSingleLiveCampaignSession } from "./encounter-session-link.js";
 import { authenticateWorkerPrincipal, workerAuthorizationRequested, workerIdentityRuntimePosture } from "./worker-identity.js";
 import { registerAdminIdentityRoutes } from "./admin-identity-routes.js";
@@ -201,7 +202,7 @@ import {
   visionSnapshotForUser,
 } from "./scene-sight.js";
 import { movementContextForUser } from "./movement-context.js";
-import { canReadAssetRecord, persistUploadedMapAsset, reusableUploadedAsset, validTokenArt } from "./asset-records.js";
+import { canReadAssetRecord, stageUploadedMapAsset, reusableUploadedAsset, validTokenArt } from "./asset-records.js";
 import {
   activateSceneForCampaignSession, captureSceneEditSnapshot, projectSceneResponseForUser, reviewArchiveScenes,
   scenePayloadForUser, withoutSceneEditHistory,
@@ -2123,14 +2124,15 @@ async function buildAppWithStore(options: BuildAppOptions, store: StateStore, re
     const checksum = checksumForBuffer(body);
     const duplicate = reusableUploadedAsset(target, campaignId, checksum, body.length, mimeType);
     if (duplicate) return duplicate;
-    const persisted = await persistUploadedMapAsset(target, writer, { campaignId, body, mimeType, sourceName, checksum, folder: `${kind}/ember-vault`, tags: [kind], security: scan.security, prepared: await starterRenditions(checksum) });
+    const persisted = await stageUploadedMapAsset(target, writer, { campaignId, body, mimeType, sourceName, checksum, folder: `${kind}/ember-vault`, tags: [kind], security: scan.security, prepared: await starterRenditions(checksum) });
     if (persisted.quotaExceeded) throw Object.assign(new Error(persisted.quotaExceeded.message), { statusCode: 413 });
     if (persisted.renditionWarnings.length) throw new Error(persisted.renditionWarnings[0]!.message);
+    target.state.assets.push(persisted.asset);
     return persisted.asset;
   }
 
   if (installDemoPresentation) {
-    const { writer, transaction } = stageVaultAssets(assetStorage);
+    const { writer, transaction } = stageNewAssets(assetStorage);
     try {
       flushStore(store);
       const staged = new MemoryStateStore(structuredClone(store.state));

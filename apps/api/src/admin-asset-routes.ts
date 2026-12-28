@@ -3,6 +3,8 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import {
   AssetOperationTargetSetConflict,
   assetOperationAuditSummary,
+  assetOperationTargetSetHash,
+  selectAssetOperationTargets,
   auditStoredAssetIntegrity,
   cleanupStoredAssets,
   globalAssetStorageInfo,
@@ -20,6 +22,7 @@ import {
   normalizeOperatorDeliveryId,
   normalizeOperatorTargetSetHash,
 } from "./operator-mutation.js";
+import { mutationAccessCheck, outsideWriter } from "./request-durability.js";
 import type { StateStore } from "./store.js";
 
 type RequestHeaders = Record<string, string | string[] | undefined>;
@@ -175,12 +178,9 @@ export function registerAdminAssetRoutes<TWorkerExecution>(
       includeDeleted,
       includeExpired,
     };
-    const integrity = await auditStoredAssetIntegrity(
-      store,
-      assetStorage,
-      uploadDir,
-      options,
-    );
+    const accessIsCurrent = mutationAccessCheck(request, store);
+    const integrity = await outsideWriter(request, store, () => auditStoredAssetIntegrity(store, assetStorage, uploadDir, options));
+    if (!accessIsCurrent()) return reply.code(403).send({ error: "forbidden", message: "Your permissions changed during inspection." });
     appendReadAudit(adminUserId, {
       action: "admin.assets.integrityInspect",
       targetType: "asset_storage",
@@ -219,13 +219,15 @@ export function registerAdminAssetRoutes<TWorkerExecution>(
       );
       if (!options) return reply;
       try {
-        const result = await quarantineAssetIntegrityFailures(
-          store,
-          assetStorage,
-          uploadDir,
-          options,
-          adminUserId,
-        );
+        const accessIsCurrent = mutationAccessCheck(request, store);
+        const targetHash = () => assetOperationTargetSetHash(selectAssetOperationTargets(store, options));
+        const initial = targetHash();
+        const integrity = await outsideWriter(request, store, () => auditStoredAssetIntegrity(store, assetStorage, uploadDir, {
+          campaignId: options.campaignId, assetIds: options.assetIds, includeDeleted: false, includeExpired: false,
+        }));
+        if (!accessIsCurrent()) return reply.code(403).send({ error: "forbidden", message: "Your permissions changed during inspection." });
+        if (initial !== targetHash()) return reply.code(409).send({ error: "stale_target_set", message: "Assets changed during inspection. Review the quarantine again." });
+        const result = quarantineAssetIntegrityFailures(store, assetStorage, options, adminUserId, integrity);
         appendAudit(adminUserId, {
           action: "admin.assets.integrityQuarantine",
           targetType: "asset_storage",
@@ -365,17 +367,25 @@ export function registerAdminAssetRoutes<TWorkerExecution>(
           currentUpdatedAt: asset.updatedAt,
         });
       }
-      const result = await purgeAssetCdnCache(
-        store,
-        asset,
+      const accessIsCurrent = mutationAccessCheck(request, store);
+      const target = structuredClone(asset);
+      const { result, after } = await outsideWriter(request, store, () => purgeAssetCdnCache(
+        target,
         adminUserId,
-        {
-          reason: body.reason,
-          deliveryId: body.deliveryId,
-        },
+        { reason: body.reason, deliveryId: body.deliveryId },
         assetCdnPurgeTransport,
-      );
+      ));
+      // Delivery has already been attempted. Record it even if the operator
+      // signed out, without replacing the asset or revealing a stale response.
+      appendAudit(adminUserId, {
+        campaignId: target.campaignId,
+        action: "admin.asset.cdnPurge",
+        targetType: "asset",
+        targetId: target.id,
+        after,
+      });
       store.save();
+      if (!accessIsCurrent()) return reply.code(403).send({ error: "forbidden", message: "Your permissions changed during delivery." });
       if (result.status === "not_configured")
         return reply.code(400).send(result);
       if (result.status === "failed") return reply.code(502).send(result);

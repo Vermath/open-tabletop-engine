@@ -135,7 +135,7 @@ export function canReadAssetRecord(store: StateStore, userId: string, asset: Map
   return (readableIds ?? readableAssetIdsForUser(store, userId, asset.campaignId)).has(asset.id);
 }
 
-export async function persistUploadedMapAsset(store: StateStore, storage: Pick<AssetStorage, "put">, input: {
+export async function stageUploadedMapAsset(store: StateStore, storage: Pick<AssetStorage, "put">, input: {
   campaignId: string;
   body: Buffer;
   mimeType: string;
@@ -157,7 +157,6 @@ export async function persistUploadedMapAsset(store: StateStore, storage: Pick<A
   const storedRenditions = await storeAssetRenditions(storage, asset, renditionBuild.renditions);
   if (storedRenditions.renditions.length > 0) asset.renditions = storedRenditions.renditions;
   asset.url = `/api/v1/assets/${asset.id}/blob`;
-  store.state.assets.push(asset);
   return { asset, renditionWarnings: [...renditionBuild.warnings, ...storedRenditions.warnings] };
 }
 

@@ -183,6 +183,7 @@ export class DurableMutationCoordinator {
  * owners must still be able to reacquire the writer to commit or roll back. */
 class StorageMutationCoordinator {
   readonly beyondOwners = new Map<string, { tail: Promise<void>; receipts: Map<string, Promise<void>> }>();
+  readonly objectPreparations = new Set<Promise<void>>();
   private waiting?: Promise<void>;
 
   constructor(private readonly writer: DurableMutationCoordinator) {}
@@ -202,8 +203,8 @@ class StorageMutationCoordinator {
       // Take our place in the original queue before reading the reservations.
       // An earlier upload may still be waiting to register its owner.
       const release = await this.writer.acquire(request);
-      if (!this.beyondOwners.size) return release;
-      const owners = Array.from(this.beyondOwners.values(), ({ tail }) => tail);
+      if (!this.beyondOwners.size && !this.objectPreparations.size) return release;
+      const owners = [...this.objectPreparations, ...Array.from(this.beyondOwners.values(), ({ tail }) => tail)];
       release();
       await Promise.all(owners);
       return await this.writer.acquire(request);
@@ -739,6 +740,44 @@ function beginDurableMutation(request: FastifyRequest, store: StateStore, releas
   }
 }
 
+const requestWriters = new WeakMap<FastifyRequest, DurableMutationCoordinator>();
+const preparingObjects = new WeakMap<FastifyRequest, () => void>();
+
+/**
+ * Yield the writer only with no uncommitted changes, e.g. while scanning
+ * detached bytes or waiting for an external delivery. The caller must check
+ * fresh permissions and revisions before applying the result to live state.
+ * Storage checkpoints also need to wait for staged files to commit or abort.
+ */
+export async function outsideWriter<T>(
+  request: FastifyRequest, store: StateStore, prepare: () => Promise<T>, options: { stageObjects?: boolean } = {},
+): Promise<T> {
+  const coordinator = requestWriters.get(request);
+  if (!coordinator || !Reflect.has(request, durableMutationReleaseSymbol)) return prepare();
+  if (options.stageObjects && !preparingObjects.has(request)) {
+    let finish!: () => void;
+    const done = new Promise<void>((resolve) => { finish = resolve; });
+    coordinator.storage.objectPreparations.add(done);
+    preparingObjects.set(request, () => {
+      coordinator.storage.objectPreparations.delete(done);
+      finish();
+    });
+  }
+  Reflect.deleteProperty(request, durableMutationScopeSymbol);
+  releaseSharedMutation(request);
+  try {
+    return await prepare();
+  } finally {
+    beginDurableMutation(request, store, await coordinator.acquire(request), false);
+  }
+}
+
+/** Capture the session, organization, memberships, effective grants and server role. */
+export function mutationAccessCheck(request: FastifyRequest, store: StateStore): () => boolean {
+  const identity = idempotencyIdentityFromHeaders(store, request.headers, true);
+  return () => Boolean(identity && identity.authorizationHash === idempotencyIdentityFromHeaders(store, request.headers, true)?.authorizationHash);
+}
+
 /** Keep the owner's place through response finalization. Only pure upload work can leave the shared gate. */
 export async function prepareBeyondUpload<T>(request: FastifyRequest, owner: string, store: StateStore, coordinator: DurableMutationCoordinator, prepare: () => Promise<T>): Promise<T> {
   if (beyondReservations.get(request)?.owner !== owner || !Reflect.has(request, durableMutationReleaseSymbol)) return prepare();
@@ -763,6 +802,9 @@ export function registerDurableMutationFlush(app: FastifyInstance, store: StateS
   const drains = new Set<() => void>();
   function finishRequest(request: FastifyRequest) {
     releaseDurableMutation(request);
+    preparingObjects.get(request)?.();
+    preparingObjects.delete(request);
+    requestWriters.delete(request);
     releasePhasedMutationResponse(request);
     pending.get(request)?.();
     if (!pending.delete(request) || pending.size) return;
@@ -817,6 +859,7 @@ export function registerDurableMutationFlush(app: FastifyInstance, store: StateS
       });
     }
     pending.set(request, undefined);
+    requestWriters.set(request, coordinator);
     parsing.add(request);
     if (request.ws || (request.method !== "POST" && request.method !== "DELETE")) return;
     const copy = request.routeOptions.url?.startsWith(beyondCopyPath) === true;
@@ -1383,7 +1426,12 @@ export function registerIdempotencyReplay(app: FastifyInstance, store: StateStor
           if (cancel) activeFlight.generation?.controller.abort();
           return runningGeneration(reply);
         }
-        const completed = await activeFlight.completion;
+        // The original may be preparing a file or awaiting a delivery. Never
+        // wait for its final commit while holding the writer it needs.
+        const completed = await outsideWriter(request, store, () => activeFlight.completion);
+        if (idempotencyIdentityFromHeaders(store, request.headers, true)?.authorizationHash !== context.authorizationHash) {
+          return forbidden(reply, "Your session or permissions changed. Review the action before retrying.");
+        }
         if (legacy) continue;
         if (completed && replayRecord(request, reply, completed)) return reply;
         continue;
