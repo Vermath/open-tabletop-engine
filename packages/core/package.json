@@ -102,6 +102,8 @@
     "dist/token-faces.d.ts",
     "dist/token-lamp.js",
     "dist/token-lamp.d.ts",
+    "dist/token-removal.js",
+    "dist/token-removal.d.ts",
     "dist/types.js",
     "dist/types.d.ts",
     "dist/universal-vtt.js",
