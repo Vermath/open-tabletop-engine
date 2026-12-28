@@ -3,8 +3,8 @@ import { devicePreferenceKey } from "./device-preference.js";
 
 // Re-render one signed-in visit without opening its account settings.
 const hooks = vi.hoisted(() => ({ index: 0, slots: [] as unknown[] }));
-const { apiGet, apiPost } = vi.hoisted(() => ({ apiGet: vi.fn(), apiPost: vi.fn() }));
-vi.mock("./api.js", () => ({ apiGet, apiPost, apiDelete: vi.fn() }));
+const { apiGet, apiPost, apiDelete } = vi.hoisted(() => ({ apiGet: vi.fn(), apiPost: vi.fn(), apiDelete: vi.fn() }));
+vi.mock("./api.js", () => ({ apiGet, apiPost, apiDelete }));
 vi.mock("./use-offline-shell.js", () => ({ useOfflineShell: () => true }));
 vi.mock("react", async () => {
   function useState<T>(initial: T | (() => T)) {
@@ -38,6 +38,7 @@ beforeEach(() => {
   notification.permission = "granted";
   const senderKey = Buffer.alloc(65, 4);
   const subscription = {
+    unsubscribe: vi.fn(async () => true),
     endpoint: "https://fcm.googleapis.com/fcm/send/device", options: { applicationServerKey: new Uint8Array(senderKey).buffer },
     getKey: () => new Uint8Array(16).buffer,
   };
@@ -47,6 +48,7 @@ beforeEach(() => {
   vi.stubGlobal("navigator", { serviceWorker: { ready: Promise.resolve({ pushManager: { getSubscription: async () => subscription } }) } });
   apiGet.mockResolvedValue({ publicKey: senderKey.toString("base64url"), devices: 1 });
   apiPost.mockResolvedValue({ id: "push_1", topics });
+  apiDelete.mockResolvedValue({});
   saved.set(devicePreferenceKey("push", "account", "gm"), JSON.stringify({ id: "push_1", topics }));
 });
 
@@ -68,4 +70,53 @@ it("leaves an account without a saved device, or without permission, alone", asy
   visit("gm", 1);
   await new Promise((resolve) => setTimeout(resolve));
   expect(apiGet).not.toHaveBeenCalled();
+});
+
+
+const settings = { publicKey: Buffer.alloc(65, 4).toString("base64url"), devices: 1 };
+
+it.each(["off", "topics", "sign-out", "other account", "new session"])(
+  "discards a delayed renewal read after %s", async action => {
+    let release!: () => void;
+    apiGet.mockImplementationOnce(() => new Promise(resolve => { release = () => resolve(settings); }));
+    const device = visit("gm", 1);
+    await vi.waitFor(() => expect(apiGet).toHaveBeenCalledTimes(1));
+    const next = { ...topics, turns: false };
+    if (action === "off") await device.save(null);
+    if (action === "topics") {
+      apiPost.mockResolvedValueOnce({ id: "push_1", topics: next });
+      await device.save(next);
+    }
+    if (action === "sign-out") visit(undefined, 2);
+    if (action === "other account") visit("player", 2);
+    if (action === "new session") visit("gm", 2);
+    release();
+    await new Promise(resolve => setTimeout(resolve));
+    expect(apiPost).toHaveBeenCalledTimes(action === "topics" || action === "new session" ? 1 : 0);
+    expect(apiDelete).toHaveBeenCalledTimes(action === "off" ? 1 : 0);
+    if (action === "topics") expect(visit("gm", 1).device?.topics).toEqual(next);
+    if (action === "off") expect(visit("gm", 1).device).toBeNull();
+  }
+);
+
+it("serializes Turn off after a renewal POST, including a newly rotated server address", async () => {
+  let release!: () => void;
+  apiPost.mockImplementationOnce(() => new Promise(resolve => { release = () => resolve({ id: "push_rotated", topics }); }));
+  const device = visit("gm", 1);
+  await vi.waitFor(() => expect(apiPost).toHaveBeenCalledOnce());
+  const off = device.save(null);
+  await new Promise(resolve => setTimeout(resolve));
+  expect(apiDelete).not.toHaveBeenCalled();
+  release();
+  await off;
+  expect(apiDelete.mock.calls.map(([path]) => path)).toEqual(["/api/v1/notifications/push/push_1", "/api/v1/notifications/push/push_rotated"]);
+  expect(visit("gm", 1).device).toBeNull();
+});
+
+it("does not renew a newly enabled address until the next session", async () => {
+  vi.stubGlobal("Notification", { ...notification, requestPermission: async () => "granted" });
+  await visit("new", 1).save(topics, true);
+  expect(visit("new", 1).device?.topics).toEqual(topics);
+  await new Promise(resolve => setTimeout(resolve));
+  expect(apiPost).toHaveBeenCalledOnce();
 });
