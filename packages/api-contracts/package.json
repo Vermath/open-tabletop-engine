@@ -71,6 +71,8 @@
     "dist/dnd-homebrew-rows.d.ts",
     "dist/dnd-homebrew.js",
     "dist/dnd-homebrew.d.ts",
+    "dist/dnd-subclasses.js",
+    "dist/dnd-subclasses.d.ts",
     "dist/dnd-spells.js",
     "dist/dnd-spells.d.ts",
     "dist/dnd-gear.js",
