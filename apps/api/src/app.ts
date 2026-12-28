@@ -1810,7 +1810,7 @@ async function buildAppWithStore(options: BuildAppOptions, store: StateStore, re
     const selectedArchive = regenerateIds ? archiveWithRegeneratedIds(selected, {
       userId, organizationId: workspace.id, independent: wrappedPayload && payload.copyName !== undefined,
     }) : selected;
-    const scopedArchive = secureArchiveIdentityForImport(store.state, selectedArchive, { userId, organizationId: workspace.id, warnings: importWarnings });
+    const scopedArchive = secureArchiveIdentityForImport(store.state, selectedArchive, { userId, organizationId: workspace.id, warnings: importWarnings, allowAccountCreation: isServerAdminUser(store, userId) });
     if (!canRestoreTokenFaces(store, userId, scopedArchive)) return forbidden(reply, "Ask a GM to restore private token faces.");
     const conflicts = findArchiveConflicts(store.state, scopedArchive);
     const referenceProtection = archiveReferenceProtection(store.state, scopedArchive, { requireResolvedReferences: scope === "all", hasSystemRuntimeCapability, normalizedEncounterThreatSelections });
@@ -1959,7 +1959,7 @@ async function buildAppWithStore(options: BuildAppOptions, store: StateStore, re
       const selectedArchive = regenerateIds ? archiveWithRegeneratedIds(selected, {
         userId, organizationId: workspace.id, independent: request.query.copyName !== undefined,
       }) : selected;
-      const scopedArchive = secureArchiveIdentityForImport(store.state, selectedArchive, { userId, organizationId: workspace.id, warnings: importWarnings });
+      const scopedArchive = secureArchiveIdentityForImport(store.state, selectedArchive, { userId, organizationId: workspace.id, warnings: importWarnings, allowAccountCreation: isServerAdminUser(store, userId) });
       if (!canRestoreTokenFaces(store, userId, scopedArchive)) return forbidden(reply, "Ask a GM to restore private token faces.");
       const conflicts = findArchiveConflicts(store.state, scopedArchive);
       const referenceProtection = archiveReferenceProtection(store.state, scopedArchive, { requireResolvedReferences: scope === "all", hasSystemRuntimeCapability, normalizedEncounterThreatSelections });

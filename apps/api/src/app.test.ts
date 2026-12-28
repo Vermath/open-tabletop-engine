@@ -5182,8 +5182,9 @@ describe("api", () => {
     await app.close();
   });
 
-  it("requires password reset for imported users without password hashes", async () => {
+  it("requires password reset for users imported by an installation administrator", async () => {
     const store = new MemoryStateStore();
+    store.state.users.find(user => user.id === "usr_demo_gm")!.serverAdmin = true;
     const app = await buildApp({ store });
     const archive: CampaignArchive = {
       format: "ottx",

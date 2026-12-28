@@ -1583,12 +1583,17 @@ export function archiveWithRegeneratedIds(archive: CampaignArchive, options: {
 export function secureArchiveIdentityForImport(
   state: EngineState,
   archive: CampaignArchive,
-  options: { userId: string; organizationId: string; warnings?: string[] }
+  options: { userId: string; organizationId: string; warnings?: string[]; allowAccountCreation?: boolean }
 ): CampaignArchive {
   const data = clonePlain(archive.data);
   const existingUserIds = new Set(state.users.map((user) => user.id));
+  // Import authority covers a campaign. Provisioning a sign-in identity
+  // (even one that needs a reset) requires installation administration.
+  if (!options.allowAccountCreation && data.users.some(user => !existingUserIds.has(user.id))) {
+    options.warnings?.push("Accounts unknown to this server were omitted. Invite those players after import.");
+  }
   data.users = data.users
-    .filter((user) => !existingUserIds.has(user.id))
+    .filter((user) => options.allowAccountCreation && !existingUserIds.has(user.id))
     .map(({ passwordHash: _passwordHash, mfa: _mfa, scim: _scim, serverAdmin: _serverAdmin, disabledAt: _disabledAt, disabledByUserId: _disabledByUserId, disabledReason: _disabledReason, passwordUpdatedAt: _passwordUpdatedAt, ...user }) => ({
       ...user,
       passwordResetRequired: true

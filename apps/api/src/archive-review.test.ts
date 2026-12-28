@@ -231,6 +231,21 @@ describe("reviewed campaign imports", () => {
     } finally { await app.close(); }
   });
 
+  it("keeps foreign logins out of imports by ordinary campaign owners", async () => {
+    const store = new MemoryStateStore();
+    const app = await buildApp({ store });
+    try {
+      const archive = structuredClone(makeArchive(store.state, "camp_demo"));
+      const at = archive.exportedAt;
+      archive.data.users.push({ id: "external", displayName: "Guest", email: "guest@example.test", createdAt: at, updatedAt: at });
+      const response = await app.inject({ method: "POST", url: route, headers: headers(),
+        payload: { archive, mode: "upsert", expectedUpdatedAt: store.state.campaigns[0]!.updatedAt } });
+      expect(response.statusCode, response.body.slice(0, 160)).toBe(200);
+      expect(response.json().importWarnings).toContainEqual(expect.stringContaining("Accounts unknown"));
+      expect(store.state.users.find(user => user.id === "external")).toBeUndefined();
+    } finally { await app.close(); }
+  });
+
   it("rejects excessive vision geometry in both preview and application before replacing local records", async () => {
     const store = new MemoryStateStore();
     const app = await buildApp({ store });
