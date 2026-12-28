@@ -358,11 +358,47 @@ export function journalLinkTargetVisibleToUser(store: StateStore, userId: string
   return Boolean(item && listedItemForUser(store, userId, item));
 }
 
+/** Read-scoped, reader-specific projection. Build it once per campaign list
+ * or snapshot and never retain it across permission or audience changes. */
+export function visibleCampaignJournals(store: StateStore, userId: string, campaignId: string): JournalEntry[] {
+  const visible: JournalEntry[] = [];
+  const firstTargetVisible = new Map<string, boolean>();
+  const visibleParents = new Set<string>();
+  for (const journal of store.state.journals) {
+    if (journal.campaignId !== campaignId) continue;
+    const readable = canReadJournalEntry(store, userId, journal);
+    // Preserve find() for link targets and some() for parents, even on
+    // legacy imports with a duplicate ID.
+    if (!firstTargetVisible.has(journal.id)) firstTargetVisible.set(journal.id, readable);
+    if (!readable) continue;
+    visibleParents.add(journal.id);
+    visible.push(journal);
+  }
+  const index = { visibleParents, firstTargetVisible, canReviewCanon: canCampaign(store, userId, campaignId, "campaign.update") };
+  return visible.map(entry => projectJournal(store, userId, entry, index));
+}
+
 export function journalPayloadForUser(store: StateStore, userId: string, rawJournal: JournalEntry): JournalEntry {
+  return projectJournal(store, userId, rawJournal);
+}
+
+function projectJournal(
+  store: StateStore, userId: string, rawJournal: JournalEntry,
+  index?: { visibleParents: Set<string>; firstTargetVisible: Map<string, boolean>; canReviewCanon: boolean },
+): JournalEntry {
   const journal = activeAudience(normalizeJournalEntry(rawJournal));
-  const parentVisible = !journal.parentId || store.state.journals.some((parent) => parent.id === journal.parentId && parent.campaignId === journal.campaignId && canReadJournalEntry(store, userId, parent));
-  const canReviewCanon = canCampaign(store, userId, journal.campaignId, "campaign.update");
-  return { ...journal, parentId: parentVisible ? journal.parentId : undefined, links: (journal.links ?? []).filter((link) => journalLinkTargetVisibleToUser(store, userId, journal.campaignId, link.targetType, link.targetId)), revisions: undefined, canonReviewedBy: canReviewCanon ? journal.canonReviewedBy : undefined, canonReviewedAt: canReviewCanon ? journal.canonReviewedAt : undefined, canonReviewNote: canReviewCanon ? journal.canonReviewNote : undefined };
+  const parentVisible = !journal.parentId || (index ? index.visibleParents.has(journal.parentId)
+    : store.state.journals.some(parent => parent.id === journal.parentId && parent.campaignId === journal.campaignId && canReadJournalEntry(store, userId, parent)));
+  const canReviewCanon = index?.canReviewCanon ?? canCampaign(store, userId, journal.campaignId, "campaign.update");
+  const links = (journal.links ?? []).filter(link => index && link.targetType === "journal"
+    ? index.firstTargetVisible.get(link.targetId)
+    : journalLinkTargetVisibleToUser(store, userId, journal.campaignId, link.targetType, link.targetId));
+  return {
+    ...journal, parentId: parentVisible ? journal.parentId : undefined, links, revisions: undefined,
+    canonReviewedBy: canReviewCanon ? journal.canonReviewedBy : undefined,
+    canonReviewedAt: canReviewCanon ? journal.canonReviewedAt : undefined,
+    canonReviewNote: canReviewCanon ? journal.canonReviewNote : undefined,
+  };
 }
 
 // Keep the permission checks local to one synchronous read. A long session

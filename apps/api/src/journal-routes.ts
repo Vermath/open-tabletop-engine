@@ -1,4 +1,4 @@
-import { canCampaign, canReadJournalEntry, journalLinkTargetVisibleToUser, journalPayloadForUser } from "./campaign-record-access.js";
+import { canCampaign, canReadJournalEntry, journalLinkTargetVisibleToUser, journalPayloadForUser, visibleCampaignJournals } from "./campaign-record-access.js";
 import { isRecord, normalizeNonEmptyString, normalizeBoundedText, opaqueHeaderText } from "./route-input.js";
 import { badRequest, notFound, conflict } from "./route-errors.js";
 import { staleWriteConflict } from "./resource-revision.js";
@@ -60,7 +60,7 @@ export function registerJournalRoutes(app: FastifyInstance, dependencies: Journa
     if (typeof userId !== "string") return userId;
     const allowed = requireCampaignPermissionForUser(store, reply, request.headers, userId, request.params.campaignId, "journal.read");
     if (allowed !== true) return allowed;
-    return store.state.journals.filter((item) => item.campaignId === request.params.campaignId && canReadJournalEntry(store, userId, item)).map((item) => journalPayloadForUser(store, userId, item));
+    return visibleCampaignJournals(store, userId, request.params.campaignId);
   });
 
   app.post<{ Params: { campaignId: string }; Body: JournalEntryCreateBody }>("/api/v1/campaigns/:campaignId/journal", async (request, reply) => {
