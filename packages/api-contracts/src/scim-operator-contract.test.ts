@@ -20,20 +20,22 @@ describe("SCIM operator concurrency contract", () => {
     expect(mapping.required).toEqual(expect.arrayContaining(["targetSetHash"]));
   });
 
-  it("requires retry identities and strong validators for every SCIM resource mutation", () => {
+  it("offers optional retry identities and strong validators for every SCIM resource mutation", () => {
     for (const collectionPath of ["/api/v1/scim/v2/Users", "/api/v1/scim/v2/Groups"] as const) {
-      expect(requiredParameterNames(openApiSpec.paths[collectionPath]?.post)).toContain("Idempotency-Key");
+      const post = openApiSpec.paths[collectionPath]?.post;
+      expect(post?.parameters).toContainEqual(expect.objectContaining({ name: "Idempotency-Key", required: false }));
+      expect(post?.requestBody?.content["application/scim+json"]).toEqual(post?.requestBody?.content["application/json"]);
       expect(openApiSpec.paths[collectionPath]?.post?.responses["201"]?.headers).toHaveProperty("ETag");
     }
 
     for (const resourcePath of ["/api/v1/scim/v2/Users/{userId}", "/api/v1/scim/v2/Groups/{groupId}"] as const) {
       for (const method of ["put", "patch", "delete"] as const) {
         const operation = openApiSpec.paths[resourcePath]?.[method];
-        expect(requiredParameterNames(operation), `${method.toUpperCase()} ${resourcePath}`).toEqual(expect.arrayContaining(["Idempotency-Key", "If-Match"]));
+        expect(operation?.parameters).toEqual(expect.arrayContaining(["Idempotency-Key", "If-Match"].map(name => expect.objectContaining({ name, required: false }))));
         const ifMatch = operation?.parameters?.find((parameter) => parameter.name === "If-Match");
         expect(ifMatch?.schema.pattern).toBe('^"scim-sha256-[a-f0-9]{64}"$');
         expect(operation?.responses["412"]).toBeDefined();
-        expect(operation?.responses["428"]).toBeDefined();
+        expect(operation?.responses["428"]).toBeUndefined();
       }
       expect(openApiSpec.paths[resourcePath]?.get?.responses["200"]?.headers).toHaveProperty("ETag");
     }

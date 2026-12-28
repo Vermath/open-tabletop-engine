@@ -268,10 +268,15 @@ export const requiredScimIdempotencyKeyParameter: OpenApiParameter = {
   description: "Stable credential-scoped retry identity for one logical SCIM mutation.",
 };
 
-export const requiredScimIfMatchParameter: OpenApiParameter = {
+export const scimRetryParameter: OpenApiParameter = {
+  ...requiredScimIdempotencyKeyParameter,
+  required: false,
+};
+
+export const scimIfMatchParameter: OpenApiParameter = {
   name: "If-Match",
   in: "header",
-  required: true,
+  required: false,
   description: "The single strong ETag returned by the latest read of this exact SCIM resource.",
   schema: scimStrongEtagSchema,
 };
@@ -289,7 +294,6 @@ export function scimVersionedJsonResponse(description: string, schema: Record<st
 
 export const scimPreconditionResponses = {
   "412": scimCompatibleErrorResponse("The supplied strong SCIM validator is stale"),
-  "428": scimCompatibleErrorResponse("A strong If-Match validator is required"),
 };
 
 export const chatMessageBodySchema = {

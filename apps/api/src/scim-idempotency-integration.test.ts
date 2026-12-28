@@ -21,6 +21,46 @@ describe("durable SCIM idempotency", () => {
     else process.env.OTTE_SCIM_BEARER_TOKEN = previousToken;
   });
 
+  it("supports SCIM media and unconditioned provisioning with bounded, fail-closed list filters", async () => {
+    const store = new MemoryStateStore(emptyState());
+    const app = await buildApp({ store });
+    const prefix = "/api/v1/scim/v2/";
+    const headers = { authorization, accept: "application/scim+json" };
+    const send = (method: "POST" | "PATCH" | "PUT", path: string, payload: object) => app.inject({
+      method, url: prefix + path, headers: { ...headers, "content-type": "application/scim+json; charset=utf-8" }, payload,
+    });
+    const list = (collection: string, filter: string, count = 100) => app.inject({
+      method: "GET", headers, url: prefix + collection, query: { filter, count: String(count) },
+    });
+    try {
+      const created = await send("POST", "Users", { userName: "alpha@example.test", displayName: "A and B" });
+      expect(created.statusCode, created.body).toBe(201);
+      expect(created.headers["content-type"]).toContain("application/scim+json");
+      const path = "Users/" + created.json().id;
+      expect((await send("POST", "Users", { userName: "beta@example.test" })).statusCode).toBe(201);
+      const changed = await send("PATCH", path, { Operations: [{ op: "Replace", path: "active", value: false }] });
+      expect(changed.statusCode, changed.body).toBe(200);
+      const filter = 'userName co "@EXAMPLE" and active eq false and displayName eq "A and B"';
+      const result = await list("Users", filter);
+      expect(result.json(), result.body).toMatchObject({ totalResults: 1, Resources: [{ userName: "alpha@example.test" }] });
+      expect((await list("Users", filter, 0)).json()).toMatchObject({ totalResults: 1, itemsPerPage: 0, Resources: [] });
+      for (const bad of ['unknown eq "a"', 'userName eq "a" or', "name", 'active co "a"', 'displayName eq "unterminated']) {
+        const invalid = await list("Users", bad);
+        expect(invalid.statusCode, invalid.body).toBe(400);
+        expect(invalid.json().scimType).toBe("invalidFilter");
+      }
+      const group = await send("POST", "Groups", { displayName: "Blue team", externalId: "team-12" });
+      expect(group.statusCode, group.body).toBe(201);
+      expect((await list("Groups", 'displayName co "blue" and externalId eq "team-12"')).json().totalResults).toBe(1);
+      expect((await list("Groups", 'displayName co "red"')).json().totalResults).toBe(0);
+      const groupPath = "Groups/" + group.json().id;
+      expect((await send("PUT", groupPath, { displayName: "Blue" })).statusCode).toBe(200);
+      expect((await app.inject({ method: "DELETE", url: prefix + groupPath, headers })).statusCode).toBe(204);
+      expect((await app.inject({ method: "POST", url: "/api/v1/auth/login",
+        headers: { "content-type": "application/scim+json" }, payload: {} })).statusCode).toBe(415);
+    } finally { await app.close(); }
+  });
+
   it("replays a persisted user creation after a full app and file-store restart", async () => {
     const directory = mkdtempSync(join(tmpdir(), "otte-scim-replay-"));
     const statePath = join(directory, "state.json");

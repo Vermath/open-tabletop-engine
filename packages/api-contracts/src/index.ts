@@ -303,7 +303,7 @@ function buildOperation(method: HttpMethod, path: string): OpenApiOperation {
     },
   };
 
-  return revisionedOperation(method, path, {
+  const resolved = revisionedOperation(method, path, {
     ...operation,
     ...override,
     operationId: override.operationId ?? operation.operationId,
@@ -315,6 +315,14 @@ function buildOperation(method: HttpMethod, path: string): OpenApiOperation {
       ...(override.responses ?? {}),
     },
   });
+  if (path.startsWith("/api/v1/scim/v2/")) {
+    // Resource and error schemas are identical for both supported media types.
+    for (const entry of [resolved.requestBody, ...Object.values(resolved.responses)]) {
+      const json = entry?.content?.["application/json"];
+      if (entry && json) entry.content = { ...entry.content, "application/scim+json": json };
+    }
+  }
+  return resolved;
 }
 
 function idempotencyPathIsEligible(path: string): boolean {

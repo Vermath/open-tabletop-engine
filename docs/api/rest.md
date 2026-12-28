@@ -529,7 +529,7 @@ curl -X POST \
   "http://localhost:4000/api/v1/auth/bootstrap"
 ```
 
-Request and confirm a password reset. The request response is always `{ "ok": true }` so callers cannot enumerate accounts by email. When `OTTE_EMAIL_WEBHOOK_URL` is set, the API posts the queued email payload to that webhook; otherwise the message stays in the admin outbox as `pending`. Server admins can retry failed or pending webhook deliveries one message at a time with `POST /api/v1/admin/email-outbox/{messageId}/retry` or as a bounded batch with `POST /api/v1/admin/email-outbox/retry-all`; delivered messages cannot be retried. Batch retries accept `dryRun`, `status` (`pending`, `failed`, or `retryable`), and `limit` up to 100, and append redacted server-admin audit logs with counts only. The browser Admin tab exposes retry actions for pending or failed outbox messages when the email webhook is configured. The browser client includes the matching reset screen at `/reset-password?token=opr_...`.
+Request and confirm a password reset. The API acknowledges an accepted request with `{ "ok": true }` before it looks up the address. Account and network limits apply equally to known and unknown addresses and return HTTP 429 with `Retry-After`. The server sends queued email through `OTTE_EMAIL_WEBHOOK_URL` when configured. Otherwise the message stays in the admin outbox as `pending`. Server admins can retry failed or pending webhook deliveries one message at a time with `POST /api/v1/admin/email-outbox/{messageId}/retry` or as a bounded batch with `POST /api/v1/admin/email-outbox/retry-all`; delivered messages cannot be retried. Batch retries accept `dryRun`, `status` (`pending`, `failed`, or `retryable`), and `limit` up to 100, and append redacted server-admin audit logs with counts only. The browser Admin tab exposes retry actions for pending or failed outbox messages when the email webhook is configured. The browser client includes the matching reset screen at `/reset-password?token=opr_...`.
 
 ```bash
 curl -X POST \
@@ -560,7 +560,7 @@ curl -X DELETE \
   "http://localhost:4000/api/v1/auth/sessions/sess_..."
 ```
 
-Local password users can enroll TOTP MFA. Enrollment returns the `secret` and `otpauthUrl` once; confirmation enables MFA and returns one-time recovery codes. Later password logins for that account must include either `mfaCode` or `recoveryCode`.
+Local password users can enroll TOTP MFA. Enrollment returns the `secret` and `otpauthUrl` once. Confirmation enables MFA and returns one-time recovery codes. Each authenticator step can be used only once, including at enrollment. Password logins and reset confirmations require either a fresh `mfaCode` or a `recoveryCode`. A reset challenge returns HTTP 401 with `mfaRequired` and leaves the reset token usable. Success revokes old sessions and invalidates outstanding reset links.
 
 ```bash
 curl -X POST \
@@ -581,7 +581,7 @@ curl -X POST \
   "http://localhost:4000/api/v1/auth/login"
 ```
 
-SCIM v2 provisioning is enabled when `OTTE_SCIM_BEARER_TOKEN` is set. SCIM endpoints require `Authorization: Bearer <token>` and support ServiceProviderConfig, user list/create/get/replace/patch/deactivate, and group list/create/get/replace/patch/delete. The service-provider document advertises strong ETag support. Each User and Group resource returns the same deterministic strong validator in the `ETag` response header and `meta.version`; `PUT`, `PATCH`, and `DELETE` require that exact validator in `If-Match`. Wildcard, weak, malformed, missing, and stale validators are rejected before mutation. Every provisioning mutation also requires a stable `Idempotency-Key`; successful retries are durably replayed in a credential-scoped SCIM namespace. SCIM-created users are marked `passwordResetRequired` by default so provisioning an email identity never creates a passwordless login path.
+SCIM v2 provisioning is enabled when `OTTE_SCIM_BEARER_TOKEN` is set. SCIM endpoints require `Authorization: Bearer <token>` and support ServiceProviderConfig, user list/create/get/replace/patch/deactivate, and group list/create/get/replace/patch/delete. Provisioners can send `application/scim+json` or `application/json`. User and group lists support `eq`, `ne`, `co`, `sw`, `ew` and `pr` with `and` for up to 16 comparisons. The `active` attribute supports boolean equality, inequality and presence. Unsupported filters return `invalidFilter`, and `count=0` returns only the filtered count and page metadata. The optional `If-Match` header checks the strong `ETag` returned by the last read of a resource. Supplied stale validators return HTTP 412. Weak, wildcard and malformed validators return HTTP 400. A stable `Idempotency-Key` enables credential-scoped replay for provisioning retries. Administrative role mappings still require reviewed changes and a retry key. SCIM-created users are marked `passwordResetRequired` by default so provisioning an email identity never creates a passwordless login path.
 
 ```bash
 curl -H "Authorization: Bearer $OTTE_SCIM_BEARER_TOKEN" \

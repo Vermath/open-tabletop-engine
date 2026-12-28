@@ -1032,6 +1032,7 @@ export const identitySchemas = {
     additionalProperties: false,
     required: ["schemas", "status", "detail"],
     properties: {
+      scimType: stringSchema,
       schemas: arrayOf(stringSchema),
       status: stringSchema,
       detail: stringSchema,
