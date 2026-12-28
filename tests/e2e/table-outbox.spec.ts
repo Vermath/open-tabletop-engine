@@ -101,28 +101,40 @@ test("a phone player can remove an offline draft and deliver a message and attac
 test("a lost roll response replays the server receipt without a second result", async ({ page }) => {
   test.setTimeout(90_000);
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await tableSeat(page, "gm");
-  await selectInspectorPanel(page, "Chat");
-  const keys: string[] = [];
-  const results: string[] = [];
-  await page.route("**/api/v1/dice/roll", async (route) => {
-    if (route.request().method() !== "POST") return route.continue();
-    keys.push(route.request().headers()["idempotency-key"]!);
-    const response = await route.fetch();
-    results.push((await response.json()).id);
-    if (keys.length === 1) return route.abort("failed");
-    await route.fulfill({ response });
-  });
-  const formula = "1d8+703";
-  await page.getByRole("textbox", { name: "Dice formula" }).fill(formula);
-  await page.getByRole("button", { name: "Roll dice" }).click();
-  await expect.poll(() => results.length, { timeout: 20_000 }).toBe(2);
-  expect(keys[0]).toBeTruthy();
-  expect(keys[0]).toBe(keys[1]);
-  expect(results[0]).toBeTruthy();
-  expect(results[0]).toBe(results[1]);
-  await expect(page.locator(".chat-roll-card").filter({ hasText: formula })).toHaveCount(1);
-  await expect(page.getByRole("button", { name: /Outbox ·/ })).toHaveCount(0);
+  const campaign = await temporaryChat(page, "Roll receipt " + randomUUID().slice(0, 8));
+  try {
+    await campaign.openPanel(page, "Chat");
+    // A service worker can handle the request before page.route sees it.
+    // Lose only the first acknowledgement, after the real API committed the roll.
+    const replies = await page.evaluateHandle(() => {
+      const receipts: { key: string | null; id: string }[] = [];
+      const send = window.fetch.bind(window);
+      window.fetch = async (...args) => {
+        const response = await send(...args);
+        if (args[1]?.method === "POST" && response.url.endsWith("/dice/roll")) {
+          const key = new Headers(args[1].headers).get("idempotency-key");
+          const { id } = await response.clone().json();
+          receipts.push({ key, id });
+          if (receipts.length === 1) throw new TypeError("Failed to fetch");
+        }
+        return response;
+      };
+      return receipts;
+    });
+    const formula = "1d8+703";
+    await page.getByRole("textbox", { name: "Dice formula" }).fill(formula);
+    await page.getByRole("button", { name: "Roll dice" }).click();
+    await expect.poll(() => replies.evaluate(rows => rows.length), { timeout: 20_000 }).toBe(2);
+    const [first, retry] = await replies.jsonValue();
+    expect(first?.key).toBeTruthy();
+    expect(first?.id).toBeTruthy();
+    expect(retry).toEqual(first);
+    await expect(page.locator(".chat-roll-card").filter({ hasText: formula })).toHaveCount(1);
+    await expect(page.getByRole("button", { name: /Outbox ·/ })).toHaveCount(0);
+    expect(await replies.jsonValue()).toHaveLength(2);
+  } finally {
+    await campaign.remove();
+  }
 });
 
 test("reloading during an online inline send leaves one reviewable receipt and no duplicate draft or roll", async ({ page, browser }) => {
