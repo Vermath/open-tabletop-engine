@@ -31,7 +31,8 @@ it("parses every catalog damage, secondary damage and healing formula at every l
     for (const [key, suffix] of [["damageFormula", "damage"], ["secondaryDamageFormula", "secondary-damage"], ["healingFormula", "healing"]] as const) {
       if (!entry.data[key]) continue;
       for (let slot = level; slot <= 9; slot++) {
-        const formula = dnd5eSrdActionFormula(caster, [item], `spell-${item.id}-${suffix}`, { spellSlotLevel: slot });
+        const rollId = entry.id === "hunters-mark" ? "feature-hunters-mark-damage" : `spell-${item.id}-${suffix}`;
+        const formula = dnd5eSrdActionFormula(caster, [item], rollId, { spellSlotLevel: slot });
         expect(formula, `${entry.id} ${suffix} level ${slot}`).toBeTruthy();
         expect(() => parseFormula(formula!), `${entry.id} level ${slot}: ${formula}`).not.toThrow();
         checked++;
@@ -39,6 +40,30 @@ it("parses every catalog damage, secondary damage and healing formula at every l
     }
   }
   expect(checked).toBeGreaterThan(590);
+});
+
+it("rejects an unbound sheet variable without recording a roll or spending a slot", async () => {
+  const store = new MemoryStateStore();
+  store.state.actors.push(structuredClone(caster));
+  const item = spell("bad-formula", { level: 1, damageFormula: "1d6+@prof-1", damageType: "cold" });
+  store.state.items.push(item);
+  store.save();
+  store.flush();
+  const before = structuredClone(store.state.rolls);
+  const app = await buildApp({ store });
+  try {
+    const response = await app.inject({
+      method: "POST", url: `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${caster.id}/roll`,
+      headers: { "x-user-id": "usr_demo_gm", "idempotency-key": "unbound-field" },
+      payload: { rollId: "spell-" + item.id + "-damage", spellSlotLevel: 9, consumeResources: true, prepare: true, commit: false },
+    });
+    expect(response.statusCode, response.body).toBe(400);
+    expect(response.json()).toMatchObject({ error: "missing_dice_binding", message: expect.stringContaining("@prof-1") });
+    expect(store.state.rolls).toEqual(before);
+    expect(store.state.actors.find((actor) => actor.id === caster.id)!.data.spellSlots).toEqual(caster.data.spellSlots);
+  } finally {
+    await app.close();
+  }
 });
 
 it("rolls current and already-saved multi-part spells from the actor sheet with the selected slot", async () => {

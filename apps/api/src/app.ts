@@ -1,3 +1,4 @@
+import { MissingDiceBindingError } from "@open-tabletop/dice-engine";
 import { sessionForUser } from "./session-privacy.js";
 import { combatActionPayloadForUser } from "./combat-action-projection.js";
 import { registerActorProgressionRoutes } from "./actor-progression-routes.js";
@@ -844,6 +845,7 @@ async function buildAppWithStore(options: BuildAppOptions, store: StateStore, re
   });
 
   app.setErrorHandler((error, request, reply) => {
+    if (error instanceof MissingDiceBindingError) return reply.code(400).send({ error: "missing_dice_binding", message: error.message });
     if (error instanceof SceneVisionBudgetError) return reply.code(422).send({ error: "scene_vision_budget_exceeded", message: error.message });
     if (error instanceof DeclarativeArchiveDependencyError) return reply.code(422).send({ error: error.code, message: error.message, issues: error.issues });
     if (error instanceof DeclarativeSystemStateError) return reply.code(422).send({ error: "invalid_system_state", message: error.message, issues: error.issues });

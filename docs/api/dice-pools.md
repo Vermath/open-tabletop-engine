@@ -33,6 +33,6 @@ The chart counts exact outcomes for bounded rolls. A rerolled face is excluded w
 
 ## Writing expressions
 
-Spaces around operators and dice notation are optional. Both `1 d 6 + 2` and `1d6+2` roll the same die. Separate numbers with an operator. The engine rejects `1d6 2`. For direct engine bindings, keep hyphens in names like `@str-mod` and space subtraction like `@level - 2`. The unspaced `@level-2` names one field.
+Spaces around operators and dice notation are optional. Both `1 d 6 + 2` and `1d6+2` roll the same die. Separate numbers with an operator. The engine rejects `1d6 2`. For direct engine bindings, keep hyphens in names like `@str-mod` and space subtraction like `@level - 2`. The unspaced `@level-2` names one field. A roll requires a numeric value for every named field. A missing field produces an error before any die is rolled.
 
 Die sizes, contributions and each running total must stay within the safe integer range. Ordinary rolls allow fractional modifiers with JavaScript floating-point precision. Exact probability charts require whole numbers. Verification can reproduce rolls recorded under the previous grammar.
