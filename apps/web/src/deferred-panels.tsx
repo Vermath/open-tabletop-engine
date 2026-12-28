@@ -13,6 +13,7 @@ import { useInitialFocusRequest } from "./use-focus-after-render.js";
  */
 export const deferredPanelImporters = {
   campaignCall: () => import("./call-panel.js"),
+  chat: () => import("./chat-rail.js"),
   desktopHost: () => import("./desktop-host.js"),
   tactical: () => import("./tactical-map-aids.js"),
   search: () => import("./campaign-search-panel.js"),
@@ -132,6 +133,7 @@ export const LazyCombatDock = lazy(deferredPanelImporters.combatDock);
 export const LazyCombatSetupDialog = lazy(async () => ({ default: (await deferredPanelImporters.combatSetup()).CombatSetupDialog }));
 export const LazyDeviceStoragePanel = lazy(async () => ({ default: (await deferredPanelImporters.deviceStorage()).DeviceStoragePanel }));
 export const LazyEncounterBuilderDialog = lazy(async () => ({ default: (await deferredPanelImporters.encounters()).EncounterBuilderDialog }));
+export const LazyChatRail = lazy(async () => ({ default: (await deferredPanelImporters.chat()).MemoizedChatRail }));
 export const LazyCombatPanel = lazy(async () => ({ default: (await deferredPanelImporters.combat()).CombatPanel }));
 export const LazyTypedDamageCard = lazy(async () => ({ default: (await deferredPanelImporters.typedDamage()).TypedDamageCard }));
 export const LazyJournalPanel = lazy(async () => ({ default: (await deferredPanelImporters.journal()).JournalPanel }));
