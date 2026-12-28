@@ -750,10 +750,10 @@ const preparingObjects = new WeakMap<FastifyRequest, () => void>();
  * Storage checkpoints also need to wait for staged files to commit or abort.
  */
 export async function outsideWriter<T>(
-  request: FastifyRequest, store: StateStore, prepare: () => Promise<T>, options: { stageObjects?: boolean } = {},
+  request: FastifyRequest, store: StateStore, prepare: (resume: () => Promise<void>) => Promise<T>, options: { stageObjects?: boolean } = {},
 ): Promise<T> {
   const coordinator = requestWriters.get(request);
-  if (!coordinator || !Reflect.has(request, durableMutationReleaseSymbol)) return prepare();
+  if (!coordinator || !Reflect.has(request, durableMutationReleaseSymbol)) return prepare(async () => {});
   if (options.stageObjects && !preparingObjects.has(request)) {
     let finish!: () => void;
     const done = new Promise<void>((resolve) => { finish = resolve; });
@@ -765,10 +765,14 @@ export async function outsideWriter<T>(
   }
   Reflect.deleteProperty(request, durableMutationScopeSymbol);
   releaseSharedMutation(request);
+  // A tool may ask to commit its result before returning. Reacquire once
+  // and keep the decision, its resulting records and the receipt atomic.
+  let resumed: Promise<void> | undefined;
+  const resume = () => resumed ??= coordinator.acquire(request).then((release) => beginDurableMutation(request, store, release, false));
   try {
-    return await prepare();
+    return await prepare(resume);
   } finally {
-    beginDurableMutation(request, store, await coordinator.acquire(request), false);
+    await resume();
   }
 }
 

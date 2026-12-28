@@ -749,7 +749,7 @@ export function registerAiRoutes(
     if (body.dryRun !== undefined && typeof body.dryRun !== "boolean") return badRequest(reply, "dryRun must be a boolean");
     try {
       return await retryCampaignAiToolCall(store, aiToolRuntime, {
-        userId, thread, toolCallId: toolCall.id, dryRun: body.dryRun === true, automatic: body.approvalMode === "auto",
+        request, signal: aiProviderAbortSignal(request, reply), userId, thread, toolCallId: toolCall.id, dryRun: body.dryRun === true, automatic: body.approvalMode === "auto",
         disconnected: () => request.raw.aborted || reply.raw.destroyed, approveMemory,
       });
     } catch (error) {

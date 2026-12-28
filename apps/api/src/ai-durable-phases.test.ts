@@ -350,6 +350,72 @@ describe("AI durable phases", () => {
     }
   });
 
+  it.each([false, true])("allows edits during a retry, reserves the call and rechecks AI policy (revoked = %s)", async (revoke) => {
+    const store = new DurableAiTestStore();
+    const imageAssetGenerator = new DelayedImageAssetGenerator();
+    const storage = new DurablePhaseAssetStorage();
+    const userId = "usr_demo_gm";
+    const campaignId = "camp_demo";
+    const thread = createTimestamped("thr", {
+      userId, campaignId, provider: "fixture", title: "Generate a map", status: "completed" as const,
+      approvalMode: "auto" as const, policyRevision: 0,
+    });
+    const call = createTimestamped("tool", {
+      threadId: thread.id, toolName: "generate_map_asset", input: { prompt: "A moonlit gate" },
+      output: { error: "tool_failed" }, status: "failed" as const,
+    });
+    store.state.aiThreads.push(thread);
+    store.state.aiToolCalls.push(call);
+    store.save();
+    store.flush();
+    const app = await buildApp({ store, imageAssetGenerator, assetStorage: storage });
+    const retry = (key: string) => app.inject({
+      method: "POST", url: "/api/v1/campaigns/camp_demo/ai/tool-calls/" + call.id + "/retry",
+      headers: { "x-user-id": userId, "idempotency-key": key },
+      payload: { expectedUpdatedAt: call.updatedAt, approvalMode: "auto" },
+    }).then((response) => response);
+    try {
+      const pending = retry("delayed-retry-1");
+      await imageAssetGenerator.entered;
+      const competing = await retry("delayed-retry-2");
+      expect(competing.statusCode, competing.body).toBe(409);
+      const edit = await app.inject({
+        method: "POST", url: "/api/v1/chat/messages", headers: { "x-user-id": userId, "idempotency-key": "chat-during-retry" },
+        payload: { campaignId, body: "The table is still live." },
+      });
+      expect(edit.statusCode).toBe(200);
+      if (revoke) {
+        const disabled = await app.inject({
+          method: "PATCH", url: "/api/v1/campaigns/camp_demo/ai/policy",
+          headers: { "x-user-id": userId, "idempotency-key": "disable-during-retry" },
+          payload: {
+            expectedRevision: 0, enabled: false, contextScopes: ["public", "gm_private"],
+            providerTransmissionDisclosure: "AI transmission is disabled for this campaign.", retentionDays: 30,
+          },
+        });
+        expect(disabled.statusCode).toBe(200);
+      }
+      imageAssetGenerator.release();
+      const response = await pending;
+      expect(response.statusCode, response.body).toBe(revoke ? 403 : 200);
+      expect(store.persisted.chat.some((message) => message.body === "The table is still live.")).toBe(true);
+      const original = store.persisted.aiToolCalls.find((row) => row.id === call.id);
+      const drafts = store.persisted.proposals.filter((row) => row.sourceId === thread.id);
+      if (revoke) {
+        expect(original?.retry).toBeUndefined();
+        expect(drafts).toHaveLength(0);
+        expect(storage.objects.size).toBe(0);
+      } else {
+        expect(original?.retry?.resultStatus).toBe("completed");
+        expect(drafts.map((row) => row.status)).toEqual(["applied"]);
+        expect(storage.objects.size).toBe(1);
+      }
+    } finally {
+      imageAssetGenerator.release();
+      await app.close();
+    }
+  });
+
   it("keeps unrelated writes responsive while an external image tool waits", async () => {
     const store = new DurableAiTestStore();
     const imageAssetGenerator = new DelayedImageAssetGenerator();

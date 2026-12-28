@@ -187,10 +187,10 @@ export function registerAdminAiRoutes(
     const bodyError = aiToolCallMaintenanceBodyError(body, { allowToolCallId: true });
     if (bodyError) return badRequest(reply, bodyError);
     if (!opaqueHeaderText(request.headers["idempotency-key"])) return badRequest(reply, "AI tool-call retries require an Idempotency-Key header");
-    const preview = await retryFailedAiToolCalls(store, aiToolRuntime, { ...(body as { campaignId?: string; threadId?: string; toolCallId?: string; limit?: number | string }), actorUserId: adminUserId, dryRun: true });
+    const preview = await retryFailedAiToolCalls(store, aiToolRuntime, { ...(body as { campaignId?: string; threadId?: string; toolCallId?: string; limit?: number | string }), request, actorUserId: adminUserId, dryRun: true });
     const targetSetFailure = preparedAiTargetSetFailure(reply, body, preview.targetSetHash, "AI tool-call retry");
     if (targetSetFailure) return targetSetFailure;
-    const result = body.dryRun === true ? preview : await retryFailedAiToolCalls(store, aiToolRuntime, { ...(body as { campaignId?: string; threadId?: string; toolCallId?: string; limit?: number | string }), actorUserId: adminUserId, dryRun: false });
+    const result = body.dryRun === true ? preview : await retryFailedAiToolCalls(store, aiToolRuntime, { ...(body as { campaignId?: string; threadId?: string; toolCallId?: string; limit?: number | string }), request, signal: aiProviderAbortSignal(request, reply), actorUserId: adminUserId, dryRun: false });
     appendServerAuditLog(store, adminUserId, { action: "admin.aiToolCalls.retry", targetType: "ai_tool_call", after: { dryRun: result.dryRun, campaignId: result.campaignId, threadId: result.threadId, toolCallId: result.toolCallId, matched: result.matched, retried: result.retried, skipped: result.skipped, completed: result.completed, failed: result.failed } });
     store.save();
     if (!result.dryRun) {
