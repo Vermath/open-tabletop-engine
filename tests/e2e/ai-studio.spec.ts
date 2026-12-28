@@ -830,6 +830,7 @@ test("a new Agent chat neither repeats a manual decision nor inherits its late r
     await page.route("**/api/v1/campaigns/" + campaign.id + "/snapshot*", async (route) => {
       if (!committed) return route.continue();
       const response = await route.fetch();
+      await expect(response).toBeOK();
       const snapshot = await response.json();
       // Mark the refresh so the final assertions wait for the UI to consume it.
       snapshot.scenes[0].name = "Refreshed after applying";
@@ -860,6 +861,8 @@ test("a new Agent chat neither repeats a manual decision nor inherits its late r
     // Don't start a write during campaign deletion if a pre-approval assertion failed.
     approve(false);
     refresh();
+    // A second realtime refresh can race cleanup. Finish its snapshot before removing the campaign.
+    await page.unrouteAll({ behavior: "wait" });
     await campaign.remove();
   }
 });
