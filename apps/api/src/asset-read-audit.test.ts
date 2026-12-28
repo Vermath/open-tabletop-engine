@@ -1,7 +1,8 @@
 import { createTimestamped, type MapAsset } from "@open-tabletop/core";
 import { describe, expect, it, vi } from "vitest";
 import { buildApp } from "./app.js";
-import { createAssetReadAudit } from "./asset-read-audit.js";
+import { assetDeliveryRuntimeOperationsSummary } from "./asset-operations.js";
+import { assetDeliveryAudit, createAssetReadAudit } from "./asset-read-audit.js";
 import { MemoryStateStore } from "./store.js";
 
 function asset(): MapAsset {
@@ -34,11 +35,54 @@ describe("asset delivery read audit", () => {
     expect(save).toHaveBeenCalledTimes(1);
     store.restoreDurableState();
     const added = store.state.auditLogs.slice(originalCount);
-    expect(added).toHaveLength(64);
+    expect(added).toHaveLength(1);
     expect(added[0]).toMatchObject({
-      action: "asset.delivery", targetId: map.id, after: { ...served, provider: "local", lifecycleStatus: "active" },
+      action: "asset.delivery", targetId: map.id, after: { ...served, deliveryCount: 64, totalBytes: 2048, provider: "local", lifecycleStatus: "active" },
     });
     expect(JSON.stringify(added)).not.toContain("private-");
+  });
+
+  it("counts across batches and store reloads while keeping legacy reads, renditions, access modes and failures distinct", async () => {
+    const store = new MemoryStateStore();
+    const map = asset();
+    const legacy = assetDeliveryAudit(map, served);
+    legacy.after = { ...served };
+    store.state.auditLogs.push(legacy);
+    const audit = createAssetReadAudit(store, { runExclusive: async operation => operation() }, error => { throw error; });
+    for (let i = 0; i < 200; i++) audit.record(map, served);
+    await audit.flush();
+    store.restoreDurableState();
+    audit.record(map, { ...served, bytes: 12 });
+    audit.record(map, { ...served, accessMode: "signed" });
+    audit.record(map, { ...served, variant: "optimized" });
+    for (let i = 0; i < 3; i++) audit.record(map, { status: "denied", accessMode: "session" });
+    await audit.flush();
+    const records = store.state.auditLogs.filter(row => row.targetId === map.id);
+    expect(records).toHaveLength(7);
+    expect(records[0]).toEqual(legacy);
+    expect(records[1]?.after).toMatchObject({ deliveryCount: 201, bytes: 12, totalBytes: 6412 });
+    expect(assetDeliveryRuntimeOperationsSummary(store)).toMatchObject({
+      totalCount: 207, servedCount: 204, deniedCount: 3, servedBytes: 6508,
+      statusCounts: { served: 204, denied: 3 }, accessModeCounts: { signed: 1, session: 206 },
+    });
+  });
+
+  it("rolls back the aggregate and new rows on a failed flush", async () => {
+    const store = new MemoryStateStore();
+    const map = asset();
+    const report = vi.fn();
+    const audit = createAssetReadAudit(store, { runExclusive: async operation => operation() }, report);
+    audit.record(map, served);
+    await audit.flush();
+    vi.spyOn(store, "flush").mockImplementationOnce(() => { throw new Error("Offline"); });
+    audit.record(map, served);
+    audit.record(map, { status: "denied", accessMode: "session" });
+    await audit.flush();
+    expect(report).toHaveBeenCalledOnce();
+    audit.record(map, served);
+    await audit.flush();
+    store.restoreDurableState();
+    expect(assetDeliveryRuntimeOperationsSummary(store)).toMatchObject({ totalCount: 2, servedBytes: 64, deniedCount: 0 });
   });
 
   it("bounds batches, flushes quiet periods and continues after a failed write gate", async () => {

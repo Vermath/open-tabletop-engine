@@ -1,3 +1,4 @@
+import { auditActivityTime } from "./asset-read-audit.js";
 import { isPassiveSvg, svgMediaType } from "./asset-svg.js";
 import { ratio, sortTimestampsDesc } from "./operation-summary.js";
 import { envBoolean, envNumber, envText } from "./runtime-settings.js";
@@ -2993,30 +2994,32 @@ export function assetMaintenanceOperationFromAction(
 }
 
 export function assetDeliveryRuntimeOperationsSummary(store: StateStore) {
-  const deliveryLogs = store.state.auditLogs
-    .filter((log) => log.action === "asset.delivery")
+  const events = store.state.auditLogs
+    .filter(log => log.action === "asset.delivery")
+    .map(assetDeliveryAuditEvent)
     .sort(sortTimestampsDesc);
-  const events = deliveryLogs.map(assetDeliveryAuditEvent);
-  const failures = events.filter((event) => event.status !== "served");
+  const failures = events.filter(event => event.status !== "served");
+  const statuses = new Map<string, number>();
+  const modes = new Map<string, number>();
+  let servedBytes = 0;
+  for (const event of events) {
+    statuses.set(event.status, (statuses.get(event.status) ?? 0) + event.deliveryCount);
+    modes.set(event.accessMode, (modes.get(event.accessMode) ?? 0) + event.deliveryCount);
+    if (event.status === "served") servedBytes += event.totalBytes;
+  }
+  const servedCount = statuses.get("served") ?? 0;
   return {
-    totalCount: events.length,
-    servedCount: events.filter((event) => event.status === "served").length,
-    deniedCount: events.filter((event) => event.status === "denied").length,
-    unavailableCount: events.filter((event) => event.status === "unavailable")
-      .length,
-    missingBytesCount: events.filter(
-      (event) => event.status === "missing_bytes",
-    ).length,
-    signingFailedCount: events.filter(
-      (event) => event.status === "signing_failed",
-    ).length,
+    totalCount: servedCount + failures.length,
+    servedCount,
+    deniedCount: statuses.get("denied") ?? 0,
+    unavailableCount: statuses.get("unavailable") ?? 0,
+    missingBytesCount: statuses.get("missing_bytes") ?? 0,
+    signingFailedCount: statuses.get("signing_failed") ?? 0,
     failureCount: failures.length,
-    servedBytes: events
-      .filter((event) => event.status === "served")
-      .reduce((total, event) => total + event.bytes, 0),
+    servedBytes,
     failedBytes: failures.reduce((total, event) => total + event.bytes, 0),
-    statusCounts: countBy(events, (event) => event.status),
-    accessModeCounts: countBy(events, (event) => event.accessMode),
+    statusCounts: Object.fromEntries(statuses),
+    accessModeCounts: Object.fromEntries(modes),
     recent: events.slice(0, 10),
     recentFailures: failures.slice(0, 10),
   };
@@ -3038,7 +3041,9 @@ export function assetDeliveryAuditEvent(log: AuditLog) {
     provider: stringFromRecord(after, "provider"),
     lifecycleStatus: stringFromRecord(after, "lifecycleStatus"),
     bytes,
-    createdAt: log.createdAt,
+    deliveryCount: status === "served" ? Math.trunc(numberFromRecord(after, "deliveryCount", 1, Number.MAX_SAFE_INTEGER) ?? 1) : 1,
+    totalBytes: status === "served" ? numberFromRecord(after, "totalBytes", 0, Number.MAX_SAFE_INTEGER) ?? bytes : bytes,
+    createdAt: auditActivityTime(log),
   };
 }
 

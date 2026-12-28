@@ -780,6 +780,8 @@ The campaign snapshot reports `bundled.mediaDelivery`. In `session` mode a same-
 
 When a signed snapshot includes `bundled.assetStorage.mediaDeliveryBatchSize`, clients can request up to that many IDs (currently 64) with `POST /api/v1/campaigns/{campaignId}/assets/delivery-urls`. Send `{"assetIds":["asset_map","asset_audio"],"expiresInSeconds":300,"disposition":"inline"}`. The response contains `links` with `assetId` and `url` for each distinct asset that can be signed, in request order. Each link uses the same permissions, expiration and disposition as the individual request. Missing, unavailable and unauthorized IDs are omitted. Keep the original media URL for any omitted item. Older hosts support the individual request.
 
+Successful asset reads share an `asset.delivery` audit record per campaign, asset, rendition, access mode, storage provider and lifecycle status. The row keeps the first and latest timestamps, lifetime `deliveryCount`, last response `bytes` and cumulative `totalBytes`. Audit time filters use the latest delivery. Operations totals count every read. Denials and delivery failures remain individual records, and legacy records are unchanged.
+
 For CDN or browser contexts that should not carry a bearer token, request a signed delivery URL. The signed URL targets the same blob route, expires automatically, and uses `OTTE_ASSET_CDN_BASE_URL` when configured. `apps/asset-edge` contains a Cloudflare Worker that validates those signatures at the edge, strips browser credentials before origin fetch, and bounds edge cache TTL by the signed URL expiry:
 
 ```bash
