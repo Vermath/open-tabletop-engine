@@ -6,9 +6,10 @@ import {
   assetOperationTargetSetHash,
   selectAssetOperationTargets,
   auditStoredAssetIntegrity,
-  cleanupStoredAssets,
+  prepareAssetCleanup,
   globalAssetStorageInfo,
-  migrateStoredAssets,
+  prepareAssetMigration,
+  type PreparedAssetWork,
   purgeAssetCdnCache,
   quarantineAssetIntegrityFailures,
   type AssetCleanupScheduler,
@@ -22,7 +23,7 @@ import {
   normalizeOperatorDeliveryId,
   normalizeOperatorTargetSetHash,
 } from "./operator-mutation.js";
-import { outsideWriter } from "./request-durability.js";
+import { outsideWriter, persistPhasedMutationState } from "./request-durability.js";
 import type { StateStore } from "./store.js";
 
 type RequestHeaders = Record<string, string | string[] | undefined>;
@@ -57,6 +58,7 @@ export interface AdminAssetRouteDependencies<TWorkerExecution> {
     headers: RequestHeaders,
   ): string | FastifyReply;
   flushAssetReadAudit(): Promise<void>;
+  canContinue(headers: RequestHeaders, adminUserId: string, execution?: TWorkerExecution): boolean;
   appendReadAudit(adminUserId: string, input: AdminAssetAuditInput): void;
   appendAudit(adminUserId: string, input: AdminAssetAuditInput): void;
   workerAuthorizationRequested(headers: RequestHeaders): boolean;
@@ -121,6 +123,23 @@ export function registerAdminAssetRoutes<TWorkerExecution>(
     workerExecutionUserId,
     appendWorkerAudit,
   } = dependencies;
+
+  async function runAssetWork(
+    request: FastifyRequest, authorization: { adminUserId: string; workerExecution?: TWorkerExecution }, work: PreparedAssetWork,
+  ) {
+    const current = () => dependencies.canContinue(request.headers, authorization.adminUserId, authorization.workerExecution);
+    try {
+      if (authorization.workerExecution) persistPhasedMutationState(request, store);
+      const result = await outsideWriter(request, store, () => work.run(current), { stageObjects: true });
+      // A physical write already issued with valid authority cannot be
+      // undone by a later revocation. Reconcile only its reserved ID and
+      // suppress the response if access or the lease lapsed meanwhile.
+      work.commit(result);
+      return { result, authorized: current() };
+    } finally {
+      work.release();
+    }
+  }
 
   app.get("/api/v1/admin/assets/storage", async (request, reply) => {
     const adminUserId = requireServerAdmin(reply, request.headers);
@@ -259,12 +278,8 @@ export function registerAdminAssetRoutes<TWorkerExecution>(
       );
       if (!options) return reply;
       try {
-        const result = await migrateStoredAssets(
-          store,
-          assetStorage,
-          uploadDir,
-          options,
-        );
+        const { result, authorized } = await runAssetWork(request, authorization,
+          prepareAssetMigration(store, assetStorage, uploadDir, options));
         const audit = {
           action: "admin.assets.migrate",
           targetType: "asset_storage",
@@ -274,6 +289,7 @@ export function registerAdminAssetRoutes<TWorkerExecution>(
           appendWorkerAudit(authorization.workerExecution, audit);
         else appendAudit(authorization.adminUserId, audit);
         store.save();
+        if (!authorized) return reply.code(403).send({ error: "forbidden", message: "Asset operation authorization changed." });
         return result;
       } catch (error) {
         return assetOperationError(reply, error);
@@ -307,13 +323,8 @@ export function registerAdminAssetRoutes<TWorkerExecution>(
         actorUserId = creatorUserId;
       }
       try {
-        const result = await cleanupStoredAssets(
-          store,
-          assetStorage,
-          uploadDir,
-          options,
-          actorUserId,
-        );
+        const { result, authorized } = await runAssetWork(request, authorization,
+          prepareAssetCleanup(store, assetStorage, uploadDir, options, actorUserId));
         const audit = {
           action: "admin.assets.cleanup",
           targetType: "asset_storage",
@@ -323,6 +334,7 @@ export function registerAdminAssetRoutes<TWorkerExecution>(
           appendWorkerAudit(authorization.workerExecution, audit);
         else appendAudit(actorUserId, audit);
         store.save();
+        if (!authorized) return reply.code(403).send({ error: "forbidden", message: "Asset operation authorization changed." });
         return result;
       } catch (error) {
         return assetOperationError(reply, error);

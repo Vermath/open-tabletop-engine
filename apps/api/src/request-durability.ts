@@ -184,13 +184,34 @@ export class DurableMutationCoordinator {
  * owners must still be able to reacquire the writer to commit or roll back. */
 class StorageMutationCoordinator {
   readonly beyondOwners = new Map<string, { tail: Promise<void>; receipts: Map<string, Promise<void>> }>();
-  readonly objectPreparations = new Set<Promise<void>>();
+  private readonly objectPreparations = new Set<Promise<void>>();
   private waiting?: Promise<void>;
 
   constructor(private readonly writer: DurableMutationCoordinator) {}
 
-  acquireRequest(request: FastifyRequest): Promise<() => void> {
-    if (request.method === "POST" && request.routeOptions.url === "/api/v1/admin/storage/restore") return this.acquireStorage(request);
+  beginObjectPreparation(): () => void {
+    let finish!: () => void;
+    const done = new Promise<void>((resolve) => { finish = resolve; });
+    this.objectPreparations.add(done);
+    return () => {
+      this.objectPreparations.delete(done);
+      finish();
+    };
+  }
+
+  /** Register scheduled storage work in the same order as uploads. A
+   * checkpoint already waiting on uploads must finish before this starts. */
+  async prepareObjects<T>(prepare: () => T) {
+    const release = await this.acquireRequest();
+    try {
+      return { work: prepare(), finish: this.beginObjectPreparation() };
+    } finally {
+      release();
+    }
+  }
+
+  acquireRequest(request?: FastifyRequest): Promise<() => void> {
+    if (request?.method === "POST" && request.routeOptions.url === "/api/v1/admin/storage/restore") return this.acquireStorage(request);
     return this.waiting ? this.waiting.then(() => this.writer.acquire(request)) : this.writer.acquire(request);
   }
 
@@ -759,13 +780,7 @@ export async function outsideWriter<T>(
   const coordinator = requestWriters.get(request);
   if (!coordinator || !Reflect.has(request, durableMutationReleaseSymbol)) return prepare(async () => {});
   if (options.stageObjects && !preparingObjects.has(request)) {
-    let finish!: () => void;
-    const done = new Promise<void>((resolve) => { finish = resolve; });
-    coordinator.storage.objectPreparations.add(done);
-    preparingObjects.set(request, () => {
-      coordinator.storage.objectPreparations.delete(done);
-      finish();
-    });
+    preparingObjects.set(request, coordinator.storage.beginObjectPreparation());
   }
   Reflect.deleteProperty(request, durableMutationScopeSymbol);
   releaseSharedMutation(request);

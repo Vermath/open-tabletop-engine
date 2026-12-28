@@ -6,6 +6,7 @@ import {
 import { tokenCoordinatesFromGridCenter } from "./ai-scene-drafts.js";
 import type { AutoAppliedProposalToolOutput } from "./ai-tool-results.js";
 import { stringArrayFromRecord, visibilityFromRecord } from "./app-values.js";
+import { checkAssetDestinations } from "./asset-reservations.js";
 import { pendingProposalAssetForDelivery } from "./asset-records.js";
 import { campaignIdForScene } from "./campaign-record-access.js";
 import { hasDoorAccess } from "./door-offers.js";
@@ -42,6 +43,7 @@ export function prepareProposalChanges(store: StateStore, campaignId: string, us
     changes.push(change);
   }
   const normalizedChanges = normalizeProposalChanges(changes, campaignId, userId, store.state);
+  checkProposalAssets(store, normalizedChanges);
   if (options.currentProposalId) {
     const current = store.state.proposals.find((row) => row.id === options.currentProposalId && row.campaignId === campaignId);
     const problem = current && pluginProposalDataProblem(store, current, normalizedChanges);
@@ -690,6 +692,14 @@ function prefixForProposalEntity(entity: ProposalChange["entity"]): string {
     case "aiMemory":
       return "aimem";
   }
+}
+
+export function checkProposalAssets(store: StateStore, changes: ProposalChange[]) {
+  checkAssetDestinations(store, changes.flatMap((change) => {
+    if (change.entity !== "asset") return [];
+    const id = change.action === "create" ? change.data.id : change.id;
+    return typeof id === "string" ? [id] : [];
+  }));
 }
 
 export function missingProposalChangePermission(

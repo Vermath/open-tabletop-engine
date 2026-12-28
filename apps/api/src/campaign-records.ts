@@ -1,3 +1,4 @@
+import { checkAssetDestinations } from "./asset-reservations.js";
 import {
   type Campaign, type CampaignArchive, type CampaignArchiveSystemRequirement, type EngineState, type MapAsset, makeArchive, nowIso,
   detachTokenReferences, permissionsForRole, type Scene,
@@ -76,6 +77,7 @@ export function removeCampaignRecords(store: StateStore, campaignId: string): Ma
   const threadIds = new Set(store.state.aiThreads.filter((thread) => thread.campaignId === campaignId).map((thread) => thread.id));
 
   const assetIds = new Set(store.state.assets.filter((asset) => asset.campaignId === campaignId).map((asset) => asset.id));
+  checkAssetDestinations(store, [...assetIds]);
   const temporary: MapAsset[] = [];
   store.state.jobs = store.state.jobs.filter((job) => {
     if (!campaignJob(job, campaignId, assetIds)) return true;

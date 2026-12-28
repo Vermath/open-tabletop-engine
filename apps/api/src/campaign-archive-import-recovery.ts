@@ -266,7 +266,10 @@ export async function rollbackCampaignArchiveImportOperation(input: {
   const stateBeforeRollback = input.store.state;
   const operation = stateBeforeRollback.campaignArchiveImportOperations.find((candidate) => candidate.id === input.operationId && candidate.campaignIds.includes(input.campaignId));
   if (!operation) throw new CampaignArchiveImportRecoveryError("archive_import_operation_not_found", 404);
-  checkAssetDestinations(input.store, operation.assetSteps.map((step) => step.assetId));
+  checkAssetDestinations(input.store, [
+    ...operation.assetSteps.map((step) => step.assetId),
+    ...operation.recordSteps.filter((step) => step.collection === "assets").map((step) => step.id),
+  ]);
   const plan = await campaignArchiveImportRollbackPlan(stateBeforeRollback, input.assetStorage, operation);
   const appliedAt = nowIso();
   const nextState = stateForCampaignArchiveImportRollback(stateBeforeRollback, operation, plan, appliedAt, input.userId);

@@ -10,7 +10,7 @@ import { assertDeclarativeSystemStateCandidate } from "./declarative-system-stat
 import { pluginProposalProblem } from "./plugin-installation-guards.js";
 import type { PluginRuntimeRegistry } from "./plugin-runtime.js";
 import {
-  broadcastProposalEntityChanges, linkAppliedRecapToSessionState, missingProposalChangePermission, prepareProposalChanges,
+  broadcastProposalEntityChanges, checkProposalAssets, linkAppliedRecapToSessionState, missingProposalChangePermission, prepareProposalChanges,
   type ProposalCreateBody, unlinkRecapFromSession, unlinkRecapFromSessionState, visibleProposalsForUser,
 } from "./proposal-changes.js";
 import { currentUserId, permissionsForUser, requireCampaignPermission, requireUser } from "./request-access.js";
@@ -155,6 +155,7 @@ export function registerProposalRoutes(
     if (missingPermission) return forbidden(reply, `Missing permission: ${missingPermission}`);
     const beforeState = store.state;
     try {
+      checkProposalAssets(store, inverseChanges);
       const revertState = { ...beforeState };
       unlinkRecapFromSessionState(revertState, proposal, userId);
       const nextState = revertProposal(revertState, proposal, userId);

@@ -49,6 +49,10 @@ function checkLease(store: StateStore, headers: FastifyRequest["headers"], jobId
   return { ok: true, execution: { ...authentication.principal, job } };
 }
 
+export function workerLeaseCurrent(store: StateStore, headers: FastifyRequest["headers"], execution: WorkerJobExecution): boolean {
+  return checkLease(store, headers, execution.job.id).ok;
+}
+
 export function authorizeWorkerLeaseRoute(store: StateStore, reply: FastifyReply, headers: FastifyRequest["headers"], jobId: string): WorkerRouteAuthorization {
   return leaseResult(reply, checkLease(store, headers, jobId));
 }

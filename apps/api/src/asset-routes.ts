@@ -19,7 +19,7 @@ import {
   assetRecordForRendition, assetUnavailable, canReadAssetRecord, draftAssetForReview, stageUploadedMapAsset, readableAssetIdsForUser,
   reusableUploadedAsset,
 } from "./asset-records.js";
-import { assetBeingRestored } from "./asset-reservations.js";
+import { assetBeingRestored, checkAssetDestinations } from "./asset-reservations.js";
 import { stageNewAssets } from "./asset-staging.js";
 import type { AssetStorage } from "./asset-storage.js";
 import { canAccessPreparedScenes } from "./campaign-record-access.js";
@@ -235,6 +235,7 @@ export function registerAssetRoutes(
     if (typeof userId !== "string") return userId;
     const allowed = requireCampaignPermissionForUser(store, reply, request.headers, userId, asset.campaignId, "scene.update");
     if (allowed !== true) return allowed;
+    checkAssetDestinations(store, [asset.id]);
     const before = assetAuditSummary(asset);
     if (typeof body.name === "string" && body.name.trim()) asset.name = body.name.trim().slice(0, 160);
     if (body.folder !== undefined) asset.folder = normalizeAssetFolder(body.folder);
@@ -317,6 +318,7 @@ export function registerAssetRoutes(
       set.campaignId === asset.campaignId && set.faces.some((face) => face.imageAssetId === asset.id))) {
       return conflict(reply, "A token face uses this image. Remove it from the token before archiving, deleting or expiring it.");
     }
+    checkAssetDestinations(store, [asset.id]);
     const before = assetAuditSummary(asset);
     asset.lifecycle = { status, expiresAt, updatedAt: nowIso(), updatedByUserId: userId, reason: body.reason?.trim().slice(0, 160) };
     asset.updatedAt = nextRevisionTimestamp(asset.updatedAt);

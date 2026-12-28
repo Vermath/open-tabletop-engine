@@ -40,7 +40,7 @@ import { envText } from "./runtime-settings.js";
 import { createStorageBackupScheduler } from "./storage-backup-scheduler.js";
 import { registerAdminStorageRoutes } from "./admin-storage-routes.js";
 import type { AdminRouteDependencies } from "./admin-route-types.js";
-import { type WorkerJobExecution, appendWorkerAuditLog, authorizeWorkerDispatchRoute, authorizePhasedWorkerDispatch } from "./worker-route-access.js";
+import { type WorkerJobExecution, appendWorkerAuditLog, authorizeWorkerDispatchRoute, authorizePhasedWorkerDispatch, workerLeaseCurrent } from "./worker-route-access.js";
 import { registerAdminJobRoutes } from "./admin-job-routes.js";
 import { registerDiceRoutes, registerDiceMacroRoutes } from "./dice-routes.js";
 import { registerRollableTableRoutes } from "./rollable-table-routes.js";
@@ -1233,6 +1233,8 @@ async function buildAppWithStore(options: BuildAppOptions, store: StateStore, re
     assetCdnPurgeTransport: options.assetCdnPurgeTransport,
     workerAuthorizationRequested,
     authorizeWorker: (reply, headers, request) => authorizeWorkerDispatchRoute(store, reply, headers, request),
+    canContinue: (headers, id, execution) => execution ? workerLeaseCurrent(store, headers, execution)
+      : currentUserIdWithoutSessionTouch(store, headers) === id && isServerAdminUser(store, id),
     workerExecutionUserId: (reply, execution) => workerExecutionUserId(store, reply, execution),
     appendWorkerAudit: (execution, input) => appendWorkerAuditLog(store, execution, input),
   });

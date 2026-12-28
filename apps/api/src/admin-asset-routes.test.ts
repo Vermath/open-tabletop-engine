@@ -92,6 +92,7 @@ async function fixture(
     assetCleanupScheduler: scheduler,
     requireServerAdmin: () => "usr_admin",
     flushAssetReadAudit: async () => {},
+    canContinue: () => true,
     appendReadAudit: () => {},
     appendAudit: () => {},
     workerAuthorizationRequested: () => false,

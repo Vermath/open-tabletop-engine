@@ -10,11 +10,13 @@ import {
   assetObjectOperationId,
   assetOperationTargetSetHash,
   cleanupStoredAssets,
+  createAssetCleanupScheduler,
   migrateStoredAssets,
   postAssetCdnPurgeWebhook,
 } from "./asset-operations.js";
 import type { AssetStorage } from "./asset-storage.js";
 import type { CampaignWebhookTransport } from "./campaign-webhooks.js";
+import { DurableMutationCoordinator } from "./request-durability.js";
 import { MemoryStateStore } from "./store.js";
 
 class RecordingAssetStorage implements AssetStorage {
@@ -65,6 +67,7 @@ function asset(overrides: Partial<MapAsset> = {}): MapAsset {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   vi.useRealTimers();
 });
 
@@ -180,6 +183,50 @@ describe("asset operator mutation safety", () => {
       ),
     ).rejects.toBeInstanceOf(AssetOperationTargetSetConflict);
     expect(storage.deletes).toBe(0);
+  });
+
+  it("orders scheduled cleanup with checkpoints while releasing the writer during provider IO", async () => {
+    vi.stubEnv("OTTE_ASSET_CLEANUP_RUN_ON_START", "true");
+    vi.stubEnv("OTTE_ASSET_CLEANUP_INTERVAL_SECONDS", "");
+    vi.stubEnv("OTTE_ASSET_CLEANUP_GRACE_DAYS", "0");
+    const state = emptyState();
+    state.assets.push(asset({ lifecycle: { status: "deleted", updatedAt: new Date(0).toISOString() } }));
+    const store = new MemoryStateStore(state);
+    const storage = new RecordingAssetStorage();
+    const gate = new DurableMutationCoordinator();
+    const scheduler = createAssetCleanupScheduler(store, storage, ".", gate);
+    const uploadDone = gate.storage.beginObjectPreparation();
+    const steps: string[] = [];
+    let resume!: () => void;
+    const paused = new Promise<void>((resolve) => { resume = resolve; });
+    vi.spyOn(storage, "delete").mockImplementation(async () => {
+      steps.push("deleting");
+      await paused;
+      return true;
+    });
+    try {
+      const before = gate.storage.runExclusive(() => { steps.push("before"); });
+      scheduler.start();
+      await gate.runExclusive(() => { expect(steps).toEqual([]); });
+      uploadDone();
+      await before;
+      await vi.waitFor(() => expect(steps).toEqual(["before", "deleting"]));
+      const after = gate.storage.runExclusive(() => {
+        expect(store.state.assets[0]?.lifecycle?.storageDeletedAt).toBeTruthy();
+        steps.push("after");
+      });
+      await gate.runExclusive(() => {
+        expect(store.state.assets[0]?.lifecycle?.storageDeletedAt).toBeUndefined();
+        steps.push("independent write");
+      });
+      resume();
+      await after;
+      expect(steps).toEqual(["before", "deleting", "independent write", "after"]);
+    } finally {
+      uploadDone();
+      resume();
+      await scheduler.stop();
+    }
   });
 
   it("rejects stale migration and cleanup plans before reading or deleting bytes", async () => {
