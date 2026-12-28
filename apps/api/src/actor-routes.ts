@@ -5,7 +5,7 @@ import {
 } from "@open-tabletop/core";
 import {
   DND_5E_SRD_SYSTEM_ID, DND5E_LOOT_DATA_KEY, dnd5eLootData, endDnd5eSrdConcentration, endDnd5eSrdPotionEffects,
-  parseDnd5eSrdActorManagedData,
+  dnd5eSrdMonsterDefenseUpdate, parseDnd5eSrdActorManagedData,
 } from "@open-tabletop/system-sdk";
 import type { FastifyInstance } from "fastify";
 import type { Dnd5eSrdConcentrationEndBody } from "./ai-threads.js";
@@ -281,6 +281,25 @@ export function registerActorRoutes(
       if (!canUpdate) return forbidden(reply, "Only a campaign actor manager can manually override rules-managed D&D actor fields");
     }
     const patch = actorPatchFromBody(request.body);
+    const defenseRequest = request.body.refreshMonsterDefenses;
+    if (defenseRequest !== undefined) {
+      if (!canUpdate || !canReadActorPrivateData(store, userId, actor.campaignId, actor)) {
+        return forbidden(reply, "Updating monster defenses requires actor.update and access to the sheet.");
+      }
+      if (!opaqueHeaderText(request.headers["idempotency-key"]) ||
+          Object.keys(request.body).some(key => key !== "expectedUpdatedAt" && key !== "refreshMonsterDefenses") ||
+          !isRecord(defenseRequest) || defenseRequest.confirm !== true ||
+          Object.keys(defenseRequest).some(key => key !== "expectedUserId" && key !== "confirm")) {
+        return badRequest(reply, "Confirm the defense update with a separate keyed request.");
+      }
+      if (defenseRequest.expectedUserId !== userId) return forbidden(reply, "The active account changed. Review the sheet again.");
+      const update = dnd5eSrdMonsterDefenseUpdate(actor);
+      const monster = actor.data.monster;
+      if (!update || !isRecord(monster) || !isRecord(monster.statBlock)) {
+        return conflict(reply, "No matching SRD defense update is available. Review the sheet again.");
+      }
+      patch.data = { ...actor.data, monster: { ...monster, statBlock: { ...monster.statBlock, ...update } } };
+    }
     const ending = request.body.endPotionEffect;
     if (ending !== undefined) {
       if (!canReadActorPrivateData(store, userId, actor.campaignId, actor)) return forbidden(reply, "Missing permission: actor.readPrivate");
@@ -316,6 +335,10 @@ export function registerActorRoutes(
     const endedSpell = ending !== undefined && dndSpellEffects(actor.data).some(effect => effect.id === ending.id);
     const publishTracker = ending === undefined ? undefined : clearPotionMarkers({ store, broadcast }, userId, [{ actor, data: candidateActor.data }]);
     Object.assign(actor, patch, { updatedAt });
+    if (defenseRequest !== undefined) appendServerAuditLog(store, userId, {
+      campaignId: actor.campaignId, action: "actor.monsterDefensesUpdated", targetType: "actor", targetId: actor.id,
+      before: { updatedAt: previousUpdatedAt }, after: { updatedAt },
+    });
     if (ending !== undefined) appendServerAuditLog(store, userId, {
       campaignId: actor.campaignId, action: endedSpell ? "actor.spellEnded" : "actor.potionEnded", targetType: "actor", targetId: actor.id,
       before: { updatedAt: previousUpdatedAt }, after: { updatedAt },

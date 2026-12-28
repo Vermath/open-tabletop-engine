@@ -39,6 +39,22 @@ export function dnd5eSrdEncounterThreat(id: string): EncounterThreat | undefined
   return threat && copyThreat(threat);
 }
 
+/** Only offer the defense update for a matching stock source. Preserve any
+ * custom trait text, since legacy sheets derive their defenses from it. */
+export function stockMonsterDefenses(id: unknown, saved: Record<string, unknown>) {
+  if (typeof id !== "string") return;
+  const stock = threatIndex().get(id)?.data;
+  if (!stock?.damageDefenses || stock.source !== saved.source || stock.size !== saved.size ||
+      stock.creatureType !== saved.creatureType || stock.challengeRating !== saved.challengeRating) return;
+  const prior = saved.traits ?? [];
+  if (!Array.isArray(prior) || prior.length !== (stock.traits?.length ?? 0) ||
+      stock.traits?.some((trait, index) => trait.name !== prior[index]?.name || trait.summary !== prior[index]?.summary)) return;
+  return {
+    damageDefenses: structuredClone(stock.damageDefenses),
+    ...(stock.conditionImmunities && { conditionImmunities: [...stock.conditionImmunities] }),
+  };
+}
+
 const damageTypes = new Set(["acid", "bludgeoning", "cold", "fire", "force", "lightning", "necrotic", "piercing", "poison", "psychic", "radiant", "slashing", "thunder"]);
 
 /** "2d8+4+1d8 bludgeoning/lightning" reads one way: the weapon's dice, then the extra dice. A grapple or
@@ -101,6 +117,15 @@ function copyThreat(threat: IndexedThreat): EncounterThreat {
       return copy;
     }),
   };
+  if (block.damageDefenses) {
+    const { immunity, resistance, vulnerability } = block.damageDefenses;
+    data.damageDefenses = {
+      ...(immunity && { immunity: [...immunity] }),
+      ...(resistance && { resistance: [...resistance] }),
+      ...(vulnerability && { vulnerability: [...vulnerability] }),
+    };
+  }
+  if (block.conditionImmunities) data.conditionImmunities = [...block.conditionImmunities];
   if (block.skills) data.skills = { ...block.skills };
   if (block.gear) data.gear = [...block.gear];
   if (block.traits) data.traits = block.traits.map((trait) => ({ ...trait }));

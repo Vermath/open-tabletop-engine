@@ -39,7 +39,7 @@ import {
 import { buildDnd5eSrdIndex, DND_5E_SRD_COMPENDIUM_PROVENANCE } from "./dnd-compendium-catalog.js";
 import { dnd5eSrdAdventuringGearCompendiumEntries, dnd5eSrdMagicItemCompendiumEntries, dnd5eSrdToolCompendiumEntries } from "./dnd-equipment-catalog.js";
 import { dnd5eAttackAmmunition, dnd5eGearStack, dnd5eGearUses, dnd5eInventoryApplyPatch, dnd5eInventoryItem, dnd5eInventoryMetadata } from "./dnd-inventory-commerce.js";
-import { dnd5eSrdEncounterThreat, encounterPlanThreats, monsterDamageComponents } from "./dnd-monster-catalog.js";
+import { dnd5eSrdEncounterThreat, encounterPlanThreats, monsterDamageComponents, stockMonsterDefenses } from "./dnd-monster-catalog.js";
 import { reviewedMonsterDamage } from "./dnd-monster-damage.js";
 import { buildDnd5eSrdCalculationExplanation, type Dnd5eSrdCalculationFlagInput, type Dnd5eSrdRollCalculationInput, type Dnd5eSrdScalarCalculationInput } from "./dnd-calculation-explanations.js";
 import {
@@ -7166,8 +7166,9 @@ export function dnd5eSrdSheet(actor: Actor, items: Item[] = []): GenericFantasyS
   const hitDicePools = dnd5eSrdHitDicePools(actor);
   const hitDicePoolSummary = hitDicePools.length > 0 ? hitDicePools.map((pool) => `${pool.max}${pool.size}`).join(" + ") : undefined;
   const monsterMultiattack = monsterMultiattackSheet(actor.data);
+  const monsterDefenseUpdate = dnd5eSrdMonsterDefenseUpdate(actor);
   return fantasySheet(actor, items, {
-    data: { ...actor.data, ...armorClassData, ...(monsterMultiattack ? { monsterMultiattack } : {}), passivePerception: dnd5eSrdPerception(actor).passive,
+    data: { ...actor.data, ...armorClassData, ...(monsterDefenseUpdate ? { monsterDefenseUpdate } : {}), ...(monsterMultiattack ? { monsterMultiattack } : {}), passivePerception: dnd5eSrdPerception(actor).passive,
       effectiveSpeed: speedDetails.value, speedDetails, ...(hitDicePoolSummary ? { hitDicePoolSummary } : {}) },
     quickRolls: dnd5eSrdCastingRolls(actor, items, dnd5eSrdQuickRolls(actor, items)),
     ...(spellClasses.length ? { spellClasses } : {}),
@@ -9050,8 +9051,17 @@ function dnd5eSrdDamageDefenseValues(data: Record<string, unknown>, keys: string
   }).map((value) => value.toLowerCase()));
 }
 
-function dnd5eSrdMonsterTraitDamageDefenses(actor: Actor): { resistance: string[]; immunity: string[]; vulnerability: string[] } {
+function dnd5eSrdMonsterDamageDefenses(actor: Actor): { resistance: string[]; immunity: string[]; vulnerability: string[] } {
   const statBlock = recordValue(recordValue(actor.data.monster).statBlock);
+  if (statBlock.damageDefenses && typeof statBlock.damageDefenses === "object" && !Array.isArray(statBlock.damageDefenses)) {
+    const defenses = recordValue(statBlock.damageDefenses);
+    return {
+      resistance: dnd5eSrdDamageDefenseValues(defenses, ["resistance"]),
+      immunity: dnd5eSrdDamageDefenseValues(defenses, ["immunity"]),
+      vulnerability: dnd5eSrdDamageDefenseValues(defenses, ["vulnerability"]),
+    };
+  }
+  // Preserve existing custom stat blocks and saved actors until their GM opts in.
   const traits = Array.isArray(statBlock.traits) ? statBlock.traits.map((trait) => recordValue(trait)) : [];
   const result = { resistance: [] as string[], immunity: [] as string[], vulnerability: [] as string[] };
   for (const trait of traits) {
@@ -9070,6 +9080,26 @@ function dnd5eSrdMonsterTraitDamageDefenses(actor: Actor): { resistance: string[
   };
 }
 
+/** Show a GM only changes to a legacy monster's own defenses. Never infer a
+ * migration from its display name or replace the rest of its saved block. */
+export function dnd5eSrdMonsterDefenseUpdate(actor: Actor) {
+  if (actor.systemId !== DND_5E_SRD_SYSTEM_ID || actor.type !== "monster") return;
+  const monster = recordValue(actor.data.monster);
+  const block = recordValue(monster.statBlock);
+  if (block.damageDefenses !== undefined || block.conditionImmunities !== undefined ||
+      block.conditionImmunity !== undefined || block.immunity !== undefined || block.immunities !== undefined) return;
+  const update = stockMonsterDefenses(monster.threatId, block);
+  if (!update) return;
+  if (!update.conditionImmunities?.length) {
+    const prior = dnd5eSrdMonsterDamageDefenses(actor);
+    if ((["resistance", "immunity", "vulnerability"] as const).every(kind => {
+      const current = update.damageDefenses[kind] ?? [];
+      return prior[kind].length === current.length && current.every(value => prior[kind].includes(value));
+    })) return;
+  }
+  return update;
+}
+
 export function dnd5eSrdActorDamageDefenses(actor: Actor, items: Item[] = []): { resistance: string[]; immunity: string[]; vulnerability: string[] } {
   const rules = dnd5eSrdRulesEngineState(actor.data);
   const activeEffects = Array.isArray(rules.activeEffects) ? rules.activeEffects.map((effect) => recordValue(effect)) : [];
@@ -9079,7 +9109,7 @@ export function dnd5eSrdActorDamageDefenses(actor: Actor, items: Item[] = []): {
     .filter((item) => item.data.equipped !== false && item.data.consumable !== true)
     .filter((item) => dnd5eSrdItemModifiersAreActive(actor, item))
     .map((item) => recordValue(item.data));
-  const monster = dnd5eSrdMonsterTraitDamageDefenses(actor);
+  const monster = dnd5eSrdMonsterDamageDefenses(actor);
   const passives = homebrewPassives(actor.data);
   return {
     resistance: uniqueStrings([

@@ -5,6 +5,11 @@
  * table independent prevents rules/service changes from pulling it back into
  * the System SDK orchestration entrypoint.
  */
+import type { dndRuleConditions, dndRuleDamageTypes } from "@open-tabletop/api-contracts/table-rules";
+
+type DamageType = typeof dndRuleDamageTypes[number];
+type MonsterCondition = typeof dndRuleConditions[number] | "exhaustion" | "incapacitated" | "paralyzed" | "petrified" | "stunned" | "unconscious";
+
 const DND_5E_SRD_VERSION = "SRD 5.2.1" as const;
 
 export interface Dnd5eSrdMonsterAction {
@@ -59,6 +64,9 @@ export interface Dnd5eSrdMonsterStatBlock {
   abilities: Record<string, number>;
   saves: Record<string, number>;
   skills?: Record<string, number>;
+  /** Only the monster's own defenses. Rider, equipment and conditional effects stay separate. */
+  damageDefenses?: { immunity?: DamageType[]; resistance?: DamageType[]; vulnerability?: DamageType[] };
+  conditionImmunities?: MonsterCondition[];
   senses: string[];
   languages: string[];
   gear?: string[];
@@ -140,6 +148,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "animated-armor": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["poison", "psychic"] },
+    conditionImmunities: ["charmed", "deafened", "exhaustion", "frightened", "paralyzed", "petrified", "poisoned"],
     size: "Medium",
     creatureType: "Construct",
     alignment: "Unaligned",
@@ -166,6 +176,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "flying-sword": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["poison", "psychic"] },
+    conditionImmunities: ["charmed", "deafened", "exhaustion", "frightened", "paralyzed", "petrified", "poisoned"],
     size: "Small",
     creatureType: "Construct",
     alignment: "Unaligned",
@@ -189,6 +201,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "rug-of-smothering": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["poison", "psychic"] },
+    conditionImmunities: ["charmed", "deafened", "exhaustion", "frightened", "paralyzed", "petrified", "poisoned"],
     size: "Large",
     creatureType: "Construct",
     alignment: "Unaligned",
@@ -329,6 +343,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   assassin: {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["poison"] },
     size: "Medium or Small",
     creatureType: "Humanoid",
     alignment: "Neutral",
@@ -359,6 +374,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "awakened-shrub": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["piercing"], vulnerability: ["fire"] },
     size: "Small",
     creatureType: "Plant",
     alignment: "Neutral",
@@ -382,6 +398,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "awakened-tree": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["bludgeoning", "piercing"], vulnerability: ["fire"] },
     size: "Huge",
     creatureType: "Plant",
     alignment: "Neutral",
@@ -424,6 +441,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "azer-sentinel": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["fire", "poison"] },
+    conditionImmunities: ["poisoned"],
     size: "Medium",
     creatureType: "Elemental",
     alignment: "Lawful Neutral",
@@ -448,6 +467,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   behir: {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["lightning"] },
     size: "Huge",
     creatureType: "Monstrosity",
     alignment: "Neutral Evil",
@@ -495,6 +515,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   badger: {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["poison"] },
     size: "Tiny",
     creatureType: "Beast",
     alignment: "Unaligned",
@@ -576,6 +597,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "black-pudding": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["acid", "cold", "lightning", "slashing"] },
+    conditionImmunities: ["charmed", "deafened", "exhaustion", "frightened", "grappled", "prone", "restrained"],
     size: "Large",
     creatureType: "Ooze",
     alignment: "Unaligned",
@@ -814,6 +837,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   chuul: {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["poison"] },
+    conditionImmunities: ["poisoned"],
     size: "Large",
     creatureType: "Aberration",
     alignment: "Chaotic Evil",
@@ -843,6 +868,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "clay-golem": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["bludgeoning", "piercing", "slashing"], immunity: ["acid", "poison", "psychic"] },
+    conditionImmunities: ["charmed", "exhaustion", "frightened", "paralyzed", "petrified", "poisoned"],
     size: "Large",
     creatureType: "Construct",
     alignment: "Unaligned",
@@ -875,6 +902,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   cloaker: {
     source: DND_5E_SRD_VERSION,
+    conditionImmunities: ["frightened"],
     size: "Large",
     creatureType: "Aberration",
     alignment: "Chaotic Neutral",
@@ -1039,6 +1067,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "death-dog": {
     source: DND_5E_SRD_VERSION,
+    conditionImmunities: ["blinded", "charmed", "deafened", "frightened", "stunned", "unconscious"],
     size: "Medium",
     creatureType: "Monstrosity",
     alignment: "Neutral Evil",
@@ -1063,6 +1092,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   doppelganger: {
     source: DND_5E_SRD_VERSION,
+    conditionImmunities: ["charmed"],
     size: "Medium",
     creatureType: "Monstrosity",
     alignment: "Neutral",
@@ -1090,6 +1120,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "dragon-turtle": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["fire"] },
     size: "Gargantuan",
     creatureType: "Dragon",
     alignment: "Neutral",
@@ -1203,6 +1234,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   efreeti: {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["fire"] },
     size: "Large",
     creatureType: "Elemental (Genie)",
     alignment: "Neutral",
@@ -1263,6 +1295,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   ettin: {
     source: DND_5E_SRD_VERSION,
+    conditionImmunities: ["blinded", "charmed", "deafened", "frightened", "stunned", "unconscious"],
     size: "Large",
     creatureType: "Giant",
     alignment: "Chaotic Evil",
@@ -1288,6 +1321,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "flesh-golem": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["lightning", "poison"] },
+    conditionImmunities: ["charmed", "exhaustion", "frightened", "paralyzed", "petrified", "poisoned"],
     size: "Medium",
     creatureType: "Construct",
     alignment: "Neutral",
@@ -1319,6 +1354,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "frost-giant": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["cold"] },
     size: "Huge",
     creatureType: "Giant",
     alignment: "Neutral Evil",
@@ -1345,6 +1381,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "fire-giant": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["fire"] },
     size: "Huge",
     creatureType: "Giant",
     alignment: "Lawful Evil",
@@ -1370,6 +1407,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "shrieker-fungus": {
     source: DND_5E_SRD_VERSION,
+    conditionImmunities: ["blinded", "charmed", "deafened", "frightened"],
     size: "Medium",
     creatureType: "Plant",
     alignment: "Unaligned",
@@ -1392,6 +1430,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "violet-fungus": {
     source: DND_5E_SRD_VERSION,
+    conditionImmunities: ["blinded", "charmed", "deafened", "frightened"],
     size: "Medium",
     creatureType: "Plant",
     alignment: "Unaligned",
@@ -1415,6 +1454,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   gargoyle: {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["poison"] },
+    conditionImmunities: ["exhaustion", "petrified", "poisoned"],
     size: "Medium",
     creatureType: "Elemental",
     alignment: "Chaotic Evil",
@@ -1590,6 +1631,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "giant-badger": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["poison"] },
     size: "Medium",
     creatureType: "Beast",
     alignment: "Unaligned",
@@ -1739,6 +1781,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "giant-elk": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["necrotic", "radiant"] },
     size: "Huge",
     creatureType: "Celestial",
     alignment: "Neutral Good",
@@ -1760,6 +1803,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "giant-fire-beetle": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["fire"] },
     size: "Small",
     creatureType: "Beast",
     alignment: "Unaligned",
@@ -1897,6 +1941,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "giant-owl": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["necrotic", "radiant"] },
     size: "Large",
     creatureType: "Celestial",
     alignment: "Neutral",
@@ -2037,6 +2082,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "giant-vulture": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["necrotic"] },
     size: "Large",
     creatureType: "Monstrosity",
     alignment: "Neutral Evil",
@@ -2251,6 +2297,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "gibbering-mouther": {
     source: DND_5E_SRD_VERSION,
+    conditionImmunities: ["prone"],
     size: "Medium",
     creatureType: "Aberration",
     alignment: "Chaotic Neutral",
@@ -2278,6 +2325,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   glabrezu: {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["cold", "fire", "lightning"], immunity: ["poison"] },
+    conditionImmunities: ["poisoned"],
     size: "Large",
     creatureType: "Fiend (Demon)",
     alignment: "Chaotic Evil",
@@ -2357,6 +2406,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "gold-dragon-wyrmling": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["fire"] },
     size: "Medium",
     creatureType: "Dragon (Metallic)",
     alignment: "Lawful Good",
@@ -2386,6 +2436,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "young-gold-dragon": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["fire"] },
     size: "Large",
     creatureType: "Dragon (Metallic)",
     alignment: "Lawful Good",
@@ -2415,6 +2466,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "adult-gold-dragon": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["fire"] },
     size: "Huge",
     creatureType: "Dragon (Metallic)",
     alignment: "Lawful Good",
@@ -2447,6 +2499,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "ancient-gold-dragon": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["fire"] },
     size: "Gargantuan",
     creatureType: "Dragon (Metallic)",
     alignment: "Lawful Good",
@@ -2479,6 +2532,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   gorgon: {
     source: DND_5E_SRD_VERSION,
+    conditionImmunities: ["exhaustion", "petrified"],
     size: "Large",
     creatureType: "Construct",
     alignment: "Unaligned",
@@ -2504,6 +2558,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "gray-ooze": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["acid", "cold", "fire"] },
+    conditionImmunities: ["blinded", "charmed", "deafened", "exhaustion", "frightened", "grappled", "prone", "restrained"],
     size: "Medium",
     creatureType: "Ooze",
     alignment: "Unaligned",
@@ -2626,6 +2682,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "guardian-naga": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["poison"] },
+    conditionImmunities: ["charmed", "paralyzed", "poisoned", "restrained"],
     size: "Large",
     creatureType: "Celestial",
     alignment: "Lawful Good",
@@ -2656,6 +2714,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "half-dragon": {
     source: DND_5E_SRD_VERSION,
+    // This template uses the Fire option for Draconic Origin.
+    damageDefenses: { resistance: ["fire"] },
     size: "Medium",
     creatureType: "Dragon",
     alignment: "Neutral",
@@ -2704,6 +2764,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "hell-hound": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["fire"] },
     size: "Medium",
     creatureType: "Fiend",
     alignment: "Lawful Evil",
@@ -2732,6 +2793,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   hezrou: {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["cold", "fire", "lightning"], immunity: ["poison"] },
+    conditionImmunities: ["poisoned"],
     size: "Large",
     creatureType: "Fiend (Demon)",
     alignment: "Chaotic Evil",
@@ -2858,6 +2921,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   homunculus: {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["poison"] },
+    conditionImmunities: ["charmed", "poisoned"],
     size: "Tiny",
     creatureType: "Construct",
     alignment: "Neutral",
@@ -2924,6 +2989,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "ice-mephit": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["cold", "poison"], vulnerability: ["fire"] },
+    conditionImmunities: ["exhaustion", "poisoned"],
     size: "Small",
     creatureType: "Elemental",
     alignment: "Neutral Evil",
@@ -2953,6 +3020,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "magma-mephit": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["fire", "poison"], vulnerability: ["cold"] },
+    conditionImmunities: ["exhaustion", "poisoned"],
     size: "Small",
     creatureType: "Elemental",
     alignment: "Neutral Evil",
@@ -2981,6 +3050,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "steam-mephit": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["fire", "poison"] },
+    conditionImmunities: ["exhaustion", "poisoned"],
     size: "Small",
     creatureType: "Elemental",
     alignment: "Neutral Evil",
@@ -3054,6 +3125,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   mimic: {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["acid"] },
+    conditionImmunities: ["prone"],
     size: "Medium",
     creatureType: "Monstrosity",
     alignment: "Neutral",
@@ -3082,6 +3155,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   nalfeshnee: {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["cold", "fire", "lightning"], immunity: ["poison"] },
+    conditionImmunities: ["frightened", "poisoned"],
     size: "Large",
     creatureType: "Fiend (Demon)",
     alignment: "Chaotic Evil",
@@ -3113,6 +3188,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "night-hag": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["cold", "fire"] },
+    conditionImmunities: ["charmed"],
     size: "Medium",
     creatureType: "Fiend",
     alignment: "Neutral Evil",
@@ -3146,6 +3223,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   nightmare: {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["fire"] },
     size: "Large",
     creatureType: "Fiend",
     alignment: "Neutral Evil",
@@ -3197,6 +3275,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "ochre-jelly": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["acid"], immunity: ["lightning", "slashing"] },
+    conditionImmunities: ["charmed", "deafened", "exhaustion", "frightened", "grappled", "prone", "restrained"],
     size: "Large",
     creatureType: "Ooze",
     alignment: "Unaligned",
@@ -3225,6 +3305,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   oni: {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["cold"] },
     size: "Large",
     creatureType: "Fiend",
     alignment: "Lawful Evil",
@@ -3380,6 +3461,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   planetar: {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["radiant"] },
+    conditionImmunities: ["charmed", "exhaustion", "frightened"],
     size: "Large",
     creatureType: "Celestial (Angel)",
     alignment: "Lawful Good",
@@ -3528,6 +3611,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "swarm-of-bats": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["bludgeoning", "piercing", "slashing"] },
+    conditionImmunities: ["charmed", "frightened", "grappled", "paralyzed", "petrified", "prone", "restrained", "stunned"],
     size: "Large",
     creatureType: "Swarm of Tiny Beasts",
     alignment: "Unaligned",
@@ -3552,6 +3637,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "swarm-of-insects": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["bludgeoning", "piercing", "slashing"] },
+    conditionImmunities: ["charmed", "frightened", "grappled", "paralyzed", "petrified", "prone", "restrained", "stunned"],
     size: "Medium",
     creatureType: "Swarm of Tiny Beasts",
     alignment: "Unaligned",
@@ -3577,6 +3664,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "swarm-of-piranhas": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["bludgeoning", "piercing", "slashing"] },
+    conditionImmunities: ["charmed", "frightened", "grappled", "paralyzed", "petrified", "prone", "restrained", "stunned"],
     size: "Medium",
     creatureType: "Swarm of Tiny Beasts",
     alignment: "Unaligned",
@@ -3602,6 +3691,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "swarm-of-rats": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["bludgeoning", "piercing", "slashing"] },
+    conditionImmunities: ["charmed", "frightened", "grappled", "paralyzed", "petrified", "prone", "restrained", "stunned"],
     size: "Medium",
     creatureType: "Swarm of Tiny Beasts",
     alignment: "Unaligned",
@@ -3626,6 +3717,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "swarm-of-ravens": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["bludgeoning", "piercing", "slashing"] },
+    conditionImmunities: ["charmed", "frightened", "grappled", "paralyzed", "petrified", "prone", "restrained", "stunned"],
     size: "Medium",
     creatureType: "Swarm of Tiny Beasts",
     alignment: "Unaligned",
@@ -3651,6 +3744,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "swarm-of-venomous-snakes": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["bludgeoning", "piercing", "slashing"] },
+    conditionImmunities: ["charmed", "frightened", "grappled", "paralyzed", "petrified", "prone", "restrained", "stunned"],
     size: "Medium",
     creatureType: "Swarm of Tiny Beasts",
     alignment: "Unaligned",
@@ -4025,6 +4120,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   wight: {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["necrotic"], immunity: ["poison"] },
+    conditionImmunities: ["exhaustion", "poisoned"],
     size: "Medium",
     creatureType: "Undead",
     alignment: "Neutral Evil",
@@ -4056,6 +4153,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "will-o-wisp": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["acid", "bludgeoning", "cold", "fire", "necrotic", "piercing", "slashing"], immunity: ["lightning", "poison"] },
+    conditionImmunities: ["exhaustion", "grappled", "paralyzed", "petrified", "poisoned", "prone", "restrained", "unconscious"],
     size: "Tiny",
     creatureType: "Undead",
     alignment: "Chaotic Evil",
@@ -4087,6 +4186,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "winter-wolf": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["cold"] },
     size: "Large",
     creatureType: "Monstrosity",
     alignment: "Neutral Evil",
@@ -4134,6 +4234,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "ogre-zombie": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["poison"] },
+    conditionImmunities: ["exhaustion", "poisoned"],
     size: "Large",
     creatureType: "Undead",
     alignment: "Neutral Evil",
@@ -4313,6 +4415,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   skeleton: {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["poison"], vulnerability: ["bludgeoning"] },
+    conditionImmunities: ["exhaustion", "poisoned"],
     size: "Medium",
     creatureType: "Undead",
     alignment: "Lawful Evil",
@@ -4337,6 +4441,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   zombie: {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["poison"] },
+    conditionImmunities: ["exhaustion", "poisoned"],
     size: "Medium",
     creatureType: "Undead",
     alignment: "Neutral Evil",
@@ -4360,6 +4466,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   ghoul: {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["poison"] },
+    conditionImmunities: ["charmed", "exhaustion", "poisoned"],
     size: "Medium",
     creatureType: "Undead",
     alignment: "Chaotic Evil",
@@ -4384,6 +4492,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   ghost: {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["acid", "bludgeoning", "cold", "fire", "lightning", "piercing", "slashing", "thunder"], immunity: ["necrotic", "poison"] },
+    conditionImmunities: ["charmed", "exhaustion", "frightened", "grappled", "paralyzed", "petrified", "poisoned", "prone", "restrained"],
     size: "Medium",
     creatureType: "Undead",
     alignment: "Neutral",
@@ -4416,6 +4526,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   ghast: {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["necrotic"], immunity: ["poison"] },
+    conditionImmunities: ["charmed", "exhaustion", "poisoned"],
     size: "Medium",
     creatureType: "Undead",
     alignment: "Chaotic Evil",
@@ -4443,6 +4555,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   specter: {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["acid", "bludgeoning", "cold", "fire", "lightning", "piercing", "slashing", "thunder"], immunity: ["necrotic", "poison"] },
+    conditionImmunities: ["charmed", "exhaustion", "grappled", "paralyzed", "petrified", "poisoned", "prone", "restrained", "unconscious"],
     size: "Medium",
     creatureType: "Undead",
     alignment: "Chaotic Evil",
@@ -4470,6 +4584,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "sphinx-of-wonder": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["necrotic", "psychic", "radiant"] },
     size: "Tiny",
     creatureType: "Celestial",
     alignment: "Lawful Good",
@@ -4497,6 +4612,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "sphinx-of-lore": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["necrotic", "radiant"], immunity: ["psychic"] },
+    conditionImmunities: ["charmed", "frightened"],
     size: "Large",
     creatureType: "Celestial",
     alignment: "Lawful Neutral",
@@ -4529,6 +4646,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "sphinx-of-valor": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["necrotic", "radiant"], immunity: ["psychic"] },
+    conditionImmunities: ["charmed", "frightened"],
     size: "Large",
     creatureType: "Celestial",
     alignment: "Lawful Neutral",
@@ -4561,6 +4680,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   wraith: {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["acid", "bludgeoning", "cold", "fire", "piercing", "slashing"], immunity: ["necrotic", "poison"] },
+    conditionImmunities: ["charmed", "exhaustion", "grappled", "paralyzed", "petrified", "poisoned", "prone", "restrained", "unconscious"],
     size: "Medium or Small",
     creatureType: "Undead",
     alignment: "Neutral Evil",
@@ -4589,6 +4710,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "air-elemental": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["bludgeoning", "lightning", "piercing", "slashing"], immunity: ["poison", "thunder"] },
+    conditionImmunities: ["exhaustion", "grappled", "paralyzed", "petrified", "poisoned", "prone", "restrained", "unconscious"],
     size: "Large",
     creatureType: "Elemental",
     alignment: "Neutral",
@@ -4617,6 +4740,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "earth-elemental": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["poison"], vulnerability: ["thunder"] },
+    conditionImmunities: ["exhaustion", "paralyzed", "petrified", "poisoned", "unconscious"],
     size: "Large",
     creatureType: "Elemental",
     alignment: "Neutral",
@@ -4646,6 +4771,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "fire-elemental": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["bludgeoning", "piercing", "slashing"], immunity: ["fire", "poison"] },
+    conditionImmunities: ["exhaustion", "grappled", "paralyzed", "petrified", "poisoned", "prone", "restrained", "unconscious"],
     size: "Large",
     creatureType: "Elemental",
     alignment: "Neutral",
@@ -4676,6 +4803,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "water-elemental": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["acid", "fire"], immunity: ["poison"] },
+    conditionImmunities: ["exhaustion", "grappled", "paralyzed", "petrified", "poisoned", "prone", "restrained", "unconscious"],
     size: "Large",
     creatureType: "Elemental",
     alignment: "Neutral",
@@ -4727,6 +4856,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   cockatrice: {
     source: DND_5E_SRD_VERSION,
+    conditionImmunities: ["petrified"],
     size: "Small",
     creatureType: "Monstrosity",
     alignment: "Unaligned",
@@ -4821,6 +4951,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "sahuagin-warrior": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["acid", "cold"] },
     size: "Medium",
     creatureType: "Fiend",
     alignment: "Lawful Evil",
@@ -4851,6 +4982,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   salamander: {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["fire"], vulnerability: ["cold"] },
     size: "Large",
     creatureType: "Elemental",
     alignment: "Neutral Evil",
@@ -4903,6 +5035,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   shadow: {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["acid", "cold", "fire", "lightning", "thunder"], immunity: ["necrotic", "poison"], vulnerability: ["radiant"] },
+    conditionImmunities: ["exhaustion", "frightened", "grappled", "paralyzed", "petrified", "poisoned", "prone", "restrained", "unconscious"],
     size: "Medium",
     creatureType: "Undead",
     alignment: "Chaotic Evil",
@@ -4933,6 +5067,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "shambling-mound": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["cold", "fire"], immunity: ["lightning"] },
+    conditionImmunities: ["deafened", "exhaustion"],
     size: "Large",
     creatureType: "Plant",
     alignment: "Unaligned",
@@ -4962,6 +5098,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "shield-guardian": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["poison"] },
+    conditionImmunities: ["charmed", "exhaustion", "frightened", "paralyzed", "petrified", "poisoned"],
     size: "Large",
     creatureType: "Construct",
     alignment: "Unaligned",
@@ -4991,6 +5129,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "brass-dragon-wyrmling": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["fire"] },
     size: "Medium",
     creatureType: "Dragon (Metallic)",
     alignment: "Chaotic Good",
@@ -5016,6 +5155,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "young-brass-dragon": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["fire"] },
     size: "Large",
     creatureType: "Dragon (Metallic)",
     alignment: "Chaotic Good",
@@ -5042,6 +5182,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "adult-brass-dragon": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["fire"] },
     size: "Huge",
     creatureType: "Dragon (Metallic)",
     alignment: "Chaotic Good",
@@ -5073,6 +5214,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "ancient-brass-dragon": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["fire"] },
     size: "Gargantuan",
     creatureType: "Dragon (Metallic)",
     alignment: "Chaotic Good",
@@ -5104,6 +5246,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "bronze-dragon-wyrmling": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["lightning"] },
     size: "Medium",
     creatureType: "Dragon (Metallic)",
     alignment: "Lawful Good",
@@ -5133,6 +5276,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "young-bronze-dragon": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["lightning"] },
     size: "Large",
     creatureType: "Dragon (Metallic)",
     alignment: "Lawful Good",
@@ -5162,6 +5306,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "adult-bronze-dragon": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["lightning"] },
     size: "Huge",
     creatureType: "Dragon (Metallic)",
     alignment: "Lawful Good",
@@ -5194,6 +5339,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "ancient-bronze-dragon": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["lightning"] },
     size: "Gargantuan",
     creatureType: "Dragon (Metallic)",
     alignment: "Lawful Good",
@@ -5226,6 +5372,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "copper-dragon-wyrmling": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["acid"] },
     size: "Medium",
     creatureType: "Dragon (Metallic)",
     alignment: "Chaotic Good",
@@ -5251,6 +5398,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "young-copper-dragon": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["acid"] },
     size: "Large",
     creatureType: "Dragon (Metallic)",
     alignment: "Chaotic Good",
@@ -5277,6 +5425,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "adult-copper-dragon": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["acid"] },
     size: "Huge",
     creatureType: "Dragon (Metallic)",
     alignment: "Chaotic Good",
@@ -5308,6 +5457,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "ancient-copper-dragon": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["acid"] },
     size: "Gargantuan",
     creatureType: "Dragon (Metallic)",
     alignment: "Chaotic Good",
@@ -5339,6 +5489,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "silver-dragon-wyrmling": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["cold"] },
     size: "Medium",
     creatureType: "Dragon (Metallic)",
     alignment: "Lawful Good",
@@ -5365,6 +5516,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "young-silver-dragon": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["cold"] },
     size: "Large",
     creatureType: "Dragon (Metallic)",
     alignment: "Lawful Good",
@@ -5391,6 +5543,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "adult-silver-dragon": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["cold"] },
     size: "Huge",
     creatureType: "Dragon (Metallic)",
     alignment: "Lawful Good",
@@ -5422,6 +5575,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "ancient-silver-dragon": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["cold"] },
     size: "Gargantuan",
     creatureType: "Dragon (Metallic)",
     alignment: "Lawful Good",
@@ -5453,6 +5607,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   solar: {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["poison", "radiant"] },
+    conditionImmunities: ["charmed", "exhaustion", "frightened", "poisoned"],
     size: "Large",
     creatureType: "Celestial (Angel)",
     alignment: "Lawful Good",
@@ -5537,6 +5693,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "stone-golem": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["poison", "psychic"] },
+    conditionImmunities: ["charmed", "exhaustion", "frightened", "paralyzed", "petrified", "poisoned"],
     size: "Large",
     creatureType: "Construct",
     alignment: "Unaligned",
@@ -5566,6 +5724,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "storm-giant": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["cold"], immunity: ["lightning", "thunder"] },
     size: "Huge",
     creatureType: "Giant",
     alignment: "Chaotic Good",
@@ -5597,6 +5756,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   succubus: {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["cold", "fire", "poison", "psychic"] },
     size: "Medium",
     creatureType: "Fiend",
     alignment: "Neutral Evil",
@@ -5627,6 +5787,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   balor: {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["cold", "lightning"], immunity: ["fire", "poison"] },
+    conditionImmunities: ["charmed", "frightened", "poisoned"],
     size: "Huge",
     creatureType: "Fiend (Demon)",
     alignment: "Chaotic Evil",
@@ -5660,6 +5822,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   dretch: {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["cold", "fire", "lightning"], immunity: ["poison"] },
+    conditionImmunities: ["poisoned"],
     size: "Small",
     creatureType: "Fiend (Demon)",
     alignment: "Chaotic Evil",
@@ -5686,6 +5850,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   quasit: {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["cold", "fire", "lightning"], immunity: ["poison"] },
+    conditionImmunities: ["poisoned"],
     size: "Tiny",
     creatureType: "Fiend (Demon)",
     alignment: "Chaotic Evil",
@@ -5716,6 +5882,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   vrock: {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["cold", "fire", "lightning"], immunity: ["poison"] },
+    conditionImmunities: ["poisoned"],
     size: "Large",
     creatureType: "Fiend (Demon)",
     alignment: "Chaotic Evil",
@@ -5746,6 +5914,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   lemure: {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["cold"], immunity: ["fire", "poison"] },
+    conditionImmunities: ["charmed", "frightened", "poisoned"],
     size: "Medium",
     creatureType: "Fiend (Devil)",
     alignment: "Lawful Evil",
@@ -5770,6 +5940,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   imp: {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["cold"], immunity: ["fire", "poison"] },
+    conditionImmunities: ["poisoned"],
     size: "Tiny",
     creatureType: "Fiend (Devil)",
     alignment: "Lawful Evil",
@@ -5799,6 +5971,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   incubus: {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["cold", "fire", "poison", "psychic"] },
     size: "Medium",
     creatureType: "Fiend",
     alignment: "Neutral Evil",
@@ -5828,6 +6001,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "invisible-stalker": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["bludgeoning", "piercing", "slashing"], immunity: ["poison"] },
+    conditionImmunities: ["exhaustion", "grappled", "paralyzed", "petrified", "poisoned", "prone", "restrained", "unconscious"],
     size: "Large",
     creatureType: "Elemental",
     alignment: "Neutral",
@@ -5859,6 +6034,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "iron-golem": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["fire", "poison", "psychic"] },
+    conditionImmunities: ["charmed", "exhaustion", "frightened", "paralyzed", "petrified", "poisoned"],
     size: "Large",
     creatureType: "Construct",
     alignment: "Unaligned",
@@ -5890,6 +6067,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "bearded-devil": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["cold"], immunity: ["fire", "poison"] },
+    conditionImmunities: ["frightened", "poisoned"],
     size: "Medium",
     creatureType: "Fiend (Devil)",
     alignment: "Lawful Evil",
@@ -5918,6 +6097,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "barbed-devil": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["cold"], immunity: ["fire", "poison"] },
+    conditionImmunities: ["poisoned"],
     size: "Medium",
     creatureType: "Fiend (Devil)",
     alignment: "Lawful Evil",
@@ -5950,6 +6131,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "bone-devil": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["cold"], immunity: ["fire", "poison"] },
+    conditionImmunities: ["poisoned"],
     size: "Large",
     creatureType: "Fiend (Devil)",
     alignment: "Lawful Evil",
@@ -5980,6 +6163,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "chain-devil": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["bludgeoning", "cold", "piercing", "slashing"], immunity: ["fire", "poison"] },
+    conditionImmunities: ["poisoned"],
     size: "Medium",
     creatureType: "Fiend (Devil)",
     alignment: "Lawful Evil",
@@ -6010,6 +6195,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "horned-devil": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["cold"], immunity: ["fire", "poison"] },
+    conditionImmunities: ["poisoned"],
     size: "Large",
     creatureType: "Fiend (Devil)",
     alignment: "Lawful Evil",
@@ -6040,6 +6227,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "ice-devil": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["cold", "fire", "poison"] },
+    conditionImmunities: ["poisoned"],
     size: "Large",
     creatureType: "Fiend (Devil)",
     alignment: "Lawful Evil",
@@ -6070,6 +6259,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   erinyes: {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["cold"], immunity: ["fire", "poison"] },
+    conditionImmunities: ["poisoned"],
     size: "Medium",
     creatureType: "Fiend (Devil)",
     alignment: "Lawful Evil",
@@ -6239,6 +6430,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   xorn: {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["poison"] },
+    conditionImmunities: ["paralyzed", "petrified", "poisoned"],
     size: "Medium",
     creatureType: "Elemental",
     alignment: "Neutral",
@@ -6476,6 +6669,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   knight: {
     source: DND_5E_SRD_VERSION,
+    conditionImmunities: ["frightened"],
     size: "Medium or Small",
     creatureType: "Humanoid",
     alignment: "Neutral",
@@ -6526,6 +6720,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   kraken: {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["cold", "lightning"] },
+    conditionImmunities: ["frightened", "grappled", "paralyzed", "restrained"],
     size: "Gargantuan",
     creatureType: "Monstrosity (Titan)",
     alignment: "Chaotic Evil",
@@ -6767,6 +6963,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "polar-bear": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["cold"] },
     size: "Large",
     creatureType: "Beast",
     alignment: "Unaligned",
@@ -6854,6 +7051,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   mummy: {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["necrotic", "poison"], vulnerability: ["fire"] },
+    conditionImmunities: ["charmed", "exhaustion", "frightened", "paralyzed", "poisoned"],
     size: "Medium or Small",
     creatureType: "Undead",
     alignment: "Lawful Evil",
@@ -6934,6 +7133,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   remorhaz: {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["cold", "fire"] },
     size: "Huge",
     creatureType: "Monstrosity",
     alignment: "Unaligned",
@@ -6985,6 +7185,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "mummy-lord": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["necrotic", "poison"], vulnerability: ["fire"] },
+    conditionImmunities: ["charmed", "exhaustion", "frightened", "paralyzed", "poisoned"],
     size: "Medium or Small",
     creatureType: "Undead (Cleric)",
     alignment: "Lawful Evil",
@@ -7018,6 +7220,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   lich: {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["cold", "lightning"], immunity: ["necrotic", "poison"] },
+    conditionImmunities: ["charmed", "exhaustion", "frightened", "paralyzed", "poisoned"],
     size: "Medium",
     creatureType: "Undead (Wizard)",
     alignment: "Neutral Evil",
@@ -7055,6 +7259,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "vampire-spawn": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["necrotic"] },
     size: "Medium or Small",
     creatureType: "Undead",
     alignment: "Neutral Evil",
@@ -7085,6 +7290,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   vampire: {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["necrotic"] },
     size: "Medium or Small",
     creatureType: "Undead",
     alignment: "Lawful Evil",
@@ -7147,6 +7353,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   hydra: {
     source: DND_5E_SRD_VERSION,
+    conditionImmunities: ["blinded", "charmed", "deafened", "frightened", "stunned", "unconscious"],
     size: "Huge",
     creatureType: "Monstrosity",
     alignment: "Unaligned",
@@ -7247,6 +7454,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "gelatinous-cube": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["acid"] },
+    conditionImmunities: ["blinded", "charmed", "deafened", "exhaustion", "frightened", "prone"],
     size: "Large",
     creatureType: "Ooze",
     alignment: "Unaligned",
@@ -7300,6 +7509,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "giant-eagle": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["necrotic", "radiant"] },
     size: "Large",
     creatureType: "Celestial",
     alignment: "Neutral Good",
@@ -7324,6 +7534,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   couatl: {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["bludgeoning", "piercing", "slashing"], immunity: ["psychic", "radiant"] },
     size: "Medium",
     creatureType: "Celestial",
     alignment: "Lawful Good",
@@ -7353,6 +7564,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "swarm-of-crawling-claws": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["bludgeoning", "piercing", "slashing"], immunity: ["necrotic", "poison"] },
+    conditionImmunities: ["charmed", "exhaustion", "frightened", "grappled", "incapacitated", "paralyzed", "petrified", "poisoned", "prone", "restrained", "stunned"],
     size: "Medium",
     creatureType: "Swarm of Tiny Undead",
     alignment: "Neutral Evil",
@@ -7426,6 +7639,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   djinni: {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["lightning", "thunder"] },
     size: "Large",
     creatureType: "Elemental (Genie)",
     alignment: "Neutral",
@@ -7457,6 +7671,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   deva: {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { resistance: ["radiant"] },
+    conditionImmunities: ["charmed", "exhaustion", "frightened"],
     size: "Medium",
     creatureType: "Celestial (Angel)",
     alignment: "Lawful Good",
@@ -7488,6 +7704,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "red-dragon-wyrmling": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["fire"] },
     size: "Medium",
     creatureType: "Dragon (Chromatic)",
     alignment: "Chaotic Evil",
@@ -7513,6 +7730,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "young-red-dragon": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["fire"] },
     size: "Large",
     creatureType: "Dragon (Chromatic)",
     alignment: "Chaotic Evil",
@@ -7538,6 +7756,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "adult-red-dragon": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["fire"] },
     size: "Huge",
     creatureType: "Dragon (Chromatic)",
     alignment: "Chaotic Evil",
@@ -7568,6 +7787,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "ancient-red-dragon": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["fire"] },
     size: "Gargantuan",
     creatureType: "Dragon (Chromatic)",
     alignment: "Chaotic Evil",
@@ -7598,6 +7818,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "blue-dragon-wyrmling": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["lightning"] },
     size: "Medium",
     creatureType: "Dragon (Chromatic)",
     alignment: "Lawful Evil",
@@ -7623,6 +7844,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "young-blue-dragon": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["lightning"] },
     size: "Large",
     creatureType: "Dragon (Chromatic)",
     alignment: "Lawful Evil",
@@ -7648,6 +7870,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "adult-blue-dragon": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["lightning"] },
     size: "Huge",
     creatureType: "Dragon (Chromatic)",
     alignment: "Lawful Evil",
@@ -7678,6 +7901,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "ancient-blue-dragon": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["lightning"] },
     size: "Gargantuan",
     creatureType: "Dragon (Chromatic)",
     alignment: "Lawful Evil",
@@ -7708,6 +7932,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "green-dragon-wyrmling": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["poison"] },
+    conditionImmunities: ["poisoned"],
     size: "Medium",
     creatureType: "Dragon (Chromatic)",
     alignment: "Lawful Evil",
@@ -7736,6 +7962,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "young-green-dragon": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["poison"] },
+    conditionImmunities: ["poisoned"],
     size: "Large",
     creatureType: "Dragon (Chromatic)",
     alignment: "Lawful Evil",
@@ -7764,6 +7992,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "adult-green-dragon": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["poison"] },
+    conditionImmunities: ["poisoned"],
     size: "Huge",
     creatureType: "Dragon (Chromatic)",
     alignment: "Lawful Evil",
@@ -7795,6 +8025,8 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "ancient-green-dragon": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["poison"] },
+    conditionImmunities: ["poisoned"],
     size: "Gargantuan",
     creatureType: "Dragon (Chromatic)",
     alignment: "Lawful Evil",
@@ -7826,6 +8058,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "white-dragon-wyrmling": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["cold"] },
     size: "Medium",
     creatureType: "Dragon (Chromatic)",
     alignment: "Chaotic Evil",
@@ -7854,6 +8087,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "young-white-dragon": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["cold"] },
     size: "Large",
     creatureType: "Dragon (Chromatic)",
     alignment: "Chaotic Evil",
@@ -7882,6 +8116,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "adult-white-dragon": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["cold"] },
     size: "Huge",
     creatureType: "Dragon (Chromatic)",
     alignment: "Chaotic Evil",
@@ -7912,6 +8147,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "ancient-white-dragon": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["cold"] },
     size: "Gargantuan",
     creatureType: "Dragon (Chromatic)",
     alignment: "Chaotic Evil",
@@ -7942,6 +8178,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "black-dragon-wyrmling": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["acid"] },
     size: "Medium",
     creatureType: "Dragon (Chromatic)",
     alignment: "Chaotic Evil",
@@ -7970,6 +8207,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "young-black-dragon": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["acid"] },
     size: "Large",
     creatureType: "Dragon (Chromatic)",
     alignment: "Chaotic Evil",
@@ -7998,6 +8236,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "adult-black-dragon": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["acid"] },
     size: "Huge",
     creatureType: "Dragon (Chromatic)",
     alignment: "Chaotic Evil",
@@ -8029,6 +8268,7 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
   },
   "ancient-black-dragon": {
     source: DND_5E_SRD_VERSION,
+    damageDefenses: { immunity: ["acid"] },
     size: "Gargantuan",
     creatureType: "Dragon (Chromatic)",
     alignment: "Chaotic Evil",
@@ -8151,6 +8391,8 @@ export function migrateDnd5eSrdLegacyLegendaryActions(block: Dnd5eSrdMonsterStat
 export const DND_5E_SRD_MONSTER_STAT_BLOCKS: Record<string, Dnd5eSrdMonsterStatBlock> = Object.fromEntries(
   Object.entries(DND_5E_SRD_MONSTER_STAT_BLOCK_DATA).map(([id, block]) => {
     const legendaryActions = DND_5E_SRD_LEGENDARY_ACTION_PROFILES[id as keyof typeof DND_5E_SRD_LEGENDARY_ACTION_PROFILES];
-    return [id, legendaryActions ? { ...block, legendaryActions } : block];
+    // An explicit empty list on stock actors prevents trait prose from granting
+    // a defense that belongs to an object or rider. Legacy blocks omit the field.
+    return [id, { damageDefenses: {}, ...block, ...(legendaryActions ? { legendaryActions } : {}) }];
   })
 );

@@ -20,6 +20,7 @@ import { useStructurallyStable } from "./board-render-stability.js";
 import { ActorEntry, PrivateSheetNotice, type ActorEntryActions } from "./actor-entry.js";
 import { CharacterTools, type CharacterChangeActions } from "./character-tools.js";
 import { DetectionTools } from "./detection-tools.js";
+import { MonsterDefenseReview } from "./monster-defense-review.js";
 import { ActivePotions } from "./active-potions.js";
 import { DndHomebrewRules } from "./dnd-homebrew-rules.js";
 import { CharacterExportControl } from "./character-export-control.js";
@@ -1430,6 +1431,12 @@ export function ActorPanel(inputProps: TokenLampProps & TokenFacesProps & Charac
                 </section>
               </details>
             )}
+            {canManageActorRules && props.canUpdateActor && props.onActorUpdated && !props.onDemoCheck &&
+              props.actor.systemId === "dnd-5e-srd" && props.actor.type === "monster" &&
+              currentSheet?.kind === undefined && currentSheet?.data?.monsterDefenseUpdate != null && (
+                <MonsterDefenseReview key={JSON.stringify([actorSheetScope, viewer?.updatedAt, props.actor.updatedAt])}
+                  actor={props.actor} userId={props.currentUserId} update={currentSheet.data.monsterDefenseUpdate} onUpdated={props.onActorUpdated} />
+              )}
             <ActorConditionPicker entries={props.compendiumEntries} active={activeConditionIds}
               canUpdate={props.canUpdateActor} toggle={toggleCondition} />
             <details className="actor-maintenance-disclosure actor-condition-editor">

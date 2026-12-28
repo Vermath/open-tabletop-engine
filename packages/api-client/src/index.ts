@@ -4020,7 +4020,9 @@ export class OpenTabletopClient {
       expectedUpdatedAt: string;
       manualOverrideReason?: string;
       endPotionEffect?: never;
-    } | { expectedUpdatedAt: string; endPotionEffect: Dnd5eEndPotionEffect },
+      refreshMonsterDefenses?: never;
+    } | { expectedUpdatedAt: string; endPotionEffect: Dnd5eEndPotionEffect; refreshMonsterDefenses?: never }
+      | { expectedUpdatedAt: string; endPotionEffect?: never; refreshMonsterDefenses: { expectedUserId: string; confirm: true } },
     idempotencyKey: string,
   ): Promise<Actor> {
     return this.patch(routes.actor(actorId), input, {
