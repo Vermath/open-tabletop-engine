@@ -718,6 +718,7 @@ async function buildAppWithStore(options: BuildAppOptions, store: StateStore, re
   const pluginRegistry = options.pluginRegistry ?? loadPluginRegistry({ pluginRoot: options.pluginRoot });
   const app = Fastify({
     logger: createRequestLoggerOptions(options.requestLogStream),
+    requestTimeout: 300_000, // Bound body delivery, including streamed archives.
     // Legacy content imports can exceed the router's 100-character default.
     routerOptions: { maxParamLength: 512 }
   });
@@ -753,7 +754,7 @@ async function buildAppWithStore(options: BuildAppOptions, store: StateStore, re
   else app.addHook("onReady", async () => resumeProviders());
   app.addHook("preClose", async () => { monsterPilot?.close(); bookReader.close(); beyondCopier.close(); });
   app.addHook("preValidation", async (request, reply) => {
-    if (request.method.toUpperCase() !== "POST" || (request.url.split("?")[0] ?? request.url) !== "/api/v1/auth/login") return;
+    if (request.method.toUpperCase() !== "POST" || request.routeOptions.url !== "/api/v1/auth/login") return;
     const decision = loginAttemptThrottle.consume({ account: loginThrottleAccount(request.body), network: authenticationClientIp(request) });
     Reflect.set(request, loginThrottleDecisionSymbol, decision);
     if (decision.allowed) return;

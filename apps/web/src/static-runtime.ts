@@ -350,6 +350,11 @@ function proxyApiRequest(
     target,
     { method: request.method, headers: proxyHeaders(request, target) },
     (proxyResponse) => {
+      if (response.destroyed) {
+        proxyResponse.destroy();
+        return;
+      }
+      proxyResponse.on("error", () => response.destroy());
       response.writeHead(
         proxyResponse.statusCode ?? 502,
         { ...proxyResponse.headers, ...securityHeaders },
@@ -360,14 +365,30 @@ function proxyApiRequest(
   proxy.on("socket", (proxySocket) =>
     trackStaticRuntimeSocket(sockets, proxySocket),
   );
+  // pipe() does not cancel its destination when the source disappears.
+  // A normal IncomingMessage close also fires after a complete POST.
+  const cancel = () => {
+    request.unpipe(proxy);
+    proxy.destroy();
+  };
+  request.once("error", cancel);
+  request.once("close", () => {
+    if (!request.complete) cancel();
+  });
+  response.once("close", () => {
+    if (!response.writableFinished) cancel();
+  });
   proxy.on("error", (error) => {
-    if (response.destroyed) return;
+    if (response.destroyed || request.aborted) return;
+    if (response.headersSent) {
+      response.destroy();
+      return;
+    }
     console.error("API proxy request failed", error);
-    if (!response.headersSent)
-      response.writeHead(502, {
-        ...securityHeaders,
-        "content-type": "application/json; charset=utf-8",
-      });
+    response.writeHead(502, {
+      ...securityHeaders,
+      "content-type": "application/json; charset=utf-8",
+    });
     response.end(
       JSON.stringify({
         error: "bad_gateway",

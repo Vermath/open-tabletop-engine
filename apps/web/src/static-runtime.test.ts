@@ -353,6 +353,32 @@ describe("web static runtime", () => {
     }
   });
 
+  it.each(["unfinished upload", "pending reply"])("closes the upstream after a client abandons a %s", async (stage) => {
+    const root = mkdtempSync(join(tmpdir(), "otte-proxy-abort-"));
+    writeFileSync(join(root, "index.html"), "<main>Test</main>");
+    const api = await BunlessApiServer.hanging();
+    const web = await startWebStaticRuntime({
+      host: "127.0.0.1",
+      port: 0,
+      root,
+      apiBaseUrl: api.url,
+    });
+    const client = request(`${web.url}/api/v1/upload`, { method: "POST" });
+    client.on("error", () => {});
+    try {
+      client.write("body");
+      if (stage === "pending reply") client.end();
+      await api.requested;
+      client.destroy();
+      await api.upstreamClosed;
+    } finally {
+      client.destroy();
+      await web.close();
+      await api.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("destroys a hung ordinary API proxy socket during bounded shutdown", async () => {
     const root = mkdtempSync(join(tmpdir(), "otte-web-runtime-proxy-"));
     const dist = join(root, "dist");

@@ -140,7 +140,15 @@ export class DurableMutationCoordinator {
   private tail = Promise.resolve();
   readonly storage = new StorageMutationCoordinator(this);
 
-  async acquire(): Promise<() => void> {
+  // Only explicit owners count. Background work may inherit the request's
+  // async context and must queue normally after the response commits.
+  private readonly owners = new WeakSet<FastifyRequest>();
+
+  async acquire(request?: FastifyRequest): Promise<() => void> {
+    if (request) {
+      if (this.owners.has(request)) throw new Error("A request cannot acquire its own durable mutation gate twice");
+      this.owners.add(request);
+    }
     const previous = this.tail;
     let releaseGate!: () => void;
     const gate = new Promise<void>((resolve) => {
@@ -155,12 +163,13 @@ export class DurableMutationCoordinator {
     return () => {
       if (released) return;
       released = true;
+      if (request) this.owners.delete(request);
       releaseGate();
     };
   }
 
-  async runExclusive<T>(operation: () => Promise<T> | T): Promise<T> {
-    const release = await this.acquire();
+  async runExclusive<T>(operation: () => Promise<T> | T, request?: FastifyRequest): Promise<T> {
+    const release = await this.acquire(request);
     try {
       return await operation();
     } finally {
@@ -179,11 +188,11 @@ class StorageMutationCoordinator {
   constructor(private readonly writer: DurableMutationCoordinator) {}
 
   acquireRequest(request: FastifyRequest): Promise<() => void> {
-    if (request.method === "POST" && request.routeOptions.url === "/api/v1/admin/storage/restore") return this.acquireStorage();
-    return this.waiting ? this.waiting.then(() => this.writer.acquire()) : this.writer.acquire();
+    if (request.method === "POST" && request.routeOptions.url === "/api/v1/admin/storage/restore") return this.acquireStorage(request);
+    return this.waiting ? this.waiting.then(() => this.writer.acquire(request)) : this.writer.acquire(request);
   }
 
-  private async acquireStorage(): Promise<() => void> {
+  private async acquireStorage(request?: FastifyRequest): Promise<() => void> {
     const previous = this.waiting;
     let open!: () => void;
     const turn = new Promise<void>((resolve) => { open = resolve; });
@@ -192,12 +201,12 @@ class StorageMutationCoordinator {
       if (previous) await previous;
       // Take our place in the original queue before reading the reservations.
       // An earlier upload may still be waiting to register its owner.
-      const release = await this.writer.acquire();
+      const release = await this.writer.acquire(request);
       if (!this.beyondOwners.size) return release;
       const owners = Array.from(this.beyondOwners.values(), ({ tail }) => tail);
       release();
       await Promise.all(owners);
-      return await this.writer.acquire();
+      return await this.writer.acquire(request);
     } finally {
       if (this.waiting === turn) this.waiting = undefined;
       open();
@@ -370,11 +379,19 @@ const sharedMutationRevisionDescriptors: readonly SharedMutationRevisionDescript
   { methods: new Set(["POST"]), pattern: /^\/api\/v1\/campaigns\/[^/]+\/ai\/tool-calls\/([^/]+)\/retry$/, collection: "aiToolCalls", resourceType: "ai_tool_call" },
 ] as const;
 
+// The router has already decoded the static segments. Rebuild the path
+// from that match and its actual parameters for revision and replay rules.
+function matchedPath(request: FastifyRequest): string {
+  const params = isRecord(request.params) ? request.params : {};
+  return request.routeOptions.url?.replace(/:(\w+)/g, (part, key: string) =>
+    typeof params[key] === "string" ? encodeURIComponent(params[key]) : part) ?? "";
+}
+
 export function registerSharedMutationConcurrencyGuard(app: FastifyInstance, store: StateStore): void {
   app.addHook("preHandler", async (request, reply) => {
     if (reply.sent) return;
     const method = request.method.toUpperCase();
-    const pathname = request.url.split("?")[0] ?? request.url;
+    const pathname = matchedPath(request);
     if (!sharedMutationRevisionDescriptors.some((descriptor) => descriptor.methods.has(method))) return;
     // Route handlers own authentication and must retain their uniform 401
     // contract. Concurrency preconditions are meaningful only after a caller
@@ -534,7 +551,7 @@ export function registerArchivedCampaignMutationGuard(app: FastifyInstance, stor
 }
 
 function archivedCampaignMutationIsExempt(request: FastifyRequest): boolean {
-  const path = request.url.split("?")[0] ?? request.url;
+  const path = request.routeOptions.url ?? "";
   if (path === "/api/v1/import/campaign" || path.startsWith("/api/v1/import/campaign/")) return true;
   if (/^\/api\/v1\/campaigns\/[^/]+\/restore$/.test(path)) return true;
   if (/^\/api\/v1\/assets\/[^/]+\/delivery-url$/.test(path)) return true;
@@ -550,7 +567,7 @@ function campaignIdForMutationRequest(store: StateStore, request: FastifyRequest
   const directCampaignId = normalizeNonEmptyString(params.campaignId) ?? normalizeNonEmptyString(body.campaignId);
   if (directCampaignId) return directCampaignId;
 
-  const path = request.url.split("?")[0] ?? request.url;
+  const path = request.routeOptions.url ?? "";
   const recordCampaignId = (param: string, records: Array<{ id: string; campaignId: string }>): string | undefined => {
     const id = normalizeNonEmptyString(params[param]);
     return id ? records.find((record) => record.id === id)?.campaignId : undefined;
@@ -590,7 +607,7 @@ function campaignIdForMutationRequest(store: StateStore, request: FastifyRequest
 
 function requestUsesPhasedAiMutation(request: FastifyRequest): boolean {
   if (request.method.toUpperCase() !== "POST") return false;
-  const path = request.url.split("?")[0] ?? request.url;
+  const path = request.routeOptions.url ?? "";
   return [
     /^\/api\/v1\/admin\/ai\/sign-in$/,
     /^\/api\/v1\/campaigns\/[^/]+\/content-imports\/pdf\/ai$/,
@@ -600,7 +617,7 @@ function requestUsesPhasedAiMutation(request: FastifyRequest): boolean {
 
 function requestUsesPhasedAuthMutation(request: FastifyRequest): boolean {
   const method = request.method.toUpperCase();
-  const path = request.url.split("?")[0] ?? request.url;
+  const path = request.routeOptions.url ?? "";
   if (method === "POST" && [
     "/api/v1/auth/bootstrap",
     "/api/v1/auth/login",
@@ -621,7 +638,7 @@ function requestUsesPhasedMutation(request: FastifyRequest): boolean {
 
 function requestUsesPhasedStorageMutation(request: FastifyRequest): boolean {
   if (request.method.toUpperCase() !== "POST") return false;
-  return ["/api/v1/admin/storage/backup", "/api/v1/admin/storage/restore-drill"].includes(request.url.split("?")[0] ?? "");
+  return ["/api/v1/admin/storage/backup", "/api/v1/admin/storage/restore-drill"].includes(request.routeOptions.url ?? "");
 }
 
 function requestUsesPhasedPluginRegistryMutation(request: FastifyRequest): boolean {
@@ -630,7 +647,7 @@ function requestUsesPhasedPluginRegistryMutation(request: FastifyRequest): boole
     "/api/v1/admin/plugins/registry/sync",
     "/api/v1/plugins/registry/sync",
     "/api/v1/plugins/install",
-  ].includes(request.url.split("?")[0] ?? "");
+  ].includes(request.routeOptions.url ?? "");
 }
 
 function releasePhasedMutationResponse(request: FastifyRequest): void {
@@ -662,7 +679,7 @@ export function registerStorageRecoveryMaintenanceGate(app: FastifyInstance, gat
 export function registerPhasedMutationResponseGate(app: FastifyInstance, store: StateStore, coordinator: DurableMutationCoordinator): void {
   app.addHook("onSend", async (request, _reply, payload) => {
     if (!requestUsesPhasedMutation(request) || Reflect.has(request, phasedMutationResponseReleaseSymbol) || Reflect.get(request, durableMutationFinalizedSymbol)) return payload;
-    Reflect.set(request, phasedMutationResponseReleaseSymbol, await coordinator.acquire());
+    Reflect.set(request, phasedMutationResponseReleaseSymbol, await coordinator.acquire(request));
     Reflect.set(request, durableMutationScopeSymbol, {
       ...(store.restoreDurableState ? {} : { fallbackSnapshot: structuredClone(store.state) }),
       rolledBack: false,
@@ -680,7 +697,7 @@ export const beyondUploadPath = beyondCopyPath + "/file";
 const beyondReservations = new WeakMap<FastifyRequest, { owner: string; release(): void }>();
 
 function checkWaitingRequest(request: FastifyRequest, initial: boolean): void {
-  if (Reflect.get(request, durableMutationAbortedSymbol) || request.raw.aborted || (initial && request.raw.destroyed)) {
+  if (Reflect.get(request, durableMutationAbortedSymbol) || request.raw.aborted || (initial && (request.raw.socket.destroyed || (request.raw.destroyed && !request.raw.complete)))) {
     const error = new Error("Request aborted while waiting for the durable mutation gate") as Error & { statusCode: number };
     error.statusCode = 499;
     throw error;
@@ -711,7 +728,7 @@ export async function prepareBeyondUpload<T>(request: FastifyRequest, owner: str
   try {
     return await prepare();
   } finally {
-    beginDurableMutation(request, store, await coordinator.acquire(), false);
+    beginDurableMutation(request, store, await coordinator.acquire(request), false);
   }
 }
 
@@ -723,6 +740,7 @@ export function registerDurableMutationFlush(app: FastifyInstance, store: StateS
   // reads and phased requests can flush state onSend. Track their lifetime
   // separately from the gate, which some requests release and reacquire.
   const pending = new Map<FastifyRequest, (() => void) | undefined>();
+  const parsing = new WeakSet<FastifyRequest>();
   const drains = new Set<() => void>();
   function finishRequest(request: FastifyRequest) {
     releaseDurableMutation(request);
@@ -744,6 +762,10 @@ export function registerDurableMutationFlush(app: FastifyInstance, store: StateS
   // between uploads and other writes queued on the same receipt.
   type ReceiptWaiters = { writers?: Set<Promise<void>>; phases: Set<Promise<void>> };
   const activeReceipts = new Map<string, ReceiptWaiters>();
+  // Completed bodies can arrive out of order, e.g. a bodyless deletion
+  // overtaking the book it deletes. Order admission for this owner only.
+  const bookAdmissions = new Map<string, Promise<void>>();
+  const admissions = new WeakMap<FastifyRequest, { previous: Promise<void>[]; admit?: () => void }>();
   function reserveReceipt(request: FastifyRequest, userId: string, receipt: string, copy: boolean, phased: boolean): Promise<void>[] {
     const key = stableJson([userId, receipt]);
     const group: ReceiptWaiters = activeReceipts.get(key) ?? { phases: new Set() };
@@ -767,7 +789,7 @@ export function registerDurableMutationFlush(app: FastifyInstance, store: StateS
   app.addHook("onRequest", async (request) => {
     // Trust only Fastify's verified upgrade flag, never an Upgrade header.
     if (request.ws) {
-      if (request.method === "GET" && request.url.split("?")[0] === "/api/v1/realtime") return;
+      if (request.method === "GET" && request.routeOptions.url === "/api/v1/realtime") return;
       // The websocket plugin also hijacks upgrades to ordinary routes and
       // closes the socket without running the HTTP handler or response hooks.
       request.raw.socket.once("close", () => {
@@ -776,24 +798,51 @@ export function registerDurableMutationFlush(app: FastifyInstance, store: StateS
       });
     }
     pending.set(request, undefined);
+    parsing.add(request);
+    if (request.ws || (request.method !== "POST" && request.method !== "DELETE")) return;
+    const copy = request.routeOptions.url?.startsWith(beyondCopyPath) === true;
+    const key = opaqueHeaderText(request.headers["idempotency-key"]);
+    const phased = (!flush && !copy) || requestUsesPhasedMutation(request);
+    if (!copy && (!key || (!phased && !activeReceipts.size))) return;
+    const userId = currentUserIdWithoutSessionTouch(store, request.headers)
+      ?? idempotencyIdentityFromHeaders(store, request.headers, true)?.userId;
+    if (!userId) return;
+    const previous = key && idempotencyPathIsEligible(matchedPath(request))
+      ? reserveReceipt(request, userId, request.method + ":" + key, copy, phased)
+      : [];
+    if (!copy) {
+      if (previous.length) admissions.set(request, { previous });
+      return;
+    }
+    const earlier = bookAdmissions.get(userId);
+    if (earlier) previous.push(earlier);
+    let ready!: () => void;
+    const admitted = new Promise<void>(resolve => { ready = resolve; });
+    const tail = earlier ? earlier.then(() => admitted) : admitted;
+    bookAdmissions.set(userId, tail);
+    void tail.then(() => {
+      if (bookAdmissions.get(userId) === tail) bookAdmissions.delete(userId);
+    });
+    const finish = pending.get(request);
+    pending.set(request, () => { ready(); finish?.(); });
+    admissions.set(request, { previous, admit: ready });
+  });
+  // Body delivery is bounded by the server, and never owns the writer or
+  // blocks a storage checkpoint. Only a complete request joins those queues.
+  app.addHook("preValidation", async (request) => {
+    if (request.ws) return;
+    parsing.delete(request);
+    const admission = admissions.get(request);
+    if (admission?.previous.length) await Promise.all(admission.previous);
+    checkWaitingRequest(request, true);
     const copyMethod = request.method === "POST" || request.method === "DELETE";
     const copy = copyMethod && request.routeOptions.url?.startsWith(beyondCopyPath) === true;
     const key = copyMethod && opaqueHeaderText(request.headers["idempotency-key"]);
     const receipt = key && request.method + ":" + key;
-    const skipsWriter = (!flush && !copy) || !durableMutationSnapshotRequired(store, request);
-    if (receipt && (copy || skipsWriter || activeReceipts.size) && idempotencyPathIsEligible(request.url)) {
-      const userId = currentUserIdWithoutSessionTouch(store, request.headers)
-        ?? idempotencyIdentityFromHeaders(store, request.headers, true)?.userId;
-      if (userId) {
-        const previous = reserveReceipt(request, userId, receipt, copy, skipsWriter);
-        if (previous.length) {
-          await Promise.all(previous);
-          checkWaitingRequest(request, true);
-        }
-      }
-    }
-    if (skipsWriter) return;
-    let release = flush && await coordinator.storage.acquireRequest(request);
+    if ((!flush && !copy) || !durableMutationSnapshotRequired(store, request)) return;
+    const acquiring = flush && coordinator.storage.acquireRequest(request);
+    admission?.admit?.();
+    let release = await acquiring;
     if (copy || (receipt && beyondOwners.size)) {
       // Legacy receipt identity can outlive a session during a transport
       // change. Reserve it here too, or replay could wait while holding the
@@ -802,7 +851,7 @@ export function registerDurableMutationFlush(app: FastifyInstance, store: StateS
         ?? (receipt && beyondOwners.size ? idempotencyIdentityFromHeaders(store, request.headers, true)?.userId : undefined);
       const previous = owner ? beyondOwners.get(owner) : undefined;
       if (owner && (copy || (receipt && previous?.receipts.has(receipt)))) {
-        // Queue before parsing the body and checking replay. A later request
+        // Queue before checking replay. A later request
         // must never wait for its predecessor while holding the shared gate.
         let finish!: () => void;
         const done = new Promise<void>((resolve) => { finish = resolve; });
@@ -812,7 +861,7 @@ export function registerDurableMutationFlush(app: FastifyInstance, store: StateS
         if (previous) {
           release?.();
           await previous.tail;
-          release = flush && await coordinator.acquire();
+          release = flush && await coordinator.acquire(request);
         }
         beyondReservations.set(request, { owner, release() {
           if (beyondOwners.get(owner)?.tail === done) beyondOwners.delete(owner);
@@ -913,7 +962,10 @@ export function registerDurableMutationFlush(app: FastifyInstance, store: StateS
     Reflect.set(request, durableMutationAbortedSymbol, true);
     const abortController = Reflect.get(request, archiveImportAbortControllerSymbol) as AbortController | undefined;
     abortController?.abort(new Error("Campaign archive import request was aborted"));
-    // Do not roll back or release here: a non-cancellable handler can still be
+    // Incomplete uploads have not entered preValidation and may never
+    // reach a response hook. They cannot have acquired any reservations.
+    if (parsing.has(request) && !request.raw.complete) finishRequest(request);
+    // For a complete body, do not roll back or release here: a non-cancellable handler can still be
     // executing after the socket aborts. Its normal onSend/onError completion
     // owns rollback and gate release, preventing later writes from racing a
     // request that is still mutating in-memory state.
@@ -963,7 +1015,7 @@ async function rollbackRequestArchiveImport(request: FastifyRequest, store: Stat
 
 function durableMutationSnapshotRequired(store: StateStore, request: FastifyRequest): boolean {
   const method = request.method.toUpperCase();
-  const path = request.url.split("?")[0];
+  const path = request.routeOptions.url ?? "";
   if (requestUsesPhasedMutation(request)) return false;
   if (!["GET", "HEAD", "OPTIONS"].includes(method)) return true;
   if (method === "GET" && (path === "/api/v1/auth/oidc/start" || path === "/api/v1/auth/oidc/callback")) return true;
@@ -1022,7 +1074,7 @@ export async function runPhasedAuthMutation<T>(
       }
       throw error;
     }
-  });
+  }, request);
 }
 
 export async function runPhasedAiMutation<T>(
@@ -1063,7 +1115,7 @@ export async function runPhasedAiMutation<T>(
       return result;
     };
     return events ? mutationEventScopes.run(events, commitPhase) : commitPhase();
-  });
+  }, request);
 }
 
 /**
@@ -1098,7 +1150,7 @@ export async function runPhasedPluginRegistryMutation<T>(
       }
       throw error;
     }
-  });
+  }, request);
 }
 
 function rollbackDurableMutation(request: FastifyRequest, store: StateStore): void {
@@ -1256,7 +1308,7 @@ export function registerIdempotencyReplay(app: FastifyInstance, store: StateStor
       return;
     }
     if (!isIdempotentReplayCandidate(request.method)) return;
-    const routePath = request.url.split("?")[0] ?? request.url;
+    const routePath = matchedPath(request);
     if (!idempotencyPathIsEligible(routePath)) return;
     // A read-only reward review contains the private GM roster and must always reflect live XP and inventory.
     if (request.routeOptions.url === "/api/v1/combats/:combatId/dnd/settlement" && isRecord(request.body) && request.body.action === "preview") return;
