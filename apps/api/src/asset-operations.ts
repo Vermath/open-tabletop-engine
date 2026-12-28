@@ -3588,8 +3588,16 @@ export function signedAssetCacheControl(expiresAt: string | undefined): string {
   return `public, max-age=${Math.min(remainingSeconds, 3600)}`;
 }
 
-export function safeDownloadFileName(name: string): string {
-  return basename(name).replace(/["\r\n]/g, "_") || "asset.bin";
+export function downloadDisposition(name: string): string {
+  // RFC 6266/8187. Keep HTTP field values ASCII even for non-Latin names
+  // and replace unpaired surrogates before passing them to encodeURIComponent.
+  const leaf = basename(name.replaceAll("\\", "/")).replace(/["\p{Cc}\p{Cs}\u202a-\u202e\u2066-\u2069]/gu, "_");
+  const file = !leaf || leaf === "." || leaf === ".." ? "asset.bin" : Array.from(leaf).slice(-255).join("");
+  const ascii = file.replace(/[^\x20-\x7e]/gu, "_");
+  const fallback = `attachment; filename="${ascii}"`;
+  if (ascii === file) return fallback;
+  const encoded = encodeURIComponent(file).replace(/['()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
+  return `${fallback}; filename*=UTF-8''${encoded}`;
 }
 
 export function safeDecodeURIComponent(value: string): string {

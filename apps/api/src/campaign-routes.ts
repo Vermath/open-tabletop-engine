@@ -18,7 +18,7 @@ import {
   createCampaignArchiveStream,
 } from "./archive-stream.js";
 import { archiveActivationIssue } from "./archive-validation.js";
-import { safeDownloadFileName } from "./asset-operations.js";
+import { downloadDisposition } from "./asset-operations.js";
 import type { AssetStorage } from "./asset-storage.js";
 import {
   CampaignArchiveImportRecoveryError, previewCampaignArchiveImportRollback, publicCampaignArchiveImportOperation,
@@ -388,10 +388,14 @@ export function registerCampaignRoutes(
       }
       throw error;
     }
-    const fileName = safeDownloadFileName(`${archive.manifest.name || request.params.campaignId}.ottx`);
+    if (!assetStorage.stream) return reply.code(503).send({
+      error: "campaign_archive_streaming_unavailable",
+      message: "The configured asset provider does not support bounded campaign archive streaming",
+    });
+    const disposition = downloadDisposition(`${archive.manifest.name || request.params.campaignId}.ottx`);
     return reply
       .type(CAMPAIGN_ARCHIVE_STREAM_CONTENT_TYPE)
-      .header("content-disposition", `attachment; filename="${fileName}"`)
+      .header("content-disposition", disposition)
       .header("cache-control", "private, no-store")
       .send(createCampaignArchiveStream(archive, assetStorage, campaignArchiveStreamLimits));
   });

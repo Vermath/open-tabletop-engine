@@ -11,7 +11,7 @@ import { checksumForBuffer } from "./archive-operations.js";
 import {
   assetAuditSummary, assetQuotaExceeded, assetSecurityBlocked, assetStoredBytes, campaignAssetDeliveryInfo,
   campaignAssetStorageInfo, defaultAssetLifecycle, isAssetDeliverable, isValidAssetSignature, normalizeAssetLifecycleStatus,
-  normalizeAssetSizeBytes, normalizeOptionalIsoDate, safeDownloadFileName, scanUploadedAsset, signedAssetCacheControl,
+  normalizeAssetSizeBytes, normalizeOptionalIsoDate, downloadDisposition, scanUploadedAsset, signedAssetCacheControl,
   signedAssetDelivery, sourceStorageForAsset,
 } from "./asset-operations.js";
 import { assetDeliveryAudit, createAssetReadAudit } from "./asset-read-audit.js";
@@ -349,7 +349,7 @@ export function registerAssetRoutes(
       }
     }
     const cacheControl = tableDisplay || request.query.presentationId ? "private, no-store" : signedAccess ? signedAssetCacheControl(request.query.expiresAt) : "private, max-age=60";
-    const contentDisposition = request.query.disposition === "attachment" ? `attachment; filename="${safeDownloadFileName(asset.name)}"` : undefined;
+    const contentDisposition = request.query.disposition === "attachment" ? downloadDisposition(asset.name) : undefined;
     const requestedRendition = request.query.variant ? asset.renditions?.find((rendition) => rendition.kind === request.query.variant) : undefined;
     let deliveryAsset = requestedRendition ? assetRecordForRendition(asset, requestedRendition) : asset;
     if (request.query.variant && !requestedRendition) reply.header("x-otte-rendition-fallback", "original");

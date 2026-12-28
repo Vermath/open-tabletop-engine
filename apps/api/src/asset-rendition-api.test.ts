@@ -287,3 +287,47 @@ describe("asset thumbnail, compression, and deduplication API", () => {
     }
   });
 });
+
+it("offers international names on both asset and streamed campaign downloads", async () => {
+  const store = new MemoryStateStore();
+  const storage = new class extends MemoryAssetStorage {
+    async stream(asset: MapAsset) {
+      const body = await this.read(asset);
+      return body ? Readable.from([body]) : undefined;
+    }
+  }();
+  const app = await buildApp({ store, assetStorage: storage });
+  try {
+    const uploaded = await app.inject({
+      method: "POST", url: "/api/v1/campaigns/camp_demo/assets/upload",
+      headers: { ...headers, "idempotency-key": "download-map-name" },
+      payload: await sharp({ create: { width: 20, height: 20, channels: 3, background: "red" } }).png().toBuffer(),
+    });
+    expect(uploaded.statusCode).toBe(200);
+    const asset = store.state.assets.find((row) => row.id === uploaded.json().asset.id)!;
+    asset.name = "Curse’s Dawn 🎲 (1).png";
+    const campaign = store.state.campaigns.find((row) => row.id === "camp_demo")!;
+    campaign.name = "Проклятие";
+    const cases = [
+      [`/api/v1/assets/${asset.id}/blob?disposition=attachment`, asset.name],
+      ["/api/v1/campaigns/camp_demo/export/stream", campaign.name + ".ottx"],
+    ] as const;
+    for (const [url, name] of cases) {
+      const response = await app.inject({ method: "GET", url, headers: { "x-user-id": "usr_demo_gm" } });
+      expect(response.statusCode).toBe(200);
+      const header = String(response.headers["content-disposition"]);
+      expect(header).toMatch(/^attachment; filename="[ -~]+"; filename\*=UTF-8''[!-~]+$/);
+      expect(decodeURIComponent(header.split("UTF-8''")[1]!)).toBe(name);
+    }
+  } finally { await app.close(); }
+});
+
+it("reports a missing stream capability before sending archive headers", async () => {
+  const app = await buildApp({ store: new MemoryStateStore(), assetStorage: new MemoryAssetStorage() });
+  try {
+    const reply = await app.inject({ method: "GET", url: "/api/v1/campaigns/camp_demo/export/stream", headers: { "x-user-id": "usr_demo_gm" } });
+    expect(reply.statusCode).toBe(503);
+    expect(reply.json().error).toBe("campaign_archive_streaming_unavailable");
+    expect(reply.headers["content-disposition"]).toBeUndefined();
+  } finally { await app.close(); }
+});
