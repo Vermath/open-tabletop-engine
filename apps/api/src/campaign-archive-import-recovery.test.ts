@@ -76,6 +76,74 @@ describe("campaign archive import recovery", () => {
     expect(validateCampaignArchiveShape(archive, { maxAssetBytes: 1024 })).toEqual({ ok: false, error: "Campaign archive operational recovery data is not portable" });
   });
 
+  it.each(["combat", "scene", "geometry", "actor", "combatant"] as const)(
+    "keeps independent steps and reports a later conflict with %s data until it is resolved",
+    async (kind) => {
+      const before = seedState();
+      const scene = before.scenes[0]!;
+      const token = before.tokens[0]!;
+      const fight = {
+        id: "combat_first", campaignId: scene.campaignId, active: true, round: 1, turnIndex: 0,
+        combatants: [{ id: "participant", tokenId: token.id, name: "Scout", initiative: 12, defeated: false }],
+        createdAt: scene.createdAt, updatedAt: scene.updatedAt,
+      };
+      if (kind === "geometry") {
+        scene.lights = [];
+        scene.walls = Array.from({ length: 320 }, (_, i) => ({
+          ...scene.walls[0]!, id: "wall-" + i, x1: 15, y1: 15, x2: 50, y2: 50,
+        }));
+        Object.assign(token, { x: 0, y: 0, visionEnabled: true, visionRadius: 200, senses: [] });
+      }
+      if (kind === "combat" || kind === "combatant") before.combats = [fight];
+      const imported = structuredClone(before);
+      imported.actors.push({ ...before.actors[0]!, id: "independent_actor" });
+      if (kind === "combat") imported.combats[0]!.active = false;
+      if (kind === "combatant") imported.combats[0]!.combatants = [];
+      if (kind === "scene") imported.scenes[0]!.active = false;
+      if (kind === "geometry") imported.scenes[0]!.walls = [];
+      if (kind === "actor") delete imported.tokens[0]!.actorId;
+      const operation = createCampaignArchiveImportOperation({
+        id: "arcimp_table", stateBefore: before, stateAfter: imported, archive: makeArchive(imported, scene.campaignId),
+        campaignIds: [scene.campaignId], createdByUserId: "usr_demo_gm", mode: "upsert", scope: "all",
+        collections: ["combats", "scenes", "tokens", "actors"], assetSteps: [],
+      });
+      const current = structuredClone(imported);
+      if (kind === "combat") current.combats.push({ ...fight, id: "combat_later" });
+      if (kind === "combatant") current.tokens = [];
+      if (kind === "scene") current.scenes.push({ ...current.scenes[0]!, id: "scn_later", active: true });
+      if (kind === "geometry") for (let i = 0; i < 4; i++) current.tokens.push({ ...token, id: "added_" + i });
+      if (kind === "actor") current.actors = current.actors.filter((item) => item.id !== token.actorId);
+      current.campaignArchiveImportOperations.push(operation);
+      const store = new MemoryStateStore(current);
+      const storage = new FakeAssetStorage();
+      const preview = await previewCampaignArchiveImportRollback(store.state, storage, operation);
+      const result = await rollbackCampaignArchiveImportOperation({
+        store, assetStorage: storage, operationId: operation.id, campaignId: scene.campaignId, userId: "usr_demo_gm",
+      });
+      const id = kind === "combat" || kind === "combatant" ? fight.id : kind === "actor" ? token.id : scene.id;
+      expect(result.conflicts).toEqual([expect.objectContaining({ id, reason: "reference_conflict" })]);
+      expect(preview.conflicts).toEqual(result.conflicts);
+      expect(store.state.actors.some((item) => item.id === "independent_actor")).toBe(false);
+      expect(store.state.combats).toEqual(current.combats);
+      expect(store.state.tokens).toEqual(current.tokens);
+      expect(store.state.scenes).toEqual(current.scenes);
+
+      // Clear the intervening change, then retry only the outstanding row.
+      if (kind === "combat") store.state.combats.pop();
+      if (kind === "combatant" || kind === "geometry") store.state.tokens = structuredClone(imported.tokens);
+      if (kind === "scene") store.state.scenes.pop();
+      if (kind === "actor") store.state.actors = structuredClone(before.actors);
+      const retry = await rollbackCampaignArchiveImportOperation({
+        store, assetStorage: storage, operationId: operation.id, campaignId: scene.campaignId, userId: "usr_demo_gm",
+      });
+      expect(retry.conflicts).toEqual([]);
+      expect(retry.rolledBackRecords).toBe(1);
+      expect(store.state.combats).toEqual(before.combats);
+      expect(store.state.tokens).toEqual(before.tokens);
+      expect(store.state.scenes).toEqual(before.scenes);
+    },
+  );
+
   it("rolls back A after non-overlapping B while preserving B", async () => {
     const before = seedState();
     const original = before.actors.find((actor) => actor.id === "act_valen")!;

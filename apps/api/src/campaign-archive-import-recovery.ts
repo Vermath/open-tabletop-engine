@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
   createId,
+  exceedsSceneVisionBudget,
   nowIso,
   type AuditLog,
   type Campaign,
@@ -461,13 +462,19 @@ function addReferenceConflicts(state: EngineState, decisions: RecordDecision[]):
     return restored && (current?.defaultSystemId !== restored.defaultSystemId
       || !isDeepStrictEqual(current?.systemBindings ?? [], restored.systemBindings ?? []));
   }).map((decision) => [decision.step.id, decision]));
-  if (!deletions.length && !campaignRuleRestores.size) return;
+  const tableRestores = decisions.filter(({ step, outcome }) => outcome === "apply" && step.action === "restore" &&
+    (step.collection === "scenes" || step.collection === "tokens" || step.collection === "combats"));
+  if (!deletions.length && !campaignRuleRestores.size && !tableRestores.length) return;
   let changed = true;
   while (changed) {
     const candidate = stateWithRecordDecisions(state, decisions, "preview");
     changed = protectReferencedRows(candidate, deletions);
-    if (!campaignRuleRestores.size) return;
     if (changed) continue;
+    // Recompute after a conflict. A retained token or fight can itself
+    // prevent an otherwise safe deletion in the next pass.
+    changed = protectTableRestores(candidate, tableRestores);
+    if (changed) continue;
+    if (!campaignRuleRestores.size) return;
     for (const [campaignId, decision] of campaignRuleRestores) {
       if (decision.outcome !== "apply") continue;
       const scopedCandidate = {
@@ -510,6 +517,54 @@ function addReferenceConflicts(state: EngineState, decisions: RecordDecision[]):
       }
     }
   }
+}
+
+/** A later edit to a different row can invalidate a formerly valid map or
+ * roster without changing the imported row's revision. Match the import
+ * rules in both rollback preview and commit, preserving independent steps. */
+function protectTableRestores(candidate: EngineState, restores: RecordDecision[]): boolean {
+  if (!restores.some(({ outcome }) => outcome === "apply")) return false;
+  const read = recordReader(candidate);
+  const activeMaps = groupBy(candidate.scenes.filter((scene) => scene.active), (scene) => scene.campaignId);
+  const activeFights = groupBy(candidate.combats.filter((combat) => combat.active), (combat) => combat.campaignId);
+  const affected = groupBy(restores.filter(({ outcome }) => outcome === "apply"), ({ step }) => step.collection);
+  const tokens = groupBy(candidate.tokens, (token) => token.sceneId);
+  const overBudget = new Map<string, boolean>();
+  const exceedsBudget = (id: string) => {
+    if (!overBudget.has(id)) {
+      const scene = read("scenes", id);
+      overBudget.set(id, !scene || exceedsSceneVisionBudget(scene.walls ?? [], scene.lights ?? [], tokens.get(id) ?? []));
+    }
+    return overBudget.get(id);
+  };
+  let changed = false;
+  function block(decision: RecordDecision) {
+    decision.outcome = "conflict";
+    decision.reason = "reference_conflict";
+    changed = true;
+  }
+  for (const record of affected.get("scenes") ?? []) {
+    const scene = read("scenes", record.step.id);
+    if (!scene || (scene.active && activeMaps.get(scene.campaignId)!.length > 1) || exceedsBudget(scene.id)) block(record);
+  }
+  if (changed) return true;
+  for (const record of affected.get("tokens") ?? []) {
+    const token = read("tokens", record.step.id);
+    const scene = token && read("scenes", token.sceneId);
+    if (!token || !scene || (token.actorId && read("actors", token.actorId)?.campaignId !== scene.campaignId) ||
+        exceedsBudget(token.sceneId)) block(record);
+  }
+  if (changed) return true;
+  for (const record of affected.get("combats") ?? []) {
+    const combat = read("combats", record.step.id);
+    if (!combat || (combat.active && activeFights.get(combat.campaignId)!.length > 1) ||
+        combat.combatants.some((participant) => {
+          const token = read("tokens", participant.tokenId);
+          return !token || read("scenes", token.sceneId)?.campaignId !== combat.campaignId ||
+            (participant.actorId && read("actors", participant.actorId)?.campaignId !== combat.campaignId);
+        })) block(record);
+  }
+  return changed;
 }
 
 type ImportCollection = CampaignArchiveImportRecordInverseStep["collection"];
