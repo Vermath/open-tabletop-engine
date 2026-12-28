@@ -22,6 +22,14 @@ export interface Dnd5eSrdMonsterAction {
   damageComponents?: readonly [{ damageType: string; formula: string }, { damageType: string; formula: string }];
   save?: { ability: string; dc: number; success?: string };
   condition?: string;
+  area?: string;
+  conditionDuration?: string;
+  onHit?: {
+    condition: "Prone";
+    maximumSize: "Medium" | "Large";
+    charge?: { distanceFt: number; extraDamageFormula: string };
+    killsAtZero?: boolean;
+  };
   effects?: string[];
   recharge?: string;
   summary?: string;
@@ -1870,7 +1878,11 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
     skills: { perception: 3 },
     senses: ["Darkvision 60 ft.", "Passive Perception 13"],
     languages: [],
-    actions: [{ name: "Ram", kind: "action", attackBonus: 5, range: "reach 5 ft.", damageFormula: "1d6+3+2d4", damageType: "bludgeoning", condition: "Prone", summary: "If the target is Large or smaller and the goat moved 20+ feet straight toward it before the hit, the target takes an extra 2d4 Bludgeoning damage and has the Prone condition.", summaryMetadata: true }]
+    actions: [{
+      name: "Ram", kind: "action", attackBonus: 5, range: "reach 5 ft.", damageFormula: "1d6+3", damageType: "bludgeoning",
+      onHit: { maximumSize: "Large", condition: "Prone", charge: { distanceFt: 20, extraDamageFormula: "2d4" } },
+      summary: "If the target is Large or smaller and the goat moved 20+ feet straight toward it immediately before the hit, the target takes an extra 2d4 Bludgeoning damage and has the Prone condition.", summaryMetadata: true
+    }]
   },
   "giant-hyena": {
     source: DND_5E_SRD_VERSION,
@@ -2318,9 +2330,16 @@ const DND_5E_SRD_MONSTER_STAT_BLOCK_DATA: Record<string, Dnd5eSrdMonsterStatBloc
       { name: "Gibbering", summary: "An enemy that starts its turn within 20 feet makes a DC 10 Wisdom save or can't take Reactions and rolls for random behavior." }
     ],
     actions: [
-      { name: "Multiattack", kind: "action", summary: "Makes two Bite attacks and uses Blinding Spittle if available." },
-      { name: "Bite", kind: "action", attackBonus: 2, range: "reach 5 ft.", damageFormula: "4d6", damageType: "piercing" },
-      { name: "Blinding Spittle", kind: "action", range: "15-foot cone", save: { ability: "dexterity", dc: 13 }, condition: "Blinded", recharge: "5-6", effects: ["Creatures in the cone that fail the save have the Blinded condition until the end of the mouther's next turn."], summary: "Creatures in the cone that fail the DC 13 Dexterity save are Blinded until the end of the mouther's next turn.", summaryMetadata: true }
+      {
+        name: "Bite", kind: "action", attackBonus: 2, range: "reach 5 ft.", damageFormula: "2d6", damageType: "piercing",
+        onHit: { maximumSize: "Medium", condition: "Prone", killsAtZero: true },
+        summary: "A Medium or smaller target falls Prone. A target reduced to 0 Hit Points by this attack dies and is absorbed, leaving only equipment.", summaryMetadata: true
+      },
+      {
+        name: "Blinding Spittle", kind: "action", range: "30 ft.", area: "10-foot-radius sphere", save: { ability: "dexterity", dc: 10 },
+        damageFormula: "2d6", damageType: "radiant", condition: "Blinded", conditionDuration: "until the end of the mouther's next turn", recharge: "5-6",
+        summary: "Each creature in a 10-foot-radius sphere centered on a point within 30 feet makes a DC 10 Dexterity save. On a failure it takes 2d6 Radiant damage and is Blinded until the end of the mouther's next turn.", summaryMetadata: true
+      }
     ]
   },
   glabrezu: {

@@ -6,6 +6,7 @@ import {
 } from "./index.js";
 import { DND_5E_SRD_MONSTER_STAT_BLOCKS } from "./dnd-monster-stat-blocks.js";
 import { dnd5eSrdMonsterRoutines, multiattackProgress, resolveMultiattack } from "./dnd-multiattack.js";
+import { evaluateDnd5eSrdEffectSchedules } from "./dnd-advanced-mechanics.js";
 import { timestampedFixture } from "./test-fixtures.js";
 
 const campaignId = "camp-multiattack";
@@ -33,6 +34,64 @@ function advance(actor: Actor, label: string, override?: Partial<Dnd5eSrdActionR
   expect(result.blocked, label).toBeUndefined();
   return { ...actor, data: result.actorUpdates.find((a) => a.actorId === actor.id)!.after };
 }
+
+describe("Conditional attacks", () => {
+  it("binds the extra dice to a confirmed Ram hit and doubles only the dice on a critical", () => {
+    const goat = monster("giant-goat");
+    const hit = advance(goat, "Ram Attack", { targets: [{ ...first, naturalD20: 20 }] });
+    const options = { applyEffect: true, effectChoice: "charge" };
+    expect(attempt(goat, "Ram Damage", { options }).blocked?.code).toBe("continuation_missing");
+    expect(attempt(hit, "Ram Damage").rolls[0]?.formula).toBe("2d6+3");
+    const charged = attempt(hit, "Ram Damage", { options });
+    expect(charged.blocked).toBeUndefined();
+    expect(charged.rolls[0]?.formula).toBe("2d6+3+4d4");
+    expect(charged.conditions).toContainEqual(expect.objectContaining({ conditionId: "prone" }));
+    expect(attempt(hit, "Ram Damage", { targets: [second], options }).blocked).toBeDefined();
+    const immune = { ...first, actor: { ...first.actor, data: { ...first.actor.data, conditionImmunities: ["prone"] } } };
+    const resisted = attempt(hit, "Ram Damage", { options, targets: [immune] });
+    expect(resisted.rolls[0]?.formula).toBe("2d6+3+4d4");
+    expect(resisted.conditions.some(row => row.conditionId === "prone")).toBe(false);
+  });
+
+  it("does not trust edits to the bonus dice or mutate the catalog", () => {
+    const goat = monster("giant-goat");
+    const { statBlock } = goat.data.monster as { statBlock: { actions: { onHit: { charge: { extraDamageFormula: string } } }[] } };
+    statBlock.actions[0]!.onHit.charge.extraDamageFormula = "5d12";
+    const hit = advance(goat, "Ram Attack");
+    expect(attempt(hit, "Ram Damage", { options: { effectChoice: "charge" } }).blocked?.code).toBe("charge_ineligible");
+    const fresh = advance(monster("giant-goat"), "Ram Attack");
+    expect(attempt(fresh, "Ram Damage", { options: { effectChoice: "charge" } }).rolls[0]?.formula).toBe("1d6+3+2d4");
+  });
+
+  it("gives the Mouther one action and ends the failed save's blindness at the end of its next turn", () => {
+    const mouther = monster("gibbering-mouther");
+    expect(dnd5eSrdMonsterRoutines(mouther.data)).toEqual([]);
+    expect(dnd5eSrdMonsterActionRolls(mouther).map(row => row.id)).toEqual([
+      "monster-bite-attack", "monster-bite-damage", "monster-blinding-spittle-damage"
+    ]);
+    const result = attempt(mouther, "Blinding Spittle Damage", {
+      options: { applyEffect: true }, targets: [
+        { ...first, rollTotal: 7, saveOutcome: "failure" }, { ...second, rollTotal: 7, saveOutcome: "success" }
+      ],
+    });
+    expect(result.blocked).toBeUndefined();
+    expect(result.conditions).toMatchObject([{ actorId: "first", conditionId: "blinded" }]);
+    expect(result.effects).toMatchObject([
+      { targetActorId: "first", type: "damage", damageType: "radiant", amount: 7 },
+      { targetActorId: "first", type: "condition", conditionId: "blinded" },
+      { targetActorId: "second", type: "damage", damageType: "radiant", amount: 0 },
+    ]);
+    const updated = (actor: Actor) => ({ ...actor, data: result.actorUpdates.find(row => row.actorId === actor.id)!.after });
+    const spent = updated(mouther);
+    expect(attempt(spent, "Bite Attack").blocked?.code).toBe("action_already_used");
+    const check = (round: number, turnIndex: number, phase: "start_round" | "end_turn") =>
+      evaluateDnd5eSrdEffectSchedules([updated(first.actor)], { ...combat, round, turnIndex }, { phase, now: "2026-01-01T12:00:00Z" });
+    expect(check(1, 0, "end_turn").events).toEqual([]);
+    expect(check(2, 0, "start_round").events).toEqual([]);
+    expect(check(2, 1, "end_turn").events).toEqual([]);
+    expect(check(2, 0, "end_turn").actorUpdates[0]?.after.conditions).toEqual([]);
+  });
+});
 
 describe("Monster recharge", () => {
   it.each([["ape", "Rock", "6"], ["minotaur-of-baphomet", "Gore", "5-6"]] as const)(
@@ -119,7 +178,7 @@ describe("Monster Multiattack", () => {
     }
     expect(missing).toEqual([]);
     expect(missingIds).toEqual([]);
-    expect(count).toBe(169);
+    expect(count).toBe(168);
   });
 
   it("spends misses, keeps independent per-target critical receipts, and rejects wrong turns and stale strikes", () => {

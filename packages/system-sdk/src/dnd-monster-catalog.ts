@@ -79,6 +79,20 @@ export function monsterDamageComponents(threatId: unknown, action: Record<string
   return parts.map((part) => ({ ...part }));
 }
 
+/** Only resolve the published attack on a matching sheet. An older or edited
+ * action keeps its own dice and text. Never execute a bonus formula from a save. */
+export function monsterHitRule(threatId: unknown, action: Record<string, unknown>) {
+  if (typeof threatId !== "string" || !action.onHit || action.condition || action.save) return;
+  const source = threatIndex().get(threatId)?.data.actions.find((entry) => entry.name === action.name);
+  const keys = ["kind", "range", "attackBonus", "damageFormula", "damageType"] as const;
+  if (!source?.onHit || keys.some((key) => action[key] !== source[key])) return;
+  const saved = action.onHit as Partial<typeof source.onHit>;
+  const rule = source.onHit;
+  if (saved.maximumSize !== rule.maximumSize || saved.condition !== rule.condition || saved.killsAtZero !== rule.killsAtZero ||
+      saved.charge?.distanceFt !== rule.charge?.distanceFt || saved.charge?.extraDamageFormula !== rule.charge?.extraDamageFormula) return;
+  return structuredClone(rule);
+}
+
 export function dnd5eSrdEncounterThreats(): EncounterThreat[] {
   return Array.from(threatIndex().values(), copyThreat);
 }
@@ -113,6 +127,7 @@ function copyThreat(threat: IndexedThreat): EncounterThreat {
       const copy = { ...action };
       if (action.save) copy.save = { ...action.save };
       if (action.effects) copy.effects = [...action.effects];
+      if (action.onHit) copy.onHit = structuredClone(action.onHit);
       if (action.damageComponents) copy.damageComponents = [{ ...action.damageComponents[0] }, { ...action.damageComponents[1] }];
       return copy;
     }),

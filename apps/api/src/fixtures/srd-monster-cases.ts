@@ -639,7 +639,7 @@ export const srdMonsterCases: readonly SrdMonsterCase[] = [
     stats: { hp: { current: 19, max: 19 }, armorClass: 11, challengeRating: "1/2", xp: 100, skillProficiencies: ["perception"] },
     rolls: [
       ["monster-ram-attack", "Ram Attack", "1d20+5"],
-      ["monster-ram-damage", "Ram Damage", "1d6+3+2d4", { condition: "Prone" }],
+      ["monster-ram-damage", "Ram Damage", "1d6+3", { damageType: "bludgeoning" }],
     ]
   },
   {
@@ -830,8 +830,8 @@ export const srdMonsterCases: readonly SrdMonsterCase[] = [
     stats: { hp: { current: 52, max: 52 }, armorClass: 9, challengeRating: "2", xp: 450 },
     rolls: [
       ["monster-bite-attack", "Bite Attack", "1d20+2"],
-      ["monster-bite-damage", "Bite Damage", "4d6"],
-      ["monster-blinding-spittle-effect", "Blinding Spittle Effect", "0", { condition: "Blinded", recharge: "5-6" }],
+      ["monster-bite-damage", "Bite Damage", "2d6"],
+      ["monster-blinding-spittle-damage", "Blinding Spittle Damage", "2d6", { condition: "Blinded", recharge: "5-6" }],
     ]
   },
   {
