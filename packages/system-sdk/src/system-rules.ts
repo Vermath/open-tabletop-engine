@@ -1,3 +1,4 @@
+import { dndSubclassChecks } from "@open-tabletop/api-contracts/dnd-subclasses";
 import type { EncounterPlan } from "@open-tabletop/api-contracts";
 import {
   DND_5E_SRD_BACKGROUNDS,
@@ -194,6 +195,35 @@ export type { Dnd5eSrdLegendaryActions, Dnd5eSrdMonsterAction, Dnd5eSrdMonsterSt
 const { DND_5E_SRD_DEATH_SAVE_ROLL_ID, DND_5E_SRD_CONCENTRATION_ROLL_ID, DND_5E_SRD_UNARMED_STRIKE_ROLL_ID, DND_5E_SRD_SECOND_WIND_ROLL_ID, DND_5E_SRD_ACTION_SURGE_ROLL_ID, DND_5E_SRD_TACTICAL_MIND_ROLL_ID, DND_5E_SRD_CHAMPION_CRITICAL_ROLL_ID, DND_5E_SRD_CHAMPION_REMARKABLE_ATHLETE_ROLL_ID, DND_5E_SRD_CHAMPION_HEROIC_WARRIOR_ROLL_ID, DND_5E_SRD_CHAMPION_SURVIVOR_ROLL_ID, DND_5E_SRD_RAGE_ROLL_ID, DND_5E_SRD_RAGE_DAMAGE_ROLL_ID, DND_5E_SRD_RECKLESS_ATTACK_ROLL_ID, DND_5E_SRD_BERSERKER_FRENZY_ROLL_ID, DND_5E_SRD_BERSERKER_MINDLESS_RAGE_ROLL_ID, DND_5E_SRD_BERSERKER_RETALIATION_ROLL_ID, DND_5E_SRD_BERSERKER_INTIMIDATING_PRESENCE_ROLL_ID, DND_5E_SRD_BARDIC_INSPIRATION_ROLL_ID, DND_5E_SRD_FONT_OF_INSPIRATION_ROLL_ID, DND_5E_SRD_LORE_CUTTING_WORDS_ROLL_ID, DND_5E_SRD_LORE_MAGICAL_DISCOVERIES_ROLL_ID, DND_5E_SRD_LORE_PEERLESS_SKILL_ROLL_ID, DND_5E_SRD_LAY_ON_HANDS_ROLL_ID, DND_5E_SRD_DIVINE_SMITE_ROLL_ID, DND_5E_SRD_FAITHFUL_STEED_ROLL_ID, DND_5E_SRD_DEVOTION_SACRED_WEAPON_ROLL_ID, DND_5E_SRD_DEVOTION_AURA_ROLL_ID, DND_5E_SRD_DEVOTION_SMITE_PROTECTION_ROLL_ID, DND_5E_SRD_DEVOTION_HOLY_NIMBUS_ROLL_ID, DND_5E_SRD_HUNTERS_MARK_CAST_ROLL_ID, DND_5E_SRD_HUNTERS_MARK_DAMAGE_ROLL_ID, DND_5E_SRD_HUNTER_LORE_ROLL_ID, DND_5E_SRD_HUNTER_PREY_ROLL_ID, DND_5E_SRD_HUNTER_DEFENSIVE_TACTICS_ROLL_ID, DND_5E_SRD_HUNTER_SUPERIOR_PREY_ROLL_ID, DND_5E_SRD_HUNTER_SUPERIOR_DEFENSE_ROLL_ID, DND_5E_SRD_MARTIAL_ARTS_DAMAGE_ROLL_ID, DND_5E_SRD_FLURRY_OF_BLOWS_ROLL_ID, DND_5E_SRD_PATIENT_DEFENSE_ROLL_ID, DND_5E_SRD_STEP_OF_THE_WIND_ROLL_ID, DND_5E_SRD_UNCANNY_METABOLISM_ROLL_ID, DND_5E_SRD_DEFLECT_ATTACKS_DAMAGE_ROLL_ID, DND_5E_SRD_STUNNING_STRIKE_ROLL_ID, DND_5E_SRD_OPEN_HAND_TECHNIQUE_ROLL_ID, DND_5E_SRD_OPEN_HAND_WHOLENESS_ROLL_ID, DND_5E_SRD_OPEN_HAND_FLEET_STEP_ROLL_ID, DND_5E_SRD_OPEN_HAND_QUIVERING_PALM_ROLL_ID, DND_5E_SRD_INNATE_SORCERY_ROLL_ID, DND_5E_SRD_CONVERT_SPELL_SLOT_ROLL_ID, DND_5E_SRD_CREATE_SPELL_SLOT_ROLL_ID, DND_5E_SRD_METAMAGIC_EMPOWERED_ROLL_ID, DND_5E_SRD_METAMAGIC_QUICKENED_ROLL_ID, DND_5E_SRD_DRACONIC_RESILIENCE_ROLL_ID, DND_5E_SRD_DRACONIC_ELEMENTAL_AFFINITY_ROLL_ID, DND_5E_SRD_DRACONIC_WINGS_ROLL_ID, DND_5E_SRD_DRACONIC_COMPANION_ROLL_ID, DND_5E_SRD_EVOKER_POTENT_CANTRIP_ROLL_ID, DND_5E_SRD_EVOKER_SCULPT_SPELLS_ROLL_ID, DND_5E_SRD_EVOKER_EMPOWERED_EVOCATION_ROLL_ID, DND_5E_SRD_EVOKER_OVERCHANNEL_ROLL_ID, DND_5E_SRD_ELDRITCH_INVOCATIONS_ROLL_ID, DND_5E_SRD_MAGICAL_CUNNING_ROLL_ID, DND_5E_SRD_FIEND_DARK_BLESSING_ROLL_ID, DND_5E_SRD_FIEND_DARK_LUCK_ROLL_ID, DND_5E_SRD_FIEND_RESILIENCE_ROLL_ID, DND_5E_SRD_FIEND_HURL_THROUGH_HELL_ROLL_ID, DND_5E_SRD_WILD_SHAPE_ROLL_ID, DND_5E_SRD_WILD_COMPANION_ROLL_ID, DND_5E_SRD_WILD_RESURGENCE_WILD_SHAPE_ROLL_ID, DND_5E_SRD_WILD_RESURGENCE_SPELL_SLOT_ROLL_ID, DND_5E_SRD_MOON_CIRCLE_FORMS_ROLL_ID, DND_5E_SRD_MOON_IMPROVED_CIRCLE_FORMS_ROLL_ID, DND_5E_SRD_MOON_MOONLIGHT_STEP_ROLL_ID, DND_5E_SRD_MOON_LUNAR_FORM_ROLL_ID, DND_5E_SRD_DIVINE_SPARK_HEALING_ROLL_ID, DND_5E_SRD_DIVINE_SPARK_DAMAGE_ROLL_ID, DND_5E_SRD_TURN_UNDEAD_ROLL_ID, DND_5E_SRD_SEAR_UNDEAD_DAMAGE_ROLL_ID, DND_5E_SRD_LIFE_DISCIPLE_ROLL_ID, DND_5E_SRD_LIFE_PRESERVE_LIFE_ROLL_ID, DND_5E_SRD_LIFE_BLESSED_HEALER_ROLL_ID, DND_5E_SRD_LIFE_SUPREME_HEALING_ROLL_ID, DND_5E_SRD_SNEAK_ATTACK_DAMAGE_ROLL_ID, DND_5E_SRD_CUNNING_STRIKE_ROLL_ID, DND_5E_SRD_THIEF_FAST_HANDS_ROLL_ID, DND_5E_SRD_THIEF_SECOND_STORY_WORK_ROLL_ID, DND_5E_SRD_THIEF_SUPREME_SNEAK_ROLL_ID, DND_5E_SRD_THIEF_USE_MAGIC_DEVICE_ROLL_ID, DND_5E_SRD_THIEF_REFLEXES_ROLL_ID, DND_5E_SRD_DRAGONBORN_BREATH_WEAPON_ROLL_ID, DND_5E_SRD_DRACONIC_FLIGHT_ROLL_ID, DND_5E_SRD_DWARF_STONECUNNING_ROLL_ID, DND_5E_SRD_GOLIATH_GIANT_ANCESTRY_ROLL_ID, DND_5E_SRD_GOLIATH_LARGE_FORM_ROLL_ID, DND_5E_SRD_HUMAN_RESOURCEFUL_ROLL_ID, DND_5E_SRD_HUMAN_SKILLFUL_ROLL_ID, DND_5E_SRD_HUMAN_VERSATILE_ROLL_ID, DND_5E_SRD_ELF_ELVEN_LINEAGE_ROLL_ID, DND_5E_SRD_ELF_FEY_ANCESTRY_ROLL_ID, DND_5E_SRD_ELF_TRANCE_ROLL_ID, DND_5E_SRD_GNOME_GNOMISH_CUNNING_ROLL_ID, DND_5E_SRD_GNOME_LINEAGE_ROLL_ID, DND_5E_SRD_HALFLING_LUCK_ROLL_ID, DND_5E_SRD_HALFLING_BRAVE_ROLL_ID, DND_5E_SRD_HALFLING_NIMBLENESS_ROLL_ID, DND_5E_SRD_HALFLING_NATURALLY_STEALTHY_ROLL_ID, DND_5E_SRD_TIEFLING_FIENDISH_LEGACY_ROLL_ID, DND_5E_SRD_TIEFLING_OTHERWORLDLY_PRESENCE_ROLL_ID, DND_5E_SRD_ORC_ADRENALINE_RUSH_ROLL_ID, DND_5E_SRD_ORC_RELENTLESS_ENDURANCE_ROLL_ID } = dndRollIds;
 const { DND_5E_SRD_RAGE_EXTEND_ROLL_ID, DND_5E_SRD_RAGE_END_ROLL_ID } = dndRollIds;
 const { DND_5E_SRD_SYSTEM_ID, DND_5E_SRD_VERSION, DND_5E_SRD_CANTRIP_D10_SCALING, dnd5eSrdXpThresholds, dnd5eSrdFullCasterClasses, dnd5eSrdHalfCasterClasses, dnd5eSrdMulticlassPrerequisites, dnd5eSrdMulticlassSlotTable, DND_5E_SRD_CONDITION_ENTRIES, DND_5E_SRD_LEVEL_ONE_SPELL_CLASS_OVERRIDES, DND_5E_SRD_ENCOUNTER_XP_BUDGETS_BY_LEVEL } = dndStaticContent;
+
+const {
+  dnd5eSrdHasSelectedSubclassLevel, dnd5eSrdHasChampionImprovedCritical,
+  dnd5eSrdHasChampionRemarkableAthlete, dnd5eSrdHasChampionHeroicWarrior,
+  dnd5eSrdHasChampionSuperiorCritical, dnd5eSrdHasChampionSurvivor,
+  dnd5eSrdHasLifeDisciple, dnd5eSrdHasLifePreserveLife,
+  dnd5eSrdHasLifeBlessedHealer, dnd5eSrdHasLifeSupremeHealing,
+  dnd5eSrdHasLoreCuttingWords, dnd5eSrdHasLoreMagicalDiscoveries,
+  dnd5eSrdHasLorePeerlessSkill, dnd5eSrdHasDevotionSacredWeapon,
+  dnd5eSrdHasDevotionAura, dnd5eSrdHasDevotionSmiteProtection,
+  dnd5eSrdHasDevotionHolyNimbus, dnd5eSrdHasHunterLore,
+  dnd5eSrdHasHunterPrey, dnd5eSrdHasHunterDefensiveTactics,
+  dnd5eSrdHasHunterSuperiorPrey, dnd5eSrdHasHunterSuperiorDefense,
+  dnd5eSrdHasOpenHandTechnique, dnd5eSrdHasOpenHandWholeness,
+  dnd5eSrdHasOpenHandFleetStep, dnd5eSrdHasOpenHandQuiveringPalm,
+  dnd5eSrdHasDraconicResilience, dnd5eSrdHasDraconicElementalAffinity,
+  dnd5eSrdHasDraconicWings, dnd5eSrdHasDraconicCompanion,
+  dnd5eSrdHasEvokerPotentCantrip, dnd5eSrdHasEvokerSculptSpells,
+  dnd5eSrdHasEvokerEmpoweredEvocation, dnd5eSrdHasEvokerOverchannel,
+  dnd5eSrdHasFiendDarkBlessing, dnd5eSrdHasFiendDarkLuck,
+  dnd5eSrdHasFiendResilience, dnd5eSrdHasFiendHurlThroughHell,
+  dnd5eSrdHasMoonCircleForms, dnd5eSrdHasMoonImprovedCircleForms,
+  dnd5eSrdHasMoonlightStep, dnd5eSrdHasMoonLunarForm,
+  dnd5eSrdHasThiefFastHands, dnd5eSrdHasThiefSecondStoryWork,
+  dnd5eSrdHasThiefSupremeSneak, dnd5eSrdHasThiefUseMagicDevice,
+  dnd5eSrdHasThiefReflexes, dnd5eSrdHasBerserkerFrenzy,
+  dnd5eSrdHasBerserkerMindlessRage, dnd5eSrdHasBerserkerRetaliation,
+  dnd5eSrdHasBerserkerIntimidatingPresence,
+} = dndSubclassChecks(dnd5eSrdClassLevel);
 
 const {
   dnd5eSrdEquippedItemNumericBonus,
@@ -4789,7 +4819,7 @@ const DND_5E_SRD_CLASS_SPELL_CHOICE_SEEDS: Array<Omit<Dnd5eSrdClassSpellChoice, 
   { templateId: "fighter", className: "Fighter", cantripCount: 0, preparedSpellCount: 0, spellbookSpellCount: 0, slotPool: "none", slotCount: 0, slotRecovery: "none", changeTiming: "none", sourcePage: 47, sourcePdfPage: 46 },
   { templateId: "monk", className: "Monk", cantripCount: 0, preparedSpellCount: 0, spellbookSpellCount: 0, slotPool: "none", slotCount: 0, slotRecovery: "none", changeTiming: "none", sourcePage: 49, sourcePdfPage: 48 },
   { templateId: "paladin", className: "Paladin", spellcastingAbility: "charisma", cantripCount: 0, preparedSpellCount: 2, spellbookSpellCount: 0, slotPool: "spellcasting", slotCount: 2, slotRecovery: "long", changeTiming: "long-rest", sourcePage: 53, sourcePdfPage: 52 },
-  { templateId: "ranger", className: "Ranger", spellcastingAbility: "wisdom", cantripCount: 0, preparedSpellCount: 2, spellbookSpellCount: 0, slotPool: "spellcasting", slotCount: 2, slotRecovery: "long", changeTiming: "class-level", sourcePage: 57, sourcePdfPage: 56 },
+  { templateId: "ranger", className: "Ranger", spellcastingAbility: "wisdom", cantripCount: 0, preparedSpellCount: 2, spellbookSpellCount: 0, slotPool: "spellcasting", slotCount: 2, slotRecovery: "long", changeTiming: "long-rest", sourcePage: 57, sourcePdfPage: 56 },
   { templateId: "rogue", className: "Rogue", cantripCount: 0, preparedSpellCount: 0, spellbookSpellCount: 0, slotPool: "none", slotCount: 0, slotRecovery: "none", changeTiming: "none", sourcePage: 61, sourcePdfPage: 60 },
   { templateId: "sorcerer", className: "Sorcerer", spellcastingAbility: "charisma", cantripCount: 4, preparedSpellCount: 2, spellbookSpellCount: 0, slotPool: "spellcasting", slotCount: 2, slotRecovery: "long", changeTiming: "class-level", sourcePage: 64, sourcePdfPage: 63 },
   { templateId: "warlock", className: "Warlock", spellcastingAbility: "charisma", cantripCount: 2, preparedSpellCount: 2, spellbookSpellCount: 0, slotPool: "pact-magic", slotCount: 1, slotRecovery: "short", changeTiming: "class-level", sourcePage: 70, sourcePdfPage: 69 },
@@ -11460,49 +11490,6 @@ function dnd5eSrdHasTacticalShift(actor: Actor): boolean {
   return normalizeStringArray(actor.data.features).includes("Tactical Shift");
 }
 
-function dnd5eSrdSelectedSubclass(actor: Actor, className: string): string | undefined {
-  const subclasses = recordValue(actor.data.subclasses);
-  const stored = Object.entries(subclasses).find(([key]) => key.toLowerCase() === className.toLowerCase())?.[1];
-  const legacy = stringValue(actor.data.class)?.toLowerCase() === className.toLowerCase() ? actor.data.subclass : undefined;
-  return stringValue(stored) ?? stringValue(legacy);
-}
-
-function dnd5eSrdHasSelectedSubclassLevel(actor: Actor, className: string, minimumLevel: number, ...selections: string[]): boolean {
-  const classLevel = dnd5eSrdClassLevel(actor, className);
-  if (classLevel < minimumLevel) return false;
-  const selected = dnd5eSrdSelectedSubclass(actor, className);
-  return Boolean(selected && selections.some((selection) => selection.toLowerCase() === selected.toLowerCase()));
-}
-
-function dnd5eSrdLegacySubclassStateAllowed(actor: Actor, className: string): boolean {
-  return dnd5eSrdSelectedSubclass(actor, className) === undefined;
-}
-
-function dnd5eSrdHasChampionImprovedCritical(actor: Actor): boolean {
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Fighter", 3, "champion")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Fighter") && normalizeStringArray(actor.data.features).includes("Improved Critical");
-}
-
-function dnd5eSrdHasChampionRemarkableAthlete(actor: Actor): boolean {
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Fighter", 3, "champion")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Fighter") && normalizeStringArray(actor.data.features).includes("Remarkable Athlete");
-}
-
-function dnd5eSrdHasChampionHeroicWarrior(actor: Actor): boolean {
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Fighter", 10, "champion")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Fighter") && normalizeStringArray(actor.data.features).includes("Heroic Warrior");
-}
-
-function dnd5eSrdHasChampionSuperiorCritical(actor: Actor): boolean {
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Fighter", 15, "champion")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Fighter") && normalizeStringArray(actor.data.features).includes("Superior Critical");
-}
-
-function dnd5eSrdHasChampionSurvivor(actor: Actor): boolean {
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Fighter", 18, "champion")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Fighter") && normalizeStringArray(actor.data.features).includes("Survivor");
-}
-
 function dnd5eSrdHasChannelDivinity(actor: Actor): boolean {
   if (dnd5eSrdClassLevel(actor, "Cleric") >= 2) return true;
   if (normalizeStringArray(actor.data.features).includes("Channel Divinity")) return true;
@@ -11520,26 +11507,6 @@ function dnd5eSrdHasSearUndead(actor: Actor): boolean {
   return normalizeStringArray(actor.data.features).includes("Sear Undead");
 }
 
-function dnd5eSrdHasLifeDisciple(actor: Actor): boolean {
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Cleric", 3, "life-domain", "Life Domain")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Cleric") && normalizeStringArray(actor.data.features).includes("Disciple of Life");
-}
-
-function dnd5eSrdHasLifePreserveLife(actor: Actor): boolean {
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Cleric", 3, "life-domain", "Life Domain")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Cleric") && normalizeStringArray(actor.data.features).includes("Preserve Life");
-}
-
-function dnd5eSrdHasLifeBlessedHealer(actor: Actor): boolean {
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Cleric", 6, "life-domain", "Life Domain")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Cleric") && normalizeStringArray(actor.data.features).includes("Blessed Healer");
-}
-
-function dnd5eSrdHasLifeSupremeHealing(actor: Actor): boolean {
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Cleric", 17, "life-domain", "Life Domain")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Cleric") && normalizeStringArray(actor.data.features).includes("Supreme Healing");
-}
-
 function dnd5eSrdHasBardicInspiration(actor: Actor): boolean {
   if (dnd5eSrdClassLevel(actor, "Bard") >= 1) return true;
   return normalizeStringArray(actor.data.features).includes("Bardic Inspiration") || "bardicInspiration" in recordValue(actor.data.resources);
@@ -11553,24 +11520,6 @@ function dnd5eSrdHasJackOfAllTrades(actor: Actor): boolean {
 function dnd5eSrdHasFontOfInspiration(actor: Actor): boolean {
   if (dnd5eSrdClassLevel(actor, "Bard") >= 5) return true;
   return normalizeStringArray(actor.data.features).includes("Font of Inspiration");
-}
-
-function dnd5eSrdHasLoreCuttingWords(actor: Actor): boolean {
-  const features = normalizeStringArray(actor.data.features);
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Bard", 3, "college-of-lore", "College of Lore")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Bard") && (features.includes("College of Lore") || features.includes("Cutting Words"));
-}
-
-function dnd5eSrdHasLoreMagicalDiscoveries(actor: Actor): boolean {
-  const features = normalizeStringArray(actor.data.features);
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Bard", 6, "college-of-lore", "College of Lore")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Bard") && features.includes("Magical Discoveries");
-}
-
-function dnd5eSrdHasLorePeerlessSkill(actor: Actor): boolean {
-  const features = normalizeStringArray(actor.data.features);
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Bard", 14, "college-of-lore", "College of Lore")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Bard") && features.includes("Peerless Skill");
 }
 
 function dnd5eSrdHasLayOnHands(actor: Actor): boolean {
@@ -11588,63 +11537,9 @@ function dnd5eSrdHasFaithfulSteed(actor: Actor): boolean {
   return normalizeStringArray(actor.data.features).includes("Faithful Steed") || "faithfulSteed" in recordValue(actor.data.resources);
 }
 
-function dnd5eSrdHasDevotionSacredWeapon(actor: Actor): boolean {
-  const features = normalizeStringArray(actor.data.features);
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Paladin", 3, "oath-of-devotion", "Oath of Devotion")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Paladin") && (features.includes("Oath of Devotion") || features.includes("Sacred Weapon"));
-}
-
-function dnd5eSrdHasDevotionAura(actor: Actor): boolean {
-  const features = normalizeStringArray(actor.data.features);
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Paladin", 7, "oath-of-devotion", "Oath of Devotion")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Paladin") && features.includes("Aura of Devotion");
-}
-
-function dnd5eSrdHasDevotionSmiteProtection(actor: Actor): boolean {
-  const features = normalizeStringArray(actor.data.features);
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Paladin", 15, "oath-of-devotion", "Oath of Devotion")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Paladin") && features.includes("Smite of Protection");
-}
-
-function dnd5eSrdHasDevotionHolyNimbus(actor: Actor): boolean {
-  const features = normalizeStringArray(actor.data.features);
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Paladin", 20, "oath-of-devotion", "Oath of Devotion")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Paladin") && (features.includes("Holy Nimbus") || "holyNimbus" in recordValue(actor.data.resources));
-}
-
 function dnd5eSrdHasHuntersMark(actor: Actor): boolean {
   if (dnd5eSrdClassLevel(actor, "Ranger") >= 1) return true;
   return normalizeStringArray(actor.data.features).includes("Favored Enemy") || normalizeStringArray(actor.data.features).includes("Hunter's Mark") || "favoredEnemy" in recordValue(actor.data.resources);
-}
-
-function dnd5eSrdHasHunterLore(actor: Actor): boolean {
-  const features = normalizeStringArray(actor.data.features);
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Ranger", 3, "hunter")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Ranger") && (features.includes("Hunter") || features.includes("Hunter's Lore"));
-}
-
-function dnd5eSrdHasHunterPrey(actor: Actor): boolean {
-  const features = normalizeStringArray(actor.data.features);
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Ranger", 3, "hunter")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Ranger") && features.includes("Hunter's Prey");
-}
-
-function dnd5eSrdHasHunterDefensiveTactics(actor: Actor): boolean {
-  const features = normalizeStringArray(actor.data.features);
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Ranger", 7, "hunter")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Ranger") && features.includes("Defensive Tactics");
-}
-
-function dnd5eSrdHasHunterSuperiorPrey(actor: Actor): boolean {
-  const features = normalizeStringArray(actor.data.features);
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Ranger", 11, "hunter")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Ranger") && features.includes("Superior Hunter's Prey");
-}
-
-function dnd5eSrdHasHunterSuperiorDefense(actor: Actor): boolean {
-  const features = normalizeStringArray(actor.data.features);
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Ranger", 15, "hunter")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Ranger") && features.includes("Superior Hunter's Defense");
 }
 
 function dnd5eSrdHasMartialArts(actor: Actor): boolean {
@@ -11667,30 +11562,6 @@ function dnd5eSrdHasStunningStrike(actor: Actor): boolean {
   return normalizeStringArray(actor.data.features).includes("Stunning Strike");
 }
 
-function dnd5eSrdHasOpenHandTechnique(actor: Actor): boolean {
-  const features = normalizeStringArray(actor.data.features);
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Monk", 3, "warrior-of-the-open-hand", "Warrior of the Open Hand")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Monk") && (features.includes("Warrior of the Open Hand") || features.includes("Open Hand Technique"));
-}
-
-function dnd5eSrdHasOpenHandWholeness(actor: Actor): boolean {
-  const features = normalizeStringArray(actor.data.features);
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Monk", 6, "warrior-of-the-open-hand", "Warrior of the Open Hand")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Monk") && (features.includes("Wholeness of Body") || "wholenessOfBody" in recordValue(actor.data.resources));
-}
-
-function dnd5eSrdHasOpenHandFleetStep(actor: Actor): boolean {
-  const features = normalizeStringArray(actor.data.features);
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Monk", 11, "warrior-of-the-open-hand", "Warrior of the Open Hand")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Monk") && features.includes("Fleet Step");
-}
-
-function dnd5eSrdHasOpenHandQuiveringPalm(actor: Actor): boolean {
-  const features = normalizeStringArray(actor.data.features);
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Monk", 17, "warrior-of-the-open-hand", "Warrior of the Open Hand")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Monk") && features.includes("Quivering Palm");
-}
-
 function dnd5eSrdHasInnateSorcery(actor: Actor): boolean {
   if (dnd5eSrdClassLevel(actor, "Sorcerer") >= 1) return true;
   return normalizeStringArray(actor.data.features).includes("Innate Sorcery") || "innateSorcery" in recordValue(actor.data.resources);
@@ -11704,54 +11575,6 @@ function dnd5eSrdHasFontOfMagic(actor: Actor): boolean {
 function dnd5eSrdHasMetamagic(actor: Actor): boolean {
   if (dnd5eSrdClassLevel(actor, "Sorcerer") >= 2) return true;
   return normalizeStringArray(actor.data.features).includes("Metamagic");
-}
-
-function dnd5eSrdHasDraconicResilience(actor: Actor): boolean {
-  const features = normalizeStringArray(actor.data.features);
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Sorcerer", 3, "draconic-sorcery", "Draconic Sorcery")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Sorcerer") && (features.includes("Draconic Sorcery") || features.includes("Draconic Resilience"));
-}
-
-function dnd5eSrdHasDraconicElementalAffinity(actor: Actor): boolean {
-  const features = normalizeStringArray(actor.data.features);
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Sorcerer", 6, "draconic-sorcery", "Draconic Sorcery")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Sorcerer") && features.includes("Elemental Affinity");
-}
-
-function dnd5eSrdHasDraconicWings(actor: Actor): boolean {
-  const features = normalizeStringArray(actor.data.features);
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Sorcerer", 14, "draconic-sorcery", "Draconic Sorcery")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Sorcerer") && (features.includes("Dragon Wings") || "dragonWings" in recordValue(actor.data.resources));
-}
-
-function dnd5eSrdHasDraconicCompanion(actor: Actor): boolean {
-  const features = normalizeStringArray(actor.data.features);
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Sorcerer", 18, "draconic-sorcery", "Draconic Sorcery")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Sorcerer") && (features.includes("Dragon Companion") || "dragonCompanion" in recordValue(actor.data.resources));
-}
-
-function dnd5eSrdHasEvokerPotentCantrip(actor: Actor): boolean {
-  const features = normalizeStringArray(actor.data.features);
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Wizard", 3, "evoker")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Wizard") && (features.includes("Evoker") || features.includes("Potent Cantrip"));
-}
-
-function dnd5eSrdHasEvokerSculptSpells(actor: Actor): boolean {
-  const features = normalizeStringArray(actor.data.features);
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Wizard", 6, "evoker")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Wizard") && features.includes("Sculpt Spells");
-}
-
-function dnd5eSrdHasEvokerEmpoweredEvocation(actor: Actor): boolean {
-  const features = normalizeStringArray(actor.data.features);
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Wizard", 10, "evoker")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Wizard") && features.includes("Empowered Evocation");
-}
-
-function dnd5eSrdHasEvokerOverchannel(actor: Actor): boolean {
-  const features = normalizeStringArray(actor.data.features);
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Wizard", 14, "evoker")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Wizard") && (features.includes("Overchannel") || "overchannel" in recordValue(actor.data.resources));
 }
 
 function dnd5eSrdHasSorcerousRestoration(actor: Actor): boolean {
@@ -11769,30 +11592,6 @@ function dnd5eSrdHasMagicalCunning(actor: Actor): boolean {
   return normalizeStringArray(actor.data.features).includes("Magical Cunning") || "magicalCunning" in recordValue(actor.data.resources);
 }
 
-function dnd5eSrdHasFiendDarkBlessing(actor: Actor): boolean {
-  const features = normalizeStringArray(actor.data.features);
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Warlock", 3, "fiend-patron", "Fiend Patron")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Warlock") && (features.includes("Fiend Patron") || features.includes("Dark One's Blessing"));
-}
-
-function dnd5eSrdHasFiendDarkLuck(actor: Actor): boolean {
-  const features = normalizeStringArray(actor.data.features);
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Warlock", 6, "fiend-patron", "Fiend Patron")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Warlock") && (features.includes("Dark One's Own Luck") || "fiendLuck" in recordValue(actor.data.resources));
-}
-
-function dnd5eSrdHasFiendResilience(actor: Actor): boolean {
-  const features = normalizeStringArray(actor.data.features);
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Warlock", 10, "fiend-patron", "Fiend Patron")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Warlock") && features.includes("Fiendish Resilience");
-}
-
-function dnd5eSrdHasFiendHurlThroughHell(actor: Actor): boolean {
-  const features = normalizeStringArray(actor.data.features);
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Warlock", 14, "fiend-patron", "Fiend Patron")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Warlock") && (features.includes("Hurl Through Hell") || "hurlThroughHell" in recordValue(actor.data.resources));
-}
-
 function dnd5eSrdHasWildShape(actor: Actor): boolean {
   if (dnd5eSrdClassLevel(actor, "Druid") >= 2) return true;
   return normalizeStringArray(actor.data.features).includes("Wild Shape") || "wildShape" in recordValue(actor.data.resources);
@@ -11808,30 +11607,6 @@ function dnd5eSrdHasWildResurgence(actor: Actor): boolean {
   return normalizeStringArray(actor.data.features).includes("Wild Resurgence") || "wildResurgence" in recordValue(actor.data.resources);
 }
 
-function dnd5eSrdHasMoonCircleForms(actor: Actor): boolean {
-  const features = normalizeStringArray(actor.data.features);
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Druid", 3, "circle-of-the-moon", "Circle of the Moon")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Druid") && (features.includes("Circle of the Moon") || features.includes("Circle Forms"));
-}
-
-function dnd5eSrdHasMoonImprovedCircleForms(actor: Actor): boolean {
-  const features = normalizeStringArray(actor.data.features);
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Druid", 6, "circle-of-the-moon", "Circle of the Moon")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Druid") && features.includes("Improved Circle Forms");
-}
-
-function dnd5eSrdHasMoonlightStep(actor: Actor): boolean {
-  const features = normalizeStringArray(actor.data.features);
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Druid", 10, "circle-of-the-moon", "Circle of the Moon")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Druid") && (features.includes("Moonlight Step") || "moonlightStep" in recordValue(actor.data.resources));
-}
-
-function dnd5eSrdHasMoonLunarForm(actor: Actor): boolean {
-  const features = normalizeStringArray(actor.data.features);
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Druid", 14, "circle-of-the-moon", "Circle of the Moon")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Druid") && features.includes("Lunar Form");
-}
-
 function dnd5eSrdHasSneakAttack(actor: Actor): boolean {
   if (dnd5eSrdClassLevel(actor, "Rogue") >= 1) return true;
   return normalizeStringArray(actor.data.features).includes("Sneak Attack");
@@ -11840,31 +11615,6 @@ function dnd5eSrdHasSneakAttack(actor: Actor): boolean {
 function dnd5eSrdHasCunningStrike(actor: Actor): boolean {
   if (dnd5eSrdClassLevel(actor, "Rogue") >= 5) return true;
   return normalizeStringArray(actor.data.features).includes("Cunning Strike");
-}
-
-function dnd5eSrdHasThiefFastHands(actor: Actor): boolean {
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Rogue", 3, "thief")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Rogue") && normalizeStringArray(actor.data.features).includes("Fast Hands");
-}
-
-function dnd5eSrdHasThiefSecondStoryWork(actor: Actor): boolean {
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Rogue", 3, "thief")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Rogue") && normalizeStringArray(actor.data.features).includes("Second-Story Work");
-}
-
-function dnd5eSrdHasThiefSupremeSneak(actor: Actor): boolean {
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Rogue", 9, "thief")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Rogue") && normalizeStringArray(actor.data.features).includes("Supreme Sneak");
-}
-
-function dnd5eSrdHasThiefUseMagicDevice(actor: Actor): boolean {
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Rogue", 13, "thief")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Rogue") && normalizeStringArray(actor.data.features).includes("Use Magic Device");
-}
-
-function dnd5eSrdHasThiefReflexes(actor: Actor): boolean {
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Rogue", 17, "thief")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Rogue") && normalizeStringArray(actor.data.features).includes("Thief's Reflexes");
 }
 
 function dnd5eSrdHasRage(actor: Actor): boolean {
@@ -11880,26 +11630,6 @@ function dnd5eSrdHasDangerSense(actor: Actor): boolean {
 function dnd5eSrdHasRecklessAttack(actor: Actor): boolean {
   if (dnd5eSrdClassLevel(actor, "Barbarian") >= 2) return true;
   return normalizeStringArray(actor.data.features).includes("Reckless Attack");
-}
-
-function dnd5eSrdHasBerserkerFrenzy(actor: Actor): boolean {
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Barbarian", 3, "path-of-the-berserker", "Path of the Berserker")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Barbarian") && normalizeStringArray(actor.data.features).includes("Frenzy");
-}
-
-function dnd5eSrdHasBerserkerMindlessRage(actor: Actor): boolean {
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Barbarian", 6, "path-of-the-berserker", "Path of the Berserker")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Barbarian") && normalizeStringArray(actor.data.features).includes("Mindless Rage");
-}
-
-function dnd5eSrdHasBerserkerRetaliation(actor: Actor): boolean {
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Barbarian", 10, "path-of-the-berserker", "Path of the Berserker")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Barbarian") && normalizeStringArray(actor.data.features).includes("Retaliation");
-}
-
-function dnd5eSrdHasBerserkerIntimidatingPresence(actor: Actor): boolean {
-  if (dnd5eSrdHasSelectedSubclassLevel(actor, "Barbarian", 14, "path-of-the-berserker", "Path of the Berserker")) return true;
-  return dnd5eSrdLegacySubclassStateAllowed(actor, "Barbarian") && normalizeStringArray(actor.data.features).includes("Intimidating Presence");
 }
 
 /** Complete cumulative base-class schedule at this class level. */

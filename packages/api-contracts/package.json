@@ -14,6 +14,7 @@
     "./dnd-boosts": { "types": "./dist/dnd-boosts.d.ts", "default": "./dist/dnd-boosts.js" },
     "./dnd-mechanics": { "types": "./dist/dnd-mechanics.d.ts", "default": "./dist/dnd-mechanics.js" },
     "./dnd-homebrew-rows": { "types": "./dist/dnd-homebrew-rows.d.ts", "default": "./dist/dnd-homebrew-rows.js" },
+    "./dnd-subclasses": { "types": "./dist/dnd-subclasses.d.ts", "default": "./dist/dnd-subclasses.js" },
     "./dnd-spells": { "types": "./dist/dnd-spells.d.ts", "default": "./dist/dnd-spells.js" },
     "./dnd-gear": { "types": "./dist/dnd-gear.d.ts", "default": "./dist/dnd-gear.js" },
     "./dnd-spell-effects": { "types": "./dist/dnd-spell-effects.d.ts", "default": "./dist/dnd-spell-effects.js" },
