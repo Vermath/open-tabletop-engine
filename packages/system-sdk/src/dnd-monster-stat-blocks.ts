@@ -5,10 +5,11 @@
  * table independent prevents rules/service changes from pulling it back into
  * the System SDK orchestration entrypoint.
  */
-import type { dndRuleConditions, dndRuleDamageTypes } from "@open-tabletop/api-contracts/table-rules";
-
-type DamageType = typeof dndRuleDamageTypes[number];
-type MonsterCondition = typeof dndRuleConditions[number] | "exhaustion" | "incapacitated" | "paralyzed" | "petrified" | "stunned" | "unconscious";
+type PhysicalDamage = "bludgeoning" | "piercing" | "slashing";
+type OtherDamage = "acid" | "cold" | "fire" | "force" | "lightning" | "necrotic" | "poison" | "psychic" | "radiant" | "thunder";
+type DamageType = PhysicalDamage | OtherDamage;
+type MonsterCondition = "blinded" | "charmed" | "deafened" | "exhaustion" | "frightened" | "grappled" |
+  "incapacitated" | "invisible" | "paralyzed" | "petrified" | "poisoned" | "prone" | "restrained" | "stunned" | "unconscious";
 
 const DND_5E_SRD_VERSION = "SRD 5.2.1" as const;
 
@@ -38,8 +39,8 @@ export interface Dnd5eSrdMonsterAction {
 
 /** Keep the original combined roll and label for actions on older sheets. */
 function mixedDamage(
-  physical: "bludgeoning" | "piercing" | "slashing", base: string,
-  extra: "acid" | "cold" | "fire" | "force" | "lightning" | "necrotic" | "poison" | "psychic" | "radiant" | "thunder", bonus: string,
+  physical: PhysicalDamage, base: string,
+  extra: OtherDamage, bonus: string,
 ) {
   return {
     damageFormula: `${base}+${bonus}`,

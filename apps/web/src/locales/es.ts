@@ -1,6 +1,15 @@
 /** Neutral Spanish. The key is the English source text, so an unlisted string shows in English. */
 export const es: Readonly<Record<string, string>> = {
   // Reactions, camera controls and combat.
+  "Charge (+2d4 and Prone) · The goat moved at least 20 feet straight toward this Large or smaller target immediately before the hit.": "Carga (+2d4 y Derribado) · La cabra avanzó al menos 20 pies en línea recta hacia este objetivo Grande o más pequeño justo antes de impactar.",
+  "Condition immunities": "Inmunidades a estados",
+  "Damage immunities": "Inmunidades al daño",
+  "Resistances": "Resistencias",
+  "Vulnerabilities": "Vulnerabilidades",
+  "Review SRD defenses": "Revisar defensas del SRD",
+  "Replace the stock defenses for {0} with these SRD 5.2.1 values. Current HP, conditions, equipment and other edits stay in place.": "Sustituye las defensas predeterminadas de {0} por estos valores del SRD 5.2.1. Se conservan los PG actuales, los estados, el equipo y los demás cambios.",
+  "Updating…": "Actualizando…",
+  "Update defenses": "Actualizar defensas",
   "Board actions": "Acciones del tablero",
   "Board##map": "Mapa",
   "Plan move": "Planificar movimiento",

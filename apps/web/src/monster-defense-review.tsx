@@ -1,5 +1,6 @@
 import type { Actor } from "@open-tabletop/core";
 import { useEffect, useRef, useState } from "react";
+import { t } from "./i18n.js";
 import { apiGet, apiPatch } from "./api.js";
 import { errorMessage, recordValue } from "./sheet-format.js";
 import { mutationReceipt, opaqueMutationKey } from "./shared-mutation.js";
@@ -24,10 +25,10 @@ export function MonsterDefenseReview({ actor, userId, update, onUpdated }: Props
   const proposal = recordValue(update);
   const defenses = recordValue(proposal.damageDefenses);
   const changes = [
-    ["Condition immunities", names(proposal.conditionImmunities)],
-    ["Damage immunities", names(defenses.immunity)],
-    ["Resistances", names(defenses.resistance)],
-    ["Vulnerabilities", names(defenses.vulnerability)],
+    [t("Condition immunities"), names(proposal.conditionImmunities)],
+    [t("Damage immunities"), names(defenses.immunity)],
+    [t("Resistances"), names(defenses.resistance)],
+    [t("Vulnerabilities"), names(defenses.vulnerability)],
   ].filter(([, values]) => values);
   if (!changes.length) return null;
 
@@ -53,12 +54,12 @@ export function MonsterDefenseReview({ actor, userId, update, onUpdated }: Props
   }
 
   return <details className="actor-maintenance-disclosure">
-    <summary>Review SRD defenses</summary>
+    <summary>{t("Review SRD defenses")}</summary>
     <div className="actor-maintenance-body" aria-busy={busy}>
-      <span>Replace the stock defenses for {actor.name} with these SRD 5.2.1 values. Current HP, conditions, equipment and other edits stay in place.</span>
+      <span>{t("Replace the stock defenses for {0} with these SRD 5.2.1 values. Current HP, conditions, equipment and other edits stay in place.", actor.name)}</span>
       {changes.map(([label, values]) => <div key={label}><strong>{label}</strong> · {values}</div>)}
       <button type="button" className="primary-button small" disabled={busy} onClick={() => void apply()}>
-        {busy ? "Updating…" : "Update defenses"}
+        {busy ? t("Updating…") : t("Update defenses")}
       </button>
       {error && <small role="alert">{error}</small>}
     </div>
