@@ -34,6 +34,82 @@ function hiddenCombatTokens(store: StateStore, userId: string, combat: Combat): 
   return hidden;
 }
 
+// Optional effects, reactions, area rolls and reward receipts can name
+// participants outside the primary actor/target fields. Check exact IDs,
+// including keys in revision maps, rather than scanning descriptive text.
+function referencesHidden(value: unknown, ids: ReadonlySet<string>): boolean {
+  if (!ids.size) return false;
+  const pending = [value];
+  while (pending.length) {
+    const next = pending.pop();
+    if (typeof next === "string" && ids.has(next)) return true;
+    if (Array.isArray(next)) {
+      for (const item of next) pending.push(item);
+    } else if (isRecord(next)) {
+      for (const key of Object.keys(next)) {
+        if (ids.has(key)) return true;
+        pending.push(next[key]);
+      }
+    }
+  }
+  return false;
+}
+
+// Combat audits append in place. Restore, import and removal replace the
+// array. Index raw positions only, never a permission decision or projection.
+const combatAudits = new WeakMap<AuditLog[], { size: number; positions: Map<string, number[]> }>();
+
+function auditForCombat(store: StateStore, combat: Combat): AuditLog[] {
+  const rows = store.state.auditLogs;
+  let index = combatAudits.get(rows);
+  if (!index || index.size > rows.length) {
+    index = { size: 0, positions: new Map() };
+    combatAudits.set(rows, index);
+  }
+  for (; index.size < rows.length; index.size++) {
+    const row = rows[index.size]!;
+    if (row.targetType !== "combat" || !row.targetId) continue;
+    const entries = index.positions.get(row.targetId);
+    if (entries) entries.push(index.size);
+    else index.positions.set(row.targetId, [index.size]);
+  }
+  const history: AuditLog[] = [];
+  for (const position of index.positions.get(combat.id) ?? []) {
+    const row = rows[position]!;
+    if (row.campaignId === combat.campaignId && row.targetType === "combat" && row.targetId === combat.id) history.push(row);
+  }
+  return history;
+}
+
+function privateParticipantIds(combat: Combat, hidden: ReadonlySet<string>, history: readonly AuditLog[]): Set<string> {
+  const ids = new Set(hidden);
+  const present = new Map(combat.combatants.map((row) => [row.id, row.tokenId]));
+  for (const row of combat.combatants) {
+    if (!hidden.has(row.tokenId)) continue;
+    ids.add(row.id);
+    if (row.actorId) ids.add(row.actorId);
+  }
+  // After removal, nested results still refer to a former combatant. Only a
+  // recorded public flag can establish that a missing participant was public.
+  for (const log of history) {
+    for (const value of [log.before, log.after]) {
+      if (!isRecord(value) || !Array.isArray(value.combatants)) continue;
+      for (const row of value.combatants) {
+        if (!isRecord(row) || typeof row.id !== "string" || typeof row.tokenId !== "string") continue;
+        if (row.hidden === false || present.get(row.id) === row.tokenId) continue;
+        ids.add(row.id);
+        ids.add(row.tokenId);
+        if (typeof row.actorId === "string") ids.add(row.actorId);
+      }
+    }
+  }
+  return ids;
+}
+
+function hasResults(combat: Combat): boolean {
+  return Boolean(combat.actions?.length || combat.rewards?.length || combat.effectScheduleEvents?.length || combat.olderConfirmedActions);
+}
+
 export function combatPayloadForUser(store: StateStore, userId: string, combat: Combat): Combat {
   const canManage = canCampaign(store, userId, combat.campaignId, "combat.manage");
   const activeCombatant = combat.combatants[combat.turnIndex];
@@ -41,14 +117,16 @@ export function combatPayloadForUser(store: StateStore, userId: string, combat: 
   const nextCombatant = nextCombatantInTurnOrder(combat);
   const hidden = canManage ? new Set<string>() : hiddenCombatTokens(store, userId, combat);
   const canPresent = (combatant: Combat["combatants"][number] | undefined) => combatant && (canManage || (combatant.hidden !== true && !hidden.has(combatant.tokenId)));
-  if (hidden.size) {
-    const actors = new Set(combat.combatants.flatMap((item) => hidden.has(item.tokenId) && item.actorId ? [item.actorId] : []));
+  const protectedIds = !canManage && hasResults(combat)
+    ? privateParticipantIds(combat, hidden, auditForCombat(store, combat))
+    : hidden;
+  if (protectedIds.size) {
     combat = {
       ...combat,
       olderConfirmedActions: undefined,
-      actions: combat.actions?.filter((action) => !actors.has(action.actorId) && !action.targetActorIds.some((id) => actors.has(id))),
-      rewards: combat.rewards?.filter((reward) => !reward.recipientActorIds.some((id) => actors.has(id))),
-      effectScheduleEvents: combat.effectScheduleEvents?.filter((event) => !actors.has(event.actorId)),
+      actions: combat.actions?.filter((action) => !referencesHidden(action, protectedIds)),
+      rewards: combat.rewards?.filter((reward) => !referencesHidden(reward, protectedIds)),
+      effectScheduleEvents: combat.effectScheduleEvents?.filter((event) => !referencesHidden(event, protectedIds)),
     };
   }
   const environment = combatEnvironmentView(combat, canManage);
@@ -76,18 +154,22 @@ export function combatAuditForUser(store: StateStore, userId: string, combat: Co
   const manager = canCampaign(store, userId, campaignId, "combat.manage");
   const hidden = manager ? new Set<string>() : hiddenCombatTokens(store, userId, combat);
   const visible = new Map(combat.combatants.filter((row) => !hidden.has(row.tokenId)).map((row) => [row.id, row.tokenId]));
-  const hiddenActors = new Set(combat.combatants.flatMap((row) => hidden.has(row.tokenId) && row.actorId ? [row.actorId] : []));
-  const project = (value: unknown) => combatAuditValueForUser(store, userId, campaignId, value, manager, visible);
-  return store.state.auditLogs.filter((log) => {
-    if (log.campaignId !== campaignId || log.targetType !== "combat" || log.targetId !== combat.id) return false;
+  const history = auditForCombat(store, combat);
+  const protectedIds = manager ? new Set<string>() : privateParticipantIds(combat, hidden, history);
+  if (protectedIds.size) {
+    // Follow-up records such as a defense answer may include only a receipt ID.
+    for (const receipt of [...(combat.actions ?? []), ...(combat.rewards ?? [])]) {
+      if (referencesHidden(receipt, protectedIds)) protectedIds.add(receipt.id);
+    }
+  }
+  const project = (value: unknown) => combatAuditValueForUser(store, userId, campaignId, value, manager, visible, protectedIds);
+  return history.filter((log) => {
     if (log.action === "combat.legendaryActionSpent") {
       return manager && (!isRecord(log.after) || !log.after.strike || canCampaign(store, userId, campaignId, "actor.readPrivate"));
     }
-    if (!manager && hiddenActors.size && [log.before, log.after].some((part) => {
-      if (!isRecord(part) || Array.isArray(part.combatants)) return false;
-      const ids = [part.actorId, part.blockedByPermission, ...[part.targetActorIds, part.updatedActorIds].flatMap((ids) => Array.isArray(ids) ? ids : [])];
-      return ids.some((id) => typeof id === "string" && hiddenActors.has(id));
-    })) return false;
+    if (protectedIds.size && [log.before, log.after].some((part) =>
+      isRecord(part) && !Array.isArray(part.combatants) && referencesHidden(part, protectedIds)
+    )) return false;
     if (manager || !log.action.startsWith("combat.environmentMechanic")) return true;
     return [log.before, log.after].every((part) => part === undefined || (isRecord(part) && part.visibility === "public"));
   }).sort((left, right) => right.createdAt.localeCompare(left.createdAt))
@@ -96,6 +178,7 @@ export function combatAuditForUser(store: StateStore, userId: string, combat: Co
 
 function combatAuditValueForUser(
   store: StateStore, userId: string, campaignId: string, value: unknown, manager: boolean, visible: Map<string, string>,
+  protectedIds: ReadonlySet<string>,
 ): unknown {
   if (!isRecord(value)) return value;
   if (value.visibility === "public" && Array.isArray(value.optionIds) && !manager) {
@@ -121,7 +204,8 @@ function combatAuditValueForUser(
     combatants, combatantCount: combatants.length, defeatedCount: combatants.filter((row) => row.defeated).length,
     ...(current < 0 ? {} : { turnIndex: current, activeCombatantId: value.activeCombatantId }),
   };
-  return combatants.length === value.combatants.length ? { ...value, ...summary } : summary;
+  if (combatants.length !== value.combatants.length || referencesHidden(value, protectedIds)) return summary;
+  return { ...value, ...summary };
 }
 
 export function combatAuditSummary(combat: Combat) {
