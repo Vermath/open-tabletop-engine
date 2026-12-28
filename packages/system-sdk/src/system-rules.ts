@@ -1,4 +1,3 @@
-import { dnd5eSrdIsDeadOrDefeated } from "./dnd-combat-vitals.js";
 import type { EncounterPlan } from "@open-tabletop/api-contracts";
 import {
   DND_5E_SRD_BACKGROUNDS,
@@ -8126,6 +8125,12 @@ export function resolveDnd5eSrdAction(input: Dnd5eSrdActionResolutionInput): Rul
   if (options.applyEffect && !blocked) {
     for (const target of targetInputs) {
       const resolvedTarget = targetActorForResolution(target);
+      // Extra damage can be rolled separately after the weapon has already
+      // defeated this target. Consume the hit without changing the sheet again.
+      if (dnd5eSrdRollEffectType(resolutionRoll) === "damage" && dnd5eSrdActorIsDead(resolvedTarget)) {
+        warnings.push(`${resolvedTarget.name} is already dead or defeated. No additional damage applies.`);
+        continue;
+      }
       const criticalHit = authoritativeCriticalHitTargetActorIds === undefined ? options.criticalHit === true : authoritativeCriticalHitTargetActorIds.includes(target.actor.id);
       const targetOptions = { ...options, criticalHit };
       let total = target.rollTotal;
@@ -9308,7 +9313,7 @@ function dnd5eSrdApplyRollTotalEffectResolution(
         vulnerability: damageResolution.components.filter((component) => component.defense === "vulnerability" || component.defense === "resistance-and-vulnerability").map((component) => component.damageType)
       }
     : { amount: Math.max(0, Math.floor(adjustedTotal)), resistance: [] as string[], immunity: [] as string[], vulnerability: [] as string[] };
-  const targetIsDead = dnd5eSrdIsDeadOrDefeated(target.data);
+  const targetIsDead = dnd5eSrdActorIsDead(target);
   const revivesDead = type === "healing" && metadata.revivesDead === true;
   const reviveHitPoints = revivesDead ? Math.max(0, Math.floor(numericValue(metadata.reviveHitPoints, 0))) : 0;
   const amount = type === "healing" && dnd5eBlocks(target, "noHealing") ? 0 : type === "healing" && targetIsDead ? revivesDead ? Math.max(typedDamage.amount, reviveHitPoints) : 0 : typedDamage.amount;

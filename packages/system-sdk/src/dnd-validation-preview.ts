@@ -3,6 +3,7 @@ import { dnd5eFightingStyleChoices, dnd5eLearnedFightingStyles } from "@open-tab
 import { dnd5eSrdAdvancementSkillPool } from "./dnd-advancement-skills.js";
 import { reviewAdvancementSkills, type AdvancementTrainingSelection, type AdvancementWizardBook } from "@open-tabletop/api-contracts/character-progression";
 import { dnd5eSrdActorClassLevels, dnd5eSrdClassLevel, dnd5eSrdCharacterLevel } from "./dnd-class-levels.js";
+import { dnd5eSrdActorIsDead } from "./dnd-condition-lifecycle.js";
 import { DND_5E_SRD_ABILITIES } from "./dnd-standard-array.js";
 import type { Actor, Dnd5eSrdConcentrationCheck, Item } from "@open-tabletop/api-contracts";
 import { dnd5eSrdAdvancementSpellGrants, dnd5eSrdSpellcastingClassProfile, type Dnd5eSrdSpellAcquisitionMode, type Dnd5eSrdSpellcastingAbility, type Dnd5eSrdSpellcastingClassName } from "./dnd-spell-grants.js";
@@ -1467,6 +1468,12 @@ export function applyDnd5eSrdDamageComponents(
 
 function previewTypedDamage(request: Dnd5eSrdTypedDamagePreviewRequest, envelope: Dnd5eSrdRulesPreviewEnvelope): Dnd5eSrdRulesPreviewEnvelope {
   if (envelope.blockers.length > 0) return finalize(envelope);
+  // A standalone damage request must have an eligible target, even when
+  // the amount still needs a roll. It has no prior hit to finish resolving.
+  if (dnd5eSrdActorIsDead(request.actor)) {
+    block(envelope, "", "rules.preview_rejected", "Exclude characters who are already dead or defeated before applying damage.");
+    return finalize(envelope);
+  }
   const rawCriticalHit = (request as unknown as Record<string, unknown>).criticalHit;
   if (rawCriticalHit !== undefined && typeof rawCriticalHit !== "boolean") {
     block(envelope, "/criticalHit", "schema.boolean", "Critical hit must be true or false.");

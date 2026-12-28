@@ -1,4 +1,5 @@
 import type { Actor, Combat, Item } from "@open-tabletop/api-contracts";
+import { dnd5eSrdActorIsDead } from "./dnd-condition-lifecycle.js";
 import { dnd5eSrdTurnActionLedger, hasOtherLightAttack, type Dnd5eSrdTurnActionLedger } from "./dnd-action-economy.js";
 import type { Dnd5eSrdConcentrationCleanup } from "./dnd-resolution-types.js";
 
@@ -561,6 +562,7 @@ export function resolveDnd5eSrdWeaponMastery(input: {
 
   if (property === "graze") {
     if (hit) return notTriggered(`Graze does not trigger because the attack ${outcome === "critical-hit" ? "critically hit" : "hit"}.`);
+    if (dnd5eSrdActorIsDead(primary.actor)) return notTriggered("Graze cannot damage an already dead or defeated target.");
     const amount = Math.max(0, input.abilityModifier);
     if (amount === 0) return notTriggered("Graze triggered on the miss, but the attack ability modifier deals 0 damage.");
     const damageType = text(record(input.item?.data).damageType)?.toLowerCase() ?? "untyped";

@@ -222,9 +222,15 @@ it("preserves recorded saves on a fully absorbed hit and rejects post-death heal
     await hit(5);
     expect(actor().data).toMatchObject({ lifeState: "dead", deathSaves: { failures: 3 } });
     await vitals("temporaryHitPoints", 4);
-    const blocked = await post(route + "/rules-preview", { operation: "typed-damage", prepare: true, amount: 1, damageType: "slashing" });
-    expect(blocked.json().status).toBe("blocked");
-    expect(blocked.json().preparation).toBeUndefined();
+    const slashing = { amount: 1, damageType: "slashing" };
+    const components = [slashing, { amount: 2, damageType: "cold" }];
+    for (const damage of [slashing, { components }, { damageType: "slashing", formula: "1d6" }]) {
+      const blocked = await post(route + "/rules-preview", { operation: "typed-damage", prepare: true, ...damage });
+      expect(blocked.json(), blocked.body).toMatchObject({
+        status: "blocked", blockers: [{ message: expect.stringContaining("already dead or defeated") }],
+      });
+      expect(blocked.json().preparation).toBeUndefined();
+    }
     expect((await vitals("healing", 1)).statusCode).toBe(400);
     expect(actor().data).toMatchObject({ lifeState: "dead", defeated: true, deathSaves: { failures: 3 } });
   } finally {

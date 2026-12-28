@@ -1,5 +1,5 @@
 import { createTimestamped, type Actor, type Combat, type Item } from "@open-tabletop/core";
-import { dnd5eSrdCompendiumEntry } from "@open-tabletop/system-sdk";
+import { dnd5eSrdCompendiumEntry, grantDnd5eSrdContinuations } from "@open-tabletop/system-sdk";
 import { describe, expect, it } from "vitest";
 import { buildApp } from "./fixtures/legacy-build-app.js";
 import { MemoryStateStore } from "./store.js";
@@ -509,6 +509,42 @@ describe("reviewed class actions", () => {
       expect(unspent.json().message).toContain("spend one use");
       expect(actor.data.resources.secondWind.current).toBe(2);
       expect(actor.data).not.toHaveProperty("rulesEngine");
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("can prepare, commit and replay Sneak Attack when the weapon already defeated the target", async () => {
+    const store = new MemoryStateStore();
+    const { actor, combat } = fixtures(store);
+    const target: Actor = {
+      ...actor, id: "fallen-goblin", type: "monster", name: "Goblin",
+      data: { hp: { current: 0, max: 10 }, defeated: true, lifeState: "defeated", conditions: [{ id: "dead" }] },
+    };
+    store.state.actors.push(target);
+    const before = structuredClone(target);
+    const rollId = "feature-sneak-attack-damage";
+    const hit = grantDnd5eSrdContinuations({ ...actor.data, class: "Rogue", level: 3 }, actor.id, {
+      sourceRollId: "item-dagger-attack", sourceDamageType: "piercing", targetActorIds: [target.id],
+      allowances: [{ rollId, oncePerTurn: true, singleTargetIds: [target.id] }],
+    }, combat, actor.updatedAt);
+    Object.assign(actor.data, hit.data);
+    const app = await buildApp({ store });
+    const route = `/api/v1/campaigns/camp_demo/systems/dnd-5e-srd/actors/${actor.id}/roll`;
+    try {
+      const prepared = await prepare(app, route, "sneak", {
+        rollId, applyEffect: true, targetActorId: target.id, expectedUpdatedAt: actor.updatedAt,
+      });
+      expect(prepared.statusCode, prepared.body).toBe(200);
+      const committed = await commit(app, route, "sneak", prepared.json());
+      expect(committed.statusCode, committed.body).toBe(200);
+      expect(committed.json().resolution).toMatchObject({
+        action: { kind: "free", metadata: { damageType: "piercing" } }, effects: [],
+      });
+      const replay = await commit(app, route, "sneak", prepared.json());
+      expect(replay.headers["idempotency-replayed"]).toBe("true");
+      expect(replay.json().roll.id).toBe(committed.json().roll.id);
+      expect(store.state.actors.find(row => row.id === target.id)).toEqual(before);
     } finally {
       await app.close();
     }

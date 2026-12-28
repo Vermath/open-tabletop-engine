@@ -338,6 +338,29 @@ describe("hit-bound class features", () => {
   const restrained: Actor = { ...foe, id: "restrained", data: { ...foe.data, conditions: [{ id: "restrained" }] } };
   const exposed = { ...hit, actor: restrained, naturalD20: 20 };
 
+  it("records Sneak Attack after lethal weapon damage without taking the target through death twice", () => {
+    const items = [dagger];
+    const goblin: Actor = { ...foe, type: "monster", data: { hp: { current: 4, max: 10 }, armorClass: 15 } };
+    const target = { ...hit, actor: goblin };
+    const first = strike(rogue, { roll: stab, items, targets: [target], options: { sneakAttackEligible: true } });
+    const armed = after(rogue, first);
+    const rolled = { actor: goblin, rollTotal: 6 };
+    const blade = knife.find(({ id }) => id === "item-dagger-damage")!;
+    const ordinary = strike(armed, { roll: blade, items, targets: [rolled], options: { applyEffect: true } });
+    const defeated = after(goblin, ordinary);
+    expect(defeated.data).toMatchObject({ hp: { current: 0 }, lifeState: "defeated", defeated: true });
+    const attacker = after(armed, ordinary);
+    const followUp = { roll: sneak, items, targets: [{ ...rolled, actor: defeated }], options: { applyEffect: true } };
+    const extra = strike(attacker, followUp);
+    expect(extra.blocked).toBeUndefined();
+    expect(extra.action).toMatchObject({ kind: "free", metadata: { activation: "on-hit", damageType: "piercing" } });
+    expect(extra.rolls[0]?.formula).toBe("2d6");
+    expect(extra.effects).toEqual([]);
+    expect(extra.actorUpdates.some(update => update.actorId === defeated.id)).toBe(false);
+    expect(extra.warnings).toContainEqual(expect.stringMatching(/already dead or defeated/));
+    expect(strike(after(attacker, extra), followUp).blocked).toBeDefined();
+  });
+
   it("restricts Sneak Attack to a qualifying target while keeping both ordinary hits", () => {
     expect(stab.metadata?.sneakAttackWeapon).toBe(true);
     const items = [dagger];
