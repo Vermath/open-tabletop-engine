@@ -2188,13 +2188,6 @@ export function dnd5eSrdSpellEntries(): Array<Omit<GenericFantasyCompendiumEntry
       data: { level: 2, school: "transmutation", action: "action", range: "touch", classes: ["bard", "cleric", "druid", "ranger", "sorcerer", "wizard"], concentration: true, duration: "up to 1 hour", advantageAbilityChecks: ["strength", "dexterity", "intelligence", "wisdom", "charisma"], upcastTargets: { base: 1, perSlotAbove: 1 }, source: DND_5E_SRD_VERSION }
     },
     {
-      id: "enlarge-reduce",
-      type: "spell",
-      name: "Enlarge/Reduce",
-      summary: "Level 2 transmutation spell that changes a creature or object's size and alters Strength tests and weapon damage.",
-      data: { level: 2, school: "transmutation", action: "action", range: "30 ft", classes: ["bard", "druid", "sorcerer", "wizard"], concentration: true, duration: "up to 1 minute", save: { ability: "constitution" }, sizeChange: "increase or decrease one size category", advantageAbilityChecks: ["strength"], advantageSavingThrows: ["strength"], disadvantageAbilityChecks: ["strength"], disadvantageSavingThrows: ["strength"], damageBonusFormula: "1d4", damagePenaltyFormula: "1d4", effects: ["Enlarge gives advantage on Strength checks and saves", "Reduce gives disadvantage on Strength checks and saves", "weapon and unarmed strike damage changes by 1d4, minimum 1"], source: DND_5E_SRD_VERSION }
-    },
-    {
       id: "enlargereduce",
       type: "spell",
       name: "Enlarge/Reduce",

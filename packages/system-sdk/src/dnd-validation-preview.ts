@@ -1,4 +1,4 @@
-import { dnd5eIndependentSpellOrigin } from "@open-tabletop/api-contracts/dnd-spells";
+import { canonicalDndSpellId, dnd5eIndependentSpellOrigin } from "@open-tabletop/api-contracts/dnd-spells";
 import { dnd5eFightingStyleChoices, dnd5eLearnedFightingStyles } from "@open-tabletop/api-contracts/dnd-gear";
 import { dnd5eSrdAdvancementSkillPool } from "./dnd-advancement-skills.js";
 import { reviewAdvancementSkills, type AdvancementTrainingSelection, type AdvancementWizardBook } from "@open-tabletop/api-contracts/character-progression";
@@ -935,7 +935,7 @@ function finalize(envelope: Dnd5eSrdRulesPreviewEnvelope): Dnd5eSrdRulesPreviewE
 }
 
 function normalizedSpellId(value: string): string {
-  return value.trim().toLowerCase();
+  return canonicalDndSpellId(value.trim().toLowerCase());
 }
 
 /** Match the proposed class's ability at the level being gained. A class

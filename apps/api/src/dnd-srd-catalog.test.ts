@@ -22,10 +22,28 @@ describe("D&D SRD catalogs", () => {
       expect(await search("generic-fantasy", name)).toMatchObject([{ provenance: { sourceKind: "bundled", sourceName: "Generic Fantasy" } }]);
       expect(await search("dnd-5e-srd", name)).toEqual([]);
     }
+    expect(await search("dnd-5e-srd", "Enlarge/Reduce")).toMatchObject([{ id: "enlargereduce", data: { aliases: ["enlarge-reduce"] } }]);
     expect(await search("dnd-5e-srd", "Dancing Lights")).toMatchObject([{
       data: { school: "illusion" }, summary: expect.stringMatching(/Illusion/), provenance: { sourceKind: "srd" },
     }]);
     expect(await search("dnd-5e-srd", "Ray of Enfeeblement")).toMatchObject([{ data: { classes: ["warlock", "wizard"] } }]);
+  });
+
+  it("allows a legacy spell ID to resolve once and refuses new Generic Fantasy attachments", async () => {
+    const base = "/api/v1/campaigns/camp_demo/systems/dnd-5e-srd";
+    const created = await app.inject({ method: "POST", url: base + "/monsters", headers: authHeaders, payload: { threatId: "commoner" } });
+    expect(created.statusCode, created.body).toBe(200);
+    const attach = (entryId: string, expectedUpdatedAt: string = created.json().actor.updatedAt) => app.inject({
+      method: "POST", url: base + "/actors/" + created.json().actor.id + "/compendium",
+      headers: { ...authHeaders, "idempotency-key": "catalog-" + entryId }, payload: { entryId, expectedUpdatedAt },
+    });
+    for (const id of ["field-prayer", "guardian-rally"]) expect((await attach(id)).statusCode).toBe(404);
+    const resolved = await attach("enlarge-reduce");
+    expect(resolved.statusCode, resolved.body).toBe(200);
+    expect(resolved.json().item.data.compendiumId).toBe("enlargereduce");
+    const duplicate = await attach("enlargereduce", resolved.json().actor.updatedAt);
+    expect(duplicate.statusCode, duplicate.body).toBe(409);
+    expect(duplicate.json().conflict.kind).toBe("exact_duplicate");
   });
 
   it("exposes compendium entries with SRD rule metadata", async () => {

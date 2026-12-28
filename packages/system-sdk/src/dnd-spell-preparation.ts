@@ -1,3 +1,4 @@
+import { canonicalDndSpellId } from "@open-tabletop/api-contracts/dnd-spells";
 import type {
   Actor,
   Dnd5eSrdSpellPreparationBlocker,
@@ -111,9 +112,8 @@ function positiveInteger(value: unknown): number | undefined {
 }
 
 function compendiumEntryId(item: Item): string | undefined {
-  return normalizedString(item.data.compendiumId)
-    ?? normalizedString(item.data.compendiumEntryId)
-    ?? normalizedString(item.data.customContentId);
+  const id = normalizedString(item.data.compendiumId) ?? normalizedString(item.data.compendiumEntryId);
+  return id ? canonicalDndSpellId(id) : normalizedString(item.data.customContentId);
 }
 
 function classSources(item: Item): Record<string, unknown>[] {
@@ -188,7 +188,7 @@ function spellbookIds(actor: Actor): Set<string> {
     : Array.isArray(actor.data.spellbookSpells)
       ? actor.data.spellbookSpells
       : [];
-  return new Set(values.filter((value): value is string => typeof value === "string" && value.length > 0));
+  return new Set(values.filter((value): value is string => typeof value === "string" && value.length > 0).map(id => canonicalDndSpellId(id)));
 }
 
 function storedCapacity(
@@ -335,7 +335,11 @@ export function dnd5eSrdPreparedSpellIdsForClass(actor: Actor, className: string
     if (dnd5eSrdActorClassLevels(actor).length !== 1 && declared !== target) return [];
     list = spellcasting.preparedSpells;
   }
-  return Array.isArray(list) ? list.flatMap((entry) => normalizedString(entry)?.toLowerCase() ?? []) : [];
+  if (!Array.isArray(list)) return [];
+  return [...new Set(list.flatMap(entry => {
+    const id = normalizedString(entry)?.toLowerCase();
+    return id ? [canonicalDndSpellId(id)] : [];
+  }))];
 }
 
 /** A validated spell preparation is a complete replacement, including
@@ -520,7 +524,24 @@ export function previewDnd5eSrdSpellPreparation(
     .filter((entry) => entry.assignedClass)
     .map((entry) => entry.item.id)
     .sort();
-  const eligibleSelectedIds = uniqueSelectedIds.filter((itemId) => eligibility.get(itemId)?.assignedClass);
+  // A spell can have multiple item IDs after an import. An independent
+  // grant or a different class still retains its own casting source.
+  const seenByClass = new Map<string, Set<string>>();
+  const eligibleSelectedIds = uniqueSelectedIds.filter(itemId => {
+    const entry = eligibility.get(itemId);
+    if (!entry?.assignedClass) return false;
+    const spell = compendiumEntryId(entry.item)!;
+    const { className } = entry.assignedClass;
+    const seen = seenByClass.get(className) ?? new Set<string>();
+    if (seen.has(spell)) {
+      addBlocker(blockers, { code: "duplicate_selection", itemId,
+        message: `${entry.item.name} is already selected for ${className}. Choose just one copy.` });
+      return false;
+    }
+    seen.add(spell);
+    seenByClass.set(className, seen);
+    return true;
+  });
   const selectedSet = new Set(eligibleSelectedIds);
   const ritualCastableSpellIds = ownedSpells.filter((item) => {
     if (item.data.ritual !== true) return false;

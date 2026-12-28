@@ -93,7 +93,7 @@ import { normalizeDnd5eSrdCharacterImportFields } from "./dnd-character-import.j
 import { dnd5eSrdManagedEndTurnRepeatSaveSchedule } from "./dnd-advanced-mechanics.js";
 import { dnd5eSrdActorIsDead, dnd5eSrdExhaustionDeathData, normalizeConditionRecords, type NormalizedConditionRecord } from "./dnd-condition-lifecycle.js";
 import { consumableProblem } from "./dnd-consumable-use.js";
-import { dnd5eCantripScalingFormula, dnd5eSpellUsesAttack } from "@open-tabletop/api-contracts/dnd-spells";
+import { canonicalDndSpellId, dnd5eCantripScalingFormula, dnd5eSpellUsesAttack } from "@open-tabletop/api-contracts/dnd-spells";
 import { dnd5ePotionEffect, dnd5eTimedPotionId, dndPreferredStartingWeapon } from "@open-tabletop/api-contracts/dnd-gear";
 import { endDnd5eSrdPotionEffects } from "./dnd-effect-lifecycle.js";
 import * as dndRollIds from "./dnd-roll-identifiers.js";
@@ -4544,7 +4544,7 @@ function srdIndex() {
 
 /** Only offer current D&D entries when attaching new content to an actor. */
 export function dnd5eSrdCatalogEntry(entryId: string): GenericFantasyCompendiumEntry | undefined {
-  const entry = srdIndex().byId.get(entryId);
+  const entry = srdIndex().byId.get(canonicalDndSpellId(entryId));
   return entry && structuredClone(entry);
 }
 
