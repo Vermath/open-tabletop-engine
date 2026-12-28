@@ -743,6 +743,13 @@ function validateNestedArchiveRecord(collection: string, record: Record<string, 
         const error = validateNestedRecords(rows, [name("entity"), enumeration("action", "create", "update", "delete"), object("data")], field);
         if (error) return error;
       }
+      if (Array.isArray(rows)) for (const row of rows) {
+        if (!isRecord(row) || row.unsetFields === undefined) continue;
+        if (field !== "inverseChangesJson" || row.action !== "update" || !Array.isArray(row.unsetFields) ||
+            !row.unsetFields.every((key) => typeof key === "string") || new Set(row.unsetFields).size !== row.unsetFields.length) {
+          return "Invalid field removal in proposal history";
+        }
+      }
       // Proposal history is visible to a wider audience than a session plan.
       if (Array.isArray(rows)) for (const row of rows) {
         if (!isRecord(row) || row.entity !== "campaignSession") continue;

@@ -186,6 +186,7 @@ export const campaignContentSchemas = {
       action: { type: "string", enum: ["create", "update", "delete"] },
       id: idSchema,
       data: { type: "object", additionalProperties: true },
+      unsetFields: { type: "array", items: { type: "string" }, uniqueItems: true },
     },
   },
   ProposalRevertGuard: {

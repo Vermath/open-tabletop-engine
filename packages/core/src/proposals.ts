@@ -11,6 +11,8 @@ import type {
   ProposalRevertGuard,
 } from "./types.js";
 
+type ProposalInverse = NonNullable<Proposal["inverseChangesJson"]>[number];
+
 type ProposalCollectionKey =
   | "campaigns"
   | "worlds"
@@ -144,9 +146,9 @@ export function applyProposal(
   const appliedAt = nowIso();
   const next: EngineState = { ...state };
   const copiedCollections = new Set<CopyOnWriteCollectionKey>();
-  let inverseChanges: ProposalChange[] = [];
+  let inverseChanges: ProposalInverse[] = [];
   for (const change of proposal.changesJson) {
-    const inverse = applyProposalChange(
+    const inverse: ProposalInverse[] = applyProposalChange(
       next,
       change,
       proposal.campaignId,
@@ -158,6 +160,11 @@ export function applyProposal(
     // enter proposal history, even when removing a linked scene or encounter.
     for (const undo of inverse) {
       if (undo.entity === "campaignSession") delete undo.data.runSteps;
+      if (change.action === "update" && undo.action === "update" &&
+          change.entity === undo.entity && change.id === undo.id) {
+        const absent = Object.keys(change.data).filter((key) => undo.data[key] === undefined);
+        if (absent.length) undo.unsetFields = absent;
+      }
     }
     inverseChanges = [...inverse, ...inverseChanges];
   }
@@ -240,6 +247,20 @@ export function revertProposal(
   const revertedAt = nowIso();
   const next: EngineState = { ...state };
   const copiedCollections = new Set<CopyOnWriteCollectionKey>();
+  const edits = new Map<string, Set<string>>();
+  const counts = new Map<string, number>();
+  for (const edit of proposal.changesJson) {
+    if (edit.action !== "update") continue;
+    const key = `${edit.entity}:${edit.id}`;
+    const fields = edits.get(key) ?? new Set<string>();
+    for (const field of Object.keys(edit.data)) fields.add(field);
+    edits.set(key, fields);
+  }
+  for (const undo of proposal.inverseChangesJson) {
+    if (undo.action !== "update") continue;
+    const key = `${undo.entity}:${undo.id}`;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
   for (const change of proposal.inverseChangesJson) {
     applyProposalChange(
       next,
@@ -249,6 +270,26 @@ export function revertProposal(
       copiedCollections,
       false,
     );
+    if (change.action !== "update") continue;
+    const key = `${change.entity}:${change.id}`;
+    const touched = edits.get(key);
+    // For existing histories the missing keys can be recovered only when
+    // there is one unambiguous update. Side effects can be partial patches.
+    const fields = change.unsetFields ?? (counts.get(key) === 1 && touched
+      ? [...touched].filter((field) => change.data[field] === undefined)
+      : []);
+    if (!fields.length) continue;
+    const collection = collectionKeyForEntity(change.entity);
+    const record = readCollection(next, collection).find((row) => row.id === change.id) as Record<string, unknown>;
+    for (const field of fields) {
+      if (!touched?.has(field) || change.data[field] !== undefined ||
+          ["id", "campaignId", "createdAt", "updatedAt", "runSteps", "__proto__", "prototype", "constructor"].includes(field) ||
+          (change.entity === "campaign" && !campaignProposalMutableFields.has(field))) {
+        throw new Error("Invalid field removal in proposal history");
+      }
+      delete record[field];
+    }
+    assertEntityInProposalCampaign(next, collection, record, proposal.campaignId);
   }
   followRestoredRecords(next, proposal, copiedCollections);
   validateProposalBoards(state, next);

@@ -3355,7 +3355,10 @@ export interface Proposal extends Timestamps {
   revertedByUserId?: ID;
   revertedAt?: string;
   /** Reverse-ordered, domain-aware changes captured at apply time. */
-  inverseChangesJson?: ProposalChange[];
+  inverseChangesJson?: Array<ProposalChange & {
+    /** Fields absent before the update. JSON cannot represent an undefined value. */
+    unsetFields?: string[];
+  }>;
   /**
    * Post-apply entity snapshots used to reject a revert after any affected
    * record has changed. A null expected value means the entity must remain

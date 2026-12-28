@@ -1178,6 +1178,28 @@ describe("proposal domain semantics", () => {
     );
   });
 
+  it.each([false, true])("removes newly added fields after JSON storage, including legacy history (%s)", (legacy) => {
+    const state = seedState();
+    const actor = state.actors[0]!;
+    const scene = state.scenes[0]!;
+    delete actor.imageAssetId;
+    delete scene.backgroundAssetId;
+    const proposal = approvedProposal(actor.campaignId, [
+      { entity: "actor", action: "update", id: actor.id, data: { imageAssetId: "asset_portrait" } },
+      { entity: "scene", action: "update", id: scene.id, data: { backgroundAssetId: "asset_map" } },
+      ...(!legacy ? [{ entity: "actor" as const, action: "update" as const, id: actor.id, data: { imageAssetId: "asset_revised" } }] : []),
+    ]);
+    state.proposals.push(proposal);
+    const applied: EngineState = JSON.parse(JSON.stringify(applyProposal(state, proposal, "usr_demo_gm")));
+    const stored = applied.proposals.find((p) => p.id === proposal.id)!;
+    if (legacy) for (const inverse of stored.inverseChangesJson!) delete inverse.unsetFields;
+    const reverted = revertProposal(applied, stored, "usr_demo_gm");
+    expect(reverted.actors[0]).not.toHaveProperty("imageAssetId");
+    expect(reverted.scenes[0]).not.toHaveProperty("backgroundAssetId");
+    expect(applied.actors[0]!.imageAssetId).toBeDefined();
+    expect(applied.scenes[0]!.backgroundAssetId).toBe("asset_map");
+  });
+
   it("rejects reverts after an affected record has changed", () => {
     const state = seedState();
     const actor = state.actors[0]!;
