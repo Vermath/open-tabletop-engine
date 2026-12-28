@@ -36,6 +36,7 @@ export const DND_5E_SRD_DEVOTION_SACRED_WEAPON_ROLL_ID = "feature-devotion-sacre
 export const DND_5E_SRD_DEVOTION_AURA_ROLL_ID = "feature-devotion-aura";
 export const DND_5E_SRD_DEVOTION_SMITE_PROTECTION_ROLL_ID = "feature-devotion-smite-of-protection";
 export const DND_5E_SRD_DEVOTION_HOLY_NIMBUS_ROLL_ID = "feature-devotion-holy-nimbus-damage";
+export const DND_5E_SRD_HUNTERS_MARK_CAST_ROLL_ID = "feature-hunters-mark-cast";
 export const DND_5E_SRD_HUNTERS_MARK_DAMAGE_ROLL_ID = "feature-hunters-mark-damage";
 export const DND_5E_SRD_HUNTER_LORE_ROLL_ID = "feature-hunter-lore";
 export const DND_5E_SRD_HUNTER_PREY_ROLL_ID = "feature-hunter-prey";

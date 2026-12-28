@@ -757,7 +757,7 @@ describe("D&D SRD class progression", () => {
       expect.arrayContaining([
         expect.objectContaining({ id: "save-dexterity", formula: "1d20+5" }),
         expect.objectContaining({ id: "skill-perception", formula: "1d20+4" }),
-        expect.objectContaining({ id: "feature-hunters-mark-damage", formula: "1d6", metadata: expect.objectContaining({ resource: "favoredEnemy", freeUses: 2, damageType: "Force" }) }),
+        expect.objectContaining({ id: "feature-hunters-mark-damage", formula: "1d6", metadata: expect.objectContaining({ activation: "on-hit", damageType: "Force" }) }),
         expect.objectContaining({ label: "Longbow Damage", formula: "1d8+3" })
       ])
     );
@@ -781,7 +781,7 @@ describe("D&D SRD class progression", () => {
       expect.arrayContaining([
         expect.objectContaining({ id: "feature-hunter-lore", formula: "0", metadata: expect.objectContaining({ reveals: ["Immunities", "Resistances", "Vulnerabilities"] }) }),
         expect.objectContaining({ id: "feature-hunter-prey", formula: "1d8", metadata: expect.objectContaining({ swapsOnRest: ["short", "long"] }) }),
-        expect.objectContaining({ id: "feature-hunters-mark-damage", formula: "1d6", metadata: expect.objectContaining({ freeUses: 3, freeCastResource: "favoredEnemy" }) }),
+        expect.objectContaining({ id: "feature-hunters-mark-damage", formula: "1d6", metadata: expect.objectContaining({ activation: "on-hit", damageType: "Force" }) }),
         expect.objectContaining({ label: "Longbow Damage", metadata: expect.objectContaining({ activation: "on-hit", attacksPerAction: 2, feature: "Extra Attack" }) })
       ])
     );
@@ -805,14 +805,28 @@ describe("D&D SRD class progression", () => {
     const rangerTarget = await srd.createTarget("SRD Ranger Mark Target", 10, "usr_demo_player");
     expect(rangerTarget.statusCode).toBe(200);
 
-    const huntersMarkFree = await srd.roll(levelFiveRanger.json().actor.id, { rollId: "feature-hunters-mark-damage", useFreeResource: true, consumeResources: true, applyEffect: true, targetActorId: rangerTarget.json().id });
-    expect(huntersMarkFree.statusCode).toBe(200);
-    expect(huntersMarkFree.json().roll.formula).toBe("1d6");
-    expect(huntersMarkFree.json().quickRoll).toEqual(expect.objectContaining({ id: "feature-hunters-mark-damage", metadata: expect.objectContaining({ resource: "favoredEnemy", damageType: "Force" }) }));
+    const rangerId = levelFiveRanger.json().actor.id;
+    const mark = store.state.items.find((item) => item.actorId === rangerId && item.data.compendiumId === "hunters-mark")!;
+    const cast = `spell-${mark.id}-effect`;
+    const huntersMarkFree = await srd.roll(rangerId, { rollId: cast, useFreeResource: true, consumeResources: true, targetActorId: rangerTarget.json().id });
+    expect(huntersMarkFree.statusCode, huntersMarkFree.body).toBe(200);
+    expect(huntersMarkFree.json().roll.formula).toBe("0");
     expect(huntersMarkFree.json().usage.consumed).toEqual([{ type: "resource", key: "favoredEnemy", label: "Favored Enemy", amount: 1, remaining: 1 }]);
-    expect(huntersMarkFree.json().effect).toEqual(expect.objectContaining({ type: "damage", targetActorId: rangerTarget.json().id, pool: "hp", before: 10, max: 12 }));
-
-    const huntersMarkSlot = await srd.roll(levelFiveRanger.json().actor.id, { rollId: "feature-hunters-mark-damage", spellSlotLevel: 2, consumeResources: true });
+    expect(huntersMarkFree.json().effect).toBeUndefined();
+    const current = () => store.state.actors.find((actor) => actor.id === rangerId)!.data;
+    const concentration = () => (current().rulesEngine as Record<string, unknown>).concentration;
+    const started = structuredClone(concentration());
+    expect(started).toMatchObject({ rollId: cast, targetActorIds: [rangerTarget.json().id] });
+    for (const applyEffect of [true, false]) {
+      const hit = await srd.roll(rangerId, { rollId: "feature-hunters-mark-damage", useFreeResource: true, consumeResources: true, applyEffect, targetActorId: rangerTarget.json().id });
+      expect(hit.statusCode, hit.body).toBe(200);
+      expect(hit.json().roll.formula).toBe("1d6");
+      expect(hit.json().usage.consumed).toEqual([]);
+      if (applyEffect) expect(hit.json().effect).toMatchObject({ type: "damage", targetActorId: rangerTarget.json().id, pool: "hp", before: 10, max: 12 });
+      expect(current().resources).toMatchObject({ favoredEnemy: { current: 1 } });
+      expect(concentration()).toEqual(started);
+    }
+    const huntersMarkSlot = await srd.roll(rangerId, { rollId: cast, spellSlotLevel: 2, consumeResources: true });
     expect(huntersMarkSlot.statusCode).toBe(200);
     expect(huntersMarkSlot.json().usage).toEqual(expect.objectContaining({ slotLevel: 2 }));
     expect(huntersMarkSlot.json().usage.consumed).toEqual([{ type: "spellSlot", key: "level2", label: "Level 2 Spell Slot", amount: 1, remaining: 1 }]);
@@ -823,7 +837,7 @@ describe("D&D SRD class progression", () => {
       resources: { favoredEnemy: { current: 0, max: 3, recovery: "long" } },
       spellSlots: { level1: { current: 0, max: 4, recovery: "long" }, level2: { current: 0, max: 2, recovery: "long" } }
     };
-    const depletedFavoredEnemy = await srd.roll(levelFiveRanger.json().actor.id, { rollId: "feature-hunters-mark-damage", useFreeResource: true, consumeResources: true });
+    const depletedFavoredEnemy = await srd.roll(levelFiveRanger.json().actor.id, { rollId: cast, useFreeResource: true, consumeResources: true });
     expect(depletedFavoredEnemy.statusCode).toBe(409);
     expect(depletedFavoredEnemy.json().message).toContain("Insufficient favored enemy");
 

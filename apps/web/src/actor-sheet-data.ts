@@ -196,6 +196,8 @@ const dnd5eSrdKnownActionKinds: Readonly<Record<string, ActorActionKind>> = {
   "feature-second-wind-healing": "bonusAction",
   "feature-action-surge": "free",
   "feature-sneak-attack-damage": "free",
+  "feature-hunters-mark-cast": "bonusAction",
+  "feature-hunters-mark-damage": "free",
   "feature-divine-smite-damage": "bonusAction",
   "feature-tactical-mind-bonus": "free",
   "feature-rage": "bonusAction",
@@ -281,7 +283,8 @@ export function actorActionOptions(actor: Actor, items: Item[], quickRolls?: Act
 
 export function dnd5eSrdActionOptions(actor: Actor, items: Item[], quickRolls?: ActorSheetQuickRoll[]): ActorActionOption[] {
   if (actor.data.familiarCannotAttack === true) return [];
-  const local = [...dnd5eSrdClassFeatureActionOptions(actor), ...dnd5eSrdSpeciesTraitActionOptions(actor), ...dnd5eSrdMonsterActionOptions(actor, quickRolls), ...dnd5eSrdItemActionOptions(actor, items)];
+  const hasMarkSpell = items.some((item) => item.actorId === actor.id && isHuntersMarkSpell(item) && dnd5eSrdItemActionIsAvailable(actor, item));
+  const local = [...dnd5eSrdClassFeatureActionOptions(actor, hasMarkSpell), ...dnd5eSrdSpeciesTraitActionOptions(actor), ...dnd5eSrdMonsterActionOptions(actor, quickRolls), ...dnd5eSrdItemActionOptions(actor, items)];
   const options = new Map(local.map((option) => [option.rollId, option]));
   for (const roll of homebrewFeatureActions(actor)) {
     const kind = roll.timing === "bonus" ? "bonusAction" : roll.timing;
@@ -385,7 +388,11 @@ export function dnd5eSrdMonsterActionEffectSummary(action: Record<string, unknow
 }
 
 
-export function dnd5eSrdClassFeatureActionOptions(actor: Actor): ActorActionOption[] {
+function isHuntersMarkSpell(item: Item) {
+  return item.type === "spell" && item.data.compendiumId === "hunters-mark" && !item.data.customContentKind;
+}
+
+export function dnd5eSrdClassFeatureActionOptions(actor: Actor, hasMarkSpell = false): ActorActionOption[] {
   const options: ActorActionOption[] = [];
   if (dnd5eSrdHasSecondWind(actor)) {
     const tacticalShift = dnd5eSrdHasTacticalShift(actor) ? `; Tactical Shift ${dnd5eSrdTacticalShiftMovement(actor)} ft without opportunity attacks` : "";
@@ -480,8 +487,9 @@ export function dnd5eSrdClassFeatureActionOptions(actor: Actor): ActorActionOpti
   if (dnd5eSrdHasDevotionHolyNimbus(actor)) {
     options.push({ rollId: "feature-devotion-holy-nimbus-damage", label: "Holy Nimbus", description: `Holy Nimbus Radiant Damage: ${dnd5eSrdDevotionHolyNimbusFormula(actor)} in your aura` });
   }
-  if (dnd5eSrdHasHuntersMark(actor)) {
-    options.push({ rollId: "feature-hunters-mark-damage", label: "Hunter's Mark", description: `Hunter's Mark Damage: ${dnd5eSrdHuntersMarkFormula(actor)} force; spends a spell slot or Favored Enemy` });
+  if (hasMarkSpell || dnd5eSrdHasHuntersMark(actor)) {
+    if (!hasMarkSpell) options.push({ rollId: "feature-hunters-mark-cast", label: "Cast Hunter's Mark", description: "Mark a target using Favored Enemy or a spell slot. Requires concentration." });
+    options.push({ rollId: "feature-hunters-mark-damage", label: "Hunter's Mark Damage", description: `After hitting the marked target, deal ${dnd5eSrdHuntersMarkFormula(actor)} force damage. No additional cost.` });
   }
   if (dnd5eSrdHasHunterLore(actor)) {
     options.push({ rollId: "feature-hunter-lore", label: "Hunter Lore", description: "Hunter's Lore: reveal immunities, resistances, and vulnerabilities on a Hunter's Mark target" });
@@ -1785,6 +1793,9 @@ export function genericFantasyActionOptions(actor: Actor, items: Item[]): ActorA
     }
     if (damage && ability) options.push({ rollId: `${prefix}-${item.id}-damage`, label: `${item.name} Damage`, description: `${item.name} Damage: ${appendActionFormulaBonus(damage, genericFantasyAttributeModifier(actor, ability))}`, ...(mixedDamageResolutionNote ? { resolutionNote: mixedDamageResolutionNote } : {}) });
     const scaling = spellcastingAbility && data.level === 0 ? dnd5eCantripScalingFormula(data, dnd5eSrdCharacterLevel(actor)) : undefined;
+    if (actor.systemId === "dnd-5e-srd" && isHuntersMarkSpell(item)) {
+      return [{ rollId: `spell-${item.id}-effect`, label: "Cast Hunter's Mark", description: "Mark a target and start concentration. Roll damage separately on each hit." }];
+    }
     const damageFormula = scaling ?? stringValue(data.damageFormula);
     if (damageFormula) options.push({ rollId: `${prefix}-${item.id}-damage`, label: `${item.name} Damage`, description: `${item.name} Damage: ${resolveGenericFantasyActionFormula(damageFormula, actor, spellcastingAbility)}`, ...(mixedDamageResolutionNote ? { resolutionNote: mixedDamageResolutionNote } : {}) });
     const secondaryDamageFormula = stringValue(data.secondaryDamageFormula);

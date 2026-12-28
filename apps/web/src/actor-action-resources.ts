@@ -53,7 +53,7 @@ export interface ActorResourcePlan {
 
 const featureCosts = new Map([
   ["feature-divine-smite-damage", { key: "paladinsSmite", label: "Paladin’s Smite" }],
-  ["feature-hunters-mark-damage", { key: "favoredEnemy", label: "Favored Enemy" }],
+  ["feature-hunters-mark-cast", { key: "favoredEnemy", label: "Favored Enemy" }],
   ["feature-wild-companion", { key: "wildShape", label: "Wild Shape" }]
 ]);
 
@@ -115,7 +115,7 @@ export function actorActionResourcePlan(
   const data = recordValue(spell?.data);
   const base = feature ? 1 : numericValue(data.level, 0);
   if (!Number.isInteger(base) || base < 0 || base > 9) return empty;
-  const concentration = data.concentration === true;
+  const concentration = rollId === "feature-hunters-mark-cast" || data.concentration === true;
   // Points buy a campaign spell at its own level, so there is no slot to choose.
   if (typeof data.homebrewAbility === "string" || (data.customContentKind === "spell" && data.resourceCost)) {
     const { resource, amount } = recordValue(data.resourceCost);
