@@ -260,6 +260,7 @@ import { registerCombatTurnRoutes } from "./combat-turn.js";
 import { createMonsterPilot, type MonsterPilotService, registerMonsterPilotRoutes } from "./monster-pilot.js";
 import { registerContentImportRoutes } from "./content-import-routes.js";
 import { registerProposalRoutes } from "./proposal-routes.js";
+import { registerStudioOperations } from "./studio-operations.js";
 import { registerAiRoutes } from "./ai-routes.js";
 import { registerActorRulesRoutes } from "./actor-rules-routes.js";
 import { registerActorRollRoutes } from "./actor-roll-routes.js";
@@ -941,6 +942,7 @@ async function buildAppWithStore(options: BuildAppOptions, store: StateStore, re
       reason: decision.reason,
     });
   });
+  registerStudioOperations(app);
   registerRateLimit(app, store, { ...rateLimitConfigFromEnv(), ...options.rateLimit });
   registerStorageRecoveryMaintenanceGate(app, storageRecoveryMaintenance);
   registerPhasedMutationResponseGate(app, store, durableMutations);

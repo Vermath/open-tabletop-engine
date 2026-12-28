@@ -1,7 +1,25 @@
 import {
-  arrayOf, dateTimeSchema, idempotencyKeyParameter, jsonRequestBody, jsonResponse, type OpenApiOperation,
+  arrayOf, dateTimeSchema, idempotencyKeyParameter, jsonRequestBody, jsonResponse, type OpenApiOperation, type OpenApiParameter,
   requiredOperatorIdempotencyKeyParameter, schemaRef,
 } from "./openapi-helpers.js";
+
+const generationHeaders: OpenApiParameter[] = [
+  { name: "Prefer", in: "header", schema: { type: "string" },
+    description: "Use respond-async for a durable running receipt. With respond-async, wait=5, the host waits five seconds for a fast result. The maximum is ten seconds." },
+  { name: "X-OTTE-Replay-Only", in: "header", schema: { type: "string", enum: ["1"] },
+    description: "Check the original key and identical body without starting another generation." },
+  { name: "X-OTTE-Cancel-Generation", in: "header", schema: { type: "string", enum: ["1"] },
+    description: "Ask a running generation to stop using its original key and body. Send separately from a receipt check." },
+];
+const generationResponses = {
+  "202": {
+    ...jsonResponse("Generation is running. Repeat the identical POST with X-OTTE-Replay-Only set to 1.", {
+      type: "object", required: ["status"], properties: { status: { type: "string", enum: ["running"] } },
+    }),
+    headers: { "Retry-After": { description: "Seconds before the next status check.", schema: { type: "integer" } } },
+  },
+  "409": jsonResponse("Stale revision, mismatched key or unconfirmed generation. Check the table before starting new work.", schemaRef("ErrorResponse")),
+};
 
 export const aiPluginOperations: Record<string, Partial<OpenApiOperation>> = {
   "GET /api/v1/campaigns/{campaignId}/ai/policy": {
@@ -109,9 +127,10 @@ export const aiPluginOperations: Record<string, Partial<OpenApiOperation>> = {
     },
   },
   "POST /api/v1/campaigns/{campaignId}/ai/memory/extract": {
-    parameters: [{ ...idempotencyKeyParameter, required: true, description: "Stable extraction identity used to replay a completed provider-backed mutation without creating duplicate memory." }],
+    parameters: [{ ...idempotencyKeyParameter, required: true, description: "Stable extraction identity used to replay a completed provider-backed mutation without creating duplicate memory." }, ...generationHeaders],
     requestBody: jsonRequestBody(schemaRef("AiMemoryExtractRequest")),
     responses: {
+      ...generationResponses,
       "200": jsonResponse(
         "Extracted memory through the configured AI provider",
         schemaRef("AiMemoryExtractResponse"),
@@ -155,9 +174,10 @@ export const aiPluginOperations: Record<string, Partial<OpenApiOperation>> = {
     },
   },
   "POST /api/v1/campaigns/{campaignId}/ai/session-recap": {
-    parameters: [{ ...idempotencyKeyParameter, required: true, description: "Stable recap identity used to replay a completed provider-backed mutation without creating duplicate proposals or memory." }],
+    parameters: [{ ...idempotencyKeyParameter, required: true, description: "Stable recap identity used to replay a completed provider-backed mutation without creating duplicate proposals or memory." }, ...generationHeaders],
     requestBody: jsonRequestBody(schemaRef("AiSessionRecapRequest")),
     responses: {
+      ...generationResponses,
       "200": jsonResponse(
         "Created session recap proposal and memory",
         schemaRef("AiSessionRecapResponse"),
@@ -166,9 +186,10 @@ export const aiPluginOperations: Record<string, Partial<OpenApiOperation>> = {
     },
   },
   "POST /api/v1/campaigns/{campaignId}/ai/encounter-design": {
-    parameters: [{ ...idempotencyKeyParameter, required: true, description: "Stable encounter-design identity used to replay a completed provider-backed mutation without creating duplicate proposals." }],
+    parameters: [{ ...idempotencyKeyParameter, required: true, description: "Stable encounter-design identity used to replay a completed provider-backed mutation without creating duplicate proposals." }, ...generationHeaders],
     requestBody: jsonRequestBody(schemaRef("AiEncounterDesignRequest")),
     responses: {
+      ...generationResponses,
       "200": jsonResponse(
         "Created encounter design proposal",
         schemaRef("AiEncounterDesignResponse"),
@@ -177,9 +198,10 @@ export const aiPluginOperations: Record<string, Partial<OpenApiOperation>> = {
     },
   },
   "POST /api/v1/campaigns/{campaignId}/ai/generate-map-asset": {
-    parameters: [{ ...idempotencyKeyParameter, required: true, description: "Stable image-generation identity used to replay a completed request without generating or proposing the map twice." }],
+    parameters: [{ ...idempotencyKeyParameter, required: true, description: "Stable image-generation identity used to replay a completed request without generating or proposing the map twice." }, ...generationHeaders],
     requestBody: jsonRequestBody(schemaRef("AiGenerateMapAssetRequest")),
     responses: {
+      ...generationResponses,
       "200": jsonResponse("Generated a stored map asset proposal", schemaRef("AiGeneratedAssetProposalResponse")),
       "400": jsonResponse("Invalid map generation request", schemaRef("ErrorResponse")),
       "502": jsonResponse("Image generation provider failed", schemaRef("ErrorResponse")),
@@ -187,9 +209,10 @@ export const aiPluginOperations: Record<string, Partial<OpenApiOperation>> = {
     },
   },
   "POST /api/v1/campaigns/{campaignId}/ai/generate-audio-asset": {
-    parameters: [{ ...idempotencyKeyParameter, required: true, description: "Replays a completed sound request without generating the clip or proposal again." }],
+    parameters: [{ ...idempotencyKeyParameter, required: true, description: "Replays a completed sound request without generating the clip or proposal again." }, ...generationHeaders],
     requestBody: jsonRequestBody(schemaRef("AiGenerateAudioAssetRequest")),
     responses: {
+      ...generationResponses,
       "200": jsonResponse("Generated an audio asset proposal", schemaRef("AiGeneratedAssetProposalResponse")),
       "400": jsonResponse("Invalid sound request", schemaRef("ErrorResponse")),
       "413": jsonResponse("Audio file or storage allowance exceeded", schemaRef("ErrorResponse")),
@@ -198,9 +221,10 @@ export const aiPluginOperations: Record<string, Partial<OpenApiOperation>> = {
     },
   },
   "POST /api/v1/campaigns/{campaignId}/ai/generate-token-asset": {
-    parameters: [{ ...idempotencyKeyParameter, required: true, description: "Stable image-generation identity used to replay a completed request without generating or proposing token art twice." }],
+    parameters: [{ ...idempotencyKeyParameter, required: true, description: "Stable image-generation identity used to replay a completed request without generating or proposing token art twice." }, ...generationHeaders],
     requestBody: jsonRequestBody(schemaRef("AiGenerateTokenAssetRequest")),
     responses: {
+      ...generationResponses,
       "200": jsonResponse("Generated a stored token asset proposal", schemaRef("AiGeneratedAssetProposalResponse")),
       "400": jsonResponse("Invalid token generation request", schemaRef("ErrorResponse")),
       "502": jsonResponse("Image generation provider failed", schemaRef("ErrorResponse")),

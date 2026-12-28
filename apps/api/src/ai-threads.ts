@@ -1,3 +1,4 @@
+import { studioOperation } from "./studio-operations.js";
 import {
   type AiMessage, type AiProviderRequest, type AiReasoningEffort, buildPermissionFilteredContext,
   filterPermissionFilteredContextByScopes, type PermissionFilteredContext,
@@ -314,7 +315,8 @@ export function aiProviderAbortSignal(request: FastifyRequest, reply: FastifyRep
   request.raw.once("aborted", abort);
   reply.raw.once("close", abort);
   reply.raw.once("finish", detach);
-  return controller.signal;
+  const operation = studioOperation(request);
+  return operation ? AbortSignal.any([operation.controller.signal, controller.signal]) : controller.signal;
 }
 
 export function selectAiOperationalHistory(state: EngineState, campaign: Campaign, body: Record<string, unknown>): { ok: true; threadIds: string[]; mode: "expired" | "all"; before: string; limit: number } | { ok: false; message: string } {

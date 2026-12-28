@@ -68,7 +68,8 @@ export class ApiError extends Error {
     message: string,
     readonly status: number,
     readonly body: unknown,
-    readonly responseText: string
+    readonly responseText: string,
+    readonly replayed = false
   ) {
     super(message);
     this.name = "ApiError";
@@ -600,7 +601,7 @@ async function apiErrorFromResponse(response: Response): Promise<ApiError> {
     }
   }
   const message = responseErrorMessage(body, text, response);
-  return new ApiError(message, response.status, body, text);
+  return new ApiError(message, response.status, body, text, response.headers?.get?.("idempotency-replayed") === "true");
 }
 
 function responseErrorMessage(body: unknown, text: string, response: Response): string {
@@ -660,14 +661,55 @@ export async function apiChatExport(campaignId: string, format: "json" | "ndjson
   return response.blob();
 }
 
-export async function apiPost<T>(path: string, body: unknown, options: ApiRequestOptions & { onReplay?: () => void; replayOnly?: boolean } = {}): Promise<T> {
-  if (options.replayOnly && !options.idempotencyKey?.trim()) throw new Error("Checking a previous submission requires its original request key.");
-  const response = await apiFetch(`${baseUrl}${path}`, {
-    method: "POST",
-    headers: { ...mutationHeaders(options), ...(options.replayOnly ? { "x-otte-replay-only": "1" } : {}), ...(await sessionHeaders()) },
-    body: JSON.stringify(body),
-    signal: options.signal
-  });
+/** Only Studio opts into asynchronous generation. Once accepted, every poll is
+ * a receipt check using the same credentials, payload and key. */
+async function studioResponse(url: string, headers: Record<string, string>, body: string, signal?: AbortSignal, checking = false, onAccepted?: () => void) {
+  signal?.throwIfAborted();
+  const stop = () => {
+    void apiFetch(url, { method: "POST", headers: { ...headers, "x-otte-cancel-generation": "1" }, body,
+      signal: AbortSignal.timeout(10_000) }).catch(() => undefined);
+  };
+  signal?.addEventListener("abort", stop, { once: true });
+  try {
+    const started = Date.now();
+    for (;;) {
+      const response = await apiFetch(url, {
+        method: "POST", body, signal,
+        headers: checking ? { ...headers, "x-otte-replay-only": "1" } : { ...headers, prefer: "respond-async, wait=5" }
+      });
+      if (response.status !== 202) return response;
+      if (!checking) onAccepted?.();
+      checking = true;
+      await response.body?.cancel();
+      if (Date.now() - started > 15 * 60_000) throw new TypeError("Still waiting for the generation receipt.");
+      const seconds = Number(response.headers.get("retry-after")) || 2;
+      await new Promise<void>((resolve, reject) => {
+        signal?.throwIfAborted();
+        const abort = () => { clearTimeout(timer); reject(signal?.reason); };
+        const timer = setTimeout(() => {
+          signal?.removeEventListener("abort", abort);
+          resolve();
+        }, Math.min(10, Math.max(1, seconds)) * 1_000);
+        signal?.addEventListener("abort", abort, { once: true });
+      });
+    }
+  } finally {
+    signal?.removeEventListener("abort", stop);
+  }
+}
+
+export async function apiPost<T>(path: string, body: unknown, options: ApiRequestOptions & { onReplay?: () => void; replayOnly?: boolean; generation?: boolean; onAccepted?: () => void } = {}): Promise<T> {
+  if ((options.replayOnly || options.generation) && !options.idempotencyKey?.trim()) throw new Error("Checking a previous submission requires its original request key.");
+  const headers = { ...mutationHeaders(options), ...(await sessionHeaders()) };
+  const url = `${baseUrl}${path}`;
+  const payload = JSON.stringify(body);
+  const response = options.generation
+    ? await studioResponse(url, headers, payload, options.signal, options.replayOnly, options.onAccepted)
+    : await apiFetch(url, {
+      method: "POST",
+      headers: { ...headers, ...(options.replayOnly ? { "x-otte-replay-only": "1" } : {}) },
+      body: payload, signal: options.signal
+    });
   if (!response.ok) throw await apiErrorFromResponse(response);
   if (options.onReplay && response.headers?.get?.("idempotency-replayed") === "true") options.onReplay();
   return response.json() as Promise<T>;

@@ -65,6 +65,54 @@ test("a saved model survives a failed list refresh and retrying the read never e
   }
 });
 
+for (const automatic of [false, true]) {
+  test(`a lost sound response is recovered without a second generation (auto-approve ${automatic})`, async ({ page }) => {
+    await signedInStudio(page);
+    const name = "Lost sound " + randomUUID().slice(0, 8);
+    const campaign = await temporaryCampaign(page, name, "dnd-5e-srd");
+    try {
+      await page.goto(campaign.live);
+      await expectCurrentCampaign(page, name);
+      await page.getByRole("button", { name: "AI Studio", exact: true }).click();
+      const stage = page.getByRole("region", { name: "AI Studio workspace" });
+      const mode = stage.getByRole("switch", { name: /^Auto-approve/ });
+      await mode.setChecked(automatic);
+      const calls: Array<{ key?: string; check?: string; body: string | null; result: { proposalId: string; assetId: string; proposalStatus: string } }> = [];
+      await page.route(/\/ai\/generate-audio-asset$/, async route => {
+        const request = route.request();
+        if (request.method() !== "POST") return route.continue();
+        const response = await route.fetch();
+        const headers = request.headers();
+        calls.push({ key: headers["idempotency-key"], check: headers["x-otte-replay-only"],
+          body: request.postData(), result: await response.json() });
+        if (calls.length === 1) await route.abort("failed");
+        else await route.fulfill({ response });
+      });
+      await stage.getByRole("button", { name: /^Sound\b/ }).click();
+      await stage.getByLabel("Sound name").fill("Single bell");
+      await stage.getByLabel("Sound description").fill("Strike a bronze bell once and let it fade.");
+      await stage.getByRole("button", { name: "Generate Sound" }).click();
+      const retry = stage.getByRole("button", { name: "Try again", exact: true }).first();
+      await expect(retry).toBeVisible();
+      await mode.setChecked(!automatic);
+      await retry.click();
+      await expect.poll(() => calls.length).toBe(2);
+      await expect(retry).toHaveCount(0);
+      expect(calls[0]!.key).toBeTruthy();
+      expect(calls[0]!.check).toBeUndefined();
+      expect(calls[0]!.result.proposalStatus).toBe(automatic ? "applied" : "pending");
+      expect(calls[1]).toEqual({ ...calls[0], check: "1" });
+      const proposals = await (await page.request.get(campaign.url + "/proposals")).json();
+      expect(proposals).toHaveLength(1);
+      expect(proposals[0].id).toBe(calls[0]!.result.proposalId);
+      const assets = await (await page.request.get(campaign.url + "/assets")).json();
+      expect(assets.filter((asset: { id: string }) => asset.id === calls[0]!.result.assetId)).toHaveLength(automatic ? 1 : 0);
+    } finally {
+      await campaign.remove();
+    }
+  });
+}
+
 test("Studio turns a sound design into a private, playable soundboard effect", async ({ page }) => {
   await signedInStudio(page);
   const name = "Sound stage " + randomUUID().slice(0, 8);

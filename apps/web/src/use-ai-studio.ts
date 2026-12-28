@@ -1,7 +1,7 @@
 import { aiMemoryFactStatus, type AiMemoryFact, type Proposal } from "@open-tabletop/core";
 import { useRef, useState, type RefObject } from "react";
 import type { AiSignIn } from "./ai-sign-in.js";
-import { apiPost, type EncounterPlanInfo, type Snapshot } from "./api.js";
+import { ApiError, apiPost, type EncounterPlanInfo, type Snapshot } from "./api.js";
 import { browserUuid } from "./browser-uuid.js";
 import { t } from "./i18n.js";
 import type { WorkspaceBoundRequest } from "./workspace-bound-action.js";
@@ -41,6 +41,7 @@ export interface AiStudioRun {
   finishedAt?: number;
   autoApprove: boolean;
   status: "running" | "waiting" | "done" | "failed" | "stopped";
+  unconfirmed?: boolean;
   steps: AiStudioStep[];
   error?: string;
   /** Oldest first. Later drafts build on earlier ones, so they are undone in reverse. */
@@ -58,7 +59,11 @@ export interface AiEncounterRequest {
   withArt: boolean;
 }
 
-type StudioRequest = WorkspaceBoundRequest & { autoApprove: boolean };
+interface Submission {
+  key: string;
+  payload: Record<string, unknown>;
+}
+type StudioRequest = WorkspaceBoundRequest & { autoApprove: boolean; submissions: Map<string, Submission> };
 
 interface JobTools {
   request: StudioRequest;
@@ -71,6 +76,7 @@ interface JobTools {
 interface Job {
   /** Retry only the original work, with at most the approval granted when it began. */
   autoApprove?: boolean;
+  submissions?: Map<string, Submission>;
   task: AiStudioTask;
   soundRenderer?: AiStudioDraft["soundRenderer"];
   title: string;
@@ -175,7 +181,7 @@ export function useAiStudio(context: AiStudioContext) {
 
   const change = (id: string, patch: (run: AiStudioRun) => AiStudioRun) => publish((current) => current.map((run) => run.id === id ? patch(run) : run));
   const settle = (id: string, status: AiStudioRun["status"], error?: string) => change(id, (run) => ({
-    ...run, status, error, finishedAt: Date.now(),
+    ...run, status, error, unconfirmed: status === "failed" && Boolean(jobs.current.get(id)?.submissions?.size), finishedAt: Date.now(),
     steps: run.steps.map((step) => step.state === "active" ? { ...step, state: status === "failed" ? "failed" : status === "done" ? "done" : "stopped" } : step),
   }));
 
@@ -199,7 +205,7 @@ export function useAiStudio(context: AiStudioContext) {
       return recentRuns([run, ...current.filter((item) => item.id !== id)]);
     });
     const tools: JobTools = {
-      request: { ...request, autoApprove },
+      request: { ...request, autoApprove, submissions: job.submissions ??= new Map() },
       isCurrent: () => isCurrent(request),
       step: (stepId, state, detail) => change(id, (run) => ({ ...run, steps: run.steps.map((step) => step.id === stepId ? { ...step, state, detail } : step) })),
       update: (patch) => change(id, (run) => ({ ...run, ...patch })),
@@ -227,7 +233,7 @@ export function useAiStudio(context: AiStudioContext) {
         latest.current.announce(t("Sign in to OpenAI to continue"));
       } else {
         settle(id, "failed", messageOf(error));
-        latest.current.announce(t("{0} didn't finish", job.title));
+        latest.current.announce(job.submissions?.size ? t("Completion uncertain") : t("{0} didn't finish", job.title));
       }
     } finally {
       finish(request);
@@ -262,12 +268,41 @@ export function useAiStudio(context: AiStudioContext) {
     setDraft(emptyDraft);
   }
 
-  const post = <T,>(request: StudioRequest, action: string, body: Record<string, unknown>) => apiPost<T>(`/api/v1/campaigns/${request.campaignId}/ai/${action}`, {
-    ...body,
-    approvalMode: body.approvalMode ?? (request.autoApprove && latest.current.autoApprove ? "auto" : "manual"),
-    // An earlier step of the same job may have moved the campaign on.
-    expectedUpdatedAt: latest.current.snapshotRef.current.campaigns.find((campaign) => campaign.id === request.campaignId)?.updatedAt ?? request.campaignUpdatedAt,
-  }, { signal: request.controller.signal, idempotencyKey: `ai-${action}:${browserUuid()}` });
+  async function post<T>(request: StudioRequest, action: string, body: Record<string, unknown>): Promise<T> {
+    // Portraits in a batch run concurrently. Each target owns its own receipt,
+    // independent of subsequent revision, language or approval changes.
+    const step = JSON.stringify([action, body.proposalId, body.tokenId, body.threatId]);
+    const previous = request.submissions.get(step);
+    const submission = previous ?? {
+      key: `ai-${action}:${browserUuid()}`,
+      payload: structuredClone({
+        ...body,
+        approvalMode: body.approvalMode ?? (request.autoApprove && latest.current.autoApprove ? "auto" : "manual"),
+        expectedUpdatedAt: latest.current.snapshotRef.current.campaigns.find(campaign => campaign.id === request.campaignId)?.updatedAt ?? request.campaignUpdatedAt,
+      }),
+    };
+    request.submissions.set(step, submission);
+    let checking = Boolean(previous);
+    try {
+      const result = await apiPost<T>(`/api/v1/campaigns/${request.campaignId}/ai/${action}`, submission.payload, {
+        signal: request.controller.signal, idempotencyKey: submission.key, generation: true, replayOnly: checking,
+        onAccepted: () => { checking = true; },
+      });
+      request.submissions.delete(step);
+      return result;
+    } catch (error) {
+      const code = error instanceof ApiError ? (error.body as { error?: unknown } | undefined)?.error : undefined;
+      const uncertain = request.controller.signal.aborted || error instanceof TypeError || error instanceof SyntaxError ||
+        (error instanceof ApiError && ((checking && !error.replayed) || error.status === 408 ||
+          (error.status >= 500 && !["ai_provider_failed", "ai_provider_error", "tool_failed"].includes(String(code)))));
+      if (!uncertain) {
+        request.submissions.delete(step);
+        throw error;
+      }
+      if (code === "generation_unconfirmed") throw error;
+      throw new Error(t("Completion is uncertain. Try again to check this request without starting another generation."));
+    }
+  }
 
   function draftEncounter(input: AiEncounterRequest) {
     let drafted: EncounterDraft | undefined;

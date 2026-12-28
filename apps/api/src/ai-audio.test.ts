@@ -76,7 +76,7 @@ describe("bounded audio renderer", () => {
   });
 });
 
-function audioTable(options: { maxAssetBytes?: number; disableOnPut?: boolean; badAnswer?: boolean } = {}) {
+function audioTable(options: { maxAssetBytes?: number; disableOnPut?: boolean; badAnswer?: boolean; wait?: Promise<void> } = {}) {
   const store = new MemoryStateStore();
   const campaign = store.state.campaigns.find((item) => item.id === "camp_demo")!;
   const files = new Map<string, Buffer>();
@@ -97,6 +97,7 @@ function audioTable(options: { maxAssetBytes?: number; disableOnPut?: boolean; b
     async *stream(input): AsyncIterable<AiProviderEvent> {
       surfaces.push(input.surface);
       if (input.surface === "audio_design") {
+        if (options.wait) await options.wait;
         if (options.badAnswer) { yield { type: "message.completed", content: "Not a sound" }; return; }
         yield { type: "message.delta", delta: wind.slice(0, 10) };
         yield { type: "message.delta", delta: wind.slice(10) };
@@ -115,14 +116,79 @@ function audioTable(options: { maxAssetBytes?: number; disableOnPut?: boolean; b
   };
   const app = buildApp({ store, assetStorage, aiProvider, maxAssetBytes: options.maxAssetBytes });
   const headers = { "x-user-id": "usr_demo_gm", "idempotency-key": "audio-test" };
-  const post = async (route: string, body: object) => (await app).inject({
-    method: "POST", url: `/api/v1/campaigns/${campaign.id}/ai/${route}`, headers,
+  const post = async (route: string, body: object, extraHeaders: Record<string, string> = {}) => (await app).inject({
+    method: "POST", url: `/api/v1/campaigns/${campaign.id}/ai/${route}`, headers: { ...headers, ...extraHeaders },
     payload: { expectedUpdatedAt: campaign.updatedAt, prompt: "A blustery wind", ...body },
   });
   return { store, files, post, outputs, surfaces, close: async () => (await app).close() };
 }
 
 describe("audio generation controls", () => {
+  it.each(["manual", "auto"])("acknowledges a pending %s sound and replays one result after a lost response", async approvalMode => {
+    let finish!: () => void;
+    const table = audioTable({ wait: new Promise<void>(resolve => { finish = resolve; }) });
+    const route = "generate-audio-asset";
+    const payload = { approvalMode, durationSeconds: 1 };
+    const lookup = { "x-otte-replay-only": "1" };
+    const submit = { prefer: "respond-async" };
+    const before = table.store.state.proposals.length;
+    try {
+      const absent = await table.post(route, payload, lookup);
+      expect(absent.statusCode).toBe(409);
+      expect(absent.json().error).toBe("generation_unconfirmed");
+      const response = await table.post(route, payload, submit);
+      expect(response.statusCode, response.body).toBe(202);
+      expect(response.json()).toEqual({ status: "running" });
+      expect(table.store.state.idempotencyRecords.find(row => row.key === "audio-test")?.statusCode).toBe(202);
+      expect((await table.post(route, payload, lookup)).statusCode).toBe(202);
+      expect((await table.post(route, { ...payload, prompt: "Different" }, lookup)).statusCode).toBe(409);
+      expect((await table.post(route, payload, { ...lookup, "x-user-id": "usr_demo_player" })).statusCode).toBe(403);
+      finish();
+      await vi.waitFor(() => expect(table.store.state.idempotencyRecords.find(row => row.key === "audio-test")?.statusCode).toBe(200));
+      const result = await table.post(route, payload, lookup);
+      expect(result.statusCode, result.body).toBe(200);
+      expect(result.headers["idempotency-replayed"]).toBe("true");
+      expect(result.json().proposalStatus).toBe(approvalMode === "auto" ? "applied" : "pending");
+      const replay = await table.post(route, payload, submit);
+      expect(replay.json()).toEqual(result.json());
+      expect(table.store.state.proposals.length - before).toBe(1);
+      expect(table.surfaces).toEqual(["audio_design"]);
+      // Manual mode stages the generated file privately until its proposal is applied.
+      expect(table.files.size).toBe(1);
+      expect(table.store.state.assets.some(asset => asset.id === result.json().assetId)).toBe(approvalMode === "auto");
+    } finally { finish(); await table.close(); }
+  });
+
+  it("does not launch work when cancelling or checking an interrupted generation", async () => {
+    let finish!: () => void;
+    const table = audioTable({ wait: new Promise<void>(resolve => { finish = resolve; }) });
+    const route = "generate-audio-asset";
+    const payload = { approvalMode: "auto", durationSeconds: 1 };
+    const cancel = { "x-otte-cancel-generation": "1" };
+    const lookup = { "x-otte-replay-only": "1" };
+    try {
+      expect((await table.post(route, payload, cancel)).statusCode).toBe(409);
+      expect((await table.post(route, payload, { prefer: "respond-async" })).statusCode).toBe(202);
+      const restarted = await buildApp({ store: new MemoryStateStore(structuredClone(table.store.state)) });
+      try {
+        const check = await restarted.inject({ method: "POST", url: "/api/v1/campaigns/camp_demo/ai/" + route,
+          headers: { ...lookup, "x-user-id": "usr_demo_gm", "idempotency-key": "audio-test" }, payload: {
+            ...payload, prompt: "A blustery wind", expectedUpdatedAt: table.store.state.campaigns.find(c => c.id === "camp_demo")!.updatedAt,
+          } });
+        expect(check.statusCode).toBe(409);
+        expect(check.json().error).toBe("generation_unconfirmed");
+      } finally { await restarted.close(); }
+      expect((await table.post(route, payload, cancel)).statusCode).toBe(202);
+      finish();
+      await vi.waitFor(() => expect(table.store.state.idempotencyRecords.find(row => row.key === "audio-test")?.statusCode).toBe(499));
+      const stopped = await table.post(route, payload, lookup);
+      expect(stopped.statusCode, stopped.body).toBe(499);
+      expect(stopped.json().error).toBe("ai_turn_cancelled");
+      expect(table.surfaces).toEqual(["audio_design"]);
+      expect(table.files.size).toBe(0);
+    } finally { finish(); await table.close(); }
+  });
+
   it("lets the Agent call the tool under auto approval with no extra board review, external tool or playback", async () => {
     vi.stubEnv("OTTE_AI_PROVIDER", "codex-app-server");
     vi.stubEnv("OTTE_CODEX_SOUND_MCP_SERVER", "configured");
