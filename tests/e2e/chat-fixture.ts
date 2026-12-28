@@ -21,7 +21,7 @@ export async function temporaryChat(gm: Page, name: string) {
         data: { token, expectedUpdatedAt: invitation.updatedAt }, headers: headers(),
       })).toBeOK();
     },
-    async post(body: string, visibility: "public" | "whisper" = "public", options?: { inlineRoll: true }) {
+    async post(body: string, visibility: "public" | "whisper" | "gm_only" = "public", options?: { inlineRoll: true }) {
       const response = await gm.request.post(messages, {
         headers: headers(), data: {
           campaignId: campaign.id, body, visibility, inlineRoll: options?.inlineRoll,

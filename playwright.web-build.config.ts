@@ -5,5 +5,5 @@ export default {
   ...tabletopTests(true),
   testDir: "./tests",
   // Module workers need correct production MIME types and policy headers.
-  testMatch: ["**/web-build/**/*.spec.ts", "**/e2e/page-clips.spec.ts"],
+  testMatch: ["**/web-build/**/*.spec.ts", "**/e2e/page-clips.spec.ts", "**/e2e/chat-private-delivery.spec.ts"],
 };
