@@ -4,7 +4,7 @@ import {
   createTimestamped, type EngineEvent, type JournalEntry, makeArchive, nowIso, type Scene, type MapAsset,
 } from "@open-tabletop/core";
 import { DND_5E_SRD_SYSTEM_ID } from "@open-tabletop/system-sdk";
-import type { FastifyInstance, FastifyReply } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { CampaignCreateBody } from "./ai-threads.js";
 import { flushStore, positiveInteger } from "./app-values.js";
 import { ArchiveAssetRestoreError, type ArchiveAssetRestoreTransaction, restoreArchivedAssetFiles } from "./archive-asset-restore.js";
@@ -288,7 +288,24 @@ export function registerCampaignRoutes(
     return campaign;
   });
 
-  app.delete<{ Params: { campaignId: string } }>("/api/v1/campaigns/:campaignId", async (request, reply) => {
+  const retiredFiles = new WeakMap<FastifyRequest, MapAsset[]>();
+  const pendingDeletes = new Set<Promise<void>>();
+  app.addHook("onClose", async () => { await Promise.all(pendingDeletes); });
+  app.delete<{ Params: { campaignId: string } }>("/api/v1/campaigns/:campaignId", {
+    onResponse: async (request, reply) => {
+      const files = retiredFiles.get(request);
+      if (reply.statusCode >= 400 || !files?.length) return;
+      const task = (async () => {
+        for (const asset of files) {
+          if (asset.storage?.provider !== assetStorage.provider) continue;
+          try { await assetStorage.delete(asset); }
+          catch { app.log.warn({ assetId: asset.id }, "Unable to dispose of retired export or import recovery file"); }
+        }
+      })();
+      pendingDeletes.add(task);
+      void task.finally(() => pendingDeletes.delete(task));
+    },
+  }, async (request, reply) => {
     const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "campaign.delete");
     if (allowed !== true) return allowed;
     const userId = currentUserId(store, request.headers)!;
@@ -296,7 +313,7 @@ export function registerCampaignRoutes(
     if (index < 0) return notFound(reply, "Campaign not found");
     const deleted = store.state.campaigns[index]!;
     const auditSummary = campaignDeletionAuditSummary(store, deleted);
-    removeCampaignRecords(store, deleted.id);
+    retiredFiles.set(request, removeCampaignRecords(store, deleted.id));
     appendServerAuditLog(store, userId, { campaignId: deleted.id, action: "campaign.delete", targetType: "campaign", targetId: deleted.id, before: auditSummary, after: { deleted: true } });
     store.save();
     return deleted;

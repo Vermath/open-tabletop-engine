@@ -1,5 +1,5 @@
 import {
-  type Campaign, type CampaignArchive, type CampaignArchiveSystemRequirement, type EngineState, makeArchive, nowIso,
+  type Campaign, type CampaignArchive, type CampaignArchiveSystemRequirement, type EngineState, type MapAsset, makeArchive, nowIso,
   detachTokenReferences, permissionsForRole, type Scene,
 } from "@open-tabletop/core";
 import type { StoredBookReading } from "@open-tabletop/api-contracts";
@@ -55,15 +55,61 @@ export function sceneDeletionAuditSummary(store: StateStore, scene: Scene) {
   return { id: scene.id, campaignId: scene.campaignId, name: scene.name, folder: scene.folder, active: scene.active, width: scene.width, height: scene.height, gridSize: scene.gridSize, tokens: store.state.tokens.filter((token) => token.sceneId === scene.id).length, sceneChatMessages: store.state.chat.filter((message) => message.sceneId === scene.id).length, fogRegions: scene.fog.length, fogHistoryEntries: scene.fogHistory?.length ?? 0, walls: scene.walls.length, lights: scene.lights.length, annotations: scene.annotations?.length ?? 0, difficultTerrainRegions: scene.difficultTerrain?.length ?? 0, coverOverrides: scene.coverOverrides?.length ?? 0, sourceFogPresets: store.state.fogPresets.filter((preset) => preset.sourceSceneId === scene.id).length };
 }
 
-export function removeCampaignRecords(store: StateStore, campaignId: string): void {
+function campaignJob(job: EngineState["jobs"][number], campaignId: string, assetIds: Set<string>) {
+  if (job.exportArtifacts?.some(({ asset }) => asset.campaignId === campaignId)) return true;
+  const payload = job.payload;
+  if (!isRecord(payload)) return false;
+  if (payload.campaignId === campaignId) return true;
+  if (job.type === "campaign.import" && isRecord(payload.archive)) {
+    const { manifest, data } = payload.archive;
+    return (isRecord(manifest) && manifest.campaignId === campaignId) ||
+      (isRecord(data) && Array.isArray(data.campaigns) && data.campaigns.some((row) => isRecord(row) && row.id === campaignId));
+  }
+  // A reviewed maintenance job cannot be split without invalidating its target hash.
+  return (job.type === "asset.storage.migrate" || job.type === "asset.storage.cleanup") &&
+    Array.isArray(payload.assetIds) && payload.assetIds.some((id) => assetIds.has(id));
+}
+
+/** Return server-owned temporary files to dispose of only after the deletion commits. */
+export function removeCampaignRecords(store: StateStore, campaignId: string): MapAsset[] {
   const sceneIds = new Set(store.state.scenes.filter((scene) => scene.campaignId === campaignId).map((scene) => scene.id));
   const threadIds = new Set(store.state.aiThreads.filter((thread) => thread.campaignId === campaignId).map((thread) => thread.id));
 
+  const assetIds = new Set(store.state.assets.filter((asset) => asset.campaignId === campaignId).map((asset) => asset.id));
+  const temporary: MapAsset[] = [];
+  store.state.jobs = store.state.jobs.filter((job) => {
+    if (!campaignJob(job, campaignId, assetIds)) return true;
+    for (const { asset } of job.exportArtifacts ?? []) {
+      if (asset.campaignId === campaignId) temporary.push(asset);
+    }
+    return false;
+  });
+  // Archive rollback is atomic across its campaign set. Never let an old
+  // inverse resurrect a deleted campaign or modify its surviving siblings.
+  store.state.campaignArchiveImportOperations = store.state.campaignArchiveImportOperations.filter((operation) => {
+    if (!operation.campaignIds.includes(campaignId)) return true;
+    for (const step of operation.assetSteps) {
+      if (step.inverseAsset && !step.rolledBackAt) temporary.push(step.inverseAsset);
+    }
+    return false;
+  });
+  store.state.idempotencyRecords = store.state.idempotencyRecords.filter(({ path }) => {
+    const match = /^\/api\/v1\/(campaigns|scenes|assets|ai\/threads)\/([^/?]+)/.exec(path);
+    if (!match) return true;
+    let id: string;
+    try { id = decodeURIComponent(match[2]!); } catch { return true; }
+    if (match[1] === "campaigns") return id !== campaignId;
+    if (match[1] === "scenes") return !sceneIds.has(id);
+    return !(match[1] === "assets" ? assetIds : threadIds).has(id);
+  });
+  store.state.emailOutbox = store.state.emailOutbox.filter((email) => email.metadata?.campaignId !== campaignId);
   store.state.campaigns = store.state.campaigns.filter((item) => item.id !== campaignId);
   store.state.members = store.state.members.filter((item) => item.campaignId !== campaignId);
   store.state.invites = store.state.invites.filter((item) => item.campaignId !== campaignId);
   store.state.scimGroupRoleMappings = store.state.scimGroupRoleMappings.filter((item) => item.campaignId !== campaignId);
   store.state.worlds = store.state.worlds.filter((item) => item.campaignId !== campaignId);
+  store.state.worldRecords = store.state.worldRecords.filter((row) => row.campaignId !== campaignId);
+  store.state.worldRelations = store.state.worldRelations.filter((row) => row.campaignId !== campaignId);
   store.state.scenes = store.state.scenes.filter((item) => item.campaignId !== campaignId);
   store.state.sceneMemories = store.state.sceneMemories.filter((item) => item.campaignId !== campaignId);
   store.state.doorRequests = store.state.doorRequests.filter((item) => item.campaignId !== campaignId);
@@ -71,6 +117,10 @@ export function removeCampaignRecords(store: StateStore, campaignId: string): vo
   store.state.tokens = store.state.tokens.filter((item) => !sceneIds.has(item.sceneId));
   store.state.tokenFaceSets = store.state.tokenFaceSets.filter((set) => set.campaignId !== campaignId);
   store.state.actors = store.state.actors.filter((item) => item.campaignId !== campaignId);
+  store.state.calculationOverrides = store.state.calculationOverrides.filter((row) => row.campaignId !== campaignId);
+  store.state.characterTransfers = store.state.characterTransfers.filter((row) => row.campaignId !== campaignId);
+  store.state.dndRulesMutations = store.state.dndRulesMutations.filter((row) => row.campaignId !== campaignId);
+  store.state.pendingAdvancements = store.state.pendingAdvancements.filter((row) => row.campaignId !== campaignId);
   store.state.characterPlans = store.state.characterPlans.filter((row) => row.campaignId !== campaignId);
   store.state.characterHistories = store.state.characterHistories.filter((row) => row.campaignId !== campaignId);
   store.state.partyRests = store.state.partyRests.filter((row) => row.campaignId !== campaignId);
@@ -109,6 +159,7 @@ export function removeCampaignRecords(store: StateStore, campaignId: string): vo
   store.state.campaignWebhooks = store.state.campaignWebhooks.filter((item) => item.campaignId !== campaignId);
   dropReadings(store, (row) => row.campaignId === campaignId);
   store.state.campaignWebhookDeliveries = store.state.campaignWebhookDeliveries.filter((item) => item.campaignId !== campaignId);
+  return temporary;
 }
 
 export function removeSceneRecords(store: StateStore, sceneId: string): void {
