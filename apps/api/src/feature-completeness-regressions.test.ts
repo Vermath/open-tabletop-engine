@@ -34,8 +34,10 @@ class CountingMemoryStateStore extends MemoryStateStore {
 
 class ReplaceObservingMemoryStateStore extends MemoryStateStore {
   replacedState?: EngineState;
+  retainedUnrelatedCollection = false;
 
   override replace(state: EngineState): void {
+    this.retainedUnrelatedCollection = this.state.emailOutbox === state.emailOutbox;
     this.replacedState = structuredClone(state);
     super.replace(state);
   }
@@ -787,6 +789,9 @@ describe("feature completeness regressions", () => {
       const applied = await app.inject({ method: "POST", url: `/api/v1/proposals/${proposal.id}/apply`, headers: gmHeaders });
       expect(applied.statusCode).toBe(200);
       const replacedSession = store.replacedState?.campaignSessions.find((item) => item.id === session.id);
+      expect(store.retainedUnrelatedCollection).toBe(true);
+      expect(session).not.toHaveProperty("recapProposalId");
+      expect(proposal.status).toBe("approved");
       expect(replacedSession).toMatchObject({ recapProposalId: proposal.id, recapJournalId: journal.id });
       expect(store.replacedState?.journals.some((item) => item.id === journal.id)).toBe(true);
     } finally {

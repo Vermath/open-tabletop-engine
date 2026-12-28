@@ -487,6 +487,8 @@ export function proposalPermissionsIncludePrepAccess(permissions: PermissionName
   return ["campaign.update", "scene.create", "scene.update", "scene.delete", "scene.activate", "token.reveal", "combat.manage"].some((permission) => permissions.includes(permission as PermissionName));
 }
 
+// Core proposal transitions are copy-on-write. Keep the caller's committed
+// session intact until the entire candidate passes validation and is saved.
 export function linkAppliedRecapToSessionState(state: EngineState, proposal: Proposal, userId: string): void {
   const sessionId = typeof proposal.diffJson.sessionId === "string" ? proposal.diffJson.sessionId : undefined;
   if (!sessionId) return;
@@ -496,10 +498,9 @@ export function linkAppliedRecapToSessionState(state: EngineState, proposal: Pro
     .filter((change) => change.entity === "journal" && change.action === "create")
     .map((change) => (typeof change.data.id === "string" ? change.data.id : undefined))
     .find((id): id is string => Boolean(id));
-  session.recapProposalId = proposal.id;
-  session.recapJournalId = recapJournalId;
-  session.updatedBy = userId;
-  session.updatedAt = nowIso();
+  state.campaignSessions = state.campaignSessions.map((row) => row === session
+    ? { ...row, recapProposalId: proposal.id, recapJournalId, updatedBy: userId, updatedAt: nowIso() }
+    : row);
 }
 
 export function unlinkRecapFromSession(store: StateStore, proposal: Proposal, userId: string): void {
@@ -511,10 +512,9 @@ export function unlinkRecapFromSessionState(state: EngineState, proposal: Propos
   if (!sessionId) return;
   const session = state.campaignSessions.find((item) => item.id === sessionId && item.campaignId === proposal.campaignId);
   if (!session || session.recapProposalId !== proposal.id) return;
-  session.recapProposalId = undefined;
-  session.recapJournalId = undefined;
-  session.updatedBy = userId;
-  session.updatedAt = nowIso();
+  state.campaignSessions = state.campaignSessions.map((row) => row === session
+    ? { ...row, recapProposalId: undefined, recapJournalId: undefined, updatedBy: userId, updatedAt: nowIso() }
+    : row);
 }
 
 export function broadcastProposalEntityChanges(store: StateStore, beforeState: EngineState, campaignId: string, changes: ProposalChange[], userId: string, broadcastEvent: (event: EngineEvent) => void): void {

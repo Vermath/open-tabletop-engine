@@ -248,12 +248,9 @@ export function createAiToolContext(
         if (missingPermission) return missingPermissionToolOutput(missingPermission);
         const beforeState = store.state;
         const appliedChanges = structuredClone(preparedChanges.changes);
-        const applyState = structuredClone(store.state);
-        const applyStateProposal = applyState.proposals.find((item) => item.id === proposal.id);
-        if (!applyStateProposal) return toolError("proposal_apply_incomplete", { proposalId });
-        applyStateProposal.changesJson = structuredClone(preparedChanges.changes);
+        const applyStateProposal = { ...proposal, changesJson: appliedChanges };
         const boardStateChanged = proposalTouchesBoardState(applyStateProposal);
-        const nextState = applyProposal(applyState, applyStateProposal, userId);
+        const nextState = applyProposal(beforeState, applyStateProposal, userId);
         const nextProposal = nextState.proposals.find((item) => item.id === proposal.id);
         if (!nextProposal) return toolError("proposal_apply_incomplete", { proposalId });
         linkAppliedRecapToSessionState(nextState, nextProposal, userId);

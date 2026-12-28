@@ -445,10 +445,7 @@ export function autoApplyAiThreadProposal(store: StateStore, runtime: AiToolRunt
     if (missingPermission) throw new Error(`Missing permission: ${missingPermission}`);
     const beforeState = store.state;
     const appliedChanges = structuredClone(preparedChanges.changes);
-    const applyState = structuredClone(store.state);
-    const applyStateProposal = applyState.proposals.find((item) => item.id === proposal.id);
-    if (!applyStateProposal) throw new Error("Proposal could not be prepared for apply");
-    applyStateProposal.changesJson = structuredClone(preparedChanges.changes);
+    const applyStateProposal = { ...proposal, changesJson: appliedChanges };
     const boardStateChanged = proposalTouchesBoardState(applyStateProposal);
     const refs = proposalAppliedEntityRefs(applyStateProposal);
     let approved: Proposal | undefined;
@@ -457,7 +454,7 @@ export function autoApplyAiThreadProposal(store: StateStore, runtime: AiToolRunt
       approved = structuredClone(applyStateProposal);
     }
     if (applyStateProposal.status !== "approved") return undefined;
-    const nextState = applyProposal(applyState, applyStateProposal, userId);
+    const nextState = applyProposal(beforeState, applyStateProposal, userId);
     const nextProposal = nextState.proposals.find((item) => item.id === proposal.id);
     if (!nextProposal) throw new Error("Applied proposal record was not prepared");
     linkAppliedRecapToSessionState(nextState, nextProposal, userId);

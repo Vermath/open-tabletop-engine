@@ -120,11 +120,8 @@ export function registerProposalRoutes(
       const missingPermission = missingProposalChangePermission(preparedChanges.changes, permissionsForUser(store, userId, proposal.campaignId), store.state, proposal.campaignId);
       if (missingPermission) return forbidden(reply, `Missing permission: ${missingPermission}`);
       appliedChanges = structuredClone(preparedChanges.changes);
-      const applyState = structuredClone(store.state);
-      const applyStateProposal = applyState.proposals.find((item) => item.id === proposal.id);
-      if (!applyStateProposal) throw new Error("Proposal could not be prepared for apply");
-      applyStateProposal.changesJson = structuredClone(preparedChanges.changes);
-      const nextState = applyProposal(applyState, applyStateProposal, userId);
+      const applyStateProposal = { ...proposal, changesJson: appliedChanges };
+      const nextState = applyProposal(beforeState, applyStateProposal, userId);
       const nextProposal = nextState.proposals.find((item) => item.id === proposal.id);
       if (!nextProposal) throw new Error("Applied proposal record was not prepared");
       linkAppliedRecapToSessionState(nextState, nextProposal, userId);
@@ -158,11 +155,9 @@ export function registerProposalRoutes(
     if (missingPermission) return forbidden(reply, `Missing permission: ${missingPermission}`);
     const beforeState = store.state;
     try {
-      const revertState = structuredClone(store.state);
-      const revertStateProposal = revertState.proposals.find((item) => item.id === proposal.id);
-      if (!revertStateProposal) throw new Error("Proposal could not be prepared for revert");
-      unlinkRecapFromSessionState(revertState, revertStateProposal, userId);
-      const nextState = revertProposal(revertState, revertStateProposal, userId);
+      const revertState = { ...beforeState };
+      unlinkRecapFromSessionState(revertState, proposal, userId);
+      const nextState = revertProposal(revertState, proposal, userId);
       assertDeclarativeSystemStateCandidate(store.state, nextState);
       store.replace(nextState);
     } catch (error) {
