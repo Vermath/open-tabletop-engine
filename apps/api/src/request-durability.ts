@@ -392,7 +392,7 @@ export function registerSharedMutationConcurrencyGuard(app: FastifyInstance, sto
     if (reply.sent) return;
     const method = request.method.toUpperCase();
     const pathname = matchedPath(request);
-    if (!sharedMutationRevisionDescriptors.some((descriptor) => descriptor.methods.has(method))) return;
+    if (!sharedMutationRevisionDescriptors.some(descriptor => descriptor.methods.has(method) && descriptor.pattern.test(pathname))) return;
     // Route handlers own authentication and must retain their uniform 401
     // contract. Concurrency preconditions are meaningful only after a caller
     // has resolved to an active user.
@@ -564,7 +564,7 @@ function archivedCampaignMutationIsExempt(request: FastifyRequest): boolean {
 function campaignIdForMutationRequest(store: StateStore, request: FastifyRequest): string | undefined {
   const params = isRecord(request.params) ? request.params : {};
   const body = isRecord(request.body) ? request.body : {};
-  const directCampaignId = normalizeNonEmptyString(params.campaignId) ?? normalizeNonEmptyString(body.campaignId);
+  const directCampaignId = normalizeNonEmptyString(params.campaignId);
   if (directCampaignId) return directCampaignId;
 
   const path = request.routeOptions.url ?? "";
@@ -572,7 +572,10 @@ function campaignIdForMutationRequest(store: StateStore, request: FastifyRequest
     const id = normalizeNonEmptyString(params[param]);
     return id ? records.find((record) => record.id === id)?.campaignId : undefined;
   };
-  const directRecordCampaignId = recordCampaignId("worldId", store.state.worlds) ?? recordCampaignId("sceneId", store.state.scenes) ?? recordCampaignId("assetId", store.state.assets) ?? recordCampaignId("actorId", store.state.actors) ?? recordCampaignId("itemId", store.state.items) ?? recordCampaignId("entryId", store.state.journals) ?? recordCampaignId("handoutId", store.state.handouts) ?? recordCampaignId("messageId", store.state.chat) ?? recordCampaignId("rollId", store.state.rolls) ?? recordCampaignId("macroId", store.state.diceMacros) ?? recordCampaignId("trackId", store.state.audioTracks) ?? recordCampaignId("encounterId", store.state.encounters) ?? recordCampaignId("combatId", store.state.combats) ?? recordCampaignId("proposalId", store.state.proposals) ?? recordCampaignId("importId", store.state.contentImports) ?? recordCampaignId("factId", store.state.aiMemory) ?? recordCampaignId("threadId", store.state.aiThreads);
+  const directRecordCampaignId =
+    recordCampaignId("recordId", store.state.worldRecords) ??
+    recordCampaignId("relationId", store.state.worldRelations) ??
+    recordCampaignId("worldId", store.state.worlds) ?? recordCampaignId("sceneId", store.state.scenes) ?? recordCampaignId("assetId", store.state.assets) ?? recordCampaignId("actorId", store.state.actors) ?? recordCampaignId("itemId", store.state.items) ?? recordCampaignId("entryId", store.state.journals) ?? recordCampaignId("handoutId", store.state.handouts) ?? recordCampaignId("messageId", store.state.chat) ?? recordCampaignId("rollId", store.state.rolls) ?? recordCampaignId("macroId", store.state.diceMacros) ?? recordCampaignId("trackId", store.state.audioTracks) ?? recordCampaignId("encounterId", store.state.encounters) ?? recordCampaignId("combatId", store.state.combats) ?? recordCampaignId("proposalId", store.state.proposals) ?? recordCampaignId("importId", store.state.contentImports) ?? recordCampaignId("factId", store.state.aiMemory) ?? recordCampaignId("threadId", store.state.aiThreads);
   if (directRecordCampaignId) return directRecordCampaignId;
 
   const tokenId = normalizeNonEmptyString(params.tokenId);
@@ -602,7 +605,15 @@ function campaignIdForMutationRequest(store: StateStore, request: FastifyRequest
     const campaignId = threadId ? store.state.aiThreads.find((thread) => thread.id === threadId)?.campaignId : undefined;
     if (campaignId) return campaignId;
   }
-  return undefined;
+  // Body hints must never override a routed entity's real campaign.
+  return normalizeNonEmptyString(body.campaignId);
+}
+
+function isLiveCapture(request: FastifyRequest): boolean {
+  if (request.method !== "POST") return false;
+  if (request.routeOptions.url === "/api/v1/agent/board-captures/:captureHandle") return true;
+  return request.routeOptions.url === "/api/v1/mcp" && isRecord(request.body) &&
+    request.body.method === "tools/call" && isRecord(request.body.params) && request.body.params.name === "capture_board_view";
 }
 
 function requestUsesPhasedAiMutation(request: FastifyRequest): boolean {
@@ -633,7 +644,7 @@ function requestUsesPhasedAuthMutation(request: FastifyRequest): boolean {
 }
 
 function requestUsesPhasedMutation(request: FastifyRequest): boolean {
-  return requestUsesPhasedAiMutation(request) || requestUsesPhasedAuthMutation(request) || requestUsesPhasedStorageMutation(request) || requestUsesPhasedPluginRegistryMutation(request);
+  return isLiveCapture(request) || requestUsesPhasedAiMutation(request) || requestUsesPhasedAuthMutation(request) || requestUsesPhasedStorageMutation(request) || requestUsesPhasedPluginRegistryMutation(request);
 }
 
 function requestUsesPhasedStorageMutation(request: FastifyRequest): boolean {
@@ -1307,7 +1318,8 @@ export function registerIdempotencyReplay(app: FastifyInstance, store: StateStor
       if (!key || key.length > IDEMPOTENCY_MAX_KEY_LENGTH) return badRequest(reply, "Provide the original Idempotency-Key.");
       return;
     }
-    if (!isIdempotentReplayCandidate(request.method)) return;
+    // One-shot pictures contain private, expiring capabilities.
+    if (!isIdempotentReplayCandidate(request.method) || isLiveCapture(request)) return;
     const routePath = matchedPath(request);
     if (!idempotencyPathIsEligible(routePath)) return;
     // A read-only reward review contains the private GM roster and must always reflect live XP and inventory.

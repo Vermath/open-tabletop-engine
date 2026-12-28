@@ -988,12 +988,14 @@ async function buildAppWithStore(options: BuildAppOptions, store: StateStore, re
   });
 
   app.post<{ Params: { captureHandle: string }; Body: { dataUrl?: string; sceneId?: string; width?: number; height?: number; error?: string } }>("/api/v1/agent/board-captures/:captureHandle", { bodyLimit: Math.max(maxAssetBytes, 16 * 1024 * 1024) }, async (request, reply) => {
-    const userId = requireUser(store, reply, request.headers);
-    if (typeof userId !== "string") return userId;
+    const userId = currentUserIdWithoutSessionTouch(store, request.headers);
+    if (!userId) return unauthorized(reply, "Missing session token");
     const requestId = request.params.captureHandle;
     const pending = pendingBoardCaptures.get(requestId);
     if (!pending) return notFound(reply, "Board capture request not found");
     if (pending.userId !== userId) return forbidden(reply, "Board capture request belongs to a different user");
+    if (!canCampaign(store, userId, pending.campaignId, "scene.read")) return forbidden(reply, "Board access changed");
+    if (request.body?.sceneId && pending.sceneId && request.body.sceneId !== pending.sceneId) return badRequest(reply, "Board capture scene changed");
     pendingBoardCaptures.delete(requestId);
     clearTimeout(pending.timer);
     if (request.body?.error) {
@@ -1017,9 +1019,17 @@ async function buildAppWithStore(options: BuildAppOptions, store: StateStore, re
     return result;
   });
 
+  const readOnlyMcpTools = new Set([
+    "list_proposals", "get_proposal", "search_campaign", "search_memory", "capture_board_view", "look_at_scene",
+    "read_account", "read_workspace", "read_campaign", "read_world", "read_handout", "read_campaign_session",
+    "read_ai_activity", "read_dice_macro", "read_fog_preset", "read_systems", "read_plugins", "read_content_imports",
+    "read_chat", "read_roll", "read_journal", "read_board_state", "read_scene", "read_token", "read_asset",
+    "read_combat", "read_encounter", "read_actor", "read_compendium", "simulate_encounter",
+  ]);
   app.post<{ Body: McpJsonRpcRequest }>("/api/v1/mcp", async (request, reply) => {
     const id = request.body?.id ?? null;
     const method = request.body?.method;
+    if (method === "notifications/initialized" && request.body.id === undefined) return reply.code(202).send();
     if (method === "initialize") {
       return mcpResult(id, { protocolVersion: "2025-11-25", capabilities: { tools: {} }, serverInfo: { name: "open-tabletop-engine", version: "0.3.0" } });
     }
@@ -1041,11 +1051,16 @@ async function buildAppWithStore(options: BuildAppOptions, store: StateStore, re
       if (!call.campaignId || !call.name) return mcpError(id, -32602, "tools/call requires params.campaignId and params.name.");
       const allowed = requireCampaignPermission(store, reply, request.headers, call.campaignId, "campaign.read");
       if (allowed !== true) return allowed;
+      const campaign = store.state.campaigns.find(row => row.id === call.campaignId);
+      if (campaign?.archivedAt && !readOnlyMcpTools.has(call.name)) {
+        return reply.code(409).send({ error: "campaign_archived", code: "campaign_read_only", campaignId: campaign.id,
+          archivedAt: campaign.archivedAt, message: "Archived campaigns are read-only. Restore the campaign before making changes." });
+      }
       const permissions = permissionsForUser(store, userId, call.campaignId);
       const tools = createAiThreadTools();
       const toolContext = createAiToolContext(store, call.campaignId, userId, permissions, aiToolRuntime);
       const result = await executeAiTool(tools, call.name, call.arguments ?? {}, toolContext);
-      store.save();
+      if (call.name !== "capture_board_view") store.save();
       return mcpResult(id, { content: [{ type: "text", text: JSON.stringify(result.output) }], isError: result.failed });
     }
     return mcpError(id, -32601, `Unsupported MCP method: ${method ?? "missing"}`);
@@ -2069,7 +2084,9 @@ async function buildAppWithStore(options: BuildAppOptions, store: StateStore, re
         resolve({ status: "board_capture_unavailable", reason: "Timed out waiting for the live web client to capture the board.", sceneId: input.sceneId });
       }, boardCaptureRequestTimeoutMs());
       pendingBoardCaptures.set(requestId, { ...input, resolve, timer });
-      broadcast(createEvent({ campaignId: input.campaignId, type: "agent.boardCaptureRequested", actorUserId: input.userId, targetId: input.sceneId, payload: { requestId, userId: input.userId, sceneId: input.sceneId, expiresAt } }));
+      // This transient request needs its answer before the calling tool can
+      // commit. Send it directly through the normal per-seat visibility filter.
+      broadcastToClients(createEvent({ campaignId: input.campaignId, type: "agent.boardCaptureRequested", actorUserId: input.userId, targetId: input.sceneId, payload: { requestId, userId: input.userId, sceneId: input.sceneId, expiresAt } }));
     });
   }
 

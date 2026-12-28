@@ -62,17 +62,18 @@ export function registerCampaignWorldRoutes(app: FastifyInstance, dependencies: 
     const allowed = requireCampaignPermission(store, reply, request.headers, world.campaignId, "world.update");
     if (allowed !== true) return allowed;
     const before = { name: world.name, description: world.description };
+    const next = { ...before };
     if (request.body?.name !== undefined) {
       const name = normalizeBoundedText(request.body.name, 160);
       if (!name) return badRequest(reply, "World name must be 1-160 characters");
-      world.name = name;
+      next.name = name;
     }
     if (request.body?.description !== undefined) {
       const description = normalizeBoundedText(request.body.description, 20_000);
       if (description === undefined) return badRequest(reply, "World description must be no longer than 20000 characters");
-      world.description = description;
+      next.description = description;
     }
-    world.updatedAt = nextRevisionTimestamp(world.updatedAt);
+    Object.assign(world, next, { updatedAt: nextRevisionTimestamp(world.updatedAt) });
     const userId = currentUserId(store, request.headers)!;
     saveCampaignRecord(dependencies, userId, world, {
       action: "world.update", targetType: "world", event: "world.updated",

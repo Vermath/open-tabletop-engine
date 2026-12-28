@@ -696,6 +696,7 @@ export function missingProposalChangePermission(changes: ProposalChange[], permi
   for (const change of changes) {
     const permission = permissionForProposalChange(change);
     if (permission && !permissions.includes(permission)) return permission;
+    if (change.entity === "scene" && change.data.active === true && !permissions.includes("scene.activate")) return "scene.activate";
   }
   return undefined;
 }

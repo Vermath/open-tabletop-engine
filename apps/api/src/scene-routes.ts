@@ -112,6 +112,9 @@ export function registerSceneRoutes(
     }
     const campaignScenes = store.state.scenes.filter((scene) => scene.campaignId === request.params.campaignId);
     const shouldActivate = Boolean(request.body.active) || !campaignScenes.some((scene) => scene.active);
+    if (shouldActivate && !canCampaign(store, userId!, request.params.campaignId, "scene.activate")) {
+      return forbidden(reply, "Switching the table requires scene.activate");
+    }
     const activatedAt = nowIso();
     const deactivatedSceneIds: string[] = [];
     if (shouldActivate) {
@@ -370,6 +373,9 @@ export function registerSceneRoutes(
     const normalizedBody = normalizeScenePatch(request.body);
     if (!normalizedBody.ok) return badRequest(reply, normalizedBody.error);
     const body = normalizedBody.value;
+    if (body.active === true && !canCampaign(store, userId!, campaignId, "scene.activate")) {
+      return forbidden(reply, "Switching the table requires scene.activate");
+    }
     if ("daylight" in body || body.soundZones !== undefined) {
       const daylight = "daylight" in body;
       if (!canManageSceneSecrets(store, userId!, campaignId)) return forbidden(reply, daylight ? "Only a GM can change daylight." : "Only a GM can place map sounds.");
@@ -587,6 +593,9 @@ export function registerSceneRoutes(
     if (deleted.levels?.links.length) return conflict(reply, "Remove this floor's passages before deleting its map.");
     const auditSummary = sceneDeletionAuditSummary(store, deleted);
     const replacementScene = deleted.active ? store.state.scenes.filter((scene) => scene.campaignId === deleted.campaignId && scene.id !== deleted.id).sort((left, right) => left.sortOrder - right.sortOrder || left.createdAt.localeCompare(right.createdAt))[0] : undefined;
+    if (replacementScene && !canCampaign(store, userId, campaignId, "scene.activate")) {
+      return forbidden(reply, "Switching the table requires scene.activate");
+    }
     if (replacementScene) activateSceneForCampaignSession(store, replacementScene, userId, nowIso());
     removeSceneRecords(store, deleted.id);
     const refreshFor = removeChatMessages(store, campaignId, (message) => message.sceneId === deleted.id);

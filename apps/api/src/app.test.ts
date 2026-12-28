@@ -32686,6 +32686,8 @@ registerCommand("/state", (input) => {
   it("imports the beta dogfood archive with three-session SRD campaign evidence intact", async () => {
     const archive = JSON.parse(readFileSync(join(process.cwd(), "..", "..", "docs", "demo", "ember-vault-beta-dogfood.ottx.json"), "utf8"));
     const store = new MemoryStateStore();
+    // This fixture provisions the two additional beta player accounts.
+    store.state.users.find(row => row.id === "usr_demo_gm")!.serverAdmin = true;
     const app = await buildApp({ store });
     const playerOneHeaders = { "x-user-id": "usr_demo_player" };
     const playerTwoHeaders = { "x-user-id": "usr_beta_player_2" };
@@ -32970,6 +32972,8 @@ registerCommand("/state", (input) => {
 
     const archive = JSON.parse(readFileSync(join(process.cwd(), "..", "..", "docs", "demo", "ember-vault-beta-dogfood.ottx.json"), "utf8"));
     const store = new MemoryStateStore();
+    // This fixture provisions the two additional beta player accounts.
+    store.state.users.find(row => row.id === "usr_demo_gm")!.serverAdmin = true;
     const app = await buildApp({ store });
     await app.inject({
       method: "POST",
@@ -33241,6 +33245,8 @@ registerCommand("/state", (input) => {
   it("loads and exports a beta-scale campaign with many actors, tokens, journals, and assets", async () => {
     const archive = JSON.parse(readFileSync(join(process.cwd(), "..", "..", "docs", "demo", "ember-vault-beta-dogfood.ottx.json"), "utf8"));
     const store = new MemoryStateStore();
+    // This fixture provisions the two additional beta player accounts.
+    store.state.users.find(row => row.id === "usr_demo_gm")!.serverAdmin = true;
     const app = await buildApp({ store });
     const imported = await app.inject({
       method: "POST",

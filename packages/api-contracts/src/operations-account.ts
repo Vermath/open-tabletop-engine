@@ -21,6 +21,7 @@ export const accountOperations: Record<string, Partial<OpenApiOperation>> = {
   "POST /api/v1/mcp": {
     requestBody: jsonRequestBody(schemaRef("McpJsonRpcRequest")),
     responses: {
+      "202": { description: "MCP initialization notification accepted without a JSON-RPC response" },
       "200": jsonResponse(
         "MCP JSON-RPC response",
         schemaRef("McpJsonRpcResponse"),
