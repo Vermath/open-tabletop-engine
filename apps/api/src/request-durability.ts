@@ -642,7 +642,10 @@ function requestUsesPhasedAuthMutation(request: FastifyRequest): boolean {
     "/api/v1/invites/accept",
   ].includes(path)) return true;
   if (method === "DELETE" && path === "/api/v1/auth/mfa/totp") return true;
-  return method === "GET" && (path === "/api/v1/auth/oidc/start" || path === "/api/v1/auth/oidc/callback");
+  // Fastify routes HEAD through the GET handlers, including discovery and
+  // the durable login phases when the caller already has a stale session.
+  return (method === "GET" || method === "HEAD") &&
+    (path === "/api/v1/auth/oidc/start" || path === "/api/v1/auth/oidc/callback");
 }
 
 function requestUsesPhasedMutation(request: FastifyRequest): boolean {
@@ -1083,10 +1086,8 @@ async function rollbackRequestArchiveImport(request: FastifyRequest, store: Stat
 
 function durableMutationSnapshotRequired(store: StateStore, request: FastifyRequest): boolean {
   const method = request.method.toUpperCase();
-  const path = request.routeOptions.url ?? "";
   if (requestUsesPhasedMutation(request)) return false;
   if (!["GET", "HEAD", "OPTIONS"].includes(method)) return true;
-  if (method === "GET" && (path === "/api/v1/auth/oidc/start" || path === "/api/v1/auth/oidc/callback")) return true;
   const token = sessionTokenFromRequest(request.url, request.headers);
   if (!token) return false;
   const now = Date.now();

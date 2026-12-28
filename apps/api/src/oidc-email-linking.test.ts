@@ -3,6 +3,7 @@ import type { AddressInfo } from "node:net";
 import { createTimestamped, type AuthIdentity, type User } from "@open-tabletop/core";
 import { describe, expect, it } from "vitest";
 import { buildApp } from "./app.js";
+import { createUserSession } from "./request-access.js";
 import { MemoryStateStore } from "./store.js";
 
 interface OidcTestClaims {
@@ -24,6 +25,29 @@ const oidcEnvKeys = [
 ] as const;
 
 describe("OIDC verified-email account linking", { concurrent: false }, () => {
+  it("uses the same authorization phases on automatic HEAD routes when a session needs refreshing", async () => {
+    const { app, store, close } = await createOidcHarness({ sub: "head-subject", email: "head@example.test", emailVerified: true });
+    try {
+      const { session, token } = createUserSession(store, "usr_demo_gm");
+      session.lastSeenAt = new Date(Date.now() - 90_000).toISOString();
+      store.save();
+      store.flush();
+      const authorization = "Bearer " + token;
+      const start = await app.inject({ method: "HEAD", url: "/api/v1/auth/oidc/start", headers: { authorization } });
+      expect(start.statusCode).toBe(302);
+      const state = new URL(String(start.headers.location)).searchParams.get("state")!;
+      const cookie = String(start.headers["set-cookie"]).split(";")[0]!;
+      const callback = await app.inject({
+        method: "HEAD", headers: { cookie, authorization },
+        url: "/api/v1/auth/oidc/callback?code=test-code&state=" + encodeURIComponent(state),
+      });
+      expect(callback.statusCode).toBe(200);
+      expect(callback.body).toBe("");
+    } finally {
+      await close();
+    }
+  });
+
   it("links a new OIDC identity to an existing normalized-email user only when email_verified is true", async () => {
     const harness = await createOidcHarness({
       sub: "verified-link-subject",
