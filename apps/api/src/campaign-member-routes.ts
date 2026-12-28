@@ -298,8 +298,11 @@ export function registerCampaignMemberRoutes(
       if (!member) {
         member = createTimestamped("mem", { campaignId: invite.campaignId, userId: user.id, role: invite.role }) satisfies CampaignMember;
         store.state.members.push(member);
-      } else if (campaign.ownerUserId !== user.id && inviteRaisesRole(member.role, invite.role)) {
-        updateCampaignMemberRole(store, member, invite.role);
+      } else if (campaign.ownerUserId !== user.id && member.role !== "owner") {
+        // Refresh the seat before restoring workspace access, even if its role
+        // stays the same. Only currently visible plans follow that revision.
+        const role = inviteRaisesRole(member.role, invite.role) ? invite.role : member.role;
+        updateCampaignMemberRole(store, member, role);
       }
       invite.acceptedAt = nowIso();
       invite.acceptedByUserId = user.id;

@@ -207,13 +207,14 @@ describe("membership removal isolation", () => {
     } finally { await app.close(); }
   });
 
-  it.each([["gm", "player", "gm"], ["assistant_gm", "observer", "assistant_gm"], ["player", "gm", "gm"]] as const)(
+  it.each([["gm", "player", "gm"], ["assistant_gm", "observer", "assistant_gm"], ["player", "gm", "gm"], ["player", "player", "player"]] as const)(
     "only promotes existing seats on invite acceptance (%s invited as %s)", async (current, invited, expected) => {
       const store = new MemoryStateStore();
       const app = await buildApp({ store });
       try {
         const member = store.state.members.find(row => row.campaignId === campaignId && row.userId === playerId)!;
         member.role = current;
+        const revision = member.updatedAt;
         const result = createCampaignInvite(store, store.state.campaigns[0]!, ownerId, { role: invited });
         if (!result.ok) throw new Error(result.error);
         const auth = createUserSession(store, playerId);
@@ -222,6 +223,7 @@ describe("membership removal isolation", () => {
           payload: { token: result.value.token, expectedUpdatedAt: result.value.invite.updatedAt } });
         expect(accepted.statusCode, accepted.body).toBe(200);
         expect(member.role).toBe(expected);
+        expect(Date.parse(member.updatedAt)).toBeGreaterThan(Date.parse(revision));
         expect(accepted.json().membership.role).toBe(expected);
       } finally { await app.close(); }
     },
