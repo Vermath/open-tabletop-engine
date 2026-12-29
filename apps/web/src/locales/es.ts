@@ -51,6 +51,7 @@ export const es: Readonly<Record<string, string>> = {
   "Buy for {0}": "Comprar por {0}",
   "Empty basket": "Cesta vacía",
   "In stock": "Disponible",
+  "1 in stock": "1 disponible",
   "{0} in stock": "{0} disponibles",
   "Sold out": "Agotado",
   "Shops": "Tiendas",

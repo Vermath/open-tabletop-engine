@@ -84,6 +84,7 @@
 .shop-custom { margin-block: 10px; }
 .shop-custom summary { cursor: pointer; color: var(--accent); font-weight: 600; padding: 4px 0; }
 .shop-custom[open] summary { margin-bottom: 6px; }
+.shop-custom .shop-fields > button { flex: none; }
 .shop-stock-row, .shop-good {
   display: grid; grid-template-columns: minmax(0, 1fr) 5.7rem 5.2rem auto; align-items: center;
   gap: 8px; padding-block: 7px; border-top: 1px solid var(--line);

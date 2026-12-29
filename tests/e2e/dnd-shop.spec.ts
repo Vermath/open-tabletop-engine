@@ -52,7 +52,10 @@ test("a GM opens a shop, a phone player haggles once and pays for a basket, and 
     const search = shop(player).getByLabel("Search stock");
     await search.fill("Arrows");
     await button(player, "Add Arrows × 20 to basket").click();
-    await button(player, "Add one Arrows").click();
+    const quantity = shop(player).getByLabel("Quantity of Arrows", { exact: true });
+    await quantity.clear();
+    await quantity.fill("2");
+    await expect(quantity).toHaveValue("2");
     await search.fill("Rope");
     await button(player, "Add Rope to basket").click();
     // Another customer beats this player to the counter on both actions.
@@ -88,17 +91,23 @@ test("a GM opens a shop, a phone player haggles once and pays for a basket, and 
       expect.objectContaining({ name: "Arrows", data: expect.objectContaining({ quantity: 40 }) }),
       expect.objectContaining({ name: "Rope", data: expect.objectContaining({ quantity: 1 }) }),
     ]));
-    await button(player, "Dismiss shop window").click();
+    await player.reload();
     await launcher(player).click();
     await expect(shop(player)).toContainText("The shopkeeper holds firm.");
     await expect(button(player, /^Haggle/)).toHaveCount(0);
+    await search.fill("Torch");
+    await button(player, "Add Torch to basket").click();
+    await button(player, "Buy for 1 cp").click();
+    await expect(shop(player)).toContainText("Paid 1 cp.");
+    await expect(shop(gm)).toContainText("9 in stock");
     await button(gm, "Close shop").click();
     await expect(shop(player)).toContainText("The shop is closed.");
     await expect(launcher(player)).toHaveCount(0);
     await expect(shop(gm).getByLabel("Rope stock")).toHaveValue("3");
-    await expect(shop(gm).getByLabel("Torch stock")).toHaveValue("10");
+    await expect(shop(gm).getByLabel("Torch stock")).toHaveValue("9");
     await button(gm, "Open shop").click();
     await expect(button(player, /^Haggle/)).toBeEnabled();
+    await expect(shop(player)).not.toContainText("Paid 1 cp.");
   } finally {
     await player.close();
     await campaign.remove();

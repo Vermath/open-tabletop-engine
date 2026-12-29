@@ -100,7 +100,7 @@ function StockEditor({ merchant, campaignId, data, locked, save }: ManagerProps)
         <StockPicker campaignId={campaignId} stock={stock} change={setStock} />
         {stock.length > 0 && <>
           <div aria-hidden="true" className="shop-stock-row shop-labels">
-            <span>{t("Item")}</span><span>{t("Price (gp)")}</span><span>{t("Stock")}</span>
+            <span>{t("Item")}</span><span>{t("Price (gp)")}</span><span>{t("Qty")}</span>
           </div>
           {stock.map((row) => <div className="shop-stock-row" key={row.id}>
             <span>{stockName(row)}</span>

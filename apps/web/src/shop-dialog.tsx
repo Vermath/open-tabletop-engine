@@ -28,7 +28,7 @@ export default function ShopDialog({ campaignId, canManage, merchants, actors, s
   const [busy, setBusy] = useState<Submission[0]>();
   const [error, setError] = useState("");
   const [readError, setReadError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState<{ shopId: string; openingId?: string; text: string }>();
   const actor = actors.find((hero) => hero.id === actorId) ?? actors[0];
   const forActor = !manager && actor ? actor.id : undefined;
   const base = "/api/v1/campaigns/" + encodeURIComponent(campaignId) + "/dnd";
@@ -64,7 +64,7 @@ export default function ShopDialog({ campaignId, canManage, merchants, actors, s
   const merchant = manager && shopId === "" ? undefined : chosen ?? options[0];
   const data = merchant && dndMerchantData(merchant);
   const hero = current?.actor;
-  const clear = () => { setError(""); setNotice(""); };
+  const clear = () => { setError(""); setNotice(undefined); };
   const changeMode = (value: boolean) => {
     clear();
     setManager(value);
@@ -94,12 +94,11 @@ export default function ShopDialog({ campaignId, canManage, merchants, actors, s
       if (abort.signal.aborted) return;
       success?.();
       setShopId(result.merchant.id);
-      if (edit) {
-        const open = dndMerchantData(result.merchant)?.shop?.open;
-        if (!open) setNotice(t("Saved and closed. Stock carries over."));
-      }
-      if (intent === "checkout") setNotice(t("Paid {0}. Added to {1}’s inventory.", coins(result.totalCopper!), hero!.name));
-      if (result.sale) setNotice(t("Returned for {0}.", coins(Math.round(result.sale.totalPriceGp * 100))));
+      const shop = dndMerchantData(result.merchant)?.shop;
+      const receipt = (text: string) => setNotice({ shopId: result.merchant.id, openingId: shop?.openingId, text });
+      if (edit && !shop?.open) receipt(t("Saved and closed. Stock carries over."));
+      if (intent === "checkout") receipt(t("Paid {0}. Added to {1}’s inventory.", coins(result.totalCopper!), hero!.name));
+      if (result.sale) receipt(t("Returned for {0}.", coins(Math.round(result.sale.totalPriceGp * 100))));
       await read();
       if (!abort.signal.aborted) await Promise.resolve(onRefresh?.()).catch(() => {
         if (!abort.signal.aborted) setError(t("Saved. Refresh the table to see the changes."));
@@ -144,7 +143,8 @@ export default function ShopDialog({ campaignId, canManage, merchants, actors, s
       {(readError || error) && <div role="alert" className="shop-notice status-bad">
         {readError || error} {readError && <button className="ghost-button" onClick={() => void read()}>{t("Retry")}</button>}
       </div>}
-      {notice && <div role="status" className="shop-notice">{notice}</div>}
+      {notice && notice.shopId === merchant?.id && notice.openingId === data?.shop?.openingId &&
+        <div role="status" className="shop-notice">{notice.text}</div>}
       {!current ? !readError && <p className="shop-empty" role="status">{t("Loading shop…")}</p> : manager ?
         <ShopManager key={merchant?.id ?? "new"} merchant={merchant} data={data} actors={actors} campaignId={campaignId} locked={locked}
           save={(payload: { shop: Dnd5eShopTerms }) => void submit(merchant ? "update" : "create", payload)} />

@@ -29,11 +29,17 @@ function ItemIcon({ entry }: { entry: Stock }) {
 function Stepper({ entry, value, maximum, change, minimum = 0, locked }: {
   entry: Stock; value: number; maximum: number; change(value: number): void; minimum?: number; locked: boolean;
 }) {
+  const [empty, setEmpty] = useState(false);
   return <div className="shop-step" role="group" aria-label={t("{0} quantity", entry.name)}>
     <button className="icon-button" type="button" disabled={locked || value <= minimum} aria-label={t("Remove one {0}", entry.name)}
       onClick={() => change(value - 1)}><Minus size={15} /></button>
-    <input type="number" aria-label={t("Quantity of {0}", entry.name)} min={minimum} max={maximum} value={value} disabled={locked}
-      onChange={(event) => change(Math.min(maximum, Math.max(minimum, Math.trunc(Number(event.target.value)))))} />
+    <input type="number" inputMode="numeric" aria-label={t("Quantity of {0}", entry.name)} min={minimum} max={maximum}
+      value={empty ? "" : value} disabled={locked} onFocus={(event) => event.currentTarget.select()} onBlur={() => setEmpty(false)}
+      onChange={({ currentTarget }) => {
+        // Leave the row in place while a player clears the field to retype a quantity.
+        setEmpty(!currentTarget.value);
+        if (currentTarget.value) change(Math.min(maximum, Math.max(minimum, Math.trunc(currentTarget.valueAsNumber))));
+      }} />
     <button className="icon-button" type="button" disabled={locked || value >= maximum} aria-label={t("Add one {0}", entry.name)}
       onClick={() => change(value + 1)}><Plus size={15} /></button>
   </div>;

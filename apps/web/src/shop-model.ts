@@ -17,7 +17,7 @@ export const stockPack = (row: Dnd5eMerchantCatalogEntry) => row.data.sellByBund
 export const stockName = (row: Dnd5eMerchantCatalogEntry) => row.name + (stockPack(row) > 1 ? " × " + stockPack(row) : "");
 export const stockLimit = (row: Dnd5eMerchantCatalogEntry) => Math.min(99, row.availableQuantity ?? 99);
 export const availability = (row: Dnd5eMerchantCatalogEntry) => row.availableQuantity === undefined ? t("In stock") :
-  row.availableQuantity ? t("{0} in stock", row.availableQuantity) : t("Sold out");
+  row.availableQuantity === 1 ? t("1 in stock") : row.availableQuantity ? t("{0} in stock", row.availableQuantity) : t("Sold out");
 
 export function quoteBasket(catalog: Dnd5eMerchantCatalogEntry[], lines: Dnd5eShoppingLine[], discount: number) {
   let list = 0, price = 0, count = 0;
