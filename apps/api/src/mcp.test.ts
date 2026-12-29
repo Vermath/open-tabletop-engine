@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createTimestamped } from "@open-tabletop/core";
 import { buildApp } from "./app.js";
+import { fighter } from "./fixtures/guided-character.js";
 import { campaignActions } from "./mcp-actions.js";
 import { workspaceTools } from "./mcp-workspace.js";
 import { actionInputs, actions, shortcuts, workspaceActions } from "./mcp-catalog.js";
@@ -45,6 +46,36 @@ async function connect(store: StateStore = new MemoryStateStore(), user = player
 }
 
 describe("MCP delegation", () => {
+  it("lets a GM enable direct creation and only the delegated player make their own sheet", async () => {
+    const store = new MemoryStateStore();
+    const campaign = store.state.campaigns.find(c => c.id === campaignId)!;
+    campaign.defaultSystemId = "dnd-5e-srd";
+    for (const actor of store.state.actors.filter(a => a.ownerUserId === player)) actor.ownerUserId = gm;
+    const host = await connect(store, gm);
+    const playerCreation = { startingLevel: 3, useOfferedPositions: false };
+    const setPolicy = { action: "patchCampaignsCampaignIdDndCharacterReviewPolicy", idempotencyKey: "creation-policy",
+      body: { mode: "optional", expectedCampaignUpdatedAt: campaign.updatedAt, playerCreation } };
+    try {
+      const enabled = await host.call("execute_action", setPolicy);
+      expect(enabled).toMatchObject({ isError: false, structuredContent: { data: { policy: { playerCreation } } } });
+    } finally { await host.app.close(); }
+    const seat = await connect(store, player);
+    try {
+      expect((await seat.call("execute_action", { ...setPolicy, idempotencyKey: "deny-player" })).isError).toBe(true);
+      const member = store.state.members.find(m => m.campaignId === campaignId && m.userId === player)!;
+      const policy = store.state.campaigns.find(c => c.id === campaignId)!.characterReviewPolicy!;
+      const binding = { memberId: member.id, memberUpdatedAt: member.updatedAt, policyUpdatedAt: policy.updatedAt };
+      const create = (ownerUserId: string) => seat.call("execute_action", {
+        action: "postCampaignsCampaignIdSystemsSystemIdCharacters", path: { systemId: "dnd-5e-srd" },
+        body: { ...fighter, ownerUserId, playerCreation: binding }, idempotencyKey: "make-" + ownerUserId,
+      });
+      expect((await create(gm)).isError).toBe(true);
+      expect(await create(player)).toMatchObject({ isError: false, structuredContent: {
+        data: { actor: { ownerUserId: player, data: { xp: 900 } } },
+      } });
+    } finally { await seat.app.close(); }
+  });
+
   it("does not accept an agent credential as a REST session, or disclose it in grant lists, snapshots or receipts", async () => {
     const { app, store, token, agent, grant, rpc, session } = await connect();
     expect(agent).toMatch(/^otm_/);

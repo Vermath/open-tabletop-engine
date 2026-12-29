@@ -44,6 +44,22 @@ export interface CharacterChoices extends CharacterScores {
   pactTomeRitualChoices?: string[];
 }
 
+/** Direct creation is tied to the same active membership and policy the player saw. */
+export interface PlayerCharacterCreation {
+  memberId: string;
+  memberUpdatedAt: string;
+  policyUpdatedAt: string;
+  position?: { actorId: string; expectedUpdatedAt: string };
+}
+
+export function validPlayerCharacterCreation(value: unknown): value is PlayerCharacterCreation {
+  if (!isObject(value) || !choiceText(value.memberId) || !choiceText(value.memberUpdatedAt) || !choiceText(value.policyUpdatedAt)) return false;
+  const slot = value.position;
+  return slot === undefined ? Object.keys(value).length === 3
+    : Object.keys(value).length === 4 && isObject(slot) && Object.keys(slot).length === 2 &&
+      choiceText(slot.actorId) && choiceText(slot.expectedUpdatedAt);
+}
+
 export interface CharacterPlanChoices extends CharacterChoices {
   templateId: string;
   name: string;

@@ -552,6 +552,7 @@ export const systemOperations: Record<string, Partial<OpenApiOperation>> = {
       required: ["mode", "expectedCampaignUpdatedAt"],
       properties: {
         mode: { type: "string", enum: ["optional", "required"] },
+        playerCreation: { anyOf: [schemaRef("DndPlayerCreationPolicy"), { type: "null" }], description: "Opt in to direct player creation under optional review. Send null to disable." },
         expectedCampaignUpdatedAt: { type: "string", format: "date-time" },
       },
     }),
@@ -561,7 +562,7 @@ export const systemOperations: Record<string, Partial<OpenApiOperation>> = {
         additionalProperties: false,
         required: ["policy", "campaignUpdatedAt"],
         properties: {
-          policy: { type: "object", additionalProperties: false, required: ["mode", "configured"], properties: { mode: { type: "string", enum: ["optional", "required"] }, configured: { type: "boolean" } } },
+          policy: { type: "object", additionalProperties: false, required: ["mode", "configured"], properties: { mode: { type: "string", enum: ["optional", "required"] }, configured: { type: "boolean" }, playerCreation: schemaRef("DndPlayerCreationPolicy") } },
           campaignUpdatedAt: { type: "string", format: "date-time" },
         },
       }),

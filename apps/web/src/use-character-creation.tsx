@@ -1,5 +1,6 @@
 import type { Actor, DiceRoll, Item } from "@open-tabletop/core";
-import type { CharacterPlanCommand } from "@open-tabletop/api-contracts/character-plans";
+import { playerCreator, type PlayerCreator } from "./player-character.js";
+import type { PlayerCharacterCreation, CharacterPlanCommand } from "@open-tabletop/api-contracts/character-plans";
 import { ClipboardList, Clock3, MessageSquare } from "lucide-react";
 import { abilityRollFormula, validScoreRoll, type CharacterScoreRoll } from "@open-tabletop/api-contracts/character-scores";
 import { useState, type RefObject } from "react";
@@ -24,6 +25,7 @@ interface CharacterCreationOptions {
   currentUserId: string;
   deviceSeat?: CampaignMemberInfo;
   activeSystemId?: string;
+  campaign?: import("@open-tabletop/core").Campaign;
   selectActor(actorId: string): void;
   snapshot: Pick<Snapshot, "systems" | "characterTemplates" | "members" | "actors" | "characterPlans">;
   realtimeSelectionRef: RefObject<WorkspaceSelection>;
@@ -58,7 +60,11 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
   const planKey = seat?.campaignId === campaignId && seat.userId === currentUserId && system?.id === "dnd-5e-srd"
     ? characterDraftKey(seat, !gm) : undefined;
   const plans = (snapshot.characterPlans ?? []).filter((plan) => gm || plan.userId === currentUserId);
-  const planLauncher = planKey && (!gm || plans.length)
+  const direct = playerCreator(options.campaign, currentUserId, seat, system?.id, snapshot.actors);
+  const [launch, setLaunch] = useState<PlayerCreator>();
+  const ownCreator = characterCreatorOpen && launch && launch.key === characterDraftKey(seat, false, true) ? launch : undefined;
+  const openOwnCharacter = direct ? () => void openCharacterCreator(false, direct) : undefined;
+  const planLauncher = planKey && ((!gm && !direct) || plans.length)
     ? { gm, open: () => void openCharacterCreator(true) } : undefined;
   const waiting = plans.filter((row) => row.status === "sent").length;
   const planLabel = gm ? t("Review character plans") : !plans.length ? t("Plan a character")
@@ -104,7 +110,7 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
     });
   }
 
-  async function openCharacterCreator(planning = false) {
+  async function openCharacterCreator(planning = false, own?: PlayerCreator) {
     // Resolve origins BEFORE opening so the step list never reshuffles under
     // the user. Systems without an origin catalog use the template flow.
     const request = currentWorkspaceRequestIdentity();
@@ -116,8 +122,8 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
         if (!workspaceIdentityIsCurrent(request)) return;
         setCharacterOrigins(origins);
       } catch {
-        if (planning) {
-          if (workspaceIdentityIsCurrent(request)) setStatus(t("Couldn’t load the character rules. Reopen character plans to try again."));
+        if (planning || own) {
+          if (workspaceIdentityIsCurrent(request)) setStatus(t("Couldn’t load the character rules. Reopen the creator to try again."));
           return;
         }
         if (workspaceIdentityIsCurrent(request)) setCharacterOrigins(undefined);
@@ -126,6 +132,7 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
       setCharacterOrigins(undefined);
     }
     if (!workspaceIdentityIsCurrent(request)) return;
+    setLaunch(own);
     setPlannerKey(planning ? planKey : undefined);
     setCharacterCreatorOpen(true);
   }
@@ -160,14 +167,17 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
   }
 
   async function createCharacterFromCreator(template: CharacterTemplateInfo, input: CharacterCreateInput,
-    attempt: Pick<CollectionCreation, "idempotencyKey" | "replayOnly">, sourcePlanId?: string, onAccepted?: () => boolean, dress?: (actor: Actor) => void) {
+    attempt: Pick<CollectionCreation, "idempotencyKey" | "replayOnly"> & { playerCreation?: PlayerCharacterCreation }, sourcePlanId?: string, onAccepted?: () => boolean, dress?: (actor: Actor) => void) {
     const request = currentWorkspaceRequestIdentity();
     if (request.campaignId !== campaignId || request.userId !== currentUserId) throw new Error("The table changed. Reopen the creator.");
     if (plannerKey && (!gm || !sourcePlanId || plannerKey !== planKey)) throw new Error("Reopen character plans to review this choice.");
-    const payload = { ...input, templateId: template.id, name: input.name.trim() || template.name, ...(sourcePlanId && { sourcePlanId }) };
+    const { playerCreation, ...receipt } = attempt;
+    if (Boolean(playerCreation) !== Boolean(ownCreator)) throw new Error("Reopen the creator to check your seat.");
+    const payload = { ...input, templateId: template.id, name: input.name.trim() || template.name,
+      ...(sourcePlanId && { sourcePlanId }), ...(playerCreation && { playerCreation }) };
     let replayed = false;
     const created = await apiPost<{ actor: Actor }>(`/api/v1/campaigns/${request.campaignId}/systems/${template.systemId}/characters`, payload,
-      { ...attempt, signal: AbortSignal.timeout?.(30_000), onReplay: () => { replayed = true; } });
+      { ...receipt, signal: AbortSignal.timeout?.(30_000), onReplay: () => { replayed = true; } });
     if (!created?.actor?.id || created.actor.campaignId !== request.campaignId || created.actor.systemId !== template.systemId ||
         (attempt.replayOnly && !replayed)) {
       throw new Error("Could not confirm this character. Check the party before trying again.");
@@ -178,6 +188,7 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
     dress?.(created.actor);
     if (!workspaceIdentityIsCurrent(request)) return;
     const successStatus = `${created.actor.name} joined the party` +
+      (ownCreator && ownCreator.startingLevel > 1 ? t(". Use Level Up to reach level {0}.", ownCreator.startingLevel) : "") +
       (cleared === false ? ". Check the party before using any remaining browser draft" : "");
     try {
       await refresh(request.campaignId, realtimeSelectionRef.current.sceneId, { syncStatus: false });
@@ -267,10 +278,12 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
         {artActor && <DeferredPanel label={t("character picture")}>
           <LazyCharacterArtDialog key={artActor.id} context={art} actor={artActor} onClose={() => setArtActorId(undefined)} />
         </DeferredPanel>}
-        {characterCreatorOpen && (!plannerKey || plannerKey === planKey) && (
+        {characterCreatorOpen && (!launch || ownCreator) && (!plannerKey || plannerKey === planKey) && (
           <DeferredPanel label={t("character creator")}>
             <LazyCharacterCreatorDialog
-              key={plannerKey ? "plan:" + plannerKey : characterDraftKey(options.deviceSeat) ?? `character-creator:${campaignId}:${currentUserId}`}
+              playerCreator={ownCreator}
+              offeredCharacters={ownCreator?.positions ? snapshot.actors.filter(a => a.characterClaimOffered) : undefined}
+              key={plannerKey ? "plan:" + plannerKey : ownCreator?.key ?? characterDraftKey(options.deviceSeat) ?? `character-creator:${campaignId}:${currentUserId}`}
               planning={plannerKey && seat ? { gm, seat, plans, update: updateCharacterPlan } : undefined}
               deviceSeat={options.deviceSeat}
               campaignId={campaignId}
@@ -309,7 +322,7 @@ export function useCharacterCreation(options: CharacterCreationOptions) {
 
   return {
     importedActor: currentActor(importedActor), createdMonster: currentActor(createdMonster),
-    setCharacterCreatorOpen, setCharacterImportOpen, openCharacterCreator, planLauncher, planButton,
+    setCharacterCreatorOpen, setCharacterImportOpen, openCharacterCreator, openOwnCharacter, planLauncher, planButton,
     createCharacterFromTemplate, createSystemMonster, renderCharacterDialogs, openArt: (actor: Actor) => setArtActorId(actor.id)
   };
 }

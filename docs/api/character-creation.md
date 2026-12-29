@@ -1,6 +1,6 @@
 # Build a level 1 character
 
-In a D&D SRD 5.2.1 campaign, open **Actors** on an empty table. Players can choose **Open character planner** and GMs can choose **Create a character**. On a phone, tap **Sheet**. At any time, search for **Plan a character** or **Create a character** in the command palette.
+In a D&D SRD 5.2.1 campaign, open **Actors**, or tap **Sheet** on a phone. Choose **Create a character** if your campaign allows direct creation. Otherwise, choose **Open character planner** to send a build for GM review. You can find both actions in the command palette when available.
 
 The creator has one page per decision: **Class**, **Species**, **Background**, **Abilities**, **Skills**, **Spells** (only for characters who cast), **Equipment** and **Finish**. The list of steps shows your pick on each page and what is still open. Open any page at any time. A live sheet beside the choices shows Armor Class, Hit Points, saves, attacks and skills, and uses suggestions for anything you haven’t chosen. On a small screen, choose **Preview stats and actions**.
 
@@ -21,6 +21,18 @@ Classes, species, backgrounds and spells a GM added to the campaign, by hand or 
 - A class that chooses its subclass at level 1 stays in the [character workshop](dnd-homebrew.md), and so does an entry that shares its name with a bundled choice.
 
 The new character gets copies. Later changes to the book don’t alter the sheet.
+
+## Let players join with their own characters
+
+**GM** — In **Compendium → Validation and DM approval**, choose **Optional review**. Under **First character** choose how players join.
+
+- **Use existing permissions** keeps your campaign’s normal rules. Standard players send a plan for approval.
+- **Players create their own** lets each player create a first character without waiting for approval. You can place their token later.
+- **Create in an offered position** gives each new character a place on the board. In **Manage → People**, offer a reserve character with a visible token on the active scene. Keep all of its linked tokens on the player layer and out of active combat. Offer one character per available position.
+
+Choose **Starting XP** and **Save policy**. The player starts with a level 1 sheet and enough XP for the selected level. They make the choices for each level-up. Requiring approval turns direct creation off. To turn it back on, explicitly enable it again.
+
+**Player** — Choose **Create a character** on the live table, select a class and finish the guided choices. If you see **Starting position**, choose the name of a reserve character to take that spot. You keep your own class, gear and spells. Select **Create character** to start playing. The GM keeps the reserve sheet. The new hero takes over its tokens and party positions in prepared encounters. If someone else takes that spot, pick a different one. If you want to play a reserve character as written, use **Claim** instead.
 
 ## Share a plan with the GM
 
@@ -68,7 +80,11 @@ Send `abilityScoreMethod` with one matching set of fields.
 - `point-buy` and `manual` use `abilityScores`.
 - `rolled` uses `abilityScores` and `scoreRoll` with `rollId` and six original four-die `dice` groups. The host verifies the creator’s recorded roll in this campaign and compares the assigned scores to those results. The formula is `4d6kh3+4d6kh3+4d6kh3+4d6kh3+4d6kh3+4d6kh3`.
 
-Use `POST characters` with `actor.create`, an `Idempotency-Key` header, the chosen build, `creationMode` set to `level-one-srd`, a name and an active campaign member’s `ownerUserId`. The host validates the full build again. After an uncertain response, retry the exact request with the same key. Add `X-OTTE-Replay-Only: 1` to check for an existing character without creating one. Other systems retain their own template flow.
+For direct player creation, a campaign owner or GM with `campaign.update` can set the campaign policy with `PATCH /api/v1/campaigns/{campaignId}/dnd/character-review-policy`. Include an `Idempotency-Key`, the current `expectedCampaignUpdatedAt`, `mode` set to `optional` and a `playerCreation` object containing `startingLevel` (1–20) and `useOfferedPositions` (boolean). Send `playerCreation: null` to disable the option. Omitting the field preserves it while review remains optional.
+
+A player using this option sends the same guided `POST characters` build with their own `ownerUserId` and the additional `playerCreation` field. It contains `memberId`, `memberUpdatedAt` and `policyUpdatedAt` from their active campaign membership and the campaign’s `characterReviewPolicy.updatedAt`. When the campaign uses offered positions, include `position` with `actorId` and `expectedUpdatedAt` from the chosen character offer. The host checks the offer, membership, rules, ownership and policy again before saving. A conflict leaves the offer and roster untouched. This option grants no general actor, journal or token editing permissions.
+
+For normal campaign authoring use `POST characters` with `actor.create`, an `Idempotency-Key` header, the chosen build, `creationMode` set to `level-one-srd`, a name and an active campaign member’s `ownerUserId`. The host validates the full build again. After an uncertain response, retry the exact request with the same key. Add `X-OTTE-Replay-Only: 1` to check for an existing character without creating one. Other systems retain their own template flow.
 
 ## A picture for the token
 

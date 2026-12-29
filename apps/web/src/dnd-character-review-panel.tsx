@@ -5,6 +5,7 @@ import type {
   DndCharacterReviewEffectiveStatus,
   DndCharacterReviewEntry,
   DndCharacterReviewListResponse,
+  DndPlayerCreationPolicy,
 } from "@open-tabletop/core";
 import { useEffect, useId, useState } from "react";
 
@@ -14,6 +15,7 @@ interface DndCharacterReviewPanelProps {
   campaignId: string;
   currentUserId: string;
   canManage: boolean;
+  canSetPlayerCreation?: boolean;
   canSubmit(actor: Actor): boolean;
   onChanged(): void;
   onStatus(message: string): void;
@@ -29,7 +31,7 @@ export function dndCharacterReviewStatusLabel(status: DndCharacterReviewEffectiv
   return status.charAt(0).toUpperCase() + status.slice(1);
 }
 
-export function DndCharacterReviewPanel({ campaignId, currentUserId, canManage, canSubmit, onChanged, onStatus }: DndCharacterReviewPanelProps) {
+export function DndCharacterReviewPanel({ campaignId, currentUserId, canManage, canSetPlayerCreation, canSubmit, onChanged, onStatus }: DndCharacterReviewPanelProps) {
   const headingId = useId();
   const [queue, setQueue] = useState<DndCharacterReviewListResponse>();
   const [loadState, setLoadState] = useState<"loading" | "ready" | "error">("loading");
@@ -38,6 +40,10 @@ export function DndCharacterReviewPanel({ campaignId, currentUserId, canManage, 
   const [reloadVersion, setReloadVersion] = useState(0);
   const [pending, setPending] = useState("");
   const [policyDraft, setPolicyDraft] = useState<"optional" | "required">("optional");
+  const [creation, setCreation] = useState<DndPlayerCreationPolicy>();
+  const original = queue?.policy.playerCreation;
+  const changed = policyDraft !== queue?.policy.mode || creation?.startingLevel !== original?.startingLevel ||
+    creation?.useOfferedPositions !== original?.useOfferedPositions;
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [overrides, setOverrides] = useState<Record<string, boolean>>({});
 
@@ -50,6 +56,7 @@ export function DndCharacterReviewPanel({ campaignId, currentUserId, canManage, 
         if (controller.signal.aborted) return;
         setQueue(response);
         setPolicyDraft(response.policy.mode);
+        setCreation(response.policy.playerCreation);
         setLoadState("ready");
       })
       .catch((error: unknown) => {
@@ -84,11 +91,12 @@ export function DndCharacterReviewPanel({ campaignId, currentUserId, canManage, 
     try {
       const response = await apiPatch<Pick<DndCharacterReviewListResponse, "policy" | "campaignUpdatedAt">>(
         `/api/v1/campaigns/${encodeURIComponent(campaignId)}/dnd/character-review-policy`,
-        { mode: policyDraft, expectedCampaignUpdatedAt: queue.campaignUpdatedAt },
+        { mode: policyDraft, expectedCampaignUpdatedAt: queue.campaignUpdatedAt, ...(creation || original ? { playerCreation: creation ?? null } : {}) },
         { idempotencyKey: characterReviewIdempotencyKey("policy") },
       );
       setQueue((current) => current ? { ...current, ...response } : current);
-      onStatus(`Character approval is now ${response.policy.mode} for this campaign.`);
+      setCreation(response.policy.playerCreation);
+      onStatus(response.policy.playerCreation ? "Players can now create their own first character." : `Character approval is now ${response.policy.mode} for this campaign.`);
       onChanged();
     } catch (error) {
       handleMutationError(error, "Character approval policy could not be updated.");
@@ -154,7 +162,8 @@ export function DndCharacterReviewPanel({ campaignId, currentUserId, canManage, 
         <div>
           <div className="section-title">D&amp;D character review</div>
           <h3 id={headingId}>Validation and DM approval</h3>
-          <p>Players submit a fingerprinted build; DMs review validation details and record approval, requested changes, or a reasoned exception.</p>
+          {original ? <p>Players can use their new characters immediately. A GM can still review a sheet on request.</p> :
+            <p>Players submit a fingerprinted build for review. DMs can approve it, request changes or explain an exception.</p>}
         </div>
         <button className="ghost-button small" type="button" disabled={loadState === "loading"} onClick={() => setReloadVersion((value) => value + 1)}>Refresh</button>
       </div>
@@ -167,13 +176,38 @@ export function DndCharacterReviewPanel({ campaignId, currentUserId, canManage, 
         <>
           <div className="character-review-policy" aria-label="Character approval policy">
             <div>
-              <strong>Approval gate: {queue.policy.mode === "required" ? "Required" : "Optional"}</strong>
-              <p>{queue.policy.configured ? "This campaign has an explicit review policy." : "Legacy default: optional. Existing campaigns are unchanged until a DM explicitly enables the gate."}</p>
+              <strong>{queue.policy.mode === "required" ? "GM approval required" : "GM approval optional"}</strong>
+              {original && <p>Players create their first character with starting XP for level {original.startingLevel}.{original.useOfferedPositions && " Each player chooses an offered position."}</p>}
+              {!original && <p>{queue.policy.configured ? "This campaign has an explicit review policy." : "Legacy default: optional. Existing campaigns are unchanged until a DM explicitly enables the gate."}</p>}
             </div>
             {canManage && (
               <div className="character-review-policy-actions">
-                <label className="compact-field"><span>Campaign policy</span><select aria-label="Character approval policy mode" value={policyDraft} disabled={Boolean(pending)} onChange={(event) => setPolicyDraft(event.target.value as "optional" | "required")}><option value="optional">Optional review</option><option value="required">Require approval for tokens and combat</option></select></label>
-                <button className="ghost-button small" type="button" disabled={Boolean(pending) || policyDraft === queue.policy.mode} onClick={() => void savePolicy()}>{pending === "policy" ? "Saving..." : "Save policy"}</button>
+                <label className="compact-field"><span>Campaign policy</span><select aria-label="Character approval policy mode" value={policyDraft} disabled={Boolean(pending)} onChange={(event) => {
+                  const mode = event.target.value as "optional" | "required";
+                  setPolicyDraft(mode);
+                  if (mode === "required") setCreation(undefined);
+                }}><option value="optional">Optional review</option><option value="required">Require approval for tokens and combat</option></select></label>
+                {canSetPlayerCreation && policyDraft === "optional" && <>
+                  <label className="compact-field"><span>First character</span>
+                    <select aria-label="First character" disabled={Boolean(pending)} value={!creation ? "plan" : creation.useOfferedPositions ? "position" : "direct"}
+                      onChange={e => setCreation(e.target.value === "plan" ? undefined : {
+                        startingLevel: creation?.startingLevel ?? 1, useOfferedPositions: e.target.value === "position",
+                      })}>
+                      <option value="plan">Use existing permissions</option>
+                      <option value="direct">Players create their own</option>
+                      <option value="position">Create in an offered position</option>
+                    </select>
+                  </label>
+                  {creation && <label className="compact-field"><span>Starting XP</span>
+                    <select aria-label="Starting level for player XP" disabled={Boolean(pending)} value={creation.startingLevel}
+                      onChange={e => setCreation({ ...creation, startingLevel: Number(e.target.value) })}>
+                      {Array.from({ length: 20 }, (_, i) => <option key={i} value={i + 1}>Level {i + 1}</option>)}
+                    </select>
+                  </label>}
+                  {creation && (changed || creation.useOfferedPositions) && <p>{changed && "Players can create their first sheet and choose each level-up without GM approval."}
+                    {creation.useOfferedPositions && " Offer a character in People. Its tokens and encounter slots will follow the new hero. You keep the original sheet."}</p>}
+                </>}
+                <button className="ghost-button small" type="button" disabled={Boolean(pending) || !changed} onClick={() => void savePolicy()}>{pending === "policy" ? "Saving..." : "Save policy"}</button>
               </div>
             )}
           </div>

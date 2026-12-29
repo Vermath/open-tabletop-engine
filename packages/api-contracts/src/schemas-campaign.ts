@@ -237,6 +237,13 @@ export const campaignSchemas = {
       },
       eventSequence: { type: "integer", minimum: 0 },
       aiPolicy: schemaRef("AiCampaignPolicy"),
+      characterReviewPolicy: {
+        type: "object", additionalProperties: false, required: ["mode", "updatedAt", "updatedByUserId"],
+        properties: {
+          mode: { type: "string", enum: ["optional", "required"] }, updatedAt: { type: "string", format: "date-time" },
+          updatedByUserId: idSchema, playerCreation: schemaRef("DndPlayerCreationPolicy"),
+        },
+      },
       aiModel: stringSchema,
       rulesProfile: schemaRef("CampaignRulesProfile"),
       systemBindings: arrayOf(schemaRef("SystemManifestIdentity")),

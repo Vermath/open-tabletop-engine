@@ -5,6 +5,8 @@ import type { CharacterPlan, CharacterPlanChoices } from "@open-tabletop/api-con
 import { dnd5eSrdCharacterOrigins, dnd5eSrdCharacterTemplates, dnd5eSrdValidateLevelOneCharacterCreation } from "../../../packages/system-sdk/src/index.js";
 import type { CampaignMemberInfo } from "./api.js";
 import { characterDraftKey, characterDraftStore } from "./character-draft-store.js";
+import { playerCreator } from "./player-character.js";
+import type { Campaign } from "@open-tabletop/core";
 import { CharacterCreatorDialog, validateCharacterCreatorInput } from "./character-creator-dialog.js";
 import { suggestCharacter } from "./character-recommendations.js";
 import { parseCharacterPlan, planChoices, planDraft, planEditor, portablePlan, sendCharacterPlan } from "./character-plan.js";
@@ -23,6 +25,33 @@ const choices = planChoices("wizard", build)!;
 const original: CharacterPlan = { id: "plan", userId: seat.userId, choices, status: "sent", updatedAt: seat.updatedAt };
 
 describe("character plans", () => {
+  it("offers direct creation only for the current eligible player and isolates the new draft from plans", () => {
+    const campaign: Campaign = {
+      id: seat.campaignId, ownerUserId: "gm", name: "Harbor", description: "", defaultSystemId: "dnd-5e-srd",
+      visibility: "private", createdAt: seat.createdAt, updatedAt: seat.updatedAt,
+    };
+    const available = (member = seat) => playerCreator(campaign, seat.userId, member, campaign.defaultSystemId, []);
+    expect(available()).toBeUndefined();
+    campaign.characterReviewPolicy = { mode: "optional", updatedAt: seat.updatedAt, updatedByUserId: "gm",
+      playerCreation: { startingLevel: 3, useOfferedPositions: false } };
+    const direct = available()!;
+    expect(direct).toMatchObject({ startingLevel: 3, positions: false, binding: {
+      memberId: seat.id, memberUpdatedAt: seat.updatedAt, policyUpdatedAt: seat.updatedAt,
+    } });
+    expect(direct.key).not.toBe(characterDraftKey(seat, true));
+    expect(available({ ...seat, role: "observer" })).toBeUndefined();
+    expect(available({ ...seat, active: false })).toBeUndefined();
+    expect(available({ ...seat, permissions: ["campaign.read", "actor.read"] })).toBeUndefined();
+    expect(playerCreator(campaign, "other", seat, campaign.defaultSystemId, [])).toBeUndefined();
+    expect(playerCreator(campaign, seat.userId, seat, "other-system", [])).toBeUndefined();
+    campaign.characterReviewPolicy.playerCreation!.useOfferedPositions = true;
+    expect(available()).toBeUndefined();
+    const boardSeat = { ...seat, permissions: [...seat.permissions, "scene.read", "token.read"] } satisfies CampaignMemberInfo;
+    expect(available(boardSeat)?.positions).toBe(true);
+    campaign.characterReviewPolicy.mode = "required";
+    expect(available(boardSeat)).toBeUndefined();
+  });
+
   it("keeps drafts separate across seat and account changes without migrating a previous creator draft", () => {
     const values = new Map<string, string>();
     const storage = {

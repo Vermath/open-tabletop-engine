@@ -1854,7 +1854,7 @@ const MemoizedActorPanel = memoWithEventProps(ActorPanel, [
   "toggleActorCondition", "updateItemData", "changeActorAttunement", "assignItemToActor",
   "onSpellPreparationApplied", "updateToken", "onUploadTokenImage", "targetToken", "targetTokens",
   "deleteToken", "deleteActor", "updateTokenVision", "useActorAction", "onDemoCheck", "onImportCompendiumEntry",
-  "onPurchaseCompendiumEntry", "onPlaceActor", "onCreateCharacter", "onPlanCharacter",
+  "onPurchaseCompendiumEntry", "onPlaceActor", "onCreateCharacter", "onPlanCharacter", "onCreateOwnCharacter",
   "onOpenLamp", "onSwitchLamp", "onFaceChange",
 ]);
 

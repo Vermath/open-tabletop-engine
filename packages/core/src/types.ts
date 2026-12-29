@@ -248,6 +248,7 @@ export type {
   DndControlledCreatureConcentrationEndRequest,
   DndControlledCreatureMutationResult,
   DndCharacterReviewPolicy,
+  DndPlayerCreationPolicy,
   Dnd5eAbility,
   Dnd5eAbilityScoreMethod,
   Dnd5eStandardArrayAssignment,

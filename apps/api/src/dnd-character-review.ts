@@ -36,10 +36,11 @@ const volatileDataKeys = new Set([
   "attuned",
 ]);
 
-export function dndCharacterReviewPolicy(campaign: Campaign): { mode: "optional" | "required"; configured: boolean } {
-  return campaign.characterReviewPolicy
-    ? { mode: campaign.characterReviewPolicy.mode, configured: true }
-    : { mode: "optional", configured: false };
+export function dndCharacterReviewPolicy(campaign: Campaign) {
+  const policy = campaign.characterReviewPolicy;
+  return policy
+    ? { mode: policy.mode, configured: true, ...(policy.mode === "optional" && policy.playerCreation && { playerCreation: policy.playerCreation }) }
+    : { mode: "optional" as const, configured: false };
 }
 
 export function readDndCharacterReview(actor: Actor): DndCharacterReviewState | undefined {

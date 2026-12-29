@@ -2895,6 +2895,9 @@ a[href]:focus-visible,
 }
 
 .character-review-policy {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
   padding: 10px;
   border: 1px solid var(--line);
   border-radius: var(--radius-m);
@@ -2913,9 +2916,22 @@ a[href]:focus-visible,
 }
 
 .character-review-policy-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
   align-items: end;
-  flex-wrap: wrap;
-  justify-content: flex-end;
+  gap: 10px;
+}
+
+.character-review-policy-actions :is(p, button) {
+  grid-column: 1 / -1;
+}
+
+.character-review-policy-actions :is(select, button) {
+  min-height: 40px;
+}
+
+.character-review-policy-actions button {
+  justify-self: end;
 }
 
 .dnd-character-review .compact-field {
@@ -3032,8 +3048,8 @@ a[href]:focus-visible,
     display: grid;
   }
 
-  .character-review-policy-actions {
-    justify-content: flex-start;
+  .character-review-policy-actions :is(select, button) {
+    min-height: 44px;
   }
 
   .controlled-creature-row,

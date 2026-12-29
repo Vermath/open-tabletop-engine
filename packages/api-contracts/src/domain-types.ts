@@ -2023,8 +2023,15 @@ export interface DndControlledCreatureMutationResult {
   removedTokenIds: ID[];
 }
 
+/** Opt-in creation of a player's first guided character. Starting XP never skips advancement choices. */
+export interface DndPlayerCreationPolicy {
+  startingLevel: number;
+  useOfferedPositions: boolean;
+}
+
 export interface DndCharacterReviewPolicy {
   mode: "optional" | "required";
+  playerCreation?: DndPlayerCreationPolicy;
   updatedAt: string;
   updatedByUserId: ID;
 }
@@ -2094,7 +2101,7 @@ export interface DndCharacterReviewEntry {
 }
 
 export interface DndCharacterReviewListResponse {
-  policy: { mode: DndCharacterReviewPolicy["mode"]; configured: boolean };
+  policy: { mode: DndCharacterReviewPolicy["mode"]; configured: boolean; playerCreation?: DndPlayerCreationPolicy };
   campaignUpdatedAt: string;
   entries: DndCharacterReviewEntry[];
 }
@@ -2114,6 +2121,8 @@ export interface DndCharacterReviewDecisionRequest {
 
 export interface DndCharacterReviewPolicyUpdateRequest {
   mode: DndCharacterReviewPolicy["mode"];
+  /** Omit to preserve, null to disable. Required review always disables direct creation. */
+  playerCreation?: DndPlayerCreationPolicy | null;
   expectedCampaignUpdatedAt: string;
 }
 

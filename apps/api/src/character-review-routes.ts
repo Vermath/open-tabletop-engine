@@ -27,6 +27,8 @@ import {
 } from "./dnd-character-review.js";
 import type { ContentRouteDependencies } from "./campaign-route-types.js";
 import { groupBy } from "./collection-counts.js";
+import { validPlayerCreationPolicy } from "./player-character-creation.js";
+import { activeCampaignSeat } from "./campaign-seat.js";
 
 type ReviewRoutes = Omit<ContentRouteDependencies, "currentUserId">;
 
@@ -127,9 +129,23 @@ export function registerCharacterReviewRoutes(app: FastifyInstance, dependencies
           currentUpdatedAt: campaign.updatedAt,
           current: campaign,
         });
+      const requested = request.body.playerCreation;
+      if (requested !== undefined && requested !== null) {
+        if (request.body.mode !== "optional" || campaign.defaultSystemId !== DND_5E_SRD_SYSTEM_ID || !validPlayerCreationPolicy(requested)) {
+          return badRequest(reply, "Direct player creation needs optional review, D&D SRD, a starting level from 1 to 20 and a starting position setting.");
+        }
+        const seat = activeCampaignSeat(store.state, campaign.id, userId);
+        if (!seat || !["owner", "gm"].includes(seat.member.role)) return forbidden(reply, "Only a campaign owner or GM can enable player creation.");
+      }
+      const playerCreation = request.body.mode === "optional"
+        ? requested === undefined ? campaign.characterReviewPolicy?.playerCreation : requested
+        : undefined;
       const before = campaign.characterReviewPolicy ? structuredClone(campaign.characterReviewPolicy) : { mode: "optional", configured: false };
       campaign.updatedAt = nextRevisionTimestamp(campaign.updatedAt);
-      campaign.characterReviewPolicy = { mode: request.body.mode, updatedAt: campaign.updatedAt, updatedByUserId: userId };
+      campaign.characterReviewPolicy = {
+        mode: request.body.mode, updatedAt: campaign.updatedAt, updatedByUserId: userId,
+        ...(playerCreation && { playerCreation: { ...playerCreation } }),
+      };
       appendServerAuditLog(store, userId, {
         campaignId: campaign.id,
         action: "campaign.characterReviewPolicyUpdated",

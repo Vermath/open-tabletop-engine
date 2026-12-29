@@ -5,6 +5,9 @@ import { characterOriginOptions, recordedScoreIssue } from "./character-choices.
 import { campaignCharacterOptions, usesCampaignOptions } from "./campaign-character-options.js";
 import { reviewableCharacterPlan, characterPlanEvent, changedPlanMessage } from "./character-plan-routes.js";
 import { activeCampaignSeat } from "./campaign-seat.js";
+import type { PlayerCharacterCreation } from "@open-tabletop/api-contracts";
+import { applyPlayerCharacter, preparePlayerCharacter } from "./player-character-creation.js";
+import { stageRequestEventsUntilDurableSave } from "./request-durability.js";
 import { creationIdentity } from "./creation-identity.js";
 import { opaqueHeaderText } from "./route-input.js";
 import { cloneRecord } from "./stable-json.js";
@@ -35,12 +38,13 @@ function saveCharacter(
   userId: string,
   actor: Actor,
   items: Item[],
+  publish: (emit: () => void) => void = emit => emit(),
 ) {
   store.state.actors.push(actor);
   store.state.items.push(...items);
   migrateDnd5eSrdStoredArmorClassIntent(store.state, { actorIds: [actor.id], initiatedByUserId: userId });
   store.save();
-  broadcast(createEvent({ campaignId: actor.campaignId, type: "actor.created", targetId: actor.id, payload: actor }));
+  publish(() => broadcast(createEvent({ campaignId: actor.campaignId, type: "actor.created", targetId: actor.id, payload: actor })));
   return characterForCreator(store, userId, actor, items);
 }
 
@@ -107,20 +111,29 @@ export function registerCharacterRoutes(app: FastifyInstance, dependencies: Auth
 
   app.post<{
     Params: CharacterSystem;
-    Body: Dnd5eSrdCharacterOriginOptions & { creationMode?: string; templateId?: string; name?: string; ownerUserId?: string; sourcePlanId?: string };
+    Body: Dnd5eSrdCharacterOriginOptions & { creationMode?: string; templateId?: string; name?: string; ownerUserId?: string; sourcePlanId?: string; playerCreation?: PlayerCharacterCreation };
   }>("/api/v1/campaigns/:campaignId/systems/:systemId/characters", async (request, reply) => {
-    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, "actor.create");
+    const selfService = request.body?.playerCreation !== undefined;
+    const allowed = requireCampaignPermission(store, reply, request.headers, request.params.campaignId, selfService ? "actor.updateOwned" : "actor.create");
     if (allowed !== true) return allowed;
     const key = opaqueHeaderText(request.headers["idempotency-key"]);
     if (!key) return badRequest(reply, "Character creation requires an Idempotency-Key header");
     const userId = requireUser(store, reply, request.headers);
     if (typeof userId !== "string") return userId;
-    const campaign = request.params.systemId === DND_5E_SRD_SYSTEM_ID ? campaignCharacterOptions(store, request.params.campaignId) : undefined;
-    const template = [...characterTemplatesForSystem(request.params.systemId), ...campaign?.templates ?? []].find((item) => item.id === request.body.templateId);
-    if (!template) return notFound(reply, "Character template not found");
     const { campaignId, systemId } = request.params;
     const { prefix, id } = creationIdentity("act", campaignId, userId, key, [systemId, request.body]);
     const previous = store.state.actors.find((actor) => actor.campaignId === campaignId && actor.id.startsWith(prefix));
+    if (selfService && previous && (previous.ownerUserId !== userId || previous.id !== id)) {
+      return conflict(reply, "That request key belongs to a different character.");
+    }
+    const direct = selfService && !previous ? preparePlayerCharacter(store, campaignId, systemId, userId, request.body) : undefined;
+    if (direct && "error" in direct) {
+      return reply.code(direct.error === "conflict" ? 409 : direct.error === "forbidden" ? 403 : 400).send(direct);
+    }
+    const campaign = request.params.systemId === DND_5E_SRD_SYSTEM_ID ? campaignCharacterOptions(store, request.params.campaignId) : undefined;
+    const template = [...characterTemplatesForSystem(request.params.systemId), ...campaign?.templates ?? []].find((item) => item.id === request.body.templateId);
+    if (!template) return notFound(reply, "Character template not found");
+    if (direct && (template.actorType !== "character" || template.systemId !== systemId)) return badRequest(reply, "Choose a player character class.");
     if (previous) {
       const readable = requireCampaignPermission(store, reply, request.headers, campaignId, "actor.read");
       if (readable !== true) return readable;
@@ -204,8 +217,9 @@ export function registerCharacterRoutes(app: FastifyInstance, dependencies: Auth
       campaignId, systemId: template.systemId, actorId: actor.id, type: item.type, name: item.name, data: cloneRecord(item.data),
     }) satisfies Item));
     if (plan) store.state.characterPlans.splice(store.state.characterPlans.indexOf(plan), 1);
-    const { character } = saveCharacter(dependencies, userId, actor, items);
-    if (plan) dependencies.broadcast(characterPlanEvent(plan));
+    const notifyPosition = direct && applyPlayerCharacter(dependencies, userId, actor, direct);
+    const { character } = saveCharacter(dependencies, userId, actor, items,
+      emit => stageRequestEventsUntilDurableSave(request, () => { emit(); notifyPosition?.(); if (plan) dependencies.broadcast(characterPlanEvent(plan)); }));
     return { template, origins, ...character };
   });
 }

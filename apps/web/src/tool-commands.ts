@@ -13,6 +13,7 @@ interface ToolContext {
   showPanel(workspace: "live" | "prep", tab: InspectorTab): void;
   shortcuts(): void;
   createCharacter(): void;
+  canCreateOwnCharacter?: boolean;
   characterPlans?: { gm: boolean; open(): void };
   importCharacter?: () => void;
   importMap(): void;
@@ -61,7 +62,7 @@ export function toolCommands(context: ToolContext): PaletteCommand[] {
     const clips = tab === "handouts" && !local && can("scene.create") ? " pdf clip crop redact photo" : "";
     add(tab, label, "open " + label + " " + keywords + clips, () => context.showPanel(workspace, tab), workspace === "prep" ? "Prep" : "Live");
   }
-  if (can("actor.create")) add("create-actor", "Create a character", "creator new hero sheet", context.createCharacter);
+  if (can("actor.create") || (!local && context.canCreateOwnCharacter)) add("create-actor", "Create a character", "creator new hero sheet", context.createCharacter);
   if (!local) {
     if (context.characterPlans && can("actor.read")) add("character-plans",
       context.characterPlans.gm ? "Review character plans" : "Plan a character",
