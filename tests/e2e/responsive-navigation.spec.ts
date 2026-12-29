@@ -314,10 +314,11 @@ test.describe("compact table labels", () => {
           const show = page.getByRole("button", { name: "Show scene", exact: true });
           if (await show.isVisible()) await show.tap();
           await expect(draft).toBeInViewport({ ratio: 1 });
+          await expect(page.getByRole("button", { name: "Manage shops", exact: true })).toBeInViewport({ ratio: 1 });
           await expect(tools).toBeInViewport({ ratio: 1 });
           await expectUnclippedLabels(draft.or(tools).or(pulse));
           const overlap = await page.locator(".topbar").evaluate(bar => {
-            const boxes = Array.from(bar.querySelectorAll(".scene-visibility-badge, .session-pulse, .scene-tab.active, .table-tools-launcher"),
+            const boxes = Array.from(bar.querySelectorAll(".scene-visibility-badge, .session-pulse, .scene-tab.active, .shop-launcher, .table-tools-launcher"),
               element => element.getBoundingClientRect());
             return boxes.some((a, index) => boxes.slice(index + 1).some(b =>
               Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 &&
