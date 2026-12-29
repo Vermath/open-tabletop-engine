@@ -9,6 +9,7 @@ import { DeferredPanel, LazyPartyRollPanel, LazyTableToolsPanel } from "./deferr
 import type { PartyRollHandle } from "./party-roll-panel.js";
 import { partyRollsForSeat } from "./party-roll-access.js";
 import { localDraftKeyForSeat } from "./table-seat.js";
+import { ShopLauncher } from "./shop-launcher.js";
 import { TableEffects } from "./table-effects.js";
 import type { TableSignals } from "./table-signals.js";
 import type { TableToolsUpdate } from "./table-tools-state.js";
@@ -31,6 +32,7 @@ interface LiveTableActionsProps {
   catchUp?: CatchUpNavigation;
   table: TableSignals;
   sceneId?: string;
+  shop?: { actorId?: string };
   showMap?: () => void;
   canManage: boolean;
   canRoll: boolean;
@@ -39,7 +41,7 @@ interface LiveTableActionsProps {
   onUpdate(update: TableToolsUpdate): void;
 }
 
-export function LiveTableActions({ snapshot, member, canManage, canRoll, onReviewCombat, onRefresh, onUpdate, table, sceneId, showMap, catchUp }: LiveTableActionsProps) {
+export function LiveTableActions({ snapshot, member, canManage, canRoll, onReviewCombat, onRefresh, onUpdate, table, sceneId, showMap, catchUp, shop }: LiveTableActionsProps) {
   const party = useRef<PartyRollHandle>(null);
   const { campaignId, userId } = member;
   const tools = snapshot.tableTools;
@@ -48,7 +50,9 @@ export function LiveTableActions({ snapshot, member, canManage, canRoll, onRevie
   const review = member.active && catchUp && combatReviewPrompt(
     snapshot.combats.find(row => row.active && row.campaignId === campaignId),
     snapshot.actors, member.userId, member.permissions.includes("combat.manage"));
-  if (!review && !reactions && !canManage && !requests.length && !snapshot.areaSpells?.length && !snapshot.opportunityAttacks?.length && tools?.campaignId !== campaignId) return null;
+  const shops = shop && member.active && member.permissions.includes("actor.read");
+  const manageShops = member.permissions.includes("campaign.update");
+  if (!shops && !review && !reactions && !canManage && !requests.length && !snapshot.areaSpells?.length && !snapshot.opportunityAttacks?.length && tools?.campaignId !== campaignId) return null;
   return <div className="live-table-actions" role="group" aria-label="Live table actions">
     {review && catchUp && <button type="button" className="primary-button spell-inbox"
       title={review.defensesOnly ? "Review defense in Combat" : "Review combat actions"} aria-live="polite"
@@ -60,6 +64,11 @@ export function LiveTableActions({ snapshot, member, canManage, canRoll, onRevie
     <WatchedAreas />
     <PendingAreaSpells />
     <PendingOpportunities />
+    {shops && <ShopLauncher key={JSON.stringify([member.id, member.role, manageShops, catchUp?.epoch])}
+      campaignId={campaignId} selectedId={shop.actorId} canManage={manageShops} onRefresh={onRefresh}
+      merchants={snapshot.items?.filter((item) => item.campaignId === campaignId && item.type === "dnd5e-merchant" && !item.actorId) ?? []}
+      actors={snapshot.actors.filter((actor) => actor.campaignId === campaignId && actor.systemId === "dnd-5e-srd" &&
+        actor.type === "character" && (manageShops || actor.ownerUserId === member.userId))} />}
     {reactions && <TableEffects table={table} canSend={member.permissions.includes("chat.write")} canDirect={member.permissions.includes("scene.update")} sceneId={sceneId} showMap={showMap} />}
     {(canManage || requests.length > 0) && <DeferredPanel label="party rolls" compact>
       <LazyPartyRollPanel key={JSON.stringify([member.id, member.role, member.createdAt, canManage, catchUp?.epoch])}

@@ -6,6 +6,7 @@ import {
   visibleItemsForUser,
 } from "./campaign-record-access.js";
 import { isRecord, normalizeNonEmptyString } from "./route-input.js";
+import { changeShop, shopOffer } from "./dnd-shop.js";
 import { requireExpectedRevision } from "./resource-revision.js";
 import type {
   Actor,
@@ -22,6 +23,7 @@ import {
   dnd5eAmmunitionBundle,
   dnd5eAssertMerchantData,
   dnd5eMerchantCatalogPrices,
+  dnd5eShopListing,
   dnd5eGearStack,
   dnd5eSrdAttunementPrerequisite,
   dnd5eSrdAttunementState,
@@ -213,7 +215,12 @@ export function dndInventoryOverview(
   const items = visibleItemsForUser(store, userId, campaignId);
   const actorItems = actorOwner ? dnd5eInventoryItemsForOwner(items, actorOwner) : [];
   const stashItems = stashOwner ? dnd5eInventoryItemsForOwner(items, stashOwner) : [];
-  const merchants = campaignDndMerchants(store, campaignId);
+  const manage = canCampaign(store, userId, campaignId, "campaign.update");
+  const merchants = campaignDndMerchants(store, campaignId).filter((item) => manage || dnd5eMerchantData(item)?.shop?.open !== false);
+  const shopOffers = actor ? merchants.flatMap((merchant) => {
+    const shop = dnd5eMerchantData(merchant)?.shop;
+    return shop?.open ? [shopOffer(store, userId, actor, merchant.id, shop)] : [];
+  }) : [];
   const attunement = actor && dnd5eSrdAttunementState(actor);
   const attunedItems = actorItems.filter((item) => attunement?.attunedItemIds.includes(item.id));
   return {
@@ -246,12 +253,16 @@ export function dndInventoryOverview(
           }),
         }
       : { partyStashItems: [] }),
+    ...(shopOffers.length > 0 && { shopOffers }),
     merchants: merchants.map((item) => itemPayloadForUser(store, userId, item)),
     lootItems: stashItems.filter((item) => Boolean(dnd5eLootData(item))),
     warnings: [
       ...(!stash ? ["The campaign has no party stash yet"] : []),
       ...merchants
-        .filter((merchant) => dnd5eMerchantData(merchant)?.currency === undefined)
+        .filter((merchant) => {
+          const data = dnd5eMerchantData(merchant);
+          return !data?.currency && !data?.shop;
+        })
         .map((merchant) => `${merchant.name} uses manual merchant liquidity`),
     ],
   };
@@ -358,7 +369,17 @@ export function normalizeDndMerchantMutation(
           ? dnd5eCurrencyFromCopper(dnd5eCurrencyToCopper(body.currency))
           : null;
   if (currency === null) return { ok: false, error: "currency must be an object or null" };
+  const shop = changeShop(body.shop, current?.shop);
+  if (typeof shop === "string") return { ok: false, error: shop };
+  if (shop?.open && current?.shop?.open && (body.catalog !== undefined || body.buybackRate !== undefined))
+    return { ok: false, error: "Close the shop before replacing its stock or buyback rate." };
+  if (shop?.open && !catalogResult.value.length) return { ok: false, error: "Stock at least one item before opening." };
+  if (shop && catalogResult.value.some((entry) => entry.type === "dnd5e-merchant" || entry.type === DND5E_PARTY_STASH_ITEM_TYPE ||
+      entry.data.dnd5eMerchant !== undefined || entry.data.dnd5eLoot !== undefined || entry.data.dnd5ePartyStash !== undefined))
+    return { ok: false, error: "Shops can only stock individual goods." };
+  if (currency && !Number.isSafeInteger(dnd5eCurrencyToCopper(currency))) return { ok: false, error: "Merchant balance is too large." };
   const data: Dnd5eMerchantData = {
+    ...(shop && { shop }),
     version: 1,
     name,
     description,
@@ -399,14 +420,7 @@ export function dndMerchantCatalogEntryForSoldItem(
   merchant: Dnd5eMerchantData,
   item: Item,
 ): Dnd5eMerchantCatalogEntry | undefined {
-  const compendiumId = normalizeNonEmptyString(item.data.compendiumId);
-  const sourceMerchantId = normalizeNonEmptyString(item.data.merchantId);
-  const sourceEntryId = normalizeNonEmptyString(item.data.merchantCatalogEntryId);
-  return merchant.catalog.find(
-    (entry) =>
-      (sourceMerchantId === merchantItem.id && sourceEntryId && entry.id === sourceEntryId) ||
-      (compendiumId && entry.compendiumEntryId === compendiumId),
-  );
+  return dnd5eShopListing(merchantItem.id, merchant, item);
 }
 
 /** Authoritative item definitions determine the unit size even if a sheet label or property changes. */

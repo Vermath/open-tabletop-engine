@@ -48,6 +48,7 @@ import {
   dnd5eInventorySummary,
   dnd5eInventoryTransferPlan,
   dnd5eMerchantData,
+  dnd5eShopBuyback,
   dnd5eMerchantLinePrice,
   dnd5ePartyStashData,
 } from "@open-tabletop/system-sdk";
@@ -75,10 +76,10 @@ import {
   dndInventoryOwnerRevisionGuard,
   dndInventoryOverview,
   normalizeDndMerchantMutation,
-  dndMerchantCatalogItemData,
   dndMerchantCatalogEntryForSoldItem,
   dndSaleUnit,
 } from "./dnd-inventory.js";
+import { shopCustomer, shopStockReceipt } from "./dnd-shop.js";
 import type { ContentRouteDependencies } from "./campaign-route-types.js";
 
 export function registerDndInventoryRoutes(app: FastifyInstance, dependencies: ContentRouteDependencies) {
@@ -277,6 +278,7 @@ export function registerDndInventoryRoutes(app: FastifyInstance, dependencies: C
         tracksCurrency: Boolean(current.currency),
       };
       const changedAt = nextRevisionTimestamp([campaign.updatedAt, merchant.updatedAt].sort().at(-1)!);
+      const audience = itemAudienceChange(store, merchant, { ...merchant, data: { [DND5E_MERCHANT_DATA_KEY]: normalized.value } });
       merchant.name = normalized.value.name;
       merchant.data = { ...merchant.data, [DND5E_MERCHANT_DATA_KEY]: normalized.value };
       merchant.updatedAt = changedAt;
@@ -284,6 +286,7 @@ export function registerDndInventoryRoutes(app: FastifyInstance, dependencies: C
       saveCampaignRecord(dependencies, userId, merchant, {
         event: "item.updated",
         action: "dnd.merchantUpdated",
+        ...audience,
         targetType: "item",
         before,
         after: {
@@ -690,167 +693,6 @@ export function registerDndInventoryRoutes(app: FastifyInstance, dependencies: C
   );
 
   app.post<{ Params: { campaignId: string; merchantId: string }; Body: DndMerchantCommerceBody }>(
-    "/api/v1/campaigns/:campaignId/dnd/merchants/:merchantId/buy",
-    async (request, reply) => {
-      const merchant = campaignDndMerchant(store, request.params.campaignId, request.params.merchantId);
-      const actorId = normalizeNonEmptyString(request.body?.actorId);
-      const actor = dndInventoryActor(store, request.params.campaignId, actorId);
-      if (!merchant || !actor) return notFound(reply, "Merchant or D&D actor not found");
-      const userId = activeInventoryUser(dependencies, reply, request.headers, actor.campaignId);
-      if (typeof userId !== "string") return userId;
-      if (!canCampaign(store, userId, actor.campaignId, "actor.read"))
-        return forbidden(reply, "Missing permission: actor.read");
-      if (!canUpdateActorForUser(store, userId, actor))
-        return forbidden(reply, "Missing permission: actor.update");
-      if (!opaqueHeaderText(request.headers["idempotency-key"]))
-        return badRequest(reply, "Merchant purchases require an Idempotency-Key header");
-      const actorRevision = requireInventoryRevision(
-        reply,
-        "actor",
-        actorPayloadForUser(store, userId, actor),
-        request.body?.expectedActorUpdatedAt,
-        "Actor",
-      );
-      if (actorRevision !== true) return actorRevision;
-      const merchantRevision = requireInventoryRevision(
-        reply,
-        "item",
-        itemPayloadForUser(store, userId, merchant),
-        request.body?.expectedMerchantUpdatedAt,
-        "Merchant",
-      );
-      if (merchantRevision !== true) return merchantRevision;
-      const merchantData = dnd5eMerchantData(merchant)!;
-      const catalogEntryId = normalizeNonEmptyString(request.body?.catalogEntryId);
-      const catalogEntry = merchantData.catalog.find((entry) => entry.id === catalogEntryId);
-      if (!catalogEntry) return notFound(reply, "Merchant catalog entry not found");
-      const quantity = Number(request.body?.quantity ?? 1);
-      if (!Number.isInteger(quantity) || quantity < 1 || quantity > 99)
-        return badRequest(reply, "quantity must be an integer from 1 to 99");
-      if (catalogEntry.availableQuantity !== undefined && catalogEntry.availableQuantity < quantity)
-        return conflict(reply, `Merchant stock is ${catalogEntry.availableQuantity}`);
-      const { totalCopper } = dnd5eMerchantLinePrice(catalogEntry.unitPriceGp, quantity);
-      if (dnd5eCurrencyToCopper(actor.data.currency) < totalCopper)
-        return conflict(reply, "Insufficient currency");
-      const nextActorData = { ...actor.data, currency: dnd5eCurrencyAdd(actor.data.currency, -totalCopper) };
-      const nextMerchantData: Dnd5eMerchantData = {
-        ...merchantData,
-        ...(merchantData.currency ? { currency: dnd5eCurrencyAdd(merchantData.currency, totalCopper) } : {}),
-        catalog: merchantData.catalog.map((entry) =>
-          entry.id === catalogEntry.id && entry.availableQuantity !== undefined
-            ? { ...entry, availableQuantity: entry.availableQuantity - quantity }
-            : entry,
-        ),
-      };
-      const existing = store.state.items.find(
-        (item) =>
-          item.actorId === actor.id &&
-          item.data.merchantId === merchant.id &&
-          item.data.merchantCatalogEntryId === catalogEntry.id &&
-          !dnd5eInventoryMetadata(item).container && !dnd5eAmmunitionCapacity(item) && !dnd5eGearUses(item),
-      );
-      const changedAt = nextRevisionTimestamp(
-        [actor.updatedAt, merchant.updatedAt, existing?.updatedAt ?? ""].sort().at(-1)!,
-      );
-      const createdItem = createTimestamped("itm", {
-        campaignId: actor.campaignId,
-        systemId: actor.systemId,
-        actorId: actor.id,
-        type: catalogEntry.type,
-        name: catalogEntry.name,
-        data: dndMerchantCatalogItemData(merchant, catalogEntry, quantity, totalCopper),
-      }) satisfies Item;
-      let candidatePurchasedItem: Item = createdItem;
-      try {
-        if (existing) {
-          const currentQuantity = dnd5eInventoryMetadata(existing).quantity;
-          const next = dnd5eInventoryApplyPatch(existing, { quantity: currentQuantity + dnd5eInventoryMetadata(createdItem).quantity });
-          candidatePurchasedItem = {
-            ...existing,
-            data: { ...next.data, purchasedForGp: (dnd5eMerchantLinePrice(Number(existing.data.purchasedForGp ?? 0), 1).totalCopper + totalCopper) / 100 },
-            updatedAt: changedAt,
-          };
-        }
-        const candidateItems = existing
-          ? store.state.items.map((item) => (item.id === existing.id ? candidatePurchasedItem : item))
-          : [...store.state.items, candidatePurchasedItem];
-        dnd5eInventoryAssertGraph(
-          dnd5eInventoryItemsForOwner(candidateItems, { kind: "actor", actorId: actor.id }),
-        );
-      } catch (error) {
-        return badRequest(
-          reply,
-          error instanceof Error ? error.message : "Purchased item would make inventory invalid",
-        );
-      }
-      actor.data = nextActorData;
-      actor.updatedAt = changedAt;
-      merchant.data = { ...merchant.data, [DND5E_MERCHANT_DATA_KEY]: nextMerchantData };
-      merchant.updatedAt = changedAt;
-      if (existing) {
-        existing.data = candidatePurchasedItem.data;
-        existing.updatedAt = changedAt;
-      } else {
-        candidatePurchasedItem.updatedAt = changedAt;
-        store.state.items.push(candidatePurchasedItem);
-      }
-      const purchasedItem = existing ?? candidatePurchasedItem;
-      appendServerAuditLog(store, userId, {
-        campaignId: actor.campaignId,
-        action: "dnd.merchantPurchase",
-        targetType: "item",
-        targetId: purchasedItem.id,
-        before: {
-          actorUpdatedAt: request.body?.expectedActorUpdatedAt,
-          merchantUpdatedAt: request.body?.expectedMerchantUpdatedAt,
-        },
-        after: {
-          actorId: actor.id,
-          merchantId: merchant.id,
-          catalogEntryId: catalogEntry.id,
-          quantity,
-          totalGp: totalCopper / 100,
-        },
-      });
-      store.save();
-      broadcastActorUpdated(broadcast, actor);
-      broadcast(
-        createEvent({
-          campaignId: actor.campaignId,
-          type: "item.updated",
-          actorUserId: userId,
-          targetId: merchant.id,
-          payload: merchant,
-        }),
-      );
-      broadcast(
-        createEvent({
-          campaignId: actor.campaignId,
-          type: existing ? "item.updated" : "item.created",
-          actorUserId: userId,
-          targetId: purchasedItem.id,
-          payload: purchasedItem,
-        }),
-      );
-      const visibleActor = actorPayloadForUser(store, userId, actor);
-      return {
-        actor: visibleActor,
-        merchant: itemPayloadForUser(store, userId, merchant),
-        item: itemPayloadForUser(store, userId, purchasedItem),
-        purchase: {
-          quantity,
-          unitPriceGp: catalogEntry.unitPriceGp,
-          totalPriceGp: totalCopper / 100,
-          currency: visibleActor.data.currency,
-        },
-        warnings: merchantData.currency
-          ? []
-          : ["Merchant cash is not tracked; actor payment was still deducted"],
-      };
-    },
-  );
-
-  app.post<{ Params: { campaignId: string; merchantId: string }; Body: DndMerchantCommerceBody }>(
     "/api/v1/campaigns/:campaignId/dnd/merchants/:merchantId/sell",
     async (request, reply) => {
       const merchant = campaignDndMerchant(store, request.params.campaignId, request.params.merchantId);
@@ -875,6 +717,10 @@ export function registerDndInventoryRoutes(app: FastifyInstance, dependencies: C
         return forbidden(reply, "Missing permission: actor.update");
       if (!opaqueHeaderText(request.headers["idempotency-key"]))
         return badRequest(reply, "Merchant sales require an Idempotency-Key header");
+      const merchantData = dnd5eMerchantData(merchant)!;
+      const { shop } = merchantData;
+      if (shop && !shopCustomer(store, userId, actor)) return forbidden(reply, "Choose a character you control.");
+      if (shop && (!shop.open || !shop.dc || !shop.allowSales)) return conflict(reply, "This shop is not accepting returns.");
       const actorRevision = requireInventoryRevision(
         reply,
         "actor",
@@ -908,7 +754,6 @@ export function registerDndInventoryRoutes(app: FastifyInstance, dependencies: C
         store.state.items.some((candidate) => dnd5eInventoryMetadata(candidate).parentItemId === item.id)
       )
         return badRequest(reply, "Containers and their contents require manual GM sale handling");
-      const merchantData = dnd5eMerchantData(merchant)!;
       const catalogEntry = dndMerchantCatalogEntryForSoldItem(merchant, merchantData, item);
       if (dnd5eSrdAttunementState(actor).attunedItemIds.includes(item.id)) {
         return conflict(reply, "Unattune the item before selling it");
@@ -922,12 +767,17 @@ export function registerDndInventoryRoutes(app: FastifyInstance, dependencies: C
         typeof item.data.costGp === "number" && Number.isFinite(item.data.costGp) && item.data.costGp >= 0
           ? item.data.costGp
           : 0;
-      const price = dnd5eMerchantLinePrice(
-        catalogEntry?.sellPriceGp ?? catalogEntry?.unitPriceGp ?? baseCostGp, soldUnits,
-        catalogEntry?.sellPriceGp === undefined ? merchantData.buybackRate : 1,
-      );
+      if (shop) {
+        const receipt = shop.purchases?.find((row) => row.actorId === actor.id && row.catalogEntryId === catalogEntry?.id);
+        if (!catalogEntry || item.data.merchantId !== merchant.id || item.data.merchantCatalogEntryId !== catalogEntry.id ||
+            !receipt || soldUnits > receipt.quantity) return conflict(reply, "Only goods bought here by this hero during this opening can be returned.");
+      }
+      const price = catalogEntry ? dnd5eShopBuyback(merchantData, catalogEntry, soldUnits)
+        : dnd5eMerchantLinePrice(baseCostGp, soldUnits, merchantData.buybackRate);
       const unitPriceGp = price.unitPriceGp / bundle;
       const totalCopper = price.totalCopper;
+      if (shop && !totalCopper) return conflict(reply, "This return is worth less than a copper piece.");
+      if (!Number.isSafeInteger(totalCopper + dnd5eCurrencyToCopper(actor.data.currency))) return badRequest(reply, "Invalid sale value");
       if (merchantData.currency && dnd5eCurrencyToCopper(merchantData.currency) < totalCopper)
         return conflict(reply, "Merchant has insufficient tracked currency");
       const nextItem = dnd5eInventoryApplyPatch(item, { quantity: metadata.quantity - quantity });
@@ -953,6 +803,7 @@ export function registerDndInventoryRoutes(app: FastifyInstance, dependencies: C
       const nextMerchantData: Dnd5eMerchantData = {
         ...merchantData,
         ...(merchantData.currency ? { currency: dnd5eCurrencyAdd(merchantData.currency, -totalCopper) } : {}),
+        ...(shop && catalogEntry && { shop: shopStockReceipt(shop, actor.id, new Map([[catalogEntry.id, -soldUnits]])) }),
         catalog: catalogEntry
           ? merchantData.catalog.map((entry) =>
               entry.id === catalogEntry.id && entry.availableQuantity !== undefined
@@ -1022,7 +873,7 @@ export function registerDndInventoryRoutes(app: FastifyInstance, dependencies: C
           ...(!merchantData.currency
             ? ["Merchant liquidity is manual; actor proceeds were still credited"]
             : []),
-          ...(baseCostGp === 0 && catalogEntry?.sellPriceGp === undefined
+          ...(baseCostGp === 0 && !catalogEntry
             ? ["No item cost was available, so this sale used a zero GP manual price"]
             : []),
         ],

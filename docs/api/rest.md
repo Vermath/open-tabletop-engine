@@ -954,8 +954,10 @@ The strict D&D inventory API stores versioned metadata on normal campaign `Item`
 | `PATCH /api/v1/campaigns/{campaignId}/dnd/inventory/items/{itemId}` | Updates quantity, weight, storage, ammunition links, uses or shot recovery. Requires permission to update the owner plus item and owner revisions. |
 | `POST /api/v1/campaigns/{campaignId}/dnd/inventory/items/{itemId}/transfer` | Atomically moves a partial stack or a full container subtree. Party-stash withdrawals require `campaign.update`; every source/destination actor must also be editable by the caller. |
 | `POST /api/v1/campaigns/{campaignId}/dnd/inventory/items/{weaponItemId}/consume-ammunition` | Spends a linked, same-owner ammunition stack. Requires actor update permission plus weapon, ammunition, and actor revisions. |
+| `POST /api/v1/campaigns/{campaignId}/dnd/merchants/{merchantId}/haggle` | Rolls a private Persuasion check at an open shop. Requires character ownership or a manager, sheet access, editing permission, `dice.roll`, and current actor and merchant revisions. |
+| `POST /api/v1/campaigns/{campaignId}/dnd/merchants/{merchantId}/checkout` | Checks and settles a whole basket. Uses server stock and any discount earned by this hero during this opening. Requires actor and merchant revisions. |
 | `POST /api/v1/campaigns/{campaignId}/dnd/merchants/{merchantId}/buy` | Buys catalog stock for an editable actor with copper-exact currency accounting and optional merchant cash tracking. |
-| `POST /api/v1/campaigns/{campaignId}/dnd/merchants/{merchantId}/sell` | Sells a non-container actor item at an explicit sell price or merchant buyback rate. Requires actor, merchant, and item revisions. |
+| `POST /api/v1/campaigns/{campaignId}/dnd/merchants/{merchantId}/sell` | Sells a non-container actor item at an explicit sell price or merchant buyback rate. Managed shops accept only eligible goods bought by that hero during the current opening, when buyback is enabled. Requires actor, merchant, and item revisions. |
 | `POST /api/v1/combats/{combatId}/dnd/loot` | Records typed loot as real stash items and links their ids to a combat reward. Requires both `combat.manage` and `campaign.update`. |
 | `POST /api/v1/campaigns/{campaignId}/dnd/loot/{itemId}/claim` | Lets a caller claim available loot for an actor they can update. The item remains in the stash until assignment. |
 | `POST /api/v1/campaigns/{campaignId}/dnd/loot/{itemId}/assignment` | Assigns claimed loot to its actor with `combat.manage` plus `campaign.update`, or releases a claim by its claimant or a manager. |
@@ -963,6 +965,32 @@ The strict D&D inventory API stores versioned metadata on normal campaign `Item`
 Inventory validation rejects missing/foreign parents, non-container parents, container cycles, nesting beyond five levels, and missing/foreign ammunition links. Full containers move with their descendants; partial container transfers and direct container sales are deliberately rejected for manual GM handling. Carrying capacity uses Strength × 15 with D&D size modifiers and supported actor overrides. Container over-capacity is reported rather than silently changing actor rules, and extradimensional contents are excluded from carried weight with an explicit review warning. Currency inputs support D&D denominations and are calculated in copper; canonical balances return GP/SP/CP without floating-point loss. A merchant without `currency` uses manual liquidity and returns a warning while actor funds and stock still update atomically.
 
 The browser exposes this workflow under a D&D actor's Loadout tab. It includes accessible loading/error/retry states, carrying and container warnings, typed quantity/weight/container/ammunition controls, party-stash transfers, merchant buy/sell controls, and claim/assign/release actions for combat loot. `@open-tabletop/api-client` exposes matching typed methods for all twelve routes.
+
+### Shop visits
+
+A GM prepares a shop by supplying `shop` in a merchant create or update. Use `expectedCampaignUpdatedAt` from the inventory overview, plus the merchant's `expectedUpdatedAt` when updating. For example, a private stock draft can start with this request body.
+
+```json
+{
+  "name": "The Lantern",
+  "shop": { "open": false, "dc": 15, "discountPercent": 10, "allowSales": false },
+  "catalog": [
+    { "compendiumEntryId": "arrows", "availableQuantity": 3 },
+    { "compendiumEntryId": "rope", "availableQuantity": 4 }
+  ],
+  "expectedCampaignUpdatedAt": "2026-07-17T12:00:00.000Z"
+}
+```
+
+To open, send the complete `shop` settings with `open: true` and fresh campaign and merchant revisions. Omit the catalog to retain stock. Only the server assigns the opening ID, rolls and receipts. Close before changing terms, the buyback rate or stock. Omitting `shop` from an update preserves the existing mode. A new merchant without `shop` keeps the legacy fixed-price trade behavior.
+
+An owner or a GM helping the owner reads the inventory with `actorId` and checks the matching `shopOffers` entry. Only managers see closed stock, cash, DC and the full ledger. For a haggle, send only `actorId`, `expectedActorUpdatedAt` and `expectedMerchantUpdatedAt`. On success or failure use the returned merchant revision for subsequent orders. The result stays with the player and character for this opening. A fixed-price shop omits the roll formula.
+
+For checkout send the same three fields and `lines`, for example `[{"catalogEntryId":"arrows","quantity":2},{"catalogEntryId":"rope","quantity":1}]`. Choose 1–50 distinct entries, 1–99 units each and at most 100 resulting inventory records. Stock, price, funds and item validation precede any write. The server rounds each discounted unit to the nearest copper, with a one-copper minimum for positive prices. The response includes `items`, `totalCopper`, `discountPercent`, `actor` and `merchant`. Tracked equipment and containers have individual records. A single-entry buy also returns `items` when it creates multiple records.
+
+Use a distinct idempotency key for each action. Reuse the key only for an identical retry. After a revision conflict reload the overview and check the new offer and stock. The typed client exposes `dndInventory`, `haggleWithDndMerchant` and `checkoutDndMerchant`. MCP and WebMCP route these operations through the same permission checks and attempt ledger.
+
+## Realtime connection
 
 Realtime clients connect to:
 

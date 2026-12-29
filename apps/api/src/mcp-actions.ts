@@ -147,6 +147,7 @@ export const campaignActions: Partial<Record<PermissionName | "contextual", stri
     "patchCampaignsCampaignIdDndMerchantsMerchantId", "patchCampaignsCampaignIdDndInventoryItemsItemId",
     "postCampaignsCampaignIdDndInventoryItemsItemIdTransfer",
     "postCampaignsCampaignIdDndInventoryItemsWeaponItemIdConsumeAmmunition",
+    "postCampaignsCampaignIdDndMerchantsMerchantIdHaggle", "postCampaignsCampaignIdDndMerchantsMerchantIdCheckout",
     "postCampaignsCampaignIdDndMerchantsMerchantIdBuy", "postCampaignsCampaignIdDndMerchantsMerchantIdSell",
     "postCombatsCombatIdDndLoot", "postCampaignsCampaignIdDndLootItemIdClaim",
     "postCampaignsCampaignIdDndLootItemIdAssignment", "postCampaignsCampaignIdSystemsSystemIdActorsActorIdCompendium",

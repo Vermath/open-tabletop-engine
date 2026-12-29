@@ -43,7 +43,7 @@ export function HeroicInspirationCard(props: { campaignId: string; actor: Actor;
 
   const eligibleRecipients = props.actors.filter((actor) => actor.id !== currentActor.id && actor.systemId === "dnd-5e-srd" && actor.data.heroicInspiration !== true);
   const latestActorRoll = useMemo(() => rolls.filter((roll) => roll.actorId === currentActor.id).at(-1), [rolls, currentActor.id]);
-  const dieChoices = latestActorRoll && !latestActorRoll.heroicInspiration ? heroicInspirationDieChoicesForRoll(latestActorRoll) : [];
+  const dieChoices = latestActorRoll && !latestActorRoll.settledHaggle && !latestActorRoll.heroicInspiration ? heroicInspirationDieChoicesForRoll(latestActorRoll) : [];
 
   async function grantOrTransfer() {
     const recipient = eligibleRecipients.find((actor) => actor.id === recipientActorId);

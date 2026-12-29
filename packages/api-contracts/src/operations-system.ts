@@ -661,6 +661,31 @@ export const systemOperations: Record<string, Partial<OpenApiOperation>> = {
       "409": jsonResponse("Weapon, ammunition, or actor revision changed", schemaRef("StaleWriteConflictResponse")),
     },
   },
+  "POST /api/v1/campaigns/{campaignId}/dnd/merchants/{merchantId}/haggle": {
+    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    requestBody: jsonRequestBody(schemaRef("DndHaggleRequest")),
+    responses: {
+      "200": jsonResponse("Rolled this hero’s private Persuasion check for the current opening", {
+        type: "object", required: ["roll", "offer", "merchant"],
+        properties: { roll: schemaRef("DiceRoll"), offer: schemaRef("DndShopOffer"), merchant: schemaRef("Item") },
+      }),
+      "409": jsonResponse("Shop closed, attempt spent, or revision changed", schemaRef("ErrorResponse")),
+    },
+  },
+  "POST /api/v1/campaigns/{campaignId}/dnd/merchants/{merchantId}/checkout": {
+    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    requestBody: jsonRequestBody(schemaRef("DndCheckoutRequest")),
+    responses: {
+      "200": jsonResponse("Paid for the whole basket at the server’s current prices", {
+        type: "object", required: ["actor", "merchant", "items", "totalCopper", "discountPercent"],
+        properties: {
+          actor: schemaRef("Actor"), merchant: schemaRef("Item"), items: arrayOf(schemaRef("Item")),
+          totalCopper: { type: "integer" }, discountPercent: { type: "integer" },
+        },
+      }),
+      "409": jsonResponse("Shop closed, revision, stock or balance conflict", schemaRef("ErrorResponse")),
+    },
+  },
   "POST /api/v1/campaigns/{campaignId}/dnd/merchants/{merchantId}/buy": {
     parameters: [{ ...idempotencyKeyParameter, required: true }],
     requestBody: jsonRequestBody(schemaRef("DndMerchantCommerceRequest")),

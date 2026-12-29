@@ -102,7 +102,9 @@ function GearDetails({ gear, item, layout, attuned, recipients, give }: GearProp
   const ammoCase = dnd5eAmmunitionCapacity(item);
   const containers = layout.containers.filter((container) => canPack(layout, item, container));
   const sources = gearWeapon(item) ? layout.stacks.filter((stack) => dnd5eInventoryCanSupply(item, stack)) : [];
-  const { merchants, partyStash } = gear.overview;
+  const { partyStash } = gear.overview;
+  // Managed shops calculate eligible returns and show the actual refund in the shop.
+  const merchants = gear.overview.merchants.filter((entry) => !(entry.data.dnd5eMerchant as { shop?: unknown })?.shop);
   const canSplit = values.quantity > 1 && !gearContainer(item) && !dnd5eGearUses(item);
   const [count, setCount] = useState(String(values.quantity));
   const [inside, setInside] = useState(values.parentItemId ?? "");

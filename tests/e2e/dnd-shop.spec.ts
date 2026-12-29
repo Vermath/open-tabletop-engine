@@ -1,0 +1,77 @@
+import { expect, test, type Page } from "@playwright/test";
+import type { Actor, Dnd5eInventoryOverview } from "../../packages/core/src/types.js";
+import { temporaryChat } from "./chat-fixture.js";
+import { expectCurrentCampaign } from "./table-seats.js";
+
+const shop = (page: Page) => page.locator("dialog.shop-dialog");
+const launcher = (page: Page) => page.locator(".live-table-actions > .shop-launcher");
+const button = (page: Page, name: string | RegExp) => shop(page).getByRole("button", { name, exact: true });
+
+test("a GM opens a shop, a phone player haggles once and pays for a basket, and closing ends the offer", async ({ page: gm, browser }) => {
+  test.slow();
+  const table = "Market " + crypto.randomUUID().slice(0, 8);
+  const campaign = await temporaryChat(gm, table);
+  const player = await browser.newPage({ serviceWorkers: "block", viewport: { width: 390, height: 844 } });
+  try {
+    await campaign.invitePlayer(player);
+    const response = await gm.request.post(campaign.url + "/systems/dnd-5e-srd/characters", {
+      data: { templateId: "fighter", name: "Ash", ownerUserId: "usr_demo_player" },
+      headers: { "idempotency-key": crypto.randomUUID() },
+    });
+    await expect(response).toBeOK();
+    const { actor } = await response.json() as { actor: Actor };
+    const inventory = async () => {
+      const result = await player.request.get(campaign.url + "/dnd/inventory?actorId=" + actor.id);
+      await expect(result).toBeOK();
+      return result.json() as Promise<Dnd5eInventoryOverview>;
+    };
+    for (const seat of [gm, player]) {
+      await seat.goto(campaign.live);
+      await expectCurrentCampaign(seat, table);
+      await expect(seat.locator(".session-pulse")).toHaveAttribute("data-connection-state", "connected");
+    }
+    await launcher(gm).click();
+    await shop(gm).getByLabel("Shop name").fill("The Lantern");
+    // The DC is deliberately out of reach so the result is deterministic.
+    await shop(gm).getByLabel("Shopkeeper DC").fill("40");
+    await button(gm, "Supplies").click();
+    await button(gm, "Arms").click();
+    await button(gm, "Save closed").click();
+    await expect(shop(gm)).toContainText("Saved and closed.");
+    await expect(launcher(player)).toHaveCount(0);
+    expect((await inventory()).merchants).toHaveLength(0);
+
+    await button(gm, "Open shop").click();
+    await launcher(player).click();
+    const search = shop(player).getByLabel("Search stock");
+    await search.fill("Arrows");
+    await button(player, "Add Arrows × 20 to basket").click();
+    await button(player, "Add one Arrows").click();
+    await search.fill("Rope");
+    await button(player, "Add Rope to basket").click();
+    await button(player, /^Haggle/).click();
+    await expect(shop(player)).toContainText("The shopkeeper holds firm.");
+    await expect(shop(gm)).toContainText("List price");
+    await expect(shop(player)).not.toContainText("DC 40");
+    await button(player, "Buy for 3 gp").click();
+    await expect(shop(player)).toContainText("Paid 3 gp.");
+    const after = await inventory();
+    expect(after.actorItems.filter((item) => item.data.merchantId === after.merchants[0]!.id)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: "Arrows", data: expect.objectContaining({ quantity: 40 }) }),
+      expect.objectContaining({ name: "Rope", data: expect.objectContaining({ quantity: 1 }) }),
+    ]));
+    await button(player, "Dismiss shop window").click();
+    await launcher(player).click();
+    await expect(shop(player)).toContainText("The shopkeeper holds firm.");
+    await expect(button(player, /^Haggle/)).toHaveCount(0);
+    await button(gm, "Close shop").click();
+    await expect(shop(player)).toContainText("The shop is closed.");
+    await expect(launcher(player)).toHaveCount(0);
+    await expect(shop(gm).getByLabel("Rope stock")).toHaveValue("3");
+    await button(gm, "Open shop").click();
+    await expect(button(player, /^Haggle/)).toBeEnabled();
+  } finally {
+    await player.close();
+    await campaign.remove();
+  }
+});

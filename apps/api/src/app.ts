@@ -27,6 +27,7 @@ import { systemSheetForStore, systemQuickRollsForStore } from "./actor-runtime.j
 import { configuredBrowserOrigins, requestBrowserOrigins } from "./request-origin.js";
 import { registerAdminAuthRoutes } from "./admin-auth-routes.js";
 import { cloneCompendiumProvenance, isDndCustomContentItem, dndCustomContentPayload } from "./campaign-compendium.js";
+import { registerDndShopRoutes } from "./dnd-shop-routes.js";
 import { registerDndInventoryRoutes } from "./dnd-inventory-routes.js";
 import { registerEncounterRewardRoutes } from "./encounter-reward-routes.js";
 import { registerDndLootRoutes } from "./dnd-loot-routes.js";
@@ -1337,6 +1338,7 @@ async function buildAppWithStore(options: BuildAppOptions, store: StateStore, re
     store, broadcast, requireCampaignPermission, currentUserId, requireUser, requireCampaignActiveOrganization
   };
   registerDndInventoryRoutes(app, contentRoutes);
+  registerDndShopRoutes(app, contentRoutes);
   registerEncounterRewardRoutes(app, contentRoutes);
   registerDndLootRoutes(app, { ...contentRoutes, combatPayloadForUser });
   registerJournalRoutes(app, { ...contentRoutes, requireCampaignPermissionForUser });

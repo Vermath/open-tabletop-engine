@@ -30,6 +30,7 @@ export interface DndPartyStashCreateBody {
 }
 
 export interface DndMerchantMutationBody {
+  shop?: unknown;
   name?: unknown;
   description?: unknown;
   buybackRate?: unknown;
@@ -40,6 +41,7 @@ export interface DndMerchantMutationBody {
 }
 
 export interface DndMerchantCommerceBody {
+  lines?: unknown;
   actorId?: unknown;
   catalogEntryId?: unknown;
   itemId?: unknown;

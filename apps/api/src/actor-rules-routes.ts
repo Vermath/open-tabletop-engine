@@ -657,6 +657,7 @@ export function registerActorRulesRoutes(
     if (inconsistentRollLinks(original, links) || !canReadDiceRoll(store, userId, original, originalMessage)) {
       return notFound(reply, "Eligible actor roll not found");
     }
+    if (original.settledHaggle) return conflict(reply, "The shopkeeper has already set this price.");
     if (original.heroicInspiration) return conflict(reply, "This roll is already part of a Heroic Inspiration reroll");
     if (store.state.rolls.slice(originalIndex + 1).some((candidate) => candidate.campaignId === actor.campaignId && candidate.actorId === actor.id)) {
       return conflict(reply, "Heroic Inspiration must be used immediately after the roll, before another action roll");

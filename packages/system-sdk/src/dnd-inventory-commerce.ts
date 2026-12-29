@@ -7,12 +7,16 @@ import type {
   Dnd5eLootData,
   Dnd5eMerchantCatalogEntry,
   Dnd5eMerchantData,
+  Dnd5eShopState,
+  Dnd5eShopTerms,
   Dnd5ePartyStashData,
   Item,
 } from "@open-tabletop/api-contracts";
 
 import {
   type Dnd5eInventoryPatchInput,
+  dnd5eCurrencyToCopper,
+  dnd5eMerchantLinePrice,
   DND5E_INVENTORY_MAX_CONTAINER_DEPTH,
   DND5E_PARTY_STASH_ITEM_TYPE,
   DND5E_MERCHANT_ITEM_TYPE,
@@ -452,12 +456,6 @@ export function dnd5eInventoryTransferPlan(
   return { sourceOwner, destinationOwner, updatedItems: [updatedSource], createdItem, movedItemIds: [createdItem.id] };
 }
 
-export function dnd5eCurrencyToCopper(value: unknown): number {
-  const currency = recordValue(value);
-  const amount = (key: string): number => Math.max(0, Math.floor(nonNegativeNumber(currency[key]) ?? 0));
-  return amount("cp") + amount("sp") * 10 + amount("ep") * 50 + amount("gp") * 100 + amount("pp") * 1000;
-}
-
 export function dnd5eCurrencyFromCopper(value: number): Record<string, number> {
   const copper = Math.max(0, Math.floor(value));
   const gp = Math.floor(copper / 100);
@@ -482,22 +480,54 @@ export function dnd5ePartyStashData(item: Item): Dnd5ePartyStashData | undefined
   return { version: 1, name, ...(capacityLb !== undefined ? { capacityLb } : {}), currency: dnd5eCurrencyFromCopper(dnd5eCurrencyToCopper(source.currency)) };
 }
 
-/** Catalog prices are per item or bundle, expressed to the nearest copper.
- * Apply a buyback rate only once to the extended line, so half-price stacks
- * keep their existing rounding. Compensate for decimal ties like 1.005 GP. */
-export function dnd5eMerchantLinePrice(priceGp: number, units: number, rate = 1) {
-  const scaled = priceGp * 100;
-  const copper = Math.round(scaled + scaled * Number.EPSILON);
-  const total = copper * units * rate;
-  return { unitPriceGp: copper * rate / 100, totalCopper: Math.round(total) };
-}
-
 export function dnd5eMerchantCatalogPrices(entry: Dnd5eMerchantCatalogEntry): Dnd5eMerchantCatalogEntry {
   return {
     ...entry,
     unitPriceGp: dnd5eMerchantLinePrice(entry.unitPriceGp, 1).unitPriceGp,
     ...(entry.sellPriceGp === undefined ? {} : { sellPriceGp: dnd5eMerchantLinePrice(entry.sellPriceGp, 1).unitPriceGp }),
   };
+}
+
+export function dnd5eShopTerms(value: unknown): Dnd5eShopTerms | undefined {
+  const { open, dc, discountPercent, allowSales } = recordValue(value);
+  if (typeof open !== "boolean" || typeof allowSales !== "boolean" ||
+      typeof dc !== "number" || !Number.isInteger(dc) || dc < 1 || dc > 40 ||
+      typeof discountPercent !== "number" || !Number.isInteger(discountPercent) ||
+      discountPercent < 0 || discountPercent > 50) return;
+  return { open, dc, discountPercent, allowSales };
+}
+
+// Accept the public projection as well as the full private record. A malformed
+// managed shop must never fall back to an always-open legacy merchant.
+function shopState(value: unknown): Dnd5eShopState | undefined {
+  const raw = recordValue(value);
+  const terms = dnd5eShopTerms({ dc: 1, ...raw });
+  if (!terms) return;
+  const { open, discountPercent, allowSales } = terms;
+  const openingId = nonEmptyString(raw.openingId);
+  if (open && !openingId) return;
+  const shop: Dnd5eShopState = { open, discountPercent, allowSales };
+  if (openingId) shop.openingId = openingId;
+  if (raw.dc === undefined) return shop;
+  if (!Array.isArray(raw.attempts)) return;
+  shop.dc = terms.dc;
+  shop.purchases = [];
+  if (raw.purchases !== undefined && !Array.isArray(raw.purchases)) return;
+  for (const row of raw.purchases ?? []) {
+    const { actorId, catalogEntryId, quantity } = recordValue(row);
+    if (typeof actorId !== "string" || !actorId || typeof catalogEntryId !== "string" || !catalogEntryId ||
+        typeof quantity !== "number" || !Number.isSafeInteger(quantity) || quantity < 1) return;
+    shop.purchases.push({ actorId, catalogEntryId, quantity });
+  }
+  shop.attempts = [];
+  for (const row of raw.attempts) {
+    const { userId, actorId, rollId, formula, total, success } = recordValue(row);
+    if (typeof userId !== "string" || !userId || typeof actorId !== "string" || !actorId ||
+        typeof rollId !== "string" || !rollId || typeof formula !== "string" || typeof total !== "number" ||
+        !Number.isSafeInteger(total) || typeof success !== "boolean" || success !== (total >= terms.dc)) return;
+    shop.attempts.push({ userId, actorId, rollId, formula, total, success });
+  }
+  return shop;
 }
 
 export function dnd5eMerchantData(item: Item): Dnd5eMerchantData | undefined {
@@ -507,6 +537,8 @@ export function dnd5eMerchantData(item: Item): Dnd5eMerchantData | undefined {
   const description = typeof source.description === "string" ? source.description.trim() : "";
   const buybackRate = finiteNumber(source.buybackRate);
   if (!name || buybackRate === undefined || buybackRate < 0 || buybackRate > 1 || !Array.isArray(source.catalog)) return undefined;
+  const shop = shopState(source.shop);
+  if (source.shop !== undefined && !shop) return;
   const catalog: Dnd5eMerchantCatalogEntry[] = [];
   const ids = new Set<string>();
   for (const raw of source.catalog) {
@@ -535,6 +567,7 @@ export function dnd5eMerchantData(item: Item): Dnd5eMerchantData | undefined {
     name,
     description,
     buybackRate,
+    ...(shop && { shop }),
     ...(source.currency === undefined ? {} : { currency: dnd5eCurrencyFromCopper(dnd5eCurrencyToCopper(source.currency)) }),
     catalog
   };

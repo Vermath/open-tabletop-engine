@@ -478,6 +478,8 @@ export const endpointSpecs = [
   ["PATCH", "/api/v1/campaigns/{campaignId}/dnd/inventory/items/{itemId}"],
   ["POST", "/api/v1/campaigns/{campaignId}/dnd/inventory/items/{itemId}/transfer"],
   ["POST", "/api/v1/campaigns/{campaignId}/dnd/inventory/items/{weaponItemId}/consume-ammunition"],
+  ["POST", "/api/v1/campaigns/{campaignId}/dnd/merchants/{merchantId}/haggle"],
+  ["POST", "/api/v1/campaigns/{campaignId}/dnd/merchants/{merchantId}/checkout"],
   ["POST", "/api/v1/campaigns/{campaignId}/dnd/merchants/{merchantId}/buy"],
   ["POST", "/api/v1/campaigns/{campaignId}/dnd/merchants/{merchantId}/sell"],
   ["POST", "/api/v1/combats/{combatId}/dnd/loot"],

@@ -3253,6 +3253,13 @@ describe("OpenTabletopClient", () => {
         },
         "dnd-ammunition-client",
       ),
+      client.haggleWithDndMerchant(campaignId, merchantId, {
+        actorId, expectedActorUpdatedAt: "2026-07-13T00:00:00.000Z", expectedMerchantUpdatedAt: "2026-07-13T00:00:00.000Z",
+      }, "dnd-haggle-client"),
+      client.checkoutDndMerchant(campaignId, merchantId, {
+        actorId, lines: [{ catalogEntryId: "rations", quantity: 3 }],
+        expectedActorUpdatedAt: "2026-07-13T00:00:00.000Z", expectedMerchantUpdatedAt: "2026-07-13T00:00:00.000Z",
+      }, "dnd-checkout-client"),
       client.buyFromDndMerchant(
         campaignId,
         merchantId,
