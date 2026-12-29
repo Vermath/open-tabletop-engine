@@ -5,7 +5,7 @@ import {
 import { Headphones, MapPin, Play, Plus, Square, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { audioCommand, type TableCue } from "./audio-cues.js";
-import type { SceneMixLayer } from "@open-tabletop/core";
+import type { SceneMixLayer, ScenePhase } from "@open-tabletop/core";
 import { SceneMix } from "./scene-mix.js";
 import { describeMix, mapLayerUrl } from "./map-audio.js";
 import type { CampaignMemberInfo } from "./api.js";
@@ -20,6 +20,7 @@ export interface SoundEditor {
   asset?: MapAsset;
   save(scene: Scene, zones: SceneSoundZone[]): Promise<void>;
   saveMix?(scene: Scene, layers: SceneMixLayer[]): Promise<void>;
+  savePhases?(scene: Scene, phases: ScenePhase[]): Promise<void>;
 }
 
 interface Props {

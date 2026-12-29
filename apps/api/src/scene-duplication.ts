@@ -254,6 +254,11 @@ function duplicateScene(
   scene.fog = source.fog.map((region) => ({ ...structuredClone(region), id: stableDuplicateId("fog", operationId, `${source.id}:fog:${region.id}`) }));
   scene.walls = source.walls.map((wall) => ({ ...structuredClone(wall), id: stableDuplicateId("wall", operationId, `${source.id}:wall:${wall.id}`) }));
   scene.lights = source.lights.map((light) => ({ ...structuredClone(light), id: stableDuplicateId("light", operationId, `${source.id}:light:${light.id}`) }));
+  if (source.scenePhases) scene.scenePhases = structuredClone(source.scenePhases).map((phase) => ({
+    ...phase,
+    lights: phase.lights.map((item) => ({ ...item, id: stableDuplicateId("light", operationId, `${source.id}:light:${item.id}`) })),
+    fog: phase.fog.map((item) => ({ ...item, id: stableDuplicateId("fog", operationId, `${source.id}:fog:${item.id}`) })),
+  }));
   const annotationGroups = new Map<string, string>();
   scene.annotations = (remapArchiveReferences(source.annotations, idMap) as Scene["annotations"]).map((annotation) => ({
     ...structuredClone(annotation),

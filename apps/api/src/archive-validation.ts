@@ -3,6 +3,7 @@ import { validArchivedCardDeck } from "./card-deck-validation.js";
 import { isTokenFaceList, validSoundZones } from "@open-tabletop/core";
 import { validMapPinCollection } from "./scene-map-pins.js";
 import { validRunSteps, rollableTableLimits, terrainSurfaces, validSceneMix, type TableDrawReceipt } from "@open-tabletop/api-contracts";
+import { validPhases } from "./scene-phases.js";
 import { archivedMixSourcesMatch } from "./scene-mix.js";
 import { isMapVideoMetadata, isMapVideoMimeType, isSceneDaylight, isSceneWeather, isTokenLamp, isTokenVisionCone, mapVideoLimits, validWallSight } from "@open-tabletop/core";
 import { validArchivedTableRules } from "./table-rules-validation.js";
@@ -468,7 +469,7 @@ export function validateCampaignArchiveShape(
     }
   }
   const sceneRecords = Array.isArray(data.scenes) ? data.scenes.filter(isRecord) : [];
-  if (sceneRecords.some((scene) => scene.sceneMix !== undefined)) {
+  if (sceneRecords.some((scene) => scene.sceneMix !== undefined || scene.scenePhases !== undefined)) {
     const sources = (Array.isArray(data.audioTracks) ? data.audioTracks.filter(isRecord) : []) as unknown as AudioTrack[];
     const tracks = new Map(sources.map((track) => [track.id, track]));
     const filesById = assetsById as unknown as ReadonlyMap<string, MapAsset>;
@@ -660,6 +661,8 @@ function validateNestedArchiveRecord(collection: string, record: Record<string, 
       }
       if (gridState.weather !== undefined && !isSceneWeather(gridState.weather)) return "weather needs a supported effect and intensity from 1 to 100";
       if (gridState.daylight !== undefined && !isSceneDaylight(gridState.daylight)) return "daylight must be day, dusk or night";
+      if (gridState.scenePhases !== undefined && (typeof gridState.width !== "number" || typeof gridState.height !== "number" ||
+          !validPhases(gridState.scenePhases, { width: gridState.width, height: gridState.height }))) return "scenePhases must contain valid distinct scene phases";
       if (gridState.sceneMix !== undefined && !validSceneMix(gridState.sceneMix)) return "sceneMix must contain valid, distinct sound layers";
       if (gridState.soundZones !== undefined && (typeof gridState.width !== "number" || typeof gridState.height !== "number" ||
           !validSoundZones(gridState.soundZones, { width: gridState.width, height: gridState.height }))) return "soundZones must be valid map sounds inside the scene";

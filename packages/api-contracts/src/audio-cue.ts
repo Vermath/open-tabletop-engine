@@ -1,4 +1,4 @@
-import type { AudioTrackKind, SceneWeather, VisionPoint } from "./domain-types.js";
+import type { AudioTrackKind, FogRegion, LightSource, SceneDaylight, SceneWeather, VisionPoint } from "./domain-types.js";
 
 /** The map layer uses generated audio only. No private track URL or label
  * is needed to render a seat's mix. */
@@ -44,6 +44,18 @@ export type TableSound = keyof typeof tableSounds;
  * play time. Scene data never contains an audio URL or a private cue name. */
 export type SceneMixLayer = { kind: AudioTrackKind; volume: number } & ({ sound: TableSound } | { trackId: string });
 
+/** A private GM cue for a live scene. Only the selected geometry and current audio become public. */
+export interface ScenePhase {
+  id: string;
+  name: string;
+  trigger: string;
+  daylight: SceneDaylight;
+  weather: SceneWeather | null;
+  lights: LightSource[];
+  fog: FogRegion[];
+  mix: SceneMixLayer[];
+}
+
 const mixTrackPattern = "^[a-zA-Z0-9_.-]{1,200}$";
 const mixTrackId = new RegExp(mixTrackPattern);
 
@@ -87,6 +99,8 @@ export interface AudioCueScene {
   expectedUpdatedAt: string;
   expectedActiveSceneId: string | null;
   activate: boolean;
+  /** Use a saved phase on the active scene. Requires mix mode, activate false and no weather override. */
+  phaseId?: string;
   /** Omit to retain the current weather, null to clear. */
   weather?: SceneWeather | null;
 }
@@ -114,6 +128,11 @@ export const sceneMixSchema = {
   type: "array", maxItems: 3, items: { $ref: "#/components/schemas/SceneMixLayer" },
   description: "GM-only preset. One source per kind. An empty array clears the preset without changing playback.",
 } as const;
+export const scenePhasesSchema = {
+  type: "array", maxItems: 16, items: { $ref: "#/components/schemas/ScenePhase" },
+  description: "Private GM scene phases with unique IDs. An empty array clears the presets without changing the current map or audio.",
+} as const;
+const phaseId = { ...id, pattern: mixTrackPattern };
 const layer = { sound: { type: "string", enum: Object.keys(zoneSounds) }, volume };
 const position = { type: "number", minimum: 0 };
 export const soundZoneLimit = 12;
@@ -124,6 +143,20 @@ export const soundZonesSchema = {
 } as const;
 
 export const audioCueSchemas = {
+  ScenePhase: {
+    type: "object", additionalProperties: false,
+    required: ["id", "name", "trigger", "daylight", "weather", "lights", "fog", "mix"],
+    properties: {
+      id: phaseId,
+      name: { type: "string", minLength: 1, maxLength: 72 },
+      trigger: { type: "string", minLength: 1, maxLength: 360 },
+      daylight: { $ref: "#/components/schemas/SceneDaylight" },
+      weather: { anyOf: [{ $ref: "#/components/schemas/SceneWeather" }, { type: "null" }] },
+      lights: { type: "array", maxItems: 256, items: { $ref: "#/components/schemas/LightSource" } },
+      fog: { type: "array", maxItems: 5000, items: { $ref: "#/components/schemas/FogRegion" } },
+      mix: { type: "array", maxItems: 3, items: { $ref: "#/components/schemas/SceneMixLayer" } },
+    },
+  },
   SceneMixLayer: {
     oneOf: [
       { type: "object", additionalProperties: false, required: ["kind", "sound", "volume"],
@@ -172,6 +205,7 @@ export const audioCueSchemas = {
         properties: {
           sceneId: id, expectedUpdatedAt: revision, expectedActiveSceneId: { anyOf: [id, { type: "null" }] },
           activate: { type: "boolean" },
+          phaseId: { ...phaseId, description: "A saved phase on the active map. Send its exact mix and track revisions, activate false and no weather override." },
           weather: { anyOf: [{ $ref: "#/components/schemas/SceneWeather" }, { type: "null" }] }
         }
       }

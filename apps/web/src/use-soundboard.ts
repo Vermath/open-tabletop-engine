@@ -1,4 +1,4 @@
-import type { AudioTrack, MapAsset, Scene, SceneMixLayer, SceneSoundZone } from "@open-tabletop/core";
+import type { AudioTrack, MapAsset, Scene, SceneMixLayer, ScenePhase, SceneSoundZone } from "@open-tabletop/core";
 import { canPreparePrivateMap } from "./private-map-draft-key.js";
 import { canFollowScene, type SceneFollowState } from "./active-scene-state.js";
 import type { AudioSeat } from "./map-audio.js";
@@ -70,7 +70,7 @@ export function useSoundboard(options: SoundboardOptions) {
           const read = () => refresh(request.campaignId, follow ?? realtimeSelectionRef.current.sceneId, {
             syncStatus: false, selectSceneOnLoad: follow ? canFollow : undefined
           });
-          let message = result.activated ? "Scene live" : result.playing ? "Table audio updated" : "Table audio stopped";
+          let message = command.scene?.phaseId ? "Phase applied to the table" : result.activated ? "Scene live" : result.playing ? "Table audio updated" : "Table audio stopped";
           try {
             const next = await read();
             // The cue's own broadcast can supersede a slow map preload.
@@ -93,11 +93,11 @@ export function useSoundboard(options: SoundboardOptions) {
     return applied;
   }
 
-  async function saveMapAudio(scene: Scene, update: { soundZones: SceneSoundZone[] } | { sceneMix: SceneMixLayer[] }) {
+  async function saveMapAudio(scene: Scene, update: { soundZones: SceneSoundZone[] } | { sceneMix: SceneMixLayer[] } | { scenePhases: ScenePhase[] }) {
     if (options.sceneDraftDirty?.current) throw new Error("Save or discard pending scene edits first.");
     const payload = { ...update, expectedUpdatedAt: scene.updatedAt };
-    const kind = "sceneMix" in update ? "mix" : "sounds";
-    const status = "sceneMix" in update ? (update.sceneMix.length ? "Saved scene mix" : "Removed scene mix") : "Saved map sounds";
+    const kind = "scenePhases" in update ? "phases" : "sceneMix" in update ? "mix" : "sounds";
+    const status = "scenePhases" in update ? "Saved encounter phases" : "sceneMix" in update ? (update.sceneMix.length ? "Saved scene mix" : "Removed scene mix") : "Saved map sounds";
     try {
       await runWorkspaceBoundAction(
         (request) => {
@@ -245,6 +245,8 @@ export function useSoundboard(options: SoundboardOptions) {
         deviceSeat: deskSeat,
         scene: options.mapScene, asset: options.mapAsset,
         save: (scene: Scene, soundZones: SceneSoundZone[]) => saveMapAudio(scene, { soundZones }),
+        savePhases: canPreparePrivateMap(options.mapScene, deskSeat)
+          ? (scene: Scene, scenePhases: ScenePhase[]) => saveMapAudio(scene, { scenePhases }) : undefined,
         saveMix: canPreparePrivateMap(options.mapScene, deskSeat)
           ? (scene: Scene, sceneMix: SceneMixLayer[]) => saveMapAudio(scene, { sceneMix }) : undefined,
       } : undefined,

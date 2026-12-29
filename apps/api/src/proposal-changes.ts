@@ -37,7 +37,7 @@ export function prepareProposalChanges(store: StateStore, campaignId: string, us
     if (!change) return { error: "invalid_proposal_change", message: `Proposal change ${index + 1} is invalid` };
     if (change.entity === "scene" && containsForegroundData(change.data)) return { error: "invalid_proposal_change", message: "Edit the foreground through the scene foreground command" };
     if (change.entity === "scene" && hasDoorAccess(change.data)) return { error: "invalid_proposal_change", message: "Set player access directly on a door or window." };
-    if (change.entity === "scene" && ("soundZones" in change.data || "sceneMix" in change.data)) return { error: "invalid_proposal_change", message: "Set private map sounds directly on the scene." };
+    if (change.entity === "scene" && ("soundZones" in change.data || "sceneMix" in change.data || "scenePhases" in change.data)) return { error: "invalid_proposal_change", message: "Set private map sounds directly on the scene." };
     if (change.entity === "scene" && ("levels" in change.data || "occupiedLevel" in change.data)) return { error: "invalid_proposal_change", message: "Edit passages through the levels command" };
     if (change.entity === "scene" && "mapPins" in change.data) return { error: "invalid_proposal_change", message: "Edit map pins through the scene map pin command" };
     changes.push(change);

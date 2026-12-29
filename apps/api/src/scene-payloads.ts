@@ -35,7 +35,7 @@ import { canUseLamp, isLampPatch } from "./token-lamp.js";
 
 export const SCENE_EDIT_HISTORY_LIMIT = 50;
 
-export const SCENE_EDITABLE_PATCH_FIELDS: Array<keyof Scene> = ["worldId", "name", "width", "height", "gridType", "gridSize", "gridOrigin", "visibilityMode", "backgroundAssetId", "weather", "daylight", "soundZones", "sceneMix", "folder", "fog", "walls", "lights", "annotations", "difficultTerrain", "coverOverrides", "metadata"];
+export const SCENE_EDITABLE_PATCH_FIELDS: Array<keyof Scene> = ["worldId", "name", "width", "height", "gridType", "gridSize", "gridOrigin", "visibilityMode", "backgroundAssetId", "weather", "daylight", "soundZones", "sceneMix", "scenePhases", "folder", "fog", "walls", "lights", "annotations", "difficultTerrain", "coverOverrides", "metadata"];
 
 export function refersToMapVideo(store: StateStore, campaignId: string, assetId: unknown): boolean {
   return typeof assetId === "string" && store.state.assets.some((asset) =>
@@ -67,7 +67,7 @@ export function resetSceneMapCalibration(scene: Scene): void {
 }
 
 function cloneSceneEditableState(scene: Scene): SceneEditableState {
-  return structuredClone({ worldId: scene.worldId, name: scene.name, width: scene.width, height: scene.height, gridType: scene.gridType, gridSize: scene.gridSize, gridOrigin: scene.gridOrigin, visibilityMode: scene.visibilityMode, backgroundAssetId: scene.backgroundAssetId, weather: scene.weather, daylight: scene.daylight, soundZones: scene.soundZones, sceneMix: scene.sceneMix, folder: scene.folder, fog: scene.fog, walls: scene.walls, lights: scene.lights, annotations: scene.annotations, foregroundTiles: scene.foregroundTiles, difficultTerrain: scene.difficultTerrain ?? [], coverOverrides: scene.coverOverrides ?? [], metadata: scene.metadata });
+  return structuredClone({ worldId: scene.worldId, name: scene.name, width: scene.width, height: scene.height, gridType: scene.gridType, gridSize: scene.gridSize, gridOrigin: scene.gridOrigin, visibilityMode: scene.visibilityMode, backgroundAssetId: scene.backgroundAssetId, weather: scene.weather, daylight: scene.daylight, soundZones: scene.soundZones, sceneMix: scene.sceneMix, scenePhases: scene.scenePhases, folder: scene.folder, fog: scene.fog, walls: scene.walls, lights: scene.lights, annotations: scene.annotations, foregroundTiles: scene.foregroundTiles, difficultTerrain: scene.difficultTerrain ?? [], coverOverrides: scene.coverOverrides ?? [], metadata: scene.metadata });
 }
 
 /** Snapshots the scene's editable state before a mutation so a GM can undo the last N scene edits. */
@@ -95,6 +95,7 @@ export function undoSceneEdit(scene: Scene, last: SceneEditSnapshot, tokens: Tok
   scene.daylight = restored.daylight;
   scene.soundZones = restored.soundZones;
   scene.sceneMix = restored.sceneMix;
+  scene.scenePhases = restored.scenePhases;
   scene.folder = restored.folder;
   if (restoreFog) scene.fog = restored.fog;
   scene.walls = restored.walls;
@@ -213,8 +214,8 @@ export function scenePayloadForUser(store: StateStore, userId: string, scene: Sc
     const { mapReading: _reading, ...metadata } = result.metadata;
     result = { ...result, metadata };
   }
-  if (result.sceneMix !== undefined && !canManageSceneMix(store, userId, scene.campaignId)) {
-    const { sceneMix: _mix, ...visible } = result;
+  if ((result.sceneMix !== undefined || result.scenePhases !== undefined) && !canManageSceneMix(store, userId, scene.campaignId)) {
+    const { sceneMix: _mix, scenePhases: _phases, ...visible } = result;
     result = visible;
   }
   if (publicWalls) {
@@ -285,14 +286,14 @@ export function projectSceneResponseForUser(store: StateStore, userId: string, p
       annotations: annotationRecords(data.annotations),
       ...(data.annotationHistory !== undefined ? { annotationHistory: annotationRecords(data.annotationHistory) } : {}),
     } as unknown as Scene) : undefined;
-    for (const key of ["walls", "levels", "soundZones", "sceneMix", "foregroundTiles", "mapPins", "annotations", "annotationHistory", "coverOverrides", "sceneEditHistory", "fogHistory", "activationHistory"] as const) {
+    for (const key of ["walls", "levels", "soundZones", "sceneMix", "scenePhases", "foregroundTiles", "mapPins", "annotations", "annotationHistory", "coverOverrides", "sceneEditHistory", "fogHistory", "activationHistory"] as const) {
       if (data[key] === undefined) continue;
       if (projected && key in projected) projectedData[key] = projected[key];
       else delete projectedData[key];
     }
     return { ...payload, data: projectedData };
   }
-  if (typeof payload.id === "string" && typeof payload.campaignId === "string" && (Array.isArray(payload.activationHistory) || Array.isArray(payload.annotations) || Array.isArray(payload.coverOverrides) || Array.isArray(payload.fogHistory) || Array.isArray(payload.foregroundTiles) || isRecord(payload.levels) || Array.isArray(payload.walls) || payload.soundZones !== undefined || payload.sceneMix !== undefined)) return scenePayloadForUser(store, userId, payload as unknown as Scene, readCache);
+  if (typeof payload.id === "string" && typeof payload.campaignId === "string" && (Array.isArray(payload.activationHistory) || Array.isArray(payload.annotations) || Array.isArray(payload.coverOverrides) || Array.isArray(payload.fogHistory) || Array.isArray(payload.foregroundTiles) || isRecord(payload.levels) || Array.isArray(payload.walls) || payload.soundZones !== undefined || payload.sceneMix !== undefined || payload.scenePhases !== undefined)) return scenePayloadForUser(store, userId, payload as unknown as Scene, readCache);
   // Include proposal wrappers and rollback guards: their expected scenes are
   // authoritative internally, but must use the same caller projection on the wire.
   let result = payload;
@@ -313,7 +314,7 @@ export function sceneReplayAllowed(store: StateStore, request: FastifyRequest, u
     const { sceneId } = request.params;
     const scene = store.state.scenes.find((floor) => floor.id === sceneId);
     if (request.method === "PATCH" && route.endsWith("/annotations")) return !!scene && canEditAnnotationGroup(store, userId, scene);
-    if (isRecord(request.body) && request.body.sceneMix !== undefined) return !!scene &&
+    if (isRecord(request.body) && (request.body.sceneMix !== undefined || request.body.scenePhases !== undefined)) return !!scene &&
       canManageSceneMix(store, userId, scene.campaignId) && canReadSceneRecord(store, userId, scene);
     if (route.endsWith("/tokens/art")) return !!scene && canReadSceneRecord(store, userId, scene) &&
       canCampaign(store, userId, scene.campaignId, "token.create") && isRecord(request.body) &&

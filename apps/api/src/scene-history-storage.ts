@@ -5,7 +5,7 @@ import type { Scene, SceneEditableState, SceneEditSnapshot } from "@open-tableto
 // never with the live scene (which tools may mutate in place).
 const largeFields = [
   "walls", "lights", "fog", "annotations", "metadata", "difficultTerrain",
-  "coverOverrides", "foregroundTiles", "soundZones", "sceneMix",
+  "coverOverrides", "foregroundTiles", "soundZones", "sceneMix", "scenePhases",
 ] as const satisfies ReadonlyArray<keyof SceneEditableState>;
 type LargeField = typeof largeFields[number];
 

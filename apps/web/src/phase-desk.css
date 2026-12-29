@@ -1,0 +1,35 @@
+.phase-desk {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-0);
+  overflow-wrap: anywhere;
+}
+.phase-desk > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--accent-strong);
+  padding: 10px;
+  font-weight: 650;
+}
+.phase-desk > summary:after { content: "+"; }
+.phase-desk[open] > summary:after { content: "−"; }
+.phase-desk > summary small, .phase-title small, .phase-step .icon-button { margin-left: auto; }
+.phase-body, .phase-step { display: grid; gap: 7px; grid-template-columns: minmax(0, 1fr); }
+.phase-body { padding: 0 9px 10px; }
+.phase-step {
+  border-left: 2px solid var(--line);
+  padding: 10px;
+  background: color-mix(in srgb, var(--teal) 5%, var(--surface-0));
+  border-radius: 3px 8px 8px 3px;
+}
+.phase-step[data-last="true"] { border-color: var(--teal); background: color-mix(in srgb, var(--teal) 12%, var(--surface-0)); }
+.phase-step .audio-row, .phase-title { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.phase-title span { font-variant-numeric: tabular-nums; font-size: var(--type-small); color: var(--accent-strong); }
+.phase-title strong { flex: 1; }
+.phase-step details > summary { font-size: var(--type-small); color: var(--paper); }
+.phase-step textarea { width: 100%; min-height: 72px; resize: vertical; }
+.phase-step .audio-row > button { min-height: 34px; }
+@media (pointer: coarse) {
+  .phase-step .audio-row > button { min-height: 42px; }
+}

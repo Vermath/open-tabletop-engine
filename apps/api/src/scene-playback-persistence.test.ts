@@ -58,13 +58,16 @@ it.each(["sqlite", "json"])("restores the table mix, seat-specific proximity, vi
       { sound: "forge", x: 700, y: 450, volume: .9, radius: 80, walls: "block" },
     ];
     const sceneMix = [{ kind: "ambient", sound: "map", volume: .8 }, { kind: "music", sound: "harp", volume: .4 }];
-    const scene = await send<Scene>(map, gm, { expectedUpdatedAt: (await get<Scene>(map, gm)).updatedAt, soundZones: zones, sceneMix });
+    const scenePhases = [{ id: "low", name: "Low water", trigger: "At the first bell", daylight: "dusk",
+      weather: { kind: "rain", intensity: 20 }, lights: [], fog: [], mix: sceneMix }];
+    const scene = await send<Scene>(map, gm, { expectedUpdatedAt: (await get<Scene>(map, gm)).updatedAt, soundZones: zones, sceneMix, scenePhases });
     expect(await get<AudioTrack[]>(audio)).toHaveLength(0);
-    const active = await send<Scene>(map, gm, { expectedUpdatedAt: scene.updatedAt, mapMemory: { mode: "individual" } });
+    const memory = await send<Scene>(map, gm, { expectedUpdatedAt: scene.updatedAt, mapMemory: { mode: "individual" } });
     await send(audio + "/cue", gm, {
       mode: "mix", expectedPlaying: [], layers: [{ sound: "map", volume: .8 }, { sound: "harp", volume: .4 }],
-      scene: { sceneId: scene.id, expectedUpdatedAt: active.updatedAt, expectedActiveSceneId: scene.id, activate: false },
+      scene: { sceneId: scene.id, expectedUpdatedAt: memory.updatedAt, expectedActiveSceneId: scene.id, activate: false, phaseId: "low" },
     });
+    const active = await get<Scene>(map, gm);
     const before = await vision();
     expect(before.mapAmbience?.layers ?? []).toHaveLength(0);
     const settings = { budget: 30, dash: false, via: [] };
@@ -86,6 +89,8 @@ it.each(["sqlite", "json"])("restores the table mix, seat-specific proximity, vi
     await restart();
     expect((await get<Scene>(map, gm)).sceneMix).toEqual(sceneMix);
     expect((await get<Scene>(map)).sceneMix).toBeUndefined();
+    expect((await get<Scene>(map)).scenePhases).toBeUndefined();
+    expect(await get<Scene>(map, gm)).toMatchObject({ scenePhases, daylight: "dusk", weather: scenePhases[0]!.weather });
     expect((await get<Scene>(map, gm)).soundZones).toEqual(zones);
     expect((await get<Scene>(map)).soundZones).toBeUndefined();
     const restored = await snapshot();

@@ -1,11 +1,12 @@
 import { Socket } from "node:net";
-import { tableSoundUrl, type SceneMixLayer } from "@open-tabletop/api-contracts/audio-cue";
+import { tableSoundUrl, type SceneMixLayer, type ScenePhase } from "@open-tabletop/api-contracts/audio-cue";
 import { createTimestamped, makeArchive, seedState, type AudioTrack, type Scene } from "@open-tabletop/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "./app.js";
 import { wsUpgradeContext } from "./fixtures/websocket-upgrade.js";
 import { archiveForExportScope, archiveForImportScope, archiveWithRegeneratedIds, mergeArchive } from "./archive-operations.js";
 import { validateCampaignArchiveShape } from "./archive-validation.js";
+import { prepareSceneDuplication } from "./scene-duplication.js";
 import { reviewSceneMixImport } from "./scene-mix.js";
 import { MemoryStateStore } from "./store.js";
 
@@ -28,13 +29,26 @@ const send = (url: string, payload: object, userId = gm, method: "PATCH" | "POST
   app.inject({ method, url, payload, headers: { "x-user-id": userId, "idempotency-key": "mix-" + key } });
 const edit = (sceneMix: unknown, userId = gm) => send(map, { expectedUpdatedAt: scene().updatedAt, sceneMix }, userId, "PATCH");
 const undo = (userId = gm) => send(map + "/undo", { expectedUpdatedAt: scene().updatedAt }, userId);
-const hidden = (wire: string) => expect(wire).not.toMatch(/"sceneMix"|"sceneEditHistory"|"sound":"choir"/);
+const hidden = (wire: string) => expect(wire).not.toMatch(/"sceneMix"|"scenePhases"|hidden bell|"sceneEditHistory"|"sound":"choir"/);
 const playing = () => store.state.audioTracks.filter((track) => track.playing);
 const play = () => ({
   mode: "mix", expectedPlaying: [], layers: [{ sound: "choir", volume: .45 },
     { trackId: source().id, expectedUpdatedAt: source().updatedAt, volume: .72 }],
   scene: { sceneId: scene().id, expectedActiveSceneId: scene().id, expectedUpdatedAt: scene().updatedAt, activate: false },
 });
+
+const tide: ScenePhase = {
+  id: "tide", name: "Tide comes in", trigger: "After the hidden bell rings", daylight: "night",
+  weather: { kind: "storm", intensity: 70 }, lights: [{ id: "flame", x: 60, y: 70, radius: 20, color: "#ffaa00" }],
+  fog: [{ id: "shroud", x: 80, y: 80, radius: 40, hidden: false, mode: "reveal" }], mix: prepared,
+};
+const dawn: ScenePhase = { id: "dawn", name: "Dawn", trigger: "At rest", daylight: "day", weather: null, lights: [], fog: [], mix: [] };
+const savePhases = (scenePhases: unknown, userId = gm) => send(map, { expectedUpdatedAt: scene().updatedAt, scenePhases }, userId, "PATCH");
+const cue = campaign + "/audio/cue";
+const phaseCue = () => {
+  const command = play();
+  return { ...command, scene: { ...command.scene, phaseId: tide.id } };
+};
 
 describe("GM-prepared scene mix", () => {
   beforeEach(async () => {
@@ -52,8 +66,108 @@ describe("GM-prepared scene mix", () => {
   });
   afterEach(async () => { await app.close(); });
 
+  it("changes only phase-controlled lights and fog, weather, daylight and sound together and leaves later fog strokes alone", async () => {
+    const lamp = { id: "manualLamp", x: 40, y: 60, radius: 20, color: "#00aaff" };
+    const blind = { id: "manualFog", x: 80, y: 80, radius: 10, hidden: false, mode: "hide" as const };
+    const walls = structuredClone(scene().walls);
+    Object.assign(scene(), { lights: [lamp], fog: [blind], daylight: "day" });
+    expect((await savePhases([tide, dawn])).statusCode).toBe(200);
+    expect(scene().fog).toEqual([blind]);
+    expect(playing()).toHaveLength(0);
+    const command = phaseCue();
+    command.layers.reverse();
+    const result = await send(cue, command, partner, "POST", "bell");
+    expect(result.statusCode, result.body).toBe(200);
+    expect(result.json()).toMatchObject({ playing: 2, activated: false, weatherChanged: true });
+    expect(scene().updatedAt).not.toBe(command.scene.expectedUpdatedAt);
+    expect(scene().lights).toEqual([...tide.lights, lamp]);
+    expect(scene().fog).toEqual([...tide.fog, blind]);
+    expect(scene().weather).toEqual(tide.weather);
+    expect(scene().daylight).toBe("night");
+    expect(scene().walls).toEqual(walls);
+    expect(scene().sceneEditHistory?.at(-1)?.fogAfterHash).toBeTruthy();
+    expect((await send(cue, command, partner, "POST", "bell")).headers["idempotency-replayed"]).toBe("true");
+    expect(scene().sceneEditHistory).toHaveLength(2);
+    expect(scene().lights[0]).not.toBe(scene().scenePhases![0]!.lights[0]);
+    const silence = { ...phaseCue(), expectedPlaying: playing().map(({ id, updatedAt }) => ({ trackId: id, expectedUpdatedAt: updatedAt })),
+      layers: [], scene: { ...phaseCue().scene, phaseId: dawn.id } };
+    expect((await send(cue, silence)).statusCode).toBe(200);
+    expect(playing()).toHaveLength(0);
+    expect(scene().lights).toEqual([lamp]);
+    expect(scene().fog).toEqual([blind]);
+    expect(scene().weather).toBeUndefined();
+    expect(scene().daylight).toBe("day");
+    expect((await undo()).statusCode).toBe(200);
+    expect(scene().fog).toEqual([...tide.fog, blind]);
+    expect(scene().lights).toEqual([...tide.lights, lamp]);
+    expect(playing()).toHaveLength(0);
+    scene().fog.push({ ...blind, id: "laterFog", x: 300 });
+    expect((await undo()).statusCode).toBe(409);
+  });
+
+  it("rejects invalid phase definitions, stale or mismatched cues and over-budget lighting before any playback", async () => {
+    for (const bad of [
+      [tide, tide], Array.from({ length: 17 }, (_, i) => ({ ...tide, id: String(i) })),
+      [{ ...tide, trigger: "  " }], [{ ...tide, name: "a".repeat(73) }], [{ ...tide, extra: true }],
+      [{ ...tide, mix: [{ kind: "music", trackId: original.id, volume: .5 }] }],
+      [{ ...tide, lights: [{ ...tide.lights[0], x: -1 }] }], [{ ...tide, fog: [null] }],
+      [{ ...tide, fog: [{ ...tide.fog[0], shape: "polygon", points: [] }] }],
+    ]) expect((await savePhases(bad)).statusCode).toBe(400);
+    expect((await savePhases([tide, dawn])).statusCode).toBe(200);
+    expect((await savePhases([], player)).statusCode).toBe(403);
+    const command = phaseCue();
+    const before = structuredClone(scene());
+    for (const wrong of [
+      { ...command, mode: "play" }, { ...command, layers: [] },
+      { ...command, layers: command.layers.map((layer) => ({ ...layer, volume: .1 })) },
+      { ...command, layers: [command.layers[0], { ...command.layers[1], expectedUpdatedAt: "2022-01-01T00:00:00Z" }] },
+      ...[{ phaseId: "missing" }, { activate: true }, { weather: null }, { expectedActiveSceneId: "gone" },
+        { expectedUpdatedAt: "2022-01-01T00:00:00Z" }].map((values) => ({ ...command, scene: { ...command.scene, ...values } })),
+    ]) expect([400, 409]).toContain((await send(cue, wrong)).statusCode);
+    expect((await send(cue, command, player)).statusCode).toBe(403);
+    expect(scene()).toEqual(before);
+    const lights = Array.from({ length: 256 }, (_, i) => ({ ...tide.lights[0]!, id: "later" + i, shadows: false }));
+    expect((await send(map, { lights, expectedUpdatedAt: scene().updatedAt }, gm, "PATCH")).statusCode).toBe(200);
+    expect((await send(cue, phaseCue())).statusCode).toBe(422);
+    expect(scene().lights).toHaveLength(256);
+    expect(playing()).toHaveLength(0);
+  });
+
+  it("preserves phase-only audio dependencies across duplication, export, archive copy and clear/undo", async () => {
+    scene().fog = structuredClone(tide.fog);
+    scene().lights = structuredClone(tide.lights);
+    expect((await savePhases([tide])).statusCode).toBe(200);
+    const library = "/api/v1/audio/" + original.id;
+    expect((await send(library, { kind: "music", expectedUpdatedAt: source().updatedAt }, gm, "PATCH")).statusCode).toBe(409);
+    const copy = prepareSceneDuplication(store.state, campaignId, {
+      expectedUpdatedAt: store.state.campaigns[0]!.updatedAt, operationId: "phase-copy",
+      sources: [{ sceneId: scene().id, expectedUpdatedAt: scene().updatedAt }],
+    }).scenes[0]!;
+    expect(copy.scenePhases![0]!.fog).toEqual(copy.fog);
+    expect(copy.scenePhases![0]!.lights).toEqual(copy.lights);
+    expect(copy.lights[0]!.id).not.toBe(tide.lights[0]!.id);
+    const archive = makeArchive(store.state, campaignId);
+    const result = archiveForExportScope(archive, { scope: "selected_collections", collections: ["scenes"], version: "0.2.0", redaction: "portable" });
+    if (!result.ok) throw new Error(result.error);
+    const independent = archiveWithRegeneratedIds(result.archive, { userId: gm, organizationId: "org_demo", independent: true });
+    const check = () => validateCampaignArchiveShape(independent, { maxAssetBytes: 10_000_000 });
+    expect(check()).toMatchObject({ ok: true });
+    expect(independent.data.audioTracks).toHaveLength(1);
+    const trackId = independent.data.audioTracks[0]!.id;
+    expect(trackId).not.toBe(original.id);
+    const entry = independent.data.scenes.find((row) => row.scenePhases?.length)!;
+    expect(entry.scenePhases![0]!.mix[1]).toMatchObject({ trackId });
+    entry.scenePhases![0]!.mix[1] = { kind: "ambient", volume: .5, trackId: "wrong" };
+    expect(check()).toMatchObject({ ok: false });
+    expect((await savePhases([])).statusCode).toBe(200);
+    expect(scene().scenePhases).toBeUndefined();
+    const historyOnly = makeArchive(store.state, campaignId);
+    expect(reviewSceneMixImport(store, player, historyOnly)).toBe("forbidden");
+    expect((await undo()).json<Scene>().scenePhases).toEqual([tide]);
+  });
+
   it("shares prep with a second GM and hides it from all player views, delegated edits and replay after demotion", async () => {
-    const message = { expectedUpdatedAt: scene().updatedAt, sceneMix: prepared };
+    const message = { expectedUpdatedAt: scene().updatedAt, sceneMix: prepared, scenePhases: [tide] };
     const save = () => send(map, message, partner, "PATCH", "conduct");
     const socket = new Socket();
     const ws = await app.injectWS("/api/v1/realtime?campaignId=" + campaignId + "&userId=" + player, wsUpgradeContext(socket));
@@ -63,6 +177,7 @@ describe("GM-prepared scene mix", () => {
       const first = await save();
       expect(first.statusCode, first.body).toBe(200);
       expect(first.json<Scene>().sceneMix).toEqual(prepared);
+      expect(first.json<Scene>().scenePhases).toEqual([tide]);
       const replay = await save();
       expect(replay.headers["idempotency-replayed"]).toBe("true");
       expect(replay.json<Scene>().sceneMix).toEqual(prepared);
@@ -83,6 +198,7 @@ describe("GM-prepared scene mix", () => {
     store.state.permissionGrants.push(createTimestamped("grant", {
       campaignId, subjectType: "user", subjectId: partner, permissions: ["campaign.update", "token.reveal"],
     }));
+    expect((await send(cue, phaseCue(), partner)).statusCode).toBe(403);
     const retry = await save();
     expect([403, 409]).toContain(retry.statusCode);
     expect(retry.headers["idempotency-replayed"]).toBeUndefined();
