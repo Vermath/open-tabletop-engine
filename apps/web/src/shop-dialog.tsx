@@ -6,6 +6,7 @@ import { apiGet, apiPatch, apiPost } from "./api.js";
 import { errorMessage } from "./browser-output.js";
 import { t } from "./i18n.js";
 import { isStaleWriteError, opaqueMutationKey } from "./shared-mutation.js";
+import { submitShopOrder } from "./shop-conflict.js";
 import { dndMerchantData, type ShopContext } from "./shop-launcher.js";
 import { ShopManager } from "./shop-manager.js";
 import { ShopCounter } from "./shop-counter.js";
@@ -13,7 +14,8 @@ import { coins } from "./shop-model.js";
 import "./shop.css";
 
 type Receipt = { merchant: Item; totalCopper?: number; sale?: { totalPriceGp: number } };
-type Intent = "create" | "update" | "haggle" | "checkout" | "sell";
+type Submission = ["create" | "update", { shop: Dnd5eShopTerms }] | ["haggle", object] |
+  ["checkout", { lines: Dnd5eShoppingLine[] }, () => void] | ["sell", { itemId: string; quantity: number; expectedItemUpdatedAt: string }];
 
 export default function ShopDialog({ campaignId, canManage, merchants, actors, selectedId, onClose, onRefresh }: ShopContext & { onClose(): void }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -23,26 +25,26 @@ export default function ShopDialog({ campaignId, canManage, merchants, actors, s
   const [actorId, setActorId] = useState(selectedId);
   const [shopId, setShopId] = useState<string>();
   const [overview, setOverview] = useState<Dnd5eInventoryOverview>();
-  const [busy, setBusy] = useState<Intent>();
+  const [busy, setBusy] = useState<Submission[0]>();
   const [error, setError] = useState("");
   const [readError, setReadError] = useState("");
   const [notice, setNotice] = useState("");
   const actor = actors.find((hero) => hero.id === actorId) ?? actors[0];
   const forActor = !manager && actor ? actor.id : undefined;
   const base = "/api/v1/campaigns/" + encodeURIComponent(campaignId) + "/dnd";
+  const inventoryPath = base + "/inventory" + (forActor ? "?actorId=" + encodeURIComponent(forActor) : "");
   const revision = JSON.stringify(merchants.map((item) => [item.id, item.updatedAt]));
   const read = useCallback(async () => {
     reading.current?.abort();
     const abort = new AbortController();
     reading.current = abort;
     try {
-      const found = await apiGet<Dnd5eInventoryOverview>(base + "/inventory" + (forActor ? "?actorId=" + encodeURIComponent(forActor) : ""),
-        { signal: abort.signal });
+      const found = await apiGet<Dnd5eInventoryOverview>(inventoryPath, { signal: abort.signal });
       if (!abort.signal.aborted) { setOverview(found); setReadError(""); }
     } catch (err) {
       if (!abort.signal.aborted) setReadError(errorMessage(err));
     }
-  }, [base, forActor]);
+  }, [inventoryPath]);
 
   useLayoutEffect(() => {
     const node = dialog.current!;
@@ -68,7 +70,7 @@ export default function ShopDialog({ campaignId, canManage, merchants, actors, s
     setManager(value);
     if (!value && data?.shop?.open === false) setShopId(undefined);
   };
-  async function submit(intent: Intent, payload: object, success?: () => void) {
+  async function submit(...[intent, payload, success]: Submission) {
     if (writing.current || !current || readError) return;
     const abort = new AbortController();
     writing.current = abort;
@@ -77,12 +79,18 @@ export default function ShopDialog({ campaignId, canManage, merchants, actors, s
     const shopPath = base + "/merchants" + (merchant ? "/" + encodeURIComponent(merchant.id) : "");
     const edit = intent === "create" || intent === "update";
     const path = edit ? shopPath : shopPath + "/" + intent;
-    const body = edit
-      ? { ...payload, expectedCampaignUpdatedAt: current.campaignUpdatedAt, ...(merchant && { expectedUpdatedAt: merchant.updatedAt }) }
-      : { ...payload, actorId: hero!.id, expectedActorUpdatedAt: hero!.updatedAt, expectedMerchantUpdatedAt: merchant!.updatedAt };
-    try {
+    const send = (expectedMerchantUpdatedAt = merchant?.updatedAt) => {
+      const body = edit
+        ? { ...payload, expectedCampaignUpdatedAt: current.campaignUpdatedAt, ...(merchant && { expectedUpdatedAt: merchant.updatedAt }) }
+        : { ...payload, actorId: hero!.id, expectedActorUpdatedAt: hero!.updatedAt, expectedMerchantUpdatedAt };
       const options = { idempotencyKey: opaqueMutationKey("shop:" + intent, [path, body]), signal: abort.signal };
-      const result = await (intent === "update" ? apiPatch : apiPost)<Receipt>(path, body, options);
+      return (intent === "update" ? apiPatch : apiPost)<Receipt>(path, body, options);
+    };
+    try {
+      const result = intent === "haggle" || intent === "checkout"
+        ? await submitShopOrder(current, merchant!, intent === "checkout" ? payload.lines : undefined, send,
+          () => apiGet<Dnd5eInventoryOverview>(inventoryPath, { signal: abort.signal }), abort.signal)
+        : await send();
       if (abort.signal.aborted) return;
       success?.();
       setShopId(result.merchant.id);

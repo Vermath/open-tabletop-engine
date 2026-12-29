@@ -1,6 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Actor, CompendiumCatalogEntry, Dnd5eInventoryOverview, Dnd5eMerchantData, Item } from "@open-tabletop/core";
 import { describe, expect, it, vi } from "vitest";
+import { ApiError } from "./api.js";
+import { submitShopOrder } from "./shop-conflict.js";
 import { ShopCounter } from "./shop-counter.js";
 import { ShopLauncher } from "./shop-launcher.js";
 import { ShopManager } from "./shop-manager.js";
@@ -28,6 +30,62 @@ const overview: Dnd5eInventoryOverview = {
 };
 const offer = { merchantId: merchant.id, formula: "1d20+4", discountPercent: 0 };
 const handlers = { haggle: vi.fn(), buy: vi.fn(), sell: vi.fn() };
+
+describe("other players at the counter", () => {
+  const before = { ...overview, shopOffers: [offer] };
+  const lines = [{ catalogEntryId: "Line", quantity: 2 }];
+  const conflict = new ApiError("stale", 409, { code: "stale_write", resourceType: "item", resourceId: merchant.id }, "");
+  const latest = (stamp: string) => ({ ...before, merchants: [{ ...structuredClone(merchant), updatedAt: stamp }] });
+  const signal = new AbortController().signal;
+
+  it("lets all three other players go first and still settles a single click at the reviewed price", async () => {
+    for (const order of [lines, undefined]) {
+      let revision = 0;
+      const send = vi.fn(async (key: string) => {
+        if (key === "third") return "paid";
+        throw conflict;
+      });
+      const refresh = async () => latest(["first", "second", "third"][revision++]!);
+      expect(await submitShopOrder(before, merchant, order, send, refresh, signal)).toBe("paid");
+      expect(send.mock.calls.flat()).toEqual([time, "first", "second", "third"]);
+    }
+  });
+
+  it("never carries an order across changed stock, prices, owner rolls, sheets or openings", async () => {
+    const next = latest("next");
+    const replace = (data: Dnd5eMerchantData) => ({ ...next, merchants: [{ ...next.merchants[0]!, data: { dnd5eMerchant: data } }] });
+    for (const change of [
+      replace({ ...data, catalog: catalog.map((e) => ({ ...e, availableQuantity: 1 })) }),
+      replace({ ...data, catalog: catalog.map((e) => ({ ...e, unitPriceGp: 9 })) }),
+      replace({ ...data, shop: { ...data.shop!, openingId: "another" } }),
+      { ...next, shopOffers: [{ ...offer, discountPercent: 15 }] },
+      { ...next, actor: { ...hero, updatedAt: "a new sheet" } },
+      { ...next, merchants: [] },
+    ]) {
+      const send = vi.fn().mockRejectedValue(conflict);
+      await expect(submitShopOrder(before, merchant, lines, send, async () => change, signal)).rejects.toBe(conflict);
+      expect(send).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("stops on a lost response, a dismissed window or a busy counter", async () => {
+    const lost = new Error("Network failed");
+    let revision = 0;
+    const refresh = vi.fn(async () => latest(String(++revision)));
+    const send = vi.fn().mockRejectedValueOnce(lost).mockRejectedValue(conflict);
+    await expect(submitShopOrder(before, merchant, lines, send, refresh, signal)).rejects.toBe(lost);
+    expect(refresh).not.toHaveBeenCalled();
+    await expect(submitShopOrder(before, merchant, lines, send, refresh, signal)).rejects.toBe(conflict);
+    expect(refresh).toHaveBeenCalledTimes(3);
+    const cancel = new AbortController();
+    send.mockClear();
+    await expect(submitShopOrder(before, merchant, undefined, send, async () => {
+      cancel.abort();
+      return latest("new");
+    }, cancel.signal)).rejects.toMatchObject({ name: "AbortError" });
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe("shop window", () => {
   it("shows a live entrance only for open shops while managers can prepare the first one", () => {

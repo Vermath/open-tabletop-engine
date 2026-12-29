@@ -20,6 +20,12 @@ test("a GM opens a shop, a phone player haggles once and pays for a basket, and 
     });
     await expect(response).toBeOK();
     const { actor } = await response.json() as { actor: Actor };
+    const second = await gm.request.post(campaign.url + "/systems/dnd-5e-srd/characters", {
+      data: { templateId: "fighter", name: "Tess", ownerUserId: "usr_demo_gm" },
+      headers: { "idempotency-key": crypto.randomUUID() },
+    });
+    await expect(second).toBeOK();
+    const other = (await second.json() as { actor: Actor }).actor;
     const inventory = async () => {
       const result = await player.request.get(campaign.url + "/dnd/inventory?actorId=" + actor.id);
       await expect(result).toBeOK();
@@ -49,12 +55,34 @@ test("a GM opens a shop, a phone player haggles once and pays for a basket, and 
     await button(player, "Add one Arrows").click();
     await search.fill("Rope");
     await button(player, "Add Rope to basket").click();
+    // Another customer beats this player to the counter on both actions.
+    // Neither purchase changes the reviewed basket or consumes Ash's roll.
+    const actions: string[] = [];
+    await player.route(/\/dnd\/merchants\/[^/]+\/(haggle|checkout)$/, async (route) => {
+      const action = route.request().url().split("/").at(-1)!;
+      const first = !actions.includes(action);
+      actions.push(action);
+      if (first) {
+        const current = await gm.request.get(campaign.url + "/dnd/inventory?actorId=" + other.id);
+        await expect(current).toBeOK();
+        const { merchants, actor: shopper } = await current.json() as Dnd5eInventoryOverview;
+        const merchant = merchants[0]!;
+        const payment = await gm.request.post(campaign.url + "/dnd/merchants/" + merchant.id + "/buy", {
+          headers: { "idempotency-key": crypto.randomUUID() },
+          data: { actorId: other.id, expectedActorUpdatedAt: shopper!.updatedAt, expectedMerchantUpdatedAt: merchant.updatedAt,
+            catalogEntryId: "torch", quantity: 1 },
+        });
+        await expect(payment).toBeOK();
+      }
+      await route.continue();
+    });
     await button(player, /^Haggle/).click();
     await expect(shop(player)).toContainText("The shopkeeper holds firm.");
     await expect(shop(gm)).toContainText("List price");
     await expect(shop(player)).not.toContainText("DC 40");
     await button(player, "Buy for 3 gp").click();
     await expect(shop(player)).toContainText("Paid 3 gp.");
+    expect(actions).toEqual(["haggle", "haggle", "checkout", "checkout"]);
     const after = await inventory();
     expect(after.actorItems.filter((item) => item.data.merchantId === after.merchants[0]!.id)).toEqual(expect.arrayContaining([
       expect.objectContaining({ name: "Arrows", data: expect.objectContaining({ quantity: 40 }) }),
@@ -68,6 +96,7 @@ test("a GM opens a shop, a phone player haggles once and pays for a basket, and 
     await expect(shop(player)).toContainText("The shop is closed.");
     await expect(launcher(player)).toHaveCount(0);
     await expect(shop(gm).getByLabel("Rope stock")).toHaveValue("3");
+    await expect(shop(gm).getByLabel("Torch stock")).toHaveValue("10");
     await button(gm, "Open shop").click();
     await expect(button(player, /^Haggle/)).toBeEnabled();
   } finally {
