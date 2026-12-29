@@ -19,8 +19,8 @@ const mcp = "/api/v1/mcp";
 const grants = "/api/v1/auth/mcp-grants";
 const bearer = (token: string) => ({ authorization: "Bearer " + token });
 
-async function connect(store: StateStore = new MemoryStateStore(), user = player) {
-  const app = await buildApp({ store, aiProvider: {
+async function connect(store: StateStore = new MemoryStateStore(), user = player, uploadDir?: string) {
+  const app = await buildApp({ store, uploadDir, aiProvider: {
     id: "test", label: "Delegated test provider",
     async *stream() { yield { type: "message.completed" as const, content: "A bell rings." }; },
   } });
@@ -46,6 +46,81 @@ async function connect(store: StateStore = new MemoryStateStore(), user = player
 }
 
 describe("MCP delegation", () => {
+  it("routes audio through normal asset uploads, with replay, scanner, storage and private soundboard access", async () => {
+    const uploadDir = mkdtempSync(join(tmpdir(), "otte-mcp-audio-"));
+    const store = new MemoryStateStore();
+    const { app, token, call } = await connect(store, gm, uploadDir);
+    const action = "postCampaignsCampaignIdAssetsUpload";
+    // An ID3v2 header followed by silent MPEG-1 Layer III frames.
+    const frame = Buffer.alloc(417);
+    frame.writeUInt32BE(0xfffb9000);
+    const bytes = Buffer.concat([Buffer.from([73, 68, 51, 4, 0, 0, 0, 0, 0, 0]), ...Array<Buffer>(1600).fill(frame)]);
+    const body = { name: "Ferry · Matinée.mp3", mimeType: "audio/mpeg", base64: bytes.toString("base64") };
+    const upload = { body, idempotencyKey: "ferry-ambience" };
+    try {
+      const description = await call("describe_action", { action });
+      expect(description.structuredContent.inputSchema.properties).not.toHaveProperty("query");
+      expect(description.structuredContent.permission).toBe("scene.create");
+      const first = await call("execute_action", { action, ...upload });
+      expect(first).toMatchObject({ isError: false, structuredContent: { status: 200, data: { asset: {
+        campaignId, name: body.name, mimeType: body.mimeType, sizeBytes: bytes.length, folder: "audio", tags: ["audio"], security: { status: "clean" },
+      } } } });
+      const { asset } = first.structuredContent.data;
+      const source = await app.inject({ url: asset.url, headers: bearer(token) });
+      expect(source.statusCode).toBe(200);
+      expect(source.rawPayload.equals(bytes)).toBe(true);
+      const repeat = await call("upload_audio_asset", upload);
+      expect(repeat).toMatchObject({ isError: false, structuredContent: { replayed: true, data: { asset: { id: asset.id } } } });
+      const changed = { ...body, base64: frame.toString("base64") };
+      expect(await call("upload_audio_asset", { ...upload, body: changed })).toMatchObject({ isError: true, structuredContent: { status: 409 } });
+      const blocked = { ...body, base64: Buffer.concat([frame, Buffer.from("EICAR-STANDARD-ANTIVIRUS-TEST-FILE")]).toString("base64") };
+      expect(await call("upload_audio_asset", { body: blocked, idempotencyKey: "scan" })).toMatchObject({
+        isError: true, structuredContent: { status: 422, data: { error: "asset_security_blocked" } },
+      });
+      const track = await call("execute_action", { action: "postCampaignsCampaignIdAudio", idempotencyKey: "add-track",
+        body: { name: "Matinée", url: asset.url, loop: true, kind: "ambient" } });
+      expect(track).toMatchObject({ isError: false, structuredContent: { data: { url: asset.url, playing: false } } });
+      const guest = createUserSession(store, player);
+      expect((await app.inject({ url: asset.url, headers: bearer(guest.token) })).statusCode).toBe(404);
+      expect(JSON.stringify(store.state.auditLogs)).not.toContain(body.base64.slice(0, 48));
+    } finally {
+      await app.close();
+      rmSync(uploadDir, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects audio uploads outside the scoped schema or without scene creation rights", async () => {
+    const store = new MemoryStateStore();
+    const action = "postCampaignsCampaignIdAssetsUpload";
+    const count = store.state.assets.length;
+    const sound = Buffer.alloc(44);
+    sound.write("RIFF");
+    sound.write("WAVE", 8);
+    const body = { mimeType: "audio/wav", base64: sound.toString("base64"), name: "test.wav" };
+    const upload = { body, idempotencyKey: "audio-check" };
+    const guest = await connect(store, player);
+    try {
+      expect((await guest.call("describe_action", { action })).isError).toBe(true);
+      expect((await guest.call("upload_audio_asset", upload)).isError).toBe(true);
+      expect((await guest.call("execute_action", { ...upload, action })).isError).toBe(true);
+    } finally { await guest.app.close(); }
+    const gmSeat = await connect(store, gm);
+    try {
+      const malformed = [
+        { name: "other.mp3" }, { name: "r\ns.wav" }, { name: "../a.wav" }, { mimeType: "image/png" },
+        { base64: "bad!" }, { base64: "a".repeat(983044) }, { base64: "UklGRg==" },
+        { url: "https://example.test/file.wav" }, { campaignId: "other" }, { headers: { authorization: "unknown" } },
+      ];
+      for (const data of malformed) {
+        expect(await gmSeat.call("upload_audio_asset", { ...upload, body: { ...body, ...data } }))
+          .toMatchObject({ isError: true, structuredContent: { error: "invalid_tool_input" } });
+      }
+      expect((await gmSeat.call("upload_audio_asset", { body })).isError).toBe(true);
+      expect((await gmSeat.call("execute_action", { ...upload, action, query: { setAsBackground: "true", sceneId: "scn_vault_entry" } })).isError).toBe(true);
+      expect(store.state.assets).toHaveLength(count);
+    } finally { await gmSeat.app.close(); }
+  });
+
   it("lets a GM enable direct creation and only the delegated player make their own sheet", async () => {
     const store = new MemoryStateStore();
     const campaign = store.state.campaigns.find(c => c.id === campaignId)!;

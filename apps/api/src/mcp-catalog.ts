@@ -1,5 +1,6 @@
 import { openApiSpec } from "@open-tabletop/api-contracts";
 import type { Campaign, PermissionName } from "@open-tabletop/core";
+import { audioUploadAction, audioUploadBody } from "./mcp-audio-upload.js";
 import { campaignActions } from "./mcp-actions.js";
 import { workspaceTools } from "./mcp-workspace.js";
 import { isRecord } from "./route-input.js";
@@ -74,6 +75,7 @@ export const shortcuts = new Map<string, [string, string]>([
   ["create_token", ["postScenesSceneIdTokens", "Place a token in a scene."]],
   ["create_actor", ["postCampaignsCampaignIdActors", "Create a character or NPC in this campaign."]],
   ["update_actor", ["patchActorsActorId", "Edit an actor you control. Supply its current revision."]],
+  ["upload_audio_asset", [audioUploadAction, "Upload an MP3 or WAV up to 720 KiB to this campaign. Use the returned asset.url with postCampaignsCampaignIdAudio to add a soundboard track."]],
   ["create_scene", ["postCampaignsCampaignIdScenes", "Create a map scene at the current campaign revision."]],
   ["create_journal_entry", ["postCampaignsCampaignIdJournal", "Write a journal entry with an explicit audience."]],
   ["start_combat", ["postCampaignsCampaignIdCombatsStart", "Start combat with the selected participants."]],
@@ -110,6 +112,9 @@ function expand(value: unknown, ancestors: string[] = []): unknown {
 }
 
 export function actionInputs({ operation, method }: McpAction) {
+  if (operation.operationId === audioUploadAction) {
+    return objectSchema({ body: audioUploadBody, idempotencyKey: retryKey }, ["body", "idempotencyKey"]);
+  }
   const properties: Record<string, unknown> = {};
   const required: string[] = [];
   for (const location of ["path", "query"]) {

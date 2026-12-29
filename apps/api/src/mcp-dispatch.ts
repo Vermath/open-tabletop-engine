@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { hashSessionToken } from "./app-values.js";
 import { canCampaign } from "./campaign-record-access.js";
+import { audioUploadAction, decodeAudioUpload } from "./mcp-audio-upload.js";
 import { type McpAction, retryKey, workspaceActions } from "./mcp-catalog.js";
 import {
   activeOrganizationIdForUser, currentUserIdWithoutSessionTouch, findSessionFromCredential, mcpBearerScope,
@@ -110,6 +111,10 @@ export async function dispatchAction(
   if (Object.keys(input).some(key => !["path", "query", "body", "idempotencyKey"].includes(key)) || !isRecord(path) || !isRecord(query)) {
     return invalidInput("Use only the fields in describe_action.");
   }
+  const upload = operation.operationId === audioUploadAction;
+  // The binary route can optionally replace a map background. Its query
+  // parameters are deliberately unavailable to this audio-only adapter.
+  if (upload && (input.query !== undefined || input.path !== undefined)) return invalidInput("Audio uploads accept only body and idempotencyKey.");
   const parameters = operation.parameters ?? [];
   let url = action.path;
   if (campaignId !== undefined && !pathValue(campaignId)) return invalidInput("Invalid campaign ID.");
@@ -132,17 +137,24 @@ export async function dispatchAction(
     }
   }
   if (search.size) url += "?" + search;
-  if (body !== undefined && (!isRecord(body) || !operation.requestBody?.content["application/json"])) return invalidInput("Unexpected request body.");
   if (body === undefined && operation.requestBody?.required) return invalidInput("A body is required. See describe_action.");
   if (campaignId !== undefined && isRecord(body) && "campaignId" in body) return invalidInput("Supply campaignId only in the tool arguments.");
-  const payload = operation.operationId === "postChatMessages" || operation.operationId === "postDiceRoll"
-    ? { ...(isRecord(body) ? body : {}), campaignId } : body;
+  let payload: Record<string, unknown> | Buffer | undefined;
+  if (upload) {
+    const audio = decodeAudioUpload(body);
+    if (!audio) return invalidInput("Provide a matching MP3 or WAV filename, mimeType and up to 720 KiB of base64-encoded audio.");
+    payload = audio.payload;
+    Object.assign(headers, audio.headers);
+  } else {
+    if (body !== undefined && (!isRecord(body) || !operation.requestBody?.content["application/json"])) return invalidInput("Unexpected request body.");
+    payload = operation.operationId === "postChatMessages" || operation.operationId === "postDiceRoll"
+      ? { ...body, campaignId } : body;
+  }
 
-  // Never accept a URL, method or headers from the agent. Only the verified
-  // credential and a namespaced retry key cross this boundary.
+  // Never accept arbitrary request URLs, methods or headers from the agent.
   const response = await delegation.run(context, async () => await app.inject({
     method, url, headers, remoteAddress: request.ip,
-    ...(isRecord(payload) ? { payload } : {}),
+    ...(payload ? { payload } : {}),
   }));
   const status = response.statusCode;
   if (status >= 500) return toolResult({ error: "action_failed", status }, true);

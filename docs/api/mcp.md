@@ -91,7 +91,19 @@ Choose **Turn off WebMCP** or the cable button in the toolbar to disconnect. Swi
 - **Manage a workspace.** Unscoped authenticated clients can create a campaign and read workspace defaults and the roster. Eligible administrators may separately enable administration for either connection. Workspace administration includes member management. Server administration also includes account and session management, job retry and cancellation, operational diagnostics, plugin reviews and installation AI policy. A grant never confers a role. Losing a role removes its authority even on an existing connection.
 - **Review activity.** The server audit trail records grant creation and revocation, plus tool activity with the acting user, tool, operation where applicable and grant identifier. The MCP audit entry omits arguments, credentials and results. Underlying domain events and normal route audits still apply.
 
-The API exposes reviewed operations. Credential issuance and recovery, provider sign-in, SCIM provisioning, worker leases, secret-bearing integrations, server restore, browser device controls and binary or streamed transfers stay in their dedicated interfaces. A delegated token cannot sign in, mint another token or call REST directly.
+The API exposes reviewed operations. Credential issuance and recovery, provider sign-in, SCIM provisioning, worker leases, secret-bearing integrations, server restore, browser device controls and raw binary or streamed transfers stay in their dedicated interfaces. A delegated token cannot sign in, mint another token or call REST directly.
+
+### Upload audio for the soundboard
+
+With `scene.create`, call `upload_audio_asset` or use `execute_action` with the action `postCampaignsCampaignIdAssetsUpload`. Supply a `campaignId`, a fresh `idempotencyKey` and a `body` with three fields.
+
+| Field | Value |
+| --- | --- |
+| `name` | A filename ending in `.mp3` or `.wav`, up to 180 characters |
+| `mimeType` | `audio/mpeg` or `audio/wav` matching the file |
+| `base64` | Standard padded base64 without whitespace or a data URL prefix, up to 983,040 characters (720 KiB before encoding) |
+
+The normal scanner, quota, deduplication and storage checks apply. New files go into the campaign’s `audio` folder. The tool does not change a map or start playback. With `scene.update`, add the track using `postCampaignsCampaignIdAudio`, a new retry key and the returned `data.asset.url`. Choose the track name, kind, loop and volume there. Use the soundboard’s file picker for larger files.
 
 ## Client protocol
 
