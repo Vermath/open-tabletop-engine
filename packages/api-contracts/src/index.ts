@@ -3,7 +3,7 @@ export type * from "./encounter-rewards.js";
 export type * from "./area-spells.js";
 export type * from "./combat-zones.js";
 export type * from "./opportunity-attacks.js";
-export { validSceneMix, type SceneMixLayer } from "./audio-cue.js";
+export { validSceneMix, type SceneMixLayer, type ScenePhase } from "./audio-cue.js";
 export {
   zoneSounds, mapLayerLimit, soundZoneLimit, type ZoneSound, type AmbientLayer, type SceneSoundZone, type MapAmbience,
 } from "./audio-cue.js";

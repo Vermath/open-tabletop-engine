@@ -344,7 +344,7 @@ export function AudioSoundboard(props: Panel) {
   function play(command: AudioCueCommand, after?: () => void) {
     if (!props.canManage || busy) return;
     props.onEndAudition();
-    void action.runAction(command.layers.length ? "Play cue" : "Stop audio", async () => {
+    void action.runAction(command.scene?.phaseId ? "Apply phase" : command.layers.length ? "Play cue" : "Stop audio", async () => {
       if (await props.onCue(command)) after?.();
     });
   }

@@ -1,4 +1,4 @@
-import { sceneMixSchema, soundZonesSchema } from "./audio-cue.js";
+import { sceneMixSchema, scenePhasesSchema, soundZonesSchema } from "./audio-cue.js";
 import { terrainSurfaces } from "./domain-types.js";
 import { libraryCopySchemas } from "./library-copy.js";
 import {
@@ -158,6 +158,7 @@ export const sceneSchemas = {
       daylight: schemaRef("SceneDaylight"),
       soundZones: soundZonesSchema,
       sceneMix: sceneMixSchema,
+      scenePhases: scenePhasesSchema,
       folder: stringSchema,
       active: { type: "boolean" },
       sortOrder: { type: "number" },
@@ -229,6 +230,7 @@ export const sceneSchemas = {
       daylight: schemaRef("SceneDaylight"),
       soundZones: soundZonesSchema,
       sceneMix: sceneMixSchema,
+      scenePhases: scenePhasesSchema,
       folder: stringSchema,
       active: { type: "boolean" },
       sortOrder: { type: "number" },
@@ -383,6 +385,7 @@ export const sceneSchemas = {
       daylight: { description: "Pass null to restore the original lighting.", anyOf: [schemaRef("SceneDaylight"), { type: "null" }] },
       soundZones: soundZonesSchema,
       sceneMix: sceneMixSchema,
+      scenePhases: scenePhasesSchema,
       folder: { anyOf: [stringSchema, { type: "null" }] },
       active: { type: "boolean" },
       sortOrder: { type: "number" },

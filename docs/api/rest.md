@@ -1057,6 +1057,14 @@ A client that can poll may send `Prefer: respond-async, wait=5` with its origina
 - If a successful answer exceeds 512 KiB or contains a credential-like link, a replay returns HTTP 200 with `receiptKind: "studio_summary"`, `status: "completed"` and result IDs in place of the full response. Refresh the campaign to load the saved proposal, memory or asset. Studio retains safe encounter details needed to finish requested map and token art.
 - A check never submits generation work. If the server returns `409 generation_unconfirmed`, inspect the campaign before creating a new request. A host restart or an expired receipt can leave a result unconfirmed.
 
+### Encounter phases
+
+A GM can open **Soundboard → Cues → Encounter phases** and capture the current lighting, fog, weather and table mix. Give the phase a name and a short prompt explaining when to run it. Saving or removing a phase leaves the live map and playback alone. Preview auditions audio on the GM’s device. **Go live** applies the selected phase to the active map for the table. The GM decides when to cue it, including when a round is skipped, repeated or resolved early.
+
+Set `scenePhases` on scene creation or patch with up to 16 distinct entries. Each entry requires `id`, `name`, `trigger`, `daylight`, `weather` (null clears it), `lights`, `fog` and `mix`. The mix uses the same layer format as `sceneMix`. Empty mixes request silence. Use IDs consistently across phases. A phase replaces lights and fog regions whose IDs occur in any saved phase. Independent shapes added during play remain, along with all walls, tokens, sight settings and annotations.
+
+To play, use the audio cue endpoint with `mode` set to `mix`, `scene.phaseId` set to the saved ID, `activate` false, and no weather override. Supply the active scene, current revisions and layers matching that phase exactly. The server verifies permissions, revisions, track access and vision limits before applying visuals and playback together. Scene undo restores visual state. Use Stop all or another mix to change playback.
+
 ### AI audio generation
 
 `POST /api/v1/campaigns/{campaignId}/ai/generate-audio-asset` requires `ai.use`, `ai.proposeChanges` and `scene.create`. Include an `Idempotency-Key` header for the logical operation and the campaign's current `expectedUpdatedAt`. A replay with the same key and body returns the saved result. The server checks installation and campaign AI policy before generation and again on commit.

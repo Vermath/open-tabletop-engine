@@ -1,3 +1,4 @@
+import { PhaseDesk } from "./phase-desk.js";
 import { t } from "./i18n.js";
 import { browserUuid } from "./browser-uuid.js";
 import { tableSoundFromUrl, tableSounds, tableSoundUrl, type AudioCueCommand, type AudioCueLayer } from "@open-tabletop/api-contracts/audio-cue";
@@ -299,6 +300,8 @@ export default function AudioCueDesk(props: Props) {
       <MapSoundEditor key={props.mapEditor.scene.id} {...props} cues={desk.cues} editor={props.mapEditor} active={tab === "Map"} />
     </div>}
     <div className="audio-library" hidden={tab !== "Cues"} key={editing ? "cue-editor" : "cues"}>
+      {!editing && props.mapEditor?.savePhases && <PhaseDesk key={props.mapEditor.scene.id} {...props}
+        scene={props.mapEditor.scene} save={props.mapEditor.savePhases} />}
       <CleanupNotice kind="Cue" cleanup={cueEditor.cleanup} />
       {editing ? <CueEditor controller={props} editor={cueEditor} cue={editing} tracksForCue={fileTracks}
         save={(cue) => saveDesk({ ...desk, cues: storeRecord(desk.cues, cue) }, cueEditor)}

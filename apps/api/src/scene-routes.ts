@@ -38,6 +38,7 @@ import { applyLevelCommand, detachMapReferences } from "./scene-level-mutations.
 import { fitsLevelArea } from "./scene-levels.js";
 import { editMapPin } from "./scene-map-pins.js";
 import { canManageMemory, configureMemory, resetChangedSurface } from "./scene-memory.js";
+import { checkPhaseBudgets, phaseError, validPhases } from "./scene-phases.js";
 import { canManageSceneMix, mixError, mixSourceError, sceneMixAvailable } from "./scene-mix.js";
 import {
   activateSceneForCampaignSession, adjacentSceneMove, canManageLevels, canReadMapPinTarget, canSetSceneBackground, captureSceneEditSnapshot,
@@ -88,6 +89,14 @@ export function registerSceneRoutes(
     if (!gridFields.ok) return badRequest(reply, gridFields.error);
     const userId = currentUserId(store, request.headers);
     if (request.body.daylight !== undefined && !canManageSceneSecrets(store, userId!, request.params.campaignId)) return forbidden(reply, "Only a GM can change daylight.");
+    if (request.body.scenePhases !== undefined) {
+      const { campaignId } = request.params;
+      if (!canManageSceneMix(store, userId!, campaignId)) return forbidden(reply, "Only a GM can prepare scene phases.");
+      const { scenePhases, width = 1200, height = 800, fog = [], lights = [], walls = [] } = request.body;
+      if (!validPhases(scenePhases, { width, height }) || !Array.isArray(fog) || !fog.every(isRecord)) return badRequest(reply, phaseError);
+      if (!sceneMixAvailable(store, campaignId, scenePhases.flatMap((phase) => phase.mix))) return badRequest(reply, mixSourceError);
+      checkPhaseBudgets({ fog, lights, walls }, scenePhases, []);
+    }
     if (request.body.sceneMix !== undefined) {
       if (!canManageSceneMix(store, userId!, request.params.campaignId)) return forbidden(reply, "Only a GM can prepare a scene mix.");
       if (!validSceneMix(request.body.sceneMix)) return badRequest(reply, mixError);
@@ -126,7 +135,7 @@ export function registerSceneRoutes(
         }
       }
     }
-    const scene = createTimestamped("scn", { campaignId: request.params.campaignId, worldId, name: request.body.name ?? "New Scene", width: request.body.width ?? 1200, height: request.body.height ?? 800, gridType: request.body.gridType ?? "square", gridSize: request.body.gridSize ?? 50, gridOrigin: gridFields.value.gridOrigin, visibilityMode: gridFields.value.visibilityMode, backgroundAssetId: request.body.backgroundAssetId, weather: request.body.weather, daylight: request.body.daylight, soundZones: request.body.soundZones?.length ? request.body.soundZones : undefined, sceneMix: request.body.sceneMix?.length ? request.body.sceneMix : undefined, folder: normalizeAssetFolder(request.body.folder), active: shouldActivate, sortOrder: request.body.sortOrder ?? campaignScenes.reduce((max, item) => Math.max(max, item.sortOrder), 0) + 1, fog: request.body.fog ?? [], fogHistory: [], walls: request.body.walls ?? [], lights: request.body.lights ?? [], annotations: request.body.annotations ?? [], difficultTerrain: request.body.difficultTerrain ?? [], coverOverrides: request.body.coverOverrides ?? [], metadata: request.body.metadata ?? {} }) satisfies Scene;
+    const scene = createTimestamped("scn", { campaignId: request.params.campaignId, worldId, name: request.body.name ?? "New Scene", width: request.body.width ?? 1200, height: request.body.height ?? 800, gridType: request.body.gridType ?? "square", gridSize: request.body.gridSize ?? 50, gridOrigin: gridFields.value.gridOrigin, visibilityMode: gridFields.value.visibilityMode, backgroundAssetId: request.body.backgroundAssetId, weather: request.body.weather, daylight: request.body.daylight, soundZones: request.body.soundZones?.length ? request.body.soundZones : undefined, sceneMix: request.body.sceneMix?.length ? request.body.sceneMix : undefined, scenePhases: request.body.scenePhases?.length ? request.body.scenePhases : undefined, folder: normalizeAssetFolder(request.body.folder), active: shouldActivate, sortOrder: request.body.sortOrder ?? campaignScenes.reduce((max, item) => Math.max(max, item.sortOrder), 0) + 1, fog: request.body.fog ?? [], fogHistory: [], walls: request.body.walls ?? [], lights: request.body.lights ?? [], annotations: request.body.annotations ?? [], difficultTerrain: request.body.difficultTerrain ?? [], coverOverrides: request.body.coverOverrides ?? [], metadata: request.body.metadata ?? {} }) satisfies Scene;
     if (scene.active) {
       appendSceneActivationHistory(scene, { activatedAt, activatedByUserId: userId, previousActiveSceneId: deactivatedSceneIds[0], deactivatedSceneIds, source: "create" });
     }
@@ -159,7 +168,7 @@ export function registerSceneRoutes(
       if (source.foregroundTiles?.length && !canManageForeground(store, userId, campaign.id)) return forbidden(reply, "Duplicating scenes with foreground areas requires campaign.update and token.reveal");
       if (source.levels && !canManageLevels(store, userId, campaign.id)) return forbidden(reply, "Only the GM can copy linked floors");
       if (source.soundZones?.length && !canManageSceneSecrets(store, userId, campaign.id)) return forbidden(reply, "Only a GM can copy map sounds.");
-      if (source.sceneMix?.length && !canManageSceneMix(store, userId, campaign.id)) return forbidden(reply, "Only a GM can copy a prepared scene mix.");
+      if ((source.sceneMix?.length || source.scenePhases?.length) && !canManageSceneMix(store, userId, campaign.id)) return forbidden(reply, "Only a GM can copy a prepared scene mix.");
       if (hasDoorAccess(source) && !doorManager(store, userId, campaign.id)) return forbidden(reply, "Only a GM can copy player door settings.");
       const readable = requireScenePermission(store, reply, request.headers, source, "scene.read");
       if (readable !== true) return readable;
@@ -422,6 +431,18 @@ export function registerSceneRoutes(
       if (guarded !== true) return guarded;
       if (!sceneMixAvailable(store, campaignId, body.sceneMix)) return badRequest(reply, mixSourceError);
     }
+    if (body.scenePhases !== undefined) {
+      if (!canManageSceneMix(store, userId!, campaignId)) return forbidden(reply, "Only a GM can prepare scene phases.");
+      const guarded = requireSceneTacticalMutationGuard(request, reply, scene, body.expectedUpdatedAt, "Editing scene phases");
+      if (guarded !== true) return guarded;
+      const { width = scene.width, height = scene.height, fog = scene.fog, lights = scene.lights, walls = scene.walls } = body;
+      if (!validPhases(body.scenePhases, { width, height })) return badRequest(reply, phaseError);
+      if (!sceneMixAvailable(store, campaignId, body.scenePhases.flatMap((phase) => phase.mix))) return badRequest(reply, mixSourceError);
+      checkPhaseBudgets({ fog, lights, walls }, body.scenePhases, store.state.tokens, scene.id);
+    } else if ((body.width || body.height) && scene.scenePhases &&
+        !validPhases(scene.scenePhases, { width: body.width ?? scene.width, height: body.height ?? scene.height })) {
+      return badRequest(reply, "The new dimensions would crop prepared map features.");
+    }
     const zones = body.soundZones ?? scene.soundZones;
     if (zones && !validSoundZones(zones, { width: body.width ?? scene.width, height: body.height ?? scene.height })) {
       return badRequest(reply, canManageSceneSecrets(store, userId!, campaignId) ? zonesError : "The new dimensions would crop prepared map features.");
@@ -458,6 +479,7 @@ export function registerSceneRoutes(
     const { worldId: _worldId, backgroundAssetId: _backgroundAssetId, folder: _folder, expectedUpdatedAt: _expectedUpdatedAt, ...sceneFields } = body;
     const patch: Partial<Scene> = { ...sceneFields };
     if (body.soundZones?.length === 0) patch.soundZones = undefined;
+    if (body.scenePhases?.length === 0) patch.scenePhases = undefined;
     if (body.sceneMix?.length === 0) patch.sceneMix = undefined;
     if (Object.prototype.hasOwnProperty.call(body, "worldId")) patch.worldId = requestedWorldId;
     if (Object.prototype.hasOwnProperty.call(body, "backgroundAssetId")) patch.backgroundAssetId = requestedBackgroundAssetId;
@@ -515,6 +537,13 @@ export function registerSceneRoutes(
       if (JSON.stringify(privateState(scene.annotations)) !== JSON.stringify(privateState(previous))) return forbidden(reply, "Undoing GM annotation changes requires token.reveal permission");
     }
     if (undoState.daylight !== scene.daylight && !canManageSceneSecrets(store, userId, campaignId)) return forbidden(reply, "Only a GM can restore daylight.");
+    if (JSON.stringify(undoState.scenePhases ?? []) !== JSON.stringify(scene.scenePhases ?? [])) {
+      if (!canManageSceneMix(store, userId, campaignId)) return forbidden(reply, "Only a GM can restore scene phases.");
+      if (undoState.scenePhases) {
+        if (!sceneMixAvailable(store, campaignId, undoState.scenePhases.flatMap((phase) => phase.mix))) return conflict(reply, mixSourceError);
+        checkPhaseBudgets(undoState, undoState.scenePhases, store.state.tokens, scene.id);
+      }
+    }
     if (JSON.stringify(undoState.sceneMix ?? []) !== JSON.stringify(scene.sceneMix ?? [])) {
       if (!canManageSceneMix(store, userId, campaignId)) return forbidden(reply, "Only a GM can restore a scene mix.");
       if (undoState.sceneMix && !sceneMixAvailable(store, campaignId, undoState.sceneMix)) return conflict(reply, mixSourceError);

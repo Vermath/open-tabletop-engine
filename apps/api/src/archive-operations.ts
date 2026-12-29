@@ -1481,6 +1481,12 @@ export function archiveWithRegeneratedIds(archive: CampaignArchive, options: {
   for (const [index, scene] of data.scenes.entries()) {
     if (scene.sceneMix) remappedData.scenes[index]!.sceneMix = scene.sceneMix.map((layer) =>
       "trackId" in layer ? { ...layer, trackId: idMap.get(layer.trackId) ?? layer.trackId } : { ...layer });
+    if (scene.scenePhases) remappedData.scenes[index]!.scenePhases = structuredClone(scene.scenePhases).map((phase) => ({
+      ...phase,
+      mix: phase.mix.map((layer) => "trackId" in layer ? { ...layer, trackId: idMap.get(layer.trackId) ?? layer.trackId } : layer),
+      lights: phase.lights.map((item) => ({ ...item, id: idMap.get(item.id) ?? item.id })),
+      fog: phase.fog.map((item) => ({ ...item, id: idMap.get(item.id) ?? item.id })),
+    }));
     if (scene.levels) remappedData.scenes[index]!.levels = {
       links: scene.levels.links.map((link) => ({ ...link, destinationSceneId: idMap.get(link.destinationSceneId) ?? link.destinationSceneId })),
       arrivals: scene.levels.arrivals?.map((id) => idMap.get(id) ?? id),

@@ -4,7 +4,7 @@ import type { StoredCharacterPlan } from "./character-plans.js";
 import type { StoredCharacterHistory } from "./character-management.js";
 import type { StoredDetection } from "./detection.js";
 import type { StoredPartyRest } from "./party-rest.js";
-import type { MapAmbience, SceneMixLayer, SceneSoundZone } from "./audio-cue.js";
+import type { MapAmbience, SceneMixLayer, ScenePhase, SceneSoundZone } from "./audio-cue.js";
 import type { StoredTableTools, TableClock } from "./table-tools.js";
 import type { AreaSpellSlot, StoredAreaSpell } from "./area-spells.js";
 import type { StoredCombatZone } from "./combat-zones.js";
@@ -476,6 +476,8 @@ export interface Scene extends Timestamps {
   soundZones?: SceneSoundZone[];
   /** Private GM prep. A scene change never starts audio by itself. */
   sceneMix?: SceneMixLayer[];
+  /** Private GM cues. Saving does not publish a phase. */
+  scenePhases?: ScenePhase[];
   folder?: string;
   active: boolean;
   sortOrder: number;
@@ -511,7 +513,7 @@ type WriteFields<T, K extends keyof T> =
 type SceneWriteKey =
   | "worldId" | "name" | "width" | "height" | "gridType" | "gridSize" | "gridOrigin"
   | "visibilityMode" | "backgroundAssetId" | "weather" | "daylight" | "soundZones"
-  | "sceneMix" | "folder" | "active" | "sortOrder" | "fog" | "walls" | "lights"
+  | "sceneMix" | "scenePhases" | "folder" | "active" | "sortOrder" | "fog" | "walls" | "lights"
   | "annotations" | "metadata";
 
 export type SceneCreateInput = WriteFields<Scene, SceneWriteKey | "difficultTerrain" | "coverOverrides"> & {
@@ -664,6 +666,8 @@ export interface SceneEditableState {
   daylight?: SceneDaylight;
   soundZones?: SceneSoundZone[];
   sceneMix?: SceneMixLayer[];
+  /** Private GM cues. Saving does not publish a phase. */
+  scenePhases?: ScenePhase[];
   folder?: string;
   fog: FogRegion[];
   walls: Wall[];

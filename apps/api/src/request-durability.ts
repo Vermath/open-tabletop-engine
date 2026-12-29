@@ -1351,7 +1351,7 @@ export function registerIdempotencyReplay(app: FastifyInstance, store: StateStor
     // A seat's permissions may be unchanged while a GM has since hidden
     // a token, template or other map feature referenced by the receipt.
     const sceneData = record.contentType?.includes("json") &&
-      /"(?:annotations|annotationHistory|coverOverrides|mapPins|playerAccess|activationHistory|walls|foregroundTiles|soundZones|sceneMix|levels)"\s*:/.test(record.responseBody);
+      /"(?:annotations|annotationHistory|coverOverrides|mapPins|playerAccess|activationHistory|walls|foregroundTiles|soundZones|sceneMix|scenePhases|levels)"\s*:/.test(record.responseBody);
     const creatureData = record.contentType?.includes("json") && request.routeOptions.url?.includes("/controlled-creatures");
     const undoData = request.routeOptions.url === "/api/v1/campaigns/:campaignId/dnd/rules-mutations/:mutationId/undo";
     const vitalsData = request.routeOptions.url?.endsWith("/combat-vitals");

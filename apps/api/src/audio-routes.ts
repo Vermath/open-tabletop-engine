@@ -6,14 +6,15 @@ import { canAccessPreparedScenes } from "./campaign-record-access.js";
 import type { CampaignRouteDependencies, CurrentUserId } from "./campaign-route-types.js";
 import { requireExpectedRevision } from "./resource-revision.js";
 import { nextRevisionTimestamp } from "./revision-timestamp.js";
-import { badRequest, conflict, notFound } from "./route-errors.js";
+import { badRequest, conflict, forbidden, notFound } from "./route-errors.js";
 import { opaqueHeaderText } from "./route-input.js";
 import { appendServerAuditLog } from "./server-audit.js";
-import { sceneMixUsesTrack } from "./scene-mix.js";
+import { canManageSceneMix, sceneMixAvailable, sceneMixUsesTrack, mixSourceError } from "./scene-mix.js";
+import { matchesPhaseMix, phaseChange } from "./scene-phases.js";
 
 interface AudioRoutes extends CampaignRouteDependencies {
   currentUserId: CurrentUserId;
-  captureSceneEditSnapshot(scene: Scene, userId: string, kind: string): void;
+  captureSceneEditSnapshot(scene: Scene, userId: string, kind: string, nextFog?: Scene["fog"]): void;
   activateScene(scene: Scene, userId: string, at: string): void;
 }
 
@@ -69,7 +70,14 @@ export function registerAudioRoutes(app: FastifyInstance, dependencies: AudioRou
     const change = command.scene;
     const target = change && store.state.scenes.find((scene) => scene.id === change.sceneId && scene.campaignId === campaignId);
     const active = store.state.scenes.find((scene) => scene.campaignId === campaignId && scene.active);
+    let phaseUpdate: ReturnType<typeof phaseChange>;
     if (change) {
+      if (change.phaseId !== undefined) {
+        if (!canManageSceneMix(store, userId, campaignId)) return forbidden(reply, "Only a GM can play a scene phase.");
+        if (command.mode !== "mix" || change.activate || change.weather !== undefined) {
+          return badRequest(reply, "Play a saved phase on the live map without overriding the weather.");
+        }
+      }
       if (change.activate) {
         const activation = requireCampaignPermission(store, reply, request.headers, campaignId, "scene.activate");
         if (activation !== true) return activation;
@@ -83,6 +91,12 @@ export function registerAudioRoutes(app: FastifyInstance, dependencies: AudioRou
         expectedUpdatedAt: change.expectedUpdatedAt, current: { id: target.id, updatedAt: target.updatedAt }, label: "Scene",
       });
       if (revision !== true) return revision;
+      if (change.phaseId !== undefined) {
+        const phase = target.scenePhases?.find((preset) => preset.id === change.phaseId);
+        if (!phase || !matchesPhaseMix(phase, command.layers)) return conflict(reply, "Review the saved phase and its mix before playing.");
+        if (!sceneMixAvailable(store, campaignId, phase.mix)) return conflict(reply, mixSourceError);
+        phaseUpdate = phaseChange(target, phase, store.state.tokens);
+      }
       if (mapSound && !target.soundZones?.some((zone) => zone.volume > 0)) return badRequest(reply, "Place a sound with nonzero volume on this map first.");
       if (change.weather != null && !isSceneWeather(change.weather)) return badRequest(reply, "Choose a supported weather effect and intensity from 1 to 100.");
     }
@@ -90,15 +104,20 @@ export function registerAudioRoutes(app: FastifyInstance, dependencies: AudioRou
     if ("error" in plan) return plan.status === 409 ? conflict(reply, plan.error) : badRequest(reply, plan.error);
 
     const activated = Boolean(target && change?.activate && !target.active);
-    const weatherChanged = change?.weather !== undefined && (change.weather?.kind !== target?.weather?.kind || change.weather?.intensity !== target?.weather?.intensity);
+    const weather = phaseUpdate ? phaseUpdate.weather ?? null : change?.weather;
+    const weatherChanged = weather !== undefined && (weather?.kind !== target?.weather?.kind || weather?.intensity !== target?.weather?.intensity);
+    const sceneChanged = activated || weatherChanged || !!phaseUpdate;
     const result: AudioCueResult = { playing: plan.playing, activated, weatherChanged };
-    if (!activated && !weatherChanged && !plan.changes.length) return result;
+    if (!sceneChanged && !plan.changes.length) return result;
 
     // All selectors and revisions have been checked. Publish one durable change,
     // then reuse the regular scene and audio projections for each audience.
-    if (target && (activated || weatherChanged)) {
+    if (target && sceneChanged) {
       const at = nextRevisionTimestamp(target.updatedAt, active?.updatedAt ?? target.updatedAt);
-      if (weatherChanged) {
+      if (phaseUpdate) {
+        dependencies.captureSceneEditSnapshot(target, userId, "scene.update", phaseUpdate.fog);
+        Object.assign(target, phaseUpdate);
+      } else if (weatherChanged) {
         dependencies.captureSceneEditSnapshot(target, userId, "scene.weather");
         target.weather = change?.weather ?? undefined;
       }
@@ -115,7 +134,7 @@ export function registerAudioRoutes(app: FastifyInstance, dependencies: AudioRou
     store.state.audioTracks.push(...updates.values());
     appendServerAuditLog(store, userId, { campaignId, action: "audio.cue", targetType: "campaign", targetId: campaignId, after: result });
     store.save();
-    if (target && (activated || weatherChanged)) {
+    if (target && sceneChanged) {
       broadcast(createEvent({ campaignId, actorUserId: userId, targetId: target.id, type: activated ? "scene.activated" : "scene.updated", payload: target }));
     }
     for (const track of plan.changes) {

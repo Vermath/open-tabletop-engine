@@ -35,7 +35,7 @@ export interface UserProfilePatchBody {
   expectedUpdatedAt?: unknown;
 }
 
-export type ScenePatchBody = { mapPin?: unknown; mapMemory?: SceneMemoryCommand; foregroundTile?: SceneForegroundCommand } & Partial<Pick<Scene, "name" | "width" | "height" | "gridType" | "gridSize" | "gridOrigin" | "visibilityMode" | "weather" | "daylight" | "soundZones" | "sceneMix" | "active" | "sortOrder" | "fog" | "walls" | "lights" | "annotations" | "metadata">> & { worldId?: string | null; backgroundAssetId?: string | null; folder?: string | null; expectedUpdatedAt?: string };
+export type ScenePatchBody = { mapPin?: unknown; mapMemory?: SceneMemoryCommand; foregroundTile?: SceneForegroundCommand } & Partial<Pick<Scene, "name" | "width" | "height" | "gridType" | "gridSize" | "gridOrigin" | "visibilityMode" | "weather" | "daylight" | "soundZones" | "sceneMix" | "scenePhases" | "active" | "sortOrder" | "fog" | "walls" | "lights" | "annotations" | "metadata">> & { worldId?: string | null; backgroundAssetId?: string | null; folder?: string | null; expectedUpdatedAt?: string };
 
 export type TokenPatchBody = TokenPatchInput & { expectedUpdatedAt?: unknown };
 
@@ -444,7 +444,7 @@ export function normalizeUserProfilePatch(value: unknown, currentPreferences?: U
   return { ok: true, value: patch };
 }
 
-const SCENE_PATCH_FIELDS = new Set<keyof ScenePatchBody>(["worldId", "name", "width", "height", "gridType", "gridSize", "gridOrigin", "visibilityMode", "backgroundAssetId", "weather", "daylight", "soundZones", "sceneMix", "folder", "active", "sortOrder", "fog", "walls", "lights", "annotations", "metadata", "expectedUpdatedAt"]);
+const SCENE_PATCH_FIELDS = new Set<keyof ScenePatchBody>(["worldId", "name", "width", "height", "gridType", "gridSize", "gridOrigin", "visibilityMode", "backgroundAssetId", "weather", "daylight", "soundZones", "sceneMix", "scenePhases", "folder", "active", "sortOrder", "fog", "walls", "lights", "annotations", "metadata", "expectedUpdatedAt"]);
 
 type SceneGridFields = Partial<Pick<Scene, "width" | "height" | "gridSize" | "gridOrigin" | "gridType" | "visibilityMode">>;
 
@@ -525,6 +525,7 @@ export function normalizeScenePatch(rawBody: unknown): { ok: true; value: SceneP
     patch.sortOrder = rawBody.sortOrder;
   }
   for (const [field, maximum] of [
+    ["scenePhases", 16],
     ["fog", MAX_SCENE_FOG_REGIONS],
     ["walls", MAX_SCENE_WALLS],
     ["lights", MAX_SCENE_LIGHTS],
