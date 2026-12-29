@@ -1647,6 +1647,7 @@ export interface SystemCharacterCreateInput extends CharacterChoices {
   name?: string;
   ownerUserId?: string;
   sourcePlanId?: string;
+  playerCreation?: import("@open-tabletop/api-contracts").PlayerCharacterCreation;
   /** Forward-compatible strict creator choices published by character-origins. */
   [key: string]: unknown;
 }

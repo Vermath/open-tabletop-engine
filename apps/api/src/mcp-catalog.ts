@@ -55,6 +55,12 @@ export function actionDiscovery(store: StateStore, campaign: Campaign, userId: s
     if (action.operation.operationId === "postCampaignsCampaignIdOwnershipTransfer") return campaign.ownerUserId === userId;
     if (action.operation.operationId === "patchTokensTokenId") return available.has("token.move") || available.has("token.update");
     if (action.operation.operationId === "patchActorsActorId") return available.has("actor.updateOwned") || available.has("actor.update");
+    if (action.operation.operationId === "postCampaignsCampaignIdSystemsSystemIdCharacters") {
+      const policy = campaign.characterReviewPolicy;
+      return available.has("actor.create") || (campaign.defaultSystemId === "dnd-5e-srd" && policy?.mode === "optional" &&
+        !!policy.playerCreation && available.has("actor.read") && available.has("actor.updateOwned") &&
+        store.state.members.some(m => m.campaignId === campaign.id && m.userId === userId && m.role === "player"));
+    }
     return action.permission === "contextual" || available.has(action.permission);
   };
 }

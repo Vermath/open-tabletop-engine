@@ -5,7 +5,8 @@ import { characterScoreIssue, pointBuyBudget, pointBuyCost, rolledScore, type Ch
 import { CreatorCards, CreatorChecks, CreatorGuide, CreatorSection, CreatorSteps } from "./character-creator-parts.js";
 import { backgroundGuides, classGuides, featGuides, gnomeLineageGuides, masteryGuides, skillGuides, speciesGuides, traitGuides } from "./character-guide.js";
 import { CharacterCreatorScores, type ScoreRollError } from "./character-creator-scores.js";
-import type { CharacterChoices, CharacterPlan, CharacterPlanChoices } from "@open-tabletop/api-contracts/character-plans";
+import { validPlayerCharacterCreation, type CharacterChoices, type CharacterPlan, type CharacterPlanChoices, type PlayerCharacterCreation } from "@open-tabletop/api-contracts/character-plans";
+import { type PlayerCreator, useStartingPositions } from "./player-character.js";
 import { planChoices, planDraft, planEditor, sendCharacterPlan, type CharacterPlanAccess, type PlanEditor } from "./character-plan.js";
 import { CharacterPlanInbox, CharacterPlanUnavailable, DownloadPlan, LoadPlan, PlanFeedback } from "./character-plan-panel.js";
 import { classPriorities, classSuggestion, classSuggestions, suggestCharacter, suggestCharacterName, suggestScores } from "./character-recommendations.js";
@@ -203,7 +204,7 @@ export interface StoredCharacterCreatorDraft {
   step?: CharacterCreatorStep;
   input: CharacterCreateInput;
   scoreChoices?: ScoreChoices;
-  pending?: { systemId: string; idempotencyKey: string };
+  pending?: { systemId: string; idempotencyKey: string; playerCreation?: PlayerCharacterCreation };
   planSendUnconfirmed?: true;
 }
 
@@ -275,7 +276,9 @@ export function storedCharacterCreatorDraft(value: unknown): StoredCharacterCrea
   if (draft.step !== undefined && !characterCreatorSteps.includes(draft.step)) return undefined;
   if (draft.planSendUnconfirmed !== undefined && (draft.planSendUnconfirmed !== true || draft.pending !== undefined)) return undefined;
   if (draft.pending !== undefined && (!isRecord(draft.pending) || !validCreationKey(draft.pending.idempotencyKey)
-    || typeof draft.pending.systemId !== "string" || !draft.pending.systemId || Object.keys(draft.pending).length !== 2)) return undefined;
+    || typeof draft.pending.systemId !== "string" || !draft.pending.systemId
+    || (draft.pending.playerCreation !== undefined && !validPlayerCharacterCreation(draft.pending.playerCreation))
+    || Object.keys(draft.pending).length !== (draft.pending.playerCreation ? 3 : 2))) return undefined;
   if (Object.hasOwn(draft.input, "pendingRollKey")) return undefined;
   if (draft.input.creationMode !== undefined && draft.input.creationMode !== "level-one-srd") return undefined;
   if (!validDraftScores(draft.input, draft.scoreChoices, !!draft.pending)) return undefined;
@@ -586,6 +589,8 @@ interface CharacterCreatorDialogProps {
   campaignId: string;
   deviceSeat?: CampaignMemberInfo;
   planning?: CharacterPlanAccess;
+  playerCreator?: PlayerCreator;
+  offeredCharacters?: Snapshot["actors"];
   templates: CharacterTemplateInfo[];
   origins?: CharacterOriginsInfo;
   members: Snapshot["members"];
@@ -593,7 +598,8 @@ interface CharacterCreatorDialogProps {
   onClose(): void;
   /** Left out where characters have no pictures, such as an offline demo. */
   art?: CharacterArtContext;
-  onCreate(template: CharacterTemplateInfo, input: CharacterCreateInput, attempt: Pick<CollectionCreation, "idempotencyKey" | "replayOnly">,
+  onCreate(template: CharacterTemplateInfo, input: CharacterCreateInput,
+    attempt: Pick<CollectionCreation, "idempotencyKey" | "replayOnly"> & { playerCreation?: PlayerCharacterCreation },
     sourcePlanId?: string, onAccepted?: () => boolean, dress?: (actor: Actor) => void): Promise<void>;
   onPreview?(template: CharacterTemplateInfo, input: CharacterPreviewInput, signal?: AbortSignal): Promise<CharacterCreatorRulesPreview>;
   onRollScores?(idempotencyKey: string): Promise<CharacterScoreRoll>;
@@ -606,13 +612,14 @@ type CharacterCreatorStoredDraftState =
 
 export function CharacterCreatorDialog(props: CharacterCreatorDialogProps) {
   const access = props.planning;
+  const startingPositions = useStartingPositions(props.campaignId, props.offeredCharacters ?? [], props.playerCreator);
   const [selection, setSelection] = useState<{ plan?: CharacterPlan } | undefined>(() =>
     access && (access.gm || access.plans.length) ? undefined : {});
   const editor = access && selection && planEditor(access, selection.plan);
   // A GM review is temporary. Never copy another player's plans into the
   // GM's private draft, even by resuming an older local creator session.
   const [store] = useState(() => characterDraftStore(!access?.gm && props.deviceSeat?.campaignId === props.campaignId
-    && props.deviceSeat.userId === props.currentUserId ? props.deviceSeat : undefined, undefined, !!access));
+    && props.deviceSeat.userId === props.currentUserId ? props.deviceSeat : undefined, undefined, !!access, !!props.playerCreator));
   const [recoveryError, setRecoveryError] = useState("");
   // Fill choices and Undo remount the form. Keep the GM's unsent note in
   // this review dialog only, separate from the player's choices and drafts.
@@ -627,7 +634,8 @@ export function CharacterCreatorDialog(props: CharacterCreatorDialogProps) {
     if (stored.status === "missing") return { status: "missing" };
     if (stored.status !== "ready") return { status: stored.status };
     const draft = storedCharacterCreatorDraft(stored.value);
-    if ((access && draft?.pending) || (!access && draft?.planSendUnconfirmed)) return { status: "invalid" };
+    if ((access && draft?.pending) || (!access && draft?.planSendUnconfirmed) ||
+        (draft?.pending && Boolean(draft.pending.playerCreation) !== Boolean(props.playerCreator))) return { status: "invalid" };
     return draft ? { status: "ready", draft } : { status: "invalid" };
   });
   const storedDraft = storedDraftState.status === "ready" ? storedDraftState.draft : undefined;
@@ -712,6 +720,7 @@ export function CharacterCreatorDialog(props: CharacterCreatorDialogProps) {
       key={`${recoveryDecision}:${recoverableDraft?.templateId ?? "fresh"}:${review?.version ?? 0}`}
       {...props}
       store={store}
+      startingPositions={startingPositions}
       editor={editor}
       feedback={feedback}
       onFeedback={setFeedback}
@@ -817,6 +826,7 @@ export function legacyStepIndex(step: CharacterCreatorStep, detailed: boolean) {
 }
 
 function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
+  startingPositions?: ReturnType<typeof useStartingPositions>;
   store: CharacterDraftStore;
   editor?: PlanEditor;
   feedback: string;
@@ -840,7 +850,11 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
     characterCreatorSteps.slice(0, characterCreatorSteps.indexOf(draftStep(storedDraft, !!props.origins)) + 1));
   const [templateId, setTemplateId] = useState(initialTemplateId);
   const [name, setName] = useState(initialInput?.name ?? "");
-  const [ownerUserId, setOwnerUserId] = useState(editor ? editor.original?.userId ?? props.currentUserId : initialInput?.ownerUserId ?? props.currentUserId);
+  const direct = props.playerCreator;
+  const [positionId, setPositionId] = useState("");
+  const position = props.startingPositions?.positions?.find(p => p.actorId === positionId);
+  const [ownerUserId, setOwnerUserId] = useState(direct ? props.currentUserId
+    : editor ? editor.original?.userId ?? props.currentUserId : initialInput?.ownerUserId ?? props.currentUserId);
   const [speciesId, setSpeciesId] = useState(initialInput?.speciesId ?? classSuggestion(initialTemplateId, props.origins)?.species ?? "human");
   // Until someone picks these, they follow the class so the live sheet shows a sensible hero.
   const [picked, setPicked] = useState({ species: !!initialInput?.speciesId, background: !!initialInput?.backgroundId, scores: !!initialInput?.abilityScoreMethod });
@@ -1260,8 +1274,15 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
   }
   const exportable = !reviewing && template && stepName === "Finish" && !validationIssues.length
     ? planChoices(template.id, draftSnapshot.input) : undefined;
-  if (planning && !validationIssues.length && stepName === "Finish" && !exportable) {
+  if ((planning || direct) && !validationIssues.length && stepName === "Finish" && !exportable) {
     validationIssues.push({ step: "Finish", message: "Use a single-line name of up to 120 characters and valid character choices." });
+  }
+  if (direct?.positions && !position) {
+    const message = !props.startingPositions ? t("Loading starting positions…")
+      : props.startingPositions.failed ? t("Couldn’t load starting positions. Reopen the creator to try again.")
+      : !props.startingPositions.positions?.length ? t("No starting positions are open. Ask the GM to offer a character in People.")
+      : positionId ? t("Someone took that position. Choose another.") : t("Choose your starting position.");
+    validationIssues.push({ step: "Finish", message });
   }
   if (editor?.stale) validationIssues.push({ step: "Finish", message: "This plan changed. Close and reopen character plans to check the latest version." });
   if (planning && !draftTouched && editor?.original?.status === "sent") validationIssues.push({ step: "Finish", message: "This version is already with your GM. Make a change before resending." });
@@ -1282,7 +1303,7 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
       setError("These choices don’t match the current level-one rules. Review the plan at the original table.");
       return;
     }
-    if (!planning) draft.input.ownerUserId = "";
+    if (!planning && !direct) draft.input.ownerUserId = "";
     props.onReview(draft);
   }
 
@@ -1353,7 +1374,12 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
     // Freeze the exact input before the first request. Restoring a draft never
     // sends it, and checking it must not substitute today's form defaults.
     const submitted = unconfirmed ?? {
-      ...draftSnapshot, pending: { systemId: template.systemId, idempotencyKey: newCreationKey() },
+      ...draftSnapshot, pending: {
+        systemId: template.systemId, idempotencyKey: newCreationKey(),
+        ...(direct && { playerCreation: { ...direct.binding,
+          ...(position && { position: { actorId: position.actorId, expectedUpdatedAt: position.updatedAt } }),
+        } }),
+      },
     };
     if (!submitted.pending || submitted.pending.systemId !== template.systemId || submitted.templateId !== template.id) return;
     const saved = store.change(submitted);
@@ -1365,10 +1391,11 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
     setCreating(true);
     setError("");
     try {
-      await props.onCreate(template, submitted.input, { idempotencyKey: submitted.pending.idempotencyKey, replayOnly: !!unconfirmed },
+      await props.onCreate(template, submitted.input, { idempotencyKey: submitted.pending.idempotencyKey, replayOnly: !!unconfirmed,
+        ...(submitted.pending.playerCreation && { playerCreation: submitted.pending.playerCreation }) },
         sourcePlanId, store.clearSubmitted, props.artwork?.give);
     } catch (submitError) {
-      if (!unconfirmed && submitError instanceof ApiError && ([400, 401, 403, 404, 422].includes(submitError.status) || (reviewing && submitError.status === 409))) {
+      if (!unconfirmed && submitError instanceof ApiError && ([400, 401, 403, 404, 422].includes(submitError.status) || ((reviewing || direct) && submitError.status === 409))) {
         setDraftSaveStatus(store.change(draftSnapshot));
       } else {
         setUnconfirmed(submitted);
@@ -1496,6 +1523,7 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
           {origins && <header className="creator-step-intro">
             <h3>{stepHeadings[stepName]}</h3>
             {stepName === "Class" && <p>{planning ? t("Send your plan to the GMs when it’s ready. They can edit and create it for you.")
+              : direct ? t("Build your own character. Finish to join the party immediately. You can use Quick build and change its suggestions.")
               : t("Pick a class, then go step by step. Quick build finishes the rest for you, and you can change anything after.")}</p>}
           </header>}
           {quickBuild && !draftTouched && !editor?.original && <LoadPlan onRead={loadPlan} />}
@@ -1782,7 +1810,20 @@ function CharacterCreatorForm(props: CharacterCreatorDialogProps & {
                   setName(suggestCharacterName(name)); setDraftTouched(true);
                 }}><Shuffle size={16} /></button>}
               </div>
-              {editor ? <div className="creator-plan-owner">
+              {direct ? <div className="creator-plan-owner">
+                <strong>{t("Your character")}</strong>
+                <p>{direct.startingLevel > 1
+                  ? t("Play right away. You have enough XP to reach level {0}. Use Level Up on your sheet to make each choice.", direct.startingLevel)
+                  : t("Your sheet is ready to play as soon as you create it.")}</p>
+                {direct.positions && <label>
+                  <span>{t("Starting position")}</span>
+                  <select aria-label={t("Starting position")} value={position?.actorId ?? ""} onChange={e => setPositionId(e.target.value)}>
+                    <option value="" disabled>{t("Choose a position")}</option>
+                    {props.startingPositions?.positions?.map(option => <option key={option.actorId} value={option.actorId}>{option.name}</option>)}
+                  </select>
+                  <small>{t("Your hero takes this spot on every prepared map. Your class and choices stay yours.")}</small>
+                </label>}
+              </div> : editor ? <div className="creator-plan-owner">
                 <strong>{t("Played by {0}", owners.find((member) => member.user.id === ownerUserId)?.user.displayName ?? t("an unavailable player"))}</strong>
                 <p>{planning ? t("Only you and this table’s GMs can read a shared plan. A GM can edit it before approval.")
                   : t("Approval creates a new character for this player. You can edit these choices first.")}</p>

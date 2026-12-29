@@ -603,10 +603,10 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
     inspectorVisible, tab, realtimeSelectionRef, requests, refresh, applyActorToSnapshot, setStatus
   });
   const {
-    importedActor, createdMonster, setCharacterCreatorOpen, setCharacterImportOpen, openCharacterCreator, planLauncher, planButton,
+    importedActor, createdMonster, setCharacterCreatorOpen, setCharacterImportOpen, openCharacterCreator, openOwnCharacter, planLauncher, planButton,
     createCharacterFromTemplate, createSystemMonster, renderCharacterDialogs, openArt
   } = useCharacterCreation({
-    campaignId, currentUserId, deviceSeat, activeSystemId, selectActor, snapshot, realtimeSelectionRef, requests, records: actorRecords, refresh, setStatus
+    campaign: selectedCampaign, campaignId, currentUserId, deviceSeat, activeSystemId, selectActor, snapshot, realtimeSelectionRef, requests, records: actorRecords, refresh, setStatus
   });
   const {
     compendiumEntries, compendiumSearch, setCompendiumSearch, compendiumStatus,
@@ -3210,7 +3210,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
       shortcuts: () => setShortcutOverlayOpen(true), soundboard: () => setAudioSoundboardOpen(true),
       tableCall: !playerPreview.open && hasPermission("chat.read") && hasPermission("chat.write") && callLink.snapshot().available ? callLink.open : undefined,
       dungeon: dungeon.open, geometry: openMapTool(geometry.open), mapMemory: openMapTool(openMapMemory), fogPresets: openMapTool(openFogPresets),
-      createCharacter: () => void openCharacterCreator(), characterPlans: planLauncher,
+      createCharacter: openOwnCharacter ?? (() => void openCharacterCreator()), canCreateOwnCharacter: !!openOwnCharacter, characterPlans: planLauncher,
       importCharacter: supportsCharacterFiles(activeSystemId) ? () => setCharacterImportOpen(true) : undefined,
       importMap: () => setUniversalVttImportOpen(true),
       macros: macroDesk.palette, formulas: savedDiceFormulas, rollAudience,
@@ -3508,7 +3508,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
           )}
         </RailTools>
         {rosterVisible && <TableRoster layout={railLayout} controls={rosterControls} planButton={planButton}
-          onCreate={hasPermission("actor.create") ? () => void openCharacterCreator() : undefined}
+          onCreate={openOwnCharacter ?? (hasPermission("actor.create") ? () => void openCharacterCreator() : undefined)}
           onImport={!blankCanvasDemoOpen && supportsCharacterFiles(activeSystemId) && hasPermission("actor.read") ? () => setCharacterImportOpen(true) : undefined}
           onBrowse={() => selectInspectorTab("compendium")} />}
         <section className="rail-admin" hidden={workspaceMode !== "manage"} aria-label={t("Manage workspace panel")}>
@@ -3754,7 +3754,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
           data-phone-sheet={(splitPhone && !phonePanel && tab === "actors") || undefined} data-short-phone={shortPhone ? "true" : undefined} data-content-workspace={contentWorkspace ? "true" : undefined} data-scene-preview={contentWorkspace && prepScenePreview && inspectorVisible ? "true" : undefined} data-inspector-open={inspectorVisible ? "true" : "false"} {...inspectorWidth.layoutProps}>
           <section id="scene-workspace" ref={activeCombat || (workspaceMode === "live" && (!adventure || adventure.collapsed)) ? observeMapFrame : undefined} className={`table-area scene-workspace ${canvasAssetDragging ? "canvas-asset-dragging" : ""}`} hidden={sceneWorkspaceHidden}>
             {showCharacterChoices && (
-              <CharacterClaimPanel key={campaignId + currentUserId} campaignId={campaignId} snapshot={snapshot} onChoose={(option, key) => chooseCharacter(option, key, false)} onPlan={!planLauncher?.gm ? planLauncher?.open : undefined} />
+              <CharacterClaimPanel key={campaignId + currentUserId} campaignId={campaignId} snapshot={snapshot} onChoose={(option, key) => chooseCharacter(option, key, false)} onPlan={!planLauncher?.gm ? planLauncher?.open : undefined} onCreateOwn={openOwnCharacter} />
             )}
             {sceneSwitchTarget && <progress aria-label={t("Loading selected scene")} className="scene-switch-progress" />}
             {geometry.dialog}
@@ -3960,6 +3960,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
             <InspectorPanelContent key={`${campaignId}:${currentUserId}:${sessionTransportEpoch}`} tab={tab}>
             <DeferredPanel label={t("{0} panel", tab)}>
             {tab === "actors" && <ActorPanel {...lampTools.props} onCharacterChange={refreshTable} onShowCharacter={selectActor}
+              onCreateOwnCharacter={openOwnCharacter}
               onPlanCharacter={!planLauncher?.gm ? planLauncher?.open : undefined}
               onCreateCharacter={deviceSeat && hasPermission("actor.create") && snapshot.characterTemplates.length ? () => void openCharacterCreator() : undefined}
               setActionPick={inspectorOpen && !tableFocusMode && !playerPreview.open && !blankCanvasDemoOpen &&
@@ -4001,6 +4002,8 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
                       campaignId={campaignId}
                       currentUserId={currentUserId}
                       canManage={hasPermission("campaign.update")}
+                      canSetPlayerCreation={selectedCampaign?.defaultSystemId === "dnd-5e-srd" &&
+                        (deviceSeat?.role === "owner" || deviceSeat?.role === "gm")}
                       canSubmit={(actor) => hasPermission("actor.update") || (actor.ownerUserId === currentUserId && hasPermission("actor.updateOwned"))}
                       onChanged={() => { void refresh(campaignId, sceneId, { syncStatus: false }); }}
                       onStatus={setStatus}

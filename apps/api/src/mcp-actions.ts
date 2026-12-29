@@ -7,7 +7,7 @@ import type { PermissionName } from "@open-tabletop/core";
 export const campaignActions: Partial<Record<PermissionName | "contextual", string[]>> = {
   "actor.create": [
     "postScenesSceneIdEncounterMonsterPlacements", "postCampaignsCampaignIdActors",
-    "postCampaignsCampaignIdSystemsSystemIdCharacters", "postCampaignsCampaignIdSystemsSystemIdMonsters",
+    "postCampaignsCampaignIdSystemsSystemIdMonsters",
     "postCampaignsCampaignIdSystemsSystemIdCharactersImport",
   ],
   "actor.delete": [
@@ -105,6 +105,7 @@ export const campaignActions: Partial<Record<PermissionName | "contextual", stri
     "patchCombatsCombatIdCombatantsCombatantId",
   ],
   "contextual": [
+    "postCampaignsCampaignIdSystemsSystemIdCharacters",
     "postCampaignsCampaignIdOwnershipTransfer", "postCampaignsCampaignIdActorsActorIdClaim", "getCampaignsCampaignIdPartyRollRequestsChoices",
     "getCampaignsCampaignIdTokensTokenIdDetection", "postCampaignsCampaignIdTokensTokenIdDetection",
     "getCampaignsCampaignIdTableTools", "postCampaignsCampaignIdTableTools", "postCampaignsCampaignIdAreaSpells",

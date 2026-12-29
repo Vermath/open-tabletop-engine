@@ -56,7 +56,7 @@ describe("character creator", () => {
   it("is reachable from the party rail and the SDK panel", () => {
     expect(rosterSource).toContain('aria-label="Open character creator"');
     expect(rosterSource).toContain("onClick={onCreate}");
-    expect(appSource).toContain('onCreate={hasPermission("actor.create") ? () => void openCharacterCreator() : undefined}');
+    expect(appSource).toContain('onCreate={openOwnCharacter ?? (hasPermission("actor.create") ? () => void openCharacterCreator() : undefined)}');
     expect(appSource).toContain("onOpenCharacterCreator");
   });
 

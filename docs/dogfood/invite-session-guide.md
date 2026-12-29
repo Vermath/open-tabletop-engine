@@ -39,6 +39,8 @@ An expired, revoked, or invalid invitation needs a new link from the GM. If the 
 
 ## Choose your character
 
+If the campaign allows it, select **Create a character** to [build your own hero](../api/character-creation.md#let-players-join-with-their-own-characters) and play right away. If the creator asks you to choose a position, pick the reserve character whose map spot you want. You can choose any available class.
+
 You can see a name in **Party** before you can read that character’s sheet. If you already own a character, select it in **Party**. Otherwise, open **Live Table → Choose your character** and pick an offer such as **Claim Valen Ash**. Claiming makes you the owner, selects your token and opens your sheet. You keep that character when you return.
 
 If no offer appears, ask your GM to place a visible token on the active map for an unassigned character or one they own. They can then offer that character under **Manage → People → Offer player characters**.

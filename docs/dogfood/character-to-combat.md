@@ -4,7 +4,11 @@ Try this in a D&D SRD 5.2.1 campaign with one player and one GM. Use separate br
 
 To start with an example, [pick a level 1 plan or play The Bell at Low Water](../demo/low-water.md). The adventure includes four level 3 characters with equipment and map pieces.
 
-## 1. Send a character plan
+## 1. Make a character
+
+If the GM enables [direct player creation](../api/character-creation.md#let-players-join-with-their-own-characters), choose **Create a character**. Try **Fighter → Quick build**, give the character a name, choose a starting position if prompted and select **Create character**. Open your sheet and choose **Level Up** for each available level. Skip the plan and approval steps below.
+
+### When the GM reviews plans
 
 **Player** — Open **Actors** on an empty table, or **Sheet** on a phone, and choose **Open character planner**. Pick Fighter and **Quick build** for a ready-to-play character. For a custom build, choose a background, assign scores and check your equipment. **Fill choices** can finish missing selections. Review what it changed before sending.
 

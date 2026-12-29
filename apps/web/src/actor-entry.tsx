@@ -8,6 +8,7 @@ import { t } from "./i18n.js";
 export interface ActorEntryActions {
   onCreateCharacter?(): void;
   onPlanCharacter?(): void;
+  onCreateOwnCharacter?(): void;
 }
 
 interface Options extends ActorEntryActions {
@@ -72,7 +73,9 @@ export function ActorEntry(props: Options) {
   const choices = mine.filter(row => row.id !== actor?.id);
   const hero = choices.find((row) => row.id === selection) ?? choices[0];
   const selected = Boolean(actor || token);
-  const create = !selected && seat?.permissions.includes("actor.create") && onCreateCharacter;
+  const createOwn = seat?.role === "player" && !mine.length && seat.permissions.includes("actor.updateOwned") &&
+    seat.permissions.includes("actor.read") && props.onCreateOwnCharacter;
+  const create = createOwn || (!selected && seat?.permissions.includes("actor.create") && onCreateCharacter);
   const plan = seat?.role === "player" && !mine.length && seat.permissions.includes("actor.read") &&
     seat.permissions.includes("actor.updateOwned") && onPlanCharacter;
   if (!create && !plan && !(hero && onShowCharacter)) return selected ? null : <p className="panel-empty">{t("No actor selected.")}</p>;
@@ -102,9 +105,9 @@ export function ActorEntry(props: Options) {
   }
 
   const guide = <section className="actor-entry" aria-label={t("Character options")}>
-    <h3>{create ? t("Start your party") : t("Your character")}</h3>
+    <h3>{create && !createOwn ? t("Start your party") : t("Your character")}</h3>
     {create ? <>
-      <p>{t("Build your first character or assign one to a player.")}</p>
+      <p>{createOwn ? t("Make a character you can play right away.") : t("Build your first character or assign one to a player.")}</p>
       <button className="primary-button" type="button" onClick={create}>
         <UserPlus size={17} aria-hidden="true" /> {t("Create a character")}
       </button>

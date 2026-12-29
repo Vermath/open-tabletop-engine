@@ -65,6 +65,23 @@ export const characterSchemas = {
       items: arrayOf(schemaRef("SystemCharacterTemplateItem")),
     },
   },
+  DndPlayerCreationPolicy: {
+    type: "object", additionalProperties: false, required: ["startingLevel", "useOfferedPositions"],
+    properties: {
+      startingLevel: { type: "integer", minimum: 1, maximum: 20, description: "Award enough starting XP for this level. Players choose each level-up." },
+      useOfferedPositions: { type: "boolean", description: "Require a free GM-offered character position and move its tokens and encounter places to the new character." },
+    },
+  },
+  PlayerCharacterCreation: {
+    type: "object", additionalProperties: false, required: ["memberId", "memberUpdatedAt", "policyUpdatedAt"],
+    properties: {
+      memberId: idSchema, memberUpdatedAt: dateTimeSchema, policyUpdatedAt: dateTimeSchema,
+      position: {
+        type: "object", additionalProperties: false, required: ["actorId", "expectedUpdatedAt"],
+        properties: { actorId: idSchema, expectedUpdatedAt: dateTimeSchema },
+      },
+    },
+  },
   SystemCharacterCreateRequest: {
     type: "object",
     additionalProperties: true,
@@ -74,6 +91,7 @@ export const characterSchemas = {
       templateId: idSchema,
       name: stringSchema,
       ownerUserId: idSchema,
+      playerCreation: schemaRef("PlayerCharacterCreation"),
       sourcePlanId: { ...idSchema, description: "GM review only. Consumes this exact pending plan on creation for its active sender." },
     },
   },
@@ -1663,7 +1681,7 @@ export const characterSchemas = {
     additionalProperties: false,
     required: ["policy", "campaignUpdatedAt", "entries"],
     properties: {
-      policy: { type: "object", additionalProperties: false, required: ["mode", "configured"], properties: { mode: { type: "string", enum: ["optional", "required"] }, configured: { type: "boolean" } } },
+      policy: { type: "object", additionalProperties: false, required: ["mode", "configured"], properties: { mode: { type: "string", enum: ["optional", "required"] }, configured: { type: "boolean" }, playerCreation: schemaRef("DndPlayerCreationPolicy") } },
       campaignUpdatedAt: { type: "string", format: "date-time" },
       entries: arrayOf(schemaRef("DndCharacterReviewEntry")),
     },
