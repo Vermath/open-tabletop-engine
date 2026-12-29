@@ -1,6 +1,7 @@
 import type { PermissionName } from "@open-tabletop/core";
+import { audioUploadAction } from "./mcp-audio-upload.js";
 
-// Explicit allowlist of JSON operations. Adding an endpoint to OpenAPI never
+// Explicit allowlist of operations. Adding an endpoint to OpenAPI never
 // makes it callable by an agent. Permissions here guide discovery only.
 // Ownership, per-scene grants, turn order, visibility, revision checks and
 // the final decision always belong to the original route.
@@ -207,7 +208,7 @@ export const campaignActions: Partial<Record<PermissionName | "contextual", stri
   ],
   "scene.create": [
     "postCampaignsCampaignIdScenes", "postCampaignsCampaignIdScenesImportUniversalVtt",
-    "postCampaignsCampaignIdSceneDuplications", "postCampaignsCampaignIdAssets",
+    "postCampaignsCampaignIdSceneDuplications", "postCampaignsCampaignIdAssets", audioUploadAction,
   ],
   "scene.delete": [
     "deleteScenesSceneId",
