@@ -3640,6 +3640,7 @@ export function App({ entry, launch }: { entry: SessionEntry; launch: SessionLau
           />
           {workspaceMode === "live" && liveMember && <LiveTableActions
             onReviewCombat={reviewCombat}
+            shop={activeSystemId === "dnd-5e-srd" ? { actorId: selectedActor?.id } : undefined}
             catchUp={{ epoch: sessionTransportEpoch, connected: realtimeUiState === "connected", concealedRollIds, openChatItem, selectInspectorTab, selectJournal, selectHandout, selectScene }}
             key={`${campaignId}:${currentUserId}:${liveMember.role}`}
             member={liveMember} snapshot={snapshot} canManage={canManagePartyRolls}

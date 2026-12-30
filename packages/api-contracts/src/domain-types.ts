@@ -2201,6 +2201,47 @@ export interface Dnd5eMerchantCatalogEntry {
   data: Record<string, unknown>;
 }
 
+/** The server keeps the DC and attempt ledger private to shop managers. */
+export interface Dnd5eShopTerms {
+  open: boolean;
+  dc: number;
+  /** Zero disables bargaining. */
+  discountPercent: number;
+  allowSales: boolean;
+}
+
+export interface Dnd5eShopAttempt {
+  userId: ID;
+  actorId: ID;
+  rollId: ID;
+  formula: string;
+  total: number;
+  success: boolean;
+}
+
+export interface Dnd5eShopState extends Omit<Dnd5eShopTerms, "dc"> {
+  dc?: number;
+  openingId?: ID;
+  attempts?: Dnd5eShopAttempt[];
+  /** Net units paid for in this opening. Managers see the ledger, shoppers only their own quantities. */
+  purchases?: { actorId: ID; catalogEntryId: ID; quantity: number }[];
+}
+
+export interface Dnd5eShopOffer {
+  merchantId: ID;
+  purchases?: Dnd5eShoppingLine[];
+  formula?: string;
+  /** Only for the selected character. Never expose other shoppers' checks. */
+  result?: Omit<Dnd5eShopAttempt, "userId" | "actorId">;
+  unavailable?: string;
+  discountPercent: number;
+}
+
+export interface Dnd5eShoppingLine {
+  catalogEntryId: ID;
+  quantity: number;
+}
+
 /** Campaign-scoped Item.data.dnd5eMerchant payload. */
 export interface Dnd5eMerchantData {
   version: 1;
@@ -2210,6 +2251,8 @@ export interface Dnd5eMerchantData {
   /** Undefined means merchant liquidity is resolved manually by the GM. */
   currency?: Record<string, number>;
   catalog: Dnd5eMerchantCatalogEntry[];
+  /** Existing merchants without a shop remain available at their list price. */
+  shop?: Dnd5eShopState;
 }
 
 /** Typed combat-loot lifecycle stored under Item.data.dnd5eLoot. */
@@ -2242,6 +2285,7 @@ export interface Dnd5eInventoryOverview {
   partyStashItems: Item[];
   partyStashSummary?: Dnd5eCarryingSummary;
   merchants: Item[];
+  shopOffers?: Dnd5eShopOffer[];
   lootItems: Item[];
   warnings: string[];
 }
@@ -2447,6 +2491,8 @@ export interface DiceRoll extends Timestamps {
   terms: DiceRollTerm[];
   total: number;
   fairness?: DiceRollFairness;
+  /** This check has already set a shop price and cannot be rerolled. */
+  settledHaggle?: true;
   heroicInspiration?: DiceRollHeroicInspirationLink;
   /** A deleted, conflicting private chat link leaves the result and any remaining linked text visible only to chat moderators. */
   requiresChatModeration?: true;

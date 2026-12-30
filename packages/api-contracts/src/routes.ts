@@ -506,6 +506,10 @@ export const routes = {
     `/api/v1/campaigns/${pathPart(campaignId)}/dnd/merchants`,
   dndMerchant: (campaignId: string, merchantId: string) =>
     `/api/v1/campaigns/${pathPart(campaignId)}/dnd/merchants/${pathPart(merchantId)}`,
+  dndMerchantHaggle: (campaignId: string, merchantId: string) =>
+    `/api/v1/campaigns/${pathPart(campaignId)}/dnd/merchants/${pathPart(merchantId)}/haggle`,
+  dndMerchantCheckout: (campaignId: string, merchantId: string) =>
+    `/api/v1/campaigns/${pathPart(campaignId)}/dnd/merchants/${pathPart(merchantId)}/checkout`,
   dndMerchantBuy: (campaignId: string, merchantId: string) =>
     `/api/v1/campaigns/${pathPart(campaignId)}/dnd/merchants/${pathPart(merchantId)}/buy`,
   dndMerchantSell: (campaignId: string, merchantId: string) =>

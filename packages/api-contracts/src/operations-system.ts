@@ -4,6 +4,14 @@ import {
   unsupportedSystemCapabilityResponse,
 } from "./openapi-helpers.js";
 
+const shopTradeParameters: OpenApiParameter[] = [
+  { ...idempotencyKeyParameter, required: true },
+  {
+    name: "X-OTTE-Replay-Only", in: "header", required: false, schema: { type: "string", enum: ["1"] },
+    description: "Use 1 with the original request body and Idempotency-Key to check a lost response. Only returns a matching receipt. Never places a new order or rolls again.",
+  },
+];
+
 const rulebookRevision: OpenApiParameter = {
   name: "expectedUpdatedAt", in: "query", required: true, schema: { type: "string", format: "date-time" },
   description: "The reviewed revision: the book's when deleting it, the campaign's when turning it off",
@@ -661,8 +669,33 @@ export const systemOperations: Record<string, Partial<OpenApiOperation>> = {
       "409": jsonResponse("Weapon, ammunition, or actor revision changed", schemaRef("StaleWriteConflictResponse")),
     },
   },
+  "POST /api/v1/campaigns/{campaignId}/dnd/merchants/{merchantId}/haggle": {
+    parameters: shopTradeParameters,
+    requestBody: jsonRequestBody(schemaRef("DndHaggleRequest")),
+    responses: {
+      "200": jsonResponse("Rolled this hero’s private Persuasion check for the current opening", {
+        type: "object", required: ["roll", "offer", "merchant"],
+        properties: { roll: schemaRef("DiceRoll"), offer: schemaRef("DndShopOffer"), merchant: schemaRef("Item") },
+      }),
+      "409": jsonResponse("Shop closed, attempt spent, or revision changed", schemaRef("ErrorResponse")),
+    },
+  },
+  "POST /api/v1/campaigns/{campaignId}/dnd/merchants/{merchantId}/checkout": {
+    parameters: shopTradeParameters,
+    requestBody: jsonRequestBody(schemaRef("DndCheckoutRequest")),
+    responses: {
+      "200": jsonResponse("Paid for the whole basket at the server’s current prices", {
+        type: "object", required: ["actor", "merchant", "items", "totalCopper", "discountPercent"],
+        properties: {
+          actor: schemaRef("Actor"), merchant: schemaRef("Item"), items: arrayOf(schemaRef("Item")),
+          totalCopper: { type: "integer" }, discountPercent: { type: "integer" },
+        },
+      }),
+      "409": jsonResponse("Shop closed, revision, stock or balance conflict", schemaRef("ErrorResponse")),
+    },
+  },
   "POST /api/v1/campaigns/{campaignId}/dnd/merchants/{merchantId}/buy": {
-    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    parameters: shopTradeParameters,
     requestBody: jsonRequestBody(schemaRef("DndMerchantCommerceRequest")),
     responses: {
       "200": jsonResponse("Purchased merchant inventory with copper-exact accounting", { type: "object", additionalProperties: true }),
@@ -670,7 +703,7 @@ export const systemOperations: Record<string, Partial<OpenApiOperation>> = {
     },
   },
   "POST /api/v1/campaigns/{campaignId}/dnd/merchants/{merchantId}/sell": {
-    parameters: [{ ...idempotencyKeyParameter, required: true }],
+    parameters: shopTradeParameters,
     requestBody: jsonRequestBody(schemaRef("DndMerchantCommerceRequest")),
     responses: {
       "200": jsonResponse("Sold actor inventory with copper-exact accounting", { type: "object", additionalProperties: true }),

@@ -1,6 +1,6 @@
 /** Item records. */
 import { createEvent, createTimestamped, type EngineEvent, isDndCustomLibraryItem, type Item } from "@open-tabletop/core";
-import { DND_5E_SRD_SYSTEM_ID, parseDnd5eSrdItemManagedData } from "@open-tabletop/system-sdk";
+import { DND5E_MERCHANT_DATA_KEY, DND5E_MERCHANT_ITEM_TYPE, DND_5E_SRD_SYSTEM_ID, parseDnd5eSrdItemManagedData } from "@open-tabletop/system-sdk";
 import type { FastifyInstance } from "fastify";
 import { changedRecordRoots } from "./app-values.js";
 import {
@@ -22,6 +22,12 @@ import { isRecord } from "./route-input.js";
 import { appendServerAuditLog } from "./server-audit.js";
 import type { StateStore } from "./store.js";
 import { DEFAULT_SYSTEM_ID } from "./system-catalog.js";
+
+// An actor editor can grant equipment, but cannot open a shop or edit its roll ledger.
+function merchantRecord(item: Pick<Item, "systemId" | "type" | "data">) {
+  return item.systemId === DND_5E_SRD_SYSTEM_ID &&
+    (item.type === DND5E_MERCHANT_ITEM_TYPE || item.data[DND5E_MERCHANT_DATA_KEY] !== undefined);
+}
 
 export interface ItemRouteDependencies {
   store: StateStore;
@@ -57,6 +63,7 @@ export function registerItemRoutes(
     if (!findRegisteredSystem(store.state, systemId)) return badRequest(reply, "Item systemId must reference an installed system");
     const definition = isDeclarativeSystem(store.state, systemId) ? resolvePinnedDeclarativeSystem(store.state, request.params.campaignId, systemId).manifest.definition : undefined;
     const item = createTimestamped("itm", { campaignId: request.params.campaignId, worldId, systemId, actorId, type: String(request.body.type ?? definition?.itemTypes[0] ?? "gear"), name: String(request.body.name ?? "New Item"), data: request.body.data ?? structuredClone(definition?.itemDefaults ?? {}) }) satisfies Item;
+    if (merchantRecord(item)) return badRequest(reply, "Create shops through the merchant controls");
     assertDeclarativeSystemRecord(store.state, "items", item);
     if (item.systemId === DND_5E_SRD_SYSTEM_ID) {
       const validationError = dndManagedDataBoundaryError(parseDnd5eSrdItemManagedData(item));
@@ -94,6 +101,9 @@ export function registerItemRoutes(
     const nextWorldId = request.body.worldId === null ? undefined : request.body.worldId !== undefined ? String(request.body.worldId) : item.worldId;
     if (nextWorldId && !store.state.worlds.some((world) => world.id === nextWorldId && world.campaignId === item.campaignId)) {
       return badRequest(reply, "Item worldId must reference a world in the same campaign");
+    }
+    if (merchantRecord(item) || merchantRecord({ ...item, type: request.body.type ?? item.type, data: request.body.data ?? item.data })) {
+      return forbidden(reply, "Use the merchant controls to change a shop");
     }
     const canUpdateCampaign = canCampaign(store, userId, item.campaignId, "actor.update");
     const canUpdateOwned = actor?.ownerUserId === userId && canCampaign(store, userId, item.campaignId, "actor.updateOwned");
@@ -168,6 +178,8 @@ export function registerItemRoutes(
     if (activeOrganization !== true) return activeOrganization;
     if (isDndCustomLibraryItem(item) && !canCampaign(store, userId, item.campaignId, "campaign.update")) return notFound(reply, "Item not found");
     const actor = item.actorId ? store.state.actors.find((candidate) => candidate.id === item.actorId && candidate.campaignId === item.campaignId) : undefined;
+    if (merchantRecord(item) && !canCampaign(store, userId, item.campaignId, "campaign.update"))
+      return forbidden(reply, "Only shop managers can delete shops");
     const canDelete = canCampaign(store, userId, item.campaignId, "actor.delete");
     const canDeleteOwned = actor?.ownerUserId === userId && canCampaign(store, userId, item.campaignId, "actor.updateOwned");
     if (!canDelete && !canDeleteOwned) return forbidden(reply, "Missing permission: actor.delete");

@@ -44,6 +44,15 @@
 .live-table-actions > .party-roll-control:has(> .primary-button) { display: contents; }
 .live-table-actions .party-roll-control > .primary-button { flex: 1 1 10rem; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .live-table-actions:empty { display: none; }
+.shop-launcher[data-open] { color: var(--teal); border-color: color-mix(in srgb, var(--teal) 46%, var(--line)); }
+.live-table-actions > .shop-launcher { min-width: 36px; min-height: 36px; padding-inline: 8px; justify-content: center; }
+@media (max-width: 1240px) {
+  .live-table-actions > .shop-launcher span { display: none; }
+  .live-table-actions > .shop-launcher { padding-inline: 5px; }
+}
+@media (max-width: 1099px), (any-pointer: coarse) {
+  .live-table-actions > .shop-launcher { min-width: 44px; min-height: 44px; }
+}
 @media (max-width: 1099px) {
   .live-table-actions > .deferred-panel-fallback { flex-basis: 44px; min-height: 44px; }
   /* Reserve the heading and inspector when several prompts share the first row. */

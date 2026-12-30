@@ -2,6 +2,25 @@
 
 Open **Actors → Loadout** for a D&D character. On a phone, open **Sheet → Loadout**. The host stores quantities, packed contents, weapon links, remaining uses, attunements, and spent ammunition with the campaign. Another reader of the same sheet can see the changes. A public character without shared sheet access does not grant access to this inventory.
 
+## Open a shop
+
+In a D&D campaign, choose **Shops** in the live table toolbar. On small screens, use the storefront icon. You can also open **Manage shops** from **Loadout**.
+
+1. Name the shop and write a greeting. Add a shelf of **Supplies**, **Arms** or **Remedies**, search priced compendium items, or add a custom good. Prices are in gp. Stock counts sale units, so a row labeled **Arrows × 20** sells packs. Leave stock blank for unlimited supply or enter 0 for sold out.
+2. Set **Shopkeeper DC** (1–40) and **Discount** (0–50%). The defaults are 15 and 10%. Zero discount turns haggling off. The till is optional. If you enter a starting balance, purchases add to it and buybacks spend it.
+3. Use **Save closed** to prepare privately. **Open shop** makes the storefront available to the whole campaign. Players can shop independently. The GM sees remaining stock, the tracked till and a list of results. **Shop for a hero** performs real transactions and spends that hero’s attempt.
+4. **Close shop** stops trading and ends discounts and buybacks, even if someone has a basket open. It keeps prices, stock and the till. Edit the terms and restock before reopening to grant fresh attempts. Dismissing the window alone leaves the shop open.
+
+Players choose a shop and their character. **Haggle** makes one private Charisma (Persuasion) check using the current sheet. Meeting the hidden DC earns the discount for that hero until closing. A miss keeps the list price. Each opening allows one attempt per player and per hero. Changing heroes, reconnecting or spending Heroic Inspiration cannot grant another attempt. Another player can still try for their own character.
+
+Add goods to the basket and review the total and remaining funds. **Buy** pays for the entire order and adds the items to that hero’s inventory. If another player reaches the counter first, the shop can retry a rejected check or order while the same terms, hero and stock still cover it. This never rerolls a settled check. If someone gets the last item first, adjust the basket and try again. The failed order costs nothing. At 10% off, two 1 gp arrow packs and a 1 gp rope cost **2 gp 7 sp** and add **40 arrows and one rope**.
+
+If the connection drops, the shop asks for the original receipt without repeating the roll or purchase. If it cannot confirm payment it clears the basket. Check the hero’s purse and inventory after reconnecting before placing another order.
+
+**Buy back purchases** is off by default. If enabled, a hero can return eligible goods they bought at this shop since opening. The rate defaults to 50% of list, capped at the lowest possible discounted price. Only whole ammunition packs qualify. Containers, attuned gear and partially used kits need manual handling. A player cannot increase the allowed return count by editing or restocking the sheet.
+
+Merchants created before this feature stay available with their existing prices and sales rules until a GM saves them with shop settings. These controls govern the merchant. Existing sheet editing, compendium grants and character creation permissions are unchanged.
+
 ## Pack and move
 
 - Drag an item onto a bag to pack it. Drop it on the direct-carry strip above the item list to unpack it. Drag a stack onto a compatible weapon to supply its attacks.

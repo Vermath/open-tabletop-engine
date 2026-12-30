@@ -105,6 +105,9 @@ import type {
   Dnd5eInventoryOwnerRef,
   Dnd5eLootData,
   Dnd5eMerchantCatalogEntry,
+  Dnd5eShopTerms,
+  Dnd5eShopOffer,
+  Dnd5eShoppingLine,
   Dnd5eSrdCombatantSyncMutationResult,
   Dnd5eSrdCombatVitalsMutationResult,
   Dnd5eSrdCombatVitalsRequest,
@@ -1872,11 +1875,12 @@ export interface DndPartyStashCreateInput {
 }
 
 export interface DndMerchantMutationInput {
+  shop?: Dnd5eShopTerms;
   name?: string;
   description?: string;
   buybackRate?: number;
   currency?: Record<string, number> | null;
-  catalog?: Dnd5eMerchantCatalogEntry[];
+  catalog?: Array<Dnd5eMerchantCatalogEntry | ({ compendiumEntryId: string } & Partial<Dnd5eMerchantCatalogEntry>)>;
   expectedUpdatedAt?: string;
   expectedCampaignUpdatedAt: string;
 }
@@ -1910,6 +1914,16 @@ export interface DndInventoryAmmunitionInput {
   expectedUpdatedAt: string;
   expectedAmmunitionUpdatedAt: string;
   expectedActorUpdatedAt: string;
+}
+
+export interface DndMerchantVisitInput {
+  actorId: string;
+  expectedActorUpdatedAt: string;
+  expectedMerchantUpdatedAt: string;
+}
+
+export interface DndMerchantCheckoutInput extends DndMerchantVisitInput {
+  lines: Dnd5eShoppingLine[];
 }
 
 export interface DndMerchantBuyInput {
@@ -1961,6 +1975,8 @@ export interface DndMerchantMutationResult {
 }
 
 export interface DndMerchantCommerceResult {
+  /** Containers and gear with counters are delivered as individual records. */
+  items?: Item[];
   actor: Actor;
   merchant: Item;
   item: Item;
@@ -5845,15 +5861,24 @@ export class OpenTabletopClient {
     );
   }
 
+  async haggleWithDndMerchant(campaignId: string, merchantId: string, input: DndMerchantVisitInput, idempotencyKey: string, options?: { replayOnly?: boolean }):
+    Promise<{ roll: DiceRoll; offer: Dnd5eShopOffer; merchant: Item }> {
+    return this.post(routes.dndMerchantHaggle(campaignId, merchantId), input, shopTradeHeaders(idempotencyKey, options));
+  }
+
+  async checkoutDndMerchant(campaignId: string, merchantId: string, input: DndMerchantCheckoutInput, idempotencyKey: string, options?: { replayOnly?: boolean }):
+    Promise<{ actor: Actor; merchant: Item; items: Item[]; totalCopper: number; discountPercent: number }> {
+    return this.post(routes.dndMerchantCheckout(campaignId, merchantId), input, shopTradeHeaders(idempotencyKey, options));
+  }
+
   async buyFromDndMerchant(
     campaignId: string,
     merchantId: string,
     input: DndMerchantBuyInput,
     idempotencyKey: string,
+    options?: { replayOnly?: boolean },
   ): Promise<DndMerchantCommerceResult> {
-    return this.post(routes.dndMerchantBuy(campaignId, merchantId), input, {
-      "Idempotency-Key": idempotencyKey,
-    });
+    return this.post(routes.dndMerchantBuy(campaignId, merchantId), input, shopTradeHeaders(idempotencyKey, options));
   }
 
   async sellToDndMerchant(
@@ -5861,10 +5886,9 @@ export class OpenTabletopClient {
     merchantId: string,
     input: DndMerchantSellInput,
     idempotencyKey: string,
+    options?: { replayOnly?: boolean },
   ): Promise<DndMerchantCommerceResult> {
-    return this.post(routes.dndMerchantSell(campaignId, merchantId), input, {
-      "Idempotency-Key": idempotencyKey,
-    });
+    return this.post(routes.dndMerchantSell(campaignId, merchantId), input, shopTradeHeaders(idempotencyKey, options));
   }
 
   async recordDndCombatLoot(
@@ -7059,6 +7083,10 @@ export interface CampaignSearchResult {
   worldId?: string;
   visibility?: string;
   score: number;
+}
+
+function shopTradeHeaders(key: string, options?: { replayOnly?: boolean }): Record<string, string> {
+  return { "Idempotency-Key": key, ...(options?.replayOnly && { "X-OTTE-Replay-Only": "1" }) };
 }
 
 function requiredIdempotencyHeaders(

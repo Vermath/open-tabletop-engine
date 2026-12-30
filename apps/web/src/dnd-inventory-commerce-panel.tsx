@@ -3,17 +3,18 @@ import type {
   Combat,
   Dnd5eInventoryOverview,
   Dnd5eLootData,
-  Dnd5eMerchantData,
   Item,
 } from "@open-tabletop/core";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { apiGet, apiPatch, apiPost } from "./api.js";
 import { isStaleWriteError, newMutationAttemptKey, opaqueMutationKey } from "./shared-mutation.js";
-import { dnd5eAmmunitionBundle, dnd5eInventoryMetadata as dndInventoryMetadata } from "@open-tabletop/api-contracts/dnd-gear";
+import { ShopLauncher } from "./shop-launcher.js";
+import { dnd5eInventoryMetadata as dndInventoryMetadata } from "@open-tabletop/api-contracts/dnd-gear";
 import type { DndGearContext } from "./dnd-gear.js";
 import { GearSummary, StashItem } from "./dnd-gear-controls.js";
 
 export { dndInventoryMetadata };
+export { dndMerchantData } from "./shop-launcher.js";
 
 export interface DndInventoryCommercePanelProps {
   campaignId: string;
@@ -33,12 +34,6 @@ function record(value: unknown): Record<string, unknown> {
 
 function finite(value: unknown, fallback = 0): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
-}
-
-export function dndMerchantData(item: Item): Dnd5eMerchantData | undefined {
-  const raw = record(item.data.dnd5eMerchant);
-  if (raw.version !== 1 || typeof raw.name !== "string" || !Array.isArray(raw.catalog)) return undefined;
-  return raw as unknown as Dnd5eMerchantData;
 }
 
 export function dndLootData(item: Item): Dnd5eLootData | undefined {
@@ -203,27 +198,6 @@ export function DndInventoryCommercePanel(props: DndInventoryCommercePanelProps)
     ));
   }
 
-  function createMerchant(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const name = String(form.get("merchantName") ?? "").trim();
-    const tracksCurrency = form.get("tracksCurrency") === "on";
-    if (!name) return;
-    void mutate("create-merchant", `${name} created`, (signal) => apiPost(
-      `${base}/merchants`,
-      { name, catalog: [], ...(tracksCurrency ? { currency: { gp: 0 } } : {}), expectedCampaignUpdatedAt: campaignRevision },
-      { signal, idempotencyKey: newMutationAttemptKey("web-dnd-create-merchant") },
-    ));
-  }
-
-  function buy(merchant: Item, catalogEntryId: string) {
-    void mutate(`buy-${merchant.id}-${catalogEntryId}`, "Purchase complete", (signal) => apiPost(
-      `${base}/merchants/${encodeURIComponent(merchant.id)}/buy`,
-      { actorId: actor.id, catalogEntryId, quantity: 1, expectedActorUpdatedAt: actor.updatedAt, expectedMerchantUpdatedAt: merchant.updatedAt },
-      { signal, idempotencyKey: newMutationAttemptKey("web-dnd-buy") },
-    ));
-  }
-
   function sell(item: Item, merchant: Item, quantity: number) {
     const body = { actorId: actor.id, itemId: item.id, quantity, expectedActorUpdatedAt: actor.updatedAt, expectedMerchantUpdatedAt: merchant.updatedAt, expectedItemUpdatedAt: item.updatedAt };
     void mutate(item.id, `Sold ${quantity} × ${item.name}`, (signal) => apiPost(
@@ -290,15 +264,10 @@ export function DndInventoryCommercePanel(props: DndInventoryCommercePanelProps)
         )}
       </details>
 
-      <details>
-        <summary>Merchants ({overview.merchants.length})</summary>
-        {overview.merchants.map((merchant) => {
-          const data = dndMerchantData(merchant);
-          if (!data) return null;
-          return <article className="inventory-commerce-card" key={merchant.id}><div className="operator-heading"><strong>{merchant.name}</strong><span>{data.currency ? dndCurrencyLabel(data.currency) : "Manual liquidity"}</span></div>{data.description && <p>{data.description}</p>}{data.catalog.length === 0 ? <p className="empty-state compact">No catalog entries.</p> : data.catalog.map((entry) => <div className="operator-row" key={entry.id}><span>{entry.name}{entry.data.sellByBundle === true ? ` × ${dnd5eAmmunitionBundle(entry.data)}` : ""} — {entry.unitPriceGp} gp{entry.availableQuantity !== undefined ? ` (${entry.availableQuantity} available)` : ""}</span><button className="ghost-button small" type="button" disabled={!props.canUpdateActor || busy !== "" || entry.availableQuantity === 0} onClick={() => buy(merchant, entry.id)}>Buy one</button></div>)}</article>;
-        })}
-        {props.canManageCampaign && <form className="inventory-create-form" onSubmit={createMerchant}><label>Merchant name<input name="merchantName" required maxLength={120} /></label><label className="checkbox-row"><input name="tracksCurrency" type="checkbox" /> Track merchant cash</label><button className="ghost-button" type="submit" disabled={!overview.campaignUpdatedAt || busy !== ""}>Create merchant</button></form>}
-      </details>
+      {(props.canManageCampaign || props.canUpdateActor) && <ShopLauncher inline
+        campaignId={props.campaignId} canManage={props.canManageCampaign} merchants={overview.merchants}
+        actors={actor.type === "character" ? [actor] : []} selectedId={actor.id}
+        onRefresh={async () => { await load(); await props.onChanged?.(); }} />}
 
       <details open>
         <summary>Combat loot ({overview.lootItems.length})</summary>

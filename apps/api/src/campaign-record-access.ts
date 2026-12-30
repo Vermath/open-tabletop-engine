@@ -121,8 +121,14 @@ function suppressedByActor(actor: Actor, item: Item, marker: string): boolean {
   return suppression?.id === marker && suppression.items.some((saved) => saved?.id === item.id && saved.actorId === actor.id);
 }
 
+function closedShop(item: Item) {
+  const data = item.data[DND5E_MERCHANT_DATA_KEY];
+  if (item.systemId !== DND_5E_SRD_SYSTEM_ID || !isRecord(data) || data.shop === undefined) return false;
+  return !isRecord(data.shop) || data.shop.open !== true;
+}
+
 function canReadUnassignedItem(store: StateStore, userId: string, item: Item): boolean {
-  if (isDndCustomLibraryItem(item)) return canCampaign(store, userId, item.campaignId, "campaign.update");
+  if (isDndCustomLibraryItem(item) || closedShop(item)) return canCampaign(store, userId, item.campaignId, "campaign.update");
   const marker = suppressionId(item);
   if (marker === undefined) return true;
   return store.state.actors.some((actor) => actor.campaignId === item.campaignId && suppressedByActor(actor, item, marker) &&
@@ -135,8 +141,12 @@ function sharedInventoryItem(item: Item, userId: string, canManage: boolean): It
   if (canManage || item.systemId !== DND_5E_SRD_SYSTEM_ID) return item;
   let data = item.data;
   const merchant = data[DND5E_MERCHANT_DATA_KEY];
-  if (isRecord(merchant) && Object.hasOwn(merchant, "currency")) {
-    const { currency: _cash, ...publicMerchant } = merchant;
+  if (isRecord(merchant) && (Object.hasOwn(merchant, "currency") || Object.hasOwn(merchant, "shop"))) {
+    const { currency: _cash, shop, ...publicMerchant } = merchant;
+    if (isRecord(shop)) {
+      const { open, openingId, discountPercent, allowSales } = shop;
+      publicMerchant.shop = { open, openingId, discountPercent, allowSales };
+    }
     data = { ...data, [DND5E_MERCHANT_DATA_KEY]: publicMerchant };
   }
   const loot = data[DND5E_LOOT_DATA_KEY];
@@ -172,7 +182,7 @@ export function visibleItemsForUser(store: StateStore, userId: string, campaignI
     // A whole book can be hundreds of entries. The Compendium and the builder
     // fetch them when they open, so they never travel with every snapshot.
     if (item.actorId === undefined && rulebookStamp(item.data)) continue;
-    if (!canManage && isDndCustomLibraryItem(item)) continue;
+    if (!canManage && (isDndCustomLibraryItem(item) || closedShop(item))) continue;
     const marker = suppressionId(item);
     if (marker !== undefined && visibleSuppression.get(item.id) !== marker) continue;
     result.push(sharedInventoryItem(item, userId, canManage));
@@ -197,7 +207,7 @@ export function listedItemForUser(store: StateStore, userId: string, item: Item)
  * carrying the updated source row, so refresh everyone who could read it. */
 export function itemAudienceChange(store: StateStore, item: Item, next?: Item) {
   if (next && item.actorId === next.actorId && suppressionId(item) === suppressionId(next) &&
-      isDndCustomLibraryItem(item) === isDndCustomLibraryItem(next)) return;
+      isDndCustomLibraryItem(item) === isDndCustomLibraryItem(next) && closedShop(item) === closedShop(next)) return;
   const before = { ...item };
   return {
     refreshFor: (reader: string) => canCampaign(store, reader, before.campaignId, "actor.read") &&
@@ -214,7 +224,8 @@ export function inventoryEventForUser(store: StateStore, userId: string, event: 
   // A claim also advances its stash revision. The envelope on either event
   // must not identify a claimant whose user ID was removed from the item.
   const claimRelated = payload.systemId === DND_5E_SRD_SYSTEM_ID &&
-    (payload.type === DND5E_PARTY_STASH_ITEM_TYPE || isRecord(payload.data[DND5E_LOOT_DATA_KEY]));
+    (payload.type === DND5E_PARTY_STASH_ITEM_TYPE || isRecord(payload.data[DND5E_LOOT_DATA_KEY]) ||
+      isRecord(payload.data[DND5E_MERCHANT_DATA_KEY]));
   if (claimRelated && event.actorUserId !== userId && !canCampaign(store, userId, event.campaignId, "campaign.update")) {
     const { actorUserId: _actor, ...anonymous } = event;
     return { ...anonymous, payload };

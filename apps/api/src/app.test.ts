@@ -7875,7 +7875,9 @@ describe("api", () => {
     delete process.env.OTTE_WEB_ORIGIN;
     delete process.env.OTTE_EMAIL_WEBHOOK_URL;
     process.env.OTTE_EMAIL_WEBHOOK_TIMEOUT_MS = "slow";
-    process.env.OTTE_PASSWORD_RESET_TTL_MINUTES = "-30";
+    // Keep the negative test value distinct from a day in the generatedAt timestamp.
+    const invalidMinutes = "-303030";
+    process.env.OTTE_PASSWORD_RESET_TTL_MINUTES = invalidMinutes;
 
     const store = new MemoryStateStore();
     const app = await buildApp({ store });
@@ -7918,7 +7920,7 @@ describe("api", () => {
       });
       const body = JSON.stringify(operations.json());
       expect(body).not.toContain("slow");
-      expect(body).not.toContain("-30");
+      expect(body).not.toContain(invalidMinutes);
     } finally {
       await app.close();
       restoreEnv(previousEnv);
@@ -12392,6 +12394,8 @@ describe("api", () => {
       { method: "PATCH", url: `/api/v1/campaigns/camp_demo/dnd/inventory/items/${authMatrixDndPatchItem.id}`, headers: { "idempotency-key": "auth-matrix-dnd-item-patch" }, payload: { quantity: 1, expectedUpdatedAt: authMatrixDndPatchItem.updatedAt, expectedOwnerUpdatedAt: authMatrixDndActor.updatedAt } },
       { method: "POST", url: `/api/v1/campaigns/camp_demo/dnd/inventory/items/${authMatrixDndTransferItem.id}/transfer`, headers: { "idempotency-key": "auth-matrix-dnd-item-transfer" }, payload: { quantity: 1, destination: { kind: "party_stash", stashId: authMatrixDndStash.id }, expectedUpdatedAt: authMatrixDndTransferItem.updatedAt, expectedSourceUpdatedAt: authMatrixDndActor.updatedAt, expectedDestinationUpdatedAt: authMatrixDndStash.updatedAt } },
       { method: "POST", url: `/api/v1/campaigns/camp_demo/dnd/inventory/items/${authMatrixDndWeapon.id}/consume-ammunition`, headers: { "idempotency-key": "auth-matrix-dnd-ammunition" }, payload: { ammunitionItemId: authMatrixDndArrows.id, amount: 1, expectedUpdatedAt: authMatrixDndWeapon.updatedAt, expectedAmmunitionUpdatedAt: authMatrixDndArrows.updatedAt, expectedActorUpdatedAt: authMatrixDndActor.updatedAt } },
+      { method: "POST", url: `/api/v1/campaigns/camp_demo/dnd/merchants/${authMatrixDndMerchant.id}/haggle`, headers: { "idempotency-key": "auth-matrix-dnd-haggle" }, payload: { actorId: authMatrixDndActor.id, expectedActorUpdatedAt: authMatrixDndActor.updatedAt, expectedMerchantUpdatedAt: authMatrixDndMerchant.updatedAt } },
+      { method: "POST", url: `/api/v1/campaigns/camp_demo/dnd/merchants/${authMatrixDndMerchant.id}/checkout`, headers: { "idempotency-key": "auth-matrix-dnd-checkout" }, payload: { actorId: authMatrixDndActor.id, lines: [{ catalogEntryId: "auth-matrix-rations", quantity: 1 }], expectedActorUpdatedAt: authMatrixDndActor.updatedAt, expectedMerchantUpdatedAt: authMatrixDndMerchant.updatedAt } },
       { method: "POST", url: `/api/v1/campaigns/camp_demo/dnd/merchants/${authMatrixDndMerchant.id}/buy`, headers: { "idempotency-key": "auth-matrix-dnd-buy" }, payload: { actorId: authMatrixDndActor.id, catalogEntryId: "auth-matrix-rations", quantity: 1, expectedActorUpdatedAt: authMatrixDndActor.updatedAt, expectedMerchantUpdatedAt: authMatrixDndMerchant.updatedAt } },
       { method: "POST", url: `/api/v1/campaigns/camp_demo/dnd/merchants/${authMatrixDndMerchant.id}/sell`, headers: { "idempotency-key": "auth-matrix-dnd-sell" }, payload: { actorId: authMatrixDndActor.id, itemId: authMatrixDndSaleItem.id, quantity: 1, expectedActorUpdatedAt: authMatrixDndActor.updatedAt, expectedMerchantUpdatedAt: authMatrixDndMerchant.updatedAt, expectedItemUpdatedAt: authMatrixDndSaleItem.updatedAt } },
       { method: "POST", url: `/api/v1/combats/${authMatrixCombat.id}/dnd/settlement`, headers: { "idempotency-key": "auth-matrix-settlement" },
@@ -13338,6 +13342,8 @@ describe("api", () => {
       ["PATCH /api/v1/campaigns/{campaignId}/dnd/merchants/{merchantId}", 409],
       ["POST /api/v1/campaigns/{campaignId}/dnd/inventory/items/{itemId}/transfer", 409],
       ["POST /api/v1/campaigns/{campaignId}/dnd/inventory/items/{weaponItemId}/consume-ammunition", 409],
+      ["POST /api/v1/campaigns/{campaignId}/dnd/merchants/{merchantId}/haggle", 409],
+      ["POST /api/v1/campaigns/{campaignId}/dnd/merchants/{merchantId}/checkout", 409],
       ["POST /api/v1/campaigns/{campaignId}/dnd/merchants/{merchantId}/buy", 409],
       ["POST /api/v1/campaigns/{campaignId}/dnd/merchants/{merchantId}/sell", 409],
       ["POST /api/v1/combats/{combatId}/dnd/settlement", 409],

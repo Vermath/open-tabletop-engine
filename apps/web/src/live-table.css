@@ -385,6 +385,11 @@
   .rail-live + .workspace > .topbar:not([data-minimized]):has(.draft) > .scene-tabs {
     flex-basis: 84px;
   }
+  /* With a storefront in the row, share space between the draft label
+     and the scene strip while retaining the thumbnail and copy link. */
+  .rail-live + .workspace > .topbar:not([data-minimized]):has(.shop-launcher) > .workspace-heading:has(.draft) {
+    flex-basis: 104px;
+  }
 }
 /* Fit the available title column, including when a new table prompt arrives
    or the reader increases the text size. Full details stay on the title. */

@@ -135,6 +135,7 @@ export const tableSchemas = {
       terms: arrayOf(schemaRef("DiceRollTerm")),
       total: { type: "number" },
       fairness: schemaRef("DiceRollFairness"),
+      settledHaggle: { type: "boolean", enum: [true], readOnly: true },
       requiresChatModeration: { type: "boolean", enum: [true] },
       hasPrivateChatLink: { type: "boolean", enum: [true], readOnly: true },
     },

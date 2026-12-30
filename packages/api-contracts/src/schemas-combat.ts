@@ -700,6 +700,7 @@ export const combatSchemas = {
       partyStashItems: arrayOf(schemaRef("Item")),
       partyStashSummary: { type: "object", additionalProperties: true },
       merchants: arrayOf(schemaRef("Item")),
+      shopOffers: arrayOf(schemaRef("DndShopOffer")),
       lootItems: arrayOf(schemaRef("Item")),
       warnings: arrayOf(stringSchema),
     },
@@ -729,6 +730,29 @@ export const combatSchemas = {
       data: { type: "object", additionalProperties: true },
     },
   },
+  DndShopTerms: {
+    type: "object", additionalProperties: false,
+    required: ["open", "dc", "discountPercent", "allowSales"],
+    properties: {
+      open: { type: "boolean" },
+      dc: { type: "integer", minimum: 1, maximum: 40, description: "Private Persuasion DC for this opening." },
+      discountPercent: { type: "integer", minimum: 0, maximum: 50, description: "Zero disables haggling." },
+      allowSales: { type: "boolean", description: "Accept returns up to each hero’s purchases this opening, at the listed buyback rate." },
+    },
+  },
+  DndShopOffer: {
+    type: "object", additionalProperties: false, required: ["merchantId", "discountPercent"],
+    properties: {
+      merchantId: idSchema, formula: stringSchema, unavailable: stringSchema,
+      purchases: arrayOf({ type: "object", additionalProperties: false, required: ["catalogEntryId", "quantity"],
+        properties: { catalogEntryId: idSchema, quantity: { type: "integer", minimum: 1 } } }),
+      discountPercent: { type: "integer", minimum: 0, maximum: 50 },
+      result: {
+        type: "object", additionalProperties: false, required: ["rollId", "formula", "total", "success"],
+        properties: { rollId: idSchema, formula: stringSchema, total: { type: "integer" }, success: { type: "boolean" } },
+      },
+    },
+  },
   DndMerchantMutationRequest: {
     type: "object",
     additionalProperties: false,
@@ -737,6 +761,7 @@ export const combatSchemas = {
       description: { type: "string", maxLength: 1_000 },
       buybackRate: { type: "number", minimum: 0, maximum: 1 },
       currency: { anyOf: [{ type: "object", additionalProperties: { type: "integer", minimum: 0 } }, { type: "null" }] },
+      shop: schemaRef("DndShopTerms"),
       catalog: { type: "array", maxItems: 200, items: schemaRef("DndMerchantCatalogEntry") },
       expectedUpdatedAt: { type: "string", format: "date-time" },
       expectedCampaignUpdatedAt: { type: "string", format: "date-time" },
@@ -785,6 +810,31 @@ export const combatSchemas = {
       expectedUpdatedAt: { type: "string", format: "date-time" },
       expectedAmmunitionUpdatedAt: { type: "string", format: "date-time" },
       expectedActorUpdatedAt: { type: "string", format: "date-time" },
+    },
+  },
+  DndHaggleRequest: {
+    type: "object", additionalProperties: false,
+    required: ["actorId", "expectedActorUpdatedAt", "expectedMerchantUpdatedAt"],
+    properties: {
+      actorId: idSchema,
+      expectedActorUpdatedAt: { type: "string", format: "date-time" },
+      expectedMerchantUpdatedAt: { type: "string", format: "date-time" },
+    },
+  },
+  DndCheckoutRequest: {
+    type: "object", additionalProperties: false,
+    required: ["actorId", "lines", "expectedActorUpdatedAt", "expectedMerchantUpdatedAt"],
+    properties: {
+      actorId: idSchema,
+      lines: {
+        type: "array", minItems: 1, maxItems: 50,
+        items: {
+          type: "object", additionalProperties: false, required: ["catalogEntryId", "quantity"],
+          properties: { catalogEntryId: idSchema, quantity: { type: "integer", minimum: 1, maximum: 99 } },
+        },
+      },
+      expectedActorUpdatedAt: { type: "string", format: "date-time" },
+      expectedMerchantUpdatedAt: { type: "string", format: "date-time" },
     },
   },
   DndMerchantCommerceRequest: {

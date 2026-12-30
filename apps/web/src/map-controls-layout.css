@@ -429,11 +429,17 @@
       & > .workspace-heading { flex-basis: calc(100% - 192px); }
       & > .scene-tabs { flex-basis: 60%; order: 2; }
     }
-    @media (width < 420px) and (height < 480px) {
+    @media (width < 568px) and (height < 480px) {
+      /* Keep the controls in one row. The player-view button shares the
+         title above 480px, so leave room for it and a large online count. */
       & > .workspace-heading { flex-basis: 96px; }
+      @media (width > 480px) {
+        & > .workspace-heading { flex-basis: 150px; }
+      }
       & > .scene-tabs { flex-basis: 52px; }
       & > .live-table-actions {
-        flex: 1 1 54px;
+        flex: 4 1 54px;
+        max-width: max-content;
         min-width: 44px;
         flex-wrap: nowrap;
         justify-content: flex-start;

@@ -46,6 +46,41 @@ async function connect(store: StateStore = new MemoryStateStore(), user = player
 }
 
 describe("MCP delegation", () => {
+  it("lets a delegated GM stock a shop and a player haggle and check out under the same per-visit limit", async () => {
+    const store = new MemoryStateStore();
+    const host = await connect(store, gm);
+    const root = "postCampaignsCampaignIdDndMerchants";
+    const shop = { open: true, dc: 1, discountPercent: 10, allowSales: false };
+    const create = { action: root, idempotencyKey: "harbor-shop",
+      body: { name: "Field supplies", shop, expectedCampaignUpdatedAt: store.state.campaigns.find(c => c.id === campaignId)!.updatedAt,
+        catalog: [{ compendiumEntryId: "rope", availableQuantity: 2 }] } };
+    try {
+      expect(await host.call("execute_action", create)).toMatchObject({ isError: false, structuredContent: { data: {
+        merchant: { data: { dnd5eMerchant: { shop } } },
+      } } });
+    } finally { await host.app.close(); }
+    const seat = await connect(store, player);
+    try {
+      expect((await seat.call("execute_action", { ...create, idempotencyKey: "rogue-shop" })).isError).toBe(true);
+      const actorId = "act_valen";
+      const inventory = await seat.call("query_table", { action: "getCampaignsCampaignIdDndInventory", query: { actorId } });
+      const { merchants, actor } = inventory.structuredContent.data;
+      expect(merchants[0].data.dnd5eMerchant.shop).not.toHaveProperty("dc");
+      const path = { merchantId: merchants[0].id };
+      const body = { actorId, expectedActorUpdatedAt: actor.updatedAt, expectedMerchantUpdatedAt: merchants[0].updatedAt };
+      const attempt = { action: root + "MerchantIdHaggle", path, body, idempotencyKey: "field-attempt" };
+      const result = await seat.call("execute_action", attempt);
+      expect(result).toMatchObject({ isError: false, structuredContent: { data: { offer: { discountPercent: 10 } } } });
+      const next = { ...body, expectedMerchantUpdatedAt: result.structuredContent.data.merchant.updatedAt };
+      expect((await seat.call("execute_action", { ...attempt, body: next, idempotencyKey: "try-again" })).isError).toBe(true);
+      const order = { action: root + "MerchantIdCheckout", path, idempotencyKey: "shop-basket",
+        body: { ...next, lines: [{ catalogEntryId: "rope", quantity: 2 }] } };
+      expect(await seat.call("execute_action", order)).toMatchObject({ isError: false, structuredContent: { data: {
+        totalCopper: 180, discountPercent: 10, items: [{ name: "Rope", actorId }],
+      } } });
+    } finally { await seat.app.close(); }
+  });
+
   it("routes audio through normal asset uploads, with replay, scanner, storage and private soundboard access", async () => {
     const uploadDir = mkdtempSync(join(tmpdir(), "otte-mcp-audio-"));
     const store = new MemoryStateStore();

@@ -1,5 +1,5 @@
 import { dndRuleDamageTypes } from "./dnd-table-rules.js";
-import type { Actor, Dnd5eInventoryMetadata, Dnd5eInventoryOwnerRef, Item } from "./domain-types.js";
+import type { Dnd5eMerchantCatalogEntry, Dnd5eMerchantData, Actor, Dnd5eInventoryMetadata, Dnd5eInventoryOwnerRef, Item } from "./domain-types.js";
 
 // Use the same owner, stack and compatibility checks for drop targets, previews and commands.
 export const DND5E_INVENTORY_MAX_CONTAINER_DEPTH = 5;
@@ -320,4 +320,39 @@ export function dndStrikeDamage<T extends StrikeRoll>(
       details?.damageType !== type || details.activation !== "on-hit" || details.save || details.condition ||
       details.recharge || details.summary || rolls.some(row => row.id === prefix + "-effect"))) return;
   return { damage, type };
+}
+
+export function dnd5eCurrencyToCopper(value: unknown): number {
+  const currency = recordValue(value);
+  const amount = (key: string): number => Math.max(0, Math.floor(nonNegativeNumber(currency[key]) ?? 0));
+  return amount("cp") + amount("sp") * 10 + amount("ep") * 50 + amount("gp") * 100 + amount("pp") * 1000;
+}
+
+/** Catalog prices are per item or bundle, expressed to the nearest copper.
+ * Apply a buyback rate only once to the extended line, so half-price stacks
+ * keep their existing rounding. Compensate for decimal ties like 1.005 GP. */
+export function dnd5eMerchantLinePrice(priceGp: number, units: number, rate = 1) {
+  const scaled = priceGp * 100;
+  const copper = Math.round(scaled + scaled * Number.EPSILON);
+  const total = copper * units * rate;
+  return { unitPriceGp: copper * rate / 100, totalCopper: Math.round(total) };
+}
+
+/** Quote a unit (including a pack) once, then multiply. No split-order rounding gain. */
+export function dnd5eShopPrice(entry: Dnd5eMerchantCatalogEntry, discountPercent: number): number {
+  const list = dnd5eMerchantLinePrice(entry.unitPriceGp, 1).totalCopper;
+  return list ? Math.max(1, Math.round(list * (100 - discountPercent) / 100)) : 0;
+}
+
+/** At a managed shop even another hero cannot sell back above the best available price. */
+export function dnd5eShopBuyback(merchant: Dnd5eMerchantData, entry: Dnd5eMerchantCatalogEntry, units: number) {
+  const price = dnd5eMerchantLinePrice(entry.sellPriceGp ?? entry.unitPriceGp, units,
+    entry.sellPriceGp === undefined ? merchant.buybackRate : 1);
+  const cap = dnd5eShopPrice(entry, merchant.shop?.discountPercent ?? 0);
+  return merchant.shop && price.unitPriceGp > cap / 100 ? { unitPriceGp: cap / 100, totalCopper: cap * units } : price;
+}
+
+export function dnd5eShopListing(merchantId: string, data: Dnd5eMerchantData, item: Item) {
+  const exact = item.data.merchantId === merchantId && data.catalog.find((e) => e.id === item.data.merchantCatalogEntryId);
+  return exact || (item.data.compendiumId ? data.catalog.find((e) => e.compendiumEntryId === item.data.compendiumId) : undefined);
 }
