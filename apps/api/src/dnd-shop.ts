@@ -1,5 +1,5 @@
 import { createId, type Actor, type Dnd5eMerchantData, type Dnd5eShopOffer, type Dnd5eShopState } from "@open-tabletop/core";
-import { dnd5eShopTerms } from "@open-tabletop/system-sdk";
+import { dnd5eMerchantData, dnd5eShopTerms } from "@open-tabletop/system-sdk";
 import { systemQuickRollsForStore } from "./actor-runtime.js";
 import { actorItems, canCampaign, canReadActorPrivateData, canUpdateActorForUser } from "./campaign-record-access.js";
 import { isRecord } from "./route-input.js";
@@ -23,6 +23,21 @@ export function shopCustomer(store: StateStore, userId: string, actor: Actor) {
   return actor.type === "character" && canUpdateActorForUser(store, userId, actor) &&
     canReadActorPrivateData(store, userId, actor.campaignId, actor) &&
     (actor.ownerUserId === userId || canCampaign(store, userId, actor.campaignId, "campaign.update"));
+}
+
+export function isShopTrade(method: string, route?: string) {
+  return method === "POST" && /^\/api\/v1\/campaigns\/:campaignId\/dnd\/merchants\/:merchantId\/(haggle|checkout|buy|sell)$/.test(route ?? "");
+}
+
+/** A hero can change owners without a change to either player's campaign role. */
+export function canReadTradeReceipt(store: StateStore, userId: string, params: unknown, body: unknown) {
+  if (!isRecord(params) || !isRecord(body) || typeof params.campaignId !== "string") return false;
+  const { campaignId, merchantId } = params;
+  const actor = store.state.actors.find((a) => a.campaignId === campaignId && a.id === body.actorId);
+  const item = store.state.items.find((i) => i.campaignId === campaignId && i.id === merchantId);
+  const data = item && dnd5eMerchantData(item);
+  if (!actor || !data || !canCampaign(store, userId, campaignId, "actor.read")) return false;
+  return data.shop ? data.shop.open && shopCustomer(store, userId, actor) : canUpdateActorForUser(store, userId, actor);
 }
 
 function shopper(actor: Actor, userId: string) {

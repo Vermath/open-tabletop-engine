@@ -15,6 +15,8 @@ Players choose a shop and their character. **Haggle** makes one private Charisma
 
 Add goods to the basket and review the total and remaining funds. **Buy** pays for the entire order and adds the items to that hero’s inventory. If another player reaches the counter first, the shop can retry a rejected check or order while the same terms, hero and stock still cover it. This never rerolls a settled check. If someone gets the last item first, adjust the basket and try again. The failed order costs nothing. At 10% off, two 1 gp arrow packs and a 1 gp rope cost **2 gp 7 sp** and add **40 arrows and one rope**.
 
+If the connection drops, the shop asks for the original receipt without repeating the roll or purchase. If it cannot confirm payment it clears the basket. Check the hero’s purse and inventory after reconnecting before placing another order.
+
 **Buy back purchases** is off by default. If enabled, a hero can return eligible goods they bought at this shop since opening. The rate defaults to 50% of list, capped at the lowest possible discounted price. Only whole ammunition packs qualify. Containers, attuned gear and partially used kits need manual handling. A player cannot increase the allowed return count by editing or restocking the sheet.
 
 Merchants created before this feature stay available with their existing prices and sales rules until a GM saves them with shop settings. These controls govern the merchant. Existing sheet editing, compendium grants and character creation permissions are unchanged.

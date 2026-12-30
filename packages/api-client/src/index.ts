@@ -5861,14 +5861,14 @@ export class OpenTabletopClient {
     );
   }
 
-  async haggleWithDndMerchant(campaignId: string, merchantId: string, input: DndMerchantVisitInput, idempotencyKey: string):
+  async haggleWithDndMerchant(campaignId: string, merchantId: string, input: DndMerchantVisitInput, idempotencyKey: string, options?: { replayOnly?: boolean }):
     Promise<{ roll: DiceRoll; offer: Dnd5eShopOffer; merchant: Item }> {
-    return this.post(routes.dndMerchantHaggle(campaignId, merchantId), input, { "Idempotency-Key": idempotencyKey });
+    return this.post(routes.dndMerchantHaggle(campaignId, merchantId), input, shopTradeHeaders(idempotencyKey, options));
   }
 
-  async checkoutDndMerchant(campaignId: string, merchantId: string, input: DndMerchantCheckoutInput, idempotencyKey: string):
+  async checkoutDndMerchant(campaignId: string, merchantId: string, input: DndMerchantCheckoutInput, idempotencyKey: string, options?: { replayOnly?: boolean }):
     Promise<{ actor: Actor; merchant: Item; items: Item[]; totalCopper: number; discountPercent: number }> {
-    return this.post(routes.dndMerchantCheckout(campaignId, merchantId), input, { "Idempotency-Key": idempotencyKey });
+    return this.post(routes.dndMerchantCheckout(campaignId, merchantId), input, shopTradeHeaders(idempotencyKey, options));
   }
 
   async buyFromDndMerchant(
@@ -5876,10 +5876,9 @@ export class OpenTabletopClient {
     merchantId: string,
     input: DndMerchantBuyInput,
     idempotencyKey: string,
+    options?: { replayOnly?: boolean },
   ): Promise<DndMerchantCommerceResult> {
-    return this.post(routes.dndMerchantBuy(campaignId, merchantId), input, {
-      "Idempotency-Key": idempotencyKey,
-    });
+    return this.post(routes.dndMerchantBuy(campaignId, merchantId), input, shopTradeHeaders(idempotencyKey, options));
   }
 
   async sellToDndMerchant(
@@ -5887,10 +5886,9 @@ export class OpenTabletopClient {
     merchantId: string,
     input: DndMerchantSellInput,
     idempotencyKey: string,
+    options?: { replayOnly?: boolean },
   ): Promise<DndMerchantCommerceResult> {
-    return this.post(routes.dndMerchantSell(campaignId, merchantId), input, {
-      "Idempotency-Key": idempotencyKey,
-    });
+    return this.post(routes.dndMerchantSell(campaignId, merchantId), input, shopTradeHeaders(idempotencyKey, options));
   }
 
   async recordDndCombatLoot(
@@ -7085,6 +7083,10 @@ export interface CampaignSearchResult {
   worldId?: string;
   visibility?: string;
   score: number;
+}
+
+function shopTradeHeaders(key: string, options?: { replayOnly?: boolean }): Record<string, string> {
+  return { "Idempotency-Key": key, ...(options?.replayOnly && { "X-OTTE-Replay-Only": "1" }) };
 }
 
 function requiredIdempotencyHeaders(

@@ -65,6 +65,35 @@ const line = (catalogEntryId: string, quantity = 1) => ({ catalogEntryId, quanti
 const privateFields = /"(dc|attempts|purchases|currency)"\s*:/;
 
 describe("shop opening", () => {
+  it("only confirms a saved trade for its original customer, never placing a missing order", async () => {
+    const { app, post, visit, path, heroNow, counter } = await table();
+    const url = path + "/checkout";
+    const payload = { ...visit(), lines: [line("torch")] };
+    const lookup = (body = payload, user = player, key = "lost-receipt", check = "1") =>
+      app.inject({ method: "POST", url, payload: body, headers: {
+        "x-user-id": user, "x-otte-replay-only": check, ...(key && { "idempotency-key": key }),
+      } });
+    const missing = await lookup();
+    expect(missing.statusCode, missing.body).toBe(409);
+    expect((await lookup(payload, player, "")).statusCode).toBe(400);
+    expect((await lookup(payload, player, "lost-receipt", "0")).statusCode).toBe(400);
+    expect(visit()).toEqual(expect.objectContaining({ expectedActorUpdatedAt: payload.expectedActorUpdatedAt,
+      expectedMerchantUpdatedAt: payload.expectedMerchantUpdatedAt }));
+    const paid = await post(url, payload, player, "lost-receipt");
+    expect(paid.statusCode).toBe(200);
+    const after = structuredClone([heroNow(), counter()]);
+    const receipt = await lookup();
+    expect(receipt.statusCode).toBe(200);
+    expect(receipt.headers["idempotency-replayed"]).toBe("true");
+    expect(receipt.json()).toEqual(paid.json());
+    expect((await lookup({ ...payload, lines: [line("torch", 2)] })).statusCode).toBe(409);
+    expect((await lookup(payload, peer)).statusCode).toBe(409);
+    expect((await lookup(payload, player, "different")).statusCode).toBe(409);
+    expect([heroNow(), counter()]).toEqual(after);
+    heroNow().ownerUserId = peer;
+    expect((await lookup()).statusCode).toBe(409);
+  });
+
   it("keeps preparation, DC, ledger and till private across item reads, conflicts, snapshots and closing", async () => {
     const { app, get, counter, post, input, patch, path, visit, overview, actor, other } = await table(undefined, { ...terms, open: false });
     const merchant = counter();

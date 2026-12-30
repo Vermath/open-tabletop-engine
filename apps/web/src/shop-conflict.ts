@@ -1,6 +1,27 @@
 import type { Dnd5eInventoryOverview, Dnd5eShoppingLine, Item } from "@open-tabletop/core";
+import { ApiError, apiPost } from "./api.js";
 import { isStaleWriteError } from "./shared-mutation.js";
 import { dndMerchantData } from "./shop-launcher.js";
+
+export class UnconfirmedTrade extends Error {}
+
+/** Look for the original receipt after a timeout or transport failure.
+ * A lookup can never send a second order, even if the first never arrived. */
+export async function postShopTrade<T>(path: string, body: unknown, options: { idempotencyKey: string; signal: AbortSignal }) {
+  try {
+    return await apiPost<T>(path, body, options);
+  } catch (error) {
+    if (options.signal.aborted || (error instanceof ApiError && error.status < 500 && error.status !== 408)) throw error;
+    try {
+      let confirmed = false;
+      const receipt = await apiPost<T>(path, body, { ...options, replayOnly: true, onReplay: () => { confirmed = true; } });
+      if (confirmed) return receipt;
+    } catch {
+      options.signal.throwIfAborted();
+    }
+    throw new UnconfirmedTrade();
+  }
+}
 
 /** A rival customer's roll or purchase can move the merchant revision.
  * A new opening, changed hero or different offer needs a fresh decision. */

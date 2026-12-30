@@ -6,7 +6,7 @@ import { apiGet, apiPatch, apiPost } from "./api.js";
 import { errorMessage } from "./browser-output.js";
 import { t } from "./i18n.js";
 import { isStaleWriteError, opaqueMutationKey } from "./shared-mutation.js";
-import { submitShopOrder } from "./shop-conflict.js";
+import { postShopTrade, submitShopOrder, UnconfirmedTrade } from "./shop-conflict.js";
 import { dndMerchantData, type ShopContext } from "./shop-launcher.js";
 import { ShopManager } from "./shop-manager.js";
 import { ShopCounter } from "./shop-counter.js";
@@ -65,12 +65,13 @@ export default function ShopDialog({ campaignId, canManage, merchants, actors, s
   const data = merchant && dndMerchantData(merchant);
   const hero = current?.actor;
   const clear = () => { setError(""); setNotice(undefined); };
+  useEffect(() => { setError(""); }, [merchant?.id, data?.shop?.openingId, forActor]);
   const changeMode = (value: boolean) => {
     clear();
     setManager(value);
     if (!value && data?.shop?.open === false) setShopId(undefined);
   };
-  async function submit(...[intent, payload, success]: Submission) {
+  async function submit(...[intent, payload, resetBasket]: Submission) {
     if (writing.current || !current || readError) return;
     const abort = new AbortController();
     writing.current = abort;
@@ -84,6 +85,7 @@ export default function ShopDialog({ campaignId, canManage, merchants, actors, s
         ? { ...payload, expectedCampaignUpdatedAt: current.campaignUpdatedAt, ...(merchant && { expectedUpdatedAt: merchant.updatedAt }) }
         : { ...payload, actorId: hero!.id, expectedActorUpdatedAt: hero!.updatedAt, expectedMerchantUpdatedAt };
       const options = { idempotencyKey: opaqueMutationKey("shop:" + intent, [path, body]), signal: abort.signal };
+      if (!edit) return postShopTrade<Receipt>(path, body, options);
       return (intent === "update" ? apiPatch : apiPost)<Receipt>(path, body, options);
     };
     try {
@@ -92,7 +94,7 @@ export default function ShopDialog({ campaignId, canManage, merchants, actors, s
           () => apiGet<Dnd5eInventoryOverview>(inventoryPath, { signal: abort.signal }), abort.signal)
         : await send();
       if (abort.signal.aborted) return;
-      success?.();
+      resetBasket?.();
       setShopId(result.merchant.id);
       const shop = dndMerchantData(result.merchant)?.shop;
       const receipt = (text: string) => setNotice({ shopId: result.merchant.id, openingId: shop?.openingId, text });
@@ -105,7 +107,14 @@ export default function ShopDialog({ campaignId, canManage, merchants, actors, s
       });
     } catch (err) {
       if (abort.signal.aborted) return;
-      setError(isStaleWriteError(err) ? t("The shop or your inventory changed. Review the updated amounts and try again.") : errorMessage(err));
+      if (err instanceof UnconfirmedTrade) {
+        resetBasket?.();
+        setError(intent === "checkout"
+          ? t("Payment unconfirmed. Basket cleared. Check your purse and inventory before buying again.")
+          : t("Result unconfirmed. Check your roll and inventory before trying again."));
+      } else {
+        setError(isStaleWriteError(err) ? t("The shop or your inventory changed. Review the updated amounts and try again.") : errorMessage(err));
+      }
       await read();
     } finally {
       if (writing.current === abort) writing.current = undefined;
@@ -141,7 +150,7 @@ export default function ShopDialog({ campaignId, canManage, merchants, actors, s
         </select>
       </label>}
       {(readError || error) && <div role="alert" className="shop-notice status-bad">
-        {readError || error} {readError && <button className="ghost-button" onClick={() => void read()}>{t("Retry")}</button>}
+        {error || readError} {readError && <button className="ghost-button" onClick={() => void read()}>{t("Retry")}</button>}
       </div>}
       {notice && notice.shopId === merchant?.id && notice.openingId === data?.shop?.openingId &&
         <div role="status" className="shop-notice">{notice.text}</div>}

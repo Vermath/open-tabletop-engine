@@ -7,6 +7,8 @@ export const es: Readonly<Record<string, string>> = {
   "Paid {0}. Added to {1}’s inventory.": "Pagaste {0}. Se añadió al inventario de {1}.",
   "Returned for {0}.": "Devolución por {0}.",
   "Saved. Refresh the table to see the changes.": "Guardado. Actualiza la mesa para ver los cambios.",
+  "Payment unconfirmed. Basket cleared. Check your purse and inventory before buying again.": "Pago sin confirmar. Vaciamos la cesta. Revisa tu dinero e inventario antes de volver a comprar.",
+  "Result unconfirmed. Check your roll and inventory before trying again.": "Resultado sin confirmar. Revisa la tirada y el inventario antes de volver a intentarlo.",
   "The shop or your inventory changed. Review the updated amounts and try again.": "La tienda o tu inventario ha cambiado. Revisa los importes y vuelve a intentarlo.",
   "Manage shops": "Gestionar tiendas",
   "Shop": "Tienda",

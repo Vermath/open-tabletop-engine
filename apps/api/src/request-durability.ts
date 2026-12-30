@@ -20,6 +20,7 @@ import { controlledCreatureMutationPayload } from "./controlled-creature-routes.
 import { isStudioGeneration, prepareGenerationReceipt, runningGeneration, studioCompletionReceipt, studioOperation } from "./studio-operations.js";
 import { supportsCreationCheck } from "./creation-identity.js";
 import { detectionReplayAllowed } from "./detection-routes.js";
+import { canReadTradeReceipt, isShopTrade } from "./dnd-shop.js";
 import { canStageEncounter } from "./encounter-staging.js";
 import { delegatesToApi, readOnlyTools } from "./mcp-catalog.js";
 import { OperationsObservability } from "./operations-observability.js";
@@ -1333,6 +1334,8 @@ export function registerIdempotencyReplay(app: FastifyInstance, store: StateStor
     }
     const authorizationHash = idempotencyAuthorizationHash(store, request.headers, record.userId);
     if (!authorizationHash || authorizationHash !== record.authorizationHash) return false;
+    if (record.userId && isShopTrade(request.method, request.routeOptions.url) &&
+        !canReadTradeReceipt(store, record.userId, request.params, request.body)) return false;
     const replayBody = record.userId ? cardDeckReplayBody(store, request, record.userId, record.responseBody) : record.responseBody;
     if (replayBody === false) return false;
     if (record.userId && !calculationOverrideReplayAllowed(store, request, record.userId)) return false;
@@ -1385,6 +1388,19 @@ export function registerIdempotencyReplay(app: FastifyInstance, store: StateStor
     if (studio && lookup !== undefined && lookup !== "1") return badRequest(reply, "Invalid generation receipt check.");
     if (cancel !== undefined && (!studio || cancel !== "1" || lookup !== undefined)) return badRequest(reply, "Invalid generation cancellation.");
     const checkGeneration = studio && (lookup === "1" || cancel === "1");
+    if (lookup !== undefined && isShopTrade(request.method, request.routeOptions.url)) {
+      // A connection can drop before the order reaches us. Never run a trade
+      // handler on a receipt lookup, even when the key has no saved response.
+      const key = opaqueHeaderText(request.headers["idempotency-key"]);
+      if (lookup !== "1" || !key || key.length > IDEMPOTENCY_MAX_KEY_LENGTH)
+        return badRequest(reply, "Provide the original Idempotency-Key and a receipt check of 1.");
+      const identity = idempotencyIdentityFromHeaders(store, request.headers, true);
+      if (!identity) return forbidden(reply, "Sign in to check this receipt.");
+      const stored = store.state.idempotencyRecords.find((row) => row.key === key && row.method === request.method &&
+        row.userId === identity.userId && row.path === request.url);
+      if (stored && stored.requestHash === requestBodyHash(request.body ?? null) && replayRecord(request, reply, stored)) return reply;
+      return conflict(reply, "No matching shop receipt. Check your roll, purse and inventory before trying again.");
+    }
     if (!studio && lookup !== undefined) {
       // A receipt check must authorize against live state, never return a cached
       // deleted record or repopulate the normal replay ledger with a lookup.

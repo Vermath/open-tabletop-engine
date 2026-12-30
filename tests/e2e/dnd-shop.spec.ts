@@ -95,11 +95,37 @@ test("a GM opens a shop, a phone player haggles once and pays for a basket, and 
     await launcher(player).click();
     await expect(shop(player)).toContainText("The shopkeeper holds firm.");
     await expect(button(player, /^Haggle/)).toHaveCount(0);
+    // Lose the first response after payment, then the next order before
+    // delivery. Neither receipt lookup is allowed to place another order.
+    const attempts: string[] = [];
+    let dropBeforePayment = false;
+    await player.route(/\/dnd\/merchants\/[^/]+\/checkout$/, async (route) => {
+      const only = route.request().headers()["x-otte-replay-only"];
+      attempts.push(only ?? "order");
+      if (only) return route.continue();
+      if (dropBeforePayment) return route.abort("connectionreset");
+      const paid = await route.fetch({ maxRetries: 0 });
+      await expect(paid).toBeOK();
+      await route.abort("connectionreset");
+    });
     await search.fill("Torch");
     await button(player, "Add Torch to basket").click();
     await button(player, "Buy for 1 cp").click();
     await expect(shop(player)).toContainText("Paid 1 cp.");
+    expect(attempts).toEqual(["order", "1"]);
+    await expect(button(player, "Empty basket")).toBeDisabled();
     await expect(shop(gm)).toContainText("9 in stock");
+    const afterPayment = await inventory();
+    dropBeforePayment = true;
+    await search.fill("Torch");
+    await button(player, "Add Torch to basket").click();
+    await button(player, "Buy for 1 cp").click();
+    await expect(shop(player)).toContainText("Payment unconfirmed. Basket cleared.");
+    await expect(button(player, "Empty basket")).toBeDisabled();
+    expect(attempts).toEqual(["order", "1", "order", "1"]);
+    const remaining = await inventory();
+    expect(remaining.actorItems).toEqual(afterPayment.actorItems);
+    expect(remaining.actor?.data.currency).toEqual(afterPayment.actor?.data.currency);
     await button(gm, "Close shop").click();
     await expect(shop(player)).toContainText("The shop is closed.");
     await expect(launcher(player)).toHaveCount(0);
@@ -108,6 +134,7 @@ test("a GM opens a shop, a phone player haggles once and pays for a basket, and 
     await button(gm, "Open shop").click();
     await expect(button(player, /^Haggle/)).toBeEnabled();
     await expect(shop(player)).not.toContainText("Paid 1 cp.");
+    await expect(shop(player)).not.toContainText("Payment unconfirmed.");
   } finally {
     await player.close();
     await campaign.remove();

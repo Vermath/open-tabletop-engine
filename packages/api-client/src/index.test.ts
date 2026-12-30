@@ -85,6 +85,20 @@ const delegatedUserId = "usr_delegated_client";
 const archiveImportOperationId = "arcimp_client";
 
 describe("OpenTabletopClient", () => {
+  it("checks a shop receipt with the original key and body only on request", async () => {
+    const sent: RequestInit[] = [];
+    const client = new OpenTabletopClient("https://api.test", {
+      fetch: async (_url, init) => { sent.push(init!); return Response.json({}); },
+    });
+    const basket = { actorId, expectedActorUpdatedAt: "2026-07-13T00:00:00.000Z",
+      expectedMerchantUpdatedAt: "2026-07-13T00:00:00.000Z", lines: [{ catalogEntryId: "torch", quantity: 1 }] };
+    await client.checkoutDndMerchant(campaignId, merchantId, basket, "buy-torch");
+    await client.checkoutDndMerchant(campaignId, merchantId, basket, "buy-torch", { replayOnly: true });
+    expect(sent.map((req) => new Headers(req.headers).get("X-OTTE-Replay-Only"))).toEqual([null, "1"]);
+    expect(sent.map((req) => new Headers(req.headers).get("Idempotency-Key"))).toEqual(["buy-torch", "buy-torch"]);
+    expect(sent[1]?.body).toBe(sent[0]?.body);
+  });
+
   it("isolates public MCP discovery and PKCE exchange from the user's normal session", async () => {
     const sent: RequestInit[] = [];
     const client = new OpenTabletopClient("https://api.test", {
