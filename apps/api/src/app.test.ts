@@ -7875,7 +7875,9 @@ describe("api", () => {
     delete process.env.OTTE_WEB_ORIGIN;
     delete process.env.OTTE_EMAIL_WEBHOOK_URL;
     process.env.OTTE_EMAIL_WEBHOOK_TIMEOUT_MS = "slow";
-    process.env.OTTE_PASSWORD_RESET_TTL_MINUTES = "-30";
+    // Keep the negative test value distinct from a day in the generatedAt timestamp.
+    const invalidMinutes = "-303030";
+    process.env.OTTE_PASSWORD_RESET_TTL_MINUTES = invalidMinutes;
 
     const store = new MemoryStateStore();
     const app = await buildApp({ store });
@@ -7918,7 +7920,7 @@ describe("api", () => {
       });
       const body = JSON.stringify(operations.json());
       expect(body).not.toContain("slow");
-      expect(body).not.toContain("-30");
+      expect(body).not.toContain(invalidMinutes);
     } finally {
       await app.close();
       restoreEnv(previousEnv);
