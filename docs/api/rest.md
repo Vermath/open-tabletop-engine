@@ -973,7 +973,10 @@ A GM prepares a shop by supplying `shop` in a merchant create or update. Use `ex
 ```json
 {
   "name": "The Lantern",
-  "shop": { "open": false, "dc": 15, "discountPercent": 10, "allowSales": false },
+  "shop": {
+    "open": false, "dc": 15, "discountPercent": 10,
+    "bonusPerPoint": 2, "maxDiscountPercent": 30, "allowSales": false
+  },
   "catalog": [
     { "compendiumEntryId": "arrows", "availableQuantity": 3 },
     { "compendiumEntryId": "rope", "availableQuantity": 4 }
@@ -981,6 +984,10 @@ A GM prepares a shop by supplying `shop` in a merchant create or update. Use `ex
   "expectedCampaignUpdatedAt": "2026-07-17T12:00:00.000Z"
 }
 ```
+
+A success earns the base `discountPercent` plus `bonusPerPoint` percentage points for each point by which the Persuasion total exceeds `dc`, up to `maxDiscountPercent`. With these terms a total of 18 earns 16% off and 25 earns 30%. A miss earns no discount. The server uses the saved check for the current opening and returns the final percentage in `offer.discountPercent`, the inventory overview and the checkout receipt.
+
+Set both optional fields for scaling. Use whole numbers, a positive base, a bonus of 1–50 and a maximum greater than the base and at most 50%. Omit both for a flat discount. A zero base disables haggling. Players see the base and maximum. Only managers see the DC and bonus rate. Buybacks are capped at the unit price after the largest possible discount, including for heroes who paid list price.
 
 To open, send the complete `shop` settings with `open: true` and fresh campaign and merchant revisions. Omit the catalog to retain stock. Only the server assigns the opening ID, rolls and receipts. Close before changing terms, the buyback rate or stock. Omitting `shop` from an update preserves the existing mode. A new merchant without `shop` keeps the legacy fixed-price trade behavior.
 

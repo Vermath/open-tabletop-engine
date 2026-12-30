@@ -13,6 +13,7 @@ import {
   dnd5eInventorySummary,
   dnd5eInventoryTransferPlan,
   dnd5eMerchantData,
+  dnd5eShopTerms,
 } from "./dnd-inventory-commerce.js";
 
 const actor = timestampedFixture({
@@ -134,6 +135,26 @@ describe("D&D inventory and commerce rules", () => {
     expect(moved.movedItemIds).toEqual([pack.id, rope.id]);
     expect(moved.updatedItems[0]!.data.dnd5eInventory).toMatchObject({ storage: { kind: "party_stash", stashId: "itm_stash" } });
     expect(moved.updatedItems[1]!.data.dnd5eInventory).toMatchObject({ parentItemId: pack.id });
+  });
+
+  it("keeps the maximum visible in both projections but rejects incomplete private settings", () => {
+    const base = { open: true, discountPercent: 10, allowSales: false };
+    const flat = { ...base, dc: 15 };
+    const scaled = { ...flat, bonusPerPoint: 2, maxDiscountPercent: 30 };
+    expect(dnd5eShopTerms(flat)).toEqual(flat);
+    expect(dnd5eShopTerms(scaled)).toEqual(scaled);
+    for (const invalid of [{ bonusPerPoint: undefined }, { maxDiscountPercent: undefined }, { bonusPerPoint: "2" },
+      { bonusPerPoint: 1.5 }, { bonusPerPoint: 0 }, { bonusPerPoint: 51 }, { maxDiscountPercent: 10 },
+      { maxDiscountPercent: 5 }, { maxDiscountPercent: 51 }, { maxDiscountPercent: 20.5 }, { discountPercent: 0 }]) {
+      expect(dnd5eShopTerms({ ...scaled, ...invalid })).toBeUndefined();
+    }
+    const read = (shop: object) => dnd5eMerchantData({ ...inventoryItem("itm_shop", "Market", {
+      [DND5E_MERCHANT_DATA_KEY]: { version: 1, name: "Market", description: "", buybackRate: 0.5, catalog: [],
+        shop: { ...shop, openingId: "visit" } },
+    }, null), type: DND5E_MERCHANT_ITEM_TYPE });
+    expect(read({ ...scaled, attempts: [] })?.shop).toMatchObject(scaled);
+    expect(read({ ...base, maxDiscountPercent: 30 })?.shop).toEqual({ ...base, openingId: "visit", maxDiscountPercent: 30 });
+    expect(read({ ...flat, attempts: [], maxDiscountPercent: 30 })).toBeUndefined();
   });
 
   it("uses copper-exact currency and validates typed merchant catalogs", () => {

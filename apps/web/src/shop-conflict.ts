@@ -33,7 +33,8 @@ function sameOrder(before: Dnd5eInventoryOverview, after: Dnd5eInventoryOverview
   const current = dndMerchantData(next);
   if (!original?.shop?.open || !original.shop.openingId || !current?.shop?.open ||
       current.shop.openingId !== original.shop.openingId || original.shop.discountPercent !== current.shop.discountPercent ||
-      original.shop.allowSales !== current.shop.allowSales) return;
+      original.shop.maxDiscountPercent !== current.shop.maxDiscountPercent ||
+      original.shop.bonusPerPoint !== current.shop.bonusPerPoint || original.shop.allowSales !== current.shop.allowSales) return;
   const offer = before.shopOffers?.find((row) => row.merchantId === merchant.id);
   const fresh = after.shopOffers?.find((row) => row.merchantId === merchant.id);
   if (!offer || !fresh || offer.discountPercent !== fresh.discountPercent || offer.result?.rollId !== fresh.result?.rollId ||

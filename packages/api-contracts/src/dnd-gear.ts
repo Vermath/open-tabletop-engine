@@ -1,5 +1,5 @@
 import { dndRuleDamageTypes } from "./dnd-table-rules.js";
-import type { Dnd5eMerchantCatalogEntry, Dnd5eMerchantData, Actor, Dnd5eInventoryMetadata, Dnd5eInventoryOwnerRef, Item } from "./domain-types.js";
+import type { Dnd5eMerchantCatalogEntry, Dnd5eMerchantData, Dnd5eShopState, Actor, Dnd5eInventoryMetadata, Dnd5eInventoryOwnerRef, Item } from "./domain-types.js";
 
 // Use the same owner, stack and compatibility checks for drop targets, previews and commands.
 export const DND5E_INVENTORY_MAX_CONTAINER_DEPTH = 5;
@@ -338,6 +338,17 @@ export function dnd5eMerchantLinePrice(priceGp: number, units: number, rate = 1)
   return { unitPriceGp: copper * rate / 100, totalCopper: Math.round(total) };
 }
 
+/** Compute the offer from a settled Persuasion total and this opening's private terms.
+ * A tie earns the base. Without scaling, existing shops always award the base on success. */
+export function dnd5eHaggleDiscount(
+  shop: Pick<Dnd5eShopState, "dc" | "discountPercent" | "bonusPerPoint" | "maxDiscountPercent">,
+  total: number,
+): number {
+  if (!shop.dc || !shop.discountPercent || !Number.isSafeInteger(total) || total < shop.dc) return 0;
+  const bonus = (total - shop.dc) * (shop.bonusPerPoint ?? 0);
+  return Math.min(shop.discountPercent + bonus, shop.maxDiscountPercent ?? shop.discountPercent);
+}
+
 /** Quote a unit (including a pack) once, then multiply. No split-order rounding gain. */
 export function dnd5eShopPrice(entry: Dnd5eMerchantCatalogEntry, discountPercent: number): number {
   const list = dnd5eMerchantLinePrice(entry.unitPriceGp, 1).totalCopper;
@@ -348,7 +359,7 @@ export function dnd5eShopPrice(entry: Dnd5eMerchantCatalogEntry, discountPercent
 export function dnd5eShopBuyback(merchant: Dnd5eMerchantData, entry: Dnd5eMerchantCatalogEntry, units: number) {
   const price = dnd5eMerchantLinePrice(entry.sellPriceGp ?? entry.unitPriceGp, units,
     entry.sellPriceGp === undefined ? merchant.buybackRate : 1);
-  const cap = dnd5eShopPrice(entry, merchant.shop?.discountPercent ?? 0);
+  const cap = dnd5eShopPrice(entry, merchant.shop?.maxDiscountPercent ?? merchant.shop?.discountPercent ?? 0);
   return merchant.shop && price.unitPriceGp > cap / 100 ? { unitPriceGp: cap / 100, totalCopper: cap * units } : price;
 }
 

@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createTimestamped, type Item } from "@open-tabletop/core";
+import { createTimestamped, type Dnd5eShopTerms, type Item } from "@open-tabletop/core";
 import { dnd5eMerchantData, dnd5eCurrencyToCopper } from "@open-tabletop/system-sdk";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildApp } from "./app.js";
@@ -22,7 +22,7 @@ const goods = [
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => { for (const stop of cleanup.splice(0).reverse()) await stop(); });
 
-async function table(store: StateStore = new MemoryStateStore(), initial = terms) {
+async function table(store: StateStore = new MemoryStateStore(), initial: Dnd5eShopTerms = terms) {
   const { state } = store;
   const actor = state.actors.find((row) => row.id === "act_valen")!;
   actor.data.heroicInspiration = true;
@@ -62,7 +62,7 @@ async function table(store: StateStore = new MemoryStateStore(), initial = terms
 }
 
 const line = (catalogEntryId: string, quantity = 1) => ({ catalogEntryId, quantity });
-const privateFields = /"(dc|attempts|purchases|currency)"\s*:/;
+const privateFields = /"(dc|bonusPerPoint|attempts|purchases|currency)"\s*:/;
 
 describe("shop opening", () => {
   it("only confirms a saved trade for its original customer, never placing a missing order", async () => {
@@ -169,12 +169,55 @@ describe("shop opening", () => {
     expect(store.state.rolls.filter((r) => r.settledHaggle)).toHaveLength(2);
   });
 
+  it("uses the same private margin for the offer, stock, single buys, checkout and returns", async () => {
+    const rules = { ...terms, dc: 6, discountPercent: 10, bonusPerPoint: 2, maxDiscountPercent: 30 };
+    const { post, patch, visit, overview, counter, path, store, alt, other } = await table(undefined, rules);
+    const before = await overview();
+    const publicTerms = before.merchants[0].data.dnd5eMerchant.shop;
+    expect(publicTerms).toMatchObject({ discountPercent: 10, maxDiscountPercent: 30 });
+    expect(JSON.stringify(publicTerms)).not.toMatch(privateFields);
+    expect(before.shopOffers[0].discountPercent).toBe(0);
+    expect((await post(path + "/haggle", { ...visit(), bonusPerPoint: 20 })).statusCode).toBe(400);
+    const haggle = await post(path + "/haggle", visit());
+    expect(haggle.statusCode).toBe(200);
+    const { roll, offer } = haggle.json();
+    // The fixture has Persuasion +6, so every possible d20 earns a bonus.
+    const percent = Math.min(30, 10 + 2 * (roll.total - 6));
+    expect(percent).toBeGreaterThan(10);
+    expect(offer.discountPercent).toBe(percent);
+    expect((await overview()).shopOffers[0]).toEqual(offer);
+    expect((await overview(alt)).shopOffers[0].discountPercent).toBe(0);
+    expect((await overview(other, peer)).shopOffers[0].discountPercent).toBe(0);
+    for (const update of [{ ...rules, bonusPerPoint: 3 }, { ...rules, maxDiscountPercent: 25 }, terms])
+      expect((await patch(update)).statusCode).toBe(400);
+    expect((await post(path + "/haggle", visit())).statusCode).toBe(409);
+    const forged = { ...visit(), lines: [line("arrows")], discountPercent: 50 };
+    expect((await post(path + "/checkout", forged)).statusCode).toBe(400);
+    const first = (await post(path + "/buy", { ...visit(), ...line("arrows") })).json();
+    expect(first.purchase.totalPriceGp).toBe((100 - percent) / 100);
+    const paid = await post(path + "/checkout", { ...visit(), lines: [line("arrows", 2), line("torch")] });
+    expect(paid.json()).toMatchObject({ totalCopper: 2 * (100 - percent) + 1, discountPercent: percent });
+    const arrows = paid.json().items[0];
+    expect(arrows.data.quantity).toBe(60);
+    const returned = await post(path + "/sell", { ...visit(), itemId: arrows.id, quantity: 60, expectedItemUpdatedAt: arrows.updatedAt });
+    expect(returned.json().sale.totalPriceGp).toBe(2.1);
+    expect(dnd5eMerchantData(counter())!.shop).toMatchObject(rules);
+    expect(store.state.rolls.filter((r) => r.settledHaggle)).toHaveLength(1);
+    expect((await patch({ ...rules, open: false })).statusCode).toBe(200);
+    for (const invalid of [{ bonusPerPoint: 0 }, { bonusPerPoint: 1.1 }, { maxDiscountPercent: 10 }, { maxDiscountPercent: 51 },
+      { discountPercent: 0 }, { maxDiscountPercent: undefined }, { bonusPerPoint: undefined }])
+      expect((await patch({ ...rules, ...invalid })).statusCode).toBe(400);
+    expect((await patch(terms)).statusCode).toBe(200);
+    expect((await overview()).shopOffers[0].discountPercent).toBe(0);
+    expect((await post(path + "/haggle", visit())).json().offer.discountPercent).toBe(15);
+  });
+
   it("keeps a failed check spent after restarting SQLite and charges the unchanged price", async () => {
     const tmp = mkdtempSync(join(tmpdir(), "otte-shops-"));
     const file = join(tmp, "campaign.db");
     const store = new SqliteStateStore(file, { seedDemo: true });
     try {
-      const t = await table(store, { ...terms, dc: 40 });
+      const t = await table(store, { ...terms, dc: 40, bonusPerPoint: 2, maxDiscountPercent: 30 });
       const attempt = await t.post(t.path + "/haggle", t.visit());
       expect(attempt.json().offer).toMatchObject({ discountPercent: 0, result: { success: false } });
       const body = t.visit();

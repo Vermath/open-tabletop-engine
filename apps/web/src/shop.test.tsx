@@ -58,6 +58,7 @@ describe("other players at the counter", () => {
       replace({ ...data, catalog: catalog.map((e) => ({ ...e, availableQuantity: 1 })) }),
       replace({ ...data, catalog: catalog.map((e) => ({ ...e, unitPriceGp: 9 })) }),
       replace({ ...data, shop: { ...data.shop!, openingId: "another" } }),
+      replace({ ...data, shop: { ...data.shop!, maxDiscountPercent: 25 } }),
       { ...next, shopOffers: [{ ...offer, discountPercent: 15 }] },
       { ...next, actor: { ...hero, updatedAt: "a new sheet" } },
       { ...next, merchants: [] },
@@ -96,6 +97,10 @@ describe("shop window", () => {
     expect(renderToStaticMarkup(<ShopLauncher {...props} canManage merchants={[]} />)).toContain("Manage shops");
     const editor = renderToStaticMarkup(<ShopManager {...props} locked={false} save={vi.fn()} />);
     expect(editor).toContain("Shopkeeper DC");
+    expect(editor).toContain("Reward higher rolls");
+    expect(editor).toContain("Total 15");
+    expect(editor).toContain("Total 25+");
+    expect(editor).toContain("30% off");
     expect(editor).toContain("Save closed");
     expect(editor).toContain("Open shop");
   });
@@ -113,6 +118,26 @@ describe("shop window", () => {
     expect(after).not.toContain("Haggle");
     expect(after).toContain("8 sp 5 cp");
     expect(after).toContain("13 gp");
+  });
+
+  it("shows a range to the shopper, a live preview to the GM and the same earned amount on both screens", () => {
+    const active = { ...data.shop!, discountPercent: 10, maxDiscountPercent: 30 };
+    const props = { ...handlers, overview, merchant, data: { ...data, shop: active }, hero, managing: false, locked: false, rolling: false };
+    const initial = renderToStaticMarkup(<ShopCounter {...props} offer={offer} />);
+    expect(initial).toContain("Roll Persuasion for 10–30% off");
+    expect(initial).not.toContain("DC 15");
+    const result = { rollId: "haggle", formula: "1d20+4", total: 18, success: true };
+    const outcome = { ...offer, formula: undefined, result, discountPercent: 16 };
+    const after = renderToStaticMarkup(<ShopCounter {...props} offer={outcome} />);
+    expect(after).toContain("16% off until closing");
+    expect(after).toContain("8 sp 4 cp");
+    const shop = { ...active, bonusPerPoint: 2, dc: 15, attempts: [{ ...result, actorId: hero.id, userId: "customer" }] };
+    const gm = { actors: [hero], campaignId: base.campaignId, merchant, locked: false, save: vi.fn() };
+    const ledger = renderToStaticMarkup(<ShopManager {...gm} data={{ ...data, shop }} />);
+    expect(ledger).toContain("DC 15 · 10–30% off");
+    expect(ledger).toContain("18 · 16% off");
+    const flat = renderToStaticMarkup(<ShopManager {...gm} data={{ ...data, shop: { ...data.shop!, open: false, dc: 12 } }} />);
+    expect(flat).not.toContain("Bonus per point");
   });
 
   it("keeps pack sizes on edited prices, skips unpriced goods and catches stale stock before payment", () => {

@@ -7,9 +7,21 @@ Open **Actors → Loadout** for a D&D character. On a phone, open **Sheet → Lo
 In a D&D campaign, choose **Shops** in the live table toolbar. On small screens, use the storefront icon. You can also open **Manage shops** from **Loadout**.
 
 1. Name the shop and write a greeting. Add a shelf of **Supplies**, **Arms** or **Remedies**, search priced compendium items, or add a custom good. Prices are in gp. Stock counts sale units, so a row labeled **Arrows × 20** sells packs. Leave stock blank for unlimited supply or enter 0 for sold out.
-2. Set **Shopkeeper DC** (1–40) and **Discount** (0–50%). The defaults are 15 and 10%. Zero discount turns haggling off. The till is optional. If you enter a starting balance, purchases add to it and buybacks spend it.
+2. Set **Shopkeeper DC** (1–40) and a base discount (0–50%). With **Reward higher rolls** enabled, set **Bonus per point** and **Maximum (%)**. The preview updates as you edit. Turn off the checkbox for one flat discount, or set the discount to zero for fixed prices. The till is optional. If you enter a starting balance, purchases add to it and buybacks spend it.
 3. Use **Save closed** to prepare privately. **Open shop** makes the storefront available to the whole campaign. Players can shop independently. The GM sees remaining stock, the tracked till and a list of results. **Shop for a hero** performs real transactions and spends that hero’s attempt.
 4. **Close shop** stops trading and ends discounts and buybacks, even if someone has a basket open. It keeps prices, stock and the till. Edit the terms and restock before reopening to grant fresh attempts. Dismissing the window alone leaves the shop open.
+
+New shops in the live table start at DC 15 with a 10% base discount, 2 extra percentage points per point above the DC and a 30% maximum. Existing flat discounts stay flat until you enable scaling. Use the **total** after applying the character’s Persuasion modifier.
+
+| Persuasion total | Discount | Price of a 1 gp rope |
+| --- | --- | --- |
+| 14 or less | None | 1 gp |
+| 15 | 10% | 9 sp |
+| 18 | 16% | 8 sp 4 cp |
+| 20 | 20% | 8 sp |
+| 25 or more | 30% | 7 sp |
+
+Players see the discount range before rolling. The DC and bonus rate stay on the GM screen, alongside the discount each shopper earned. The roll also reprices items already in the basket.
 
 Players choose a shop and their character. **Haggle** makes one private Charisma (Persuasion) check using the current sheet. Meeting the hidden DC earns the discount for that hero until closing. A miss keeps the list price. Each opening allows one attempt per player and per hero. Changing heroes, reconnecting or spending Heroic Inspiration cannot grant another attempt. Another player can still try for their own character.
 

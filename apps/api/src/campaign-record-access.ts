@@ -144,8 +144,9 @@ function sharedInventoryItem(item: Item, userId: string, canManage: boolean): It
   if (isRecord(merchant) && (Object.hasOwn(merchant, "currency") || Object.hasOwn(merchant, "shop"))) {
     const { currency: _cash, shop, ...publicMerchant } = merchant;
     if (isRecord(shop)) {
-      const { open, openingId, discountPercent, allowSales } = shop;
-      publicMerchant.shop = { open, openingId, discountPercent, allowSales };
+      // Shoppers see the range. Keep the rate and DC private to the GM.
+      const { open, openingId, discountPercent, maxDiscountPercent, allowSales } = shop;
+      publicMerchant.shop = { open, openingId, discountPercent, maxDiscountPercent, allowSales };
     }
     data = { ...data, [DND5E_MERCHANT_DATA_KEY]: publicMerchant };
   }

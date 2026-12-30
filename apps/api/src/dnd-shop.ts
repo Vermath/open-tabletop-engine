@@ -1,5 +1,5 @@
 import { createId, type Actor, type Dnd5eMerchantData, type Dnd5eShopOffer, type Dnd5eShopState } from "@open-tabletop/core";
-import { dnd5eMerchantData, dnd5eShopTerms } from "@open-tabletop/system-sdk";
+import { dnd5eHaggleDiscount, dnd5eMerchantData, dnd5eShopTerms } from "@open-tabletop/system-sdk";
 import { systemQuickRollsForStore } from "./actor-runtime.js";
 import { actorItems, canCampaign, canReadActorPrivateData, canUpdateActorForUser } from "./campaign-record-access.js";
 import { isRecord } from "./route-input.js";
@@ -8,11 +8,13 @@ import type { StateStore } from "./store.js";
 export function changeShop(value: unknown, current?: Dnd5eShopState): Dnd5eShopState | string | undefined {
   if (value === undefined) return current;
   const terms = dnd5eShopTerms(value);
-  if (!terms || !isRecord(value) || Object.keys(value).some((key) => !["open", "dc", "discountPercent", "allowSales"].includes(key))) {
-    return "Choose open or closed, a whole DC from 1 to 40, a discount from 0 to 50%, and whether to buy back goods.";
+  if (!terms || !isRecord(value) || Object.keys(value).some((key) => !["open", "dc", "discountPercent", "bonusPerPoint", "maxDiscountPercent", "allowSales"].includes(key))) {
+    return "Choose a DC from 1 to 40 and a discount from 0 to 50%. For scaling, set a positive base, a bonus of 1 to 50 points and a higher maximum up to 50%.";
   }
   if (current?.open && terms.open) {
-    if (current.dc !== terms.dc || current.discountPercent !== terms.discountPercent || current.allowSales !== terms.allowSales)
+    if (current.dc !== terms.dc || current.discountPercent !== terms.discountPercent ||
+        current.bonusPerPoint !== terms.bonusPerPoint || current.maxDiscountPercent !== terms.maxDiscountPercent ||
+        current.allowSales !== terms.allowSales)
       return "Close the shop before changing the terms for a new opening.";
     return current;
   }
@@ -46,9 +48,9 @@ function shopper(actor: Actor, userId: string) {
 }
 
 export function shopDiscount(shop: Dnd5eShopState | undefined, actor: Actor, userId: string) {
-  const success = shop?.open && shop.attempts?.some((attempt) =>
-    attempt.actorId === actor.id && attempt.userId === shopper(actor, userId) && attempt.success);
-  return success ? shop.discountPercent : 0;
+  if (!shop?.open) return 0;
+  const attempt = shop.attempts?.find((row) => row.actorId === actor.id && row.userId === shopper(actor, userId));
+  return attempt ? dnd5eHaggleDiscount(shop, attempt.total) : 0;
 }
 
 export function shopOffer(store: StateStore, userId: string, actor: Actor, merchantId: string, shop: Dnd5eShopState): Dnd5eShopOffer {
@@ -64,7 +66,7 @@ export function shopOffer(store: StateStore, userId: string, actor: Actor, merch
     if (attempt.actorId !== actor.id || attempt.userId !== customer)
       return { ...base, unavailable: "This player or character has already haggled here." };
     const { rollId, formula, total, success } = attempt;
-    return { ...base, result: { rollId, formula, total, success }, discountPercent: success ? shop.discountPercent : 0 };
+    return { ...base, result: { rollId, formula, total, success }, discountPercent: dnd5eHaggleDiscount(shop, total) };
   }
   if (!canCampaign(store, userId, actor.campaignId, "dice.roll")) return { ...base, unavailable: "Dice permission required" };
   const check = systemQuickRollsForStore(store, actor, actorItems(store, actor)).find((roll) => roll.id === "skill-persuasion");

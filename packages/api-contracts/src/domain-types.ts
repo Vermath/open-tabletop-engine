@@ -2205,8 +2205,12 @@ export interface Dnd5eMerchantCatalogEntry {
 export interface Dnd5eShopTerms {
   open: boolean;
   dc: number;
-  /** Zero disables bargaining. */
+  /** Discount for meeting the DC exactly. Zero disables bargaining. */
   discountPercent: number;
+  /** Optional percentage points earned per point over the DC. Set together with maxDiscountPercent. */
+  bonusPerPoint?: number;
+  /** Optional maximum total discount. Omit both settings for a flat discount. */
+  maxDiscountPercent?: number;
   allowSales: boolean;
 }
 
@@ -2234,6 +2238,7 @@ export interface Dnd5eShopOffer {
   /** Only for the selected character. Never expose other shoppers' checks. */
   result?: Omit<Dnd5eShopAttempt, "userId" | "actorId">;
   unavailable?: string;
+  /** The server's earned percentage for this hero, including any bonus. */
   discountPercent: number;
 }
 

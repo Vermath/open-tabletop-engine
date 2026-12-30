@@ -488,29 +488,40 @@ export function dnd5eMerchantCatalogPrices(entry: Dnd5eMerchantCatalogEntry): Dn
   };
 }
 
-export function dnd5eShopTerms(value: unknown): Dnd5eShopTerms | undefined {
-  const { open, dc, discountPercent, allowSales } = recordValue(value);
+function publicShopTerms(raw: Record<string, unknown>): Omit<Dnd5eShopTerms, "dc" | "bonusPerPoint"> | undefined {
+  const { open, discountPercent, maxDiscountPercent, allowSales } = raw;
   if (typeof open !== "boolean" || typeof allowSales !== "boolean" ||
-      typeof dc !== "number" || !Number.isInteger(dc) || dc < 1 || dc > 40 ||
       typeof discountPercent !== "number" || !Number.isInteger(discountPercent) ||
       discountPercent < 0 || discountPercent > 50) return;
-  return { open, dc, discountPercent, allowSales };
+  if (maxDiscountPercent === undefined) return { open, discountPercent, allowSales };
+  if (!discountPercent || typeof maxDiscountPercent !== "number" || !Number.isInteger(maxDiscountPercent) ||
+      maxDiscountPercent <= discountPercent || maxDiscountPercent > 50) return;
+  return { open, discountPercent, maxDiscountPercent, allowSales };
+}
+
+export function dnd5eShopTerms(value: unknown): Dnd5eShopTerms | undefined {
+  const raw = recordValue(value);
+  const terms = publicShopTerms(raw);
+  const { dc, bonusPerPoint } = raw;
+  if (!terms || typeof dc !== "number" || !Number.isInteger(dc) || dc < 1 || dc > 40) return;
+  if (terms.maxDiscountPercent === undefined && bonusPerPoint === undefined) return { ...terms, dc };
+  if (terms.maxDiscountPercent === undefined || typeof bonusPerPoint !== "number" ||
+      !Number.isInteger(bonusPerPoint) || bonusPerPoint < 1 || bonusPerPoint > 50) return;
+  return { ...terms, dc, bonusPerPoint };
 }
 
 // Accept the public projection as well as the full private record. A malformed
 // managed shop must never fall back to an always-open legacy merchant.
 function shopState(value: unknown): Dnd5eShopState | undefined {
   const raw = recordValue(value);
-  const terms = dnd5eShopTerms({ dc: 1, ...raw });
+  const terms = raw.dc === undefined ? publicShopTerms(raw) : dnd5eShopTerms(raw);
   if (!terms) return;
-  const { open, discountPercent, allowSales } = terms;
   const openingId = nonEmptyString(raw.openingId);
-  if (open && !openingId) return;
-  const shop: Dnd5eShopState = { open, discountPercent, allowSales };
+  if (terms.open && !openingId) return;
+  const shop: Dnd5eShopState = { ...terms };
   if (openingId) shop.openingId = openingId;
-  if (raw.dc === undefined) return shop;
+  if (shop.dc === undefined) return shop;
   if (!Array.isArray(raw.attempts)) return;
-  shop.dc = terms.dc;
   shop.purchases = [];
   if (raw.purchases !== undefined && !Array.isArray(raw.purchases)) return;
   for (const row of raw.purchases ?? []) {
@@ -524,7 +535,7 @@ function shopState(value: unknown): Dnd5eShopState | undefined {
     const { userId, actorId, rollId, formula, total, success } = recordValue(row);
     if (typeof userId !== "string" || !userId || typeof actorId !== "string" || !actorId ||
         typeof rollId !== "string" || !rollId || typeof formula !== "string" || typeof total !== "number" ||
-        !Number.isSafeInteger(total) || typeof success !== "boolean" || success !== (total >= terms.dc)) return;
+        !Number.isSafeInteger(total) || typeof success !== "boolean" || success !== (total >= shop.dc)) return;
     shop.attempts.push({ userId, actorId, rollId, formula, total, success });
   }
   return shop;
