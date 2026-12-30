@@ -1,5 +1,5 @@
 import type { Actor, CompendiumCatalogEntry, Dnd5eMerchantCatalogEntry as Stock, Dnd5eMerchantData, Dnd5eShopTerms, Item } from "@open-tabletop/core";
-import { dnd5eCurrencyToCopper, dnd5eShopPrice } from "@open-tabletop/api-contracts/dnd-gear";
+import { dnd5eCurrencyToCopper, dnd5eHaggleDiscount, dnd5eShopPrice } from "@open-tabletop/api-contracts/dnd-gear";
 import { DoorClosed, DoorOpen, LockKeyhole, PackagePlus, Plus, Search, Trash2 } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { apiGet } from "./api.js";
@@ -16,6 +16,19 @@ interface ManagerProps {
   save(payload: { shop: Dnd5eShopTerms } & Record<string, unknown>): void;
 }
 
+function DiscountPreview({ terms }: { terms: Dnd5eShopTerms }) {
+  const { dc, discountPercent, bonusPerPoint, maxDiscountPercent } = terms;
+  if (!bonusPerPoint || !maxDiscountPercent) return null;
+  const span = Math.ceil((maxDiscountPercent - discountPercent) / bonusPerPoint);
+  const totals = span > 1 ? [dc, dc + Math.floor(span / 2), dc + span] : [dc, dc + span];
+  return <div className="shop-discounts" role="group" aria-label={t("Discount by roll total")} aria-live="polite">
+    {totals.map((total) => <div key={total}>
+      <small>{t("Total {0}", total === dc + span ? total + "+" : total)}</small>
+      <strong>{t("{0}% off", dnd5eHaggleDiscount(terms, total))}</strong>
+    </div>)}
+  </div>;
+}
+
 export function ShopManager(props: ManagerProps) {
   const { merchant, data, actors, locked, save } = props;
   const shop = data?.shop;
@@ -25,19 +38,22 @@ export function ShopManager(props: ManagerProps) {
       <h3 className="shop-open" aria-live="polite"><DoorOpen size={18} />{t("Open for the party")}</h3>
       {data.description && <p>{data.description}</p>}
       <div className="shop-stat"><span>{t("Persuasion")}</span>
-        <strong>{shop.discountPercent ? t("DC {0} · {1}% off", shop.dc, shop.discountPercent) : t("Fixed prices")}</strong></div>
+        <strong>{shop.maxDiscountPercent ? t("DC {0} · {1}–{2}% off", shop.dc, shop.discountPercent, shop.maxDiscountPercent) :
+          shop.discountPercent ? t("DC {0} · {1}% off", shop.dc, shop.discountPercent) : t("Fixed prices")}</strong></div>
+      <DiscountPreview terms={{ ...shop, dc: shop.dc! }} />
       <div className="shop-stat"><span>{t("Buyback")}</span><strong>{shop.allowSales ? Math.round(data.buybackRate * 100) + "%" : t("Off")}</strong></div>
       {data.currency && <div className="shop-stat"><span>{t("Till")}</span><strong>{coins(dnd5eCurrencyToCopper(data.currency))}</strong></div>}
       <h4>{t("Haggle results")}</h4>
       {shop.attempts?.length ? shop.attempts.map((attempt) => <div className="shop-stat" key={attempt.rollId}>
         <span>{actors.find((hero) => hero.id === attempt.actorId)?.name ?? t("Former hero")}</span>
         <strong className={attempt.success ? "shop-open" : undefined}>
-          {attempt.total} · {attempt.success ? t("{0}% off", shop.discountPercent) : t("List price")}
+          {attempt.total} · {attempt.success ? t("{0}% off", dnd5eHaggleDiscount(shop, attempt.total)) : t("List price")}
         </strong>
       </div>) : <p>{t("No one has haggled yet.")}</p>}
       <p>{t("Closing ends offers and returns. Reopening gives every player a fresh attempt.")}</p>
       <button type="button" className="primary-button" disabled={locked}
-        onClick={() => save({ shop: { open: false, dc: shop.dc!, discountPercent: shop.discountPercent, allowSales: shop.allowSales } })}>
+        onClick={() => save({ shop: { open: false, dc: shop.dc!, discountPercent: shop.discountPercent, allowSales: shop.allowSales,
+          bonusPerPoint: shop.bonusPerPoint, maxDiscountPercent: shop.maxDiscountPercent } })}>
         <DoorClosed size={16} />{t("Close shop")}
       </button>
     </section>
@@ -53,7 +69,20 @@ export function ShopManager(props: ManagerProps) {
 function StockEditor({ merchant, campaignId, data, locked, save }: ManagerProps) {
   const [stock, setStock] = useState(data?.catalog ?? []);
   const [returns, setReturns] = useState(data?.shop?.allowSales ?? false);
+  const [dc, setDc] = useState(String(data?.shop?.dc ?? 15));
   const [discount, setDiscount] = useState(String(data?.shop?.discountPercent ?? 10));
+  const [scaling, setScaling] = useState(merchant ? !!data?.shop?.bonusPerPoint : true);
+  const [bonus, setBonus] = useState(String(data?.shop?.bonusPerPoint ?? 2));
+  const [maximum, setMaximum] = useState(String(data?.shop?.maxDiscountPercent ?? Math.max(30, (data?.shop?.discountPercent ?? 10) + 1)));
+  const base = Number(discount);
+  const canScale = base > 0 && base < 50;
+  const scaled = scaling && canScale;
+  const terms: Dnd5eShopTerms = {
+    open: false, dc: Number(dc), discountPercent: base, allowSales: returns,
+    ...(scaled && { bonusPerPoint: Number(bonus), maxDiscountPercent: Number(maximum) }),
+  };
+  const validPreview = [terms.dc, base, Number(bonus), Number(maximum)].every(Number.isInteger) &&
+    terms.dc >= 1 && terms.dc <= 40 && Number(bonus) >= 1 && Number(bonus) <= 50 && Number(maximum) > base && Number(maximum) <= 50;
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -67,7 +96,7 @@ function StockEditor({ merchant, campaignId, data, locked, save }: ManagerProps)
       name: String(form.get("name")).trim(), description: String(form.get("description")).trim(),
       buybackRate: returns ? Number(form.get("rate")) / 100 : data?.buybackRate ?? 0.5,
       currency: gp ? { cp: Math.round(Number(gp) * 100) } : null,
-      shop: { open, dc: Number(form.get("dc")), discountPercent: Number(discount), allowSales: returns },
+      shop: { ...terms, open },
       catalog: stockPayload(catalog),
     });
   }
@@ -80,10 +109,22 @@ function StockEditor({ merchant, campaignId, data, locked, save }: ManagerProps)
         <label>{t("Greeting")}<textarea name="description" maxLength={1000} rows={2} defaultValue={data?.description}
           placeholder={t("What does the shopkeeper say?")} /></label>
         <div className="shop-fields">
-          <label>{t("Shopkeeper DC")}<input name="dc" type="number" min={1} max={40} required defaultValue={data?.shop?.dc ?? 15} /></label>
-          <label>{t("Discount (%)")}<input type="number" min={0} max={50} required value={discount} onChange={(e) => setDiscount(e.target.value)} /></label>
+          <label>{t("Shopkeeper DC")}<input name="dc" type="number" min={1} max={40} required value={dc} onChange={(e) => setDc(e.target.value)} /></label>
+          <label>{scaled ? t("Base discount (%)") : t("Discount (%)")}<input type="number" min={0} max={50} required value={discount} onChange={(e) => setDiscount(e.target.value)} /></label>
         </div>
-        <p>{Number(discount) ? t("One private Persuasion check per player and hero per opening. A miss keeps list prices. Set 0% to disable haggling.") :
+        {canScale && <label className="shop-check"><input type="checkbox" checked={scaling} onChange={(e) => setScaling(e.target.checked)} />
+          {t("Reward higher rolls")}</label>}
+        {scaled && <>
+          <div className="shop-fields">
+            <label>{t("Bonus per point")}<input type="number" min={1} max={50} required value={bonus} onChange={(e) => setBonus(e.target.value)} /></label>
+            <label>{t("Maximum (%)")}<input type="number" min={base + 1} max={50} required value={maximum} onChange={(e) => setMaximum(e.target.value)} /></label>
+          </div>
+          {validPreview ? <>
+            <p>{t("Matching the DC earns the base discount. Each point above it takes another {0}% off the list price.", Number(bonus))}</p>
+            <DiscountPreview terms={terms} />
+          </> : <p className="status-warn" role="alert">{t("Use whole numbers. The maximum must exceed the base and cannot exceed 50%.")}</p>}
+        </>}
+        <p>{base ? t("One private Persuasion check per player and hero per opening. A miss keeps list prices. Set 0% to disable haggling.") :
           t("Fixed prices. Set a discount up to 50% to allow haggling.")}</p>
         <label className="shop-check"><input type="checkbox" checked={returns} onChange={(event) => setReturns(event.target.checked)} />
           {t("Buy back purchases")}</label>

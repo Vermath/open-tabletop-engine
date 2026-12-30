@@ -55,7 +55,10 @@ function Bargain({ offer, data, locked, rolling, haggle, managing, hero }: Count
         {result.success ? t("{0}% off until closing", offer!.discountPercent) : t("The shopkeeper holds firm.")}
       </strong><small>{t("Persuasion {0} · {1} rolled {2}", result.formula, hero.name, result.total)}</small></div>
     </> : formula ? <>
-      <div><strong>{t("Roll Persuasion for {0}% off", data.shop.discountPercent)}</strong>
+      <div><strong>{data.shop.maxDiscountPercent
+        ? t("Roll Persuasion for {0}–{1}% off", data.shop.discountPercent, data.shop.maxDiscountPercent)
+        : t("Roll Persuasion for {0}% off", data.shop.discountPercent)}</strong>
+        {data.shop.maxDiscountPercent && <small>{t("Higher totals earn a bigger discount.")}</small>}
         <small>{t("One try per player and hero until closing. A miss keeps list prices.")}</small>
         {managing && <small className="status-warn">{t("This spends {0}’s attempt.", hero.name)}</small>}
       </div>

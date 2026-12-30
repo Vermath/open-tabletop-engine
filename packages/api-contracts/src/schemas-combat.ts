@@ -736,7 +736,9 @@ export const combatSchemas = {
     properties: {
       open: { type: "boolean" },
       dc: { type: "integer", minimum: 1, maximum: 40, description: "Private Persuasion DC for this opening." },
-      discountPercent: { type: "integer", minimum: 0, maximum: 50, description: "Zero disables haggling." },
+      discountPercent: { type: "integer", minimum: 0, maximum: 50, description: "Base discount for meeting the DC. Zero disables haggling. Omit both bonus fields for a flat discount." },
+      bonusPerPoint: { type: "integer", minimum: 1, maximum: 50, description: "Additional percentage points per point over the DC. Requires a positive base and maxDiscountPercent." },
+      maxDiscountPercent: { type: "integer", minimum: 2, maximum: 50, description: "Maximum total discount. Requires bonusPerPoint and must exceed the base discount." },
       allowSales: { type: "boolean", description: "Accept returns up to each hero’s purchases this opening, at the listed buyback rate." },
     },
   },
@@ -746,7 +748,7 @@ export const combatSchemas = {
       merchantId: idSchema, formula: stringSchema, unavailable: stringSchema,
       purchases: arrayOf({ type: "object", additionalProperties: false, required: ["catalogEntryId", "quantity"],
         properties: { catalogEntryId: idSchema, quantity: { type: "integer", minimum: 1 } } }),
-      discountPercent: { type: "integer", minimum: 0, maximum: 50 },
+      discountPercent: { type: "integer", minimum: 0, maximum: 50, description: "Final earned discount for this hero. Includes any bonus, up to the shop maximum." },
       result: {
         type: "object", additionalProperties: false, required: ["rollId", "formula", "total", "success"],
         properties: { rollId: idSchema, formula: stringSchema, total: { type: "integer" }, success: { type: "boolean" } },

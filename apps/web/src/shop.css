@@ -70,6 +70,14 @@
   background-color: var(--surface-0); color: var(--paper); border: 1px solid var(--line-strong); border-radius: var(--radius-s);
 }
 .shop-fields > label { flex: 1; }
+.shop-info .shop-fields { align-items: flex-end; }
+.shop-discounts {
+  display: flex; background: var(--surface-1); border-radius: var(--radius-s);
+  border: 1px solid var(--line); padding-block: 9px; text-align: center;
+}
+.shop-discounts > div { flex: 1; padding-inline: 4px; }
+.shop-discounts > div + div { border-inline-start: 1px solid var(--line); }
+.shop-discounts strong { color: var(--teal); font-size: var(--type-body); }
 .shop-check { cursor: pointer; }
 .shop-check input { accent-color: var(--accent); width: 18px; height: 18px; margin: 0; }
 .shop-info textarea { resize: vertical; max-height: 12rem; }

@@ -38,6 +38,12 @@ test("a GM opens a shop, a phone player haggles once and pays for a basket, and 
     }
     await launcher(gm).click();
     await shop(gm).getByLabel("Shop name").fill("The Lantern");
+    const preview = shop(gm).getByRole("group", { name: "Discount by roll total" });
+    await expect(preview).toContainText("Total 15");
+    await expect(preview).toContainText("Total 25+");
+    await shop(gm).getByLabel("Bonus per point").fill("3");
+    await shop(gm).getByLabel("Maximum (%)").fill("26");
+    await expect(preview).toContainText("Total 21+");
     // The DC is deliberately out of reach so the result is deterministic.
     await shop(gm).getByLabel("Shopkeeper DC").fill("40");
     await button(gm, "Supplies").click();
@@ -49,6 +55,7 @@ test("a GM opens a shop, a phone player haggles once and pays for a basket, and 
 
     await button(gm, "Open shop").click();
     await launcher(player).click();
+    await expect(shop(player)).toContainText("Roll Persuasion for 10–26% off");
     const search = shop(player).getByLabel("Search stock");
     await search.fill("Arrows");
     await button(player, "Add Arrows × 20 to basket").click();
@@ -131,10 +138,36 @@ test("a GM opens a shop, a phone player haggles once and pays for a basket, and 
     await expect(launcher(player)).toHaveCount(0);
     await expect(shop(gm).getByLabel("Rope stock")).toHaveValue("3");
     await expect(shop(gm).getByLabel("Torch stock")).toHaveValue("9");
+    await expect(shop(gm).getByLabel("Bonus per point")).toHaveValue("3");
+    await expect(shop(gm).getByLabel("Maximum (%)")).toHaveValue("26");
+    // Ash's +1 guarantees at least one point over DC 1.
+    await shop(gm).getByLabel("Shopkeeper DC").fill("1");
     await button(gm, "Open shop").click();
     await expect(button(player, /^Haggle/)).toBeEnabled();
     await expect(shop(player)).not.toContainText("Paid 1 cp.");
     await expect(shop(player)).not.toContainText("Payment unconfirmed.");
+    await search.fill("Rope");
+    await button(player, "Add Rope to basket").click();
+    await expect(button(player, "Buy for 1 gp")).toBeEnabled();
+    await button(player, /^Haggle/).click();
+    await expect(shop(player)).toContainText("% off until closing");
+    const earned = (await inventory()).shopOffers![0]!;
+    const total = earned.result!.total;
+    const percent = Math.min(26, 10 + 3 * (total - 1));
+    expect(percent).toBeGreaterThan(10);
+    expect(earned.discountPercent).toBe(percent);
+    await expect(shop(gm)).toContainText(total + " · " + percent + "% off");
+    await expect(shop(player)).toContainText(percent + "% off until closing");
+    const price = 100 - percent;
+    const coins = Math.floor(price / 10) + " sp" + (price % 10 ? " " + price % 10 + " cp" : "");
+    await expect(button(player, "Buy for " + coins)).toBeEnabled();
+    await player.unrouteAll({ behavior: "wait" });
+    await button(player, "Buy for " + coins).click();
+    await expect(shop(player)).toContainText("Paid " + coins + ".");
+    await button(gm, "Close shop").click();
+    await shop(gm).getByLabel("Reward higher rolls").uncheck();
+    await button(gm, "Open shop").click();
+    await expect(shop(player)).toContainText("Roll Persuasion for 10% off");
   } finally {
     await player.close();
     await campaign.remove();

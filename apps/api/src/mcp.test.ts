@@ -50,7 +50,7 @@ describe("MCP delegation", () => {
     const store = new MemoryStateStore();
     const host = await connect(store, gm);
     const root = "postCampaignsCampaignIdDndMerchants";
-    const shop = { open: true, dc: 1, discountPercent: 10, allowSales: false };
+    const shop = { open: true, dc: 1, discountPercent: 10, bonusPerPoint: 3, maxDiscountPercent: 28, allowSales: false };
     const create = { action: root, idempotencyKey: "harbor-shop",
       body: { name: "Field supplies", shop, expectedCampaignUpdatedAt: store.state.campaigns.find(c => c.id === campaignId)!.updatedAt,
         catalog: [{ compendiumEntryId: "rope", availableQuantity: 2 }] } };
@@ -66,17 +66,21 @@ describe("MCP delegation", () => {
       const inventory = await seat.call("query_table", { action: "getCampaignsCampaignIdDndInventory", query: { actorId } });
       const { merchants, actor } = inventory.structuredContent.data;
       expect(merchants[0].data.dnd5eMerchant.shop).not.toHaveProperty("dc");
+      expect(merchants[0].data.dnd5eMerchant.shop).not.toHaveProperty("bonusPerPoint");
+      expect(merchants[0].data.dnd5eMerchant.shop.maxDiscountPercent).toBe(28);
       const path = { merchantId: merchants[0].id };
       const body = { actorId, expectedActorUpdatedAt: actor.updatedAt, expectedMerchantUpdatedAt: merchants[0].updatedAt };
       const attempt = { action: root + "MerchantIdHaggle", path, body, idempotencyKey: "field-attempt" };
       const result = await seat.call("execute_action", attempt);
-      expect(result).toMatchObject({ isError: false, structuredContent: { data: { offer: { discountPercent: 10 } } } });
+      expect(result.isError).toBe(false);
+      const earned = Math.min(28, 10 + (result.structuredContent.data.roll.total - 1) * 3);
+      expect(result.structuredContent.data.offer.discountPercent).toBe(earned);
       const next = { ...body, expectedMerchantUpdatedAt: result.structuredContent.data.merchant.updatedAt };
       expect((await seat.call("execute_action", { ...attempt, body: next, idempotencyKey: "try-again" })).isError).toBe(true);
       const order = { action: root + "MerchantIdCheckout", path, idempotencyKey: "shop-basket",
         body: { ...next, lines: [{ catalogEntryId: "rope", quantity: 2 }] } };
       expect(await seat.call("execute_action", order)).toMatchObject({ isError: false, structuredContent: { data: {
-        totalCopper: 180, discountPercent: 10, items: [{ name: "Rope", actorId }],
+        totalCopper: 2 * (100 - earned), discountPercent: earned, items: [{ name: "Rope", actorId }],
       } } });
     } finally { await seat.app.close(); }
   });

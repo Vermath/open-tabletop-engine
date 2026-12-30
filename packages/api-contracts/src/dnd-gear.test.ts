@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dndSavageAttackerWeapon } from "./dnd-gear.js";
+import { dnd5eHaggleDiscount, dnd5eShopBuyback, dnd5eShopPrice, dndSavageAttackerWeapon } from "./dnd-gear.js";
 import type { Item } from "./domain-types.js";
 
 const actor = { id: "hero", type: "character", data: { feats: ["Savage Attacker"] } };
@@ -20,6 +20,28 @@ function eligible(formula: string, metadata = {}, data = {}) {
   return dndSavageAttackerWeapon(actor, { ...hit, formula, metadata: { ...hit.metadata, ...metadata } },
     [{ ...blade, data: { ...blade.data, ...data } }]);
 }
+
+describe("scaling shop discounts", () => {
+  const shop = { open: true, dc: 15, discountPercent: 10, bonusPerPoint: 2, maxDiscountPercent: 30, allowSales: true };
+
+  it("uses the full total and caps the bonus, including when the last step is partial", () => {
+    expect([14, 15, 16, 18, 20, 24, 25, 28].map(total => dnd5eHaggleDiscount(shop, total)))
+      .toEqual([0, 10, 12, 16, 20, 28, 30, 30]);
+    expect(dnd5eHaggleDiscount({ ...shop, bonusPerPoint: 7 }, 18)).toBe(30);
+    expect(dnd5eHaggleDiscount({ dc: 15, discountPercent: 10 }, 29)).toBe(10);
+    expect(dnd5eHaggleDiscount({ ...shop, discountPercent: 0 }, 29)).toBe(0);
+    expect(dnd5eHaggleDiscount({ ...shop, dc: undefined }, 29)).toBe(0);
+  });
+
+  it("caps a return at the lowest possible price per pack, with copper rounding", () => {
+    const entry = { id: "pack", name: "Pack", type: "gear", unitPriceGp: 1.05, data: {} };
+    const merchant = { version: 1 as const, name: "Stall", description: "", catalog: [entry], buybackRate: 1, shop };
+    expect(dnd5eShopPrice(entry, 30)).toBe(74);
+    expect(dnd5eShopBuyback(merchant, entry, 3).totalCopper).toBe(222);
+    expect(dnd5eShopBuyback(merchant, { ...entry, sellPriceGp: 5 }, 3).totalCopper).toBe(222);
+    expect(dnd5eShopPrice({ ...entry, unitPriceGp: 0.01 }, 50)).toBe(1);
+  });
+});
 
 describe("Savage Attacker weapon dice", () => {
   it("matches the primary hit and the specific Versatile continuation by source item", () => {
